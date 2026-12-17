@@ -44,6 +44,8 @@ interface TmBarButton {
 /** The action bar's buttons and menu. Internal: `tm-page-action-bar` renders it in a deferred block. */
 @Component({
   selector: 'tm-page-action-bar-view',
+  // Bound, not static, so the class lands with the first update pass, with the buttons: the bar shows the view then.
+  host: { '[class.tm-page-action-bar-view--drawn]': 'true' },
   imports: [TmButton, TmIcon, TmMenu, TmMenuTrigger, TmTooltip],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `

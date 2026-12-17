@@ -370,3 +370,223 @@ Checks for the CI fix:
   - The 2 failures are the `@quarantine` My settings timing test (medians 1.26 s), which CI
     excludes.
   - The pinned stored-pivot and studio shift gaps failed as pinned.
+
+## Review of CI fixes (da156dea)
+
+Reviewed commit da156dea by reading the diff, the three `tm-page-action-bar` files in full, the
+hatch spec's bar tests and `barBlock`, `TmPageActionBarHarness`, the bar's consumers
+(`tm-details-frame.ts`'s `ɵfocusEdit`, `tm-dashboard-page.ts`'s hover preload), the search page's
+stand-ins (`tm-search-host.ts`, `styles/tm-search.css`), Angular 22.0.5's `afterNextRender`
+registration and `DeferBlockFixture`, spec 0024 §4.4, 0031 §5.4 and 0034 §10.1-§10.2. No build,
+test or e2e run; every measured figure is the implementer's.
+
+Checked and found sound:
+
+- **The cause and the hidden window.** Creation mode sets the More button's static
+  `class="tm-page-action-bar__more"` and TmButton's static `tm-button`. The update pass binds
+  `tm-button--ghost` and `tm-button--sm`/`--lg` together, in the same host-binding pass, and the
+  view's `@for` buttons are created and refreshed in that pass too. So `:has(.tm-button--ghost)` is
+  a sound "the update pass ran" test. Nothing else in `core` or `core-ui` writes `tm-button--ghost`
+  statically. Specificity holds: the hide rules are (0,1,1) and (0,2,1), against (0,0,1) and
+  (0,1,0) for the `display: contents` rule.
+- **The signal-clearing is sound and engine-independent.** In Angular 22.0.5, `afterNextRender`
+  registered from a component goes onto the view's `AFTER_RENDER_SEQUENCES_TO_ADD`
+  (`_debug_node-chunk.mjs:4386`). It is added to the manager only when that view is refreshed
+  (`addAfterRenderSequencesForView`), so it cannot fire before the view's first update pass. The
+  write marks the OnPush bar through its template's reactive consumer, and `ApplicationRef`
+  re-runs change detection in the same tick, so the stand-in leaves the DOM before the frame
+  paints. The sibling rule `tm-page-action-bar-view:has(…) ~ .tm-page-action-bar__standin` is
+  therefore only a backstop. The rule that must hold on every engine is `:not(:has())` in subject
+  position: Chromium 105, Safari 15.4 and Firefox 121 support it, and `core-ui` already relies on
+  `:has()` in a dozen stylesheets.
+- **DOM order.** The defer block's views sit before its anchor comment, and the `@if` comes after
+  it, so `~` reaches the span both from the view and from the `@error` fallback's More button. The
+  error fallback is created through `ngTemplateOutlet` in its update pass. So its More button never
+  exists without its classes, and the stand-in cannot hide before the live buttons are styled.
+- **Focus and screen readers.** The stand-in binds the native `disabled` property, not TmButton's
+  `disabledReason`, so its buttons never take focus. When the span goes, there is no focus to
+  lose. `ɵfocusEdit` picks `.tm-page-action-bar__more:not(:disabled)`, so it skips the stand-in.
+  At any moment exactly one set is rendered: the hidden view and the hidden stand-in are both
+  `display: none`, so neither is in the accessibility tree. Two sets cannot be announced at once.
+  A screen-reader virtual cursor resting on a stand-in button loses its place at the swap. The old
+  `@placeholder` did the same, so this is not new.
+- **Narrow widths and RTL.** Below sm, `:nth-child(n + 3 of .tm-page-action-bar__button)` counts
+  among the span's own children for the stand-in, and among the bar's children for the error
+  fallback. The span is not a `.tm-page-action-bar__button`, so neither count is disturbed. No rule
+  depends on direction.
+- **Re-render.** The `useFactory` provider gives each bar instance its own signal. A new bar (a
+  route change, the compact header created again) starts with its own stand-in. On a warm
+  re-creation the view and the stand-in drop happen within one tick.
+- **The test helper hides no regression.** Angular's `DeferBlockFixture.getDeferBlocks`
+  (`testing.mjs:95`) checks `length >= CONTAINER_HEADER_OFFSET` where it means `>`, so it reads a
+  missing view in a block with no rendered state. The guard skips only the descent. The bar's own
+  block is still pushed before the guard, and an empty container can hold no nested block. The new
+  "one More trigger" assertion is a real check of the swap.
+- **AGENTS.md.** `ɵTmPageActionBarElement`, its two members, the token and the `standin` field
+  have TSDoc, and none of it cites a spec or a PC id. The new markup, CSS rule and test guard have
+  inline comments. No test name changed.
+
+### Findings
+
+Ranked: 0 blocking, 1 major, 5 minor.
+
+**C1 (major) The real chunk-failure path, where the stand-in is still mounted, is untested.**
+`client/projects/core/tellma-core/details/src/tm-details-hatch.spec.ts:764-778`, against
+`client/projects/core/tellma-core/details/src/tm-page-action-bar.ts:64-70,114`.
+- The only error test is "keeps Save and Cancel usable… when the bar's code cannot load". It first
+  awaits `bar(page)`, which waits for `tm-page-action-bar-view`, and then renders
+  `DeferBlockState.Error` over a Complete block. By then the view's `afterNextRender` has already
+  cleared `standin`. So the test never sees the state this commit creates: a chunk that fails
+  before the view ever drew.
+- In that state the stand-in stays mounted, and the only thing that hides it is
+  `.tm-page-action-bar__more ~ .tm-page-action-bar__standin`.
+- Failure scenario: someone moves the `@if` above the `@defer`, wraps the fallback's buttons in an
+  element, or renames the More class. The page then shows disabled Save and Cancel beside the live
+  ones, and two "More actions" triggers. Screen readers announce both sets, and the end slot is
+  twice as wide. No unit or e2e test fails.
+- The Acme suite already records real ChunkLoadErrors on the Linux runner (`warm-launch.spec.ts`'s
+  quarantine notes), so this state does occur.
+- Suggested fix: add a Manual-behaviour test. Call `start(…, DeferBlockBehavior.Manual)`, then
+  `(await barBlock()).render(DeferBlockState.Error)` straight from the initial state. Assert that:
+  - the visible `.tm-page-action-bar__button`s are enabled and carry `data-tm-action`;
+  - exactly one `.tm-page-action-bar__more` has client rects, and it has the offline reason;
+  - the end slot's `left`/`width` equal the stand-in's.
+
+  If cheap, also run an e2e variant that aborts the view's chunk with `page.route` and checks
+  `getByRole('button', { name: 'More actions' })` has count 1.
+
+**C2 (minor) In the error state the stand-in stays mounted for the life of the page, hidden by
+CSS alone.** `client/projects/core/tellma-core/details/src/tm-page-action-bar.ts:67-70`.
+- `standin` is cleared only by the view's `afterNextRender`, which never runs when the chunk fails.
+  A second disabled copy of every primary button and of More therefore stays in the DOM, and it
+  re-renders on every `primary()` change.
+- Selector-based code must skip it on its own. `ɵfocusEdit` does so only because the stand-in is
+  natively disabled (`:not(:disabled)`). The harness's `hasMenu()` and `openMenu()` get the right
+  button only through DOM order.
+- Suggested fix: the budget note records that a wrapper was rejected to save bytes, so keeping
+  the stand-in mounted is acceptable. Then state the invariant in the bar's header comment: "after
+  a failed load the stand-in stays in the DOM, natively disabled and hidden; selectors must skip
+  it". C1's test should pin it.
+
+**C3 (minor) The view's visibility depends on another package's modifier class and on the More
+button's variant.** `client/projects/core/tellma-core/details/src/tm-page-action-bar.ts:113-114`,
+`client/projects/core/tellma-core/details/src/tm-page-action-bar-view.ts:97-101`.
+- `tm-button--ghost` is `@tellma/core-ui/button`'s host binding, and it is present only because
+  the view's More button is `variant="ghost"`.
+- Failure scenario: a design pass gives More another variant, or TmButton renames its modifiers.
+  The view then stays `display: none` for good, while `afterNextRender` still clears the stand-in,
+  so every compact header loses all its actions.
+- The hatch geometry test would catch it through `visible()`, so this is not silent. But the
+  coupling is invisible from both `tm-button.ts` and the view's template.
+- Suggested fix: key the rule on a marker the view owns and binds in its update pass. For example,
+  give the view's More `[class.tm-page-action-bar__more--drawn]="true"`, or give the view a host
+  `[attr.data-drawn]` binding, then select `:has(.tm-page-action-bar__more--drawn)`. A few bytes;
+  alternatively, comment on the view's More that its variant gates the bar's visibility.
+
+**C4 (minor) The public API report now exposes a writable signal.**
+`client/projects/core/tellma-core/details/src/tm-page-action-bar.ts:146`,
+`client/api/core.details.api.md:471`. `TmPageActionBar` is exported, and its
+`protected readonly standin: WritableSignal<boolean>` lets any subclass, or anything that reaches
+the member, flip the stand-in back on or off, against the seam's intent: only the view clears it.
+Suggested fix: `inject(ɵTM_PAGE_ACTION_BAR_ELEMENT).standin.asReadonly()`, so the report shows
+`Signal<boolean>`; the view keeps the writable through the token.
+
+**C5 (minor) The helper's guard hard-codes Angular's private container header size.**
+`client/projects/core/tellma-core/details/src/tm-details-hatch.spec.ts:448-452`. The `10` is
+Angular's `CONTAINER_HEADER_OFFSET`, next to the existing `lContainer[7]` (`NATIVE`).
+- If a later Angular changes the header, a rendered block could fail the guard. The descent into
+  enclosing blocks would then be skipped, and `barBlock` would fail with "found 0" instead of
+  pointing at the cause.
+- The comment also does not say that the guard works around Angular's off-by-one (`>=` where it
+  means `>` in `DeferBlockFixture.getDeferBlocks`), so nobody will know to remove it once Angular
+  fixes that.
+- Suggested fix: add a named constant beside `TmDeferBlockInternals`
+  (`/** Angular's container header size, CONTAINER_HEADER_OFFSET. */`). In the inline comment, say
+  the guard covers the fixture's `>=` check and can go when Angular reads `>`.
+
+**C6 (minor) The fix is measured on Chromium only.**
+`distributions/acme/test/Tellma.Distro.Acme.E2E/playwright.config.ts:103-112`. The Acme firefox and
+webkit projects run only `@cross-engine` tests, and the credit-exposure no-shift test is not
+tagged. So the hidden-view rule is never exercised on the engines where `:has()` invalidation came
+last: Firefox 121, and WebKit's sibling-combinator `:has()` history. The signal drop makes the
+`~` backstop unnecessary on every engine, so only `:not(:has())` in subject position carries the
+fix. This is a gap in evidence, not a known defect.
+Suggested fix: run `warm-launch.spec.ts`'s coded no-shift test once on firefox and webkit with
+`--grep`, and record the result in the response. Or tag that one test `@cross-engine` if its
+timing holds there.
+
+### Responses
+
+**C1: fixed.**
+- New unit test in `tm-details-hatch.spec`: "shows the live buttons alone, in the stand-in's place,
+  when the bar's code fails before it ever drew". It starts in `DeferBlockBehavior.Manual` at 1280
+  px and renders `DeferBlockState.Error` straight from the initial state, so the view never drew and
+  the stand-in is still mounted. It asserts that:
+  - the visible buttons are the stand-in's, by name and in order, natively enabled, and each carries
+    `data-tm-action`;
+  - exactly one `.tm-page-action-bar__more` has client rects: native `disabled` false,
+    `aria-disabled="true"` (the offline reason);
+  - the stand-in span is still in the DOM with no client rects;
+  - the end slot's `left` and `width` equal the stand-in's.
+- New e2e in `chunk-retry.spec.ts`: "keeps a page's action bar usable when its buttons' code fails
+  to load".
+  - With the service worker blocked, a route aborts only the chunk whose body holds the view's
+    compiled `selectors:[["tm-page-action-bar-view"]]`; every other chunk is fulfilled.
+  - The test opens the credit-exposure page. It expects one visible More trigger (`aria-disabled`,
+    no native `disabled`), visible primary buttons that are enabled and carry `data-tm-action`,
+    exactly one aborted chunk, and the stand-in present but hidden.
+  - Passes on chromium and chromium-ar.
+
+**C2: fixed.** The bar's header comment now says that after a failed load the view never draws:
+- the stand-in stays in the DOM for the page's life;
+- it is natively disabled and hidden by CSS behind the live fallback;
+- a selector for the bar's buttons must skip it (the live ones come first).
+
+C1's unit and e2e tests pin it.
+
+**C3: fixed.** The view binds its own marker: a host binding
+`'[class.tm-page-action-bar-view--drawn]': 'true'`, with an inline comment.
+- It is a binding, not a static class, so it lands in the first update pass along with the buttons.
+  The partially compiled FESM keeps it under `host.properties`.
+- The bar's rules now read `tm-page-action-bar-view:not(.tm-page-action-bar-view--drawn)` and
+  `:is(.tm-page-action-bar-view--drawn, .tm-page-action-bar__more) ~ .tm-page-action-bar__standin`.
+- Nothing depends on `tm-button--ghost` or the More button's variant any more.
+- This also takes `:has()` out of the hide rule, which narrows C6.
+
+**C4: fixed.** The bar now reads `inject(ɵTM_PAGE_ACTION_BAR_ELEMENT).standin.asReadonly()`, and
+the view keeps the writable through the token.
+- `api:check` run alone reported drift on `core.details.api.md`. I read the generated report: the
+  only change is `TmPageActionBar`'s `standin`, from `i0.WritableSignal<boolean>` to
+  `i0.Signal<boolean>`.
+- I approved that one line in the golden and reran `api:check`, which passed.
+
+**C5: fixed.**
+- `tm-details-hatch.spec.ts` names the constant: `CONTAINER_HEADER_OFFSET = 10`, with TSDoc
+  ("Angular's container header size").
+- The guard's comment says it covers `DeferBlockFixture.getDeferBlocks`'s `>=` check, which means
+  `>`, and can go once Angular reads `>`.
+
+**C6: run on both engines; not tagged.** Once each, `--retries 0`:
+- *Firefox:* passed.
+- *WebKit:* failed twice, both times in `warmUp` before any measuring ("the client store holds the
+  launch documents", timed out at 60 s). The warm launch needs the service worker.
+  `type-to-search.spec.ts` already records that Firefox and WebKit may refuse the worker behind
+  the host's development certificate, and its `@cross-engine` flows skip `warmUp` off Chromium. In
+  the same run, its `@cross-engine` paste flow passed on WebKit.
+
+So the test cannot run on WebKit as written. I did not add `@cross-engine`, and `warm-launch.spec.ts`
+is unchanged. After C3 the hide rule is a plain class selector, so no engine's `:has()` support is
+involved.
+
+Checks for CI fixes 2:
+- Client `lint`, `typecheck` and `api:check` (alone; approved after reading the diff) pass. Acme
+  E2E `lint` (prettier) and `typecheck` pass.
+- `ng build core` + `size:check` gate OK: `/details` 29.37 of 29.5; view chunk 1.99 of 2 (the host
+  binding, up from 1.95); `/reports` 20.30.
+- The Acme Release build passes: corePrimaryFirstFrame 56.60 of 56.6, initialJs 245.33 (warn
+  245.5), detailsRoute 92.31 of 93, searchRoute 120.49 of 121.
+- `ng test core`: `tm-details-hatch`, `tm-details-host`, `tm-report-page` and
+  `tm-dashboard-editor`, 140 passed.
+- Credit-exposure no-shift test, chromium-ar, `--repeat-each 10 --retries 0`: 10 of 10 passed. It
+  also passed once on chromium and once on Firefox.
+- The new chunk-failure e2e: passed on chromium and chromium-ar.

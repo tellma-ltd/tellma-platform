@@ -12,7 +12,9 @@ import { expect, test } from '../support/acme';
 // version, the page shows the offline view, and its Try again loads the
 // page. Chromium today keeps a module that failed to load as failed until
 // its document goes, so a retry that imported it again in place would fail
-// at once; Try again loads the document again instead.
+// at once; Try again loads the document again instead. A page's action
+// bar whose deferred buttons fail to load keeps its primary actions usable
+// as plain buttons, with one More trigger that says why it is disabled.
 
 /** The window with the mark the test sets before Try again. */
 interface AcmeRetryWindow {
@@ -22,6 +24,9 @@ interface AcmeRetryWindow {
 
 /** The JavaScript chunks the build emits, which the route aborts. */
 const CHUNK = /\/chunk-[^/]+\.js$/;
+
+/** The compiled definition of the action bar's deferred view, which marks the chunk that holds it. */
+const BAR_VIEW = 'selectors:[["tm-page-action-bar-view"]]';
 
 test.describe('a chunk that fails to load', () => {
   // The worker would answer the chunks from its cache, past the page's
@@ -62,5 +67,42 @@ test.describe('a chunk that fails to load', () => {
     expect(
       await page.evaluate(() => (window as AcmeRetryWindow).__acmeBeforeRetry),
     ).toBeUndefined();
+  });
+
+  test("keeps a page's action bar usable when its buttons' code fails to load", async ({
+    page,
+    cast,
+  }) => {
+    // --- The chunk that holds the bar's deferred view fails; every other chunk loads ---
+    const failed: string[] = [];
+    await page.route(CHUNK, async (route) => {
+      const response = await route.fetch();
+      if ((await response.text()).includes(BAR_VIEW)) {
+        failed.push(route.request().url());
+        return route.abort('internetdisconnected');
+      }
+      return route.fulfill({ response });
+    });
+    await signInAs(page, cast.admin);
+    await page.goto('/1/reports/acme-credit-exposure');
+    await expect(page.locator('main h1')).toBeVisible();
+
+    // --- The live fallback: its primary actions usable, and one More trigger, which says why it is disabled ---
+    const bar = page.locator('main tm-page-action-bar');
+    const more = bar.locator('.tm-page-action-bar__more:visible');
+    await expect(more).toHaveCount(1);
+    // Disabled with its reason, so focusable: aria-disabled, never the native attribute.
+    await expect(more).toHaveAttribute('aria-disabled', 'true');
+    await expect(more).not.toHaveAttribute('disabled');
+    expect(failed).toHaveLength(1);
+    const live = bar.locator('.tm-page-action-bar__button:visible');
+    expect(await live.count()).toBeGreaterThan(0);
+    for (const button of await live.all()) {
+      await expect(button).toBeEnabled();
+      await expect(button).toHaveAttribute('data-tm-action');
+    }
+    // The stand-in stays, hidden, since the view that would drop it never drew.
+    await expect(bar.locator('.tm-page-action-bar__standin')).toBeHidden();
+    await expect(bar.locator('.tm-page-action-bar__standin')).toHaveCount(1);
   });
 });

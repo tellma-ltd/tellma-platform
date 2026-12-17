@@ -28,10 +28,13 @@ import { TmPageActionBarView } from './tm-page-action-bar-view';
 // The block inserts the view before its first update pass, and a frame may
 // paint before that pass runs: the view's static More button alone, at the
 // default size, without the classes that pass binds. So the stand-in sits
-// beside the block, not in it, and the view stays hidden until its More
-// button has its look, when the stand-in gives way in the same frame (as
+// beside the block, not in it, and the view stays hidden until that pass
+// binds its drawn class, when the stand-in gives way in the same frame (as
 // the search page's deferred controls do); once the view has drawn, the bar
-// drops the stand-in, so the page holds one set of buttons.
+// drops the stand-in, so the page holds one set of buttons. After a failed
+// load the view never draws: the stand-in stays in the DOM for the page's
+// life, natively disabled and hidden by CSS behind the live fallback, so a
+// selector for the bar's buttons must skip it (the live ones come first).
 
 /**
  * A view over the page's actions, for the end of a `tm-page-header`'s title
@@ -108,10 +111,10 @@ import { TmPageActionBarView } from './tm-page-action-bar-view';
       display: contents;
     }
 
-    /* The view shows once its first update pass has given its More button its look, and the stand-in gives
-       way to it, or to the live fallback's buttons, in the same frame. */
-    tm-page-action-bar-view:not(:has(.tm-button--ghost)),
-    :is(tm-page-action-bar-view:has(.tm-button--ghost), .tm-page-action-bar__more) ~ .tm-page-action-bar__standin {
+    /* The view shows once its first update pass has bound its drawn class, and the stand-in gives way to it, or
+       to the live fallback's buttons, in the same frame. */
+    tm-page-action-bar-view:not(.tm-page-action-bar-view--drawn),
+    :is(.tm-page-action-bar-view--drawn, .tm-page-action-bar__more) ~ .tm-page-action-bar__standin {
       display: none;
     }
 
@@ -143,7 +146,7 @@ export class TmPageActionBar {
   });
 
   /** Whether the stand-in is on the page: until the deferred view has drawn. */
-  protected readonly standin = inject(ɵTM_PAGE_ACTION_BAR_ELEMENT).standin;
+  protected readonly standin = inject(ɵTM_PAGE_ACTION_BAR_ELEMENT).standin.asReadonly();
 
   /** The More actions trigger's name. */
   protected readonly more = this.#l10n.ɵtext('tm.details.moreActions');

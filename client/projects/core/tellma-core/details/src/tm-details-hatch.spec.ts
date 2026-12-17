@@ -45,7 +45,8 @@ import { TmPageActionBar } from './tm-page-action-bar';
 // alone among the badges, the action bar's buttons in order, its menu in
 // the host's groups with the record's actions registered without a toolbar,
 // its labels from md and its below-sm move, its places held before its code
-// lands at each width and its offline fallback, a refused icon-only
+// lands at each width and its offline fallback, from the start or after
+// it drew, a refused icon-only
 // button's name, Save and Cancel only in edit mode and Refresh only in view
 // mode, focus after them, and Mod+S held from the browser in view mode); a
 // hatch that edits on its own route (no Edit, no edit mode, its drafts left
@@ -61,6 +62,9 @@ interface TmDeferBlockInternals {
   /** The block as the fixture holds it. */
   readonly block: { readonly lContainer: readonly unknown[] };
 }
+
+/** Angular's container header size (its `CONTAINER_HEADER_OFFSET`): a block's rendered view comes after it. */
+const CONTAINER_HEADER_OFFSET = 10;
 
 /** What the test hatch registers of its own, set before each test opens it. */
 const setup = { refresh: false, extra: false, band: true, aside: false, edit: false, refused: false, menu: true };
@@ -446,8 +450,9 @@ describe("the details page's hatch", () => {
       for (const block of found) {
         blocks.push(block);
         // A block that renders nothing in its state (the bar's, which has no placeholder) holds no view past its
-        // container's 10 header slots, and its fixture would read that missing view; it holds no blocks either.
-        if ((block as unknown as TmDeferBlockInternals).block.lContainer.length > 10) {
+        // container's header, and so no blocks either. Angular's DeferBlockFixture.getDeferBlocks checks the
+        // length with >= where it means >, and then reads that missing view; this guard can go once it reads >.
+        if ((block as unknown as TmDeferBlockInternals).block.lContainer.length > CONTAINER_HEADER_OFFSET) {
           await collect(await block.getDeferBlocks());
         }
       }
@@ -759,6 +764,37 @@ describe("the details page's hatch", () => {
       expect(document.querySelectorAll('tm-page-action-bar .tm-page-action-bar__more')).toHaveLength(1);
       const drawn = end();
       expect([drawn.left, drawn.width]).toEqual([held.left, held.width]);
+    });
+
+    it("shows the live buttons alone, in the stand-in's place, when the bar's code fails before it ever drew", async () => {
+      setup.extra = true;
+      await browser.viewport(1280, 900);
+      // Every deferred block holds its placeholder until the test renders it, so the view never draws.
+      await start({ header: 'compact' }, DeferBlockBehavior.Manual);
+      await open('/17/customers/5');
+      const block = await barBlock();
+      const end = (): DOMRect => document.querySelector('.tm-page-header__title-row > .tm-page-header__end')!.getBoundingClientRect();
+      const shown = <T extends Element>(selector: string): T[] =>
+        [...document.querySelectorAll<T>(`tm-page-action-bar ${selector}`)].filter((element) => element.getClientRects().length > 0);
+      await tmSettle();
+      const held = end();
+      const standin = shown<HTMLButtonElement>('.tm-page-action-bar__button').map((button) => button.getAttribute('aria-label'));
+
+      await block.render(DeferBlockState.Error);
+      await tmSettle();
+      // The live fallback's buttons, in the stand-in's order, usable, each naming its action.
+      const live = shown<HTMLButtonElement>('.tm-page-action-bar__button');
+      expect(live.map((button) => button.getAttribute('aria-label'))).toEqual(standin);
+      expect(live.map((button) => [button.disabled, button.hasAttribute('data-tm-action')])).toEqual(Array(standin.length).fill([false, true]));
+      // One More trigger shows, the live one, which says why it is disabled.
+      const more = shown<HTMLButtonElement>('.tm-page-action-bar__more');
+      expect(more).toHaveLength(1);
+      expect([more[0]!.disabled, more[0]!.getAttribute('aria-disabled')]).toEqual([false, 'true']);
+      // The stand-in stays in the DOM, hidden: the view that would drop it never drew.
+      const span = document.querySelector('tm-page-action-bar .tm-page-action-bar__standin');
+      expect([span !== null, span?.getClientRects().length]).toEqual([true, 0]);
+      const after = end();
+      expect([after.left, after.width]).toEqual([held.left, held.width]);
     });
 
     it("keeps Save and Cancel usable, and says why the menu is disabled, when the bar's code cannot load", async () => {

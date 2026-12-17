@@ -468,7 +468,7 @@ export class TmPageActionBar {
     protected readonly more: i0.Signal<string>;
     protected readonly offline: i0.Signal<string>;
     protected readonly primary: i0.Signal<readonly TmPageAction[]>;
-    protected readonly standin: i0.WritableSignal<boolean>;
+    protected readonly standin: i0.Signal<boolean>;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmPageActionBar, "tm-page-action-bar", never, {}, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmPageActionBar, never>;
 }
