@@ -566,3 +566,120 @@ Checks on the fix:
     warm-up's "the service worker cached its shell group"; the other had its page closed at the
     timeout. This is the localhost service-worker stall.
   - shell-axe rerun serially (`--workers 1`): 4 of 4 passed.
+
+## Review of CI fixes (32c24fbb)
+
+Read-only review of the nine `ngDevMode` gates in `tm-http-api.ts` (6) and `tm-urls.ts` (3). Verdict:
+0 blocking, 0 major, 4 minor. The change is behaviour-neutral in every build this repo makes.
+
+What was checked and holds:
+- Before the change the run-time mode came from `TM_API_HOST.devMode` (factory: `isDevMode`,
+  `tm-api-host.ts:66`) and `TM_DEV_MODE` (factory: `isDevMode`, `tm-dev-mode.ts:16-19`). Angular's
+  `isDevMode()` is `typeof ngDevMode === 'undefined' || !!ngDevMode` (core.mjs:3335). Outside specs
+  nothing provides either token (the only non-spec provider is `tm-leader.testing.util.ts:338`), and
+  `TM_DEV_MODE` is not exported. So in an optimized build, where the CLI defines `ngDevMode` as
+  `false`, every one of the nine checks was already off; the new gate only lets the build see that.
+- The two expressions could differ only where `ngDevMode` is undefined at run time. Angular core runs
+  `initNgDevMode()` at module load (`_pending_tasks-chunk.mjs:868`) when the build leaves `ngDevMode`
+  undefined, and both files import `@angular/core`, so that state never reaches these checks. There is
+  no SSR, no `define` in `angular.json`, and neither `tellma-core-tools` nor `tellma-core-testing`
+  imports either file.
+- None of the nine is a real guard. Each sits in front of a production fallback that is unchanged:
+  `#local` still throws `TmApiError` `invalid-url` before any request (no foreign origin, no dot
+  segment); `#tenantOf` still throws `no-tenant`; the 16 KB send is still dropped; a non-idempotent
+  read still runs with `retried: false`; `noTenant` still answers `/tenants` with its telemetry
+  event; `summary` still answers `null`. Only the development `Error` and its message go.
+- Folding `const dev` into three `this.#host.devMode()` calls is side-effect free (the real host's
+  `isDevMode` and the fake's `dev` field are both pure).
+- The local `declare const ngDevMode: unknown` shadows Angular's global
+  `null | NgDevModePerfCounters` in module scope, and matches `tm-banners.ts`, `tm-page-registry.ts`,
+  `tm-localization.ts`, `tm-shortcuts.ts` and the rest of the primary. It emits nothing and
+  `api:check` reports no drift.
+- Unit specs run unoptimized, so `ngDevMode` is the truthy counters object and the development
+  throws still fire: confirmations (spec:295), GET body (spec:315), no tenant (spec:322), foreign URL
+  (spec:352), non-idempotent read (spec:393), 16 KB send (spec:1587); urls outside a tenant
+  (urls spec:71) and an entity with no route (urls spec:78). No spec sets `ngDevMode`. The production
+  halves switch off through `rig.host.dev = false` / `TM_DEV_MODE`, which the new `&&` still honours.
+- The README's development/production statements (lines 603-611) stay true.
+
+S1 (minor). `client/projects/core/tellma-core/src/urls/tm-urls.ts:508-513`: the `#report` sink is the
+one gated check with no spec in either mode. `tm-urls.spec.ts:130-137` call `parseList` but never spy
+on `console.warn`. Failure scenario: a later edit inverts or drops the gate (or the
+`tmParseSearchQuery` sink wiring) and development stops warning about a dropped query entry, or
+production starts logging it, and nothing fails. Fix: add a spec that spies on `console.warn`, calls
+`parseSearch` with an invalid parameter, expects one warning in development and none under
+`TM_DEV_MODE` false.
+
+S2 (minor). `client/projects/core/tellma-core/src/api/tm-http-api.spec.ts:295-300, 315-318`: the
+confirmations check and the GET-body check have development tests only. In production a GET's body
+is silently dropped (`tm-http-api.ts:539`), and malformed confirmations go out verbatim in
+`Tellma-Confirm` (`tm-http-api.ts:531-533`, so `['A,B']` reaches the server as two keys). That is
+not a regression: those checks never had a production half. Failure scenario: no test pins what
+production does, so a change to either fallback passes unnoticed. Fix: add the two production halves
+with `rig.host.dev = false`, asserting the GET is sent with no body and the header as sent.
+
+S3 (minor). `client/projects/core/tellma-core/src/api/tm-api-host.ts:45` and
+`client/projects/core/tellma-core/src/app/tm-dev-mode.ts:12-15`: the TSDoc still says the host's
+`devMode` decides "where a misuse of the layer throws", and that `TM_DEV_MODE` is the mode
+"unless a spec provides another answer". After this change both only narrow: an optimized build
+ignores a `true` answer. Failure scenario: someone provides a host or `TM_DEV_MODE` answering `true`
+to get the strict checks in a production bundle (a staging diagnosis) and gets silence, with docs
+that say otherwise. Fix: add one clause to each, such as "the checks also need a development build,
+so an optimized build ignores a `true` answer".
+
+S4 (minor). `client/projects/core/tellma-core/src/urls/tm-urls.ts:36-38` (also
+`tm-http-api.ts:60-61`): the added inline comment begins "Its development checks", but the sentence
+before it is about `preload`, so the antecedent reads as `preload`. Failure scenario: a reader looks
+for checks in `preload` and misses the three in `TmUrlResolver` and `#report`. Fix: "The URL
+builders' development checks test `ngDevMode` ..." (and "The layer's development checks ..." in
+`tm-http-api.ts`).
+
+### CI fixes 2 (warm-launch :383 flake)
+
+CI 50009318591 on 32c24fbb failed one test, then passed it on retry. The test was acme-client ubuntu
+shard 3, chromium-ar, warm-launch.spec.ts:383, "a role's page and the Invoicing settings tab show
+their title row, toolbar and labels within a second with every server request held".
+`detailsShownAt` timed out at 60 s on `/1/settings/invoicing`.
+
+**Mechanism, from the page watch:** a lazy chunk aborted on the live document, the PC-F223 /
+PC-F141 shape.
+- The service worker was fresh: installed and activated at 1.1 s of the run.
+- The held launches ran under `holdNetwork`: roles at 6.1 to 8.3 s, then settings at 8.9 s and
+  9.6 s.
+- The last document (loader 9F1996F1…) committed at 9.66 s.
+- At 9.988 s that document's request for `chunk-3CE9PGMS.js` failed `net::ERR_ABORTED`. DevTools
+  says "still the page's document; no answer had begun, 0 bytes received". No navigation followed,
+  so this was not a departing document's abort.
+- The route host then showed its offline view. The watch's visible text is the Arabic "You're
+  offline / Check your connection, then try again. / Try again", and `tm.page.visit` reports
+  `outcome: "error"`.
+- Nothing retries a route's failed load, so the title, Edit and label never showed. The other 9
+  unanswered requests are the test's own held server calls.
+
+**This batch, ruled out:**
+- 32c24fbb's hunks change only the `if` conditions in front of nine `throw new Error` /
+  `console.warn` branches. None touches a request, a URL, a header or a fetch.
+- Those branches ran only when `isDevMode()` was true, and a production build makes it false. So the
+  e2e build's control flow was already identical before the change; the second review of 32c24fbb
+  reached the same verdict.
+- The failed request is a script chunk the router imports, which never goes through `TmHttpApi`.
+  The server requests in the watch are the same set the passing launches make: user, distribution
+  info, inbox and assignments summaries, sync, hub negotiate, preferences, telemetry.
+- The same test passed on retry in 13.2 s on the same build. It also passed in the local smoke
+  run on 32c24fbb (chromium).
+
+**The page action bar (PC-FB17), ruled out:**
+- `detailsShownAt` waits for `.tm-details__edit`. That button is the details frame's toolbar button
+  (tm-details-frame.ts), rendered only when the header is not compact.
+- `tm-page-action-bar` renders only in the compact header, and none of its buttons, stand-in or live
+  fallback, carries that class. So the bar's stand-in hiding cannot hide the Edit the test waits for.
+- The warm-up `toBeVisible()` on the same page passed, so this page's header is not compact.
+- In the failure, the whole route was the offline view, not a page with a missing control.
+
+**Fix:** quarantined the test (`@quarantine`, with a comment naming the symptom), the way :474,
+:506 and :732 are. The root cause stays with PC-F223 / PC-F141.
+
+Checks:
+- E2E lint (prettier) and typecheck: pass.
+- The quarantined test alone (`warm-launch.spec.ts:386` once the comment moved it), chromium-ar,
+  `--retries 0 --workers 1`: 1 passed.
