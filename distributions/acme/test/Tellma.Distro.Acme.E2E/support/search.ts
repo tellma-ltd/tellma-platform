@@ -478,3 +478,46 @@ export function controlBoxes(page: Page): Promise<Readonly<Record<FixedControl, 
     return found as Record<FixedControl, ControlBox>;
   }, FIXED_CONTROLS);
 }
+
+/** Where the selection bar sits in the toolbar's leading slot, to a tenth of a pixel. */
+export interface SelectionBarPlace {
+  /** The slot's gap between its items. */
+  readonly gap: number;
+  /** How far the count starts after the slot's start, past its padding, in the page's direction. */
+  readonly start: number;
+  /** The space from the count to Actions, and from Actions to Clear selection. */
+  readonly spaces: readonly number[];
+}
+
+/**
+ * Where the selection bar sits in the toolbar's leading slot, while rows are
+ * selected: it takes the leading group's place, so its count starts at the
+ * slot's start and its controls stand one gap apart.
+ *
+ * @param page - The page, rows selected.
+ * @returns The bar's place.
+ */
+export function selectionBarPlace(page: Page): Promise<SelectionBarPlace> {
+  return page.evaluate(() => {
+    const slot = document.querySelector('tm-search-host .tm-page-header__toolbar-start')!;
+    const style = getComputedStyle(slot);
+    const rtl = style.direction === 'rtl';
+    const box = slot.getBoundingClientRect();
+    const px = (value: string): number => Number.parseFloat(value) || 0;
+    // The slot's content edge at its inline start.
+    const edge = rtl
+      ? box.right - px(style.borderRightWidth) - px(style.paddingRight)
+      : box.left + px(style.borderLeftWidth) + px(style.paddingLeft);
+    const [count, actions, clear] = ['count', 'actions', 'clear'].map((part) =>
+      slot.querySelector(`[data-tm-selection-${part}]`)!.getBoundingClientRect(),
+    ) as [DOMRect, DOMRect, DOMRect];
+    const tenth = (value: number): number => Math.round(value * 10) / 10;
+    const space = (before: DOMRect, after: DOMRect): number =>
+      tenth(rtl ? before.left - after.right : after.left - before.right);
+    return {
+      gap: tenth(px(style.columnGap)),
+      start: tenth(rtl ? edge - count.right : count.left - edge),
+      spaces: [space(count, actions), space(actions, clear)],
+    };
+  });
+}

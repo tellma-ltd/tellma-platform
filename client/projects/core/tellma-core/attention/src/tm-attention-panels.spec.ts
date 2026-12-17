@@ -29,6 +29,7 @@ import {
   tmVersion,
 } from '../../src/attention/tm-attention.testing.util';
 import { tmAxeViolations, tmUseTheme, tmUseTokens } from '../../src/routes/tm-axe.testing.util';
+import { tmAnimationsEnded, tmEndInset, tmGapOf, tmSpaceBetween } from '../../src/routes/tm-layout.testing.util';
 
 // The bell's and the tray's panels in a whole test app entered into tenant
 // 17, through the app bar's buttons and their shortcuts: the badges from
@@ -725,6 +726,26 @@ describe("the bell's and the tray's panels", () => {
       await openedNotifications(rig);
       expect(callsTo(rig, 'inbox/read').map((call) => call.body)).toEqual([{ ids: [3] }]);
     });
+
+    for (const width of WIDTHS) {
+      it(`ends its header with More, one gap after Mark all as read and flush with the padding, at ${width} px`, async () => {
+        // The theme's tokens, so the header has its gap and its padding: without them both are none, and an extra item
+        // in the header would move nothing.
+        onTestFinished(tmUseTokens());
+        const rig = await setUpAt(width);
+        await rig.put('inbox', inbox());
+        await openBell(rig);
+        await tmSettle();
+        await tmAnimationsEnded();
+        const header = panelOf('bell').querySelector('.tm-attention-panel__header')!;
+        const [readAll, more] = [...header.querySelectorAll('button')].slice(-2);
+        expect(readAll!.textContent?.trim()).toBe('Mark all as read');
+        expect(more!.getAttribute('aria-label')).toBe('More options');
+        expect(tmGapOf(header)).toBe(4);
+        expect(tmSpaceBetween(readAll!, more!)).toBeCloseTo(4, 1);
+        expect(tmEndInset(more!, header)).toBeCloseTo(0, 1);
+      });
+    }
   });
 
   describe('the tray', () => {

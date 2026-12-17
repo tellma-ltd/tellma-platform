@@ -15,6 +15,7 @@ import {
   isRead,
   progressBar,
   searchField,
+  selectionBarPlace,
   settleRead,
   settled,
   tiles,
@@ -25,8 +26,9 @@ import {
 // Stable layout on the search page (spec 0030 §3.1, §3.2, §19): the title,
 // the tabs, the search field and the Filters button in row 1, and Refresh,
 // the pager and the view toggle in row 2's trailing group, keep their boxes
-// while rows are selected (the selection bar swaps the leading group alone),
-// while the user types and the read runs, and through a result of another
+// while rows are selected (the selection bar swaps the leading group alone,
+// its count at the slot's start and its controls one gap apart), while the
+// user types and the read runs, and through a result of another
 // total, a filter and an empty result, the pager's width and what it
 // moves aside (a known gap with a flow of its own, as is Clear below sm);
 // with the scrollbars shown, which headless Chromium hides unless told not
@@ -144,6 +146,15 @@ test.describe('search geometry', () => {
       await gridRows(page).first().locator('[data-tm-checkcell] [role="checkbox"]').click();
       await expect(page.locator('tm-search-host [data-tm-selection-count]')).toBeVisible();
       expect(await controlBoxes(page), 'while a row is selected').toEqual(base);
+      // The bar starts at the slot's start, its controls one gap apart. Below sm More's menu, whose element
+      // stays in the slot while the selection empties it, takes no place there.
+      const place = await selectionBarPlace(page);
+      expect(place.gap, "the slot's gap").toBeGreaterThan(0);
+      expect(place, 'the selection bar in its slot').toEqual({
+        gap: place.gap,
+        start: 0,
+        spaces: [place.gap, place.gap],
+      });
       // The row's checkbox clears it: below sm the pager's Next lies over the bar's Clear (its own flow, below).
       await gridRows(page).first().locator('[data-tm-checkcell] [role="checkbox"]').click();
       await expect(page.locator('tm-search-host [data-tm-selection-count]')).toHaveCount(0);

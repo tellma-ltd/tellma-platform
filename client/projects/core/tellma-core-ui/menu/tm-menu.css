@@ -8,9 +8,12 @@
 
 /* ---- Hosts ---- */
 
-/* The host renders nothing in-flow — the panel lives in the overlay. */
+/* The host generates no box: the panel opens beside its anchor or in the
+   overlay container, never inside the host, and the host holds nothing
+   else. So a menu placed among a flex or grid row's items is no item of
+   that row and adds no gap of its own. */
 .tm-menu {
-  display: block;
+  display: contents;
 }
 
 /* The row set adds no box of its own: its rows are the list's rows. */

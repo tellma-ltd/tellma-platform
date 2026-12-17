@@ -104,11 +104,9 @@ import { TmPageActionBarView } from './tm-page-action-bar-view';
     </ng-template>
   `,
   styles: `
-    /* The buttons are items of the header's end slot. The view's menu host draws nothing there (its panel is an
-       overlay) and is no item either, so it adds no slot gap the stand-in lacks and More ends flush in both. */
+    /* The buttons are items of the header's end slot. */
     tm-page-action-bar,
     tm-page-action-bar-view,
-    tm-page-action-bar-view > .tm-menu,
     .tm-page-action-bar__standin {
       display: contents;
     }

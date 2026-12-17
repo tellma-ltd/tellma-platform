@@ -90,6 +90,35 @@ class FormHost {
   readonly items: readonly TmMenuEntry[] = [{ id: 'a', label: 'Alpha', action: () => undefined }];
 }
 
+/**
+ * A row of controls with a gap between its items, as a toolbar lays them
+ * out: one menu sits between its trigger and the next button, and another
+ * ends the row.
+ */
+@Component({
+  imports: [TmMenu, TmMenuTrigger],
+  template: `
+    <div #row class="row">
+      <button type="button" #trigger [tmMenuTriggerFor]="menu">Options</button>
+      <tm-menu #menu [items]="items" aria-label="Options" />
+      <button type="button" #next>Next</button>
+      <tm-menu [items]="items" aria-label="Trailing" />
+    </div>
+  `,
+  styles: `
+    .row {
+      display: inline-flex;
+      gap: 10px;
+    }
+  `,
+})
+class RowHost {
+  readonly row = viewChild.required<ElementRef<HTMLElement>>('row');
+  readonly trigger = viewChild.required<ElementRef<HTMLButtonElement>>('trigger');
+  readonly next = viewChild.required<ElementRef<HTMLButtonElement>>('next');
+  readonly items: readonly TmMenuEntry[] = [{ id: 'a', label: 'Alpha', action: () => undefined }];
+}
+
 const macrotask = () => new Promise((resolve) => setTimeout(resolve, 0));
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -1371,5 +1400,32 @@ describe('tmMenuTriggerFor', () => {
     button.click();
     await settle(fixture);
     expect(host.menu().isOpen()).toBe(true);
+  });
+});
+
+describe('a menu among the items of a row', () => {
+  it('takes no place in the row, and its panel still opens at its trigger', async () => {
+    TestBed.configureTestingModule({ providers: [provideTellmaUi()] });
+    const fixture = TestBed.createComponent(RowHost);
+    await settle(fixture);
+    const host = fixture.componentInstance;
+    const row = host.row().nativeElement;
+    const trigger = host.trigger().nativeElement.getBoundingClientRect();
+    const next = host.next().nativeElement.getBoundingClientRect();
+
+    // The menus are no items of the row: one gap between the two buttons, and none after the last.
+    expect(next.left - trigger.right).toBe(10);
+    expect(row.getBoundingClientRect().width).toBeCloseTo(trigger.width + 10 + next.width, 3);
+    // Their elements draw no box at all.
+    expect(Array.from(row.querySelectorAll('tm-menu'), (menu) => menu.getClientRects().length)).toEqual([0, 0]);
+
+    // The panel shows below the trigger, from its start edge.
+    host.trigger().nativeElement.click();
+    await settle(fixture);
+    const shown = panel();
+    expect(shown?.checkVisibility()).toBe(true);
+    const box = shown!.getBoundingClientRect();
+    expect(box.left).toBeCloseTo(trigger.left, 0);
+    expect(box.top).toBeCloseTo(trigger.bottom, 0);
   });
 });

@@ -32,6 +32,8 @@ import { TM_SEARCH_STRINGS_AR } from '@tellma/locale-ar/search-strings';
 
 import { tmEntityDocs, tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil, tmWaitUntil } from '../../src/routes/tm-app.testing.util';
+import { tmUseTokens } from '../../src/routes/tm-axe.testing.util';
+import { tmAnimationsEnded, tmGapOf, tmSpaceBetween } from '../../src/routes/tm-layout.testing.util';
 import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import { TmSearchCell } from './tm-search-cell';
 import type { ɵTmSearchFilterPanelsApi } from './tm-search-filters-host';
@@ -2634,6 +2636,19 @@ describe('TmSearchHost', () => {
       await filters.back();
       expect(await filters.getColumnFilter()).toBeNull();
       expect(await filters.getAppliedLabels()).toEqual([expect.stringContaining('C-00')]);
+    });
+
+    it('leaves one gap between Add column filter and Advanced', async () => {
+      // The theme's tokens, so the popup's sections have their gap: without it it is none, and an extra item between
+      // the two would move nothing.
+      onTestFinished(tmUseTokens());
+      const { page } = await open('/17/customers');
+      await page.openFilters();
+      await tmAnimationsEnded();
+      const add = document.querySelector('[data-tm-filters-add]')!;
+      const advanced = document.querySelector('[data-tm-filters-advanced]')!.closest('.tm-search-filters__section')!;
+      expect(tmGapOf(add.parentElement!, 'block')).toBe(16);
+      expect(tmSpaceBetween(add, advanced, 'block')).toBeCloseTo(16, 1);
     });
 
     it('adds a column filter from Add column filter, staged until Apply', async () => {

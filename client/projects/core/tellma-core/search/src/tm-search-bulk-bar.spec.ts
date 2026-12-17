@@ -25,9 +25,12 @@ import { TmPageContextHarness, TmSearchPageHarness, tmTestEntities, type TmFakeA
 import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 import { TmConfirmHarness } from '@tellma/core-ui-testing';
 import { TmToasts } from '@tellma/core-ui/toast';
+import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { tmUseTokens } from '../../src/routes/tm-axe.testing.util';
+import { tmGapOf, tmLayoutItems, tmSpaceBetween, tmStartInset } from '../../src/routes/tm-layout.testing.util';
 import { ɵtmSearchBulkRunLoader } from './tm-search-bulk-bar';
 
 // The search page's selection bar and bulk actions over the entity rig's
@@ -417,6 +420,34 @@ describe("the search page's selection bar and bulk actions", () => {
       expect(await page.getSelectionText()).toBeNull();
       expect(await page.getCreate()).not.toBeNull();
       expect(document.activeElement?.closest('.tm-search-host__region')).not.toBeNull();
+    });
+
+    it("lines up its count, Actions and Clear selection one gap apart from the start of the toolbar's slot", async () => {
+      // The theme's tokens, so the toolbar's slot has its gap: without it it is none, and an extra item in the slot
+      // would move nothing.
+      onTestFinished(tmUseTokens());
+      // A page wide enough to hold the bar, whose slot clips what it cannot hold.
+      const viewport = [window.innerWidth, window.innerHeight] as const;
+      await browser.viewport(1280, 900);
+      onTestFinished(() => browser.viewport(...viewport));
+      // A menu page action loads More's menu, which stays in the slot while a selection empties it.
+      const review: TmSearchPageActionDeclaration = { id: 'acme.customer.review', labelKey: 'Acme_Review', group: 'menu', run: () => Promise.resolve() };
+      const { page } = await open({ customer: { ...CUSTOMER, pageActions: [review] }, labels: { en: { Acme_Review: 'Review' } } });
+      await tmSettleUntil(() => host().querySelector('.tm-search-host__more tm-menu') !== null, "More's menu loads");
+
+      await select(page, 0);
+      expect(host().querySelector('.tm-search-host__more tm-menu')).not.toBeNull();
+      // The slot's drawn items end with the bar. The test app runs without the app's global styles, so the stand-in of
+      // Export and Import, which they hide while rows are selected, still shows before it here.
+      const slot = host().querySelector('.tm-page-header__toolbar-start')!;
+      const drawn = tmLayoutItems(slot).filter((item) => item.getBoundingClientRect().width > 0);
+      const bar = ['count', 'actions', 'clear'].map((part) => host().querySelector(`[data-tm-selection-${part}]`));
+      expect(drawn.slice(-3)).toEqual(bar);
+      // An empty item among them would still take a gap, which would show as two between the drawn items around it.
+      expect(tmGapOf(slot)).toBe(8);
+      expect(tmStartInset(drawn[0]!, slot)).toBeCloseTo(0, 1);
+      const spaces = drawn.slice(1).map((item, index) => Math.round(tmSpaceBetween(drawn[index]!, item) * 10) / 10);
+      expect(spaces).toEqual(spaces.map(() => 8));
     });
 
     it('shows the short count below sm', async () => {

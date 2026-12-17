@@ -114,9 +114,8 @@ export const ɵtmSearchTransferLoader: {
   imports: [TmButton, TmIcon, TmMenu, TmMenuTrigger],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
-    /* The controls are items of the toolbar's own row; the Export menu's host, its panel in the overlay, takes no gap. */
-    :host,
-    tm-menu {
+    /* The controls are items of the toolbar's own row. */
+    :host {
       display: contents;
     }
   `,

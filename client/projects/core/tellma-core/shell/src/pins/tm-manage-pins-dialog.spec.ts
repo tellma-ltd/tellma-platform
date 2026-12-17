@@ -13,6 +13,8 @@ import { TmButtonHarness, TmMenuHarness, type TmModalHarness, TmReorderListHarne
 import { page } from 'vitest/browser';
 
 import { type TmAppRig, tmAppRig, tmNavigate, tmSettle, tmSettleUntil, TM_T17_DOCS } from '../../../src/routes/tm-app.testing.util';
+import { tmUseTokens } from '../../../src/routes/tm-axe.testing.util';
+import { tmAnimationsEnded, tmGapOf, tmSpaceBetween } from '../../../src/routes/tm-layout.testing.util';
 import { TM_PIN_LIMITS } from './tm-pin-rules';
 import { TmPins } from './tm-pins';
 
@@ -325,6 +327,18 @@ describe('the Manage pins dialog', () => {
     await tmSettle();
     expect(document.querySelector('tm-manage-pins-dialog')).toBeNull();
     expect(document.activeElement).toBe(document.getElementById('tm-main'));
+  });
+
+  it("leaves one gap between the list's scroller and the bar's switch", async () => {
+    // The theme's tokens, so the dialog's column has its gap: without them it is none, and an extra item between the
+    // two would move nothing.
+    onTestFinished(tmUseTokens());
+    await open();
+    await tmAnimationsEnded();
+    const body = dialog().querySelector('.tm-manage-pins__body')!;
+    const toggle = dialog().querySelector('.tm-manage-pins__switch')!;
+    expect(tmGapOf(dialog(), 'block')).toBe(12);
+    expect(tmSpaceBetween(body, toggle, 'block')).toBeCloseTo(12, 1);
   });
 
   it("holds Save and the bar's switch while the tenant is frozen", async () => {

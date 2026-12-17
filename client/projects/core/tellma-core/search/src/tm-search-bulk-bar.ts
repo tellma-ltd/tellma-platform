@@ -164,13 +164,6 @@ interface TmBulkPlan {
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
-
-    /* The Actions menu's element is no item of the row, so Actions and Clear selection keep the toolbar's one gap;
-       its panel opens in the top layer. */
-    tm-menu {
-      display: none;
-    }
-
   `,
   template: `
     @if (count() > 0) {

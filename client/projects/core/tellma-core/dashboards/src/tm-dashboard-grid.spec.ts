@@ -18,6 +18,8 @@ import {
 } from '@tellma/core';
 
 import { tmAppRig, tmAssignmentsTestRoute, tmGatedCoreWidget, tmNavigate, tmSettle } from '../../src/routes/tm-app.testing.util';
+import { tmUseTokens } from '../../src/routes/tm-axe.testing.util';
+import { tmEndInset, tmGapOf } from '../../src/routes/tm-layout.testing.util';
 import { TmDashboardGrid } from './tm-dashboard-grid';
 import { injectTmWidget, type TmWidgetContext } from './tm-widget-context';
 
@@ -658,6 +660,19 @@ describe('the dashboard grid', () => {
     fixture.componentInstance.presenting.set(true);
     await tmSettle();
     expect(tile!.querySelector('.tm-dashboard-tile__options')).toBeNull();
+  });
+
+  it("ends a tile's options button flush with its header's end, where a list's View all ends", async () => {
+    // The theme's tokens, so the header's actions have their gap: without them it is none, and an extra item after the
+    // button would move nothing.
+    onTestFinished(tmUseTokens());
+    const fixture = await render([{ key: 'ar', type: 'acme.reporting', x: 0, y: 0, w: 6, h: 6 }]);
+    const [tile] = tiles(fixture);
+    const options = tile!.querySelector('.tm-dashboard-tile__options')!;
+    const actions = options.closest('.tm-card__actions')!;
+    expect(tmGapOf(actions)).toBe(4);
+    expect(tmEndInset(options, actions)).toBeCloseTo(0, 1);
+    expect(tmEndInset(options, options.closest('.tm-card__heading-row')!)).toBeCloseTo(0, 1);
   });
 
   it("ticks every tile's body on refreshAll, each clearing what it shows first", async () => {

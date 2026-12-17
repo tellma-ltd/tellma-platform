@@ -14,6 +14,8 @@ import { TmMenuTriggerHarness } from '@tellma/core-ui-testing';
 import { page } from 'vitest/browser';
 
 import { tmAppRig, tmNavigate, tmSettleUntil, tmTestMembership, type TmAppRig, type TmAppRigOptions } from '../../../src/routes/tm-app.testing.util';
+import { tmUseTokens } from '../../../src/routes/tm-axe.testing.util';
+import { tmEndInset, tmGapOf, tmSpaceBetween } from '../../../src/routes/tm-layout.testing.util';
 import { TM_SHELL_BRAND_RATIOS } from '../frame/tm-shell-frame';
 
 // The tenantless shell's app bar, on the picker and the signed-out page:
@@ -165,6 +167,31 @@ describe('the tenantless shell', () => {
             [...document.querySelectorAll<HTMLElement>(selector)].map((element) => element.getClientRects().length > 0 && element.getBoundingClientRect().width > 1);
           expect(shown('.tm-tenantless-shell__narrow')).toEqual([narrow, narrow]);
           expect(shown('.tm-tenantless-shell__wide')).toEqual([!narrow, !narrow]);
+        } finally {
+          await page.viewport(...viewport);
+        }
+      });
+    }
+
+    // The bar's gap narrows below sm; at either width the menus take no place of their own in the bar.
+    for (const [width, gap] of [
+      [575, 6],
+      [576, 8],
+    ] as const) {
+      it(`keeps one gap between the language and account buttons, and ends the account's at the padding, at ${width} px`, async () => {
+        // The theme's tokens, so the bar has its gap and its padding: without them both are none from sm, and an extra
+        // item in the bar would move nothing.
+        onTestFinished(tmUseTokens());
+        const viewport = [window.innerWidth, window.innerHeight] as const;
+        await page.viewport(width, 900);
+        try {
+          await open('/tenants', { languages: [tmEnglish(), ARABIC] });
+          const bar = document.querySelector('.tm-tenantless-shell__bar')!;
+          const [language, account, ...rest] = bar.querySelectorAll('.tm-tenantless-shell__button');
+          expect(rest).toEqual([]);
+          expect(tmGapOf(bar)).toBe(gap);
+          expect(tmSpaceBetween(language!, account!)).toBeCloseTo(gap, 1);
+          expect(tmEndInset(account!, bar)).toBeCloseTo(0, 1);
         } finally {
           await page.viewport(...viewport);
         }

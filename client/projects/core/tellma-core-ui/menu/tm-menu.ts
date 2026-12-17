@@ -95,6 +95,10 @@ const openMenuStack: TmMenu[] = [];
  * Rows are 30px tall, and 44px on viewports narrower than 576px, where
  * they are pressed with a finger.
  *
+ * The element itself draws no box: the panel opens at its anchor, in the
+ * top layer, so the element can sit anywhere, among a toolbar's controls
+ * included, and takes no place there.
+ *
  * @tmGroup overlay
  * @tmA11yNotes role="menu" with menuitem, menuitemcheckbox and
  *   menuitemradio rows on a roving tabindex; focus lands on the first row

@@ -22,6 +22,8 @@ import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { tmUseTokens } from '../../src/routes/tm-axe.testing.util';
+import { tmEndInset, tmGapOf } from '../../src/routes/tm-layout.testing.util';
 
 // The report studio on a routed app with a scripted server, over the
 // recorded customer model: create mode at /reports/new with ?root= (clean)
@@ -490,6 +492,23 @@ describe('the report studio', () => {
         expect(await harness.getKind()).toBe(kind);
         expect(unnamed()).toBe(0);
       }
+    });
+
+    it('gives the split the rest of its region, down to its end', async () => {
+      // The theme's tokens, so the studio's column has its gap: without it it is none, and an extra item after the
+      // split would take nothing from it.
+      onTestFinished(tmUseTokens());
+      await start();
+      await open('/17/reports/new?root=acme.Customer');
+      const studio = document.querySelector<HTMLElement>('tm-report-studio')!;
+      // The studio fills the page's body region, which the test app, run without the app's page styles, leaves with no
+      // height: the studio takes one of its own here.
+      studio.style.blockSize = '600px';
+      await tmSettle();
+      const split = studio.querySelector('.tm-report-studio__split')!;
+      expect(tmGapOf(studio, 'block')).toBe(8);
+      expect(studio.getBoundingClientRect().height).toBe(600);
+      expect(tmEndInset(split, studio, 'block')).toBeCloseTo(0, 1);
     });
 
     it("prefixes a copy's titles with Copy of", async () => {
