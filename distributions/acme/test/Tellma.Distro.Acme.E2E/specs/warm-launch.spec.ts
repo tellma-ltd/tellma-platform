@@ -28,7 +28,16 @@ import {
 import { deleteDashboards, saveSalesOverview, tilesSettled } from '../support/dashboards';
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import { DETAILS, customerId, firstRow, invoiceId, landed } from '../support/details';
-import { type AcmeShift, describeShifts, recordShifts, settledShifts } from '../support/layout';
+import {
+  type AcmeBoxMove,
+  type AcmeShift,
+  describeBoxMoves,
+  describeShifts,
+  recordBoxMoves,
+  recordShifts,
+  settledBoxMoves,
+  settledShifts,
+} from '../support/layout';
 import { deleteReports, freshTitle, reportSettled, saveReport } from '../support/reports';
 import { gridRows, settled } from '../support/search';
 
@@ -458,12 +467,13 @@ test.describe('warm launch', () => {
 // The report pages, as an administrator, who reads the credit exposure report.
 test.describe('warm launch, report pages', () => {
   test.beforeEach(async ({ page, cast, browserName }) => {
-    // WebKit's service worker fetches the shell's files one by one (271 of them) several times
-    // slower than Chromium's and Firefox's, about 45 s against 4 and 7 on a developer's machine, and
-    // over a minute on a busy one: the test and the warm-up's steps get the time it takes there.
-    const webkit = browserName === 'webkit';
-    test.slow(webkit, "WebKit's worker caches the shell slowly");
-    const timeout = webkit ? 150_000 : undefined;
+    // The service worker fetches the shell's files one by one (271 of them). Measured on Windows,
+    // that takes about 4 s in Chromium, 7 s in Firefox and 45 s in WebKit, and over a minute in
+    // WebKit on a busy machine. The Linux runners' engines were not measured: the same mechanism,
+    // on slower machines, is assumed. So Firefox and WebKit get the slow test's time, and WebKit's
+    // warm-up steps their own longer limit.
+    test.slow(browserName !== 'chromium', "the engine's worker caches the shell slowly");
+    const timeout = browserName === 'webkit' ? 150_000 : undefined;
     await signInAs(page, cast.admin);
     await warmUp(page, '/tenants', timeout);
     await warmUp(page, '/1', timeout);
@@ -482,16 +492,34 @@ test.describe('warm launch, report pages', () => {
       // page then stalls unanswered until the test times out.
       const quarantine = report.kind === 'list' && step === 'shift' ? ' @quarantine' : '';
       // The coded page's no-shift test also runs in Firefox and WebKit: its action bar's swap from
-      // stand-in to buttons rests on each engine's own style invalidation. The skeleton's one-second
-      // budget is Chromium's alone.
+      // stand-in to buttons rests on each engine's own style invalidation. Only Chromium reports
+      // layout shifts, so the title row, the action bar's slot and its first button are also
+      // sampled in every frame, in every engine, and must not move once drawn. The skeleton's one-second budget is
+      // Chromium's alone.
       const engines = report.kind === 'coded' && step === 'shift' ? ' @cross-engine' : '';
       const title =
         step === 'skeleton'
           ? `${report.name} shows its chrome and skeleton within a second with every server request held`
           : `${report.name} draws its output in place of its skeleton with no shift${quarantine}${engines}`;
-      test(title, async ({ page }) => {
-        await warmReportPage(page, report.kind, step);
+      test(title, async ({ page, browserName }) => {
+        const shiftsReported = browserName === 'chromium';
+        await warmReportPage(page, report.kind, step, shiftsReported);
         if (step === 'skeleton') {
+          return;
+        }
+
+        // The coded page's title row, action bar slot and first button, held still in every engine.
+        // The view's buttons land one slot gap from the stand-in's, as the view's More menu host is
+        // one more item of the slot: a known gap, allowed once (none when the view draws before the
+        // stand-in is ever drawn), and every other move fails.
+        if (report.kind === 'coded') {
+          const moves = await settledBoxMoves(page);
+          const known = moves.filter(isMenuGapMove);
+          expect(known.length, `${page.url()}: ${describeBoxMoves(known)}`).toBeLessThanOrEqual(1);
+          const departures = moves.filter((move) => !isMenuGapMove(move));
+          expect(departures, `${page.url()}: ${describeBoxMoves(departures)}`).toEqual([]);
+        }
+        if (!shiftsReported) {
           return;
         }
 
@@ -520,7 +548,7 @@ test.describe('warm launch, report pages', () => {
     page,
   }) => {
     await page.setViewportSize(TABS_MENU_VIEWPORT);
-    await warmReportPage(page, 'list', 'shift');
+    await warmReportPage(page, 'list', 'shift', true);
     await expect(page.locator('main tm-search-tabs-menu [data-tm-tabs]')).toBeVisible();
     const shifts = await settledShifts(page);
     expect(
@@ -534,7 +562,7 @@ test.describe('warm launch, report pages', () => {
   test("the stored pivot's page draws its title in place of its placeholder with no shift", async ({
     page,
   }) => {
-    await warmReportPage(page, 'stored', 'shift');
+    await warmReportPage(page, 'stored', 'shift', true);
     const moves = sourcesWhere(await settledShifts(page), inTitleRow);
     // The pin covers the shift's assertion alone: a failure in the steps before it fails the
     // test as usual.
@@ -604,6 +632,41 @@ function withoutBandAppearance(shifts: readonly AcmeShift[]): AcmeShift[] {
 }
 
 /**
+ * The coded report page's header boxes held still through its warm launch in
+ * every engine: the title row, the end slot the action bar draws in, and the
+ * first button drawn there, its stand-in's and then its view's. The buttons
+ * are packed against the slot's end, so a set of another width, or both sets
+ * drawn at once, moves the first.
+ */
+const CODED_HEADER_BOXES = [
+  'main tm-page-header .tm-page-header__title-row',
+  'main tm-page-header .tm-page-header__title-row > .tm-page-header__end',
+  'main tm-page-header .tm-page-header__title-row > .tm-page-header__end button',
+] as const;
+
+/**
+ * Whether a box move is the coded page's known one: its action bar's first
+ * button moved along the row by the header slot's 8 px gap, keeping its size
+ * and its line, as the view's buttons replace the stand-in's.
+ *
+ * @param move - The move.
+ * @returns Whether it is the known move.
+ */
+function isMenuGapMove(move: AcmeBoxMove): boolean {
+  if (move.selector !== CODED_HEADER_BOXES[2] || move.to === '(gone)') {
+    return false;
+  }
+  const from = rectOf(move.from);
+  const to = rectOf(move.to);
+  return (
+    Math.abs(Math.abs(to.x - from.x) - 8) < 0.5 &&
+    to.y === from.y &&
+    to.width === from.width &&
+    to.height === from.height
+  );
+}
+
+/**
  * A box as a shift's source gives it, `x,y widthxheight`, parsed.
  *
  * @param rect - The box's text.
@@ -619,16 +682,19 @@ function rectOf(rect: string): { x: number; y: number; width: number; height: nu
  * with every server request held: a few times, asserting the median time to
  * its chrome and skeleton, for the skeleton's step; once, for the shift's
  * step, which then releases the requests and waits for the output or the
- * rows, its shifts recorded from the warm open on.
+ * rows, its shifts recorded from the warm open on (and, on the coded
+ * report's page, its header's boxes).
  *
  * @param page - The page, signed in.
  * @param kind - Which page: the stored pivot's, the coded report's or the reports page.
  * @param step - Which step.
+ * @param shiftsReported - Whether the engine reports layout shifts, which are then recorded.
  */
 async function warmReportPage(
   page: Page,
   kind: 'stored' | 'coded' | 'list',
   step: 'skeleton' | 'shift',
+  shiftsReported: boolean,
 ): Promise<void> {
   // --- The page once, so the device remembers it ---
   const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
@@ -649,7 +715,12 @@ async function warmReportPage(
   } else {
     await reportSettled(page);
   }
-  await recordShifts(page);
+  if (shiftsReported) {
+    await recordShifts(page);
+  }
+  if (kind === 'coded') {
+    await recordBoxMoves(page, CODED_HEADER_BOXES);
+  }
 
   // --- Warm, with every server request held: timed a few times, or once to watch it land ---
   const hold = await holdNetwork(page);

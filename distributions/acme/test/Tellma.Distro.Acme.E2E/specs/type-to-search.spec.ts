@@ -6,7 +6,7 @@
 import type { Page } from '@playwright/test';
 import { signInAs, tmBootFacts, warmUp } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorkerOffChromium, expect, test } from '../support/acme';
 import { FIRST_CUSTOMER, readsBeforeBarrier, recordEntityReads } from '../support/entity';
 import {
   codeOf,
@@ -73,6 +73,9 @@ async function paste(page: Page, text: string): Promise<void> {
 }
 
 test.describe('type-to-search', () => {
+  // Chromium warms the app up and keeps the worker; Firefox and WebKit boot it cold without one.
+  blockServiceWorkerOffChromium();
+
   test.beforeEach(async ({ page, cast, browserName }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signInAs(page, cast.user);
@@ -80,9 +83,9 @@ test.describe('type-to-search', () => {
       // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
       await warmUp(page, '/1');
     } else {
-      // Firefox and WebKit boot the app without the warm-up. Both register the worker behind the
-      // host's development certificate, but WebKit's caches the shell's files several times slower
-      // than Chromium's (most of a minute), which a flow about the engine's own editing need not wait for.
+      // Firefox and WebKit boot the app cold, their worker blocked above: Playwright neither
+      // reports nor routes a worker's requests in those engines, and this flow reads the
+      // customers reads the page sends.
       await page.goto('/1');
       await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
     }

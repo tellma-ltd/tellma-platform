@@ -5,7 +5,7 @@
 
 import { type Page } from '@playwright/test';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorkerOffChromium, expect, test } from '../support/acme';
 import {
   customerId,
   DETAILS,
@@ -95,6 +95,9 @@ async function save(page: Page, segment: string): Promise<void> {
 }
 
 test.describe('details files', () => {
+  // Chromium warms the app up and keeps the worker; Firefox and WebKit boot it cold without one.
+  blockServiceWorkerOffChromium();
+
   test("a customer's picture is picked, fitted and saved, then replaced @cross-engine", async ({
     page,
     cast,

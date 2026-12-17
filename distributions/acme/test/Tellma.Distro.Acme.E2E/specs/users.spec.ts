@@ -13,7 +13,7 @@ import {
   shortenWindow,
   withPasskey,
 } from '../support/admin';
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { type AcmeLanguage, blockServiceWorkerOffChromium, expect, test } from '../support/acme';
 import { DETAILS, customerId, firstRow, landed, openTenant } from '../support/details';
 import { animationsFinished } from '../support/entity';
 
@@ -145,6 +145,9 @@ async function chooseKind(page: Page, kind: string): Promise<void> {
 }
 
 test.describe('users', () => {
+  // Chromium warms the app up and keeps the worker; Firefox and WebKit boot it cold without one.
+  blockServiceWorkerOffChromium();
+
   test('the sample New user shows its badge and its scheduled and ended memberships @cross-engine', async ({
     page,
     cast,

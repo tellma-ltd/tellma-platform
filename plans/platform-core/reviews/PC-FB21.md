@@ -180,3 +180,232 @@ All runs are local, on Windows, against the slot's container database.
       appear, while the core build and `api:check` ran beside the suite.
     - Both passed when rerun alone at `--repeat-each 3`: 15 of 15.
     - Their chromium twins and every other stored-page test passed in the same run.
+
+## Review 1
+
+### Findings
+
+Reviewed by reading only, under D-424: I ran no builds, tests, e2e or size builds. I read commit
+667026fc's diff, the two product files and the touched specs in full, spec 0034 §2.2, §3, §6.2 and
+§10.1, PLAN.md §6-§7, the Acme Playwright config, `ci.yml` and `nightly-tier.yml`.
+
+Checked and found sound (no finding):
+
+- **PC-F232 layout.** `:host` rules replace the three dead class-on-host rules. On the coded page,
+  the chain main → `tm-route-host` (100%) → `tm-coded-report-page` (100%) → body (flex column,
+  100%) is definite. The header is `flex: none`. The report host, in page mode, is
+  `flex: 1 1 auto; block-size: 100%; min-block-size: 0`, so it shrinks to H minus the header. On
+  the stored page, the body's 100% resolves against `tm-report-page`'s `100cqb`. The body's other
+  children there are `ng-template`s, so the report host is still the only box, at the band's
+  visible height. PC-F230 is not undone, and pivot-sticky's saved-pivot test still guards it.
+- **Print.** `main` becomes `block-size: auto`, so every percentage down the chain falls back to
+  auto, as before.
+- **RTL, narrow widths and focus order.** RTL uses only logical properties. At narrow widths the
+  header keeps its height (`flex: none`) and the output takes what is left. The focus order is
+  unchanged because the DOM is unchanged.
+- **Other embedders.** Only `TmReportPage` and `TmCodedReportPage` render
+  `tm-report-page-body`. The dashboard, the studio and the widgets use `tm-report-host` directly,
+  so they are untouched.
+- **New tests.** The new unit test fails on the base (the implementer reports 1684 against 1072).
+  The new e2e test fails on the base at "the page overflows".
+- **The deviation.** A Summary with 40 made-up rows in the server's own columns is a fair test of
+  §3.3 and §10.1. The coded page's layout does not depend on the report's kind, and the run still
+  goes to the server (`route.fetch()`).
+- **Primary bundle.** Nothing reaches the core primary graph. The changed product files are
+  `@tellma/core/reports`, which `tm-route-hosts.ts:143` loads only through dynamic `import()`, and
+  the `tm-report-page-body` deferred chunk. The rest is `core-testing/e2e` (Node only) and Acme e2e
+  code. The `corePrimaryFirstFrame` overrun (56.60) is the base's and is not this batch's.
+- **CI timing.** The PR tier runs only `chromium` and `chromium-ar`
+  (`ci.yml:444`). There `test.slow()` and the 150 s timeout are off, so the 22-minute global
+  timeout and D-542's three shards are unaffected. The new Firefox and WebKit runs land only in
+  `nightly-tier.yml:411` (the 60-minute `acme-e2e` job, which has no global timeout). A WebKit
+  worst case of 2 × 180 s with CI's one retry fits there.
+
+**R1-1 (major) The new `@cross-engine` no-shift test cannot see a shift in Firefox or WebKit, so
+it passes there whatever the layout does.**
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/warm-launch.spec.ts:484-487`, with
+`support/layout.ts:81-125`.
+- *Why.* `recordShifts` observes `PerformanceObserver` entries of type `layout-shift`. That is the
+  Layout Instability API, which only Chromium implements. MDN's browser-compat-data
+  (`api/LayoutShift.json`) lists Chrome 77 and `version_added: false` for both Firefox and
+  Safari. On an unsupported type, `observe()` only warns on the console, so `__acmeShifts` stays
+  `[]`. `toEqual([])` then passes in Firefox and WebKit for any layout.
+- *What the tag adds.* It proves only that a warm launch of the coded page completes in those
+  engines. PC-FB17's C6 asked for cross-engine evidence of the action bar's stand-in swap. The
+  inline comment at 484-486 claims exactly that ("its action bar's swap from stand-in to buttons
+  rests on each engine's own style invalidation"), and the commit message lists the 6 of 6 Firefox
+  and WebKit passes as evidence. The test cannot fail on that rule in those engines.
+- *Cost.* Up to about 3 minutes of WebKit time per nightly for no measurement.
+- *Failure scenario.* A Firefox-only or WebKit-only regression of the hidden-view rule, where the
+  stand-in and the buttons are both laid out for a frame, passes the nightly.
+- *Suggested fix.*
+  - Make `recordShifts` fail loudly when `PerformanceObserver.supportedEntryTypes` lacks
+    `'layout-shift'`, so no cross-engine test can pass this way by accident.
+  - Then do one of two things:
+    - (a) Off Chromium, record geometry directly. An init script samples the boxes of
+      `tm-page-action-bar`, `main tm-page-header` and the report output every animation frame from
+      commit to settle, and the test asserts that none moves after its first non-empty frame.
+    - (b) Drop the tag. Record in the comment, and in PC-F235's outcome, that warm launch now runs
+      on WebKit (with the `warmUp` timeout kept for future flows), but that the zero-shift
+      assertion is Chromium-only because the other engines lack the API.
+  - Settling which engines expose the API takes a one-line probe
+    (`PerformanceObserver.supportedEntryTypes`) in Playwright's Firefox and WebKit builds. Only a
+    run can confirm it.
+
+**R1-2 (minor) Firefox gets no extra time, though it measured 41-46 s of its 60 s.**
+`warm-launch.spec.ts:464-466`.
+- *Why.* `test.slow()` and the 150 s `warmUp` timeout apply only to WebKit. The review notes
+  measure the coded no-shift test at 41 to 46 s on Firefox, against the 60 s test timeout, on this
+  Windows machine.
+- *Failure scenario.* D-542 measured Linux runners at 1.49x to 1.71x slower than normal on bad
+  days. At 1.49x, 46 s becomes about 69 s, so the Firefox run times out in the nightly's
+  cross-engine step, and its retry likely does too. That is a red nightly unrelated to the
+  product.
+- *Suggested fix.* Call `test.slow(browserName !== 'chromium', …)`, keeping the 150 s `warmUp`
+  timeout for WebKit only. Or say why Firefox's margin suffices.
+- If R1-1 is resolved by dropping the tag (option b), this finding falls away.
+
+**R1-3 (minor) Windows-only findings are written as general facts, and the Linux case is
+untested though it could be.**
+- *Where.* `distributions/acme/test/Tellma.Distro.Acme.E2E/README.md:296-303` states that Firefox
+  and WebKit "register the worker behind the development certificate too … and `warmUp` completes
+  in both". `warm-launch.spec.ts:461-463` gives the per-engine figures in the same general form.
+- *Evidence.* All of it comes from Windows: Playwright's WinCairo WebKit and Windows Firefox. The
+  probes that measured it are not committed. The nightly runs Linux (WPE/GTK WebKit), which is
+  where PC-FB17's C6 assumption has to hold. The implementer's own open risk says so.
+- *Assessment.* The timing mechanism (sequential prefetch, about 160 ms a file in WebKit's
+  worker) is measured directly on Windows. It is only inferred for Linux.
+- *Failure scenario.* Linux WebKit refuses the worker, or installs it slower still. The nightly
+  then fails in `warmUp`, and the README sends the next reader after the wrong cause.
+- *Suggested fix.*
+  - Qualify both texts with "on Windows" until Linux confirms.
+  - Better: confirm before landing. `nightly-tier.yml`'s `acme-e2e` job accepts a
+    `workflow_dispatch` on `pc/` branches (line 364). Dispatch it on `pc/PC-FB21` and cite the run.
+    This needs Ahmad's or the orchestrator's go-ahead under the CI rules.
+
+**R1-4 (minor) The corrected comments on the cold boot off Chromium give WebKit's reason for
+Firefox too, and leave a worker prefetching under the flow.**
+`specs/type-to-search.spec.ts:83-85` and `support/details.ts:319-321`.
+- *Firefox.* Both comments now say Firefox and WebKit skip the warm-up because WebKit's worker is
+  slow. Firefox's warm-up takes about 7 s, so that does not explain Firefox's branch.
+- *The worker.* The comments now admit that the worker does register in these flows. Without the
+  warm-up, it prefetches the shell in the background while the flow runs: about 45 s in WebKit,
+  by this batch's own figures. The README's "Writing flows" rule (README.md:283-290) says such a
+  worker "holds the test's next lazy chunk behind that prefetch". It says a flow that neither warms
+  up nor is about the worker should call `blockServiceWorker()`. These flows do neither.
+- *Failure scenario.* A WebKit `@cross-engine` flow here waits on a lazy chunk, such as the
+  customers page from `/1/customers`, behind the prefetch. It then outruns the WebKit project's
+  15 s expect timeout intermittently. Behaviour is unchanged by this commit, but the comments now
+  describe the hazard without handling it.
+- *Suggested fix.* Off Chromium, block the worker in these describes (for example
+  `test.use({ serviceWorkers: … })` keyed on the project, or a `browserName` fixture override). Or
+  say in the comment why the prefetch cannot hold these flows' chunks. Give Firefox its own
+  reason, or none if the branch exists only for WebKit.
+
+**R1-5 (minor) `lint:test` is missing from the tests run.**
+PLAN.md §7.1 item 4 lists `lint:test` among the touched client packages' gates. The commit
+message and "Tests run" list lint, typecheck, typecheck:emitted, tokens:check, build, size:check,
+test, api:check and docs:build, but not `lint:test`. The batch touches no `client/tools` code, so
+the risk is low. Still, the list is what reviewers check.
+- *Suggested fix.* Run `pnpm run lint:test` in `client`, or state why it was skipped.
+
+### Responses
+
+**R1-1: fixed, option (a). The check found a real shift.**
+- `recordShifts` (`support/layout.ts`) now asks the page for
+  `PerformanceObserver.supportedEntryTypes`. When `layout-shift` is missing, it throws and names
+  `recordBoxMoves` as the way to go. No test can now pass on an empty record in Firefox or WebKit.
+  `warmReportPage` records shifts only where Chromium runs, and the shift assertion runs only
+  there. The guard sits in front of every existing caller. Each caller is Chromium-only and
+  reaches the guard on a settled page. The callers' specs pass once on chromium: `layout-shift`,
+  `shell-layout`, `home-geometry`, `attention-layout`, `dashboard-geometry` and `pivot-sticky`
+  (33 passed, 7 skipped).
+- New in `support/layout.ts`: `recordBoxMoves(page, selectors)`, `settledBoxMoves` and
+  `describeBoxMoves`. An init script finds each selector's first match drawn with a size, in every
+  frame. Once that box is drawn, any frame that draws it at another place or size, or not at all,
+  counts as a move. Each sample is taken at the right moment of the frame:
+  - A hidden sentinel's width flips in every animation frame.
+  - Its `ResizeObserver` callback takes the sample.
+  - That callback runs after the frame's layout, after every `requestAnimationFrame` callback
+    (Angular's included), and before the paint.
+
+  So a state drawn for a single frame is seen. A plain `requestAnimationFrame` sample would miss a
+  state that a callback queued after it draws.
+- The coded no-shift test samples three boxes in every engine: the title row, the end slot, and
+  the first button drawn in that slot. The buttons are packed against the slot's end, and the slot
+  takes the row's free space. So the slot's own box is blind to a stand-in of another width, or to
+  both sets drawn at once. The first button sees both.
+- Proof that it fails, with uncommitted test-only patches. The deliberate shifts were made with a
+  `MutationObserver`, in the frame the view's drawn class lands, and undone after the next paint.
+  Both patches failed on chromium, firefox and webkit:
+  - The end slot given `margin-inline-end: 12px`: recorded as `1070.6x30.0 -> 1058.6x30.0` and back.
+  - The view's first button given `margin-inline-end: 12px` (the slot's box does not change):
+    recorded as `1021.7 -> 1009.7 -> 1021.7`.
+- **A real shift, found in all three engines.** As the view replaces the stand-in, every action
+  bar button moves 8 px toward the row's start, from 1029.7 to 1021.7 in English.
+  - The cause, measured: the view's `<tm-menu>` host is `display: block`, at zero width, as the
+    end slot's last flex item. The stand-in has no such item. So the view adds one slot gap
+    (`--page-header-gap`, 8 px), and its More button ends 8 px short of the slot's end, where the
+    stand-in's is flush.
+  - Chromium's layout-shift record misses it, because the moving buttons are new elements, not
+    moved ones.
+  - The details hatch's unit test also misses it, because it compares the end slot's box.
+  - The bar is shared, so this likely affects every page that has the action bar. That is a
+    product fix in `@tellma/core/details`, outside this batch, so I did not make it.
+  - The test allows that one move, at most once, by its exact signature (`isMenuGapMove`: the first
+    button, the same size and line, moved 8 px along the row). It allows "at most once" because, in
+    one WebKit run, the view drew before the stand-in was ever drawn. Every other move fails.
+  - Proposed as a new finding for the orchestrator.
+- The inline comment now says the test samples three boxes and allows the one move. The fix1
+  commit message corrects the first commit's evidence claim: the earlier Firefox and WebKit passes
+  showed only that a warm launch completes there.
+
+**R1-2: fixed.** `test.slow(browserName !== 'chromium')` gives Firefox and WebKit 180 s. The
+150 s `warmUp` step limit stays WebKit's only. Firefox measured 28 to 42 s here, so 180 s leaves
+room for the 1.5x to 1.7x slower Linux runners (D-542).
+
+**R1-3: fixed, without dispatching anything.** The e2e README and the inline comment in
+`warm-launch.spec.ts` now say:
+- the worker registration, the timings and the mechanism were measured on Windows;
+- the Linux runners' engines, WebKit's WPE port among them, were not measured;
+- the same mechanism, on slower machines, is assumed.
+
+**R1-4: fixed.** New helper in `support/acme.ts`: `blockServiceWorkerOffChromium()`. It uses the
+function form of `test.use({ serviceWorkers })`, keyed on `browserName`, as `outgoing-emails`
+already does.
+- `type-to-search` calls it, and so does every cross-engine spec that opens the tenant through
+  `openTenant`: `access`, `centers`, `details-files`, `details-keyboard`, `my-settings`, `settings`
+  and `users`. None of their cross-engine tests is about the worker or warms up off Chromium.
+- The comments now give one reason that holds for both engines. Playwright neither reports nor
+  routes a worker's requests in Firefox and WebKit, and these flows route or record the page's
+  requests. With the worker blocked there is nothing to warm, so those engines boot cold. That
+  replaces the WebKit-speed reason, which did not explain Firefox.
+- The README rule now names the helper.
+
+**R1-5: fixed.** `pnpm run lint:test`: 53 files, 604 tests, all pass.
+
+**Reruns for fix1** (the Acme Release build as the webroot, `--retries 0`):
+- Client `lint`, `typecheck` and `api:check`, each run alone; `lint:test`; Acme E2E `lint` and
+  `typecheck`. Results are in the fix1 commit.
+- Every changed e2e file passes the client's prettier with the client's config.
+- **Acme Release build:** exit 0. initialJs 245.34, searchRoute 120.48, detailsRoute 92.30.
+  `corePrimaryFirstFrame` is 56.60 KB = **57,956 B gzip**, against an error line of 57,958.4 B.
+  The first commit's build measured 57,959 B, and the base 31abc228's the same, which failed.
+  fix1 changes no product code, so the difference is the hash wiggle.
+- **`warm launch, report pages`**, 4 projects, repeat 3 (after the pin's at-most-once
+  correction): 38 passed, 4 failed.
+  - The coded no-shift test passed everywhere: chromium and chromium-ar 6 of 6, firefox 3 of 3
+    (28 to 31 s), webkit 3 of 3 (1.0 to 1.1 min).
+  - The 4 failures were Chromium skeleton timing tests over their 1 s budget: medians of 1009,
+    1117, 1284 and 1875 ms. This is the known load-sensitive class (PC-FB17 saw 1011 and 1063).
+    Those tests' path through `warmReportPage` changed only by a flag.
+  - The run before the correction: 40 passed, 2 failed. One was a skeleton median of 1017 ms. The
+    other was the single WebKit run with no known move, which led to the at-most-once correction.
+- **Type-to-search and the seven `openTenant` specs**, 4 projects, repeat 3: 228 passed,
+  21 skipped, 4 did not run, 5 failed.
+  - Firefox and WebKit: all 84 passed, with the worker now blocked.
+  - The 5 failures are Chromium-only, where the change resolves to the default `'allow'`:
+    - `centers` "opens as a tree" (3 runs) times out on the treegrid. It fails the same way, 3 of
+      3, with this branch's previous `centers.spec.ts`, so it predates fix1.
+    - `users` "the expiring auditor's membership" (@nightly, 2 runs): the repeats share one user
+      and its minute-and-a-half window.

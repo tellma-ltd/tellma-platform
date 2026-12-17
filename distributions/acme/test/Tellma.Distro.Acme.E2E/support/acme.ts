@@ -431,6 +431,25 @@ export function blockServiceWorker(): void {
 }
 
 /**
+ * Blocks the service worker in Firefox and WebKit, and keeps it in Chromium,
+ * for the tests of the file, or of the `describe` block, that calls it: for
+ * a cross-engine flow that warms the app up in Chromium and boots it cold in
+ * the other engines. There a worker would still register and prefetch under
+ * the flow, holding its lazy chunks as {@link blockServiceWorker} says, and
+ * Playwright neither reports nor routes the requests a worker carries in
+ * those engines, so the flow's routes and request records would miss them.
+ * Call it where `test.use` may be called: at a file's top level or in a
+ * `describe` body.
+ */
+export function blockServiceWorkerOffChromium(): void {
+  test.use({
+    serviceWorkers: async ({ browserName }, use) => {
+      await use(browserName === 'chromium' ? 'allow' : 'block');
+    },
+  });
+}
+
+/**
  * The session-ended dialog: the one alert dialog these flows meet. Its title
  * is checked in the project's language by the flow that reads it.
  *
