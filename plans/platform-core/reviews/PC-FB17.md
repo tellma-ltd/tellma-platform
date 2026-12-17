@@ -590,3 +590,42 @@ Checks for CI fixes 2:
 - Credit-exposure no-shift test, chromium-ar, `--repeat-each 10 --retries 0`: 10 of 10 passed. It
   also passed once on chromium and once on Firefox.
 - The new chunk-failure e2e: passed on chromium and chromium-ar.
+
+### CI fixes 3
+
+**CI run 49976606497, chromium, `warm-launch.spec.ts:732`: quarantined, PC-F223 shape, not this
+batch.** In `warmStudio`, `main h1` was never found within 5 s of the held launch of
+`/1/reports/1066/studio`. The retry passed.
+- *What the page watch shows.*
+  - The service worker was installed fresh at 1.4 s.
+  - On the held launch's document (loader 3986A595), `chunk-FTC1VVCS.js` failed with
+    `net::ERR_ABORTED` at 7.951 s, about 0.6 s after commit. The request was "sent by … still the
+    page's document; no answer had begun".
+  - At 12.6 s the visible text is the shell chrome plus "You're offline. Check your connection,
+    then try again. Try again". That is the route host's offline view for a page whose route
+    chunk failed to load.
+  - Nothing of the studio is on the page, so `main h1` is "not found", not hidden.
+  - The three unanswered requests are the test's own `holdNetwork` hold.
+  - This is the same family as `:422`, `:474` and `:506`, and as LEDGER PC-F223 / PC-F141: a lazy
+    chunk fetched through a fresh worker is aborted during quick held navigations.
+- *Why the action bar is not the cause.*
+  - The bar renders in the studio's compact header as a sibling of the `h1` in
+    `tm-page-header`'s title row. It does not wrap or gate the `h1`.
+  - Its `@defer` block has no placeholder, but a block that is still pending renders nothing in
+    its own slot and holds back no sibling.
+  - `holdNetwork` holds only server paths (`tmIsServerPath`), never a chunk, so no chunk waits on
+    the hold.
+  - If the failed chunk had been the bar's view, the bar's own `@error` would draw the live
+    fallback in place, with the page and its `h1` intact. The new `chunk-retry.spec.ts` test proves
+    this: it aborts exactly that chunk and finds `main h1` and a usable bar. The CI page instead
+    lost its whole route to the offline view, which only a route-level chunk failure produces.
+- *Locally:* the test passes with this batch's bar under `--repeat-each 20 --retries 0` on
+  chromium (see below).
+- *Quarantine.* `@quarantine` is added to the stored pivot's title alone (`studio === 'edit'`), with
+  an inline comment matching the reports page's. The new report's no-shift test and the pinned
+  title-row test (`:748`) are unchanged.
+
+Checks for CI fixes 3:
+- Acme E2E `lint` (prettier) and `typecheck` pass. No client code changed.
+- The quarantined test, `--repeat-each 20 --retries 0`, chromium, against the Release build of
+  this batch's code: 20 of 20 passed.

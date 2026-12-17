@@ -725,9 +725,12 @@ test.describe('warm launch, the report studio', () => {
   // the first frame. A known gap, which a pin cannot hold as the checks land before that frame on
   // some runs. The stored pivot's definition has no problem, so its studio has no such row.
   for (const studio of ['edit', 'create'] as const) {
+    // The stored pivot's is quarantined as the reports page's no-shift test is: on the Linux runner,
+    // a chunk fetched through the fresh service worker sometimes fails to load (a ChunkLoadError) as
+    // the held launch opens, so the page shows the offline view and its title never shows.
     const title =
       studio === 'edit'
-        ? "the studio of a stored pivot draws its panel and its preview in place of the page's skeleton with no shift"
+        ? "the studio of a stored pivot draws its panel and its preview in place of the page's skeleton with no shift @quarantine"
         : 'the studio of a new report draws its panel and its preview with no shift';
     test(title, async ({ page }) => {
       const warm = await warmStudio(page, studio);
