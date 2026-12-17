@@ -48,12 +48,14 @@ test.describe('the support dialog', () => {
     page,
     lang,
   }) => {
-    const run = await openCreditReview(page, lang, 1);
-    await page.waitForLoadState('networkidle');
+    // The fake goes in before the page loads, which reads no customers until Run review. Chromium can
+    // miss a read from a page that the fresh service worker claimed just before the route was added.
     const stop = await fakeProblem(page, 'web/customers/query', {
       status: 500,
       code: 'server.internal',
     });
+    const run = await openCreditReview(page, lang, 1);
+    await page.waitForLoadState('networkidle');
     await run.click();
     const report = await reportFromError(page, lang);
     await stop();

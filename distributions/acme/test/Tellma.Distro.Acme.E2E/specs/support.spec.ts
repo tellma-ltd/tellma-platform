@@ -123,14 +123,17 @@ test.describe('support', () => {
     const text = SUPPORT_TEXT[lang];
     await fakeCapture(page.context());
     await signInAs(page, cast[SUPPORT_SENDER[lang]]);
-    const run = await openCreditReview(page, lang, SUPPORT_TENANT);
 
     // --- Run review fails with a server error, whose dialog offers Report this problem ---
+    // The fake goes in before the page loads, which reads no customers until Run review. Chromium can
+    // miss a read from a page that the fresh service worker claimed just before the route was added,
+    // and the run then reaches the server.
     const stop = await fakeProblem(page, 'web/customers/query', {
       status: 500,
       code: 'server.internal',
       title: 'Internal error.',
     });
+    const run = await openCreditReview(page, lang, SUPPORT_TENANT);
     await run.click();
     const report = await reportFromError(page, lang);
     await report.click();

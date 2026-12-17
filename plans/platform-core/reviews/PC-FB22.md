@@ -337,3 +337,79 @@ case, moves nothing visible, because its slot is start-packed.
 - Coded no-shift test on chromium, chromium-ar, firefox and webkit, `--repeat-each 3 --retries 0`:
   12 of 12 pass, against the fixed Acme Release build of commit 1. fix1 changes only tests, so
   the product code is the same.
+
+## Integration
+
+Merged origin/platform-core at 0ea7d4c9 (PC-FB19, PC-FB20, PC-FB21) with no conflicts, as bd5f4c17.
+- `tm-http-api.ts` and its spec auto-merged: PC-FB19's blob retry and this batch's header comment
+  and production-mode tests both stand.
+- `warm-launch.spec.ts` keeps this batch's coded-page checks. `chunk-retry.spec.ts`,
+  `support/details.ts` and the `/details` budget note take the base's changes; this batch made
+  none there after PC-FB21.
+
+Budgets on the merged tree:
+- size:check, all entries ok: core 57.74 of 58.2; `./details` 29.39 of 29.5; the
+  tm-page-action-bar-view chunk 1.99 of 2; `./reports` 20.34 of 20.5.
+- Acme Release: initialJs 244.90 (warn 245.5); corePrimaryFirstFrame 56.18 of 56.6; searchRoute
+  120.99 of 121; detailsRoute 92.33 of 93.
+
+Checks: client lint, typecheck, typecheck:emitted, tokens:check, lint:test (609); build and
+size:check; api:check alone after the build (no drift); hatch, tm-urls and tm-http-api suites
+(250); Acme Release build; Acme E2E lint and typecheck. E2E `--repeat-each 2 --retries 0`: the
+coded no-shift test on chromium, chromium-ar, firefox and webkit, 8 of 8; chunk-retry on chromium
+and chromium-ar, 12 of 12.
+
+### CI fixes (Report this problem's fake missed)
+
+CI 50069737785 on bd5f4c17 failed one test and passed it on retry: acme-client ubuntu shard 2,
+chromium, support.spec.ts:117, "a server error's Report this problem sends a request with its
+screenshot…". `reportFromError` waited 60 s for the error dialog's Details button.
+
+**What happened:** the fake never answered, and the run succeeded against the live server.
+- The page watch's visible text ends "48 customers have a credit limit.", the run's own output.
+- Its telemetry has `acme.credit-exposure.run` (48 rows), `tm.action.invoked` with outcome
+  `done` in 42 ms, and `customers/query` 1 ok, 0 failed.
+- host.log has `POST /2/api/web/customers/query responded 200 in 36.7 ms` at 14:06:37.731, on
+  the connection that served this attempt's `GET /2/credit-review` (0HNQS8Q31TTFM). The fake's
+  500 never reaches the host. The retry has no such line, and its trace shows the route's
+  `Fulfill request` answering the query 500.
+- The context's fresh worker activated and claimed the page at 0.862 s. The route was added and
+  the click sent within about 50 ms after that: `/ngsw.json` was fetched at 37.647 and the query
+  answered at 37.731. In the passing retry, the route also came about 50 ms after the worker's
+  first `/ngsw.json`, so both attempts ran inside the same window.
+
+**Cause:** in Chromium, a context route added just after a fresh service worker claims the page
+can miss the page's next worker-bypassed read entirely. Playwright then sees neither a route nor
+a request event, and the read goes to the server. Reads carry `ngsw-bypass`, so the worker passes
+them back to the page's own network. The test added its fake after `openCreditReview`, which
+returns as soon as Run review is enabled, about when the worker claims.
+
+**Local probe** (chromium, uncommitted, removed), with the click made as soon as Run review was
+enabled:
+- route added on `controllerchange`: the fake was missed 15 of 25 times. Each miss had no
+  `request` event, and the run drew its output;
+- route added before `goto`: 25 of 25 answered 500 and the error dialog showed;
+- an earlier probe that added the route at `navigator.serviceWorker.ready`, or on
+  `controllerchange` with a separate wait for the response, missed 2 of 20, each a
+  `waitForResponse` timeout with the run's output drawn, which is CI's signature.
+
+**Ruled out:**
+- This batch: its product change is one selector (`tm-page-action-bar-view > .tm-menu` joins
+  the bar's `display: contents` rule), plus comments in `tm-http-api.ts`, `tm-urls.ts`,
+  `tm-api-host.ts` and `tm-dev-mode.ts`. No error dialog was ever due, since the read
+  succeeded, so nothing could have hidden one or its Details button. The alertdialog is not
+  anchored in the action bar.
+- D-544's `maxRetries: 1`: it is on `route.fetch` in the "with telemetry off" test's own context
+  route for `/api/distribution-info` (support.spec.ts:251). Each test has its own context, and
+  `fakeProblem` fulfills without a fetch, so there is nothing to retry. The query was never
+  routed at all.
+- PC-F223's stall and PC-F234's socket hang-up: the host answered the query in 36.7 ms. The
+  attempt's connections end with graceful FINs, with no reset or abort in host.log from 14:06:36.7
+  to 14:07:37, and the page watch has no unanswered request.
+
+**The change:** support.spec.ts:117 and support-dialog.spec.ts:47, the other test with this
+order, add the `customers/query` fake before the credit-review page loads. That page reads no
+customers until Run review. Each has a comment naming the cause. Nothing is quarantined.
+
+Checks: Acme E2E lint (prettier) and typecheck pass. Both tests on chromium and chromium-ar,
+`--repeat-each 3 --retries 0`: 12 of 12 pass.
