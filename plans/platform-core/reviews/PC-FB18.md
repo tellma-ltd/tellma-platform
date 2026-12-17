@@ -494,3 +494,75 @@ e2e, report-geometry and pivot-rtl, chromium + chromium-ar, `--repeat-each 2 --r
   - `main` stayed empty;
   - a chunk sat unanswered behind the worker.
 - Run serially (`--workers 1`), as the README advises for this stall: 36 of 36 passed.
+
+### CI fixes (core primary first frame)
+
+CI failed the Acme Release build's corePrimaryFirstFrame: 56.60 KB, over the 56.6 KB line (57,958.4
+bytes). The branch's core primary code is byte-identical to the base's (174,336 bytes raw). The
+overrun was hash churn in the lazy chunks' names, which left the base at the line too (57,956 B
+locally). Per the ruling, the fix takes real savings instead of raising the line.
+
+**The change.** The production build drops dev-only checks that were in the first frame. Nine checks
+in the primary threw or warned only when the app runs in development mode. Each read that mode at
+run time, through the API host's `devMode()` or `TM_DEV_MODE`; both default to Angular's
+`isDevMode`. So the production build kept the check, its message and the constants it tests, even
+though none of it could run in production. Each check now tests `ngDevMode` first, as the
+primary's other dev checks already do (banners, page registry, page contexts, localization,
+shortcuts, entities, support). A production build defines `ngDevMode` as false, so the optimizer
+removes each check whole.
+
+- `tm-http-api.ts`, six checks:
+  - a send over 16 KB;
+  - a GET with a body;
+  - malformed confirmation keys (`MAX_CONFIRMATIONS` and `CONFIRMATION_KEY` go with it);
+  - a non-idempotent read;
+  - a tenant route with no tenant;
+  - a URL that is not a local path.
+
+  The `dev` local is gone. Each check reads the host's mode itself, behind the `ngDevMode` test.
+- `tm-urls.ts`, three checks: an entity with no route, a builder outside a tenant, and the dropped
+  query entry's `console.warn`.
+
+**Why behaviour is unchanged:**
+- In production, `isDevMode()` is already false, so every guarded branch was dead code. Each
+  production fallback (return, `null`, the `TmApiError`, the picker URL, a silent drop) still runs
+  as before.
+- In development, and in unit tests, `ngDevMode` is set, so the guard is transparent.
+- Specs that set the host's or `TM_DEV_MODE`'s answer to false still reach the production half.
+- Moving `body != null` and `read && !idempotent` after the mode test only reorders
+  side-effect-free reads.
+- No messages, public members or exports change.
+
+**Bytes**, measured as `measurePrimary` does: the attributed primary code of the initial files,
+gzip-9, local Release builds.
+
+| Tree | Before (raw / gzip) | After (raw / gzip) | Saved (gzip) | Headroom under 57,958.4 |
+| --- | --- | --- | --- | --- |
+| Base 31abc228 | 174,336 / 57,956 | 173,374 / 57,528 | 428 | 430.4 |
+| Branch | 174,336 / 57,957 | 173,374 / 57,531 | 426 | 427.4 |
+
+The Acme build's own table: corePrimaryFirstFrame 56.18 of 56.6, and initialJs 244.90 (it was 245.37).
+
+Checks on the fix:
+- lint, typecheck, typecheck:emitted, tokens:check: pass.
+- api:check, run alone after the build: pass, with no API surface change. No export was removed or
+  added.
+- Unit suites:
+  - `tm-http-api.spec.ts` and `tm-urls.spec.ts`: 215 passed.
+  - Their development-mode cases still throw, among them the GET body, the 16 KB send, the
+    non-idempotent read, the missing tenant, the foreign URL and the builder outside a tenant.
+- build: pass.
+- size:check: all ok.
+  - core 57.74 of 58.2 (58.16 before); the library's linked measure drops the same checks.
+  - `./details` 29.37 and `./reports` 20.34.
+- Acme Release build:
+  - corePrimaryFirstFrame 56.18 of 56.6, i.e. 57,531 B, with 427.4 B under the line;
+  - initialJs 244.90 (warn 245.5);
+  - searchRoute 120.49 of 121;
+  - detailsRoute 92.30 of 93.
+- e2e, chromium, `--retries 0`, shell-axe, tenant-shell and warm-launch:
+  - The parallel run: 29 passed. The two pinned known-gap tests in warm-launch fail as expected.
+  - It also failed shell-axe's two desktop dialog tests, both on 60 s timeouts. One stalled in the
+    warm-up's "the service worker cached its shell group"; the other had its page closed at the
+    timeout. This is the localhost service-worker stall.
+  - shell-axe rerun serially (`--workers 1`): 4 of 4 passed.

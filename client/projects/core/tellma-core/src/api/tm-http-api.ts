@@ -57,6 +57,11 @@ import {
 // writes, uploads, sends and blob fetches never do. This class implements
 // TmApi's members structurally and imports its file only for types, so the
 // public class can name this one as its root default without a module cycle.
+// Its development checks test `ngDevMode` before the host's mode, so a
+// production build drops them and their messages.
+
+/** Angular's development-mode flag, which a production build defines as false. */
+declare const ngDevMode: unknown;
 
 /** The watchdog of an ordinary call, in milliseconds. */
 const WATCHDOG_MS = 60_000;
@@ -387,7 +392,7 @@ export class TmHttpApi implements TmApi {
     const json = body === undefined ? undefined : JSON.stringify(body);
     const bytes = json === undefined ? 0 : new TextEncoder().encode(json).byteLength;
     if (bytes > SEND_LIMIT_BYTES) {
-      if (this.#host.devMode()) {
+      if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#host.devMode()) {
         throw new Error(`The send to '${route}' is ${bytes} bytes, over the 16 KB limit.`);
       }
       return;
@@ -480,7 +485,6 @@ export class TmHttpApi implements TmApi {
     reader: TmReader<R, T>,
   ): Promise<T> {
     const traceId = tmRandomHex(16, this.#random);
-    const dev = this.#host.devMode();
     const read = mode === 'read';
     const method = read && options.method === 'GET' ? 'GET' : 'POST';
     const tenantId = this.#tenantOf(route, options.tenantId);
@@ -488,11 +492,16 @@ export class TmHttpApi implements TmApi {
 
     // --- Development checks of the call's shape ---
     // `!= null`: an undefined body and a null one alike are no body.
-    if (method === 'GET' && body != null && dev) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#host.devMode() && method === 'GET' && body != null) {
       throw new Error(`The GET of '${route}' has a body.`);
     }
     const confirmations = options.confirmations ?? [];
-    if (dev && (confirmations.length > MAX_CONFIRMATIONS || !confirmations.every((key) => CONFIRMATION_KEY.test(key)))) {
+    if (
+      typeof ngDevMode !== 'undefined' &&
+      ngDevMode &&
+      this.#host.devMode() &&
+      (confirmations.length > MAX_CONFIRMATIONS || !confirmations.every((key) => CONFIRMATION_KEY.test(key)))
+    ) {
       throw new Error(
         `'${route}' confirms ${confirmations.length} keys: at most 16 keys of 1-100 visible ASCII characters, no comma.`,
       );
@@ -503,7 +512,7 @@ export class TmHttpApi implements TmApi {
     const key = contractKey(method, route);
     const fingerprint = contracts.fingerprints.get(key);
     const idempotent = method === 'GET' || fingerprint === undefined || contracts.idempotent.has(key);
-    if (read && !idempotent && dev) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#host.devMode() && read && !idempotent) {
       throw new Error(`'${route}' is not safe to retry: call it with write().`);
     }
 
@@ -639,7 +648,7 @@ export class TmHttpApi implements TmApi {
     if (tenant !== null) {
       return tenant;
     }
-    if (this.#host.devMode()) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#host.devMode()) {
       throw new Error(`'${route}' was called with no tenant: pass tenantId, or call it under a tenant's route.`);
     }
     throw new TmApiError({ kind: 'server', code: 'no-tenant' });
@@ -777,7 +786,7 @@ export class TmHttpApi implements TmApi {
     if (LOCAL_PATH.test(url) && !DOT_SEGMENT.test(url.split(/[?#]/, 1)[0])) {
       return url;
     }
-    if (this.#host.devMode()) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#host.devMode()) {
       throw new Error(`'${url}' is not a path on this origin.`);
     }
     throw new TmApiError({ kind: 'server', code: 'invalid-url' });
