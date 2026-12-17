@@ -386,6 +386,23 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-547 — PC-F141 attempt 2: the stall is a Chromium bug; blocked on D-477 (2) (2026-12-17)
+
+PC-F141's second attempt (D-546) returned blocked, as D-546 directs when the proof shows no trigger of ours. Evidence is under "## Attempt 2" in reviews/PC-F141.md on pc/PC-F141 (9557efa6).
+
+What it found:
+- **The cause, measured and read.** On Chromium 149.0.7827.55 (Playwright 1.61.1), `ServiceWorkerSubresourceLoader` fails a worker-answered script with `net::ERR_ABORTED` when the response came from `cache.match()` as a body stream plus side data (V8's code cache), the body finished first, and a major GC in the service worker then closed the `ServiceWorkerStreamCallback` pipe before the side data was read. All 17 lost loads in three traced CI catches (probe run 50091657777) show that sequence; none of 8,536 successful loads does.
+- **Causation, measured.** A standalone page and worker with no NGSW, no preloads and no routes failed in 6 of 66 page loads with forced worker GCs, against 0 of 76 without them (p = 0.009); `fetch()` of the same files under forced GCs never failed.
+- **The upstream fix.** Chromium commit bba627ef8072e7a1ab29a448e147c8f38df4e650, "[ServiceWorker] Reset StreamWaiter before waiting on cached metadata" (crbug 587018903), first in 161.0.8213.0. I checked the commit and chromiumdash myself: it describes the same race, and stable has not reached 161 yet. Playwright's latest release (1.66.0) bundles 160.
+- **Ruled out, measured.** A Blink-side cancel, a navigation, context routes (including the PC-FB22 controllerchange route race), the controller pipe reset, a dead loader factory, our registration and claim timing, and preload tags. The client registers Angular's stock `/ngsw-worker.js` unchanged.
+
+How I apply it:
+- No fix was built and no quarantine is lifted. The probe commit b3e79160 is reverted by 61f3b4bf, so the branch differs from platform-core only in the review file. The branch stays unmerged and parked.
+- PC-F141 and PC-F223 wait on D-477 (2). The quarantines can be lifted on evidence once Playwright bundles Chromium 161.0.8213.0 or later and the repro passes on it. Moving off Playwright 1.61.1 would be an item of its own, which I do not open without Ahmad.
+- A worker-side avoidance (answering scripts with a re-wrapped response, which drops the side data) is untested. It means patching Angular's stock worker and losing V8's code cache on every Chromium, so it is Ahmad's call as part of D-477 (2).
+- Still open: one 60 s timeout in the probe run (warm-launch.spec.ts:507, job "9, trace, 3") that the probe did not catch, and 13 other failures in that run, none of them script losses. They are listed in the review file. The trace artifacts expire on 2026-12-24.
+- Ahmad was notified by push and email, as D-546 asks.
+
 ## D-546 — PC-F141 gets a second root-cause attempt (Ahmad, 2026-12-17)
 
 Ahmad's decision in chat, recorded in full:
