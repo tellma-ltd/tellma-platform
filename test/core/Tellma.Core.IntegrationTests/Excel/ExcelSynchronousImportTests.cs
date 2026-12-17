@@ -17,6 +17,7 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Localization;
+using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud.Validation;
 using Tellma.Core.Excel;
 using Tellma.Core.IntegrationTests.Access;
@@ -206,6 +207,29 @@ namespace Tellma.Core.IntegrationTests.Excel
         }
 
         [Fact]
+        public async Task An_update_leaving_a_name_cell_blank_is_refused_as_required_at_its_cell_and_writes_nothing()
+        {
+            // The sixth widget, which the write-once case leaves as seeded too.
+            int sixth = ExcelImportDatabase.FirstWidget + 5;
+            (int userId, string subject) = await WidgetCallerAsync();
+            (byte[] exported, ImportPlan plan) = await ExportPlannedAsync(userId, subject, Widgets, [sixth]);
+            byte[] workbook = WorkbookEdits.WithRows(
+                exported,
+                plan,
+                (plan.Sheets[0].Sheet, [Row(("Id", sixth), ("Code", ExcelImportDatabase.CodeOf(sixth)), ("Kind", nameof(WidgetKind.Plain)), ("Name", null), ("Subject", $"s{sixth}"))]));
+
+            int fileId = await StageAsync(userId, workbook);
+
+            // --- The name's column admits no null: the pipeline's Required, at the blank cell ---
+            ImportException refused = await Assert.ThrowsAsync<ImportException>(() => ImportAsync(subject, Widgets, new ImportRequest { FileId = fileId, Mode = ImportMode.Update }));
+
+            ImportError error = Assert.Single(refused.Errors);
+            Assert.Equal((ValidationCodes.Required, plan.Sheets[0].Sheet, 2, Letter(plan, 0, "Name")), (error.Code, error.Sheet, error.Row, error.Column));
+            Assert.Empty(refused.CommittedRowRanges);
+            Assert.Equal($"Widget {sixth}", await fixture.Connect.ScalarAsync<string>(TenantA, $"SELECT [Name] FROM [fixture].[Widgets] WHERE [Id] = {sixth};"));
+        }
+
+        [Fact]
         public async Task A_part_the_file_replaces_is_deleted_with_its_notes()
         {
             int seventh = ExcelImportDatabase.FirstWidget + 6;
@@ -324,7 +348,7 @@ namespace Tellma.Core.IntegrationTests.Excel
         }
 
         [Fact]
-        public async Task A_file_above_the_synchronous_rows_is_refused_whole_naming_the_background_route()
+        public async Task A_file_above_the_synchronous_rows_is_refused_whole_pointing_at_the_background_without_a_route()
         {
             (int userId, string subject) = await WidgetCallerAsync();
             (byte[] template, ImportPlan plan) = await TemplateAsync(userId, subject, Widgets);
@@ -337,7 +361,11 @@ namespace Tellma.Core.IntegrationTests.Excel
 
             ImportError error = Assert.Single(refused.Errors);
             Assert.Equal((ExcelErrorCodes.ImportTooLargeForSynchronous, (object?)(long)rows, (object?)(long)ExcelImportDatabase.MaxSynchronousRows), (error.Code, error.Arguments["rows"], error.Arguments["maxRows"]));
-            Assert.Contains("import/start", new ResourceManager(CoreStrings.BaseName, Assembly.Load(CoreStrings.Assembly)).GetString("Excel_Import_TooLargeForSynchronous", CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            // The message points the user at the background, which the import dialog starts on this
+            // refusal itself, rather than at a route the user never sees.
+            string message = new ResourceManager(CoreStrings.BaseName, Assembly.Load(CoreStrings.Assembly)).GetString("Excel_Import_TooLargeForSynchronous", CultureInfo.InvariantCulture)!;
+            Assert.Contains("in the background", message, StringComparison.Ordinal);
+            Assert.DoesNotContain("import/start", message, StringComparison.Ordinal);
             Assert.Equal(0, await CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] LIKE 'L-%';"));
         }
 

@@ -5,6 +5,8 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
@@ -12,15 +14,16 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Assignments;
 using Tellma.Core.Composition;
 using Tellma.Core.Crud;
+using Tellma.Core.Queryex;
 using Tellma.Core.Tests.Infrastructure;
 
 namespace Tellma.Core.Tests.Assignments
 {
     /// <summary>
-    ///     The realiser of <see cref="AssignableAttribute" />: the <c>assignable</c> capability and the
-    ///     delete effect on every assignable stack and on no other, the scoped writer, the options'
-    ///     defaults, and the <c>assignments</c> check, which refuses an assignable entity whose key no
-    ///     target id holds or whose stack cannot be opened.
+    ///     The realiser of <see cref="AssignableAttribute" />: the <c>assignable</c> capability, the
+    ///     trail extra and the delete effect on every assignable stack and on no other, the scoped
+    ///     writer, the options' defaults, and the <c>assignments</c> check, which refuses an assignable
+    ///     entity whose key no target id holds or whose stack cannot be opened.
     /// </summary>
     public sealed class AssignableCompositionTests : IAsyncDisposable
     {
@@ -53,22 +56,106 @@ namespace Tellma.Core.Tests.Assignments
         }
 
         [Fact]
-        public void An_assignable_stack_runs_the_delete_effect_last_attached_by_core()
+        public void An_assignable_stack_runs_the_trail_contributor_and_the_delete_effect_last_attached_by_core()
         {
-            Assert.Equal([$"PersistEffect {typeof(AssignableDeleteEffect<AsTask>)} {CoreFeature.FeatureName}"], Components<AsTask>());
+            Assert.Equal(
+                [
+                    $"DetailsContributor {typeof(AssignmentTrailContributor<AsTask>)} {CoreFeature.FeatureName}",
+                    $"PersistEffect {typeof(AssignableDeleteEffect<AsTask>)} {CoreFeature.FeatureName}",
+                ],
+                Components<AsTask>());
 
-            // --- The container resolves it ---
+            // --- The container resolves both ---
             using IServiceScope scope = _provider.CreateScope();
             Assert.IsType<AssignableDeleteEffect<AsTask>>(Assert.Single(scope.ServiceProvider.GetServices<IPersistEffect<AsTask>>()));
+            Assert.IsType<AssignmentTrailContributor<AsTask>>(Assert.Single(scope.ServiceProvider.GetServices<IDetailsContributor<AsTask>>()));
         }
 
         [Fact]
-        public void A_stack_that_is_not_assignable_runs_no_delete_effect()
+        public void An_assignable_stack_serves_the_trail_extra_and_no_other_stack_does()
+        {
+            IStackRegistry stacks = _provider.GetRequiredService<IStackRegistry>();
+
+            Assert.Contains(AssignmentTrail.ExtraName, stacks.Find(AssignmentTestModel.TaskResource)!.Extras);
+            Assert.Contains(AssignmentTrail.ExtraName, stacks.Find(AssignmentTestModel.TicketResource)!.Extras);
+            Assert.DoesNotContain(AssignmentTrail.ExtraName, stacks.Find(AssignmentTestModel.NoteResource)!.Extras);
+        }
+
+        [Fact]
+        public void A_stack_that_is_not_assignable_runs_no_trail_contributor_and_no_delete_effect()
         {
             Assert.Empty(Components<AsNote>());
 
             using IServiceScope scope = _provider.CreateScope();
             Assert.Empty(scope.ServiceProvider.GetServices<IPersistEffect<AsNote>>());
+            Assert.Empty(scope.ServiceProvider.GetServices<IDetailsContributor<AsNote>>());
+        }
+
+        [Fact]
+        public void The_assignments_stack_is_cores_read_only_stack_scoped_to_each_users_own_rows()
+        {
+            IStackRegistry stacks = _provider.GetRequiredService<IStackRegistry>();
+            StackDescriptor stack = stacks.Find(CoreResources.Assignment)!;
+
+            Assert.Equal(
+                (CoreFeature.FeatureName, typeof(AssignmentService), StackOperations.Query | StackOperations.Details, McpExposure.ReadOnly),
+                (stack.Feature, stack.ServiceType, stack.Operations, stack.Mcp));
+            Assert.Equal(
+                [(AssignmentService.SummaryAction, true), (AssignmentService.SeenAction, true)],
+                stack.Actions.OfType<ApiActionDescriptor>().Select(static action => (action.Name, action.Securable is null)));
+
+            // --- The self-scope: every member reads the rows assigned to them and by them ---
+            AccessCriterion criterion = Assert.Single(Assert.Single(_provider.GetServices<IAccessCriteriaProvider>(), static provider => provider.Resource == CoreResources.Assignment).Criteria);
+            Assert.Equal((AccessActions.Read, "AssigneeId = me() or AssignedById = me()", "self"), (criterion.Action, Assert.IsType<FilterTree.LeafNode>(criterion.Filter).Text, criterion.Reason));
+        }
+
+        [Fact]
+        public void The_assignments_stack_service_is_resolved_per_scope_with_its_collaborators()
+        {
+            using IServiceScope first = _provider.CreateScope();
+            using IServiceScope second = _provider.CreateScope();
+
+            AssignmentServiceDependencies dependencies = first.ServiceProvider.GetRequiredService<AssignmentServiceDependencies>();
+
+            Assert.Same(dependencies, first.ServiceProvider.GetRequiredService<AssignmentServiceDependencies>());
+            Assert.NotSame(dependencies, second.ServiceProvider.GetRequiredService<AssignmentServiceDependencies>());
+        }
+
+        [Theory]
+        [InlineData(0, 3, false)]
+        [InlineData(3, 3, false)]
+        [InlineData(4, 3, true)]
+        public void The_trail_holds_the_cap_and_tells_whether_the_read_found_more(int read, int cap, bool hasMore)
+        {
+            Assignment[] rows = [.. Enumerable.Range(1, read).Select(static id => new Assignment { Id = id })];
+            RelatedEntities related = new();
+
+            AssignmentTrail trail = AssignmentTrailContributor<AsTask>.Trail(rows, related, cap);
+
+            Assert.Equal(Enumerable.Range(1, Math.Min(read, cap)), trail.Rows.Select(static row => row.Id));
+            Assert.Equal(hasMore, trail.HasMore);
+            Assert.Empty(trail.Related.Sets);
+        }
+
+        [Fact]
+        public void A_trimmed_trail_drops_the_users_only_the_row_beyond_its_length_names_and_keeps_each_sets_type()
+        {
+            Assignment[] rows =
+            [
+                new() { Id = 3, AssigneeId = 10, AssignedById = 11 },
+                new() { Id = 2, AssigneeId = 12, ClosedById = 10 },
+                new() { Id = 1, AssigneeId = 13, AssignedById = 11, ClosedById = 13 },
+            ];
+            RelatedEntities related = new();
+            related.Add("core.User", [new User { Id = 10 }, new User { Id = 11 }, new User { Id = 12 }, new User { Id = 13 }], new HashSet<string> { "Id", "Name" });
+
+            AssignmentTrail trimmed = AssignmentTrailContributor<AsTask>.Trail(rows, related, cap: 2);
+            AssignmentTrail whole = AssignmentTrailContributor<AsTask>.Trail(rows, related, cap: 3);
+
+            RelatedEntitySet users = Assert.Single(trimmed.Related.Sets, static set => set.Key == "core.User").Value;
+            Assert.Equal([10, 11, 12], users.Entities.Cast<User>().Select(static user => user.Id));
+            Assert.Equal((typeof(User), true), (users.EntityType, users.Projection.SetEquals(["Id", "Name"])));
+            Assert.Same(related, whole.Related);
         }
 
         [Fact]

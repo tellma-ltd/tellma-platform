@@ -154,7 +154,7 @@ export class ɵTmFieldEditGroup {
       <tm-form-field [label]="current.label()" [hint]="field.hint()">
         <ng-container ngProjectAs="[tmLabelExtra]" [ngTemplateOutlet]="assistedGlyph" />
         <div [tmFieldEditGroup]="field.node">
-          <ng-container [ngTemplateOutlet]="template" [ngTemplateOutletContext]="{ $implicit: field.node, property: current.edits }" />
+          <ng-container [ngTemplateOutlet]="template" [ngTemplateOutletContext]="{ $implicit: field.node, property: current.edits, label: current.label() }" />
         </div>
       </tm-form-field>
     } @else if (navigation(); as target) {

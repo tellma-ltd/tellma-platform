@@ -261,7 +261,7 @@ namespace Tellma.Core.Jobs
         /// <summary>What a built-in refuses: a delete and a take-over, which it is immutable to, and an activation change, since it is always active.</summary>
         /// <param name="row">The row.</param>
         /// <param name="ability">The ability.</param>
-        /// <returns>The reason's resource key, or null.</returns>
+        /// <returns>The reason's code, such as <c>Schedules.BuiltInImmutable</c>, whose resource is the code with <c>.</c> as <c>_</c>; or null.</returns>
         protected override string? RefuseOnRecord(TSchedule row, string ability)
         {
             ArgumentNullException.ThrowIfNull(row);

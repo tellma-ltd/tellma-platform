@@ -29,6 +29,7 @@ import { TmConfirmations } from '@tellma/core/entity';
 import { tmSplitErrorPath, tmWalkErrorPath, type TmErrorPathSegment } from '@tellma/core/error-paths';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 
+import type { TmDetailsFieldRef } from './tm-details-context';
 import { type TmConflictInfo, TmDetailsDialogs } from './tm-details-dialogs';
 import type { TmDetailsCollectionPlace, TmDetailsRecordState } from './tm-details-record';
 import { type TmDetailsServerError, ɵtmDetailsNodeAt } from './tm-details-schema';
@@ -441,6 +442,8 @@ class TmDetailsSaveRun<T> {
     this.#host.remember(record.source.entity, fresh);
     this.#settle();
     this.#adopt(fresh);
+    // The record changed under the lists that show it: they refetch on return (spec 0030 §15.2).
+    this.#markListsStale(record.source.entity);
   }
 
   /** Discard changes in the deletion dialog: the draft and the snapshot go, and the search page replaces the record's URL. */
@@ -455,6 +458,8 @@ class TmDetailsSaveRun<T> {
     if (id !== null) {
       this.#injector.get(TmPageState).forget(tmPageStateKey(urls.details(entity, id)));
     }
+    // The lists still showing the deleted record refetch on return, as after the app's own delete.
+    this.#markListsStale(entity);
     if (host.gone !== undefined) {
       // Spec 0031 §15: the picker's page closes with no record.
       host.gone();
@@ -482,12 +487,7 @@ class TmDetailsSaveRun<T> {
     host.remember(entity, saved);
     this.#settle();
     // --- Remembered lists refetch on return ---
-    const urls = this.#injector.get(TmUrls);
-    const pageState = this.#injector.get(TmPageState);
-    const tenantId = urls.tenantId();
-    if (tenantId !== null) {
-      pageState.markStale({ tenantId, entity });
-    }
+    this.#markListsStale(entity);
     this.#done('ok');
     // A page left while the write ran shows nothing of it.
     if (host.destroyed()) {
@@ -495,6 +495,7 @@ class TmDetailsSaveRun<T> {
     }
     if (this.#mode === 'create' && host.routed) {
       // --- The new record's page, remembered first so it renders the saved copy with no request; Back skips the create page ---
+      const urls = this.#injector.get(TmUrls);
       const descriptor = this.#descriptor;
       const key = descriptor.property(descriptor.key.property)?.json ?? 'id';
       const id = (saved.entity as TmJsonObject)[key] as TmId;
@@ -509,7 +510,7 @@ class TmDetailsSaveRun<T> {
         cards: untracked(record.view.cards),
         scroll: { body: 0, aside: 0, panels: {} },
       };
-      pageState.remember(tmPageStateKey(target), snapshot);
+      this.#injector.get(TmPageState).remember(tmPageStateKey(target), snapshot);
       // The new page says Saved and focuses Edit itself, so the router's focus move to the title stands aside.
       await host.navigate(target, { replaceUrl: true, state: { tmSaved: true, tmPageFocus: false } });
       return true;
@@ -517,6 +518,19 @@ class TmDetailsSaveRun<T> {
     this.#adopt(saved);
     host.announce(this.#l10n.ɵtext('tm.details.saved')());
     return true;
+  }
+
+  /**
+   * Marks the tenant's remembered lists of an entity stale, so each
+   * refetches when the user returns to it.
+   *
+   * @param entity - The entity whose lists refetch.
+   */
+  #markListsStale(entity: string): void {
+    const tenantId = this.#injector.get(TmUrls).tenantId();
+    if (tenantId !== null) {
+      this.#injector.get(TmPageState).markStale({ tenantId, entity });
+    }
   }
 
   /**
@@ -599,7 +613,12 @@ class TmDetailsSaveRun<T> {
       const target = this.#walk(segments);
       const json = segments.slice(0, target.path.length);
       const message = serverText.error(item, target.entity ?? source.entity)();
-      recorded.push({ segments: json, value: untracked(target.field().value), error: { kind: SERVER, message } as ValidationError.WithoutFieldTree });
+      // The item's code and arguments ride along, so a field that maps its own errors, such as a document's pointer, reads them.
+      recorded.push({
+        segments: json,
+        value: untracked(target.field().value),
+        error: { kind: SERVER, message, code: item.code, arguments: item['arguments'] } as ValidationError.WithoutFieldTree,
+      });
       found.push({
         json,
         names: target.path,
@@ -727,21 +746,29 @@ class TmDetailsSaveRun<T> {
       // --- A child row's cell, the row, or the collection itself ---
       const label = untracked(collection.label);
       const place = [...record.places].find((candidate) => untracked(candidate.name) === first) ?? null;
+      // A layout that draws the rows itself, such as a dashboard's tiles, registers fields under
+      // their paths, such as `Widgets.3.Title` or `Widgets.3`: the longest one that holds the problem.
+      const field = place === null ? this.#rowField(names) : undefined;
+      const said = field?.message?.(problem.code) ?? message;
       if (typeof row !== 'number') {
-        return { text: text('field', { label, message }), fixed, activate: place === null ? null : () => void this.#show(place) };
+        return { text: text('field', { label, message: said }), fixed, activate: place === null ? null : () => void this.#show(place) };
       }
       const entity = untracked(() => this.#injector.get(TmEntities).get(collection.entity));
       const columnLabel = typeof column === 'string' ? (entity.property(column)?.label ?? entity.navigation(column)?.label) : undefined;
       const words =
         columnLabel === undefined
-          ? text('row', { collection: label, row: row + 1, message })
-          : text('cell', { collection: label, row: row + 1, column: untracked(columnLabel), message });
+          ? text('row', { collection: label, row: row + 1, message: said })
+          : text('cell', { collection: label, row: row + 1, column: untracked(columnLabel), message: said });
       const go =
-        place === null || !problem.resolved
+        !problem.resolved
           ? null
-          : place.grid
-            ? () => void this.#reveal(place, collection.json, row, typeof column === 'string' ? column : undefined)
-            : () => void this.#focusRow(place, row);
+          : field !== undefined
+            ? () => field.focus()
+            : place === null
+              ? null
+              : place.grid
+                ? () => void this.#reveal(place, collection.json, row, typeof column === 'string' ? column : undefined)
+                : () => void this.#focusRow(place, row);
       return { text: words, fixed, activate: go };
     }
     // --- A field: a button that focuses it while a layout renders it, else plain text ---
@@ -749,10 +776,29 @@ class TmDetailsSaveRun<T> {
     const field = untracked(record.fields).get(registeredPath(names));
     const label = field?.label ?? descriptor.property(first)?.label ?? descriptor.navigation(first)?.label;
     return {
-      text: text('field', { label: label === undefined ? first : untracked(label), message }),
+      text: text('field', { label: label === undefined ? first : untracked(label), message: field?.message?.(problem.code) ?? message }),
       fixed,
       activate: field === undefined || !problem.resolved ? null : () => field.focus(),
     };
+  }
+
+  /**
+   * The field a layout registered for a child row's problem: under the
+   * problem's whole path, else the longest of its leading paths that names
+   * a row, such as `Widgets.3` for `Widgets.3.X`.
+   *
+   * @param names - The problem's member names and row indices.
+   * @returns The field; `undefined` when none is registered.
+   */
+  #rowField(names: readonly TmErrorPathSegment[]): TmDetailsFieldRef | undefined {
+    const fields = untracked(this.#record.fields);
+    for (let length = names.length; length >= 2; length--) {
+      const field = fields.get(registeredPath(names.slice(0, length)));
+      if (field !== undefined) {
+        return field;
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -767,7 +813,7 @@ class TmDetailsSaveRun<T> {
       return true;
     }
     if (this.#descriptor.child(first) !== undefined) {
-      return [...this.#record.places].some((place) => untracked(place.name) === first);
+      return [...this.#record.places].some((place) => untracked(place.name) === first) || this.#rowField(problem.names) !== undefined;
     }
     return untracked(this.#record.fields).has(registeredPath(problem.names));
   }
@@ -965,6 +1011,8 @@ class TmDetailsSaveRun<T> {
    * @returns Whether it saved.
    */
   #done(outcome: TmSaveOutcome, errors = 0): boolean {
+    // The page's own listener hears how the Save ended, before the page moves on.
+    this.#record.ɵsaveEnded?.(outcome);
     this.#injector.get(TmTelemetry).timing('tm.details.save', performance.now() - this.#started, {
       mode: this.#mode === 'edit' ? 'edit' : this.#host.cloning ? 'clone' : 'create',
       outcome,

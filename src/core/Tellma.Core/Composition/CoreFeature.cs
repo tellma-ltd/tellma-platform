@@ -245,6 +245,7 @@ namespace Tellma.Core.Composition
                 .Entity<Notification>()
                 .Model<NotificationConfiguration>()
                 .Model<NotificationPreferenceRowConfiguration>()
+                .TableType<NotificationRequestList>()
                 .TableType<NotificationRowList>()
                 .TableType<NotificationSliceList>()
                 .TableType<NotificationPreferenceList>()
@@ -267,13 +268,16 @@ namespace Tellma.Core.Composition
                 .ClientEvent(Notifier.InboxChangedEvent)
                 .ClientEvent(SessionEndedEvent.Name);
 
-            // --- Assignments: the hand-off table, the writer and its statements' table type, and the event ---
-            // spec 0028 §2.1, §3 and §4.5. The table is mapped here; its read-only stack, the self-scope
-            // and the summary come with the read side. The [Assignable] realizer runs with the stacks:
-            // the descriptor's capability, the delete effect, and the assignments check, which the
-            // composition registers with the options.
+            // --- Assignments: the hand-off table and its read-only stack with the summary and seen
+            // actions, the self-scope, the writer and its statements' table type, and the event ---
+            // spec 0028 §2, §3, §4. The stack serves query and details reads under the self-scope;
+            // its service's collaborators are registered by the composition with the options. The
+            // [Assignable] realizer runs with the stacks: the descriptor's capability, the trail
+            // extra, the delete effect, and the assignments check, which the composition registers.
             _ = contribution
+                .Entity<Assignment, AssignmentService>()
                 .Model<AssignmentConfiguration>()
+                .Singleton<IAccessCriteriaProvider, AssignmentAccessCriteria>()
                 .TableType<AssignmentRequestList>()
                 .Scoped<IAssignments, AssignmentsWriter>()
                 .ClientEvent(AssignmentsWriter.ChangedEvent);
@@ -308,14 +312,20 @@ namespace Tellma.Core.Composition
             // spec 0019 §12.1. Both are Query | Details | Delete | Enlist stacks: a row is only ever
             // written by a save its start or its job enlists, so neither registers a save securable.
             // Every member reads and deletes the rows they created; an import whose job may still run
-            // refuses a delete. The two blob kinds come from the rows' blob references.
+            // refuses a delete. The two blob kinds come from the rows' blob references. Spec 0019
+            // §12.3-§12.6: the background export and import handlers, and the notices each sends its
+            // requester once its row commits.
             _ = contribution
                 .Entity<Export, ExportService>()
                 .Model<ExportConfiguration>()
                 .Singleton<IAccessCriteriaProvider, ExportAccessCriteria>()
                 .Entity<Import, ImportService>()
                 .Model<ImportConfiguration>()
-                .Singleton<IAccessCriteriaProvider, ImportAccessCriteria>();
+                .Singleton<IAccessCriteriaProvider, ImportAccessCriteria>()
+                .JobHandler<ExportJobHandler>()
+                .JobHandler<ImportJobHandler>()
+                .NotificationType(ExcelJobs.ExportReadyDescriptor)
+                .NotificationType(ExcelJobs.ImportCompletedDescriptor);
 
             // --- Support requests: the rows and their stack, the self-scope, the screenshots' kind and
             // the administrators' notice ---
@@ -373,26 +383,42 @@ namespace Tellma.Core.Composition
                 .NotificationType(JobNotices.SchedulePausedDescriptor)
                 .ClientEvent(JobNotices.ChangedEvent);
 
-            // --- Stored reports and their grants (spec 0033 §2, §5, §7) ---
+            // --- Stored reports and their grants (spec 0033 §2, §5, §7), and the coded reports' metadata (§11.4) ---
             // The reports' stack is shareable: its share table, criteria, commands, shares extra,
             // shared-with-me filter and the core.report.shared notice all come with the declaration.
-            // The grants merge through the share-grant table type.
+            // The grants merge through the share-grant table type. The client metadata publishes
+            // every coded report the composition declares.
             _ = contribution
                 .Entity<Report, ReportService>()
                 .Shareable<Report, ReportShare>(ReportNotices.SharedType)
                 .Model<ReportConfiguration>()
-                .TableType<ShareGrantList>();
+                .TableType<ShareGrantList>()
+                .Singleton<IClientAssetContributor, CodedReportClientAssetContributor>();
+
+            // --- Stored dashboards, their widgets and grants (spec 0035 §3, §5, §6, §7) ---
+            // The dashboards' stack is shareable like the reports': its share table, criteria,
+            // commands, shares extra, shared-with-me filter and the core.dashboard.shared notice come
+            // with the declaration. The save rules and the view extra are components of the stack.
+            _ = contribution
+                .Entity<Dashboard, DashboardService>()
+                .Shareable<Dashboard, DashboardShare>(DashboardNotices.SharedType)
+                .Validator<Dashboard, DashboardValidator>()
+                .DetailsContributor<Dashboard, DashboardViewContributor>()
+                .Model<DashboardConfiguration>()
+                .Model<DashboardWidgetConfiguration>();
 
             // --- Dashboards: the widget types the platform registers (spec 0035 §4) ---
             // The registry lists every feature's types, Core's first, and the client metadata writes
             // their keys, so the client's build can check each type it declares against them. The
-            // three built-in lists carry no settings and no subject (spec 0035 §4.2).
+            // three built-in lists carry no settings and no subject; the report widget, after them,
+            // binds its settings and shows a report (spec 0035 §4.2).
             _ = contribution
                 .Singleton<IWidgetTypeRegistry, WidgetTypeRegistry>()
                 .Singleton<IClientAssetContributor, WidgetTypeClientAssetContributor>()
                 .WidgetType(WidgetTypeKeys.AssignmentsToMe)
                 .WidgetType(WidgetTypeKeys.AssignmentsByMe)
-                .WidgetType(WidgetTypeKeys.Recents);
+                .WidgetType(WidgetTypeKeys.Recents)
+                .WidgetType<ReportWidgetSettings>(WidgetTypeKeys.Report);
 
             // --- The standalone table types: the canonical bulk-operation shapes, and the version-tag guard's ---
             _ = contribution

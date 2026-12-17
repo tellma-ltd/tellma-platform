@@ -102,8 +102,9 @@ namespace Tellma.Core.Crud.Query
         /// <summary>
         ///     The request clause a located location names, and the item within it: a filter's path
         ///     below its root (<c>Or[1]</c>), a list clause's item as the engine names it
-        ///     (<c>Select[2]</c>), and null for the clause itself or a single expression. A location
-        ///     the engine gave no clause, such as a ceiling the whole query exceeds, is placed at the
+        ///     (<c>Select[2]</c>), and null for the clause itself or a single expression. A report
+        ///     document's pointer (<c>/summary/columns/1/expr</c>) is its own clause. A location the
+        ///     engine gave no clause, such as a ceiling the whole query exceeds, is placed at the
         ///     clause a ceiling the platform's text reached is placed at.
         /// </summary>
         /// <param name="location">The located location; null when the engine gave none.</param>
@@ -120,11 +121,18 @@ namespace Tellma.Core.Crud.Query
         /// <returns>The clause and the item within it; null when the location names no clause of the request.</returns>
         private static (string Clause, string? Location)? Placed(string? location)
         {
-            // --- A filter or a named filter, at its index in the request, and the path below its root ---
             if (location is null)
             {
                 return null;
             }
+
+            // --- A report document's member, by its pointer: the document's own "clause" (spec 0033 §8.3 step 5) ---
+            if (location.Length == 0 || location[0] == '/')
+            {
+                return (location, null);
+            }
+
+            // --- A filter or a named filter, at its index in the request, and the path below its root ---
 
             if (location.StartsWith(FiltersPrefix, StringComparison.Ordinal) || location.StartsWith(NamedFiltersPrefix, StringComparison.Ordinal))
             {

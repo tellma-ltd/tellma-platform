@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using System.ComponentModel.DataAnnotations.Schema;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Entities;
 
@@ -26,12 +27,21 @@ namespace Tellma.Core.Abstractions.Assignments
     ///         a query reaches them through the <c>Assignee</c>, <c>AssignedBy</c> and <c>ClosedBy</c>
     ///         navigations their keys derive.
     ///     </para>
+    ///     <para>
+    ///         Every member reads the rows assigned to them and the rows they assigned, with no role; a
+    ///         grant on the stack's read widens that. Agents read the stack and never write it.
+    ///     </para>
     /// </remarks>
     [Table("Assignments", Schema = "core")]
     [TableType]
+    [ApiResource(Mcp = McpExposure.ReadOnly)]
     [Stack(Operations = StackOperations.Query | StackOperations.Details, DefaultOrderBy = "AssignedAt desc, Id desc")]
+    [DefaultSelect(DefaultSelectText)]
     public sealed class Assignment : Entity<int>
     {
+        /// <summary>The select a query uses when the request names none: every column.</summary>
+        public const string DefaultSelectText = "Id,Resource,TargetId,State,AssigneeId,AssignedById,AssignedAt,IsReturn,Comment,CaptionJson,ClosedAt,ClosedById";
+
         /// <summary>The longest resource, <c>varchar(128)</c>: an entity name.</summary>
         public const int ResourceLength = 128;
 

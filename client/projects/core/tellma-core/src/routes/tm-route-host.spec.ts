@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { Location } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -290,18 +291,22 @@ describe('the route host', () => {
     expect(tmLoadTestPage).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the view on Try again after a chunk fails to load while the browser is offline', async () => {
+  it('keeps the view on Try again after a chunk fails to load while the browser is offline, announcing that the app is offline', async () => {
     const page = new TmFakeSessionHost();
     rig = await tmAppRig({ update: 'none', providers: [{ provide: TM_SESSION_HOST, useValue: page }] });
     tmLoadTestPage.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
     const harness = await tmNavigate('/17/credit-review');
     await tmSettle();
+    const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
     const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     try {
       [...hostElement(harness).querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Try again')!.click();
       await tmSettle();
       expect(page.reloads).toBe(0);
       expect(harness.fixture.debugElement.query(By.directive(TmRouteError))).not.toBeNull();
+      expect(announce).toHaveBeenCalledWith("You're offline");
+      // After a module that failed to load nothing retries on its own, so the view promises nothing.
+      expect(hostElement(harness).textContent).toContain('Check your connection, then try again.');
     } finally {
       offline.mockRestore();
     }
@@ -318,10 +323,14 @@ describe('the route host', () => {
     expect((error.componentInstance as TmRouteError).view()).toBe(TM_ROUTE_ERROR_VIEWS.offline);
 
     [...hostElement(harness).querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Try again')!.click();
-    await tmSettleUntil(() => harness.fixture.debugElement.query(By.directive(TmRouteError)) === null);
+    // The error view leaves as the load starts; the page lands once the search chunk has loaded too.
+    await tmSettleUntil(
+      () => harness.fixture.debugElement.query(By.directive(TmRouteError)) === null && hostElement(harness).getAttribute('aria-busy') === null,
+      'the page lands in place',
+    );
     expect(page.reloads).toBe(0);
     expect(load).toHaveBeenCalledTimes(2);
-    expect(hostElement(harness).getAttribute('aria-busy')).toBeNull();
+    expect(harness.fixture.debugElement.query(By.directive(TmRouteError))).toBeNull();
   });
 
   it('titles the document after the page and moves focus to its title on a path change', async () => {
@@ -371,9 +380,10 @@ describe('the route host', () => {
       await tmSettle();
       expect(document.activeElement).toBe(control);
 
+      // My settings loads its Profile lazily, so focus moves once that has rendered.
       await rig.router.navigateByUrl('/17/me/profile');
-      await tmSettle();
-      expect((document.activeElement as HTMLElement | null)?.hasAttribute('tmPageTitle')).toBe(true);
+      await tmSettleUntil(() => document.activeElement?.hasAttribute('tmPageTitle') === true, 'the title takes focus');
+      expect((document.activeElement as HTMLElement | null)?.closest('tm-me-hub')).not.toBeNull();
     } finally {
       control.remove();
     }

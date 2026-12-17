@@ -44,7 +44,7 @@ declare const ngDevMode: unknown;
  * @example
  * ```html
  * <ng-template tmGridHeaderEnd>
- *   <button tmGridHeaderAction [active]="nameFiltered()" [tmPopoverTriggerFor]="nameFilter"
+ *   <button tmGridHeaderAction [active]="nameFiltered()" dot [tmPopoverTriggerFor]="nameFilter"
  *           aria-label="Filter by name"><tm-icon [svg]="funnel" /></button>
  * </ng-template>
  * ```
@@ -69,11 +69,18 @@ declare const ngDevMode: unknown;
     // Out of the tab order: the header navigation is the keyboard route.
     tabindex: '-1',
     '[class.tm-grid-header-action--active]': 'active()',
+    '[class.tm-grid-header-action--dot]': 'active() && dot()',
   },
 })
 export class TmGridHeaderAction {
   /** Whether the state the action controls is on: accent styling and an "Active" description. */
   readonly active = input(false, { transform: booleanAttribute });
+
+  /**
+   * Whether the on state also shows an accent dot on the glyph's corner: for
+   * a state that persists, such as a filter, rather than an open panel.
+   */
+  readonly dot = input(false, { transform: booleanAttribute });
 
   /** The button element. */
   private readonly element = inject<ElementRef<HTMLButtonElement>>(ElementRef).nativeElement;

@@ -325,14 +325,45 @@ describe('the user page', () => {
     });
 
     it('re-renders the words at the next boundary among the rows', async () => {
-      await start({}, () => Date.now());
-      const soon = new Date(Date.now() + 400).toISOString();
+      // The page reads the time through the injected clock alone, and the spec moves that clock:
+      // a slow render cannot pass the boundary, and the boundary's timer, which reads the clock
+      // again, finds it passed only once the spec has moved it. The muted style reads the clock at
+      // each check while the words wait for that timer, so the wait is on the words.
+      let now = NOW;
+      await start({}, () => now);
+      const soon = new Date(NOW + 400).toISOString();
       const rendered = await render(user({ roleMemberships: [{ id: 71, userId: 7, roleId: 3, startsAt: null, endsAt: soon, notes: null }] }));
       const grid = await rendered.loader.getHarness(TmMembershipsHarness);
       expect((await grid.getPeriods())[0]).toMatch(/^Active until /u);
 
-      await tmSettleUntil(() => rendered.fixture.nativeElement.querySelector('.tm-user-memberships__expired') !== null, 'the window ends');
+      now = NOW + 401;
+      await tmSettleUntil(() => rendered.fixture.nativeElement.querySelector('.tm-user-memberships__expired')?.textContent?.trim() === 'Expired', 'the window ends');
       expect((await grid.getPeriods())[0]).toBe('Expired');
+    });
+
+    it('reads a window committed just past a minute boundary as active, not scheduled', async () => {
+      // The page draws its rows before the minute turns, and the window is committed after it.
+      // Now writes the commit's minute as the start, which is after the instant the rows were
+      // drawn at, and no boundary lies ahead of the commit to draw the words again: the new row's
+      // words must read the clock as they are written.
+      let now = NOW - 10_000;
+      await start({}, () => now);
+      const rendered = await render();
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmMembershipsHarness);
+
+      now = NOW + 5_000;
+      await grid.openPeriod(3);
+      const editor = await grid.getWindowEditor();
+      await editor.choose('Time-limited');
+      await tmSettle();
+      expect(await editor.getBounds()).toEqual({ starts: 'Now', ends: '1 hour' });
+      await commitPane(rendered);
+
+      const added = memberships(rendered)[3]!;
+      expect(Date.parse(added['startsAt'] as string)).toBe(NOW);
+      expect(Date.parse(added['endsAt'] as string)).toBe(NOW + HOUR);
+      expect((await grid.getPeriods())[3]).toMatch(/^Active until /u);
     });
 
     it("writes both bounds from the Period pane as one undo step, and the undo restores both", async () => {
@@ -395,6 +426,22 @@ describe('the user page', () => {
 
       await undo(rendered);
       expect(memberships(rendered)).toHaveLength(3);
+    });
+
+    it('deletes a stored membership with Mod+Alt+Minus, one row after another', async () => {
+      await start();
+      const rendered = await render();
+      await edit(rendered);
+      const apple = tmIsApplePlatform();
+      const grid = await (await rendered.loader.getHarness(TmMembershipsHarness)).getGrid();
+      for (const expected of [[71, 73], [71]]) {
+        await grid.clickCell(1, 0);
+        await tmSettle();
+        const active = (rendered.fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('tm-user-memberships [role="gridcell"][tabindex="0"]')!;
+        active.dispatchEvent(new KeyboardEvent('keydown', { key: '-', code: 'Minus', altKey: true, ctrlKey: !apple, metaKey: apple, bubbles: true, cancelable: true }));
+        await tmSettle();
+        expect(memberships(rendered).map((row) => row['id'])).toEqual(expected);
+      }
     });
 
     it('opens the pane read-only with F2 in view mode', async () => {

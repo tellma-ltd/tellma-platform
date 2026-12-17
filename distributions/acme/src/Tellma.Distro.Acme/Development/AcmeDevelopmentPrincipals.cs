@@ -20,6 +20,13 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>The seed tenant that alone holds <see cref="SandboxOnly" />: Acme's sandbox of tenant 1.</summary>
         public const int SandboxTenantId = 2;
 
+        /// <summary>
+        ///     The tenant that holds <see cref="StateTester" /> and no other individual: the browser
+        ///     suite's host provisions it, with the state tester as its first administrator, for the
+        ///     flows that change a tenant's state, which no other flow's principal may see.
+        /// </summary>
+        public const int StateTenantId = 9;
+
         /// <summary>The name of the service account every development tenant holds, a member of the <c>Sales</c> role without credentials.</summary>
         public const string ServiceAccountName = "Acme Integration";
 
@@ -75,8 +82,126 @@ namespace Tellma.Distro.Acme.Development
         public static readonly AcmeDevelopmentPrincipal TabsTester = new(
             "tabs@localhost", "00000000-0000-0000-0000-000000000009", "Tabs Tester", "مختبر علامات التبويب");
 
+        /// <summary>
+        ///     A member of the <c>Administrator</c> role in every development tenant whose sessions only
+        ///     the English end-to-end flows that sign out or step up use: a sign-out ends every session
+        ///     its identity session started, so no other flow may share the principal.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal SessionEnglish = new(
+            "session-en@localhost", "00000000-0000-0000-0000-000000000010", "Session Tester", "مختبر الجلسات");
+
+        /// <summary>
+        ///     A member of the <c>Administrator</c> role in every development tenant whose sessions only
+        ///     the Arabic end-to-end flows that sign out or step up use; the end-to-end setup sets its
+        ///     account to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal SessionArabic = new(
+            "session-ar@localhost", "00000000-0000-0000-0000-000000000011", "Arabic Session Tester", "مختبرة الجلسات");
+
+        /// <summary>
+        ///     A member of the <c>Administrator</c> role in every development tenant whom only the English
+        ///     end-to-end flows of the administration pages sign in as: a user's, a role's and the
+        ///     general settings' saves ask it for a passkey, which each flow's own browser registers, so
+        ///     its saves never share a session with the flows that sign out.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal StewardEnglish = new(
+            "steward-en@localhost", "00000000-0000-0000-0000-000000000012", "Steward", "المشرف");
+
+        /// <summary>
+        ///     A member of the <c>Administrator</c> role in every development tenant whom only the Arabic
+        ///     end-to-end flows of the administration pages sign in as; the end-to-end setup sets its
+        ///     account to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal StewardArabic = new(
+            "steward-ar@localhost", "00000000-0000-0000-0000-000000000013", "Arabic Steward", "المشرفة");
+
+        /// <summary>
+        ///     A member of the user readers' role in every development tenant, which reads the users and
+        ///     no role, so a user's page shows it no Access tab; the English end-to-end flows of the
+        ///     administration pages sign in as it and change its own preferences, and no flow edits its
+        ///     user record.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AuditorEnglish = new(
+            "auditor-en@localhost", "00000000-0000-0000-0000-000000000014", "Auditor", "المدقق");
+
+        /// <summary>
+        ///     A member of the user readers' role in every development tenant whom the Arabic end-to-end
+        ///     flows of the administration pages sign in as, as the English ones do the English auditor;
+        ///     the end-to-end setup sets its account to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AuditorArabic = new(
+            "auditor-ar@localhost", "00000000-0000-0000-0000-000000000015", "Arabic Auditor", "المدققة");
+
+        /// <summary>
+        ///     A member of the user readers' role in every development tenant whose user record only the
+        ///     English nightly expiry flow edits: it grants the principal the auditors' role for a minute
+        ///     and a half, then watches its Edit disable at the end, with no other flow writing the record
+        ///     meanwhile.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal ExpiringEnglish = new(
+            "expiring-en@localhost", "00000000-0000-0000-0000-000000000024", "Expiring Auditor", "المدقق المؤقت");
+
+        /// <summary>
+        ///     The Arabic nightly expiry flow's principal, a member of the user readers' role in every
+        ///     development tenant whose record no other flow edits; the end-to-end setup sets its account
+        ///     to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal ExpiringArabic = new(
+            "expiring-ar@localhost", "00000000-0000-0000-0000-000000000025", "Arabic Expiring Auditor", "المدققة المؤقتة");
+
+        /// <summary>
+        ///     A member of the <c>Sales</c> role in every development tenant whose memberships only the
+        ///     end-to-end flows of several tabs change: a steward grants it a role, edits that role and
+        ///     ends a membership of it while the principal's tabs are open, so no other flow's tabs see
+        ///     its access move.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AccessTester = new(
+            "access@localhost", "00000000-0000-0000-0000-000000000026", "Access Tester", "مختبر الصلاحيات");
+
+        /// <summary>
+        ///     An administrator of <see cref="StateTenantId" /> and of no other tenant, whom only the
+        ///     end-to-end flows that change that tenant's state sign in as, so no other flow's tenant
+        ///     picker or pages see the tenant or its state move.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal StateTester = new(
+            "state@localhost", "00000000-0000-0000-0000-000000000027", "State Tester", "مختبر الحالة");
+
+        /// <summary>
+        ///     A member of the <c>InvoiceApprovers</c> role in every development tenant whom only the
+        ///     English end-to-end flows of the assignments sign in as: the user who hands an invoice on,
+        ///     so the toasts and badges those flows read move for their own hand-offs alone.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AssignerEnglish = new(
+            "sara@localhost", "00000000-0000-0000-0000-000000000020", "Sara Ahmed", "سارة أحمد");
+
+        /// <summary>
+        ///     A member of the <c>InvoiceApprovers</c> role in every development tenant whom only the
+        ///     English end-to-end flows of the assignments sign in as: the user an invoice is handed to.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AssigneeEnglish = new(
+            "farah@localhost", "00000000-0000-0000-0000-000000000021", "Farah Nasser", "فرح ناصر");
+
+        /// <summary>
+        ///     The Arabic end-to-end flows' counterpart of <see cref="AssignerEnglish" />, whose account
+        ///     the end-to-end setup sets to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AssignerArabic = new(
+            "sara-ar@localhost", "00000000-0000-0000-0000-000000000022", "Sara Ahmed", "سارة أحمد");
+
+        /// <summary>
+        ///     The Arabic end-to-end flows' counterpart of <see cref="AssigneeEnglish" />, whose account
+        ///     the end-to-end setup sets to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AssigneeArabic = new(
+            "farah-ar@localhost", "00000000-0000-0000-0000-000000000023", "Farah Nasser", "فرح ناصر");
+
         /// <summary>The individuals, in the order the development identity server seeds them.</summary>
-        public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } = [SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, TabsTester];
+        public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } =
+        [
+            SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, TabsTester, SessionEnglish, SessionArabic,
+            StewardEnglish, StewardArabic, AuditorEnglish, AuditorArabic, AssignerEnglish, AssigneeEnglish, AssignerArabic, AssigneeArabic,
+            ExpiringEnglish, ExpiringArabic, AccessTester, StateTester,
+        ];
     }
 
     /// <summary>An individual of Acme's development tenants, bound to the subject the development identity server seeds for its address.</summary>

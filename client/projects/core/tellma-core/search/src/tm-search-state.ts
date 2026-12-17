@@ -10,6 +10,7 @@ import {
   untracked,
   inject,
   InjectionToken,
+  Injector,
   input,
   output,
   signal,
@@ -19,11 +20,12 @@ import {
   type OutputEmitterRef,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { TmLocalization, TmTelemetry, type TmApiError } from '@tellma/core';
+import { TmLocalization, TmTelemetry, type TmApiError, ɵtmRetryInPlace } from '@tellma/core';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
 
 import type { TmSearchKeys } from './tm-search-keys';
+import { ɵTM_SEARCH_PICKER } from './tm-search-picker';
 
 // The results region's states (spec 0030 §5.3): each a `tm-empty-state`,
 // or the error view of any other failed read. They render no live region
@@ -36,7 +38,13 @@ import type { TmSearchKeys } from './tm-search-keys';
 // pause wins here.)
 // The error views load with the first error they present (`/errors` is
 // lazy), so a failed read renders them into a slot once their chunk lands,
-// and a line with Try again of its own while the chunk cannot load. The host
+// and a line with Try again of its own while the chunk cannot load. That Try
+// again follows the shared rule for a chunk that failed to load: after a
+// module's failure it loads the document again, since the module stays
+// failed for the life of its document, or keeps the line and says the app
+// is offline while the browser is; after any other failure it reads again.
+// A picker's page never loads the document again: it reads again whatever failed.
+// The host
 // renders the state inside the grid's empty template, so the
 // header and its Columns button stay reachable; the copy is
 // entity-neutral.
@@ -69,6 +77,8 @@ export type TmSearchRegionState =
       readonly kind: 'no-data';
       /** The Create link, when the user may create one. */
       readonly create: TmSearchStateCreate | null;
+      /** The key of the message under the heading: the declaration's own, or the generic one. */
+      readonly messageKey: string;
     }
   | {
       /** No rows the query matches. */
@@ -117,14 +127,14 @@ export type TmSearchRegionState =
         @if (errorViewsMissing()) {
           <p class="tm-search-state__failed">
             {{ text.failed() }}
-            <button tmButton size="sm" type="button" (click)="retry.emit()">{{ text.retry() }}</button>
+            <button tmButton size="sm" type="button" (click)="retryMissing()">{{ text.retry() }}</button>
           </p>
         }
       }
       <!-- No rows yet, with the way to add the first one. -->
       @case ('no-data') {
         <tm-empty-state size="panel" icon="inbox" [heading]="text.noData()">
-          {{ text.noDataMessage() }}
+          {{ message(shown.messageKey) }}
           @if (shown.create; as create) {
             <a tmButton tmEmptyStateActions variant="primary" [routerLink]="create.href">{{ create.label }}</a>
           }
@@ -208,10 +218,15 @@ export type TmSearchRegionState =
 })
 export class TmSearchState {
   readonly #l10n = inject(TmLocalization);
+  readonly #injector = inject(Injector);
   /** Where the error view renders, while an error shows. */
   private readonly errorSlot = viewChild('errorSlot', { read: ViewContainerRef });
   // Whether the error views failed to load, so the state shows its own line.
   readonly #errorViewsMissing = signal(false);
+  /** What the error views' load rejected with, which decides what the line's Try again does. */
+  #missing: unknown = null;
+  /** The picker, when the page is a picker's, whose Try again never loads the document again; `null` otherwise. */
+  readonly #picker = inject(ɵTM_SEARCH_PICKER, { optional: true });
 
   /** The state. */
   readonly state: InputSignal<TmSearchRegionState> = input.required<TmSearchRegionState>();
@@ -240,7 +255,6 @@ export class TmSearchState {
   /** The states' strings, in the active language. */
   protected readonly text = {
     noData: this.#l10n.ɵtext('tm.search.noData'),
-    noDataMessage: this.#l10n.ɵtext('tm.search.noDataMessage'),
     noMatches: this.#l10n.ɵtext('tm.search.noMatches'),
     noMatchesMessage: this.#l10n.ɵtext('tm.search.noMatchesMessage'),
     clearFilters: this.#l10n.ɵtext('tm.search.clearFilters'),
@@ -258,6 +272,33 @@ export class TmSearchState {
 
   /** Whether the error views failed to load. */
   protected readonly errorViewsMissing = this.#errorViewsMissing.asReadonly();
+
+  /**
+   * A message by its key, in the active language: the no-data state's, which
+   * an entity's declaration may name.
+   *
+   * @param key - The message's key.
+   * @returns The message.
+   */
+  protected message(key: string): string {
+    return this.#l10n.ɵtext(key)();
+  }
+
+  /**
+   * The line's Try again, while the error views cannot load: after their
+   * module failed to load, loads the document again, or keeps the line and
+   * says the app is offline while the browser is; after any other failure,
+   * asks the page to read again. A picker's page never loads the document
+   * again, since the page beneath the picker may hold a draft: it asks the
+   * page to read again whatever failed, which leaves the line in place while
+   * the read still fails and shows the rows once it does not.
+   */
+  protected retryMissing(): void {
+    // The picker, an object, stands for true.
+    if (this.#picker || ɵtmRetryInPlace(this.#injector, this.#missing)) {
+      this.retry.emit();
+    }
+  }
 
   /** Renders the error view of a failed read once the error views load, and says it. */
   constructor() {
@@ -296,6 +337,7 @@ export class TmSearchState {
           // Offline, or after a deploy removed the chunk: say so, and offer Try again.
           telemetry.error(error, { area: 'tm.search' });
           if (live) {
+            this.#missing = error;
             this.#errorViewsMissing.set(true);
           }
         },
@@ -318,7 +360,7 @@ export function tmSearchStateMessage(l10n: TmLocalization, shown: TmSearchRegion
     case 'error':
       return null;
     case 'no-data':
-      return join(text('noData'), text('noDataMessage'));
+      return join(text('noData'), l10n.ɵtext(shown.messageKey)());
     case 'no-matches':
       return join(text('noMatches'), text('noMatchesMessage'));
     case 'invalid-link':

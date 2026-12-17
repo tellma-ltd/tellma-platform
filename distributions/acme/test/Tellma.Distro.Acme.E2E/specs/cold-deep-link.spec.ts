@@ -6,7 +6,8 @@
 import { type Page } from '@playwright/test';
 import { signInAs, tmIsServerPath } from '@tellma/core-testing/e2e';
 
-import { expect, headings, recordHeadings, test } from '../support/acme';
+import { blockServiceWorker, expect, headings, recordHeadings, test } from '../support/acme';
+import { salesCardSettled } from '../support/details';
 
 // Stable layout on a cold deep link (spec 0024 §14): the route skeleton holds
 // until the launch documents arrive, so the link renders its own page and
@@ -66,12 +67,10 @@ async function customerByCode(page: Page, client: string, code: string): Promise
 }
 
 test.describe('cold deep link', () => {
-  // A cold deep link is the first load on a device, before any worker is installed. On a
-  // localhost scope the Angular worker prefetches its whole shell group before it answers any
-  // fetch, so a worker registered on the deep link would hold its next lazy chunk (the details
-  // page's edit mode) behind that prefetch, which a production scope runs at idle instead.
-  // Neither test is about the worker.
-  test.use({ serviceWorkers: 'block' });
+  // A cold deep link is the first load on a device, before any worker is installed, and the
+  // worker's install would hold its next lazy chunk (the details page's edit mode). Neither test
+  // is about the worker.
+  blockServiceWorker();
 
   test('a cold deep link renders its page and never another first', async ({
     page,
@@ -119,6 +118,10 @@ test.describe('cold deep link', () => {
     expect(await headings(page)).toEqual([(await title.textContent())!.trim()]);
     await expect(page).toHaveURL(`/1/customers/${customer.id}`);
 
+    // The page's sales card runs its report as the page lands: that run lands before the round
+    // trip below is recorded, so it is not taken for one the round trip set off.
+    await salesCardSettled(page);
+
     // --- Edit, then Cancel: the record's working copy is the client's own ---
     const edit = page.getByRole('button', { name: text.edit, exact: true });
     if (lang === 'ar') {
@@ -131,11 +134,18 @@ test.describe('cold deep link', () => {
     // it on its own schedule (a response header, the leader, a poll), not for
     // the page. So is a cacheable list's load (`{segment}/all`): the launch
     // cache loads a list at its first read, here the edit-mode currency
-    // field's label, not the record's round trip.
+    // field's label, not the record's round trip. So is a blob read: the
+    // customer's picture, whose box in each mode fetches the image it draws,
+    // not the record's data.
     const calls: string[] = [];
     page.on('request', (request) => {
       const path = new URL(request.url()).pathname;
-      if (tmIsServerPath(path) && !path.endsWith('/client/sync') && !path.endsWith('/all')) {
+      if (
+        tmIsServerPath(path) &&
+        !path.endsWith('/client/sync') &&
+        !path.endsWith('/all') &&
+        !path.includes('/blobs/')
+      ) {
         calls.push(request.url());
       }
     });

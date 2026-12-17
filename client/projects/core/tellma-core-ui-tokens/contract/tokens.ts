@@ -151,6 +151,11 @@ export interface TmSchemeColors {
     readonly focusHalo: TmTokenValue;
     readonly text: TmTokenValue;
     readonly textDisabled: TmTokenValue;
+    /**
+     * A field's placeholder text. It carries words, unlike the field's icon
+     * and its disabled text, so it reads at 4.5:1 or more on the field and
+     * on the filled field.
+     */
     readonly placeholder: TmTokenValue;
     readonly icon: TmTokenValue;
   };
@@ -278,6 +283,12 @@ export interface TmTokens {
       readonly labelGapSm: string;
       readonly labelGapLg: string;
       readonly labelFontSize: string;
+      /**
+       * The label's line height. It does not follow the language's leading,
+       * so a field, and a row or band of fields, is as tall in every
+       * language.
+       */
+      readonly labelLineHeight: TmTokenValue;
       readonly hintFontSize: TmTokenValue;
       /** Size of the in-field glyph that marks an invalid control. */
       readonly errorIconSize: string;

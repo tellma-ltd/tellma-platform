@@ -74,7 +74,7 @@ export const TM_NOTIFICATION_SETTINGS_LOAD = new InjectionToken<() => Promise<Tm
 
     @if (failure(); as kind) {
       <!-- The chunk did not load: client-outdated or offline, inline, with its action. -->
-      <tm-route-error [view]="views[kind]" (retry)="load()" />
+      <tm-route-error [view]="views[kind]" (retry)="retry()" />
     } @else if (body() === null) {
       <!-- While the chunk loads: the body's first-read layout, an empty status line over skeleton cards. -->
       <div class="tm-notification-settings__placeholder" aria-hidden="true">
@@ -162,13 +162,15 @@ export class TmNotificationSettings {
     return this.failure;
   }
 
-  /**
-   * Loads the body's chunk and creates the body in the slot: first after the
-   * shell renders, then on the offline view's Try again.
-   */
+  /** Loads the body's chunk and creates the body in the slot, once the shell has rendered. */
   protected load(): void {
     if (this.#body() === null) {
       this.#chunk.run(this.#load, (chunk) => this.#body.set(this.slot().createComponent(chunk.TmNotificationSettingsBody)));
     }
+  }
+
+  /** The offline view's Try again: the document again after a module that failed, else the chunk again in place. */
+  protected retry(): void {
+    this.#chunk.retry();
   }
 }

@@ -90,6 +90,13 @@ namespace Tellma.Core.AspNetCore.Hosting
         /// <summary>The client telemetry batches one user sends per minute, on each instance; 60 by default.</summary>
         public int TelemetryBatchesPerMinutePerUser { get; set; } = 60;
 
+        /// <summary>
+        ///     The test messages one user sends themselves per hour across tenants, on each instance; 10
+        ///     by default. Each is a real message to an address the user set, so the bound protects the
+        ///     transport's sending reputation from a member who floods a third party's mailbox.
+        /// </summary>
+        public int TestNotificationsPerHourPerUser { get; set; } = 10;
+
         /// <summary>How long an ordinary web, blob or hub request may run; 30 seconds by default.</summary>
         public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
@@ -211,6 +218,7 @@ namespace Tellma.Core.AspNetCore.Hosting
                 (nameof(ConcurrentReportsPerUser), ConcurrentReportsPerUser),
                 (nameof(ConcurrentBatchReportsPerUser), ConcurrentBatchReportsPerUser),
                 (nameof(TelemetryBatchesPerMinutePerUser), TelemetryBatchesPerMinutePerUser),
+                (nameof(TestNotificationsPerHourPerUser), TestNotificationsPerHourPerUser),
             ];
         }
 

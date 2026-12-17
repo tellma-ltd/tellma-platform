@@ -40,7 +40,6 @@ import { TmIcon } from '@tellma/core-ui/icon';
 import { TmOption, TmSelect } from '@tellma/core-ui/select';
 
 import {
-  ɵtmPagerReservedCh,
   ɵtmPagerStatus,
   ɵtmPagerWidestStatus,
   type ɵTmPagerStatus,
@@ -102,10 +101,11 @@ interface TmPagerReplay {
   imports: [TmButton, TmIcon, TmOption, TmSelect],
   template: `
     <!-- The status: the visible fraction (left-to-right, tabular) and the
-         sentence a screen reader reads instead. Its width is reserved for
-         the widest status of the total, so paging never moves what
-         follows. -->
-    <span class="tm-pager__status" [style.min-inline-size.ch]="reservedCh()">
+         sentence a screen reader reads instead. A hidden copy of the widest
+         status of the total shares its cell, so paging never moves what
+         follows, and the status is no wider than that text. -->
+    <span class="tm-pager__status">
+      <span class="tm-pager__status-sizer" dir="ltr" aria-hidden="true">{{ widestText() }}</span>
       @if (status(); as current) {
         <span class="tm-pager__fraction" dir="ltr" aria-hidden="true">{{ current.text }}</span>
         <span class="tm-pager__sentence">{{ current.sentence }}</span>
@@ -326,18 +326,18 @@ export class TmPager {
     return status === null ? null : { text: this.text(status), sentence: this.sentence(status) };
   });
 
-  /** The status's reserved width in `ch`: the widest text the total can produce. */
-  protected readonly reservedCh = computed(() => {
+  /** The widest status text the total can produce, whose hidden copy reserves the status's width. */
+  protected readonly widestText = computed(() => {
     const total = this.total();
     if (total === null) {
-      return 0;
+      return '';
     }
     // Past a lower-bound total, range mode reaches the last row of maxPage.
     const maxPage = this.maxPage();
     const reach =
       this.mode() === 'range' && maxPage !== null ? maxPage * Math.max(1, this.pageSize()) : null;
     const widest = ɵtmPagerWidestStatus(this.mode(), total, this.totalIsLowerBound(), reach);
-    return ɵtmPagerReservedCh(this.text(widest));
+    return this.text(widest);
   });
 
   /**

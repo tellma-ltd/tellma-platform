@@ -15,8 +15,8 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
     ///     administrator, stepped up as a user change requires, saving, reading, inviting, deactivating,
     ///     reactivating and deleting users, reading and changing another user's preferences and
     ///     notification settings and issuing a service account's credentials; and a member reading and
-    ///     changing their own profile, locale and preferences and sending themselves a test email. Each
-    ///     case works on users of its own.
+    ///     changing their own profile, locale and preferences and sending themselves a test email, at
+    ///     most an hour's bound of them. Each case works on users of its own.
     /// </summary>
     /// <param name="deployment">The suite's deployment.</param>
     [Trait("Category", "Integration")]
@@ -122,6 +122,28 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             // --- The inbox, which has no transport to test ---
             _ = (await client.PostAsync(Tenant, "users/me/test-notification", new JsonObject { ["channel"] = "inbox" }))
                 .ExpectProblem(HttpStatusCode.UnprocessableEntity, "validation");
+        }
+
+        [Fact]
+        public async Task A_members_test_messages_are_bounded_by_an_hourly_policy_of_their_own()
+        {
+            Member self = await InvitedMemberAsync("bounded@example.com", "Bounded Sender");
+            using SpaClient client = await deployment.SignInAsync(self);
+
+            // --- The hour's permits, each spent once the limiter admits the request: the inbox is refused after it ---
+            for (int i = 0; i < 10; i++)
+            {
+                _ = (await client.PostAsync(Tenant, "users/me/test-notification", new JsonObject { ["channel"] = "inbox" }))
+                    .ExpectProblem(HttpStatusCode.UnprocessableEntity, "validation");
+            }
+
+            // --- The next is refused with a wait, well inside the general per-user rate ---
+            ApiResponse refused = await client.PostAsync(Tenant, "users/me/test-notification", new JsonObject { ["channel"] = "email" });
+            _ = refused.ExpectProblem(HttpStatusCode.TooManyRequests, "rate-limited");
+            Assert.NotNull(refused.Headers.RetryAfter?.Delta);
+
+            // --- Every other route of the member's is still served ---
+            _ = (await client.PostAsync(Tenant, "users/me")).Expect(HttpStatusCode.OK);
         }
 
         [Fact]

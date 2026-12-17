@@ -4,13 +4,17 @@
 
 ```ts
 
+import { ActivatedRouteSnapshot } from '@angular/router';
 import * as _angular_core from '@angular/core';
+import { ApplicationConfig } from '@angular/core';
 import { ApplicationRef } from '@angular/core';
+import { CanActivateFn } from '@angular/router';
 import { CdkConnectedOverlay } from '@angular/cdk/overlay';
 import { CdkConnectedOverlayConfig } from '@angular/cdk/overlay';
 import { ConnectedPosition } from '@angular/cdk/overlay';
 import { DestroyRef } from '@angular/core';
 import { EnvironmentProviders } from '@angular/core';
+import { ErrorHandler } from '@angular/core';
 import { FieldTree } from '@angular/forms/signals';
 import { FlexibleOverlayPopoverLocation } from '@angular/cdk/overlay';
 import { InjectionToken } from '@angular/core';
@@ -19,13 +23,17 @@ import { InputSignal } from '@angular/core';
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { LogicFn } from '@angular/forms/signals';
 import * as lucide from 'lucide';
+import { Observable } from 'rxjs';
 import { OnInit } from '@angular/core';
 import { PathKind } from '@angular/forms/signals';
+import { Provider } from '@angular/core';
+import { RouterStateSnapshot } from '@angular/router';
 import { SchemaPath } from '@angular/forms/signals';
 import { SchemaPathRules } from '@angular/forms/signals';
 import { SchemaPathTree } from '@angular/forms/signals';
 import { Signal } from '@angular/core';
 import { TemplateRef } from '@angular/core';
+import { TitleStrategy } from '@angular/router';
 import { Type } from '@angular/core';
 import { UrlTree } from '@angular/router';
 import { ValidationError } from '@angular/forms/signals';
@@ -49,12 +57,15 @@ export class TmSearchHost implements OnInit {
     constructor();
     protected activate(activation: TmGridRowActivation<TmPlanRow>): void;
     protected readonly activation: Signal<"none" | "row">;
+    protected badgeTone(column: TmSearchGridColumn, row: unknown): TmBadgeTone;
     protected readonly body: WritableSignal<Type<unknown> | null>;
     protected readonly bulkPage: ɵTmSearchBulkPage | null;
     protected readonly capped: Signal<boolean>;
     protected cellText(column: TmColumnPlan, row: unknown): string;
     protected chooseColumns(): void;
     protected readonly choosesColumns: boolean;
+    protected readonly chunk: WritableSignal<TmRouteErrorKind | null>;
+    protected readonly chunkViews: Readonly<Record<"forbidden" | "not-found" | TmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
     protected clear(what: 'filters' | 'search'): void;
     protected readonly columnsOpen: Signal<boolean>;
     protected readonly compact: Signal<boolean>;
@@ -73,11 +84,9 @@ export class TmSearchHost implements OnInit {
         label: string;
         reason: string;
     } | null>;
-    protected readonly crumb: {
-        readonly fromUrl: string;
-        readonly fromTitle: string;
-    } | null;
     protected readonly crumbHref: string | null;
+    protected readonly crumbTitle: Signal<string>;
+    protected readonly defaultFlex = 160;
     protected disarm(): void;
     protected displayOf(column: TmSearchGridColumn): Type<unknown> | null;
     protected readonly driver: TmGridDriverTarget;
@@ -90,14 +99,16 @@ export class TmSearchHost implements OnInit {
     protected readonly filterCount: Signal<number>;
     protected readonly filterInvalid: Signal<boolean>;
     protected filterName(column: TmSearchGridColumn): string;
-    protected readonly filtersLabelled: Signal<boolean>;
     protected readonly filtersName: Signal<string>;
     protected readonly filtersOpen: Signal<boolean>;
     protected readonly firstLoad: Signal<boolean>;
+    protected focusMoved(event: FocusEvent): void;
     protected followed(event: MouseEvent): void;
     protected readonly glyphs: {
         refresh: lucide.IconNode;
         create: lucide.IconNode;
+        export: lucide.IconNode;
+        import: lucide.IconNode;
         columns: lucide.IconNode;
         funnel: lucide.IconNode;
         more: lucide.IconNode;
@@ -121,6 +132,7 @@ export class TmSearchHost implements OnInit {
         region: string;
     };
     protected invoke(id: string): Promise<TmActionResult>;
+    protected readonly keyed: WritableSignal<boolean>;
     protected readonly keys: TmSearchKeys;
     protected readonly loading: Signal<boolean>;
     protected readonly maxLength: Signal<number | null>;
@@ -130,15 +142,12 @@ export class TmSearchHost implements OnInit {
     protected openColumnFilter(key: string, event: MouseEvent): void;
     protected openColumns(event: MouseEvent): void;
     protected openFilters(button: HTMLElement, focusEditor: boolean): void;
-    protected readonly openIn: Signal<{
-        url: UrlTree;
-        label: string;
-    } | null>;
     protected readonly openState: Signal<{
         tmFrom: _tellma_core_memory.TmPageStateKey;
         tmPage: number;
     }>;
     protected orderBy(sort: TmGridSort | null): void;
+    protected pageKey(event: KeyboardEvent): void;
     protected readonly paging: Signal<{
         page: number;
         size: number;
@@ -154,6 +163,7 @@ export class TmSearchHost implements OnInit {
     }[]>;
     protected readonly region: Signal<TmSearchRegionState | null>;
     protected retry(): void;
+    protected retryChunk(): void;
     protected readonly rowId: (row: TmPlanRow) => TmId;
     protected readonly rowMenu: Signal<readonly TmMenuItem[]>;
     protected readonly rows: Signal<readonly TmPlanRow[]>;
@@ -169,28 +179,17 @@ export class TmSearchHost implements OnInit {
     protected readonly skeletonRows: number[];
     protected readonly sort: Signal<TmGridSort | null>;
     protected readonly stale: Signal<boolean>;
+    protected readonly state: WritableSignal<TmSearchState>;
     protected readonly tabKey: Signal<string | null>;
     protected readonly tabs: Signal<readonly TmSearchTabView[]>;
     protected readonly tabsForm: Signal<"menu" | "popup" | "segmented" | null>;
     protected readonly targetFn: Signal<(row: TmPlanRow) => TmSearchTarget | null>;
     protected targetOf(row: unknown): UrlTree | null;
-    protected readonly text: {
-        refresh: Signal<string>;
-        more: Signal<string>;
-        moreActions: Signal<string>;
-        chooseColumns: Signal<string>;
-        loading: Signal<string>;
-        openInNewTab: Signal<string>;
-        copyLink: Signal<string>;
-        tabs: Signal<string>;
-        view: Signal<string>;
-        viewGrid: Signal<string>;
-        viewTiles: Signal<string>;
-        filters: Signal<string>;
-    };
+    protected readonly text: Readonly<Record<"chooseColumns" | "copyLink" | "export" | "filters" | "import" | "loading" | "more" | "moreActions" | "openInNewTab" | "refresh" | "tabs" | "view" | "viewGrid" | "viewTiles", Signal<string>>>;
     protected readonly title: Signal<string>;
     protected titleId: string;
     protected readonly total: Signal<number | null>;
+    protected transfer(): 'export' | 'import' | undefined;
     protected get treeGridComponent(): Type<ɵTmSearchTreeGrid> | null;
     protected readonly treeModel: Signal<ɵTmSearchTreeModel | null>;
     protected readonly treeView: Signal<ɵTmSearchTreeView | null>;

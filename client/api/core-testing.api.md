@@ -210,12 +210,93 @@ export interface TmDashboardBox {
 }
 
 // @public
+export class TmDashboardEditorHarness extends ComponentHarness {
+    addFirstWidget(): Promise<void>;
+    getLabel(): Promise<string | null>;
+    getTile(filters: TmDashboardEditorTileHarnessFilters): Promise<TmDashboardEditorTileHarness>;
+    getTiles(filters?: TmDashboardEditorTileHarnessFilters): Promise<TmDashboardEditorTileHarness[]>;
+    getTitles(): Promise<string[]>;
+    static hostSelector: string;
+    isEmpty(): Promise<boolean>;
+}
+
+// @public
+export class TmDashboardEditorTileHarness extends ComponentHarness {
+    chooseMenu(...path: readonly string[]): Promise<void>;
+    focusGrip(): Promise<void>;
+    getGripLabel(): Promise<string | null>;
+    getKey(): Promise<string>;
+    getMenuLabels(submenu?: string): Promise<string[]>;
+    getPlacement(): Promise<TmDashboardTilePlacement>;
+    getProblem(): Promise<string | null>;
+    getTitle(): Promise<string>;
+    static hostSelector: string;
+    isGripFocused(): Promise<boolean>;
+    isInvalid(): Promise<boolean>;
+    pressKey(key: TmDashboardGripKey, modifiers?: {
+        readonly shift?: boolean;
+    }): Promise<void>;
+    static with(options?: TmDashboardEditorTileHarnessFilters): HarnessPredicate<TmDashboardEditorTileHarness>;
+}
+
+// @public
+export interface TmDashboardEditorTileHarnessFilters extends BaseHarnessFilters {
+    readonly key?: string;
+    readonly title?: string | RegExp;
+}
+
+// @public
+export class TmDashboardGalleryHarness extends ComponentHarness {
+    choose(title: string): Promise<void>;
+    getEntries(group: 'built-in' | 'other' | 'saved'): Promise<string[]>;
+    getGroupHeadings(): Promise<string[]>;
+    getKind(): Promise<string | null>;
+    static hostSelector: string;
+    search(text: string): Promise<void>;
+    showKind(label: string): Promise<void>;
+}
+
+// @public
 export class TmDashboardGridHarness extends ComponentHarness {
     getLabel(): Promise<string | null>;
     getTile(filters: TmDashboardTileHarnessFilters): Promise<TmDashboardTileHarness>;
     getTiles(filters?: TmDashboardTileHarnessFilters): Promise<TmDashboardTileHarness[]>;
     getTitles(): Promise<string[]>;
     static hostSelector: string;
+}
+
+// @public
+export type TmDashboardGripKey = 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'Delete';
+
+// @public
+export class TmDashboardPageHarness extends ComponentHarness {
+    addWidgets(): Promise<void>;
+    canAddWidgets(): Promise<boolean>;
+    getEditor(): Promise<TmDashboardEditorHarness | null>;
+    getEmptyHeading(): Promise<string | null>;
+    getGrid(): Promise<TmDashboardGridHarness | null>;
+    getView(): Promise<TmDashboardPageView>;
+    hasParameterBar(): Promise<boolean>;
+    static hostSelector: string;
+    isParameterBarCompact(): Promise<boolean>;
+    isPresenting(): Promise<boolean>;
+}
+
+// @public
+export type TmDashboardPageView = 'editor' | 'empty' | 'grid' | 'loading';
+
+// @public
+export class TmDashboardSettingsHarness extends ComponentHarness {
+    addParameter(): Promise<void>;
+    canRemoveAnyway(): Promise<boolean>;
+    done(): Promise<void>;
+    getBoundWarning(): Promise<string | null>;
+    getParameters(): Promise<string[]>;
+    getType(key: string): Promise<string>;
+    static hostSelector: string;
+    removeAnyway(): Promise<void>;
+    removeParameter(key: string): Promise<void>;
+    setKey(key: string, next: string): Promise<void>;
 }
 
 // @public
@@ -464,9 +545,7 @@ export interface TmFakeDetails<T> extends TmDetailsContext<T> {
     readonly error: WritableSignal<TmApiError | null>;
     land(record: TmDetailsRecord<T>): void;
     readonly providers: Provider[];
-    readonly refreshes: Signal<readonly ({
-        readonly quiet?: boolean;
-    } | undefined)[]>;
+    readonly refreshes: Signal<readonly (TmDetailsRefreshOptions | undefined)[]>;
     readonly status: WritableSignal<TmDetailsStatus>;
 }
 
@@ -503,6 +582,30 @@ export class TmFakeDiscover {
 
 // @public
 export type TmFakeDiscoverAnswer = TmQueryexDiscoverResult | ((request: TmQueryexDiscoverRequest) => Promise<TmQueryexDiscoverResult> | TmQueryexDiscoverResult);
+
+// @public
+export interface TmFakeDisplayMedia {
+    (options: DisplayMediaStreamOptions): Promise<MediaStream>;
+    readonly calls: readonly DisplayMediaStreamOptions[];
+    readonly streams: readonly MediaStream[];
+}
+
+// @public
+export function tmFakeDisplayMedia(options?: TmFakeDisplayMediaOptions): TmFakeDisplayMedia;
+
+// @public
+export interface TmFakeDisplayMediaOptions {
+    readonly firstFrame?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
+    readonly height?: number;
+    readonly outcome?: TmFakeDisplayMediaOutcome;
+    readonly paint?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
+    readonly still?: boolean;
+    readonly surface?: 'browser' | 'monitor' | 'window' | null;
+    readonly width?: number;
+}
+
+// @public
+export type TmFakeDisplayMediaOutcome = 'declined' | 'failed' | 'granted' | 'stalled';
 
 // @public
 export class TmFakeHub {
@@ -650,6 +753,75 @@ export class TmHomePageHarness extends ComponentHarness {
 
 // @public
 export type TmHomePageView = 'hatch' | 'loading' | 'page';
+
+// @public
+export interface TmImportDialogColumn {
+    readonly choice: boolean;
+    readonly column: string;
+    readonly into: string;
+    readonly label: string;
+}
+
+// @public
+export class TmImportDialogHarness extends ComponentHarness {
+    back(): Promise<void>;
+    cancel(): Promise<void>;
+    chooseAnother(): Promise<void>;
+    chooseColumn(column: string, option: string): Promise<void>;
+    chooseFile(file: File): Promise<void>;
+    done(): Promise<void>;
+    downloadTemplate(): Promise<void>;
+    getColumns(): Promise<TmImportDialogColumn[]>;
+    getEnabledModes(): Promise<string[]>;
+    getImportDisabledReason(): Promise<string | null>;
+    getLead(): Promise<string | null>;
+    getMode(): Promise<string | null>;
+    getProblem(): Promise<string | null>;
+    getResult(): Promise<TmImportResultHarness>;
+    getRowKey(): Promise<string | null>;
+    getSheets(): Promise<string[]>;
+    getStep(): Promise<TmImportDialogStep>;
+    getWarnings(): Promise<string[]>;
+    hasAtomic(): Promise<boolean>;
+    hasIgnoreUnmapped(): Promise<boolean>;
+    hasImportAnyway(): Promise<boolean>;
+    static hostSelector: string;
+    import(): Promise<void>;
+    importAnyway(): Promise<void>;
+    isBackground(): Promise<boolean>;
+    isSensitive(): Promise<boolean>;
+    setMode(label: string): Promise<void>;
+    setRowKey(key: string): Promise<void>;
+    toggleAtomic(): Promise<void>;
+    toggleIgnoreUnmapped(): Promise<void>;
+}
+
+// @public
+export type TmImportDialogStep = 'check' | 'file' | 'result';
+
+// @public
+export class TmImportResultHarness extends ComponentHarness {
+    getChildren(): Promise<string | null>;
+    getCommitted(): Promise<string[]>;
+    getCounts(): Promise<string | null>;
+    getErrors(): Promise<string | null>;
+    getLines(): Promise<TmImportResultLine[]>;
+    getMore(): Promise<string | null>;
+    getRunning(): Promise<string | null>;
+    getRunningAnnouncement(): Promise<string | null>;
+    hasCopy(): Promise<boolean>;
+    hasWarnings(): Promise<boolean>;
+    static hostSelector: string;
+    isRunning(): Promise<boolean>;
+}
+
+// @public
+export interface TmImportResultLine {
+    readonly column: string;
+    readonly message: string;
+    readonly row: string;
+    readonly sheet: string;
+}
 
 // @public
 export class TmLauncherGroupHarness extends ComponentHarness {
@@ -928,6 +1100,138 @@ export class TmPinnedBarHarness extends ComponentHarness {
 }
 
 // @public
+export type TmReportFixtureColumn = Partial<TmReportColumn> & {
+    readonly cells?: number;
+};
+
+// @public
+export interface TmReportHostFooter {
+    readonly rows: string | null;
+    readonly stale: string | null;
+    readonly totalsOmitted: string | null;
+    readonly updated: string;
+}
+
+// @public
+export class TmReportHostHarness extends ComponentHarness {
+    cancel(): Promise<void>;
+    clickStateAction(): Promise<void>;
+    getFooter(): Promise<TmReportHostFooter | null>;
+    getGrid(): Promise<TmGridHarness | null>;
+    getHeaders(): Promise<string[]>;
+    getNotice(): Promise<string | null>;
+    getPager(): Promise<TmPagerHarness | null>;
+    getRows(): Promise<string[][]>;
+    getState(): Promise<string | null>;
+    getStateHeading(): Promise<string | null>;
+    getStateMessage(): Promise<string | null>;
+    getStatus(): Promise<string | null>;
+    getView(): Promise<TmReportHostView>;
+    static hostSelector: string;
+    isBarShown(): Promise<boolean>;
+    isBusy(): Promise<boolean>;
+    isCancelShown(): Promise<boolean>;
+    isReloading(): Promise<boolean>;
+}
+
+// @public
+export type TmReportHostView = 'component' | 'error' | 'output' | 'skeleton' | 'state';
+
+// @public
+export function tmReportResultFixture(kind: TmReportKind, options: TmReportResultFixtureOptions): TmReportResult;
+
+// @public
+export interface TmReportResultFixtureOptions {
+    readonly arguments?: readonly TmReportArgumentValue[];
+    readonly chart?: TmReportChartLayout;
+    readonly columns: readonly TmReportFixtureColumn[];
+    readonly count?: number;
+    readonly countCapped?: boolean;
+    readonly cube?: TmReportCube;
+    readonly drill?: TmReportDrill;
+    readonly executedAt?: string;
+    readonly id?: number;
+    readonly identity?: TmReportRowIdentity;
+    readonly root?: string;
+    readonly rows?: readonly (readonly TmJson[])[];
+    readonly title?: string;
+    readonly totals?: readonly TmJson[];
+    readonly totalsOmitted?: boolean;
+}
+
+// @public
+export type TmReportStudioColumn = 'definition' | 'fields';
+
+// @public
+export class TmReportStudioHarness extends ComponentHarness {
+    addField(key: string, target: string): Promise<void>;
+    canExport(): Promise<boolean>;
+    chooseRoot(label: string): Promise<void>;
+    getCopyHref(): Promise<string | null>;
+    readonly getFilter: () => Promise<TmExpressionEditorHarness | null>;
+    readonly getHaving: () => Promise<TmExpressionEditorHarness | null>;
+    readonly getItem: () => Promise<TmReportStudioItemHarness | null>;
+    getKind(): Promise<string | null>;
+    getList(list: TmReportStudioList): Promise<TmReorderListHarness | null>;
+    getNotice(): Promise<string | null>;
+    getOrderEditor(index: number): Promise<TmExpressionEditorHarness | null>;
+    getParameterDefault(name: string): Promise<TmExpressionEditorHarness>;
+    getParameterDisplay(name: string): Promise<TmSelectHarness | null>;
+    getParameters(): Promise<string[]>;
+    getParameterType(name: string): Promise<string>;
+    readonly getPicker: () => Promise<TmPathPickerHarness | null>;
+    readonly getPreview: () => Promise<TmReportHostHarness | null>;
+    getPreviewEmpty(): Promise<string | null>;
+    getProblemCount(): Promise<string | null>;
+    getRoot(): Promise<string>;
+    getRootOptions(): Promise<string[]>;
+    getSectionProblems(section: string): Promise<string | null>;
+    getShare(): Promise<TmButtonHarness | null>;
+    readonly getSplitter: () => Promise<TmSplitterHarness | null>;
+    getStale(): Promise<string | null>;
+    getSwitch(label: string): Promise<TmSwitchHarness | null>;
+    getTerms(list: TmReportStudioList): Promise<string[]>;
+    getTermTexts(list: TmReportStudioList): Promise<string[]>;
+    hasShare(): Promise<boolean>;
+    static hostSelector: string;
+    isCollapsed(column: TmReportStudioColumn): Promise<boolean>;
+    isPanelInert(): Promise<boolean>;
+    isParameterTypePicked(name: string): Promise<boolean>;
+    openAddTo(key: string): Promise<TmMenuHarness>;
+    openProblems(): Promise<TmMenuHarness>;
+    openTerm(list: TmReportStudioList, index: number): Promise<void>;
+    pickParameterType(name: string, label: string): Promise<void>;
+    refresh(): Promise<void>;
+    removeTerm(list: TmReportStudioList, index: number): Promise<void>;
+    setAutoPreview(on: boolean): Promise<void>;
+    share(): Promise<void>;
+    switchKind(label: string): Promise<void>;
+    toggleColumn(column: TmReportStudioColumn): Promise<void>;
+}
+
+// @public
+export class TmReportStudioItemHarness extends ComponentHarness {
+    clickButton(name: string): Promise<void>;
+    getChoiceValues(): Promise<string[]>;
+    getDecimalsPlaceholder(): Promise<string | null>;
+    readonly getExpression: () => Promise<TmExpressionEditorHarness>;
+    getSelect(field: TmReportStudioItemSelect): Promise<TmSelectHarness | null>;
+    getStatus(): Promise<string>;
+    getSwitch(field: TmReportStudioItemSwitch): Promise<TmSwitchHarness | null>;
+    static hostSelector: string;
+    isButtonDisabled(name: string): Promise<boolean>;
+}
+
+// @public
+export type TmReportStudioItemSelect = 'calendar' | 'dateStyle' | 'display' | 'enumName' | 'grouping' | 'order';
+
+// @public
+export type TmReportStudioItemSwitch = 'expand' | 'tree';
+
+// @public
+export type TmReportStudioList = 'attributes' | 'columns' | 'dimensions' | 'measure' | 'measures' | 'pivotColumns' | 'rows';
+
+// @public
 export class TmRoleMembersHarness extends ComponentHarness {
     getEmptyText(): Promise<string | null>;
     getGrid(): Promise<TmGridHarness | null>;
@@ -957,6 +1261,7 @@ export class TmSearchFiltersHarness extends ComponentHarness {
     getEditor(): Promise<TmExpressionEditorHarness | null>;
     getTabs(): Promise<TmRadioGroupHarness | null>;
     static hostSelector: string;
+    isAdvancedOpen(): Promise<boolean | null>;
     isApplyDisabled(): Promise<boolean>;
 }
 
@@ -976,10 +1281,12 @@ export class TmSearchPageHarness extends ComponentHarness {
     getColumnFilterNames(): Promise<string[]>;
     getContextRowIndexes(): Promise<number[]>;
     getCreate(): Promise<TmSearchPageCreate | null>;
+    getExport(): Promise<TmButtonHarness | null>;
     getFilterCount(): Promise<string>;
     getFilters(): Promise<TmSearchFiltersHarness | null>;
     getFiltersName(): Promise<string | null>;
     getGrid(): Promise<TmGridHarness | null>;
+    getImport(): Promise<TmButtonHarness | null>;
     getLegend(): Promise<string | null>;
     getList(): Promise<string | null>;
     getPager(): Promise<TmPagerHarness>;
@@ -1008,7 +1315,9 @@ export class TmSearchPageHarness extends ComponentHarness {
     isSelectionBusy(): Promise<boolean>;
     openColumnFilter(key: string): Promise<TmColumnFilterHarness>;
     openColumns(): Promise<TmColumnEditorHarness>;
+    openExportMenu(): Promise<TmMenuHarness>;
     openFilters(): Promise<TmSearchFiltersHarness>;
+    openMore(): Promise<TmMenuHarness>;
     openSelectionActions(): Promise<TmMenuHarness>;
     refresh(): Promise<void>;
     selectTab(label: string): Promise<void>;
@@ -1070,6 +1379,101 @@ export class TmSettingsPageHarness extends ComponentHarness {
     isForbidden(): Promise<boolean>;
     selectTab(label: string): Promise<void>;
 }
+
+// @public
+export class TmShareDialogHarness extends ComponentHarness {
+    add(section: 'people' | 'roles', label: string): Promise<void>;
+    cancel(): Promise<void>;
+    getCancelLabel(): Promise<string>;
+    getCannotReadChip(): Promise<{
+        readonly text: string;
+        readonly pressed: boolean;
+    } | null>;
+    getCapped(): Promise<string | null>;
+    getEveryone(): Promise<TmSwitchHarness | null>;
+    getFailure(): Promise<string | null>;
+    getGrant(section: 'people' | 'roles', name: string): Promise<TmShareGrantHarness>;
+    getGrants(section: 'people' | 'roles'): Promise<TmShareGrantRow[]>;
+    getHidden(): Promise<string | null>;
+    getMembers(): Promise<TmShareMemberRow[]>;
+    getOwner(): Promise<string | null>;
+    getPicker(section: 'people' | 'roles'): Promise<TmEntityMultiFieldHarness>;
+    getSelectedTab(): Promise<string | null>;
+    getState(): Promise<TmShareDialogState>;
+    getTabs(): Promise<string[]>;
+    getTotal(): Promise<string | null>;
+    getWarnings(): Promise<string[]>;
+    hasSection(section: 'people' | 'roles'): Promise<boolean>;
+    hasShowWho(): Promise<boolean>;
+    static hostSelector: string;
+    isSaveEnabled(): Promise<boolean>;
+    save(): Promise<void>;
+    search(text: string): Promise<void>;
+    selectTab(label: string): Promise<void>;
+    showWho(): Promise<void>;
+    toggleCannotRead(): Promise<void>;
+}
+
+// @public
+export type TmShareDialogState = 'error' | 'loading' | 'ready';
+
+// @public
+export class TmShareGrantHarness extends ComponentHarness {
+    static hostSelector: string;
+    read(): Promise<TmShareGrantRow>;
+    remove(): Promise<void>;
+    setAccess(label: string): Promise<void>;
+}
+
+// @public
+export interface TmShareGrantRow {
+    readonly access: string;
+    readonly inactive: boolean;
+    readonly name: string;
+}
+
+// @public
+export interface TmShareMemberRow {
+    readonly cannotRead: string | null;
+    readonly line: string;
+    readonly name: string;
+    readonly service: boolean;
+}
+
+// @public
+export interface TmSupportDialogAlert {
+    readonly heading: string | null;
+    readonly reference: string | null;
+    readonly text: string;
+}
+
+// @public
+export class TmSupportDialogHarness extends ComponentHarness {
+    getAnnouncement(): Promise<string>;
+    getButton(label: string): Promise<TmButtonHarness>;
+    getCounter(): Promise<string | null>;
+    getDownloadOnly(): Promise<TmSupportDialogAlert | null>;
+    getFailure(): Promise<TmSupportDialogAlert | null>;
+    getFooterButtons(): Promise<string[]>;
+    getMessage(): Promise<TmInputHarness | null>;
+    getNotice(): Promise<string | null>;
+    getPageDataBox(): Promise<TmCheckboxHarness | null>;
+    getScreenshotButton(label: string): Promise<TmButtonHarness>;
+    getScreenshotButtons(): Promise<string[]>;
+    getScreenshotNote(): Promise<string>;
+    getSent(): Promise<TmSupportDialogAlert | null>;
+    getState(): Promise<TmSupportDialogState>;
+    getUploadProgress(): Promise<TmProgressBarHarness | null>;
+    getWarning(): Promise<string | null>;
+    hasScreenshot(): Promise<boolean>;
+    static hostSelector: string;
+    pressSendShortcut(): Promise<void>;
+    setMessage(text: string): Promise<void>;
+    viewDump(): Promise<unknown>;
+}
+
+// @public
+export type TmSupportDialogState = 'compose' | 'download-only' | 'failed' | 'loading' | 'sending' | 'sent';
 
 // @public
 export class TmSupportOfflineHarness extends ComponentHarness {
@@ -1274,6 +1678,18 @@ export function tmWarmTenant(store: TmClientStore, partition: Extract<TmPartitio
 export interface TmWarmTenantOptions {
     readonly at?: number;
     readonly entityTags?: Readonly<Record<string, string>>;
+}
+
+// @public
+export class TmWidgetDialogHarness extends ComponentHarness {
+    done(): Promise<void>;
+    getErrors(): Promise<string[]>;
+    getParameters(): Promise<string[]>;
+    getRefusal(key: string): Promise<string | null>;
+    getSource(key: string): Promise<string>;
+    getSourceOptions(key: string): Promise<string[]>;
+    static hostSelector: string;
+    setSource(key: string, option: string): Promise<void>;
 }
 
 ```

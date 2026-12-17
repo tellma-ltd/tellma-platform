@@ -30,9 +30,10 @@ import { NavigationEnd, Router } from '@angular/router';
 import {
   TmApiError,
   TmDisplayNames,
+  TmEntities,
   TmLocalization,
   TmServerText,
-  type TmActionField,
+  type TmActionFieldDescriptor,
   type TmEntityActionDescriptor,
   type TmId,
   type TmJson,
@@ -42,6 +43,7 @@ import {
   provideTmPageScope,
   type TmProblemError,
   type TmStringTree,
+  type TmValueDescriptor,
 } from '@tellma/core';
 import { tmSplitErrorPath, tmWalkErrorPath } from '@tellma/core/error-paths';
 import { TM_UI_TRANSLATE } from '@tellma/core-ui';
@@ -49,7 +51,7 @@ import { TmAlert } from '@tellma/core-ui/alert';
 import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmReference } from '@tellma/core-ui/copy';
-import { TM_MODAL_DATA, TmModal, TmModalFooter, TmModalRef } from '@tellma/core-ui/modal';
+import { TM_MODAL_DATA, TmModal, TmModalFooter, TmModalRef, type TmModalSize } from '@tellma/core-ui/modal';
 
 import { ɵtmRunAction } from './tm-action-run';
 import {
@@ -122,9 +124,11 @@ interface TmActionDialogData {
 /** One argument of the generated dialog. */
 interface TmGeneratedField {
   /** The argument's metadata. */
-  readonly field: TmActionField;
+  readonly field: TmActionFieldDescriptor;
   /** Its label. */
   readonly label: Signal<string>;
+  /** What its editor reads: the type facts, with a slot's content direction; none for a field of no group. */
+  readonly property: TmValueDescriptor & { readonly contentDir: 'ltr' | 'rtl' | undefined };
   /** Its field in the dialog's form. */
   readonly tree: FieldTree<unknown>;
 }
@@ -198,8 +202,10 @@ export async function ɵtmOpenActionDialog(
       : null;
   const ran: TmActionDialogData['ran'] = { outcome: null };
   const guard: TmActionDialogData['guard'] = { check: null };
+  // A declared dialog may name its own size with a static `ɵtmModalSize`, such as a one-field dialog's `sm`.
+  const size = (component as { readonly ɵtmModalSize?: TmModalSize } | null)?.ɵtmModalSize ?? 'md';
   const ref = injector.get(TmModal).open<TmEntityActionOutcome | null>(ɵTmActionDialog, {
-    size: 'md',
+    size,
     title: action.label(),
     data: { entity, action, ids, options, component, field, ran, guard } satisfies TmActionDialogData,
     // The declared dialog's guard, read at each dismissal, so it may set or drop it at any time.
@@ -268,7 +274,7 @@ export async function ɵtmOpenActionDialog(
       <!-- The generated form: one field per argument, in order -->
       <form class="tm-action-dialog__form" novalidate [id]="formId" (submit)="apply($event)">
         @for (generated of fields; track generated.field.name) {
-          <ng-container *ngComponentOutlet="data.field; inputs: { label: generated.label(), property: generated.field.value, field: generated.tree }" />
+          <ng-container *ngComponentOutlet="data.field; inputs: { label: generated.label(), property: generated.property, field: generated.tree }" />
         }
       </form>
       <div tmModalFooter>
@@ -287,6 +293,7 @@ export class ɵTmActionDialog {
   readonly #localization = inject(TmLocalization);
   readonly #serverText = inject(TmServerText);
   readonly #names = inject(TmDisplayNames);
+  readonly #entities = inject(TmEntities);
   readonly #running = signal(false);
   readonly #failure = signal<TmShownFailure | null>(null);
 
@@ -384,10 +391,21 @@ export class ɵTmActionDialog {
     }
   });
 
-  /** The generated dialog's fields, in the metadata's order. */
+  /**
+   * The generated dialog's fields, in the metadata's order. An editor reads
+   * its field's content direction, so an Arabic twin's input is
+   * right-to-left; the getter reads the descriptor's, which follows the
+   * tenant's languages, so the editor's computed sees a change.
+   */
   protected readonly fields: readonly TmGeneratedField[] = (this.data.action.fields ?? []).map((field) => ({
     field,
-    label: this.#localization.ɵtext(field.labelKey, undefined, field.labelFallback),
+    label: field.label,
+    property: {
+      ...field.value,
+      get contentDir() {
+        return field.contentDir;
+      },
+    },
     tree: (this.#form as unknown as Readonly<Record<string, FieldTree<unknown>>>)[field.name]!,
   }));
 
@@ -416,7 +434,10 @@ export class ɵTmActionDialog {
    * @returns The outcome; `null` when errors show.
    */
   async #run<A>(args: A, options: TmActionDialogRunOptions<A>): Promise<TmEntityActionOutcome | null> {
-    const { entity, action, ids } = this.data;
+    const { entity, ids } = this.data;
+    // The action sent: the dialog's own, or another of the entity's that the run names.
+    const named = options.action === undefined ? undefined : this.#entities.get(entity).actions.find((candidate) => candidate.name === options.action);
+    const action = named ?? this.data.action;
     let sent: readonly TmId[] = options.ids ?? ids;
     // Every error of the last run clears as this one starts.
     this.#failure.set(null);
@@ -424,7 +445,7 @@ export class ɵTmActionDialog {
     this.#running.set(true);
     try {
       const outcome = await this.#busy.run(
-        ɵtmRunAction(this.#injector, entity, action.name, options.ids ?? ids, { ...this.data.options, arguments: args as TmJsonObject }, (rows) => (sent = rows)),
+        ɵtmRunAction(this.#injector, entity, options.action ?? action.name, options.ids ?? ids, { ...this.data.options, ...(options.include && { include: options.include }), arguments: args as TmJsonObject }, (rows) => (sent = rows)),
       );
       // A declined warning keeps the dialog open, as it was; a success is reported however the dialog closes.
       if (outcome.kind !== 'declined') {
@@ -461,7 +482,7 @@ export class ɵTmActionDialog {
           return null;
         }
       }
-      await this.#show(error, options.form as FieldTree<unknown> | undefined, args as Readonly<Record<string, unknown>>, sent);
+      await this.#show(error, options.form as FieldTree<unknown> | undefined, args as Readonly<Record<string, unknown>>, sent, action);
       return null;
     } finally {
       this.#running.set(false);
@@ -476,9 +497,16 @@ export class ɵTmActionDialog {
    * @param tree - The form the argument errors land on.
    * @param args - The arguments the run sent, whose values the generated form's errors are recorded for.
    * @param sent - The rows the last send carried, which a row error's index points into.
+   * @param action - The action the run sent, whose fields its argument errors name.
    */
-  async #show(error: unknown, tree: FieldTree<unknown> | undefined, args: Readonly<Record<string, unknown>>, sent: readonly TmId[]): Promise<void> {
-    const { entity, action } = this.data;
+  async #show(
+    error: unknown,
+    tree: FieldTree<unknown> | undefined,
+    args: Readonly<Record<string, unknown>>,
+    sent: readonly TmId[],
+    action: TmEntityActionDescriptor,
+  ): Promise<void> {
+    const { entity } = this.data;
     const problem = error instanceof TmApiError ? error.problem : null;
     const generated = this.data.component === null;
     const placed: ValidationError.WithFieldTree[] = [];
@@ -504,7 +532,7 @@ export class ɵTmActionDialog {
         if (target?.resolved) {
           placed.push({ kind: SERVER_ERROR, message: message(), fieldTree: target.field });
         } else {
-          items.push(listed(field === undefined ? null : this.#localization.ɵtext(field.labelKey, undefined, field.labelFallback), message));
+          items.push(listed(field === undefined ? null : field.label, message));
         }
       } else if ((path?.[0] === 'ids' && typeof path[1] === 'number') || path?.[0] === 'id') {
         // A row's error, by its index in the rows sent.

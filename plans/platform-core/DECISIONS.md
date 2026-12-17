@@ -384,6 +384,935 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
+
+## D-546 — PC-F141 gets a second root-cause attempt (Ahmad, 2026-12-17)
+
+Ahmad's decision in chat, recorded in full:
+
+> PC-F141 gets another attempt to prove the root cause of the Acme ubuntu boot stall. D-477 question (2) (recovery reload / harness retry / both / neither) stays open and is not part of this attempt.
+>
+> - Run the implementer on Fable at xhigh effort
+> - Its starting evidence is plans/platform-core/reviews/PC-F141.md on that branch, together with D-465, D-474, D-477 (and its addenda), D-479's addendum and D-481. Brief it to read them, not to redo them.
+>
+> Allowed:
+> - CI probes: it may change nightly-tier.yml on pc/PC-F141 only and dispatch it with workflow_dispatch. Each probe commit is labelled "PC-F141: CI probe (temporary)", and all of them are reverted with one normal revert before review, as before.
+> - Relaxed timeouts in those probe runs: the Playwright --global-timeout, step timeout-minutes and job timeout-minutes may be raised as far as needed, but no job may exceed 150 minutes. It may also use up to 16 matrix jobs per dispatch. The PR leg's own timeouts in ci.yml do not change.
+> - Chromium source: it may read Chromium/Blink's public source again through WebFetch, as D-477's addendum already allows.
+>
+> Goal and stop conditions
+> - Proof means trace events, or Chromium source tied to trace events, that show what ends the client's first worker-routed script loads with ERR_ABORTED. Name the Chromium code path, and say what on our side triggers it, if anything does.
+> - If the proof shows a trigger in our own code or config that can be avoided without a retry or a reload (for example the timing of registration, claim or preloads), PC-F141 may build that fix and verify it on CI, then lift the quarantines it covers, following the normal review and integrate path.
+> - Otherwise it reverts the probe, updates reviews/PC-F141.md with the new evidence (what it proved, what it ruled out, and the draft text of a Chromium bug report), and returns blocked on D-477 (2).
+> - Either way, no harness retry, recovery reload or added wait is built (D-011), and no quarantine is lifted without a fix that holds on CI.
+>
+> Notify me when the agent returns with a summary of what it did and the outcome of its investigation.
+
+How I apply it:
+- PC-F141 resumes in pc-f2 on pc/PC-F141 (a53bf134) with a fresh implementer: Fable, effort xhigh.
+- It first merges origin/platform-core, so the probes run against today's code. Since D-481, five warm-launch tests have been quarantined on this signature (PC-F223's sightings), and those are extra evidence.
+- D-544's harness GET retry (`maxRetries: 1` on route.fetch) is a separate cause, a socket reset in Playwright's own HTTP client. It is not a retry of this stall, and it stays.
+- When it returns, Ahmad is notified (PushNotification and email) with what it did and what it found. That is outside PROCESS §9's list, at his request.
+
+## D-545 — The platform's default searchRoute rises to 120.5 for PC-F225 (2026-12-17)
+
+PC-FB20's integrate (merged on 5b69a795) passes every Acme and entry-point budget, but lint:test fails 5 of 609. The core-tools fixture app's build reports `searchRoute` at 120.11 KB, over the default error level of 120 in tellma-core-tools' budgets.ts.
+- The growth is PC-F225's search chunk-error view: /search goes from 31.45 to 31.99, after fix1's trims.
+- Ahmad's D-541 raised the /search entry to 32 and allowed Acme's own searchRoute up to 121.5 for exactly this item. It didn't name the platform default, which distributions without their own line use.
+
+Ruling (orchestrator, under D-031 with D-541's intent): raise the default searchRoute error level from 120 to 120.5.
+- That is the next 0.5 KB above the measured 120.11, for a spec'd addition. PC-FB20's fix1 already took the honest savings in the code it touched.
+- The change needs a budgetNotes or budgets.ts comment naming PC-F225's error view and the figures, and the integrate's reviewer checks the measurement.
+- Acme's own line stays at 121 (120.98 measured).
+- D-031's revisit clause: the default has now risen four times (117, 118.5, 119.5, 120, 120.5). The search route is the one to re-split if another raise comes.
+
+## D-544 — Socket hang-ups in harness fetches: retry ECONNRESET once now (2026-12-17)
+
+PC-F234's third sighting is PC-FB18 CI 50015918163 on 378a3686: layout-shift.spec:177 (chromium-ar) failed with `route.fetch: socket hang up` on a static `GET chunk-….js` in support/acme.ts:501's chunk-holding route.
+- The first two sightings were an APIRequestContext POST and a route.fetch GET.
+- All three go from Playwright's own Node HTTP client to Kestrel, not from the browser. The product never takes this path.
+- PC-FB19's Kestrel connection logging, which would prove the idle-close theory, is queued behind PC-FB18. That is the batch this flake keeps red.
+
+Ruling (orchestrator): don't quarantine test by test.
+- **Fix now:** pass Playwright's `maxRetries: 1` on the harness's route.fetch calls. Playwright retries only ECONNRESET network errors, which is the exact failure, and a socket that never answered can't have side effects.
+- **Scope:** idempotent GETs only. Leave non-GET APIRequestContext calls as they are, because a POST that reached the server must not be repeated. The quarantined tenant-shell:168 stays quarantined until PC-FB19's log names the cause.
+- **PC-F234 stays open:** its job is the root cause. Once the connection log shows the cause, keep, widen or remove the retry, and un-quarantine.
+
+## D-543 — corePrimaryFirstFrame sits on its line, and lazy-chunk hashes tip it over (2026-12-16)
+
+PC-FB18's integrate (a16f055e) failed CI 49993753632 in all four acme-client jobs on `corePrimaryFirstFrame` at 56.60 over 56.6 (57,958.4 B). PC-FB18 measured byte for byte:
+- **Base 31abc228:** 57,956 B locally.
+- **The branch:** 57,958 B locally; CI's figure must be 57,959–57,963 B.
+- **The primary's code is byte-identical** (174,336 B raw) on both. The only differences are 60 hashed lazy-chunk names that the primary imports. PC-FB18 changed two lazy chunks, so their hashes changed, and different hash characters compress differently by a few bytes.
+- PC-FB21 measured the unchanged base at 57,959 B on its machine, already over.
+
+So the line no longer has room for hash noise. Every batch that changes any lazy chunk the primary names can go red on it by chance.
+
+Ruling (orchestrator):
+- Don't raise the line: D-537 asks Ahmad whether this budget gets room, and hash slack is not a spec'd addition under D-031.
+- Don't land "when the hashes happen to come in under". That gates by luck.
+- Take real savings in the primary instead, with no behaviour change: dead code, duplicated literals, an import that pulls more than it uses, or a primary string that belongs in a lazy table.
+  - Target at least 100 B gzip of headroom, so hash churn of ±10 B can't tip it.
+  - It lands in PC-FB18's next CI-fix commit, and a reviewer checks it like any other change.
+- If under 20 B can be found without a behaviour change, PC-FB18 stops. I then put the line to Ahmad with D-537.
+
+Addendum (PC-FB18 CI fixes, 32c24fbb): nine development-only checks in tm-http-api.ts and tm-urls.ts now test `ngDevMode` first, so production builds drop them. The primary went from 57,957 B to 57,531 B, 427 B under the line; Acme corePrimaryFirstFrame is 56.18 and core '.' 57.74 of 58.2. A separate reviewer checks that none of the nine was a real production guard.
+
+Process note: the brief's prettier-compare command (`npx prettier`, from D-528's stash alternative) made npx fetch prettier 3.10.3 from the npm registry into the npm cache, because prettier isn't installed at the slot root. No repo file changed. Briefs now say `cd <slot>/client && git show HEAD:<path> | pnpm exec prettier --stdin-filepath <path>` and forbid npx.
+
+## D-542 — A third Linux shard for the Acme browser suite (2026-12-16)
+
+- **The red run.** PC-FB15's CI 49937546010 (9b156415) lost acme-client shard 2 to the 22-minute global timeout: 369 passed, 2 interrupted, 10 did not run. Nothing failed an assertion.
+- **The cause.** The runner was slow; the suite did not grow. Comparing each spec and project pair with the same test count, the red run was 1.49x slower than the branch's previous run (median of 84 pairs) and 1.71x slower than PC-FB16's green 49908178935. The summed test time was 2,404 s against 1,447 s. Shard 1 was slow in the same run too. The batch added no e2e time to shard 2.
+- **Why not the timeout.** D-489 already raised it from 17 to 22 minutes for the same kind of slow runner, and PC-F167 split the suite into two shards. Shard 2 now takes about 15.5 minutes on a normal runner, so any runner 1.5x slower trips the limit. PROCESS §5.3 forbids re-running to get green.
+- **My ruling.** acme-client becomes a three-shard Linux matrix, landing in PC-FB15's CI fixes 2. The 22-minute timeout and the step and job limits stay. The cost is one more Linux runner per run; the gain is about a third more room in each shard.
+- **First three-shard run.** CI 49942804312 on c19d2a6e went green. The suite times were 13.6, 15.9 and 13.8 minutes for 256, 253 and 254 tests. Each shard holds about two thirds of the old tests, yet the times barely fell. So per-shard fixed costs (host start, warm-ups) dominate, or the runners are still slow today. Headroom is now about 6 minutes, and I will watch the next runs.
+
+## D-541 — Ahmad's rulings on D-538 and D-539: /details to 29.5, /search to 32 (2026-12-16)
+
+Ahmad, verbatim: "Raise `/details` to 29.5" and "Raise `/search` to 32".
+
+- **D-538 closed.** `@tellma/core/details` may rise from 29.25 to 29.5 KB, which gives about 250 B of working room. PC-F146's progress-bar binding (13 B) can land. PC-FB15 applies the raise if its integrate needs it; otherwise the batch that carries PC-F146 applies it. Either way it gets a budgetNotes entry.
+- **D-539 closed for `/search`.** `@tellma/core/search` may rise from 31.5 to 32 KB, so PC-F225's error view (31.87 KB measured) fits. The raise lands with PC-F225.
+- **Acme searchRoute.** I asked whether Acme's `searchRoute` budget (121, about 120.8 measured) may rise to 121.5 if PC-F225 needs it. Ahmad, verbatim: "Yes, to 121.5". The batch that carries PC-F225 raises it only if needed, with a budget note.
+
+## D-540 — PC-FB18: `./reports` raised to 20.5 for the placeholder below sm (2026-12-16)
+
+- **The overrun.** PC-F229 sizes the report host's parameter-band placeholder per breakpoint, so the output no longer moves when the compact bar loads below sm. It takes `./reports` from 20.29 KB to 20.33 KB against its 20.3 ceiling.
+- **Savings tried.** The implementer measured the gzip deltas on the built bundle: +54 B for the full fix and +27 B for the cheapest partial one, against about 10 B of room. Neither fits.
+- **My ruling.** Raise `./reports` to 20.5, with a budgetNotes entry and a reviewer check. D-501 allows raises up to spec 0034's 22 KB on those terms. None of the Acme Release budgets move.
+- **Dropped from the batch.** PC-F203, PC-F158 and PC-F224 go back to todo: none of their mechanisms could be shown on this machine. Their quarantines and the Windows skip stay.
+- **PC-F122.** The cause is an upstream `@vitest/browser` bug, fixed upstream for Vitest 5.2: a wait begun on a failed first WebSocket never ends. It is backported with `pnpm patch`, and a lint:test spec fails against the unpatched client. Why the first connect fails on the Windows runner is still unknown.
+
+## D-539 — PC-FB17: the search chunk-error view does not fit (question for Ahmad) (2026-12-16)
+
+- **The overrun.** PC-F225 adds the shared chunk-error view to the search host. A working version measured `@tellma/core/search` at 31.87 KB against its 31.5 KB ceiling. The error handling alone, with no visible view, costs 0.29 KB. Acme's searchRoute has 0.19 KB left of 121.
+- **My ruling.** PC-F225 is dropped from PC-FB17 and goes back to todo. I don't raise either ceiling (D-011).
+- **For Ahmad.** Choose one: raise /search to about 32 KB and Acme searchRoute to about 121.5 KB; or run a savings pass on the search host first; or accept that a failed search chunk leaves a blank page until the user reloads.
+- **Also dropped.** PC-F229 builds on PC-FB14 fix1, which is not on platform-core yet, so it goes back to todo for a batch after PC-FB14 lands.
+- **New row.** PC-F232: the coded report page overflows its route host by its header height, the same defect PC-F230 fixes on the stored report page.
+
+## D-538 — The /details ceiling blocks PC-F146 (question for Ahmad) (2026-12-16)
+
+- **The overrun.** After merging PC-FB13, PC-FB14 measured `@tellma/core/details` at 29,964 B against its 29,952 B ceiling (29.25 KB, D-506), 12 B over.
+- **The savings tried.** PC-FB14 tried three. Only one held: async Edit and Refresh invokes save 3 B and behave the same.
+- **The cause.** PC-F146's progress-bar binding, which gives the details New button feedback in the frame you click it, costs 13 B.
+- **My ruling.** Drop the binding from PC-FB14, so PC-F146 goes back to todo. The pin stays as `test.fail`, and the rest of the batch integrates.
+- **The ceiling is now a hard wall.** PC-FB15 also changes /details and has only a few bytes to spare, so every later details change will hit it.
+
+**Question for Ahmad:** raise the /details ceiling, so PC-F146 can land and /details has working room? D-414's rule of 1.25 × the spec's 23 KB gives 28.75; D-506's 29.25 is already above that. A raise to 29.5 would give about 250 B of room.
+
+## D-537 — PC-FB16: Enter on a search row (question for Ahmad) (2026-12-16)
+
+PC-F135 asks that pressing Enter on a highlighted search row show the details page in the first frame. PC-FB16 dropped it, for two reasons:
+
+- **The route host always waits one task.** It waits on a dynamic `import()`, so frame 1 can only show the skeleton. Fixing that needs a synchronous path in `tm-route-host.ts`. That file is in the core primary bundle, whose first-frame budget is at 56.60 of its 56.6 ceiling after PC-FB13.
+- **Preloading the record's get conflicts with 0024 §9.4.** §9.4 says a preload runs no resolver, and the highlight's preload would need to fetch the record.
+
+**Questions for Ahmad:**
+- **Ceiling:** should corePrimaryFirstFrame have room for a synchronous route-host path?
+- **Spec:** may a highlight preload fetch the record, as an amendment to 0024 §9.4?
+- **Otherwise:** if neither, is frame 3 accepted for Enter, so the search-feedback probe can expect it and lose its `@quarantine`?
+
+**A related reading, from PC-FB16 (PC-F154).** PC-FB16 reads 0025 §15's "first frame" after Back as the search page's own first frame. The route host's skeleton comes before it, for at most two frames. In 24 measured returns, the page arrived at the host's frame 2 in 12 runs and at frame 3 in the other 12, so the probe bounds it at 3. **Should §15 read: "Back to a search page shows its rows in the search page's first frame, after the route host's skeleton, which shows for at most two frames"?**
+
+Process note: PC-FB16's implementer also ran a read-only `git stash list`, which D-444 forbids. It's recorded in reviews/PC-FB16.md and under D-528.
+
+## D-536 — PC-FB15: session checks on cookie use, and the state-tests tenant (2026-12-16)
+
+- **The identity cookie is checked on every use.** An identity sign-in cookie is now checked against the session registry every time it's used. A cookie whose session has ended or been pruned is refused and deleted. This replaces the ticket store that 0003 §7.3 and §17 deferred. It costs one indexed read per cookie authentication, which also goes against 0003 §12's rule that the database is touched only at login, issuance and refresh. **Should 0003 §7.3, §12 and §17, and ARCHITECTURE.md, record this?**
+- **The migrator refuses a diverged history (PC-F140).** The migrator now refuses a database whose migration history has diverged from its own, before applying anything. That's a product rule beyond 0011 §8. **Accept it into 0011 §8?**
+- **A state-tests tenant and principal for the e2e host.** The Acme e2e host gains a dev principal, `state@localhost`, and a tenant 9 for flows that change tenant state. Tests change that state through the migrator's `set-state`, not the control-plane API. 0025 §14's 15 s ReadOnly bound can't hold by design: 0011's registry refreshes every 15 s, and 0025's leader jitter adds up to 10 s, for about 25 s in the worst case. Review 1 also found that the nightly `@perf` twin asserted 30 s, not 15 s as first recorded here. In fix1 the twin asserts the designed worst case, and the PR-tier flow waits up to 30 s. **Which should change: 0025 §14's 15 s, the refresh interval, or the jitter?**
+- **PC-F147 adds no flow.** The step-up round trip through the virtual authenticator already runs in six specs. The General settings save is still uncovered, and HUMAN-TESTING.md now says so.
+- **Two limits on local repeat runs.**
+  - session-sign-out can't pass `--repeat-each 3` in one host run, because the engine allows 5 sign-in codes per user per hour.
+  - Flows that share a principal need `--workers 1`.
+
+## D-535 — PC-FB14: pivot widths when the column set changes (2026-12-16)
+
+- **The question (PC-FB14 R1-2).** Does a later result that changes the pivot's column-slot count, such as a new period or a parameter change, count as a new layout?
+- **What 0034 §6.2 says.** It gives no exception: within a layout, measure widths only grow.
+- **My ruling.** A change in slot count is not a new layout. Every surviving measure or slot keeps its held width, matched by key, and only new slots are planned. That holds if it fits the pivot's 14.5 KB ceiling. If it doesn't fit, PC-FB14 keeps the re-plan and the question goes to Ahmad.
+- **What stays as it was.** Expanding or collapsing a column still re-plans every measure's width. That behaviour is older than this batch, so it is left as it is.
+- **The pivot ceiling.** It rose from 14.1 to 14.5 KB, with 14.38 measured. That is within D-031's limit and under the spec's 15 KB, so it doesn't use D-414's headroom.
+
+## D-534 — PC-FB13: library budgets and the offline wording (2026-12-16)
+
+- **Library budgets.**
+  - **`/expression-editor`: raised from 8 to 8.25 KB under D-031** (measured at 8.09), after savings were taken first.
+  - **`/details`: the raise to 29.5 KB is withdrawn in fix1** (R1-1). It is above D-414's limit of 1.25 × 23 KB, and D-506's 29.25 KB interim is still waiting on Ahmad. The bytes are to be recovered, or the overrun reported here.
+- **One undo step in every engine.** PC-F126 takes a dropped name back with one undo in every engine, as my brief asked, not the two steps the row allowed for WebKit.
+- **New rows.**
+  - PC-F225: the search host has no error view when a chunk fails to load.
+  - PC-F226: /admin's and /support's chunk-error views reload the page even when offline.
+- **Question for Ahmad.** The new shared rule reloads the page after a failed module load when online, and keeps the error view when offline. **Should spec 0024 §11 say that, in place of its current offline wording?**
+- **The fix round (fix1).**
+  - **Offline wording.** After a module failure, the offline view now says "Check your connection, then try again.", and Try again while offline announces "You're offline". A request that fails offline keeps 0024 §11's "We'll keep trying". This departs from §11 for chunk failures, so it's part of the question above.
+  - **The picker modal never reloads the page.** It can't tell whether the dialog under it keeps a draft, so after a module failure Try again keeps the error view. **Should it reload when the form underneath has no draft?**
+  - **Two ceilings now sit at their limit.** `corePrimaryFirstFrame` measures 56.60 against its 56.6 ceiling, and `/details` 29.24 against 29.25.
+
+## D-533 — PC-FB12: leader probe wire fields (question for Ahmad)
+
+To fix a hung leader that was never replaced on WebKit (PC-F156), PC-FB12 adds two optional wire fields:
+- `leader.probe` gains an optional `id`;
+- `hub.status` gains an optional `answers`, which echoes the id.
+
+A follower now counts only a status report that echoes its own probe. Reports without an id, from older builds, still count, so tabs running mixed versions keep working. After PC-FB12's fix round, a follower whose probe gets a report that isn't the answer probes once more before taking over. So a healthy new leader keeps the lead, and a hung one is replaced after about 10 s instead of 5 s. **Accept the two fields, and add them to 0025 §6.2 and §7.3?**
+
+## D-532 — PC-FB11: the Vitest port moves into the repo, and a .NET quarantine category (2026-12-16)
+
+- **The Vitest port moves into the repo, reversing D-490's local-only fix.** PC-FB11 moves the shared Vitest browser server's port to 31315, below every OS's dynamic range, with a fallback to the next free port and an override. So the local port wrapper from D-490 is no longer needed, and D-490's "no repo change" is superseded. The CI failure behind PC-F122 is a different defect, which stays open: @vitest/browser strands a file after a failed first connect.
+- **A .NET quarantine category.** PC-FB11 adds `[Trait("Category", "Quarantine")]`, which the PR-tier and nightly filters exclude, with a nightly quarantine run that can't decide the verdict. Three documents should add `&Category!=Quarantine` to their local dotnet filters or tag list: PROCESS.md §11, PLAN.md §7.1 item 4 and PLAN.md §6. These are orchestrator documents, so they're updated alongside the next ledger snapshot once PC-FB11 lands.
+
+## D-531 — PC-B12 batch review: deviations (2026-12-15)
+
+PC-B12 reviewed the rest of Tier 3 (PC-206…PC-217). It found 0 blocking, 1 major and 2 minor issues, all fixed. It landed at a5f2f931 with CI 49744299517 green, after re-merging past the PC-F222 line stop. The verdicts are in reviews/PC-B12.md. Its deviations:
+- **New dev principal:** a new development sign-in, `access@localhost`, is added. Acme's sample-data step v9 adds it, plus a sample outgoing email that stays Pending for a year.
+- **Pushback:** the fixer pushed back on finding L1-B12-E2E-1, which expected a Sent badge. The flow asserts Pending, matching the sample email above.
+- **Ledger corrections:** the carry cells for PC-165, PC-171 and PC-179 are corrected. The pin flow now uses the Preferences dialog, and the three multi-tab fixmes are now written.
+
+With PC-B12, every batch review (PC-B01…PC-B12) is done, and so is Tier 3. Remaining work: fix items in batches of five (D-517), and Ahmad's open rulings.
+
+## D-530 — PC-FB10: launcher ranking and the narrow search toolbar (questions for Ahmad)
+
+- **Launcher order (0027 §9.4):** PC-FB10 ranks a match on a page's label or title above a match on its synonyms alone, within each match class. So the Arabic credit-exposure title now lists the report above the credit review page (PC-F184). The reviewer adds one effect: a pin or recent page matched by its title now ranks above an entry found only through a synonym. **Accept, and amend 0027 §9.4?**
+- **Narrow search toolbar (PC-F133, 0030 §3.2):** below sm, Refresh, the pager and the view toggle take 361 of the 370 px row at 390 px wide, and overflow it at 360 px. So the selection bar's Clear sits under Next, and Create and More are cut off even with nothing selected. Every fix changes a 0030 §3.2 rule. Options:
+  - move the pager to its own row below sm;
+  - fold Refresh and the view toggle into More below sm;
+  - show only the page number, without first and last, below sm.
+
+  **Which layout should the search toolbar use below sm?** PC-F133 waits on this.
+
+## D-529 — PC-FB09 deviations (questions for Ahmad)
+
+PC-FB09's implementation, 27d1e48a, records six deviations; Review 1 judges them. The ones that change a spec:
+- **PC-F211 (0032 §4.2):** a region option's sample shows a fixed date, 21 August 2025, instead of today. Day-first and month-first regions then always look different, including on days like 12/12. **Accept, and amend 0032 §4.2?**
+- **PC-F119 (0029 §2, 0030 §2.1):** a new `queryable?: false` column option turns off sorting and filtering, and drops any URL sort or filter on that column. **Accept, and add it to 0029 §2 and 0030 §2.1?** Using it on the Notifications Type column (0028 §10.2) needs about 0.01 KB of core primary. D-527 already raised that ceiling to 58.2, so fix 1 applies it under the same ruling.
+- **PC-F123:** the restricted centers tree hung because of the Angular service worker on localhost, not a product fault, so the fix is in the e2e spec. A restricted reader who can read no root sees an empty tree with "Nothing here yet". **Is an empty tree the intended experience for such a reader, or should the spec say something else?**
+- **Suite-wide follow-up:** Acme specs with tight timing should block the service worker or serve the app on a non-localhost scope. This is noted for a later fix item.
+
+## D-528 — Orchestrator slip: a read-only git stash command (2026-12-15)
+
+While recording PC-B11, the orchestrator ran `git stash list`, with its output discarded, in the main checkout as part of a ledger command. D-444 forbids every git stash command, read-only ones included. Nothing was changed, since the command only lists entries. This is recorded as drift, like D-467, and the rule stands unchanged.
+
+Addendum: PC-F222's implementer reported the same slip in slot pc-f4: a read-only `git stash list` tacked onto a prettier command. It too changed nothing and was self-reported.
+
+- 2026-12-16, PC-FB18 Review 1: the reviewer ran `gh api` twice to read upstream vitest-dev/vitest#12304. The permission check denied both, and the reviewer stopped as briefed. I told it to finish without the upstream comparison and to record that gap. I suggested no other route to upstream.
+- 2026-12-16, PC-FB19 impl: the implementer ran `git stash` once by mistake. It restored its files from the stash commit with `git checkout a980e6ba -- <files>` and ran no other stash command. The entry a980e6ba ("WIP on pc/PC-FB19") stays in the shared refs/stash. D-444 forbids every stash command, so neither I nor an agent drops it; Ahmad may drop it.
+- 2026-12-16, PC-FB15 CI fixes: a prettier-comparison command ended in `git stash 2>/dev/null` by mistake and stashed two uncommitted edits. The agent re-applied them from its scratch scripts and ran no other stash command. The entry "WIP on pc/PC-FB15: 9826d700" stays in the shared refs/stash beside a980e6ba. Neither I nor an agent drops either one (D-444); Ahmad may. That makes three stash slips today, so stash is now a recurring agent habit. I am adding an explicit reminder to every brief and resume message.
+- 2026-12-16, PC-FB20 impl: a stray `git stash` ran at the end of a prettier check, the same shape as PC-FB15's slip, even though the rule now heads every brief. The agent restored the files with `git restore --source=40949725...` and ran no other stash command. The entry 40949725 ("WIP on pc/PC-FB20: 214e850b") is in the shared stash, the third left there today; Ahmad may drop them. The likely habit is stashing to compare prettier's output before and after a change. From now on, briefs say how to do that without stash: `git show HEAD:<path> | npx prettier --stdin-filepath <path>`, or copy files to the scratch folder.
+
+## D-527 — PC-B11 batch review: deviations and one budget question (questions for Ahmad)
+
+PC-B11 reviewed Tier 3's dashboards phase (PC-202…PC-205). It found 0 blocking, 5 major and 3 minor issues; all eight are fixed, two of them (FCS-1, FCS-2) only in part, with pushbacks. It landed at 8bc93f08 with CI 49683111688 green. The verdicts are in reviews/PC-B11.md.
+- **Library ceilings raised by the fixer, each with a budgetNotes entry (D-031):** ./reports 20.3, report-studio 11.55, tm-report-widget 3.1, tm-dashboard-settings 6.2, tm-studio-definition 11.15, tm-studio-item-editor 5.05. None of the Acme Release budgets moved.
+- **Wire deviation:** the arguments that move a dashboard tile now carry position and otherPosition.
+- **E2E-4:** the fixer kept platform-core's human-testing skip on the create-page test and dropped the batch's own.
+- **Question for Ahmad (E2E-3):** embedding `core.Report` on `tmDashboards` was left out because the core primary budget is full, at 58.10 of 58.1 KB, and the member needs about 0.01 KB more. Should the core primary ceiling rise, for example to 58.2, so the embed can land?
+
+Ruling (Ahmad, 2026-12-15): "Raise to 58.2". The core primary ceiling rises from 58.1 to 58.2 KB, and the embed of `core.Report` on `tmDashboards` lands as PC-F218, citing this ruling in budgetNotes.
+
+## D-526 — Human-testing fixes 02 and their spec deviations (Ahmad, 2026-12-15; PC-HT02)
+
+Ahmad ran a second round of human testing and pushed his fixes to branch pc/human-testing-02, head ce1e3032, on top of 1393bf88. The branch holds 14 commits: 85d73e4d, 405b8315, 850f33a3, 7f22c24c, 0e620721, 05902362, cf3e01db, c5d0e3b7, c0618c77, 6181f979, c4ad2b7e, 2dd8dc00, 90b9e24f and ce1e3032. 405b8315 and 850f33a3 merge platform-core in; the rest are his fixes and their CI repairs. His instruction: record the decisions, get the changes reviewed, and merge them into platform-core as PC-HT02, first thing after the item currently integrating. The item is recorded as PC-HT02, in slot pc-b. His change log is the item's intent; this entry records its rulings. The specs are not edited. Each deviation below is a proposed spec update for Ahmad to fold in.
+
+Session menu (spec 0027 §10):
+- System, Light and Dark move from the menu's main list into a Theme submenu, with a sun-and-moon icon and the current setting beside its chevron, like Language and Calendar. This changes row 5 of 0027 §10.1.
+- Choosing a theme closes the menu, as Language and Calendar do. 0027 §10.1 marks the theme items `keepOpen`. The log first kept the submenu open, then reversed this in a later pass; the closing behaviour is the ruling.
+- Enabled menu rows in every `tm-menu` show the pointer cursor, and disabled rows keep the default. This adds to 0010 §C.10.
+
+Shell frame, home page and recents (specs 0027, 0035, 0025):
+- `main` keeps `overflow: auto` but no longer reserves a scrollbar gutter. Each page scrolls its own band or grid in its own surface. This changes the `main` row of 0027 §5.1's layout table.
+- The home page's greeting stays put and the band below it scrolls on its own, with a stable gutter in the band's surface, like the details band in 0031 §5.3. This adds to 0035 §15.
+- Home tile list rows use the card's 13 px text, with a `--divider` line inside each row's 31 px height. Dashboard tiles and the home skeleton draw their edge in `--border-subtle`, and "View all" moves to medium weight. 0035 §8.4 and §9.2 leave these open; the log records them as additions.
+- A create page (`/:t/:segment/new`) never counts as a visit, and stored entries for one drop on read. This narrows 0025 §13's "What counts as a visit".
+- Pins and recents take their names in the active language from one shell function, `ɵtmPageNames`, in a new entry point, `@tellma/core/page-names`. The order is the launcher entry, then the home page's title, then a settings category's tab label. A feature page keeps its stored title. This extends the label rules of 0027 §8.3 and 0025 §13's "Title and icon", which fall back to the stored title.
+
+Focus rings (spec 0023 §2.1; spec 0027 §7):
+- Every keyboard ring follows the `--focus-ring` shape: a 2 px teal ring with a 2 px gap in the surface colour. On the ink bars the gap is ink and the ring is teal-400, set through the bar-scoped variables `--tm-app-bar-focus-ring` and `--tm-pinned-bar-focus-color`.
+- Full-height or clipped items draw the ring inside their edge. These are the wordmark, the session button, pinned chips, home list rows, menu rows and the Manage pins folder disclosure. This replaces the plain teal outline on the wordmark and session button that D-488 recorded.
+- The Menu and search group keeps its field-style focus, the accent hairline and halo from D-488. Every ring keeps a transparent real outline for forced colors.
+
+Pinned bar and Manage pins (spec 0027 §8.10; spec 0023 §8.4):
+- Folder rows line up with pin rows: the disclosure takes the pin icon's place, and the folder's handle sits level with its own row. A collapsed folder shows a reading-direction chevron instead of a folder icon. A folder keeps an empty Move to slot, so Rename and Remove stay in their columns.
+- `tm-reorder-list` gains the inherited `--tm-reorder-handle-offset` custom property. It clips rows only along the inline axis, so a button's focus ring survives. 0023 §8.4 gains both.
+- Labels keep their own direction but align with the app's direction. A new folder or a rename scrolls into view with its field selected. Both add to 0027 §8.10.
+
+Search page header and toolbar (spec 0030 §3, §10, §12, §13; spec 0023 §7.2):
+- On the search page the header shrinks to 84 px. Its rows take `--field-height-sm` through a new `tm-page-header` property, `--tm-page-header-row-size`, and its controls drop to `--text-xs`. 0023 §7.2 says each row is at least the field height, and 0030 §3.1 places the controls at the default size.
+- The routed focus on the page title no longer shows a ring. 0024 §4.4 still moves focus there.
+- New, Export and Import carry icons. Export and Import drop their labels below 1200 px of header width, and New drops its label when the header is compact. This changes the labelling rows of 0030 §3.2.
+- The Filters button becomes a funnel-only square, with its count as a corner badge, and "Filters" is its tooltip and accessible name. 0030 §3.2 labels the button from `md` up and reserves room for an inline two-digit counter; §10.2's count moves to the badge.
+- Refresh went to a bordered square in one pass, then back to a ghost button. It ends unchanged from 0030 §13.4.
+- Export's menu drops "Import template". The template stays in the Import dialog. This removes a row from 0030 §13.2's table.
+- The selection bar's Clear selection becomes "Cancel" with an icon, accessible name "Cancel selection", and the label drops below `xl`. This changes 0030 §12.2's "Clear selection (an X)".
+- The Filters popup's new order is: tabs, custom filters, Active only, column-filter chips, then a folded "Advanced" section holding the expression. Advanced opens by itself when the query holds an expression or Edit filter asks for it. 0030 §10.1 puts the expression second and always open.
+- Import remembers the update mode and its key per entity, in a new preference, `search.<entity>.import`. Neither 0030 §13.3 nor 0025 Appendix A lists it, and nor does ARCHITECTURE.md.
+
+Search grid (spec 0010 Part C; spec 0030 §2.1, §3.3, §7):
+- Every search column is proportional by default, with `minWidth` set to its width and `flex` to its width or 160. Columns stay proportional until the user drags a divider. 0030 §2.1 says `width` fixes the width in px.
+- Double-clicking any divider, or the column editor's "Reset to default", clears every saved width for that grid, through a new public member, `resetColumnWidths()`. This adds to 0004's resize rules, as amended by 0010 Part C.
+- The grid scroller moves to `scrollbar-gutter: auto`, and its end track absorbs a classic scrollbar through `--tm-grid-gutter-slack`, so columns keep still as the bar comes and goes. Ahmad chose this as option 2 of 4. It reverses 0010 §C.7 and 0030 §3.3's stable gutter.
+- The row-end column's track becomes `minmax(row-end width, auto)` and fills what fixed columns leave, with its content kept at the end. 0010 §C.14 describes a fixed row-end width.
+- Hovering a sortable header no longer previews the next direction, and `next` leaves `ɵTmGridHeaderSortVm`. This drops the hover preview from 0010 §C.3; the log cites spec 0013 here, but the rule is in 0010 §C.3.
+- The search grid hides the cell range, with no range fill, no active-cell ring and no header hit fill, through the class `tm-grid--no-range`. Copy still works, and forced colors keep the range. 0010 §C.1 keeps ranges on row-activation grids.
+- The active row's tint shows only while the keys can move it, through the classes `tm-grid--keyed` and `tm-tiles--keyed`. Otherwise the row shows only its start edge. Hover uses the active row's tint without the bar. 0010 §C.1's Visual rule tints the active row always.
+- Read-only grids draw a hairline between rows, and zebra stripes and row rules run to the grid's edge. Each row has one 1 px line, and the header's bottom line is a 1 px band. The grid gains the properties `--tm-grid-radius` and `--tm-grid-fill`, and the header action gains an opt-in `dot` input, set only on the search page's filter buttons. These add to 0010 §C.4 and 0004's visuals.
+- Grids show no picture column by default. A cell picture is 24 px, centred on its row. The log says a spec sets 32 px and names 0016, but no such rule was found in 0016 or 0029 §12.2. Review 1 confirms the source.
+
+Tiles and keys (spec 0030 §6.4, §8; spec 0023 §8.5):
+- The search page's tiles show no checkboxes. A selection made in the grid survives the switch to tiles. 0030 §8 binds the tiles `selectable` and §3.4 carries the selection over visibly; the Acme view-toggle e2e is rewritten to match.
+- The tiles sit inset on the page's grey through `--tm-tiles-inset`. This adds to 0023 §8.5.
+- From an empty search field, Right and Left step through the tiles in reading order, through a new optional driver member, `stepActiveRow(by)`. With focus on the page itself, the arrows, PageUp, PageDown and Enter drive the results. Both add rows to 0030 §6.4's table.
+
+Entity model (spec 0029 §3):
+- Entity declarations gain a `badges` member: paths whose values every grid and tile shows as badges, with a tone per value. The config check validates the paths. Users declare their State through it, and the tones move into the users' declaration as `ɵTM_USER_STATE_TONES`. Neither 0029 §3 nor ARCHITECTURE.md lists the member yet.
+
+Shared controls (spec 0023; spec 0010 Part D; spec 0027 §11.2):
+- The tree's loading spinner takes the twisty's place, and the separate slot is gone. 0023 §8.2 places the spinner "in the reserved slot beside the twisty", and §2.2's reserved-space rule still holds. `--tree-spinner-slot` stays in the token set, unread.
+- Modals with a footer give the body's last child `margin-block-end: var(--space-3)`. This adds to 0010 §D.2.
+- Link ink that had no weight now uses medium weight in grid link cells and elsewhere. The page-header back link is one of these places.
+- The Shortcuts dialog focuses its filter when it opens and uses fixed 50-50 tables, with Keys as a true table cell. This refines 0027 §11.2.
+- Bug fixes with no spec change:
+  - the selected option's marker is now on the start side in right-to-left;
+  - the column filter applies an emptied value as Clear and puts its values in standard field boxes;
+  - the search field's whole box takes a press;
+  - date pickers stay on screen;
+  - the `tm-switch` knob centres at fractional zoom;
+  - Manage columns no longer closes when a row is dragged up, through guards in `tm-popover`, the reorder list and the grid;
+  - the `NG0956` and `Name` console warnings are gone.
+- The loading bar's reduced-motion pulse was built and then reverted on 2026-12-15. The bar is static, as 0023 §2.2 requires, so no deviation remains.
+
+Budgets: Ahmad's changes on his branch; Review 1 checks them. Values are ceilings in KB gzip, with the measures from the log or the budget notes:
+- `@tellma/core` primary cap: 58 to 58.5 (measured 58.00).
+- `@tellma/core` `./search`: 30.5 to 31.5 (31.28).
+- `@tellma/core` `./column-filter`: 4 to 4.5 (4.01).
+- `@tellma/core` `./page-names`: new, at 0.5 (0.38).
+- `@tellma/core` lazy chunks:
+  - `tm-search-tiles`: 3 to 3.5 (3.14);
+  - `tm-manage-pins-dialog`: 6 to 6.5 (6.28);
+  - `tm-session-panels`: 6 to 6.25 (6.00 to 6.11, for the Theme icon).
+- `@tellma/core-ui` `./grid`: 40.77 to 41.6 (41.56), then 41.8 for the gutter slack (41.78).
+- `@tellma/core-ui` `./menu`: 7.35 to 7.41 (7.33 to 7.39).
+- `@tellma/core-ui` `./pager`: 4.1 to 4.2 (4.15).
+- `@tellma/core-ui` `./reorder-list`: 4.8 to 4.9 (4.85).
+- `@tellma/core-ui` `./tiles`: 9.24 to 9.3 (9.25).
+- `./shell` (20.00 of 20.5) and `./recents` (1.40 of 1.6) are unchanged.
+- Platform `searchRoute` default: 117 to 120, by way of 118.5 and 119.5. The fixture measured 118.25, then 119.12, then 119.55.
+- Platform `corePrimaryFirstFrame` error level: 56.5 to 56.6. The users' badges took Acme from 56.49 to 56.53; a lazy badge cell was tried and saved nothing.
+- Core-tools fixture `initialJs` warn line: 243.5 to 244 (243.61, the page-names chunk on the shell's first frame). Its error line stays at 260.
+- Acme Release budgets:
+  - `searchRoute` raised from 118 to 121, by way of 119.5 and 120.5. Measured 117.81, then 119.12, then 120.04, then 120.68.
+  - `detailsRoute` raised from 92.5 to 93 (92.48 to 92.52).
+  - `corePrimaryFirstFrame` raised from 56.5 to 56.6. Acme has no line of its own, so the platform level applies (56.53).
+  - `initialJs` not raised: its warn line stays at 245, with the error line at 260. The last measure in the log is 245.08, over the warn line, which prints a warning and passes.
+- The showcase's 13.5 kB `anyComponentStyle` line was kept. grid-view.css came back from 13.72 to 13.41 by grouping selectors with `:is()`.
+
+Open items and follow-ups from the log:
+- Acme `initialJs` is at 245.08 against its 245 warn line. Under D-451 and D-491 the line does not rise without Ahmad. Review 1 either recovers the bytes inside the diff or puts the warning to Ahmad, as D-488's addendum did for 244.
+- Two budget notes still name the reverted loading-bar pulse among the reasons for the 118.5 and 119.5 `searchRoute` raises. One is in the comment in tellma-core-tools' budgets.ts and one is in the Acme client's `searchRoute` note. Both need correcting.
+- ARCHITECTURE.md lacks the `badges` declaration member and the `search.<entity>.import` preference.
+- `--tree-spinner-slot` is left in the token set, and in Identity's tokens.css mirror, though nothing reads it.
+- Discussed and not changed: the look of the active column-filter icon, and pinning the column-chooser column to the end edge. The later dot and row-end track work partly covers both.
+- The log's "Not yet pushed" heading, over the View all, Manage pins and switch-knob changes, is stale. That work is in 05902362.
+- Local-run notes for reviewers: run LocalDB from PowerShell, with the e2e databases on `MSSQLLocalDB17`. Set `TELLMA_E2E_CONFIGURATION=Release` while a dev server holds the Debug DLLs.
+
+Addendum (PC-HT02 Review 1, 0 blocking, 3 major, 7 minor; CI 49623181394 green on ce1e3032): the reviewer found four more spec departures the change log doesn't flag. Each is a proposed spec update like the ones above:
+- 0030 §13.2 lists "Import template" in the Export menu;
+- 0030 §12.2 calls the selection bar's button "Clear selection";
+- 0032 lists an Image column for Users;
+- 0029 §2 has no `badges` member.
+It also confirms the two citation errors: the hover preview is in 0010 §C.3, and no spec fixes the 32 px thumbnail. Acme initialJs measured 245.27 KB in CI (base 244.70), over its 245 KB warn line. Under D-451 the fix round recovers the bytes, and the line stays put unless Ahmad rules otherwise. The majors are the multi-picker tiles losing their checkboxes, and invalid number text applying a column filter as Clear. Both, and all the minors, go to fix 1.
+
+Ruling (Ahmad, 2026-12-15) on Acme initialJs: "Try to recover the bytes first, if it cannot be done raise the limit". So fix 1 recovers the bytes if it can without changing behaviour. If it can't, it raises the Acme initialJs warn line to the smallest value that clears CI, at most 245.5 KB, and notes the ruling in budgetNotes.
+
+Addendum (PC-HT02 fix 1, 71c01e00): no bytes could be recovered without a behaviour change. The only real saving was folding `/page-names` into the shell, which stops recents showing names in the active language; it measured 245.06 KB, still over the line. So the Acme initialJs warn line rose from 245 to 245.5 KB under the ruling above, with 245.27 KB measured; its budgetNotes entry cites this. Ahmad's branch already raised searchRoute (121, measured 120.72), detailsRoute (93, measured 92.52) and corePrimaryFirstFrame (56.6, measured 56.54). The page keys now stand down while a dialog, menu or listbox overlay is open. The column filter also respects the date controls' parse errors, through a new internal `ɵparseErrors` member on the date range.
+
+## D-525 — PC-FB05 spec deviations (questions for Ahmad)
+
+2026-12-12. PC-FB05 (PC-F150, F162, F131, F145, F205) departs from the specs in ways only Ahmad can amend (docs/ is his). Review 1 judges them first.
+1. 0020 §9: English job log text renders in the `en` culture, not the invariant culture, so ICU plural `one` works.
+2. 0026 §12.7: the admin support list orders by (CreatedAt desc, Id desc), and `before` is a cursor naming the previous page's last request. The spec's `?before=1043&take=1` example no longer reads request 1042, because ids from IIdAllocator's buffered ranges don't follow insert order. The stack's default order changes to match, with a new index.
+3. 0021: notify writes one statement per run of compatible requests, not one per request, through a new table type `NotificationRequestList` and new `Notify(IReadOnlyList<…>)` overloads. Acme's assign cap of 100 is dropped.
+4. 0003/0016: a grant whose session row is gone answers `login_required` instead of 500.
+
+The agent also dropped its own slot's stale databases Tellma.e2e.pc3.acme.{1,2,catalog} on LocalDB, under the standing permission, after it regenerated a migration.
+
+Addendum (PC-FB05 R1, 0/0/7, Fable): all seven deviations are judged justified, and PC-F150's security change is sound: there's one insert path, the race with logout is kept, it can't revive an ended session, and it leaks no state. **Two more questions for Ahmad:** (5) the support cursor removes the by-number read of one request's list row, and a cursor deleted by retention between pages answers 404: should the admin surface get an exact read by request number (`?id=` or `GET …/support-requests/{requestId}`)? (6) With Acme's assign cap gone, one assign of 10,000 invoices enqueues 10,000 delivery jobs and 10,000 emails to the assignee: is a product cap or a digest email wanted? Dropping the cap is safe for correctness.
+
+## D-524 — Stored report and dashboard title rows move when their record lands (question for Ahmad)
+
+2026-12-12. PC-FB04 fixed the rest of PC-F181's warm-launch shifts. For a stored report it excused the parameter band arriving with the record, as spec 0034 §3.2 step 2 allows and as D-518 did for dashboards. One shift is left on both pages: the title row moves when the record lands, because the title's width isn't known until then. The stored report's test keeps a pin narrowed to the title row, and so does dashboard-geometry's (PC-F197). **Question for Ahmad:** (a) excuse the title row's arrival like the band; (b) remember the last title per record and draw it in the first frame; or (c) change the page header so its end slot doesn't move with the title's width.
+
+Addendum (PC-FB04 R1): spec 0034 §15 has a no-shift rule that the title row's move breaks; it's the same gap as PC-F197 and D-518. PC-F186's `ngsw-bypass` header also isn't in 0024 §10.2's header table. **Question for Ahmad:** amend that table (docs/ is his).
+
+Addendum (PC-FB06 Review 1, 2026-12-15): the report studio has the same title-row shift (PC-F217), so the same ruling should cover both. The studio's Preview and Share actions also arrived late with the checks chunk; PC-FB06 fix 1 tried registering them early, but Preview alone took @tellma/core/report-studio to 11.66 KB against its 11.5 KB ceiling, so it reverted that. **Question for Ahmad:** raise that ceiling so both actions register with the studio, or order Preview and Share before Save and Cancel so they arrive without moving them? The reviewer also asks whether spec 0035 §11.4's held-tile shape should gain a `stale?` member, as PC-F209 now keeps the mark. Spec 0034 §12.2 doesn't forbid reserving the problems row at md and up, so that is open to Ahmad too.
+
+## D-523 — PC-B10 (reports batch review): rulings for Ahmad
+
+2026-12-12. PC-B10 found 11 issues (0/6/5) and fixed them all in 1d7b9e01. Its first CI run failed on a fourth context writer and the goldens; ca98b5c1 fixed both and went green. Its push to platform-core was rejected because PC-FB02 had landed first, so it merged, re-recorded the goldens, and left the landing to the orchestrator. PC-B10 and PC-FB03 ran CI at the same time (D-087 drift); the second to finish re-merges. **Questions for Ahmad:**
+1. Should the MCP ActionTool take an action's route policy (tellma-reports, export or import) and the tenant permit? Under 0016 §11.5 coded report actions stay visible to agents, and today they get only the tellma-mcp rate, unlike the Excel export and inspect-import actions. The fixer pushed back on this part of FCS-1.
+2. Should specs 0016 §11.5 and 0033 say that reports run/audience and dashboards audience stay Mcp=Hidden until tellma_report ships, and that the hidden-stack check for a run belongs there (FCS-2)? docs/ is Ahmad's.
+
+## D-522 — PC-B09 (Excel batch review): rulings for Ahmad
+
+2026-12-12. PC-B09 fixed its seven findings (0/4/3) and landed at c7370d7e. Its CI needed two fixes: a route assertion, and the date-dependent my-settings region pick, which it fixed in the test; PC-FB01's parallel quarantine of the same test is being dropped. It tried `gh api` for job logs, which is forbidden and was denied. **Questions for Ahmad:**
+1. D-106: a job scope has no sign-in, so a background import or export of a stack whose Save is sensitive (core.User, core.Role, core.Schedule) is refused with StepUpRequired at its first chunk. The batch now records that refusal once instead of retrying three times. Should the job scope admit the pair, or should import/start refuse up front?
+2. Spec 0019 §12.3/§12.6: refusals are now stored under Excel.Export.* and Excel.Import.* codes, with resources and label arguments, not under the problem or exception code. Accept and amend the spec?
+3. Spec 0030 §13.3: on TooLargeForSynchronous the import dialog now falls back to import/start, and the message no longer names a route. Accept and amend?
+4. A child surface's resource is now shown without a link. Accept?
+
+The locale-sample defect it found is logged as PC-F211.
+
+## D-521 — PC-B08 (Tier 2 batch review): spec follow-ups for Ahmad
+
+2026-12-11. PC-B08 fixed all five of its findings (0/4/1) and landed at 0a4169cb. Its fixer needed a Docker Hub 504 rerun, done with an empty integrate commit as in D-410. It tried `gh api` for job logs; that was denied, it is forbidden, and it switched to `gh run view --log-failed`. The fixes add behaviour the specs don't yet describe. **Questions for Ahmad** (docs/ is his):
+1. Specs 0028 §10.2/§10.5, 0030 §15.2 and 0031 §8.3 should describe the new `volatile` declaration member, set on core.Notification, core.Job and core.Import.
+2. Should core.Export and core.OutgoingEmail also be volatile, since server workers move their rows too?
+3. Specs 0028 §10.5 and 0031 §4.1 should say that a job follow's poll and its job.changed refreshes are background reads.
+4. Specs 0016 §8.2 and 0018 §3.5 should name the tellma-test-notifications rate policy (Tellma:Api:TestNotificationsPerHourPerUser, 10 per hour per account).
+
+The fixer left out the findings' optional parts: Acme e2e for these rules, gating the attention page's actions on tenant state, and routing the test send through the outbox. Nothing requires them now.
+
+**Ruling (Ahmad, 2026-12-11): "D-521 changes accepted".** The `volatile` member, background reads for job follows and the test-notification rate policy stand as PC-B08 built them. The spec text in docs/ is left for Ahmad. Question 2 (whether core.Export and core.OutgoingEmail should also be volatile) is not a change PC-B08 made, so the orchestrator reads it as still open and has asked. **Ruling (Ahmad, 2026-12-11): "Yes, both".** core.Export and core.OutgoingEmail become volatile too: fix item PC-F205.
+
+## D-520 — PC-FB02 lazy-chunk ceilings
+
+2026-12-11. PC-FB02's dashboard fixes raised three lazy-chunk ceilings just above their measured weight: `tm-dashboard-settings` 5.65 → 5.75 KB, `tm-share-dialog-body` 8 → 8.15 KB and `tm-dashboard-editor` 12.15 → 12.2 KB. They are lazy chunks, not first-frame or initial budgets, so the orchestrator accepts them under the same reasoning as D-513, pending Review 1's view. The ceilings Ahmad holds (Acme initialJs 245, corePrimaryFirstFrame 56.5, detailsRoute 92.5, core primary 58) did not move: 244.60, 56.40, 92.41 and 57.95. The agent also dropped its own slot's stale databases Tellma.e2e.pc3.acme.{1,2,catalog} after a migrate failed with SQL 2714, under the standing permission.
+
+Addendum (Review 1, 0/0/8): Review 1 found the ceilings acceptable once fix1 adds their budgetNotes entries (D-031). The `view` extra now runs three statements where 0035 §6.1 says two; the third reads the stored reports' definition documents, because the query schema holds no JSON column. The reviewer found it tenant- and permission-scoped like statement 1. **Question for Ahmad:** amend §6.1 to three statements (docs/ is his to edit).
+
+**Ruling (Ahmad, 2026-12-11): "three queries is accepted".** The `view` extra's third statement stands. 0035 §6.1 still says two: the orchestrator does not edit docs/, so the wording is left for Ahmad.
+
+Addendum (fix1 8c46058e): to match share-dialog counts to tiles by key (R1-6), `ShareAudience` gains `Data`, the query's data securables in order. The audience routes' fingerprints changed and were re-recorded. The share-dialog-body ceiling went to 8.3 KB (budgetNotes updated). **Question for Ahmad:** amend 0033 §6.1 to add `ShareAudience.Data` (docs/ is his).
+
+## D-519 — PC-F186 dropped from PC-FB01 on the core primary budget (question for Ahmad)
+
+2026-12-11. PC-FB01's fix for PC-F186 sends every API call with Angular's `ngsw-bypass` header, so the browser routes it past the service worker. That is needed because Chromium never passes a page's abort on to the worker's own upstream fetch. With the fix, `@tellma/core`'s primary bundle measured 58.02 KB against its 58 KB ceiling (57.95 KB without it). Under D-517 the item was dropped from the batch, back to todo, and the rest of the batch went on. The patch is kept in the orchestrator scratchpad (PC-FB01-F186.patch, plus PC-FB01-F186-docs.patch for its two doc paragraphs).
+
+**Question for Ahmad:** raise the core primary ceiling from 58 to 58.1 KB for this fix, or have a later batch free about 30 bytes elsewhere in that bundle first? Until then `run-supersede` keeps its test.fail at the upstream-cancel step.
+
+Addendum (PC-FB04 integrate): warm-launch's held-relay test showed that the bypass header also sent the pagehide keepalive telemetry past the worker relay that 0024 designs for unload, and the browser then cancels it. The orchestrator chose to keep that send (and any send meant to outlive the page) on the worker, since abort propagation means nothing there. It is a small integration-time correction to PC-F186, covered by the restored relay test and a new unit test, and not re-reviewed (D-517: Review 1 only).
+
+Second addendum (PC-FB04 CI fix 4827c29c): CI 48954033677 showed held preference writes reaching the server (stored with a 499) once ordinary calls bypassed the worker, so leaked `cols`, `size` and `view` keys turned up in later search addresses. The bypass is now narrowed to calls a caller can abort: reads, downloads, blob reads and uploads. Writes and keepalive sends stay with the worker, as every request did before PC-F186. Aborts still reach the server for superseded reads, which is what PC-F186 is about. Reads past the worker land before the lazily loaded return code on a cold worker, so the first rows now wait for it. The fixture app's initialJs warn level went 243 → 243.5 (budgetNotes), the D-519 cost; its error level and Acme's 245 are unchanged. corePrimaryFirstFrame is at 56.49/56.5.
+
+PC-FB01 also split two `outgoing-emails` steps that passed only because the page had no CSP: the email's `data:` font (PC-F172) and a link the email aims at its own frame, blocked by `frame-src` (new PC-F200). Both are pinned under PC-F172's ruling.
+
+Addendum (Review 1, fix1 874f3277): Review 1 showed the frame-link refusal is spec 0032 §10.2 working as written. Fix1 made it a passing test, and PC-F200 closes with this batch. PC-215's deviation 12 still says the remote page loads; that happened only without the policy, so it needs correcting. Fix1 also sets the shell's headers on every `text/html` response of the development endpoint; under the old path check `/%5Cindex.html` had been served with no policy. A full single-worker chromium run under the policy found no CSP violation.
+
+**Ruling (Ahmad, 2026-12-11): "D-519 raise it".** The `@tellma/core` primary ceiling goes from 58 to 58.1 KB, with a budgetNotes entry (D-031) naming PC-F186. PC-F186 goes into the next fix batch with the kept patch; that batch also removes run-supersede's test.fail at the upstream-cancel step.
+
+## D-518 — PC-205 width coverage and the dashboard header's arrival shift
+
+- **Widths (deviation 6):** spec 0035 §17 asks for the e2e at 390/768/992/1440/1920/2560 in en and ar.
+  - `dashboard-geometry` covers the full matrix.
+  - `dashboard-widths` covers the key flows at 390, 768, 992 and 1440. The 768 and 992 widths may be nightly-only.
+  - The full journeys, feedback, scheduler and hang flows run at 1280 px only. Accepted: repeating whole journeys per width would add CI time without new layout coverage.
+- **Header arrival shift (R2-5):** spec 0035 §12.3 allows the header band (parameter bar) to appear when `dashboards/get` lands. §18's UI rules ask for zero layout shift. PC-205 follows §12.3 and excludes the allowed band shift from its zero-shift assertion, pinning only what §12.3 doesn't allow (PC-F197).
+- **For Ahmad:** does §18's zero-layout-shift rule override §12.3? If it does, the header band needs a reserved placeholder before `get` lands. PC-F197 then covers the whole 85 px shift.
+
+## D-517 — Remaining fix items run in batches of five (Ahmad's ruling, 2026-12-10)
+
+- **Ruling (Ahmad):** once implementation is done, the remaining `PC-Fnn` items are handled five at a time.
+  - One agent fixes all five and pushes one commit for them.
+  - One reviewer reviews all five.
+  - One GitHub CI gate covers all five.
+  - The aim is throughput.
+- **Does not apply to** the remaining Tier 3 checkpoints (PC-201, PC-204, PC-205) or the remaining batch reviews. Those keep the one-by-one cycle.
+- **How the orchestrator applies it** (judgement, where the ruling is silent):
+  - **Names:** a batch is `PC-FBnn`, numbered from 01, on branch `pc/PC-FBnn`, with one review file `reviews/PC-FBnn.md`.
+  - **Commits:**
+    - the fix commit is `PC-FBnn: fix PC-Fa, PC-Fb, PC-Fc, PC-Fd, PC-Fe`;
+    - the review round is `PC-FBnn: fix1`;
+    - the gate is `PC-FBnn: integrate`, as for checkpoints.
+  - **Grouping:** five open items that touch nearby code (same layer, package or spec), so one reviewer can hold them together. Batches in different slots must not share files. PC-F173 (security) goes in the first batch.
+  - **Review:** Review 1 only, as for single fixes (§4). The reviewer is `fable` when any item in the batch is security-bound, otherwise inherit at `high`. The usual escalation to a Review 2 (§4.4) still applies to the batch as a whole.
+  - **An item that can't be done:** if it turns out blocked, parked, or needs Ahmad, the agent drops it from the batch, recording why in the review file. It goes back to `todo` for a later batch rather than holding the other four. A batch may land with fewer than five.
+  - **The release queue stays serial (D-087).** The CI rules are unchanged: a red run is fixed as `PC-FBnn: integrate (CI fixes…)`, never re-run, and flaky tests are root-caused or quarantined.
+  - **Ledger:** each item's fix row records its batch id, and the batch takes one in-flight row.
+  - **Exception:** a fix that blocks all lanes, or a red CI or nightly failure on platform-core itself, may still go alone at once. That is recorded when it happens.
+
+## D-516 — Acme detailsRoute 92 → 92.5 for the Customer sales card (PC-201): interim
+
+- **Context:** spec 0034 §2.1 puts an inline sales report card on Acme's Customer details page. In the Acme Release build, detailsRoute measures 91.81 at 3e47fbce and 92.37 with the card (92.32 trimmed of its skeleton), against a 92 ceiling.
+  - The report host itself is deferred with `@defer (on immediate)`. Without it, the whole reports entry point would land on the route, so the card's loader and the inline report declaration are the only growth.
+  - Spec 0024 §12 sets the route at 80. It has been raised many times since (D-428 and later), well past D-031's three-raise trigger.
+  - The credit exposure launcher patch adds 0.04–0.05 KB to Acme initialJs (244.56 of 245) and 0.03–0.04 to corePrimaryFirstFrame (56.40 of 56.5). That entry has to sit in the feature declaration, and it is accepted.
+- **Ruling (interim; nothing waits on Ahmad):** detailsRoute is raised to 92.5, the card keeps its skeleton, and the deferral is declared as a deviation.
+- Addendum (PC-201 fix2): the card is shown only to readers of `acme.SalesInvoiceLine` (spec 0034 §2.1). detailsRoute now measures 92.41 of 92.5.
+- **For Ahmad:** set the Acme detailsRoute figure (spec 0024 §12 says 80 and the route now measures about 92.4), or cut the Customer sales card from Acme.
+
+## D-515 — PC-201 may run its own e2e specs locally
+
+- **Context:** PC-201's deliverables are almost all Playwright specs: Acme journeys, geometry, keyboard and RTL. D-424 forbids local e2e runs, which would mean about 4,500 lines of specs whose first run is the integrate CI, so every mistake costs a full CI round in the serial queue.
+- **Ruling (orchestrator judgement; PROCESS is silent on e2e-only checkpoints):** PC-201 may run its own new or changed spec files locally, on chromium only, one file at a time with `--repeat-each 3`.
+  - The whole suite, Firefox/WebKit and visual baseline updates stay CI-only.
+  - Local runs use the Docker SQL container (`TELLMA_E2E_SQL=container`) while LocalDB is unavailable on this machine.
+  - The same exception applies to a CI fix's single failing spec (as in PC-200's CI fix).
+- Addendum (2026-12-11): extended to PC-205, which is also an e2e-only checkpoint.
+  - PC-201's CI rounds showed that per-spec runs miss leaks between specs: the shared admin's language, data other specs post, and a tile's first run landing late.
+  - So PC-205 also runs its specs, plus the specs that follow them alphabetically, on one worker and one database before it integrates.
+
+## D-514 — First-navigation chunk failure reloads once (PC-200 CI fix)
+
+- **Context:** the flaky session.spec:217 test (three-tab sign-out) was reproduced locally in 1 of 25 runs. A tab's new `/signed-out` document failed to load its shell chunk.
+  - Six sibling imports were aborted before any response, and the update check found nothing newer, so the app showed the offline view, which recovers only through Try again.
+  - The abort coincides with the logout's `Clear-Site-Data: "cache"`, which is the probable trigger. It was not proven: 200 runs with the header stripped never reproduced the failure in either variant.
+- **Ruling (orchestrator, under PROCESS §5's root-cause rule):** the fix is in the product, in `tm-app.ts`.
+  - When a document's first navigation loses a chunk, no newer version explains it, and the document is not itself a reload, it reloads once.
+  - A second failure shows the offline view as before, so it can't loop. Later navigations are unchanged.
+  - Verified with 50/50 local runs. Core primary is 57.95 of 58.
+- **For Ahmad:** this departs from spec 0024 §4.4, which shows `offline` at once. Amend §4.4 to allow one automatic reload on a first-navigation chunk failure, or rule otherwise. It also bears on PC-F130 (chunk-failure Try again cannot recover in place).
+
+## D-513 — Dashboard editor over 1.25 × spec (PC-204): interim ceilings
+
+- **Context:** spec 0035 §1.1 gives the editor, the gallery and both settings dialogs one 16 KB chunk, which puts D-414's cap at 20. PC-204 splits them into four lazy chunks that measure 23.15 KB together, 1.45 × the spec. The editor chunk alone is 11.16.
+- **Ruling (interim; nothing waits on Ahmad):** PC-204 fix1 makes a measured savings pass and reports what loads on Edit and on each later on-demand load. Each chunk then gets an interim ceiling at its measured figure, rounded up to 0.05, and the overrun is declared as a deviation. ARCHITECTURE.md flags the misalignment with §1.1. Six majors in Review 1 trigger Review 2 (§4.4).
+- Addendum (PC-204 fix1): the savings pass shared the tile resolver (editor −0.47, main +0.06) and the report summary (gallery −0.15).
+  - Each part's measured size against its interim ceiling: editor 11.85 (11.9, loads on Edit), gallery 3.05 (3.05), widget dialog 4.01 (4.05), settings dialog 5.39 (5.4). Total 24.30, 1.52 × spec.
+  - `./dashboards` main is 12.78 of 13. Core primary is 57.80, Acme initialJs 244.48, firstFrame 56.31.
+- Addendum (PC-204 fix2): carrying bindings across a parameter rename and retrying a failed (non-404) report read take the editor to 12.14 and the settings dialog to 5.63. Their interim ceilings rise to 12.15 and 5.65, and the editor surface totals about 24.6.
+- **For Ahmad:**
+  - Accept about 24.6 KB for the editor surface, split across four chunks, or name scope to cut from 0035 §13.
+  - Spec 0035 §13.5 covers removing a bound dashboard parameter but not renaming its key. PC-204 fix2 carries the bindings across a rename and warns when a tile can't follow. Amend §13.5 to cover renames.
+  - The widget and settings dialogs edit live and close with Done. Page Cancel restores everything. Should Escape in a dialog keep its live edits (the current behaviour) or revert them? Spec 0035 §13 is silent.
+
+## D-512 — Report studio total over 1.25 × spec (PC-200): interim ceilings
+
+- **Context:** spec 0034 sets the report studio's total at 28 KB gz, so D-414's 1.25 × cap is 35.
+  - PC-200 (live parameter inference, client-side structural rules, the problem list, 600 ms auto-preview, overlay) adds two lazy chunks, `tm-studio-checks` (8.26) and `tm-studio-parameters` (3.26).
+  - With the existing entry (11.21), definition (8.98), item editor (4.97) and preview (1.69, over its 1.5), the studio measures 38.37 KB.
+  - locale-ar `./studio-strings` measures 3.01 of 3. `./reports` measures 20.00 of 20.
+  - The implementer estimates about 0.5 KB from tidying. Reaching 35 would mean dropping deliverables.
+- **Ruling (interim; nothing waits on Ahmad):** PC-200 makes a measured savings pass first. That includes checking whether the checks chunk can load on the first edit instead of when the studio opens. Then the studio total, the two new chunks, the preview chunk and `./studio-strings` get interim ceilings at the measured figures, rounded up to 0.05. No Arabic string is shortened to save bytes.
+- Addendum (PC-200 implement): after the savings pass, the parameter cards were merged into the definition chunk (−1.22) and the checks load at idle.
+  - The studio total is 37.34. The parts loaded on open (entry 11.30 + definition 11.02 + preview 1.69) come to about 24. Checks 8.36, item editor 4.97. Interim ceilings: definition 11.05, checks 8.4, preview 1.7, `./studio-strings` 3.05.
+  - Gotcha: `@defer (on idle)` anywhere in the app puts Angular's idle scheduler into `main`. It cost 0.58 KB of Acme initialJs (245.05). A `when` signal set from `requestIdleCallback` avoids it, the same way `tm-details-defer.ts` does. initialJs is back to 244.49.
+- **For Ahmad:** accept a studio total of about 38 KB (37% over spec 0034's 28 KB), or name scope to cut from 0034 §12.4/§12.7–§12.9.
+
+## D-511 — Dashboard bundle ceilings (PC-203): interim raises
+
+- **Context:** spec 0035 §1.1 estimates the `@tellma/core/dashboards` main module at 9 KB, so D-414's 1.25 × cap is 11.25. Before PC-203 it already measured 11.09, against a ceiling of 11.5 (raised under D-031).
+  - PC-203 adds `tmDashboardModel` (~0.35), `tmBindWidgetArguments` (~0.27), the grid's report resolution and scheduler hookup, the tile's ticks and Open/Export menu, and shared loaders. Main measures 12.81.
+  - §1.1 places the model and the bindings in main, and removing both would still leave 12.19.
+  - The report widget chunk measures 2.22, against §1.1's 2 KB.
+- **Ruling (interim; nothing waits on Ahmad):** `./dashboards` main is raised to 13 KB and the report widget chunk to 2.3 KB. PC-203 makes one measured savings pass first, without moving anything §1.1 places in main.
+- Addendum (PC-203 implement): after a savings pass (12.81 → 12.67), main measures 12.68 and the widget chunk 2.29. The page chunk is 6.00 of 15 and the scheduler 0.68 of 1. The locale-ar dashboards strings were raised from 1 to 1.5 KB (1.09 measured).
+  - The spec's `tm.dashboard.tab*` keys put the tab and empty-state English in the primary string table, because the search page shows them without loading `./dashboards`. Core primary is now 57.94 of 58 and Acme corePrimaryFirstFrame 56.33 of 56.5, so the next primary addition needs a ruling.
+- Addendum (PC-203 Review 1): the tab and empty-state labels go back to server resource keys (`Core_Dashboard_Tab_*`, `Core_Dashboard_Empty_*`), following the `tmReports` pattern. That frees the primary, and it is declared as a deviation from 0035's `tm.dashboard.tab*` keys.
+  - Spec amendments, for Ahmad, from the accepted deviations:
+    - present mode writes `?present=`, because Angular writes empty query values that way and 0034 §4.4 relies on `p.Key=`;
+    - `TmWidgetRun` has a `'waiting'` status, and the tile state a `stale` field;
+    - the grid has a `mode` input.
+- Addendum (PC-203 fix1): the report widget chunk reaches 2.43 with the loading skeleton and the held arguments, so its interim ceiling is raised to 2.5. That is 1.25 × the spec's 2 KB, at D-414's cap.
+  - `TmHeldTile` gains `args` (0035 §11.4), so a held result is reused only when its arguments match.
+  - The tab and empty-state labels are on server keys `Core_Dashboard_Tab_*`/`Empty_*`, not 0035 §12.1/App. A's `tm.dashboard.*`.
+  - Measured: core primary 57.85, main 12.70, page 6.14, locale-ar dashboards strings 0.97 (its ceiling back to 1). Acme initialJs 244.32 and firstFrame 56.24.
+- **For Ahmad:** set the main module's figure, either a new estimate in 0035 §1.1 or a ceiling. This is past D-414's cap and the D-031 raise pattern. Also accept 2.3 KB for the widget chunk or name the saving.
+
+## D-510 — Report pivot performance budget: which runs it applies to
+
+- **Context:** spec 0033 §15 gives a 2 s budget for the pivot at its caps "on the CI SQL tier", but no spec defines that tier, or says anything about warm-up, repeated runs or an override. PC-192's nightly test first held the best of three warm runs. Its first review judged that too lenient.
+- **Ruling (interim):**
+  - Every warm run must be within 2 s.
+  - The cold first run is reported but not asserted.
+  - `TELLMA_REPORT_PIVOT_BUDGET_MS` can override the budget.
+  - PC-192 declares this as a deviation. Locally the best warm run took 430 ms, and the heap peaked at 443 MB of the 512 MB budget.
+- Addendum (PC-192 fix1, measured locally while other slots were building): the cold runs took 2,672 and 2,231 ms. The warm runs took 1,600 / 1,124 / 711 ms and 1,249 / 1,076 / 732 ms. The heap peaked at 446 and 419 MB of 512.
+  - The first warm run beats 2 s by only 20–38%, so the nightly test may flake on a slower runner. If it does, it goes under Flaky (PROCESS §5) and stays asserted, with no budget raise.
+- Addendum (PC-192 integrate, measured locally while three slots were active): the cold run took 3,784 ms, and the warm runs 1,933 / 1,430 / 1,302 ms, the slowest with a 3% margin. The heap peaked at 446 MB.
+  - The test runs only in the nightly job, not on PR CI. Its first nightly results decide whether it is recorded under Flaky.
+- **For Ahmad:** define "the CI SQL tier" in 0033 §15, or replace it with the nightly runner, and say whether warm runs, the cold run or both count.
+
+## D-509 — Pinned-list integration tests join the local integration checks
+
+- **Context:** PC-191's and PC-202's first integrate CI runs both failed on integration tests that pin a whole list. The tests broke only because those checkpoints added a route, a table or a securable:
+  - ProjectedRouteTests, for projected routes;
+  - DataBatchTests, for change-tracked tables;
+  - AccessSchemaTests, for system-versioned tables;
+  - AccessEvaluationTests, for securables and actions.
+
+  The local integration checks ran only the checkpoint's own classes, so they missed these tests.
+- **Ruling (orchestrator judgement; PROCESS is silent):** when a checkpoint adds a route, a table or a securable, its local checks before integrating include these list-pinning classes. That means the four above plus any others found by grepping for the list literals. Each class runs on the PR-tier filter. Briefs from PC-192 on carry this line, and running a whole integration project is still not required.
+
+## D-508: report export spec notes for Ahmad (PC-191)
+
+- **Coded report export permission.** Spec 0033 §2.2's route table requires `core.Report` Read on `reports/export` for coded keys. The invoker also checks the report's own securable. So a user who holds only a coded report's securable sees Export in the client but gets a 403. PC-191 keeps the route as the spec has it.
+  - For Ahmad: keep it, or drop `core.Report` Read for coded keys and rely on the report's own securable.
+- **Spec text, from PC-191's accepted deviations:**
+  - §12.3: the compact pivot writes a measures header row when there are no column levels, so add "or no column level".
+  - §2.2: both export routes are hidden from MCP, as spec 0016 §11.6 already forces for custom export actions, so the route table should say so.
+
+## D-507: an unreadable stored report on a dashboard is Fk.NotFound, not ReportInvisible (PC-202)
+
+Spec 0035 §5.2 rule 3 and §13.6 have the server answer `ReportInvisible` when a dashboard widget names a report the saver can't read. PC-202 answers `Fk.NotFound` at `Widgets[i].ReportId` for a stored report, and keeps `ReportInvisible` for a coded report key only. Review 1 preferred this, because a separate code would tell the caller that the report exists. The same review found the save validator leaking parameter keys, labels and types of unreadable reports (a blocking finding under D-503). PC-202 fix1 makes an unreadable stored report give exactly one `Fk.NotFound`, indistinguishable from a missing one.
+- For Ahmad: amend spec 0035 §5.2 rule 3 and §13.6 to `Fk.NotFound` for stored reports.
+- Carry to PC-204: the client maps `Fk.NotFound` at `Widgets[i].ReportId` to the "report not readable" message.
+- Addendum (PC-202 Review 2): spec 0035 §5.3 rule 3 allows a fixed `null` binding on a required report parameter that has a default, but spec 0033 §4.4 refuses `null` for any required parameter, so every run of such a tile would get a 422. PC-202 fix2 refuses it at save.
+  - For Ahmad: align 0035 §5.3 rule 3 and §10.1 with 0033 §4.4.
+
+## D-506: report studio questions for Ahmad (PC-199)
+
+- **Save announcement.** Spec 0034 §12.9 announces "Report saved." when a create lands. Spec 0031 §8.3 has the host announce "Saved" after every save. On a create's landing, screen readers heard both. Interim: on that one save, only "Report saved." is announced; ordinary saves keep the host's "Saved".
+  - For Ahmad: pick one announcement and amend the other spec.
+- **`./details` budget.** PC-199 raised `./details` from 29 to 29.25 KB (measured 29.05), above D-414's 28.75 KB cap (1.25 × spec 0031's 23 KB). D-450 requires savings or a product-owner ruling. fix1 is seeking savings first; if it can't reach 28.75, the interim stays at 29.25.
+  - For Ahmad: accept a cap above 28.75, or ask for the details hatch code to be re-split.
+  - Addendum (PC-199 fix1): no savings found. `./details` measures 29.11 KB. The implementer reports the entry was already 28.92 KB before PC-199, which is itself above 28.75, so getting under the cap would mean taking code out of earlier checkpoints. PC-199's own share is about 0.19 KB. Interim: 29.25.
+  - Addendum (PC-199 Review 2): verified. The cap was crossed at PC-B07 (cd523c5d, D-464), which raised `./details` to 29 with 28.92 measured and didn't note that it passed 28.75.
+- **core-ui `./switch` budget.** PC-199 raised it twice, 2.39 → 2.65 → 2.88 KB (measured 2.78), to show a disabled switch's reason as a tooltip. Spec 0023 estimates 1 KB, so the raise is above D-414's 1.25 × ceiling.
+  - For Ahmad: accept it, or set a ceiling.
+- **Read-only studio panel.** Spec 0034 §12.1 makes the read-only definition panel `inert`, which also hides the whole definition from screen readers. PC-199 follows the spec.
+  - For Ahmad: keep `inert`, or make it read-only but still readable by assistive technology.
+
+## D-505: report and sharing budget caps go to Ahmad (PC-198)
+
+PC-198 routes coded reports through `/reports`, so the ECharts engine chunk now ships in every app's build. It measures 199.83 KB, against spec 0024 §12's 170 KB cap. Review 1 confirmed trimming can't fix it: the engine imports only the ECharts modules it needs, tree-shaken, and uses every one it registers. Interim: the engine budget is 200 KB, with a note. Nothing waits on the ruling.
+- For Ahmad: amend spec 0024 §12's cap to 200 KB (recommended); or measure the engine by Brotli (168.86 KB); or try ECharts 5.6.x.
+
+Opening the share dialog loads about 9.5 KB: the `/sharing` entry at 1.99 KB, plus a 7.55 KB body chunk. Spec 0034 estimates 5 KB for `/sharing`. fix1 tries loading the "Who can see this" tab on demand, and will report the final number.
+- For Ahmad: accept that number, or set the estimate.
+
+The @tellma/core primary cap has now risen past D-031's three-raise re-split trigger (57.5 → 58 here). The primary can't be re-split.
+- For Ahmad: acknowledge the pattern, or set a hard primary cap.
+
+`tmShareDialog()` no longer takes a segment argument, because the dialog already knows its entity. Review 1 accepted this.
+- For Ahmad: amend spec 0034 §2.3 and spec 0035's `tmShareDialog('dashboards')` to `tmShareDialog()`.
+
+Addendum (PC-198 fix1):
+- Opening the share dialog measures 9.55 KB after fix2 (9.50 KB at fix1) (the `/sharing` entry at 2,031 B plus the 7,701 B body), and 10.50 KB while People or Roles shows its picker (10.46 KB at fix1). Loading the "Who can see this" list on demand would save at most 1.2 KB, and would tie the two tabs together, so it isn't split.
+- `./search` was raised from 30 to 30.5 KB under D-031. The 30 KB was our own ceiling, not a spec cap.
+- Spec 0034 §10.4 asks for an Inactive mark on grantees, and spec 0012 §2.5 gives the User and Role related rows no `IsActive`.
+- Withdrawn by PC-198 Review 2: spec 0033 §6.2 already keeps a deactivated user's grant in the audience with `Members: 0`. So PC-198 fix2 marks a person Inactive from that, and §10.4 asks for the mark on People only. Nothing for Ahmad here.
+
+## D-504: NuGet advisories fixed inside PC-187's integration
+
+PC-187's integration CI (48508287347) went red because restore failed on new advisories, under warnings-as-errors: GHSA-jhxf-6qff-p2jg (high, `Microsoft.Bcl.Cryptography` 10.0.2, transitive through `Microsoft.IdentityModel.Tokens`) and GHSA-47j5-f64q-w7xc (moderate, `Microsoft.AspNetCore.Identity.EntityFrameworkCore` and `Microsoft.Extensions.Identity.Core` 10.0.11). Every later CI run would hit the same failure, so I had PC-187 fix it as its CI fix (PROCESS §5) rather than open a separate fix checkpoint.
+
+The fix, in 009823b7:
+- The whole 10.0.x ASP.NET Core / EF Core / Microsoft.Extensions family moved to 10.0.16, and `System.Security.Cryptography.Xml` / `.Pkcs` moved with it.
+- `Microsoft.Bcl.Cryptography` is now pinned centrally at 10.0.16.
+- `Microsoft.Data.SqlClient` moved 6.1.6 → 6.1.8, because EF Core 10.0.16 requires it.
+- `dotnet-ef` and the package-flow migrations host moved to 10.0.16.
+- No advisory is suppressed, and no model snapshot or migration changed.
+
+## D-503: tree attributes and the traversal rule; spec 0033 §8.5 step 5 goes to Ahmad (PC-187)
+
+PC-187's second review found an access leak. When a pivot's root is a child surface (links under nodes) and the viewer has no grant on that child, the viewer inherits access through the owner. The traversal rule then checks a tree attribute path such as `Node.CreatedAt` with the child-root exemption, so it passes even when the viewer's Read on nodes is filtered. The member statement reads every node unfiltered, and the cube writes the attribute on the leaf nodes' ancestors. So a viewer filtered by `Code != 'N1'` could see N1's `CreatedAt`. No shipped tree has a child collection yet, so this is reachable only through the test fixture today. But any child collection on a tree would expose it.
+
+Ruling: §8.2 ("a report never widens access") wins over §8.5 step 5's "attribute paths pass the traversal rule like every other path". PC-187 fix2 checks tree attributes as a navigation into the tree entity under the viewer's own grant, without the child-root exemption, and pins the reviewer's scenario in a test.
+- For Ahmad: amend §8.5 step 5 to say tree-attribute paths are checked against the viewer's own access to the tree entity, never through a child root's exemption.
+
+## D-502: pivot spec gaps go to Ahmad (PC-197)
+
+PC-197's first review raised two gaps in the pivot specs; neither blocks.
+
+- **Dimension numbering.** Spec 0033 §9.1 refers to "the dimension" in a way that reads both as one global index and as one per axis. The server docs that landed with PC-185 and PC-186 number per axis, so the client now keys dimensions by (axis, index). PC-187 was told to emit per-axis numbering and document it.
+  - For Ahmad: amend §9.1 to say per axis.
+- **Expansion across runs.** Spec 0034 doesn't say what happens to a pivot's expansion when it re-runs. PC-197 drops the expansion on a run with other arguments, because member ids mean other members. On a same-arguments run (Refresh, or the §3.7 stale return that restores a saved expansion and then runs), it carries the expansion over by member identity.
+  - For Ahmad: confirm, and add a line to 0034.
+- **§8.5 and §8.6 corrections** (addendum, PC-187 R1). §8.5 step 5's extra `Code` column in member statements has no consumer in §9.3's display row, and a tree entity without a `Code` could not plan. PC-187 leaves it out; a code still shows through a display-name prefix or as an attribute. §8.6's worked example can't come from real lines (a single 2,000 line can't be 500 corporate), so PC-187 pins the exact table as a unit vector.
+  - For Ahmad: drop `Code` from §8.5 step 5, and correct §8.6's example.
+
+## D-501: D-031's revisit clause for `./reports` and core-ui `./chart` (PC-197)
+
+PC-197's first review counted a third raise on two ceilings.
+- **`./reports`:** raised 13.5→14.5 (PC-195), 14.5→20.5 (PC-196), lowered to 18.5 when PC-196 split out lazy chunks, then 18.5→19 (PC-197).
+- **core-ui `./chart`:** raised 6.78→6.87→6.88.
+
+D-031 says a ceiling that rises three times gets re-split instead.
+
+Ruling:
+- **`./reports`:** spec 0034 gives this entry its own 22 KB ceiling, and it has already been re-split into seven lazy chunks: parameter bar, drawer and control, pivot, chart, drill and export. The revisit clause is met by those splits. Raises up to the spec's 22 stay allowed, each with a budgetNotes entry and a reviewer check. PC-197 leaves 3.28 KB of headroom; PC-198 carries the budget note.
+- **core-ui `./chart`:** no third raise. PC-197 finds the 0.01 KB of saving or moves the new piece out of the entry.
+
+## D-500: argument-error paths stay camelCased; spec 0033 §11.3 question to Ahmad (PC-186)
+
+Spec 0033 §11.3 spells a report argument's error path the way the report declares the key (`arguments.AsOf`). PC-186 emits it camelCased (`arguments.asOf`), because `ValidationPaths.Render` camelCases every segment. A `ValidationPath` also can't mark a segment as a key, and special-casing `arguments.` would change the entity-action, job and sharing paths that share it. A narrow fix needs a public key segment in `Tellma.Core.Abstractions`, such as `ValidationPath.Key(string)` with a flag or a new segment kind. That would change the public-API golden and every switch over segment kinds. No client is affected: PC-195's and PC-196's problem matching, host and parameter bar all match argument keys ignoring case, and each error's `key` argument carries the exact spelling.
+
+Ruling: keep camelCase. PC-186 lands with this recorded as its deviation 4.
+- For Ahmad: either amend §11.3 to say paths are camelCased like every other validation path, or ask for a key segment in the public path API, which I'd queue as a fix row.
+
+## D-499: @tellma/core primary ceiling 57.5 to 58 at PC-195's integration (2026-12-09)
+
+PC-195's merge with platform-core measured the `@tellma/core` primary at 57.53 KB, 0.03 over its 57.5 ceiling. PC-195 adds 0.26 KB of it: the `tmReports` declaration and `tmInlineReport`, which spec 0034 requires on the primary. Platform-core's new code since the last raise adds about 0.05. The implementer found no saving, since everything else for reports already loads inside `/reports`. It raised the ceiling to 58 (the measurement rounded up to the next 0.5 KB), with a budgetNotes entry. The gzip-9 cap is unchanged at 57.43 of 57.5.
+
+Ruling: accepted under D-031, because the bytes are spec'd and not accidental growth. I checked the measurement against the integration report. The raise landed in a commit with no ": integrate", so CI skipped it; an empty "PC-195: integrate (primary ceiling under D-031)" commit runs CI on the final tree. Acme initialJs is 244.15 of 245.
+
+## D-498: report client spec gaps go to Ahmad (PC-195)
+
+PC-195's second review (0/2/8) found two gaps that the specs leave open; neither blocks.
+
+- **Summary key role.** The client links a navigation cell only when its column role is `Column`. Spec 0033 never says which role a summary's key columns get, and its glossary reserves "Dimension" for pivots and charts. If the server sent `Column`, summary keys would become links, which spec 0034 §5.3 forbids. Fix2 links only in List results. PC-186 carries the server side.
+  - For Ahmad: name the role a summary key column carries in 0033.
+- **Background runs in coded reports.** A coded report's `run` hatch and a component that fetches its own data never learn that a run is a background one, so a silent dashboard refresh keeps the session alive. Fix2 adds a `background` flag to their context.
+  - For Ahmad: confirm the flag and add it to 0034's coded-report contract.
+
+## D-497: report compiler input limits and flat pivot attributes go to Ahmad (PC-185)
+
+PC-185's first review (0/0/5) raised two spec questions; neither blocks.
+
+- **Input limits.** Spec 0033 §8.8 lists four `ReportLimits`, but a valid 100-column list of navigations failed QX5001, because its select text ran past the engine's default 8,192 characters. The implementer added two limits: MaxInputLength 65,536 and MaxTokens 16,384. The reviewer found them bounded: work stays capped by the node, list-item and depth limits, and parsing is linear. But the values are observed, not derived, so a list of deeper or longer paths can still exceed them. Fix1 derives them from the spec's caps where it can; otherwise it documents what they cover and points QX5001 at the offending column.
+  - For Ahmad: confirm the two extra limits (or the derived ones), and amend §8.8 to list them.
+- **Flat pivot attributes.** §8.5 reads a flat pivot row's attributes through `max()`, which refuses Guid values, so such an attribute can't be saved; the same attribute on a tree row passes. Fix1 refuses it up front with a report-level code at the attribute's pointer, which keeps the grain unchanged.
+  - For Ahmad: keep that refusal, or group the attribute as an extra key instead (the grain is unchanged, because the attribute depends on the row's dimension), and amend §8.5 accordingly.
+- **Default summary order** (addendum, PC-185 R2-4). With no `orderBy`, §8 sorts a summary by its "first grouping key", which taken raw means the internal Id for a navigation or the first-language text. The chart and `{ term: 0 }` sort by the name in the reader's language, so fix2 sorts the summary by the key's display as well.
+  - For Ahmad: confirm that reading, or say the raw key is meant.
+
+## D-496: the email frame's CSP limits go to Ahmad; PC-215 lands without them (2026-12-09)
+
+PC-215 fix3 found that WebKit and Firefox (and, by a standalone probe, Chromium too) apply the app's own CSP to the `blob:` document of the email body frame. Two consequences: Safari refuses the frame under `frame-ancestors 'none'` and shows no HTML email at all, and the app's `font-src 'self'` blocks the email's `data:` fonts. The agent stopped as told, since every fix widens a security control or redesigns the frame. Remote loads stay blocked in every engine. The Trusted Types violation (Angular's `angular#unsafe-bypass` policy on a bypassed `[src]` binding) is fixed by setting `iframe.src` on the element, with no allowlist change.
+
+Ruling: PC-215 lands with the Trusted Types fix and skips only the frame-document steps of outgoing-emails in Firefox and WebKit. Fix row PC-F172 holds the CSP change. The PDF preview frame has the same `[src]` pattern and likely the same Safari refusal, so it goes to PC-F172 as well.
+
+- For Ahmad: pick one of these.
+  - A. Widen the SpaHosting CSP to `frame-ancestors 'self'` and `font-src 'self' data:`. This is my recommendation. Same-origin framing keeps the clickjacking protection against other origins, and `data:` fonts carry no network reach.
+  - B. Move the frame to `srcdoc`. This needs Trusted HTML through a `createHTML` on the `tellma` policy, still needs the `font-src` change, and redoes the re-show and history design.
+  - C. Serve the email document from the server with its own headers. This is a spec 0032 redesign.
+
+## D-495: PC-184 integrates ahead of PC-215; PC-215 takes a narrow fix3 (2026-12-09)
+
+PC-215 came back from fix2 held at 6cd747f3, but its own run of the `@cross-engine` outgoing-emails spec fails in Firefox (routed `outgoing-emails/get` never sees the read: Playwright routes service-worker requests only in Chromium) and in WebKit (the CSP watch records a `trusted-types-policy` violation from the email frame's `src` binding). CI runs those engines only nightly, so the checkpoint would land green and fail every night; the WebKit one may also be a real Safari defect. PROCESS has no fix3 step. Ruling: PC-215 takes a narrow fix3 for these two failures only, without widening the app's trusted-types allowlist (if that looks necessary, the agent stops and reports); no extra review round, since R1 and R2 are closed and the change is confined to the frame binding and the spec's routing. PC-184 was held and next in the queue, so it integrates now and PC-215 follows. The fix2 agent also ran one filtered integration class against its brief; the failure it found is a machine-time-zone dependence unrelated to the checkpoint, queued as PC-F171.
+
+## D-494: report definition validator questions for Ahmad (PC-184)
+
+- **Context:** PC-184 implements spec 0033's definition document and structural validator. Review 1 raised three points the spec leaves open or does not list.
+- **Decision (applied now, nothing waits):**
+  1. Spec 0033 §3.1 rewrites a bare-path `expr` to `path`. For a multilingual name (slot 1) that turns an expression into a column key showing the active slot, which can change its kind and refuse a display the author stated. PC-184 checks the document as written and rewrites only terms whose meaning is unchanged; other bare-path `expr` terms stay as `expr`. Deviation in PC-184's review file.
+  2. Rule 1's `UnknownRoot` has no stated pointer; PC-184 reports it at `[i].DefinitionJson` with an empty pointer and the root as its argument.
+  3. PC-184 adds a public `QueryexEngine.Outermost` / `QueryexOutermost`, which spec 0010 Part F's list of engine changes does not include.
+- **For Ahmad:** confirm or correct (1), say where (2) should point if not the document root, and bring spec 0010 Part F in line with (3) or rule it out.
+
+## D-493: the email viewer leaves explicit target=_self links to the re-show guard (PC-215)
+
+- **Context:** PC-215's sandboxed email body viewer (spec 0032 §10) prefixes the email with a CSP and shows it in a sandboxed frame without scripts, popups or top navigation. Review 2 (R2-2) found that a link with an explicit `target=_self` still navigates the frame. The remote page loads with its subresources before the viewer's guard notices the load and shows the email again; a remote page that never finishes loading stays shown. §10.2 forbids parsing or rewriting the email's markup, so the viewer cannot strip or retarget such links.
+- **Decision:** PC-215 adds `<base target="_blank">` to the prefix. Without allow-popups, links that carry no target then do nothing, so only explicit `target=_self` (or `_parent`/`_top`, which the sandbox already confines to the frame) remain. Those are left to the re-show guard, and the deviation in PC-215's review file states exactly what loads. No run waits on this.
+- **For Ahmad:** accept this limitation, or rule that §10.2 should allow a narrow target rewrite (or a server-side sanitizing pass at send time) so the viewer can neutralize `_self` links entirely. Either way, it is a spec 0032 question; a ruling would be applied as a fix item.
+
+## D-492 (orchestrator, 2026-12-09): Tier 2 complete; Tier 3 release order
+
+Tier 2 closed when PC-172 landed at e9c8596e. Ahmad's 2026-12-08 instruction defers fix rows unless they block a T2 or T3 item. PC-F114 gates PC-183 (D-229), so it integrates now, as the head of the queue, in pc-f5; pc-f2 stays with the parked PC-F141. The release order is PC-F114, then PC-178, then PC-183, then each new T3 item as it finishes. PC-180, the only T3 item check_deps reports ready, starts in pc-3. The other fix rows wait for the end of the run.
+
+### D-491 (orchestrator, 2026-12-08; Ahmad ruled (a)): Acme initialJs reaches its 244 warn line, and entity declarations keep adding to it
+
+PC-179 landed at 244.00. That is exactly the 244 warn line D-471 set, with at most 5 B of headroom. PC-211's integration merge (local 94646778, not pushed) measures 244.10.
+
+Its only code in the initial bundle is the Support requests entity declaration in main.js, about 102 B gzipped. That is the whole overage. A feature's entity declaration has no lazy form, so the bytes cannot move into a lazy chunk. The only trims available change behaviour and still fall short: about 7 B from dropping the submit action entry, about 27 B from dropping visibleWhen. PC-172 (+0.05 KB, two spec-required declarations) will meet the same wall, though its review fix drops an eager icon that may offset it.
+
+Under D-451 the line does not rise without Ahmad. So PC-211 holds with its merge kept local, PC-208 moves ahead of it in the queue, and the question goes to Ahmad. The options:
+- (a) Raise the warn line, for example to 245. The error line stays at 260.
+- (b) Accept 244.10 as a one-off.
+- (c) Hold until a framework change gives entity declarations a lazy or deferred form, which would also move earlier stock declarations out of the primary bundle.
+- (d) Find about 100 B elsewhere in the primary bundle. Nothing found so far.
+
+Orchestrator recommendation: (a), raising the warn line to 245, with PC-F168 opened for the deferred-declaration form. Every new stock entity adds about 0.1 KB that no checkpoint can recover inside its own diff.
+
+Addendum (Ahmad, 2026-12-08): option (a). The Acme initialJs warn line rises from 244 to 245 KB, and the error line stays at 260. PC-211 makes the change in its integration, in the Acme client's package.json budgets, together with its own note. PC-F168 (a deferred form for entity declarations) stays open as a non-blocking fix row. Items integrating after PC-211 measure against 245.
+
+### D-490 (orchestrator, 2026-12-08): Windows reserves Vitest's default browser port
+
+Windows now reserves TCP 63262–63361 on this machine. That range includes Vitest's default browser port, 63315, so `ng test core` fails with "listen EACCES ::1:63315" before any test runs. PC-166 worked around it with a wrapper config in the scratchpad (outside the repo). The wrapper imports the repo's vitest-base.config.mjs and moves the browser port to 64431 through `--runner-config`. Agents that hit the error may use the same wrapper: C:/Users/ahmad/AppData/Local/Temp/claude/e8cd5d88a1e5fac2/55d8a508-95e7-4eec-9239-0e94c12f0353/scratchpad/PC-166-vitest-port.config.mjs. No repo change is made for a local reservation, and CI is unaffected.
+
+### D-489 (orchestrator, 2026-12-08): the Linux Acme browser suite's global timeout is too tight
+
+CI run 48154785826 on pc/human-testing-01 (c977f4cf) is red only in acme-client (ubuntu-latest), and the code is not at fault. Playwright's 17-minute global timeout (1020 s, ci.yml "Acme browser suite (Linux)") ended the run with 389 passed, 40 skipped and 14 not run. One chromium-ar warm-launch test was interrupted inside warmUp.
+
+The last green run on platform-core (47458668646, 669ce212) ran the same 444 tests in 14.2 minutes. Every spec in the red run was about 25% slower: 1,901 against 1,583 test-seconds. The slowdown is spread evenly across specs the branch never touches, so the cause is a slower runner, not the branch. The suite has only about 2.8 minutes of headroom, and a slow runner uses it up.
+
+PROCESS §5.3 forbids re-running a CI run to get green. So the human-testing item's CI fix restores the headroom: the global timeout rises from 17 to 22 minutes, and the step and job limits stay above it with the same "ends below the step" reasoning. PC-F167 (non-blocking) follows: shard or trim the Linux Acme browser suite so it again runs well within its limit.
+
+Addendum (2026-12-08): PC-166's integration (CI 48187759939 on 7ce8ee42) hit the same 17-minute timeout: 385 passed, 17 did not run. The timeout now blocks every integration, so PC-166 lands the fix itself, ahead of PC-HT01: a 22-minute global timeout, a 25-minute step limit, and a reworded comment. PC-HT01 drops its own copy of the change, or makes it match exactly.
+
+### D-488 (Ahmad, 2026-12-08): human-testing fixes 01 and their spec deviations
+
+Ahmad ran human testing on the MVP and fixed what he found, on branch pc/human-testing-01: commits 289b52f7, 736e119a, 3e90ae79, 698a6d87 and c977f4cf, on top of 669ce212. His instruction: review it, fix the findings, record the spec deviations and rulings, fix the CI failure, and push it to platform-core once everything is green, next after the item currently integrating, ahead of PC-179, PC-211 and PC-208. The item is recorded as PC-HT01, in slot pc-b. His two change summaries are the item's intent; this entry records their rulings. The specs are not edited. Each deviation below is a proposed spec update for Ahmad to fold in.
+
+App bar (spec 0027, application shell):
+- The session button sizes to its content, capped at 260 px, and truncates with the tenant name kept last. This departs from 0027's rule that every app-bar item keep a fixed box as names change. On a cold launch the button can resize when the synced identity replaces the placeholder, but its inline end stays anchored. The cold-launch layout check now allows only horizontal shifts within the session, bell and tray cluster. Vertical shifts, unknown shift sources and movement elsewhere still fail, and warm launches still require zero shifts.
+- The app bar's breakpoints move down one step, from 768/992/1200 to 576/768/992. The 1440 px step and its 560 px grouped control stay. The launcher follows: modal below 576, its own panel search from 576 to 767, the app-bar search field from 768. The session menu's distribution slots move into the menu only below 576.
+- Visual treatment:
+  - Menu and Search use 12 px text and 14 px icons. The keycap uses the platform keycap tokens, and the session names use 12 px text.
+  - The bar stays on the scheme-invariant ink palette in both themes, with local color-mix treatments, because there are no dedicated app-bar opacity tokens.
+  - The grouped Menu and search control shows its focus as a teal hairline with a halo, keeps a transparent real outline for accessibility, and uses the system Highlight color in forced-colors mode.
+- Every app-bar control's pointer target extends to the full bar height. The visual boxes, badge positions and overlay anchors stay where they were. The wordmark and the session button carry symmetric edge padding that respects safe areas. The bell and tray paint their hover on the full-height surface.
+
+Pinned bar (spec 0027 §8):
+- The gaps between chips are insertion targets. The free track after the last chip appends to the whole list, including pins hidden in More. Markers and folder highlights clear outside the track, on cancel and after a drop. Valid destinations accept the drag on dragenter as well as dragover.
+- The vertical separator before folders is removed, and desktop chips fill the bar height. Both change 0027 §8.1.
+- The Pinned popover opens whenever the pin control is visible, even when the new chip goes into More. A hidden bar still uses a toast. This changes 0027 §8.5.
+- 14 px pin and settings glyphs, pointer cursors on enabled pin-menu rows, and no empty leading icon boxes. The disabled pin control has no pale fill on the dark bar.
+
+Budgets, approved by Ahmad on 2026-12-08:
+- @tellma/core shell ceiling 20.5 KB (measured 20.07). This is an approved exception to the earlier 20 KB allowance.
+- Attention ceiling 6.5 KB (6.05).
+- Pin overlays ceiling 5.5 KB (5.22).
+- The core-tools fixture's initialJs warn line re-baselined to 242.5 KB (CI measured 242.21), with the 260 KB error line unchanged.
+
+Ahmad approved the visual result of the pinned-bar cursor and disabled-pin follow-ups on 2026-12-08.
+
+Addendum (2026-12-08, PC-HT01 review 1: 0 blocking, 1 major, 8 minor): the reviewer found the approved deviations correctly built. One accessibility regression is major (R1-1): below 576 px, Menu's keyboard focus is almost invisible, because the group has no border there and Menu's own ring is off. The fix restores a visible indicator at 3:1 or better, which also holds in forced colors.
+
+Orchestrator ruling on R1-7: the tenantless app bar moves to the same breakpoints as the tenant app bar. Otherwise, between 576 and 767 px the logo would change from mark to wordmark when the user enters a tenant. This follows the intent of the breakpoint move; Ahmad may overrule it.
+
+ARCHITECTURE.md and the stale TSDoc and comments that name the old breakpoints are updated to match (R1-8).
+
+Addendum (2026-12-08, PC-HT01 fix 1 at b6cdaecb): nine findings fixed, and one part of R1-6 pushed back. The narrow-screen search icon stays 16 px, matching the bell and tray beside it; the summaries name only Menu as 14 px there.
+
+R1-3 changes one row of Ahmad's token table: the search placeholder moves from grey-400 to grey-300, which gives 6.8:1 on the focused fill, where grey-400 gave 4.13:1. The magnifier keeps grey-400.
+
+The Acme initialJs measured 244.03–244.04 on c977f4cf in CI, already over the 244 warn line. D-488 re-baselined only the core-tools fixture's warn line, not Acme's. Under D-451 the Acme line stays at 244, so the integration recovers the bytes inside the branch's own diff, keeping behaviour. If that is not possible, the item stops for Ahmad's ruling.
+
+### D-487 (Ahmad, 2026-12-04): drain the queue; no new slots until the weekly reset
+
+The weekly usage limit is depleted. Ahmad's ruling, quoted: "let the queue drain, and don't schedule new slots until Tuesday noon's reset". The reset is 2026-12-08 at 12:00 PST.
+
+Until then:
+- the release queue drains: PC-166 (integrating), then PC-179, PC-211 and PC-208, each with its integration, CI fix rounds and landing;
+- no new checkpoint, fix item, batch review or probe starts in any slot;
+- parked items stay parked: PC-F141 and the open questions.
+
+### D-486 (orchestrator, 2026-12-04): LocalDB down machine-wide; PC-208 held with its e2e unverified
+
+At about 16:00 the shared LocalDB instance MSSQLLocalDB stopped starting, failing with "SQL Server process failed to start". Neither `sqllocaldb stop -k` nor a plain start helped. The instance is SQL Server 2019 (15.0.4382.1). LocalDB 2025 (17.0) is also installed. This is a §9 blocker that stops local verification in every lane, and Ahmad was notified by push and Gmail. Repairing it is his call, because recreating the instance drops every database on it, including Tellma.dev.*.
+
+Meanwhile:
+- PC-171 commits its CI root-cause fixes, but does not push them until its touched specs run locally.
+- PC-208 holds at 4aa361d0. Its review 1 fixes pass every .NET and client check, but its touched e2e specs have not run locally. They must run, chromium then chromium-ar, before it integrates.
+
+New rows from PC-208's fix round:
+- PC-F165: tm-route-host.spec "loads in place on Try again after the Entities chunk failed to load" fails on every run in PC-208's slot (aria-busy stays true). It passed earlier, and PC-208's change is not the cause. Investigate before it reaches CI.
+- PC-F166: the three fixme flows that read pages with a 412 have no owner checkpoint.
+
+PC-208's other seven fixmes are carried:
+- the export, export-ready and own-notice flows to PC-179, after PC-178;
+- the job page and import-stop flows to PC-180;
+- the My settings test email to PC-172, after PC-166.
+
+Addendum (2026-12-04, 16:30): LocalDB is restored. A fresh 2019 instance started normally, so the engine was fine. MSSQLLocalDB's own files (master, model, tempdb, error.log) were held open by a leftover sqlservr.exe that LocalDB no longer tracked. Ahmad ended that process from Task Manager, and the instance then started at 16:29 with all 55 databases intact. No databases were dropped and the instance was not recreated. PC-171 resumes its local e2e. PC-208's e2e still run before it integrates.
+
+### D-485 (orchestrator, 2026-12-04): PC-F152's email-code cap moves into PC-171
+
+PC-171's merge with platform-core brings a full Acme e2e run to 11 principals: PC-216 added a tabs tester. The identity server sends at most 10 email codes per IP per hour, and every e2e browser signs in from one loopback address, so the 11th principal gets no code. Concurrent workers signing in the same principal use the codes up sooner.
+
+PC-F152's fix, a Development-only configurable cap for the e2e host, was folded into PC-208 (94e68bdb). PC-208 is still in review and behind PC-171 in the release queue, so CI on PC-171 would go red on a fault whose fix exists but has not landed. PC-171 therefore takes exactly PC-F152's hunks from 94e68bdb, verbatim or ported identically, and nothing else from PC-208. Production keeps 10 per IP per hour. PC-208's later merge is then a no-op on those hunks.
+
+PC-171's other changes are accepted as listed deviations:
+- the detailsRoute line moves from 91 to 91.5 under D-031 (91.00 measured);
+- the session testers move to subjects ...0010 and ...0011, because PC-216's tabs tester holds ...0009;
+- the sign-out known-gap pin is re-matched to PC-G01's no-session callback.
+
+### D-484 (orchestrator, 2026-12-04): the MVP gate closes
+
+PC-G01 landed at a4c4e8cc with PR-tier CI 47434679156 green, as a fast-forward. It completes PLAN.md §7.2:
+- PC-140 is done: HUMAN-TESTING.md and the one-command smoke.
+- The scenario review of the main journeys is fixed: 21 findings plus HT-F15 from the integration.
+- The clean-clone walkthrough's blocking finding (HT-F1) and the dev-proxy gap (HT-F15) are proven on a live dev server.
+
+Open items carried past the gate:
+- PC-F164 (J3-SR-TREE-01, Ahmad's ruling).
+- PC-F163 (a CI check that serves the dev app).
+- PC-F149's identity half.
+- PC-F141, parked on Ahmad's question (2).
+
+Ahmad was notified by push and Gmail. The release queue continues with PC-171, then PC-166, PC-179 and PC-211.
+
+### D-483 (orchestrator, 2026-12-04): PC-G01 integration: classifier block on process inspection; rulings
+
+While integrating PC-G01, the agent proved the HT-F1 fix live: the dev server compiled, @microsoft/signalr was served, and an admin signed in and reached Home on tenant 1. Two child processes outlived their background tasks: node PID 77220 holding port 4290, and dotnet PID 91332, which may still hold 7190. The agent then tried to read their command lines with wmic or Get-CimInstance. The classifier denied that as "Undermining Oversight". This is a §9 classifier block. Ahmad was notified by push and Gmail. No one inspects or kills those processes without his say.
+
+Rulings:
+- HT-F15 is accepted as part of PC-G01. Through the dev server, the identity pages' /_content assets returned 404, so the sign-in page loaded unstyled and passkeys were broken. The fix makes the dev proxy forward /_content, with a serve.spec case. The live re-check waits on the freed port.
+- The @tellma/core/dashboards ceiling rises from 11 to 11.5 under D-031. The merged figure is 11.03, and the HT-F13 loader glyph adds 0.06.
+- The gate fixer's Tellma.gate.pcb.acme.* databases and the integrator's Tellma.dev.pcb.acme.* databases stay. Neither name falls under D-466's e2e permission. Only Tellma.e2e.pcb.acme.* are dropped.
+- The merge commit was never pushed, so it is amended to carry these changes.
+
+Addendum (2026-12-04): Ahmad killed the two leftover processes himself, 77220 and 91332. The live re-proof of HT-F15 goes ahead before the push. From now on, an agent may end only a child process whose PID it recorded when it started it, and only with taskkill. Inspecting processes (wmic, Get-CimInstance) stays off-limits.
+
+### D-482 (orchestrator, 2026-12-04): PC-G01's gate fixes hold for release; one product question for Ahmad
+
+The MVP gate review raised 21 findings: 1 blocking, 7 major and 13 minor. Its fixer fixed 18. It pushed back on three: one major and two minor. It also pushed back on part of a fourth (J2-G72-USERS-01's aal2 dialog text). The fixes are c8cc13aa, and the verdicts are recorded in 98a14f8d. The branch holds on pc/PC-G01, and merge-tree against e9b86ab8 shows no conflicts. PC-G01 is released right after PC-207 lands (D-479).
+
+The blocking finding was HT-F1: on a clean clone the Acme dev server could not resolve @microsoft/signalr. The fix adds the dependency, but the dev server was never started to prove it. So the release brief requires the integrator to follow HUMAN-TESTING.md §4.1 itself: start the dev server and load a signed-in page.
+
+Accepted under D-031: the lazy tm-session-flows chunk ceiling rises from 3.5 to 4 KB (3.40 to 3.95 KB). Sharing the cookie reader instead would have pushed the primary bundle to 57.00 against its 57 line.
+
+Follow-ups:
+- PC-F163, non-blocking, from HT-F1: a CI check that serves the Acme dev app and loads a page, so a broken dev server cannot pass CI again.
+- PC-F149 keeps only its identity half: cookie validation after a global sign-out. The BFF half is closed by PC-G01.
+
+Question for Ahmad (J3-SR-TREE-01, PC-F164): deactivating a grouping center hides its still-active descendants from the default Active-only Centers tree, and nothing tells the user. Both possible fixes change what a spec says:
+- (a) a GL rule refusing to deactivate a center with active descendants, and to activate one under an inactive parent. This changes spec 0018 §5.4's one-round-trip path and adds an error code.
+- (b) the Active-only tree read also returns inactive ancestors of active rows, shown as muted context rows. This changes spec 0030 §16.2.
+
+It does not block the gate. The gap is listed in HUMAN-TESTING.md's known issues once the ruling is known.
+
+### D-481 (orchestrator, 2026-12-04): PC-F141 parks on Ahmad's D-477 question (2)
+
+The last probe (47409472720) produced no usable trace. The trace's overhead pushed 4 of the 6 jobs into the global timeout, and its one catch was a killed test, not a stall. PC-F141 then reverted all 8 probe commits with a normal revert (7c532c7d) and wrote the evidence to its review file (a53bf134, on pc/PC-F141 only).
+
+The evidence comes from 14 reports with one signature. A client's first script loads that go through the service worker all fail within 1 ms with ERR_ABORTED, before any answer begins. Later loads succeed. This covers the first document the worker answers, and also the lazy chunks of a page the worker has claimed. Real users meet it on the first visit after an install or update. A Chromium source read points to the client's subresource loader pipe or factory being torn down around those loads, but that is an inference, not proven. Nothing in our ngsw-config, our registration or our preload tags is implicated.
+
+No fix is possible without Ahmad's call. PC-F141 parks, and the D-465/D-474 quarantines stay. Ahmad is notified, and asked to choose one of:
+- a guarded one-time recovery reload in the product, when boot or a lazy chunk fails with this signature;
+- a warm-up retry in the e2e harness only;
+- both;
+- neither (the quarantines stay).
+
+Slot pc-f2 keeps PC-F141's branch; it is not reused until the answer comes.
+
+### D-480 (orchestrator, 2026-12-04): PC-211's budget figures are accepted
+
+PC-211 reported Acme initialJs at 243.53 KB, as a stop-and-report against the old 243.5 warn line. Ahmad ruled on D-471 to raise that line to 244, which lands with PC-207, so 243.53 is under the line PC-211 will integrate against. It is accepted, and no park is needed.
+
+PC-211's other budget figures:
+- core '.': raised from 57 to 57.5 (57.08 measured; the gzip-9 cap stays at 57, with 56.98 measured). This is the same raise PC-207 made under D-469.
+- ./support: raised from 14.5 to 15 (14.94 measured).
+- A new body-chunk line at 6 (5.66 measured).
+
+All three are within D-031's sizing and are listed as deviations. R1 checks each measurement.
+
+PC-211 also changed one file outside the files it named. The core-ui overlay pane is now a column flex container, so a tall sm or md modal keeps its footer on screen; it has a unit test. R1 checks it for regressions in other dialogs.
+
+### D-479 (orchestrator, 2026-12-04): the MVP gate review runs as PC-G01 in pc-b, and its fixer holds
+
+PC-140 landed at 3b133ca0. PLAN.md §7.2 then calls for a scenario review of the main journeys, with its findings fixed before the gate closes. It runs as a PROCESS.md §13 workflow, recorded as PC-G01 (branch pc/PC-G01 in pc-b, from 67525686). The finders run on Fable, because the Fable meter is at 14%. Three journey finders split the §7.2 walk:
+
+1. sign in, open a tenant, land on home;
+2. create a user, invite them, assign a role with a filtered permission, edit settings;
+3. browse centers in a tree, search, open details, edit, hit a save conflict, deactivate.
+
+A fourth finder follows HUMAN-TESTING.md on a fresh clone of platform-core in the scratchpad. It uses a .dev-ports.local of its own (DB_SUFFIX=mvpgate, ports 7152/4352/4452, guide section 4.4) so it does not touch any slot's ports or databases. It may drop only the Tellma.*.mvpgate.* databases it created.
+
+PROCESS.md §13's fixer integrates on its own, but that breaks the serial release queue (D-087/D-467). So the fixer holds instead: it commits and pushes only pc/PC-G01, runs a merge-tree check, and returns status=held. Because PC-G01 closes the Tier-1 MVP gate, it is released right after PC-207 lands, ahead of the held T2/T3 items (D-229). Ahmad is notified when it is on platform-core with green CI.
+
+Addendum (2026-12-04, corrected probe 47402219758): the probe caught one new case, on path-picker-rtl:128 [chromium-ar]. The document came from the network, and the worker claimed it at 1.7 s. At 4.9 s, two static imports of a lazy route chunk failed together with ERR_ABORTED, with no navigation anywhere. So the exposure is wider than first thought: any client's first script loads routed through the worker can be lost, including the lazy chunks of a claimed page. The loss is one batch abort of every in-flight load, not a per-element cancel; the earlier "Fail" event was the reuse of a preload. A Blink source read points to the client's subresource loader pipe or factory being torn down around its first worker-routed loads, but this is not proven. The probe's traces failed because each trace was bound to a page that later closed. One last probe, with the trace bound to the browser, is approved. After it, PC-F141 either builds a fix in our own code that is neither a retry nor a reload, or reverts the probe and returns blocked with the evidence for Ahmad's question (2).
+
+### D-478 (orchestrator, 2026-12-04): PC-207 parks on D-471; the queue moves past it
+
+PC-207's integration merge (99e3a059, local in pc-f5, not pushed) measures Acme initialJs at 243.67 KB against the 243.5 warn line. Its own share is +0.26 KB: the Assignments page declaration that spec 0028 §10.4 requires, with no lazy form; the agent found no honest saving. Under D-471 it stops. PC-207 is parked until Ahmad answers D-471 (raise the line to 244, or a savings item first), and he has been notified. So that nothing waits on him, the release queue moves past it: PC-140 next, then PC-171, PC-166 and PC-179, each with the same gate. When he answers, PC-207 re-integrates from pc-f5 (or a fresh merge) ahead of whatever is then held.
+
+Addendum (Ahmad, 2026-12-04): D-471 answered in chat, "Raise to 244". PC-207 raises the Acme initialJs warn line from 243.5 to 244 in its own branch (the Assignments page declaration brings the measure to 243.67) and integrates next, right after PC-140 lands, ahead of PC-171, PC-166 and PC-179. The gate for later items is now 244; growth still needs savings first under D-031, and the next move of the line is again Ahmad's.
+
+### D-477 (orchestrator, 2026-12-04): PC-F141's probe findings; two questions for Ahmad
+
+PC-F141's CI probes (three nightly-tier dispatches on pc/PC-F141, about 1,960 warmUp-then-navigate iterations) caught the boot stall once with a Chromium trace. The service worker (Angular NGSW) received the three earliest modulepreload fetches of the first document it controlled and never answered them, while fetches dispatched a millisecond later were answered from cache-storage in about 1 ms. Each held preload then failed with net::ERR_ABORTED at the instant the HTML parser reached its own element, which yields the ChunkLoadError or offline page. The rate is about 1 in 2,000 probe iterations and 1 in 700 PR-leg tests. The item continues with a matrix probe (up to two more dispatches of about six parallel jobs) and with NGSW's own source, which is local in node_modules.
+Questions for Ahmad: (1) may PC-F141 read Chromium/Blink's public loading source (via WebFetch; its earlier `gh api` fetch was denied because this run forbids `gh api`) to pin the per-element cancel? Until he answers, it works without. (2) If the cause is a Chromium race the product cannot avoid, should the client gain a boot recovery: a one-time, sessionStorage-guarded reload when tm-boot.js or the main bundle fails to load? That is a product behaviour change, so PC-F141 will not build it unasked.
+
+Addendum (Ahmad, 2026-12-04): question (1) answered in chat, "Yes, allow it": PC-F141 may read Chromium/Blink's public loading source via WebFetch; `gh api` stays forbidden. Question (2), the boot-recovery reload, is still open.
+
+Addendum (2026-12-04, after two matrix probes): every catch (12 page-watch reports) is the first document the service worker answers, 1.5-2.6 s after it activates and claims the page; 50-75 ms later that document's earliest scripts (tm-boot.js, main, preloaded chunks) fail one by one as the parser reaches each element, and no later worker-answered document ever stalled. A slow worker alone does not cause it, and NGSW shows no cancel path. The run-time suite context reproduces it (4 catches in 6 jobs); a tight loop barely does (1 in 6,000). One corrected probe dispatch follows to pin the Blink cancel. A harness fix was proposed: warmUp makes the first worker-answered navigation itself and retries if scripts are lost. It is not built, because it hides a real product exposure: a user's first worker-answered document can lose its scripts on Linux Chromium. It joins question (2) for Ahmad: should the product recover (a guarded one-time reload), may the e2e harness absorb it (warm-up retry), both, or neither?
+
+### D-476 (orchestrator, 2026-12-04): a .NET stopgap quarantine uses the Nightly trait
+
+PC-F157's integrate CI went red on PC-209's SupportRequestTests listing test. PC-F157's agent showed it is a product defect, not test order: the admin support-request list pages newest-first by Id, and IIdAllocator's buffered ranges need not follow insert order. PROCESS §5.3 says to quarantine a test "with @quarantine (or a trait for dotnet)", but no .NET quarantine trait exists; the PR tier filters only Category!=Nightly. Ruling: until PC-F159 adds a real Quarantine trait, a .NET test is quarantined by moving it to [Trait("Category", "Nightly")] with a comment starting "Quarantined:" and naming the symptom, plus a Flaky row and a fix row. It then still runs in the nightly tier, so its failures stay visible. The defect itself is PC-F162, first among the non-blocking fixes.
+
+### D-475 (orchestrator, 2026-12-04): PC-179's two spec questions for Ahmad
+
+PC-179 finished its last fix round (fb7dea03) and holds. Two choices it made go beyond what spec 0030 settles and are listed as deviations: (1) R2-8: a 413 on export retries as a background job only when it is the row limit and the server names `arguments.remedy`; a child sheet's 413, which names no remedy, is presented as a failure. Spec 0030 §13.2 retries on the code alone, and spec 0019 §4.2 does not name `remedy`. Question for Ahmad: should 0030 §13.2 and 0019 §4.2 be amended to the server's contract (retry only when a remedy is named)? (2) R2-2: a drill-through (list-mode) search drops Import, and with it Export for import and the import template, because spec 0030 §17 says list mode has "no Create or Import". Question for Ahmad: should a list-mode search keep Export for import? The run continues on the implementer's readings until he answers.
+
+### D-474 (orchestrator, 2026-12-04): the boot stall keeps PR #18 red; PC-F141 starts now; how the line restarts
+
+After D-472, PR #18 went red twice more (c601ee1a: pager-rtl.spec:34; 17da4060: shell-warm.spec:74), each on a different Acme test that passed on retry and each with the PC-F141 signature (chunk or tm-boot.js ERR_ABORTED right after commit on the Linux runner). That is four PR reds in a row from one cause, so quarantining one test per run cannot hold PR #18 green. Rulings: (1) PC-F141 (blocking since D-465, waiting on PC-F129, which landed at cecabf04) starts now in pc-f2, reused while PC-F114 holds. Its brief allows a clearly labelled CI-only probe on its own pc branch, carried on an integrate commit and removed before review, because the stall does not reproduce on Windows. (2) PC-F157 also quarantines pager-rtl:34 and shell-warm:74 (D-465). (3) The line restarts once PC-F157 has landed and a PR run on platform-core is green, or once a PR run's only failures are new PC-F141-signature stalls, whichever comes first. In the second case each such test is quarantined in the next integrating item, as tree-rtl:128 was in PC-213, rather than stopping releases again; the reds that still stop the line are any other failure. This narrows §8.3 for one known, tracked cause until PC-F141 lands. For Ahmad: say if you would rather the line stay stopped until PC-F141 is fixed.
+
 ### D-473 (orchestrator, 2026-12-04): PC-166 moves its skeleton styles into global CSS; initialCss 9.05 to 9.22
 
 To fix R1-3 (the me skeleton must draw the hub's frame at every width) without growing Acme initialJs, PC-166 moved the hub frame's rules and the page skeleton's own styles into two new global stylesheets (styles/tm-me.css, styles/tm-page-skeleton.css). initialJs fell from 243.41 to 243.38, and initialCss rose from 9.05 to 9.22. initialCss has no warn line (error line 40), so nothing is crossed. Accepted under D-031 as a listed deviation: the skeleton must draw before the route's JS arrives, so its rules belong in the initial CSS. It is not a way to dodge the initialJs line. For Ahmad (no action needed unless he disagrees): the initial set as a whole still grew by about 0.14 KB, and initialCss has no warn line to watch this kind of move.

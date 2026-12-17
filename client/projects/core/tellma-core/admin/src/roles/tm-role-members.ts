@@ -184,9 +184,9 @@ function rowsOf(extra: TmJson | undefined): readonly Readonly<Record<string, TmJ
       white-space: nowrap;
     }
 
-    /* An ended window cannot show: the extra lists none. A scheduled one is muted. */
+    /* An ended window cannot show: the extra lists none. A scheduled one is muted with the secondary ink, which still meets AA contrast. */
     .tm-role-members__scheduled {
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
 
     .tm-role-members__line {
@@ -402,13 +402,20 @@ export class TmRoleMembers {
   /** The windows' words. */
   readonly #words = ɵinjectTmMembershipWindowWords();
 
-  /** The Period's words of a row, made anew at each boundary and switch. */
+  /**
+   * The Period's words of a row, made anew at each boundary and switch, so
+   * every cell draws again. Each call reads the clock as it writes the
+   * words: a member who arrives after the function was made may have
+   * started after a clock read then, and would read as scheduled until the
+   * window's end.
+   */
   protected readonly period = computed(() => {
     this.#boundary();
     const words = this.#words();
-    const now = this.#now();
-    return (value: unknown, row: unknown): string =>
-      tmMembershipWindowText(tmMembershipWindowAt({ startsAt: (row as TmRoleMember).startsAt, endsAt: textOf(value as TmJson) }, now), now, words);
+    return (value: unknown, row: unknown): string => {
+      const now = this.#now();
+      return tmMembershipWindowText(tmMembershipWindowAt({ startsAt: (row as TmRoleMember).startsAt, endsAt: textOf(value as TmJson) }, now), now, words);
+    };
   });
 
   /** Registers the strings, and re-renders the Period at the next boundary among the rows. */

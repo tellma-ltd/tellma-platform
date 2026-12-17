@@ -7,15 +7,15 @@ import type { TmJson, TmSettingKeyMetadata } from '@tellma/core';
 import { tmTestMetadata } from '@tellma/core-testing';
 
 import { tmSettingsChanges, type TmSettingsModel, tmSettingsErrorSegments } from './tm-settings-diff';
-import { tmSettingsPatch, tmSettingsProblems } from './tm-settings-save';
+import { tmSettingsPatch, tmSettingsProblems, tmSettingsSaveFacts } from './tm-settings-save';
 
 // The settings save's patch over the fixture's keys: typed members
 // PascalCase in the field list and camelCase in the body with the typed
 // row's stamp only beside them; entries with their own stamps, null for a
 // key with no stored row; a value equal to its default sent as null, a
 // secret only once replaced or cleared and never nulled for its default;
-// the client checks; and the validation paths mapped back onto the
-// working copy.
+// the client checks; the closed facts a save reports to telemetry; and the
+// validation paths mapped back onto the working copy.
 
 /** The fixture's keys, by name. */
 const KEYS: ReadonlyMap<string, TmSettingKeyMetadata> = new Map(tmTestMetadata().settingKeys.map((key) => [key.name, key]));
@@ -159,6 +159,31 @@ describe('the settings save patch', () => {
     const base = { ...BASE, entries: { ...BASE.entries, 'acme.sales.rate': '1.5' } };
     expect(tmSettingsChanges({ ...base, entries: { ...base.entries, 'acme.sales.rate': '1.50' } }, base, keys).entries).toEqual([]);
     expect(tmSettingsChanges({ ...base, entries: { ...base.entries, 'acme.sales.rate': '1.51' } }, base, keys).entries).toEqual(['acme.sales.rate']);
+  });
+});
+
+describe("the settings save's telemetry facts", () => {
+  /**
+   * The facts of a working copy's patch against the base.
+   *
+   * @param model - The working copy.
+   * @returns The facts.
+   */
+  function facts(model: TmSettingsModel): ReturnType<typeof tmSettingsSaveFacts> {
+    return tmSettingsSaveFacts(tmSettingsPatch({ model, base: BASE, keys: KEYS, concurrency: 'Check' }), KEYS);
+  }
+
+  it('counts the typed row as General, and says when a content language changes', () => {
+    expect(facts(edit({ timeZone: 'Asia/Dubai' }, { 'core.general.shortCompanyName': 'Acme' }))).toEqual({ categories: '1', typed: true, languages: false });
+    expect(facts(edit({ secondaryLanguage: 'ar' }))).toEqual({ categories: '1', typed: true, languages: true });
+  });
+
+  it('bands the categories a save touches', () => {
+    expect(facts(edit({}, { 'acme.invoicing.prefix': 'X-', 'acme.invoicing.padding': 6 }))).toEqual({ categories: '1', typed: false, languages: false });
+    expect(facts(edit({}, { 'acme.invoicing.prefix': 'X-', 'acme.sales.defaultCurrencyId': 3 }))).toEqual({ categories: '2-3', typed: false, languages: false });
+    expect(
+      facts(edit({ name: 'Acme' }, { 'acme.invoicing.prefix': 'X-', 'acme.sales.defaultCurrencyId': 3, 'acme.integration.marminApiKey': 'k' })),
+    ).toEqual({ categories: '4+', typed: true, languages: false });
   });
 });
 

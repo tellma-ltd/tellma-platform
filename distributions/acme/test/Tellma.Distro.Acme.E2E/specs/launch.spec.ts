@@ -14,6 +14,7 @@ import {
 } from '@tellma/core-testing/e2e';
 
 import {
+  blockServiceWorker,
   expect,
   expireInApp,
   firstPaint,
@@ -32,11 +33,10 @@ import { SHELL_TEXT } from '../support/shell';
 test.describe('launch', () => {
   // --- Cold launches ---
   test.describe('cold', () => {
-    // A cold launch is the first load on a device, before any worker is installed. On a localhost
-    // scope the Angular worker prefetches its whole shell group before it answers any fetch, so a
-    // worker registered mid-launch would hold the launch's next lazy chunk behind that prefetch,
-    // which a production scope runs at idle instead. None of these tests is about the worker.
-    test.use({ serviceWorkers: 'block' });
+    // A cold launch is the first load on a device, before any worker is installed, and the
+    // worker's install would hold the launch's next lazy chunk. None of these tests is about the
+    // worker.
+    blockServiceWorker();
 
     test('a cold launch of a user with one live tenant lands in that tenant', async ({
       page,
@@ -63,7 +63,8 @@ test.describe('launch', () => {
       await page.context().route(
         (url) => url.pathname === '/bff/user',
         async (route) => {
-          const response = await route.fetch();
+          // Playwright's own HTTP client can see a reset before any answer; a GET has no side effects, so retry it once.
+          const response = await route.fetch({ maxRetries: 1 });
           const user = (await response.json()) as {
             tenants: { category: string; liveTenantId: number | null }[];
           };
@@ -186,9 +187,9 @@ test.describe('launch', () => {
 
   // --- A fragment across a sign-in after an in-app expiry ---
   test.describe('in-app expiry', () => {
-    // The worker would hold the session flows' lazy chunk behind its localhost prefetch, for the
-    // reason the cold launches give. This test is not about the worker.
-    test.use({ serviceWorkers: 'block' });
+    // The worker's install would hold the session flows' lazy chunk. This test is not about the
+    // worker.
+    blockServiceWorker();
 
     test('a search page keeps its filter fragment across the sign-in after an in-app expiry', async ({
       page,

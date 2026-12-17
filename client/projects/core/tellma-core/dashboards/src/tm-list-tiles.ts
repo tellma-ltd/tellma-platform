@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { computed, type Signal } from '@angular/core';
-import type { TmEntities, TmUrls } from '@tellma/core';
+import type { TmEntities, TmTenantUrls } from '@tellma/core';
 import type { TmAttention } from '@tellma/core/attention';
 
 // The built-in list types' headers (spec 0035 §8.4, §9.2). A list type
@@ -40,11 +40,11 @@ const LISTS: Readonly<Record<string, TmHomeList>> = {
  *
  * @param type - The widget type's key.
  * @param attention - The attention model, whose assignments document gives the counts.
- * @param urls - The app's URLs, for "View all".
+ * @param urls - The grid's tenant's URLs, for "View all".
  * @param entities - The entity registry, which says whether the server routes assignments.
  * @returns The header, or `null`.
  */
-export function tmTileList(type: string, attention: TmAttention, urls: TmUrls, entities: TmEntities): TmTileList | null {
+export function tmTileList(type: string, attention: TmAttention, urls: TmTenantUrls, entities: TmEntities): TmTileList | null {
   const list = LISTS[type];
   if (list === undefined) {
     return null;

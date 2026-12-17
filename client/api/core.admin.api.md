@@ -87,6 +87,33 @@ export class TmDigitsField extends ɵTmLocaleField {
 }
 
 // @public
+export class TmEntityNameCell {
+    readonly column: InputSignal<TmColumnPlan | undefined>;
+    protected readonly label: i0.Signal<string>;
+    readonly row: InputSignal<TmPlanRow>;
+    readonly value: InputSignal<unknown>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmEntityNameCell, "tm-entity-name-cell", never, { "value": { "alias": "value"; "required": true; "isSignal": true; }; "row": { "alias": "row"; "required": true; "isSignal": true; }; "column": { "alias": "column"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmEntityNameCell, never>;
+}
+
+// @public
+export class TmJsonField {
+    constructor();
+    protected descriptorOf(property: unknown): TmValueDescriptor | null;
+    protected readonly expanded: i0.WritableSignal<boolean>;
+    protected long(text: string): boolean;
+    readonly path: InputSignal<string>;
+    readonly readonly: InputSignalWithTransform<boolean, unknown>;
+    protected readonly showAll: i0.Signal<string>;
+    protected readonly showLess: i0.Signal<string>;
+    readonly span: InputSignal<1 | 2 | undefined>;
+    protected textField(field: FieldTree<unknown>): FieldTree<string>;
+    protected textOf(value: unknown): string | null;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmJsonField, "tm-json-field", never, { "path": { "alias": "path"; "required": true; "isSignal": true; }; "span": { "alias": "span"; "required": false; "isSignal": true; }; "readonly": { "alias": "readonly"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmJsonField, never>;
+}
+
+// @public
 export class TmLanguageField extends ɵTmLocaleField {
     protected readonly fallback: Signal<string | null>;
     protected readonly nameKey = "language";
@@ -99,6 +126,47 @@ export class TmLanguageField extends ɵTmLocaleField {
 
 // @public
 export type TmLanguageScope = 'offered' | 'tenant';
+
+// @public
+export class TmMeHub {
+    constructor();
+    protected readonly accountHref: Signal<string | null>;
+    protected readonly accountIcon: TmIconSource;
+    protected readonly captionId = "tm-me-hub-caption";
+    protected readonly chevronIcon: TmIconSource;
+    protected readonly current: Signal<TmMeLink>;
+    protected readonly entitiesFailed: i0.WritableSignal<boolean>;
+    protected readonly entitiesLoaded: Signal<boolean>;
+    protected readonly externalIcon: TmIconSource;
+    protected readonly headerBand: Signal<boolean>;
+    protected readonly hubTitle: Signal<string>;
+    protected readonly layout: typeof TmMeProfileLayout;
+    protected readonly links: Signal<readonly TmMeLink[]>;
+    protected loadEntities(): void;
+    protected readonly menuItems: Signal<readonly TmMenuEntry[]>;
+    protected readonly notifications: i0.WritableSignal<Type<unknown> | null>;
+    protected readonly notificationsFailed: i0.WritableSignal<boolean>;
+    protected readonly section: i0.WritableSignal<TmMeSection>;
+    protected readonly sectionTitle: Signal<string>;
+    protected readonly source: i1.TmDetailsSource<_tellma_core.TmUserProfileView>;
+    protected readonly tenant: TmMeTenant;
+    protected text(key: string): string;
+    protected readonly views: Readonly<Record<"forbidden" | "not-found" | _tellma_core.ɵTmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
+    protected readonly wide: Signal<boolean>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmMeHub, "tm-me-hub", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmMeHub, never>;
+}
+
+// @public
+export class TmMeProfileLayout {
+    constructor();
+    protected readonly tenant: TmMeTenant;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmMeProfileLayout, "tm-me-profile-layout", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmMeProfileLayout, never>;
+}
+
+// @public
+export function tmMeSource(): TmDetailsSource<TmUserProfileView>;
 
 // @public
 export class TmRegionField extends ɵTmLocaleField {
@@ -179,6 +247,7 @@ export class TmSettingField {
     protected readonly lockIcon: lucide.IconNode;
     protected reset(): void;
     protected readonly resettable: i0.Signal<boolean>;
+    protected readonly size: i0.Signal<_tellma_core_ui.TmControlSize>;
     readonly span: InputSignal<1 | 2 | undefined>;
     protected text(key: string, params?: Readonly<Record<string, unknown>>): string;
     protected readonly view: i0.Signal<TmSettingView>;
@@ -242,6 +311,7 @@ export class TmSettingsPage {
         permission: string;
     }>;
     protected readonly readable: i0.Signal<boolean>;
+    protected retry(): void;
     protected readonly source: i1.TmDetailsSource<_tellma_core_admin.TmSettingsModel>;
     protected readonly views: Readonly<Record<"forbidden" | "not-found" | _tellma_core.ɵTmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmSettingsPage, "tm-settings-page", never, { "category": { "alias": "category"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;

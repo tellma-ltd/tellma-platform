@@ -29,7 +29,7 @@ import { TM_SHELL_SUPPORT, type TmShellSupport } from '../tm-shell-support';
 // The session menu through its harness, opened from the tenant shell's
 // session button: its header and avatar tone, the tenant card, the rows and
 // the conditions that show them (two languages, two calendars, the slots
-// below md and none from md up), and what each row does, Report a problem
+// below sm and none from sm up), and what each row does, Report a problem
 // opening the support dialog through the primary's facade.
 
 /** Every width class in ascending order. */
@@ -83,13 +83,13 @@ describe('the session menu', () => {
 
   it('lists the tenant card, My settings, the theme, the shortcuts, About, Report a problem and Sign out with one language and one calendar', async () => {
     const menu = await open();
-    expect(await menu.getItemLabels()).toEqual(['Acme', 'My settings', 'System', 'Light', 'Dark', 'Keyboard shortcuts', 'About', 'Report a problem', 'Sign out']);
+    expect(await menu.getItemLabels()).toEqual(['Acme', 'My settings', 'Theme', 'Keyboard shortcuts', 'About', 'Report a problem', 'Sign out']);
     expect(await menu.getTenantCard()).toEqual({ label: 'Acme', description: 'Tenant 17', detail: 'Switch' });
     expect(await menu.getTenantCardName()).toBe('Acme, Switch tenant');
     expect(await menu.getLinkHref('My settings')).toBe('/17/me');
-    const [theme] = await menu.getGroups();
-    expect(await theme.getLabel()).toBe('Theme');
-    expect(await menu.isChecked(TestBed.inject(TmTheme).setting() === 'system' ? 'System' : 'Light')).toBe(true);
+    const [, , theme] = await menu.getItems();
+    expect(await theme.hasSubmenu()).toBe(true);
+    expect(await theme.isExpanded()).toBe(false);
   });
 
   it("shows the app's version on About and the shortcut's keys on Keyboard shortcuts", async () => {
@@ -101,16 +101,26 @@ describe('the session menu', () => {
     expect(Array.from(shortcuts?.querySelectorAll('.tm-kbd__key') ?? []).map((cap) => cap.textContent)).toEqual(tmFormatKeys('Mod+/'));
   });
 
-  it('switches the theme from its radios and stays open', async () => {
+  it('switches the theme in its submenu and closes, as the language and the calendar do, with the parent summary updated', async () => {
     const menu = await open();
-    await menu.clickItem('Dark');
-    await tmSettle();
+    const theme = await menu.openSubmenu('Theme');
+    expect(await theme.getItemLabels()).toEqual(['System', 'Light', 'Dark']);
+    await theme.clickItem('Dark');
+    await tmSettleUntil(() => document.querySelector('.tm-session-menu') === null, 'the menu closes');
     expect(TestBed.inject(TmTheme).setting()).toBe('dark');
-    expect(await menu.isChecked('Dark')).toBe(true);
-    expect(document.querySelector('.tm-menu__panel.tm-session-menu')).not.toBeNull();
-    await menu.clickItem('Light');
-    await tmSettle();
-    expect(TestBed.inject(TmTheme).setting()).toBe('light');
+
+    const shell = await TestbedHarnessEnvironment.documentRootLoader(router.fixture).getHarness(TmTenantShellHarness);
+    const again = await shell.openSessionMenu();
+    const [, , parent] = await again.getItems();
+    expect(await parent.getDetail()).toBe('Dark');
+    const reopened = await again.openSubmenu('Theme');
+    expect(await reopened.isChecked('Dark')).toBe(true);
+
+    // Both the root and the open submenu use the pointer cursor on enabled rows.
+    for (const role of ['menuitem', 'menuitemradio']) {
+      const row = document.querySelector(`.tm-session-menu [role="${role}"]:not([aria-disabled="true"])`)!;
+      expect(getComputedStyle(row).cursor).toBe('pointer');
+    }
   });
 
   it("adds the markers to the tenant card's second line", async () => {
@@ -124,7 +134,7 @@ describe('the session menu', () => {
       languages: [tmEnglish(), ARABIC],
       strings: { en: { Calendar_gc: 'Gregorian', Calendar_uq: 'Umm al-Qura' } },
     });
-    expect(await menu.getItemLabels()).toEqual(['Acme', 'My settings', 'Language', 'Calendar', 'System', 'Light', 'Dark', 'Keyboard shortcuts', 'About', 'Report a problem', 'Sign out']);
+    expect(await menu.getItemLabels()).toEqual(['Acme', 'My settings', 'Language', 'Calendar', 'Theme', 'Keyboard shortcuts', 'About', 'Report a problem', 'Sign out']);
     const language = await menu.openSubmenu('Language');
     expect(await language.getItemLabels()).toEqual(['English', 'العربية']);
     expect(await language.isChecked('English')).toBe(true);
@@ -137,11 +147,11 @@ describe('the session menu', () => {
     await tmSettleUntil(() => TestBed.inject(TmLocalization).language() === 'ar', 'the language switches');
   });
 
-  it('lists the slots below md, each with its count, and opens a slot in a drawer', async () => {
+  it('lists the slots below sm, each with its count, and opens a slot in a drawer', async () => {
     const pending = signal<number | null>(4);
     const feature = tmFeature({ ...tmRouteTestFeature(), appBar: [tmTestShellSlot('acme-approvals', { labelKey: 'Acme_Approvals', count: pending })] });
-    const menu = await open({ features: [feature], strings: { en: { Acme_Approvals: 'Approvals' } } }, 'sm');
-    expect(await menu.getItemLabels()).toEqual(['Acme', 'My settings', 'System', 'Light', 'Dark', 'Keyboard shortcuts', 'About', 'Report a problem', 'Approvals', 'Sign out']);
+    const menu = await open({ features: [feature], strings: { en: { Acme_Approvals: 'Approvals' } } }, 'xs');
+    expect(await menu.getItemLabels()).toEqual(['Acme', 'My settings', 'Theme', 'Keyboard shortcuts', 'About', 'Report a problem', 'Approvals', 'Sign out']);
     const [row] = (await menu.getItems()).slice(-2);
     expect(await row.getDetail()).toBe('4');
     await row.click();
@@ -150,12 +160,12 @@ describe('the session menu', () => {
     expect([await drawer.getTitle(), await drawer.getPlacement()]).toEqual(['Approvals', 'end']);
   });
 
-  // From md up the app bar shows the slots, so the menu repeats none of them.
-  for (const widest of ['md', 'lg'] as const) {
+  // From sm up the app bar shows the slots, so the menu repeats none of them.
+  for (const widest of ['sm', 'md', 'lg'] as const) {
     it(`lists no slot rows at ${widest}, where the app bar shows the slots`, async () => {
       const feature = tmFeature({ ...tmRouteTestFeature(), appBar: [tmTestShellSlot('acme-approvals', { labelKey: 'Acme_Approvals', count: signal(4) })] });
       const menu = await open({ features: [feature], strings: { en: { Acme_Approvals: 'Approvals' } } }, widest);
-      expect(await menu.getItemLabels()).toEqual(['Acme', 'My settings', 'System', 'Light', 'Dark', 'Keyboard shortcuts', 'About', 'Report a problem', 'Sign out']);
+      expect(await menu.getItemLabels()).toEqual(['Acme', 'My settings', 'Theme', 'Keyboard shortcuts', 'About', 'Report a problem', 'Sign out']);
     });
   }
 

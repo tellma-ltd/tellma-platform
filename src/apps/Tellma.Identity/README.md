@@ -106,6 +106,11 @@ forwarded-headers middleware as its first middleware, restricted to the deployme
 proxies/networks; see the [`Tellma.Identity.Web` README](../Tellma.Identity.Web/README.md) for the
 fail-closed configuration pattern.
 
+One address may ask for at most ten sign-in codes an hour. In Development only,
+`TellmaIdentity:Development:MaxEmailCodesPerAddressPerHour` raises that cap, for a test host whose
+many principals all sign in from one loopback address; start-up refuses it in any other environment,
+and below ten anywhere.
+
 EF Core migrations for the engine's database (SQL schema `idsvr`) live in the separate
 [`Tellma.Identity.Migrations`](../Tellma.Identity.Migrations/README.md) project.
 
@@ -227,11 +232,28 @@ the authorization's id and the attempts it took. `SessionClients.AuthorizationId
 the latest of them for one more release, because the previous engine release reads only that
 column during a rollout or after a rollback, and a logout revokes it too, which covers the
 registrations that release made. Grants of one session registering the same client at once both
-succeed: a lost insert's duplicate key is read as the other grant's row, and any other failure,
-such as the session's row being deleted meanwhile, fails the grant. A registration commits only
+succeed: a lost insert's duplicate key is read as the other grant's row. A registration commits only
 while its session is still active, and a logout marks the session ended before it reads what to
 revoke, so a grant that loses to a logout answers `login_required` rather than holding an
-authorization no logout reaches. The consent and device-approval pages name each place (`ConsentTargetCatalog`: a distribution's host
+authorization no logout reaches. A session whose row is gone (the sweep deletes an ended session
+past retention, and a user's deletion deletes their sessions) is ended too, while a browser may
+still hold its cookie: a grant under it inserts nothing and answers `login_required`, and so does a
+grant whose session's row is deleted while it registers. The authority's cookie validation reads
+the session store on every use of the cookie, after the security stamp's check: a cookie whose
+session has ended, or whose row is gone, signs no one in and is deleted, so the request runs signed
+out and an authorization under it is sent to the sign-in page (`login_required` under
+`prompt=none`); a new sign-in over it starts a new session and never resumes the ended one, and
+so does a step-up whose session ended while it was completing. A form posted from a page rendered
+before the session ended answers with the signed-out page (a sign-out) or the sign-in page, not a
+failed antiforgery check. A store that cannot answer fails the request rather than admit an
+unchecked session. A cookie without a session identifier, which the engine never issues, is
+refused the same way. A static asset is served without the check, since it reads nothing of the
+user; every other request that authenticates the cookie costs one read of the session store (in
+the standalone host, every request that carries it; in-proc, only the engine's own endpoints).
+Before the engine applies its migrations (`Seed:ApplyMigrations`), and before the migrator's
+entry does, a store whose migration history has diverged from the engine's (it records a migration
+the engine does not carry while the engine has migrations to apply) is refused, and nothing is
+applied. The consent and device-approval pages name each place (`ConsentTargetCatalog`: a distribution's host
 in ASCII form, or its host and a tenant id). `Seed:InterimClients` holds such entries keyed by client id (each must be a third-party
 `Native` entry whose client id is its key); they seed beside `Seed:Clients`, and any entry of either
 with `Enabled=false` is neither validated nor seeded.

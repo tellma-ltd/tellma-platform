@@ -29,8 +29,10 @@ preset, a tokens→CSS emitter, and a shipped validation gate.
   (`plainCellPaddingX`, not `cellPaddingXPlain`). A name that misses is not a
   fallback: the unresolvable `var()` invalidates the whole declaration at
   computed-value time. **`tokens:check` gates this** — it scans every library
-  stylesheet and fails on any `var(--…)` no token emits, because nothing else
-  in the stack notices.
+  stylesheet and every component source's inline styles and fails on any
+  `var(--…)` no token emits and no component binds, because nothing else in
+  the stack notices. A read with a fallback is checked too: a name nothing
+  declares makes its fallback the only value that ever applies.
 - **Component variables are internal**, except the few a consumer may set:
   `--icon-size` (a container sizing the icons inside it),
   `--icon-stroke-width` (a host that needs a heavier glyph),
@@ -44,6 +46,21 @@ preset, a tokens→CSS emitter, and a shipped validation gate.
   which layer wins. A distribution themes by emitting its delta into
   `tm.theme`, or at runtime via `setProperty` (inline styles beat both
   layers).
+- **Nested dark scopes** — a custom property resolves its `var()`s where it
+  is declared, so a component variable declared only on `:root`
+  (`--badge-neutral-bg: var(--surface-sunken)`) would carry the light
+  value into a `[data-theme=dark]` element inside a light page. The dark
+  block therefore restates every shared variable that reaches a scheme
+  colour, and such a scope (the report studio's panel) paints its
+  components in dark. A distribution delta to one of those variables
+  applies to a nested scope only if it is stated for `[data-theme=dark]`
+  too.
+- **Text roles** — `text.secondary` and `text.muted` both carry words, so
+  each reads at 4.5:1 or more on the page, subtle, sunken, card and hover
+  surfaces in both schemes; the unit tests check those five. `text.muted`
+  is not for a selected or highlighted fill (a selected row, the selection,
+  a grid's range highlight), where the dark scheme's reads under 4.5:1:
+  text there takes `text.secondary`.
 - **Gate** — `tmValidateTokens(tokens)` runs at build time *and* ships as
   runtime code (for admin-authored token documents): every emitted `var()`
   reference must resolve within its scheme, including the `:lang()` leading

@@ -5,8 +5,12 @@
 ```ts
 
 import * as _angular_core from '@angular/core';
+import { InjectionToken } from '@angular/core';
 import { Injector } from '@angular/core';
 import { Signal } from '@angular/core';
+
+// @public
+export const TM_DISPLAY_MEDIA: InjectionToken<TmDisplayMediaRequest>;
 
 // @public
 export const TM_SUPPORT_DUMP_MAX_BYTES = 2097152;
@@ -27,66 +31,13 @@ export class TmDiagnosticsPanel {
     protected readonly online: Signal<boolean>;
     protected readonly referenceWidth: Signal<number>;
     protected report(): void;
-    readonly reportable: _angular_core.InputSignalWithTransform<boolean, unknown>;
     protected readonly rowId: (row: TmDiagnosticsRow) => string;
     protected rowOf(id: TmRowId): TmDiagnosticsRow;
     protected readonly rows: Signal<readonly TmDiagnosticsRow[]>;
     protected readonly server: Signal<string | null>;
-    readonly snapshot: _angular_core.InputSignal<TmSupportSnapshot<TmPageContextSnapshot> | undefined>;
     protected readonly tabId: string;
     protected readonly tenant: Signal<string>;
-    protected readonly text: TmTextTree<{
-        readonly header: {
-            readonly label: "This app";
-            readonly ui: "UI version";
-            readonly server: "Server version";
-            readonly worker: "Offline version";
-            readonly tenant: "Tenant";
-            readonly tab: "Tab";
-            readonly connection: "Connection";
-            readonly leader: "Leader";
-            readonly hub: "Live updates";
-        };
-        readonly value: {
-            readonly unknown: "Unknown";
-            readonly none: "None";
-            readonly online: "Online";
-            readonly offline: "Offline";
-            readonly thisTab: "This tab";
-            readonly otherTab: "Another tab";
-        };
-        readonly hub: {
-            readonly connecting: "Connecting";
-            readonly connected: "Connected";
-            readonly reconnecting: "Reconnecting";
-            readonly offline: "Offline";
-            readonly disabled: "Off";
-        };
-        readonly requests: {
-            readonly label: "Recent requests";
-            readonly slowFailed: "Slow and failed only";
-            readonly time: "Time";
-            readonly duration: "Duration";
-            readonly outcome: "Outcome";
-            readonly request: "Request";
-            readonly reference: "Reference";
-            readonly empty: "No requests yet.";
-            readonly emptyFiltered: "No slow or failed requests.";
-            readonly copied: "Request copied.";
-            readonly copyFailed: "Couldn't copy the request.";
-        };
-        readonly outcome: {
-            readonly pending: "Pending";
-            readonly ok: "OK";
-            readonly slow: "Slow";
-            readonly cancelled: "Cancelled";
-            readonly error: "Failed";
-        };
-        readonly seconds: "{value} s";
-        readonly copy: "Copy diagnostics";
-        readonly download: "Download diagnostic file";
-        readonly report: "Report a problem";
-    }>;
+    protected readonly text: TmSupportText;
     protected readonly titleId: string;
     protected readonly ui: string;
     protected readonly wide: Signal<boolean>;
@@ -101,19 +52,82 @@ export class TmDiagnosticsPanel {
         readonly referenceMin: 160;
     };
     protected readonly worker: Signal<string | null>;
-    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmDiagnosticsPanel, "tm-diagnostics", never, { "snapshot": { "alias": "snapshot"; "required": false; "isSignal": true; }; "reportable": { "alias": "reportable"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmDiagnosticsPanel, "tm-diagnostics", never, {}, {}, never, never, true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmDiagnosticsPanel, never>;
 }
+
+// @public
+export type TmDisplayMediaRequest = (options: DisplayMediaStreamOptions) => Promise<MediaStream>;
 
 // @public
 export function tmDownloadSupportDump(dump: TmSupportDump, injector?: Injector): void;
 
 // @public
+export class TmScreenCapture {
+    capture(): Promise<TmScreenshot | null>;
+    fromFile(file: File): Promise<TmScreenshot>;
+    readonly supported: boolean;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmScreenCapture, never>;
+    static ɵprov: _angular_core.ɵɵInjectableDeclaration<TmScreenCapture>;
+}
+
+// @public
+export interface TmScreenshot {
+    readonly blob: Blob;
+    readonly height: number;
+    readonly surface: 'browser' | 'file' | 'monitor' | 'window';
+    readonly width: number;
+}
+
+// @public
 export class TmSupportDialog {
+    constructor();
+    protected readonly announcement: _angular_core.WritableSignal<string>;
+    protected attach(): void;
+    protected attached(event: Event): Promise<void>;
+    protected readonly boxChecked: Signal<boolean>;
+    protected cancel(): void;
+    protected readonly captureSupported: boolean;
+    protected readonly capturing: _angular_core.WritableSignal<boolean>;
     protected close(): void;
-    protected readonly closeLabel: _angular_core.Signal<string>;
+    protected readonly counter: Signal<string>;
+    protected downloadDump(): Promise<void>;
+    protected downloadInstead(): Promise<void>;
+    protected downloadShot(): void;
+    protected readonly dropped: _angular_core.WritableSignal<boolean>;
     readonly error: _angular_core.InputSignal<TmApiError | undefined>;
+    protected readonly failure: _angular_core.WritableSignal<TmSendFailure | null>;
+    protected readonly ids: {
+        included: string;
+        json: string;
+    };
+    protected readonly includeData: _angular_core.WritableSignal<boolean>;
+    protected readonly json: Signal<string>;
+    protected keydown(event: KeyboardEvent): void;
+    protected readonly locked: Signal<boolean>;
+    protected readonly messageMax = 2000;
+    protected readonly messageText: _angular_core.WritableSignal<string>;
+    protected readonly note: Signal<string>;
+    protected readonly notice: Signal<string | null>;
+    protected readonly notified: Signal<string>;
+    protected readonly progress: _angular_core.WritableSignal<number | null>;
+    protected readonly reason: Signal<string | undefined>;
+    protected readonly receipt: _angular_core.WritableSignal<TmSupportReceipt | null>;
+    protected readonly reference: Signal<string>;
+    protected remove(): void;
+    protected send(): Promise<void>;
+    protected readonly sentHeading: Signal<string>;
+    protected readonly shot: _angular_core.WritableSignal<TmHeldShot | null>;
+    protected readonly shotError: _angular_core.WritableSignal<"attach" | "capture" | null>;
     readonly snapshot: _angular_core.InputSignal<TmSupportSnapshot<TmPageContextSnapshot>>;
+    protected readonly state: Signal<'compose' | 'download-only' | 'failed' | 'loading' | 'sending' | 'sent'>;
+    protected readonly submitting: _angular_core.WritableSignal<boolean>;
+    protected take(): void;
+    protected readonly text: TmSupportText;
+    protected toggleView(): void;
+    protected readonly uploading: _angular_core.WritableSignal<boolean>;
+    protected readonly viewing: _angular_core.WritableSignal<boolean>;
+    protected readonly warning: Signal<string>;
     static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSupportDialog, "tm-support-dialog", never, { "snapshot": { "alias": "snapshot"; "required": true; "isSignal": true; }; "error": { "alias": "error"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSupportDialog, never>;
 }
@@ -206,6 +220,12 @@ export function tmSupportDumpFileName(dump: Pick<TmSupportDump, 'createdAt' | 'd
 export interface TmSupportDumpOptions {
     readonly includeData: boolean;
     readonly injector?: Injector;
+}
+
+// @public
+export class TmSupportRequestDetails {
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSupportRequestDetails, "tm-support-request-details", never, {}, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSupportRequestDetails, never>;
 }
 
 ```

@@ -20,6 +20,7 @@ import Inbox from 'lucide/dist/esm/icons/inbox.mjs';
 import LayoutDashboard from 'lucide/dist/esm/icons/layout-dashboard.mjs';
 import Link from 'lucide/dist/esm/icons/link.mjs';
 import List from 'lucide/dist/esm/icons/list.mjs';
+import Loader from 'lucide/dist/esm/icons/loader.mjs';
 import Lock from 'lucide/dist/esm/icons/lock.mjs';
 import Mail from 'lucide/dist/esm/icons/mail.mjs';
 import Puzzle from 'lucide/dist/esm/icons/puzzle.mjs';
@@ -64,6 +65,7 @@ const ICONS: Readonly<Record<string, TmIconSource>> = {
   'layout-dashboard': LayoutDashboard,
   link: Link,
   list: List,
+  loader: Loader,
   lock: Lock,
   mail: Mail,
   puzzle: Puzzle,

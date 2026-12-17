@@ -9,6 +9,7 @@ using Tellma.Core.Abstractions.Calendars;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Notifications;
+using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Tenancy;
 
@@ -447,6 +448,23 @@ namespace Tellma.Core.Abstractions.Composition
             where TStep : class, ITenantProvisioningStep
         {
             return Add(new ProvisioningStepContributionItem(typeof(TStep)));
+        }
+
+        /// <summary>
+        ///     Ships a standard report. The platform adds a tenant provisioning step for it, named
+        ///     <c>core.report-seeds/</c> and the seed's code, which runs after every pack's and
+        ///     distribution's steps and again when the seed's version is raised: it inserts or rewrites
+        ///     the report with no owner, and publishes it to the seed's roles when it inserts it. A code
+        ///     that does not start with this feature's name and a dot, a document the feature's assembly
+        ///     does not embed, or a code another seed uses is a composition problem.
+        /// </summary>
+        /// <param name="seed">The seed.</param>
+        /// <returns>This contribution, for chaining.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="seed" /> is null.</exception>
+        public FeatureContribution ReportSeed(ReportSeed seed)
+        {
+            ArgumentNullException.ThrowIfNull(seed);
+            return Add(new ReportSeedContributionItem(seed));
         }
 
         /// <summary>

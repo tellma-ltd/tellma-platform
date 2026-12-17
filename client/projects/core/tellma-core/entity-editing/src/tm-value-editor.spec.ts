@@ -452,6 +452,26 @@ describe('tm-value-editor', () => {
       expect(group.getAttribute('aria-busy')).toBeNull();
     });
 
+    it('refuses a picked image the browser cannot encode, and uploads nothing', async () => {
+      const { fixture, rig, loader } = await start((entities) => [
+        { name: 'imageId', property: entities.get('acme.Customer').property('ImageId')!, value: null },
+      ]);
+      const picked = await png(300, 200);
+      // The crop's canvas hands back no blob, as a browser does when it cannot encode.
+      const toBlob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementationOnce((callback) => callback(null));
+      try {
+        const image = fixture.debugElement.query(By.directive(TmImage)).componentInstance as TmImage;
+        image.imageChange.emit({ blob: picked, fit: { rect: { x: 0, y: 0, width: 2 / 3, height: 1 }, focal: { x: 1 / 3, y: 0.5 } } });
+        await until(() => toBlob.mock.calls.length > 0);
+        await settle(fixture);
+        const field = await formField(loader, 'imageId');
+        expect(await field.getErrorTexts()).toEqual(["This type of file isn't accepted."]);
+        expect(rig.api.calls().some((call) => call.kind === 'upload')).toBe(false);
+      } finally {
+        toBlob.mockRestore();
+      }
+    });
+
     it('uploads a picked file and shows its name in a chip', async () => {
       const { host, fixture, rig, loader } = await start((entities) => [
         { name: 'fileId', property: entities.get('core.OutgoingEmailAttachment').property('FileId')!, value: null },

@@ -96,7 +96,7 @@ function makeSeedReviews(): Review[] {
       line-height: 1;
     }
     .rating-editor__star--on {
-      color: var(--text-primary, currentColor);
+      color: var(--text-body);
     }
     .rating-editor__input {
       inline-size: 40px;
@@ -213,7 +213,7 @@ export class DemoRatingEditor implements TmCellEditor<number | null> {
       max-block-size: 160px;
       overflow: auto;
       font-size: 11px;
-      background: var(--surface-raised, transparent);
+      background: var(--surface-subtle);
       padding: 8px;
     }
   `,

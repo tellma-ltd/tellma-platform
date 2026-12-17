@@ -5,6 +5,7 @@
 ```ts
 
 import { EnvironmentProviders } from '@angular/core';
+import * as i0 from '@angular/core';
 import { Provider } from '@angular/core';
 import { Signal } from '@angular/core';
 import { Type } from '@angular/core';

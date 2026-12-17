@@ -18,7 +18,10 @@ import { TmIcon } from '@tellma/core-ui/icon';
  * - Title row: `[tmPageBack]` (the crumb link back to the list, followed by
  *   a chevron separator), `[tmPageTitle]` (the `h1`, 16 px semibold, one
  *   line with an ellipsis), `[tmPageTitleExtra]` (badges beside the title),
- *   then flexible space and `[tmPageHeaderEnd]` at the row's end.
+ *   then flexible space and `[tmPageHeaderEnd]` at the row's end. The title
+ *   gives way first; when the extras and the end slot still do not fit
+ *   beside one another, the row wraps the end slot onto a line of its own
+ *   rather than overflow, as on a phone with badges and edit actions.
  * - Toolbar row: `[tmPageToolbar]` at its start and `[tmPageToolbarEnd]` at
  *   its end. One line that clips; the row is absent while both slots are
  *   empty.
@@ -28,7 +31,9 @@ import { TmIcon } from '@tellma/core-ui/icon';
  *
  * The end slots pack toward the inline end, so hiding a slot's first item
  * moves nothing after it. The padding is 12×14 px, or 10 px while the
- * header is narrower than the `sm` breakpoint (576 px).
+ * header is narrower than the `sm` breakpoint (576 px). A page whose header
+ * holds small controls alone sets `--tm-page-header-row-size` to their
+ * height (`--field-height-sm`), so each row is no taller than they are.
  *
  * ```html
  * <tm-page-header>

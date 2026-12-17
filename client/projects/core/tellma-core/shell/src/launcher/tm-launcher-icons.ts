@@ -15,6 +15,7 @@ import FileText from 'lucide/dist/esm/icons/file-text.mjs';
 import FileUp from 'lucide/dist/esm/icons/file-up.mjs';
 import Globe from 'lucide/dist/esm/icons/globe.mjs';
 import LayoutDashboard from 'lucide/dist/esm/icons/layout-dashboard.mjs';
+import LifeBuoy from 'lucide/dist/esm/icons/life-buoy.mjs';
 import Link from 'lucide/dist/esm/icons/link.mjs';
 import List from 'lucide/dist/esm/icons/list.mjs';
 import Loader from 'lucide/dist/esm/icons/loader.mjs';
@@ -33,7 +34,8 @@ import Users from 'lucide/dist/esm/icons/users.mjs';
 
 // The icon names the launcher draws (spec 0027 §3.2, §9.3, §9.4): the
 // default icon of each entry kind, the core sections' and the core entries'
-// icons, the stock entities' and the access page's (spec 0032 §3), a recent
+// icons, the stock entities' and the access page's (spec 0032 §3) and the
+// Support requests' (spec 0026 §12.5), a recent
 // page's icon by family, the pinned glyph, the create
 // row's plus and the Manage pins command's gear. The Manage pins dialog
 // draws its rows' icons from the same names. No surface of the first frame
@@ -53,6 +55,7 @@ const ICONS: Readonly<Record<string, TmIconSource>> = {
   'file-up': FileUp,
   globe: Globe,
   'layout-dashboard': LayoutDashboard,
+  'life-buoy': LifeBuoy,
   link: Link,
   list: List,
   loader: Loader,

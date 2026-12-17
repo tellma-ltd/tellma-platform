@@ -23,7 +23,9 @@ namespace Tellma.Core.Abstractions.Support
     ///         The stack serves reads and deletes, never a save: every row is written by the
     ///         <c>submit</c> action, which enlists its insert with its own frame. Each member reads the
     ///         requests they sent; an administrator with a stored grant reads and deletes them all.
-    ///         Deleting a row releases its screenshot and withdraws its notification.
+    ///         Deleting a row releases its screenshot and withdraws its notification. Lists are newest
+    ///         first by when each was sent: ids are not issued in the order
+    ///         requests are sent.
     ///     </para>
     ///     <para>
     ///         The diagnostic document is a JSON column: no query, list or default projection can name
@@ -33,7 +35,7 @@ namespace Tellma.Core.Abstractions.Support
     /// </remarks>
     [Table("SupportRequests", Schema = "core")]
     [TableType]
-    [Stack(Operations = StackOperations.Query | StackOperations.Details | StackOperations.Delete | StackOperations.Enlist, DefaultOrderBy = "Id desc")]
+    [Stack(Operations = StackOperations.Query | StackOperations.Details | StackOperations.Delete | StackOperations.Enlist, DefaultOrderBy = "CreatedAt desc, Id desc")]
     [ApiResource(Segment = "support-requests", Mcp = McpExposure.Hidden)]
     [DefaultSelect("Id,Message,UiVersion,ServerVersion,RouteTemplate,ScreenshotId,IncludesPageData,ExpiresAt,CreatedAt,CreatedById")]
     public sealed class SupportRequest : TopLevelEntity

@@ -38,7 +38,10 @@ export interface ɵTmGridColumnResizeOptions {
  * live-updates the column's width override (converting a proportional
  * column to a fixed px width, the Excel behavior), clamped to the column's
  * minimum, with the delta sign mapped through the reading direction. The
- * handle captures the pointer, so the drag survives leaving the header.
+ * handle captures the pointer, so the drag survives leaving the header. A
+ * double-click on a handle undoes every resize: since a drag fixes every
+ * proportional column where it stands, the columns' widths are undone
+ * together.
  */
 export class ɵTmGridColumnResize {
   constructor(private readonly options: ɵTmGridColumnResizeOptions) {}
@@ -108,6 +111,19 @@ export class ɵTmGridColumnResize {
     handle.addEventListener('pointermove', onMove);
     handle.addEventListener('pointerup', onEnd);
     handle.addEventListener('pointercancel', onEnd);
+  }
+
+  /**
+   * Drops every width override, so each column lays out at its declared
+   * width again (a proportional one sharing the room), and persists the
+   * change; with none, nothing happens.
+   */
+  reset(): void {
+    if (untracked(this.options.widthOverrides).size === 0) {
+      return;
+    }
+    this.options.widthOverrides.set(new Map());
+    this.options.persist();
   }
 
   /**

@@ -461,13 +461,11 @@ for (const dir of ['ltr', 'rtl'] as const) {
         }
       });
 
-      test('hover previews the next direction faintly', async ({ page }) => {
+      test('hover shows no other direction: the slot holds the current order until a click sorts', async ({ page }) => {
         const header = colHeader(page, 3);
-        const preview = header.locator('.tm-grid__sort-glyph--next');
-        await expect(preview).toBeHidden();
+        await expect(header.locator('.tm-grid__sort-glyph')).toHaveCount(0);
         await header.hover();
-        await expect(preview).toBeVisible();
-        await expect(preview).toHaveCSS('color', await resolvedColor(page, '--text-muted'));
+        await expect(header.locator('.tm-grid__sort-glyph')).toHaveCount(0);
       });
     });
 

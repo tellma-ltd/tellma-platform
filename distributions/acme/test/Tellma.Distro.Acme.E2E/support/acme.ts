@@ -48,6 +48,41 @@ export const ACME_PRINCIPALS = {
    * in as, so the syncs they count and the tags they watch move for their own changes alone.
    */
   tabs: 'tabs@localhost',
+  /**
+   * A sales representative in every development tenant whose memberships only the flows over
+   * several tabs change, granting it a role, editing that role and ending a membership while its
+   * tabs are open, so no other flow's tabs see its access move.
+   */
+  access: 'access@localhost',
+  /** An administrator of every development tenant whose sessions only the English flows that sign out or step up use. */
+  sessionEn: 'session-en@localhost',
+  /** An administrator of every development tenant whose sessions only the Arabic flows that sign out or step up use; its account reads Arabic. */
+  sessionAr: 'session-ar@localhost',
+  /**
+   * An administrator of every development tenant whom only the English admin flows that step up
+   * and save users, roles and settings sign in as, so no other flow's session or pages see them.
+   */
+  stewardEn: 'steward-en@localhost',
+  /** The Arabic admin flows' steward, an administrator of every development tenant; its account reads Arabic. */
+  stewardAr: 'steward-ar@localhost',
+  /** A reader of users in every development tenant, with no other permission, whom the English restricted-user flows sign in as. */
+  auditorEn: 'auditor-en@localhost',
+  /** The Arabic restricted-user flows' reader of users; its account reads Arabic. */
+  auditorAr: 'auditor-ar@localhost',
+  /** A reader of users in every development tenant whose user record only the English nightly expiry flow edits. */
+  expiringEn: 'expiring-en@localhost',
+  /** The Arabic nightly expiry flow's reader of users; its account reads Arabic. */
+  expiringAr: 'expiring-ar@localhost',
+  /** An invoice approver in every development tenant who hands invoices on in the English assignment flows alone. */
+  sara: 'sara@localhost',
+  /** An invoice approver in every development tenant whom the English assignment flows alone hand invoices to. */
+  farah: 'farah@localhost',
+  /** The Arabic assignment flows' counterpart of {@link ACME_PRINCIPALS.sara}, whose account reads Arabic. */
+  saraAr: 'sara-ar@localhost',
+  /** The Arabic assignment flows' counterpart of {@link ACME_PRINCIPALS.farah}, whose account reads Arabic. */
+  farahAr: 'farah-ar@localhost',
+  /** The administrator of the state tests' tenant (9) alone, whom only the flows that change its state sign in as. */
+  state: 'state@localhost',
 } as const;
 
 /** The seeded tenants. */
@@ -55,7 +90,8 @@ export const ACME_TENANTS = { live: 1, sandbox: 2 } as const;
 
 /**
  * The principals whose accounts read Arabic, the Arabic project's user,
- * other user, editor, administrator and pin keeper: the run's global setup sets their
+ * other user, editor, administrator, session tester, steward, auditor, expiring auditor,
+ * assignment flows' approvers and pin keeper: the run's global setup sets their
  * language, since the development seed creates every account in English.
  * The English project's casts never sign them in; the flows that choose
  * their own language (the responsive checks, the right-to-left boot) sign in
@@ -67,6 +103,12 @@ export const ACME_ARABIC_READERS = [
   ACME_PRINCIPALS.centers,
   ACME_PRINCIPALS.editor,
   ACME_PRINCIPALS.adminAr,
+  ACME_PRINCIPALS.sessionAr,
+  ACME_PRINCIPALS.stewardAr,
+  ACME_PRINCIPALS.auditorAr,
+  ACME_PRINCIPALS.expiringAr,
+  ACME_PRINCIPALS.saraAr,
+  ACME_PRINCIPALS.farahAr,
   // The pin keeper stays last, after every reader a cast names by position, so
   // a reader added for another cast takes the next position without moving it.
   ACME_PRINCIPALS.pinsAr,
@@ -93,11 +135,36 @@ export interface AcmeCast {
    * and no other flow sees its bar change.
    */
   readonly pins: string;
+  /**
+   * The session tester, an administrator of tenants 1 and 2 whose account reads the project's
+   * language: the one principal whose sessions a flow signs out or steps up. A sign-out ends every
+   * session its identity session started, so the flows that use it run serially and no other flow
+   * signs it in.
+   */
+  readonly session: string;
+  /**
+   * The steward, an administrator of tenants 1 and 2 whose account reads the project's language:
+   * the one principal the admin flows step up as, with a passkey of its own, to save users, roles
+   * and the General settings, so their step-ups and saves leave every other flow's session alone.
+   */
+  readonly steward: string;
+  /**
+   * The auditor, a member of tenants 1 and 2 who may only read users, whose account reads the
+   * project's language: the restricted user the admin pages hide what it may not see from.
+   */
+  readonly auditor: string;
+  /**
+   * The expiring auditor, a member of tenants 1 and 2 who may only read users, whose account reads
+   * the project's language: the one principal whose user record the expiry flow edits, granting it
+   * a role for a minute and a half, so no other flow writes the record meanwhile.
+   */
+  readonly expiring: string;
 }
 
 /**
  * Each project's cast. The Arabic project's user, other user, editor,
- * administrator and pin keeper are the accounts that read Arabic. The English
+ * administrator, session tester, steward, auditor, expiring auditor and pin keeper are the accounts that read
+ * Arabic. The English
  * project's other user is the sandbox tester, the one other account that
  * keeps English, and its editor is the administrator; the sandbox tester
  * reads English in both projects, since the seed holds one.
@@ -110,6 +177,10 @@ const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
     editor: ACME_PRINCIPALS.admin,
     admin: ACME_PRINCIPALS.admin,
     pins: ACME_PRINCIPALS.pinsEn,
+    session: ACME_PRINCIPALS.sessionEn,
+    steward: ACME_PRINCIPALS.stewardEn,
+    auditor: ACME_PRINCIPALS.auditorEn,
+    expiring: ACME_PRINCIPALS.expiringEn,
   },
   ar: {
     user: ACME_ARABIC_READERS[0],
@@ -118,6 +189,10 @@ const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
     editor: ACME_ARABIC_READERS[2],
     admin: ACME_ARABIC_READERS[3],
     pins: ACME_PRINCIPALS.pinsAr,
+    session: ACME_ARABIC_READERS[4],
+    steward: ACME_ARABIC_READERS[5],
+    auditor: ACME_ARABIC_READERS[6],
+    expiring: ACME_ARABIC_READERS[7],
   },
 };
 
@@ -341,6 +416,40 @@ export const test = base.extend<AcmeFixtures>({
 export { expect };
 
 /**
+ * Blocks the service worker for the tests of the file, or of the `describe`
+ * block, that calls it: the suite's way to keep the worker's install out of
+ * a test's timing. On a localhost scope the Angular worker prefetches the
+ * whole app before it answers any request (seconds, on Windows), so a
+ * worker that registers on a test's first page holds the next lazy chunk
+ * the test waits for behind that prefetch, where a production scope runs the
+ * prefetch at idle. A test that is about the worker, or that warms it up
+ * first (`warmUp` waits until it is ready), keeps it instead. Call it where
+ * `test.use` may be called: at a file's top level or in a `describe` body.
+ */
+export function blockServiceWorker(): void {
+  test.use({ serviceWorkers: 'block' });
+}
+
+/**
+ * Blocks the service worker in Firefox and WebKit, and keeps it in Chromium,
+ * for the tests of the file, or of the `describe` block, that calls it: for
+ * a cross-engine flow that warms the app up in Chromium and boots it cold in
+ * the other engines. There a worker would still register and prefetch under
+ * the flow, holding its lazy chunks as {@link blockServiceWorker} says, and
+ * Playwright neither reports nor routes the requests a worker carries in
+ * those engines, so the flow's routes and request records would miss them.
+ * Call it where `test.use` may be called: at a file's top level or in a
+ * `describe` body.
+ */
+export function blockServiceWorkerOffChromium(): void {
+  test.use({
+    serviceWorkers: async ({ browserName }, use) => {
+      await use(browserName === 'chromium' ? 'allow' : 'block');
+    },
+  });
+}
+
+/**
  * The session-ended dialog: the one alert dialog these flows meet. Its title
  * is checked in the project's language by the flow that reads it.
  *
@@ -408,7 +517,8 @@ export async function holdChunks(page: Page, marker: string): Promise<ChunksHold
   let holding = true;
   await page.route('**/*.js', async (route) => {
     try {
-      const response = await route.fetch();
+      // Playwright's own HTTP client can see a reset before any answer; a GET has no side effects, so retry it once.
+      const response = await route.fetch({ maxRetries: 1 });
       const body = await response.text();
       const answer = () => route.fulfill({ response, body });
       if (holding && body.includes(marker)) {

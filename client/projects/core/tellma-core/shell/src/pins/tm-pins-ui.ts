@@ -35,9 +35,8 @@ import { tmRegisterPinsStrings } from './tm-pins-strings';
 // finds it in memory; a press that beats it acts as soon as it lands.
 //
 // Pinning the routed page appends the pin in the press's frame. When the
-// bar shows, its next fit says whether the new chip shows: then the
-// popover opens on the pin control, else (the chip went into More, or the
-// bar is hidden) a toast says so once.
+// bar shows, its next fit opens the popover on the pin control, including
+// when the chip goes into More. A hidden bar uses a toast instead.
 
 /** A menu the bar opens from one of its chips. Internal. */
 export type TmPinMenu =
@@ -282,7 +281,7 @@ export class TmPinsUi implements TmPinControls {
     if (current === null) {
       const pin = tmPinsVia(via, () => this.#pins.pinCurrent());
       if (bar !== null) {
-        // The bar's next fit says whether the chip shows.
+        // Wait for the bar's next fit before anchoring the popover.
         this.pending.set(pin.id);
       } else {
         this.#toast(pin);
@@ -308,21 +307,19 @@ export class TmPinsUi implements TmPinControls {
   }
 
   /**
-   * The bar's fit placed the pending pin: its chip shows, so the popover
-   * opens on the control, or it does not (it went into More), so a toast
-   * says it was pinned.
+   * The bar's fit placed the pending pin: opens the popover on its control,
+   * even when the chip is in More. A hidden control uses a toast instead.
    *
    * @param id - The pin.
-   * @param shows - Whether its chip shows.
    */
-  reveal(id: string, shows: boolean): void {
+  reveal(id: string): void {
     this.pending.set(null);
     const pin = untracked(this.#pins.items).find((item) => item.id === id) as TmPinView | undefined;
     const control = this.#shown()?.control() ?? null;
     if (pin === undefined) {
       return;
     }
-    if (!shows || control === null) {
+    if (control === null) {
       this.#toast(pin);
       return;
     }
@@ -340,7 +337,7 @@ export class TmPinsUi implements TmPinControls {
     return untracked(this.#immersive) ? null : this.#bar;
   }
 
-  /** Says once that a pin whose chip does not show was pinned. */
+  /** Confirms a pin made while the bar's control is hidden. */
   #toast(pin: TmPinView): void {
     this.#toasts.show({ tone: 'success', title: this.text('pinnedToast', { label: untracked(pin.label) }), duration: TM_TOAST_FEEDBACK_MS });
   }

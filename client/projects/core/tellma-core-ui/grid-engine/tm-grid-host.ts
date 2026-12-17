@@ -104,7 +104,10 @@ export interface TmGridRevealTarget {
 
 /** The component-layer callbacks the engine reports through. */
 export interface TmGridEngineHost<T = unknown> {
-  /** The data writer; absent for a readonly data binding. */
+  /**
+   * The data writer; absent for a readonly data binding. The engine reads it
+   * at each operation, so a getter may follow a binding that changes.
+   */
   readonly writer?: TmGridModelWriter<T>;
   /** Semantic events to localize and announce. */
   onNotice?(notice: TmGridNotice): void;

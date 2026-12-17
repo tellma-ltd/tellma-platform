@@ -45,7 +45,8 @@ import { TmPageActionBar } from './tm-page-action-bar';
 // alone among the badges, the action bar's buttons in order, its menu in
 // the host's groups with the record's actions registered without a toolbar,
 // its labels from md and its below-sm move, its places held before its code
-// lands at each width and its offline fallback, a refused icon-only
+// lands at each width and its offline fallback, from the start or after
+// it drew, a refused icon-only
 // button's name, Save and Cancel only in edit mode and Refresh only in view
 // mode, focus after them, and Mod+S held from the browser in view mode); a
 // hatch that edits on its own route (no Edit, no edit mode, its drafts left
@@ -61,6 +62,9 @@ interface TmDeferBlockInternals {
   /** The block as the fixture holds it. */
   readonly block: { readonly lContainer: readonly unknown[] };
 }
+
+/** Angular's container header size (its `CONTAINER_HEADER_OFFSET`): a block's rendered view comes after it. */
+const CONTAINER_HEADER_OFFSET = 10;
 
 /** What the test hatch registers of its own, set before each test opens it. */
 const setup = { refresh: false, extra: false, band: true, aside: false, edit: false, refused: false, menu: true };
@@ -192,8 +196,44 @@ class TmTestStudioPage {
   readonly layout: typeof TmTestStudioLayout = TmTestStudioLayout;
 }
 
+/** The header the studio's hatch page asks for; a test that sets it puts it back. */
+const hatchHeader = signal<'standard' | 'compact'>('standard');
+
+/** A studio's page that renders its layout as a hatch, with a crumb back to the customer's own page. */
+@Component({
+  selector: 'tm-test-studio-hatch-page',
+  imports: [TmDetailsPage],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<tm-details-page [source]="source" [layout]="layout" hatch [header]="header()" [crumb]="crumb()" />`,
+})
+class TmTestStudioHatchPage {
+  /** The header the page asks for. */
+  readonly header = hatchHeader.asReadonly();
+
+  /** The customer's id, from the route. */
+  readonly id: InputSignal<string> = input.required<string>();
+
+  /** The customer, read and written as its routed page does. */
+  readonly source: TmDetailsSource<unknown> = tmEntitySource(
+    inject(TmEntities).get('acme.Customer'),
+    computed(() => Number(this.id())),
+  ) as TmDetailsSource<unknown>;
+
+  /** The layout. */
+  readonly layout: typeof TmTestStudioLayout = TmTestStudioLayout;
+
+  /** The app's URLs. */
+  readonly #urls = inject(TmUrls);
+
+  /** The crumb: the customer's own page, labelled with its title. */
+  readonly crumb = computed(() => ({ url: this.#urls.details('acme.Customer', Number(this.id())) }));
+}
+
 /** How many times the plain page's actions ran, by id. */
 const ran: string[] = [];
+
+/** Whether the plain page's Export, a toggle, is pressed. */
+const exportPressed = signal(false);
 
 /** A coded page outside the details host: its own header with the action bar over its own page context and actions, its menu ones unless the setup drops them. */
 @Component({
@@ -233,6 +273,7 @@ class TmTestPlainPage {
         id: `report.${name}`,
         labelKey: `tm.testHatch.${name}`,
         ...(name === 'refresh' && { icon: 'refresh-cw' }),
+        ...(name === 'export' && { pressed: exportPressed }),
         group,
         order,
         enabled: signal(true),
@@ -329,6 +370,7 @@ describe("the details page's hatch", () => {
       customer: { details: { page: tmLoadTestPage, ...details } },
       pages: [
         tmPage('customer-studio/:id', { component: () => Promise.resolve(TmTestStudioPage), titleKey: 'Name' }),
+        tmPage('customer-hatch/:id', { component: () => Promise.resolve(TmTestStudioHatchPage), titleKey: 'Name' }),
         tmPage('aging', { component: () => Promise.resolve(TmTestPlainPage), titleKey: 'Name' }),
       ],
     });
@@ -407,7 +449,12 @@ describe("the details page's hatch", () => {
     const collect = async (found: readonly DeferBlockFixture[]): Promise<void> => {
       for (const block of found) {
         blocks.push(block);
-        await collect(await block.getDeferBlocks());
+        // A block that renders nothing in its state (the bar's, which has no placeholder) holds no view past its
+        // container's header, and so no blocks either. Angular's DeferBlockFixture.getDeferBlocks checks the
+        // length with >= where it means >, and then reads that missing view; this guard can go once it reads >.
+        if ((block as unknown as TmDeferBlockInternals).block.lContainer.length > CONTAINER_HEADER_OFFSET) {
+          await collect(await block.getDeferBlocks());
+        }
       }
     };
     await collect(await rig.router.fixture.getDeferBlocks());
@@ -713,8 +760,41 @@ describe("the details page's hatch", () => {
       await tmSettle();
       expect(document.querySelector('tm-page-action-bar-view')).not.toBeNull();
       expect(visible()).toHaveLength(shown);
+      // Once the view has drawn, the page holds its buttons alone.
+      expect(document.querySelectorAll('tm-page-action-bar .tm-page-action-bar__more')).toHaveLength(1);
       const drawn = end();
       expect([drawn.left, drawn.width]).toEqual([held.left, held.width]);
+    });
+
+    it("shows the live buttons alone, in the stand-in's place, when the bar's code fails before it ever drew", async () => {
+      setup.extra = true;
+      await browser.viewport(1280, 900);
+      // Every deferred block holds its placeholder until the test renders it, so the view never draws.
+      await start({ header: 'compact' }, DeferBlockBehavior.Manual);
+      await open('/17/customers/5');
+      const block = await barBlock();
+      const end = (): DOMRect => document.querySelector('.tm-page-header__title-row > .tm-page-header__end')!.getBoundingClientRect();
+      const shown = <T extends Element>(selector: string): T[] =>
+        [...document.querySelectorAll<T>(`tm-page-action-bar ${selector}`)].filter((element) => element.getClientRects().length > 0);
+      await tmSettle();
+      const held = end();
+      const standin = shown<HTMLButtonElement>('.tm-page-action-bar__button').map((button) => button.getAttribute('aria-label'));
+
+      await block.render(DeferBlockState.Error);
+      await tmSettle();
+      // The live fallback's buttons, in the stand-in's order, usable, each naming its action.
+      const live = shown<HTMLButtonElement>('.tm-page-action-bar__button');
+      expect(live.map((button) => button.getAttribute('aria-label'))).toEqual(standin);
+      expect(live.map((button) => [button.disabled, button.hasAttribute('data-tm-action')])).toEqual(Array(standin.length).fill([false, true]));
+      // One More trigger shows, the live one, which says why it is disabled.
+      const more = shown<HTMLButtonElement>('.tm-page-action-bar__more');
+      expect(more).toHaveLength(1);
+      expect([more[0]!.disabled, more[0]!.getAttribute('aria-disabled')]).toEqual([false, 'true']);
+      // The stand-in stays in the DOM, hidden: the view that would drop it never drew.
+      const span = document.querySelector('tm-page-action-bar .tm-page-action-bar__standin');
+      expect([span !== null, span?.getClientRects().length]).toEqual([true, 0]);
+      const after = end();
+      expect([after.left, after.width]).toEqual([held.left, held.width]);
     });
 
     it("keeps Save and Cancel usable, and says why the menu is disabled, when the bar's code cannot load", async () => {
@@ -793,6 +873,41 @@ describe("the details page's hatch", () => {
       expect(await page.getButton('edit')).toBeNull();
     });
 
+    it("renders a source page's hatch as the whole body region, under a crumb back to the record's own page", async () => {
+      await start({ edit: 'page' });
+      await TestBed.inject(Router).navigateByUrl('/17/customer-hatch/5');
+      await tmSettleUntil(() => TmTestStudioLayout.latest?.details.status() === 'ready', 'the studio lands');
+      const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmDetailsPageHarness);
+
+      expect(document.querySelector('.tm-details__band--hatch .tm-test-studio')).not.toBeNull();
+      expect([await page.getCrumb(), await page.getCrumbHref()]).toEqual([await page.getTitle(), '/17/customers/5']);
+    });
+
+    it('gives a source page the compact header it asks for: its title row ends in the action bar, with no toolbar', async () => {
+      hatchHeader.set('compact');
+      try {
+        await start({ edit: 'page' });
+        await TestBed.inject(Router).navigateByUrl('/17/customer-hatch/5');
+        await tmSettleUntil(() => TmTestStudioLayout.latest?.details.status() === 'ready', 'the studio lands');
+        expect([document.querySelector('tm-details-frame tm-page-action-bar') !== null, document.querySelector('.tm-details__group')]).toEqual([true, null]);
+      } finally {
+        hatchHeader.set('standard');
+      }
+    });
+
+    it('enters edit mode quietly when the layout asks: nothing announced, and focus left where it was', async () => {
+      await start({ edit: 'page' });
+      await TestBed.inject(Router).navigateByUrl('/17/customer-hatch/5');
+      await tmSettleUntil(() => TmTestStudioLayout.latest?.details.status() === 'ready', 'the studio lands');
+      const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmDetailsPageHarness);
+      const before = document.activeElement;
+      const status = await page.getStatus();
+
+      TmTestStudioLayout.latest!.details.edit({ quiet: true });
+      await tmSettle();
+      expect([TmTestStudioLayout.latest!.details.mode(), await page.getStatus(), document.activeElement]).toEqual(['edit', status, before]);
+    });
+
     it('still enters edit mode in a source page over the same entity on another route', async () => {
       await start({ edit: 'page' });
       await TestBed.inject(Router).navigateByUrl('/17/customer-studio/5');
@@ -844,6 +959,20 @@ describe("the details page's hatch", () => {
       await menu.clickItem('Share');
       await tmSettle();
       expect(ran).toEqual(['export', 'share']);
+    });
+
+    it("marks a toggle's button pressed, and leaves a plain button unmarked", async () => {
+      exportPressed.set(false);
+      await start({});
+      await TestBed.inject(Router).navigateByUrl('/17/aging');
+      await tmSettleUntil(() => document.querySelector('tm-page-action-bar-view') !== null, 'the bar loads');
+      const button = (id: string): HTMLElement => document.querySelector<HTMLElement>(`tm-page-action-bar-view [data-tm-action="${id}"]`)!;
+
+      expect(button('report.export').getAttribute('aria-pressed')).toBe('false');
+      expect(button('report.refresh').hasAttribute('aria-pressed')).toBe(false);
+      exportPressed.set(true);
+      await tmSettle();
+      expect(button('report.export').getAttribute('aria-pressed')).toBe('true');
     });
 
     it("keeps the More actions trigger's place, disabled, when the page has no menu actions", async () => {

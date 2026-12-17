@@ -191,9 +191,9 @@ function startOf(row: unknown): string | null {
       block-size: 100%;
     }
 
-    /* An ended membership's Period, muted. */
+    /* An ended membership's Period, muted with the secondary ink, which still meets AA contrast. */
     .tm-user-memberships__expired {
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
 
     .tm-user-memberships__hint {
@@ -411,13 +411,21 @@ export class TmUserMemberships {
   /** How a window's words are written, in the active language, the display zone and the calendar. */
   readonly #words: Signal<TmMembershipWindowWords> = ɵinjectTmMembershipWindowWords();
 
-  /** The Period's words of a row, as the cell shows, copies and finds them; made anew at each boundary and switch. */
+  /**
+   * The Period's words of a row, as the cell shows, copies and finds them;
+   * made anew at each boundary and switch, so every cell draws again. Each
+   * call reads the clock as it writes the words: a window committed after
+   * the function was made starts at the commit's minute, which a clock read
+   * earlier could still be before, and the window would then read as
+   * scheduled until its end.
+   */
   protected readonly period = computed(() => {
     this.#boundary();
     const words = this.#words();
-    const now = this.#now();
-    return (value: unknown, row: unknown): string =>
-      tmMembershipWindowText(tmMembershipWindowAt({ startsAt: startOf(row), endsAt: bound(value) }, now), now, words);
+    return (value: unknown, row: unknown): string => {
+      const now = this.#now();
+      return tmMembershipWindowText(tmMembershipWindowAt({ startsAt: startOf(row), endsAt: bound(value) }, now), now, words);
+    };
   });
 
   /** What the grid displays, for the page context: its columns and its rows. */

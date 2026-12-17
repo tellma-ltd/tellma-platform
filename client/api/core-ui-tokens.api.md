@@ -195,6 +195,7 @@ export interface TmTokens {
             readonly labelGapSm: string;
             readonly labelGapLg: string;
             readonly labelFontSize: string;
+            readonly labelLineHeight: TmTokenValue;
             readonly hintFontSize: TmTokenValue;
             readonly errorIconSize: string;
             readonly optionHeight: string;

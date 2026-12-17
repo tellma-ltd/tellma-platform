@@ -25,6 +25,22 @@ import { TmGridBase } from './tm-grid-base';
  * </tm-grid>
  * ```
  *
+ * Two inherited custom properties fit the grid to a page that runs it edge
+ * to edge: `--tm-grid-radius` rounds its corners (default `--radius-sm`),
+ * and `--tm-grid-fill` paints what the rows leave empty under the last row
+ * (default transparent).
+ *
+ * In a row-activation grid the active row always carries its accent bar;
+ * its tint shows only while the keys move it: while the grid holds focus,
+ * or while its host carries the class `tm-grid--keyed`, which a page sets
+ * when its own keys drive the grid from where focus rests (a search field
+ * bound with `tmGridDriver`, say). A list that relies on that tint to mark
+ * the keys' place sets the class `tm-grid--no-range` to hide the range: the
+ * active cell's ring and the range fill. A copy still copies the range.
+ *
+ * A double-click on a column's resize handle undoes every resize, as
+ * `resetColumnWidths()` does.
+ *
  * @tmGroup grid
  * @tmA11yNotes The container is `role="grid"` with full `aria-rowcount`/
  *   `aria-colcount` over the virtualized model; the active cell holds real

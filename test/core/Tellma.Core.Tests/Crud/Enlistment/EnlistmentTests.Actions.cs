@@ -13,6 +13,8 @@ using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud.Enlistment;
 using Tellma.Core.Crud.Save;
+using Tellma.Core.Data;
+using Tellma.Core.Data.Batches;
 using Tellma.Core.Provisioning;
 using Tellma.Core.Tests.Crud.Scripted;
 
@@ -22,8 +24,9 @@ namespace Tellma.Core.Tests.Crud.Enlistment
     ///     The API action invoker and the open frames: the registry's descriptor alone, the securable
     ///     or the member check before the method, the body's annotations, the interceptors in
     ///     registration order around the method inside its frame; a frame that persists its own
-    ///     enlistments once, a self-pair from its own action, a job's frame appending its groups to
-    ///     the completion batch it is handed, and a provisioning step's frame persisting its own.
+    ///     enlistments once, and runs their announcements once when only the probe proved its
+    ///     commit, a self-pair from its own action, a job's frame appending its groups to the
+    ///     completion batch it is handed, and a provisioning step's frame persisting its own.
     /// </summary>
     public sealed partial class EnlistmentTests
     {
@@ -124,6 +127,32 @@ namespace Tellma.Core.Tests.Crud.Enlistment
             Assert.Equal((Committed, Committed), (outcome!.Stamp, order.ModifiedAt));
             Assert.Contains("persists once", again!.Message, StringComparison.Ordinal);
             Assert.Equal([EnlistmentModel.Orders], _hooks.Committed);
+        }
+
+        [Fact]
+        public async Task An_open_frames_persist_whose_commit_only_the_probe_proved_runs_the_announcements_its_groups_registered_once()
+        {
+            List<string> announced = [];
+            _hooks.NoteContribute = (_, context) =>
+            {
+                Assert.IsAssignableFrom<IBatchProvenCommit>(context.Batch).OnCommitProven(() => announced.Add(context.Entities[0].Text!));
+                return Task.CompletedTask;
+            };
+            _hooks.Stamp = async (service, host, body, cancellationToken) =>
+            {
+                _ = await service.EnlistSaveAsync(host, [Note("proven")]);
+                _ = await host.PersistAsync(cancellationToken);
+                return body.Name!;
+            };
+
+            // --- An open frame whose one persist commits, its response lost: the group's announcement, once ---
+            _ = _rig.Script.OnExecute(static (batch, _) => batch.Purpose == BatchPurpose.Persist
+                ? Task.FromException(new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), CommitVerdict.Committed))
+                : Task.CompletedTask);
+            _ = await InvokeAsync(EnlistmentModel.Stamp, new EnStamp { Name = "ab" });
+
+            Assert.Equal(["proven"], announced);
+            _ = Assert.Single(Persists);
         }
 
         [Fact]

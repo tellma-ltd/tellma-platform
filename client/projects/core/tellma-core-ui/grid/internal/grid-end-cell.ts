@@ -27,8 +27,11 @@ import type { ɵTmGridRowVm, ɵTmGridViewCore } from './grid-core';
   // with the row's context. A placeholder (no template) renders empty.
   template: `@if (row(); as row) {
       @if (row.endCtx; as ctx) {
-        <!-- Keyed by the row, so a re-bound row element never hands one row's view to another. -->
-        @for (key of [row.rowKey]; track key) {
+        <!-- Keyed by the row, so a re-bound row element never hands one row's view to another.
+             Tracked by a property, not the item: a new row's view is the
+             point here, not the costly mistake an identity track's warning
+             takes it for. -->
+        @for (keyed of [{ key: row.rowKey }]; track keyed.key) {
           <ng-container [ngTemplateOutlet]="core().rowEndDef()!.template" [ngTemplateOutletContext]="ctx" />
         }
       }

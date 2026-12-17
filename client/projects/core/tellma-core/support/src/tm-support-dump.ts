@@ -27,6 +27,8 @@ import {
 import type { TmPageContextSnapshot } from '@tellma/core/page-snapshot';
 import { TmTheme } from '@tellma/core-ui';
 
+import { tmSaveBlob } from './tm-download';
+
 // The support dump (spec 0026 §10): one JSON document describing the tab at
 // a moment, built from the snapshot the support facade took in the user's
 // press. Everything but the device's storage estimate and the worker's
@@ -51,9 +53,6 @@ const SECTION_MAX_BYTES = 65_536;
 
 /** How long the storage estimate and the worker's version may take, in milliseconds. */
 const SLOW_READ_MS = 200;
-
-/** How long the file's object URL outlives the click, in milliseconds: long enough for any browser to start the download. */
-const REVOKE_MS = 40_000;
 
 /** The page contexts of a dump. */
 export interface TmSupportDumpContexts {
@@ -444,15 +443,6 @@ export function tmSupportDumpFileName(dump: Pick<TmSupportDump, 'createdAt' | 'd
  * ```
  */
 export function tmDownloadSupportDump(dump: TmSupportDump, injector: Injector = inject(Injector)): void {
-  const document = injector.get(DOCUMENT);
-  const url = URL.createObjectURL(new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = tmSupportDumpFileName(dump);
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), REVOKE_MS);
+  tmSaveBlob(injector.get(DOCUMENT), new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' }), tmSupportDumpFileName(dump));
   injector.get(TmTelemetry).event('tm.support.dump-downloaded', { pageData: dump.includesPageData });
 }

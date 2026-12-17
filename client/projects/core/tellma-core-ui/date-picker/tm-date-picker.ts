@@ -54,7 +54,7 @@ import { ɵTmDatePopup } from './internal/tm-date-popup';
 
 let nextUniqueId = 0;
 
-/** Air kept between the popup and the window edge when choosing a side. */
+/** Air kept between the popup and the window edge, when choosing a side and when sliding it inside. */
 const POPUP_VIEWPORT_MARGIN = 8;
 
 /**
@@ -275,6 +275,11 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     // opens under the text it edits — a right-aligned grid column gets a
     // right-aligned popup instead of one hanging off the far side.
     positions: () => [tmLogicalPositions(this.popupSide(), this.popupAlign())[0]],
+    // A field near the window's inline end (a filter popover at the page's
+    // edge) would hang the calendar past it: it slides back inside, keeping
+    // the same air from the edge as the side's choice.
+    keepOnScreen: true,
+    viewportMargin: POPUP_VIEWPORT_MARGIN,
     remeasure: 'macrotask',
   });
 
@@ -385,8 +390,9 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
   /**
    * The parse errors of the typed text (the `parse` kind), whether or not
    * the picker is bound: a composite that hosts the picker (a date range, a
-   * date-time field) reads them to report them as its own.
-   * @internal Read by the library's own composites only.
+   * date-time field) reads them to report them as its own, and a host that
+   * reads only the value reads them to tell unreadable text from none.
+   * @internal Read by the library's own composites and the platform's own hosts only.
    */
   readonly ɵparseErrors: Signal<readonly ValidationError.WithoutFieldTree[]> =
     this.rawText.parseErrors;

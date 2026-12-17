@@ -10,19 +10,16 @@ import type { TmId } from '../json/tm-json';
 import { TmUrls } from '../urls/tm-urls';
 import type { TmAttentionPageBodies } from './tm-attention-page-declarations';
 
-// The Assignments page (spec 0028 §10.4), declared apart from the other
-// attention pages so that nothing the primary loads imports it: a declaration
-// registers itself when its module runs, so the bundler keeps one that sits
-// in a loaded module even when nothing reads it. It joins the core feature
-// once the server composes the assignments' entity, which the merge and the
-// build's configuration check would otherwise refuse as unknown; until then
-// only its spec imports it, which also keeps its tab labels, Core's shared
-// resources, spelled in client source.
+// The Assignments page (spec 0028 §10.4), a member of the core feature now
+// that the server composes the assignments' stack. It keeps a module of its
+// own, apart from the other attention pages, so that its target cell's body
+// stays in `/attention-pages` and the declaration is all the primary carries.
+// The stack's two API actions serve the tray and the home lists, never a
+// page: listing them here says they are left out on purpose.
 
 /**
  * The Assignments page: the open work assigned to the user and by the
  * user, and every assignment the user may read; a row opens its target.
- * Not yet in the core feature.
  */
 export const tmAssignments = tmEntity('core.Assignment', {
   columns: [
@@ -44,4 +41,6 @@ export const tmAssignments = tmEntity('core.Assignment', {
     { key: 'all', labelKey: 'Core_Assignment_Tab_All' },
   ],
   rowLink: (row: TmPlanRow) => inject(TmUrls).target(String(row.get('Resource')), row.get('TargetId') as TmId),
+  // The tray's and the home lists' reads and marks, which no page offers.
+  actions: [{ name: 'summary' }, { name: 'seen' }],
 });

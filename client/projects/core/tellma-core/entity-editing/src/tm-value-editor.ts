@@ -48,10 +48,11 @@ import { TmNumber } from '@tellma/core-ui/number';
 import { TmOption, TmSelect } from '@tellma/core-ui/select';
 import { TmMultiSelect } from '@tellma/core-ui/multi-select';
 import { TmProgressRing } from '@tellma/core-ui/progress-ring';
-import { ɵtmByteSize, ɵtmCropCoverSquare, tmCheckBlobFile, TmFormats, ɵtmEditorKind, ɵtmParseExact, type ɵTmEditorKind } from '@tellma/core/entity';
+import { ɵtmByteSize, tmCheckBlobFile, TmFormats, ɵtmEditorKind, ɵtmParseExact, type ɵTmEditorKind } from '@tellma/core/entity';
 import { tmUploadFailure, TmUploads } from '@tellma/core/uploads';
 
 import { ɵTmExactBinding } from './tm-exact-binding';
+import { tmCropCoverSquare } from './tm-image-crop';
 import { ɵTmFormFieldDelegate } from './tm-form-field-delegate';
 import { TmEntityField } from './tm-entity-field';
 import { TmEntityMultiField } from './tm-entity-multi-field';
@@ -555,7 +556,7 @@ export class TmValueEditor {
     }
     let image: Blob;
     try {
-      image = policy.image === null ? edit.blob : await ɵtmCropCoverSquare(edit.blob, edit.fit, policy.image);
+      image = policy.image === null ? edit.blob : await tmCropCoverSquare(edit.blob, edit.fit, policy.image);
     } catch {
       this.#fail('fileType', 'tm.value.fileType');
       return;

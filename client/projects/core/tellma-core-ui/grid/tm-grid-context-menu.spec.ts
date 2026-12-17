@@ -69,9 +69,21 @@ function tick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 20));
 }
 
-/** Resolves once the browser is idle, after the view's own idle request. */
-function idle(): Promise<void> {
-  return new Promise((resolve) => requestIdleCallback(() => resolve()));
+/**
+ * Waits until a condition holds, a short tick at a time, and fails with what
+ * was awaited past a deadline well inside the test's own timeout.
+ *
+ * @param condition - The condition.
+ * @param what - What is awaited, for the failure.
+ */
+async function until(condition: () => boolean, what: string): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (!condition()) {
+    if (Date.now() > deadline) {
+      throw new Error(`Timed out waiting until ${what}.`);
+    }
+    await tick();
+  }
 }
 
 /**
@@ -86,8 +98,7 @@ async function realParts(): Promise<ɵTmGridDeferredParts> {
 
 /**
  * Mounts the host with a loader whose loads the test settles, and waits until
- * the view's idle load has asked for the chunk (a load in flight keeps the
- * fixture unstable, as a deferred block's does).
+ * the view has rendered its rows and its idle load has asked for the chunk.
  *
  * @returns The fixture, the scroller, a data cell and the loads asked for.
  */
@@ -101,10 +112,14 @@ async function setup(): Promise<{
   const loader: ɵTmGridDeferredLoader = () => new Promise((resolve, reject) => loads.push({ resolve, reject }));
   TestBed.configureTestingModule({ providers: [provideTellmaUi(), { provide: ɵTM_GRID_DEFERRED, useValue: loader }] });
   const fixture = TestBed.createComponent(MenuHost);
-  await stable(fixture);
-  await idle();
+  // The view asks for the chunk once the browser is idle after its first render, and the load,
+  // which the test holds, keeps the fixture from settling, as a deferred block's does. Waiting for
+  // stability first would race that request: when the browser goes idle before the fixture has
+  // settled, as on a busy machine, it never settles. So the wait is for the request itself.
+  const host = fixture.nativeElement as HTMLElement;
+  await until(() => loads.length === 1 && host.querySelector('.tm-grid__scroller [data-tm-cell]') !== null, 'the view renders its rows and asks for the chunk');
   await tick();
-  const scroller = (fixture.nativeElement as HTMLElement).querySelector('.tm-grid__scroller') as HTMLElement;
+  const scroller = host.querySelector('.tm-grid__scroller') as HTMLElement;
   const cell = scroller.querySelector('[data-tm-cell]') as HTMLElement;
   return { fixture, scroller, cell, loads };
 }

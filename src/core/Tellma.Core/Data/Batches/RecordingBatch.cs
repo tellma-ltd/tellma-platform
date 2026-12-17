@@ -124,6 +124,14 @@ namespace Tellma.Core.Data.Batches
         }
 
         /// <inheritdoc />
+        /// <exception cref="InvalidOperationException">Set by a participant: the pipeline owns the timeout.</exception>
+        public TimeSpan? CommandTimeout
+        {
+            get => _inner?.CommandTimeout;
+            set => throw new InvalidOperationException("A persist participant appends to the operation's batch; its timeout is the pipeline's.");
+        }
+
+        /// <inheritdoc />
         public IReadOnlySet<TableName> WrittenTables => _inner?.WrittenTables ?? NoTables;
 
         /// <inheritdoc />
@@ -349,6 +357,13 @@ namespace Tellma.Core.Data.Batches
         public Task<BatchOutcome> ExecuteAsync(CancellationToken cancellationToken = default)
         {
             throw new InvalidOperationException("A persist participant appends to the operation's batch; the pipeline executes it once every participant returned.");
+        }
+
+        /// <inheritdoc />
+        /// <exception cref="InvalidOperationException">Always: the view is never sent, and the pipeline runs the announcements of the batch it executed.</exception>
+        public void RunProvenCommitCallbacks(Action<Delegate, Exception> failed)
+        {
+            throw new InvalidOperationException("A persist participant's view is never sent; the pipeline runs the announcements of the batch it executed once the probe proved its commit.");
         }
 
         /// <summary>

@@ -227,8 +227,29 @@ namespace Tellma.Core.Abstractions.Tests.Validation
             ActionContext<Widget, int> action = Action();
 
             _ = Assert.Throws<NotSupportedException>(() => action.Notify(new NotificationRequest("widget.archived", [1], null, null, null, null, null)));
+            _ = Assert.Throws<NotSupportedException>(() => action.Notify([new NotificationRequest("widget.archived", [1], null, null, null, null, null)]));
+            _ = Assert.Throws<ArgumentNullException>(() => action.Notify((IReadOnlyList<NotificationRequest>)null!));
             _ = Assert.Throws<NotSupportedException>(() => action.Withdraw(new WithdrawRequest("widget:1")));
             _ = Assert.Throws<NotSupportedException>(() => action.Assignments);
+        }
+
+        [Fact]
+        public void An_action_context_copies_a_list_of_notifications_so_the_caller_may_reuse_it()
+        {
+            (INotifier notifier, RecordingProxy recorder) = RecordingProxy.For<INotifier>();
+            ActionContext<Widget, int> action = Action(notifier);
+            NotificationRequest first = new("widget.archived", [1], null, "Widget", 1, null, null);
+            NotificationRequest second = first with { TargetId = 2 };
+
+            // --- One list raised, emptied and refilled: each call keeps what the list held when it was made
+            List<NotificationRequest> chunk = [first];
+            action.Notify(chunk);
+            chunk.Clear();
+            chunk.Add(second);
+            action.Notify(chunk);
+
+            Assert.Equal([first], (IEnumerable<NotificationRequest>)recorder.Calls[0].Arguments[1]!);
+            Assert.Equal([second], (IEnumerable<NotificationRequest>)recorder.Calls[1].Arguments[1]!);
         }
 
         /// <summary>A delete context over one id, its rows not yet loaded.</summary>
@@ -254,8 +275,9 @@ namespace Tellma.Core.Abstractions.Tests.Validation
         }
 
         /// <summary>An action context over one id, its rows not yet loaded.</summary>
+        /// <param name="notifier">The scope's notifier; null for a host that registers none.</param>
         /// <returns>The context.</returns>
-        private static ActionContext<Widget, int> Action()
+        private static ActionContext<Widget, int> Action(INotifier? notifier = null)
         {
             return new ActionContext<Widget, int>
             {
@@ -265,6 +287,7 @@ namespace Tellma.Core.Abstractions.Tests.Validation
                 Errors = new ValidationErrors<Widget>(),
                 Batch = CrudTestItems.UnusedBatch(),
                 Host = CrudTestItems.ForeignHost(),
+                Notifier = notifier,
             };
         }
     }

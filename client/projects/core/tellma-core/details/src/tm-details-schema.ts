@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { resource, type Signal, signal } from '@angular/core';
+import { effect, resource, type Signal, signal } from '@angular/core';
 import {
   applyEach,
   type FieldTree,
@@ -36,7 +36,7 @@ export interface TmDetailsServerError {
   readonly segments: readonly (string | number)[];
   /** The node's value when the error was recorded; the error shows while the node holds it. */
   readonly value: unknown;
-  /** The error, with its message. */
+  /** The error, with its message; a server's also carries the item's `code` and `arguments`, such as a document's `pointer`. */
   readonly error: ValidationError.WithoutFieldTree;
 }
 
@@ -195,13 +195,23 @@ function propertyRules(path: SchemaPath<unknown>, property: TmPropertyDescriptor
         const key = pathKeys().join('.');
         return uploads.running().has(key) ? key : undefined;
       },
-      factory: (params) =>
-        // Never settles: the field is pending until the upload leaves the running set, which idles the resource.
-        resource({
-          params: () => params(),
+      factory: (params) => {
+        // The params turn undefined once the upload leaves the running set, which idles the
+        // resource but does not abort the load in flight: this watch, the form's for the field,
+        // settles it then, or its pending task would keep the application unstable until the
+        // form's end. An abort (another upload on the path, or the form's end) rejects it; the
+        // resource discards an aborted load, so what it rejects with is never read.
+        let settle: (() => void) | undefined;
+        effect(() => params() ?? settle?.());
+        return resource({
+          params,
           loader: ({ abortSignal }) =>
-            new Promise<undefined>((_resolve, reject) => abortSignal.addEventListener('abort', () => reject(abortSignal.reason as Error))),
-        }),
+            new Promise<void>((resolve, reject) => {
+              settle = resolve;
+              abortSignal.onabort = reject;
+            }),
+        });
+      },
       onSuccess: () => undefined,
       onError: () => undefined,
     });

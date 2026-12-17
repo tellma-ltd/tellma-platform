@@ -111,9 +111,19 @@ export interface TmActionConfirmation {
 export interface TmActionField {
     readonly labelFallback?: string;
     readonly labelKey: string;
+    readonly multilingual?: {
+        readonly group: string;
+        readonly slot: 1 | 2 | 3;
+    };
     readonly name: string;
     readonly required: boolean;
     readonly value: TmValueDescriptor;
+}
+
+// @public
+export interface TmActionFieldDescriptor extends TmActionField {
+    readonly contentDir?: 'ltr' | 'rtl';
+    readonly label: Signal<string>;
 }
 
 // @public
@@ -258,6 +268,11 @@ export class TmAppVersion {
 }
 
 // @public
+export interface TmAssignmentsSeenResult {
+    readonly seenAt: string;
+}
+
+// @public
 export interface TmAssignmentsSummary {
     readonly latest: readonly TmEntityType<'core.Assignment'>[];
     readonly latestByMe: readonly TmEntityType<'core.Assignment'>[];
@@ -267,6 +282,9 @@ export interface TmAssignmentsSummary {
     readonly related: Readonly<Record<string, readonly TmJson[]>>;
     readonly seenAt?: string;
 }
+
+// @public
+export type TmBadgeTones = Readonly<Record<string, TmBadgeTone>>;
 
 // @public
 export type TmBannerLevel = 1 | 2 | 3 | 4 | 5;
@@ -526,10 +544,11 @@ export interface TmCodedReportPatch {
 }
 
 // @public
-export type TmCodedReportRun = (api: never, args: TmReportArgs, options: {
+export type TmCodedReportRun = (api: TmApi, args: TmReportArgs, options: {
     readonly signal: AbortSignal;
     readonly priority?: 'low';
-}) => Promise<unknown>;
+    readonly background?: boolean;
+}) => Promise<TmReportResult>;
 
 // @public
 export type TmColumnInput<N extends string> = TmPath<N> | {
@@ -542,6 +561,7 @@ export type TmColumnInput<N extends string> = TmPath<N> | {
     readonly width?: number;
     readonly select?: readonly TmPath<N>[];
     readonly filter?: string;
+    readonly queryable?: false;
 };
 
 // @public
@@ -599,12 +619,24 @@ export type TmCustomFilterDeclaration = ({
 };
 
 // @public
+export type TmDashboardParameter = Omit<TmReportParameter, 'default' | 'hasDefault' | 'integer'>;
+
+// @public
+export const tmDashboards: TmEntityDeclaration;
+
+// @public
+export interface TmDashboardView {
+    readonly widgets: readonly TmDashboardWidgetView[];
+}
+
+// @public
 export interface TmDashboardWidgetModel {
     readonly description?: TmTextSlots;
     readonly descriptionKey?: string;
     readonly h: number;
     readonly key: string;
     readonly refreshMinutes?: number | null;
+    readonly report?: TmReportRef;
     readonly settings?: TmJson;
     readonly title?: TmTextSlots;
     readonly titleKey?: string;
@@ -612,6 +644,16 @@ export interface TmDashboardWidgetModel {
     readonly w: number;
     readonly x: number;
     readonly y: number;
+}
+
+// @public
+export interface TmDashboardWidgetView {
+    readonly missingAccess: {
+        readonly resource: string;
+        readonly action: string;
+    } | null;
+    readonly report: TmWidgetReportSummary | null;
+    readonly widgetId: number;
 }
 
 // @public
@@ -860,6 +902,7 @@ export interface TmEntityActionDeclaration<N extends string> {
 // @public
 export interface TmEntityActionDescriptor extends TmActionMetadata {
     readonly declaration?: TmEntityActionDeclaration<string>;
+    readonly fields?: readonly TmActionFieldDescriptor[];
     readonly label: Signal<string>;
 }
 
@@ -872,12 +915,16 @@ export interface TmEntityDeclaration {
 // @public
 export interface TmEntityDeclarationInput<N extends string = string> {
     readonly actions?: readonly TmEntityActionDeclaration<N>[];
+    readonly badges?: {
+        readonly [P in TmPath<N>]?: TmBadgeTones;
+    };
     readonly beforeSave?: (entity: TmEntityType<N>) => Promise<TmEntityType<N>> | TmEntityType<N>;
     readonly clone?: (copy: TmEntityType<N>, source: TmEntityType<N>) => TmEntityType<N>;
     readonly columns?: readonly TmColumnInput<N>[];
     readonly defaults?: () => Partial<TmEntityType<N>>;
     readonly details?: TmDetailsDeclaration<N> | TmLazyComponent;
     readonly embeds?: readonly string[];
+    readonly emptyKey?: string;
     readonly filters?: readonly TmCustomFilterDeclaration[];
     readonly helpKey?: string;
     readonly icon?: string;
@@ -895,6 +942,7 @@ export interface TmEntityDeclarationInput<N extends string = string> {
         readonly default: TmEntityRules<TmEntityType<N>>;
     }>;
     readonly visibleWhen?: (context: TmNavContext) => boolean;
+    readonly volatile?: boolean;
 }
 
 // @public
@@ -1134,6 +1182,7 @@ export interface TmHubStatus {
 
 // @public
 export interface TmHubStatusMessage {
+    readonly answers?: string | null;
     readonly leaderVisible: boolean;
     readonly since: number;
     readonly status: TmHubState;
@@ -1179,6 +1228,18 @@ export interface TmInboxVerbResult {
     readonly count: number;
     readonly version: TmDecimal;
 }
+
+// @public
+export interface TmInlineReport {
+    readonly document: TmReportDocument;
+    readonly kind: TmReportKind;
+    readonly root: string;
+    readonly title?: string;
+    readonly titleKey?: string;
+}
+
+// @public
+export function tmInlineReport(name: string, report: TmInlineReport): TmReportRef;
 
 // @public
 export class TmInputIdle {
@@ -1336,6 +1397,7 @@ export interface TmLeaderDocument {
 
 // @public
 export interface TmLeaderProbeMessage {
+    readonly id?: string;
     readonly tenantId: number;
     readonly type: 'leader.probe';
 }
@@ -1573,6 +1635,7 @@ export interface TmPageAction {
     readonly labelKey: string;
     readonly order?: number;
     readonly params?: TmJsonSchema;
+    readonly pressed?: Signal<boolean>;
     readonly shortcut?: TmKeys;
 }
 
@@ -1874,6 +1937,49 @@ export interface TmReadOptions {
 export type TmReportArgs = Readonly<Record<string, TmJson>>;
 
 // @public
+export type TmReportArgumentSource = 'Default' | 'Omitted' | 'Supplied';
+
+// @public
+export interface TmReportArgumentValue {
+    readonly key: string;
+    readonly source: TmReportArgumentSource;
+    readonly value?: TmJson;
+}
+
+// @public
+export interface TmReportChart {
+    readonly dimensions: readonly TmReportDimension[];
+    readonly having?: string;
+    readonly measure: TmReportTerm;
+    readonly options?: TmReportChartOptions;
+    readonly order?: 'asc' | 'desc';
+    readonly orderBy?: 'dimension' | 'measure';
+    readonly top?: number;
+    readonly type: TmReportChartType;
+}
+
+// @public
+export interface TmReportChartLayout {
+    readonly options?: TmReportChartOptions;
+    readonly type: TmReportChartType;
+}
+
+// @public
+export interface TmReportChartOptions {
+    readonly labels?: boolean;
+    readonly legend?: 'auto' | 'bottom' | 'end' | 'none' | 'start' | 'top';
+    readonly markers?: boolean;
+    readonly max?: number;
+    readonly min?: number;
+    readonly palette?: 'categorical' | 'diverging' | 'sequential';
+    readonly stack?: 'none' | 'normalized' | 'stacked';
+    readonly thresholds?: readonly TmReportThreshold[];
+}
+
+// @public
+export type TmReportChartType = 'area' | 'bar' | 'card' | 'column' | 'doughnut' | 'line' | 'pie';
+
+// @public
 export interface TmReportChoice {
     readonly label?: string;
     readonly label2?: string;
@@ -1883,7 +1989,98 @@ export interface TmReportChoice {
 }
 
 // @public
+export interface TmReportColumn {
+    readonly axis?: number;
+    readonly blobKind?: string;
+    readonly dimension?: number;
+    readonly display?: TmReportDisplay;
+    readonly entity?: string;
+    readonly expand?: boolean;
+    readonly expression?: string;
+    readonly format?: TmReportFormat;
+    readonly kind: TmReportColumnKind;
+    readonly label?: string;
+    readonly label2?: string;
+    readonly label3?: string;
+    readonly labelKey?: string;
+    readonly order?: 'asc' | 'desc';
+    readonly path?: string;
+    readonly role: TmReportColumnRole;
+    readonly scale?: number;
+    readonly type: TmReportValueType;
+}
+
+// @public
+export type TmReportColumnKind = 'Expression' | 'File' | 'Image' | 'Navigation' | 'Text' | 'Value';
+
+// @public
+export type TmReportColumnRole = 'Attribute' | 'Column' | 'Dimension' | 'Measure';
+
+// @public
+export interface TmReportCube {
+    readonly cells: readonly TmReportCubeCell[];
+    readonly columnLevels: readonly TmReportCubeLevel[];
+    readonly columnMembers: readonly TmReportCubeMember[];
+    readonly rowLevels: readonly TmReportCubeLevel[];
+    readonly rowMembers: readonly TmReportCubeMember[];
+}
+
+// @public
+export type TmReportCubeCell = readonly [row: number, column: number, ...values: TmJson[]];
+
+// @public
+export interface TmReportCubeLevel {
+    readonly dimension: number;
+    readonly level: number;
+}
+
+// @public
+export interface TmReportCubeMember {
+    readonly attributes?: readonly TmJson[];
+    readonly depth: number;
+    readonly dimension: number;
+    readonly display?: TmJson;
+    readonly id: number;
+    readonly key?: TmJson;
+    readonly kind: TmReportCubeMemberKind;
+    readonly level: number;
+    readonly parent?: number;
+}
+
+// @public
+export type TmReportCubeMemberKind = 'Member' | 'None' | 'Phantom' | 'Total';
+
+// @public
+export interface TmReportDimension extends TmReportTerm {
+    readonly attributes?: readonly TmReportTerm[];
+    readonly expand?: boolean;
+    readonly order?: 'asc' | 'desc';
+    readonly tree?: boolean;
+}
+
+// @public
 export type TmReportDisplay = 'bool' | 'date' | 'datetime' | 'enum' | 'instant' | 'integer' | 'month' | 'monthName' | 'number' | 'percent' | 'quarter' | 'text' | 'weekdayName' | 'year';
+
+// @public
+export interface TmReportDocument {
+    readonly chart?: TmReportChart;
+    readonly drillColumns?: readonly string[];
+    readonly filter?: string;
+    readonly formatVersion: 1;
+    readonly list?: TmReportList;
+    readonly parameters?: readonly TmReportParameter[];
+    readonly pivot?: TmReportPivot;
+    readonly summary?: TmReportSummary;
+}
+
+// @public
+export interface TmReportDrill {
+    readonly columns: readonly string[];
+    readonly filter?: string;
+    readonly leavesOnly: boolean;
+    readonly segment: string;
+    readonly terms: readonly (string | null)[];
+}
 
 // @public
 export interface TmReportFormat {
@@ -1899,6 +2096,20 @@ export interface TmReportFormat {
 export type TmReportKind = 'Chart' | 'List' | 'Pivot' | 'Summary';
 
 // @public
+export interface TmReportList {
+    readonly columns: readonly TmReportTerm[];
+    readonly orderBy?: readonly TmReportOrder[];
+    readonly top?: number;
+}
+
+// @public
+export interface TmReportOrder {
+    readonly desc?: boolean;
+    readonly expr?: string;
+    readonly term?: number;
+}
+
+// @public
 export interface TmReportParameter {
     readonly default?: string;
     readonly display?: TmReportDisplay;
@@ -1912,11 +2123,103 @@ export interface TmReportParameter {
     readonly label3?: string;
     readonly labelKey?: string;
     readonly required?: boolean;
-    readonly type: TmReportParameterType;
+    readonly type?: TmReportParameterType;
 }
 
 // @public
 export type TmReportParameterType = 'Bool' | 'Date' | 'DateTime' | 'DateTimeOffset' | 'Guid' | 'Numeric' | 'String';
+
+// @public
+export interface TmReportPivot {
+    readonly columns: readonly TmReportDimension[];
+    readonly columnTotals?: boolean;
+    readonly having?: string;
+    readonly measures: readonly TmReportTerm[];
+    readonly rows: readonly TmReportDimension[];
+    readonly rowTotals?: boolean;
+}
+
+// @public
+export type TmReportRef = {
+    readonly id: number;
+} | {
+    readonly inline: TmInlineReport;
+    readonly name?: string;
+} | {
+    readonly key: string;
+};
+
+// @public
+export interface TmReportResult {
+    readonly arguments: readonly TmReportArgumentValue[];
+    readonly chart?: TmReportChartLayout;
+    readonly columns: readonly TmReportColumn[];
+    readonly cube?: TmReportCube;
+    readonly drill?: TmReportDrill;
+    readonly executedAt: string;
+    readonly id?: number;
+    readonly kind: TmReportKind;
+    readonly root?: string;
+    readonly table?: TmReportTable;
+    readonly title?: string;
+}
+
+// @public
+export interface TmReportRowIdentity {
+    readonly childIdOrdinal?: number;
+    readonly collection?: string;
+    readonly entity: string;
+    readonly idOrdinal: number;
+    readonly ownerEntity?: string;
+    readonly ownerIdOrdinal?: number;
+}
+
+// @public
+export const tmReports: TmEntityDeclaration;
+
+// @public
+export const tmReportStudioPage: TmPageDeclaration;
+
+// @public
+export interface TmReportSummary {
+    readonly columns: readonly TmReportTerm[];
+    readonly having?: string;
+    readonly orderBy?: readonly TmReportOrder[];
+    readonly top?: number;
+    readonly totals?: boolean;
+}
+
+// @public
+export interface TmReportTable {
+    readonly columnOrdinals: readonly (readonly number[])[];
+    readonly count?: number;
+    readonly countCapped: boolean;
+    readonly identity?: TmReportRowIdentity;
+    readonly rows: TmQueryRowSet;
+    readonly totals?: TmQueryRowSet;
+    readonly totalsOmitted: boolean;
+}
+
+// @public
+export interface TmReportTerm {
+    readonly display?: TmReportDisplay;
+    readonly expr?: string;
+    readonly format?: TmReportFormat;
+    readonly label?: string;
+    readonly label2?: string;
+    readonly label3?: string;
+    readonly labelKey?: string;
+    readonly path?: string;
+}
+
+// @public
+export interface TmReportThreshold {
+    readonly tone: 'negative' | 'positive' | 'warning';
+    readonly value: number;
+}
+
+// @public
+export type TmReportValueType = 'Bool' | 'Date' | 'DateTime' | 'DateTimeOffset' | 'Geography' | 'Guid' | 'HierarchyId' | 'Numeric' | 'String';
 
 // @public
 export interface TmRequestEnd {
@@ -2210,6 +2513,9 @@ export type TmSettingValueType = 'Boolean' | 'Date' | 'Decimal' | 'Enum' | 'Guid
 export type TmSettingVisibility = 'Client' | 'Secret' | 'Server';
 
 // @public
+export function tmShareDialog(): TmLazyComponent;
+
+// @public
 export class TmShell {
     constructor();
     readonly immersive: Signal<boolean>;
@@ -2339,6 +2645,9 @@ export class TmSupport {
 }
 
 // @public
+export const tmSupportRequests: TmEntityDeclaration;
+
+// @public
 export type TmSweepRule = 'session-ended' | {
     readonly sessionOtherThan: string;
 } | {
@@ -2359,6 +2668,7 @@ export abstract class TmTabBus {
 
 // @public
 export interface TmTabDeclaration {
+    readonly emptyKey?: string;
     readonly key: string;
     readonly labelKey: string;
     readonly named?: string;
@@ -2464,6 +2774,9 @@ export class TmTitleStrategy extends TitleStrategy {
     static ɵfac: i0.ɵɵFactoryDeclaration<TmTitleStrategy, never>;
     static ɵprov: i0.ɵɵInjectableDeclaration<TmTitleStrategy>;
 }
+
+// @public
+export function tmTransferDialog(): TmLazyComponent;
 
 // @public
 export interface TmUploadOptions {
@@ -2581,6 +2894,22 @@ export interface TmWidgetDefinition {
     readonly requires?: TmSecurableRef;
     readonly settingsEditor?: TmLazyComponent;
     readonly status?: boolean;
+}
+
+// @public
+export interface TmWidgetReportSummary {
+    readonly description?: string | null;
+    readonly description2?: string | null;
+    readonly description3?: string | null;
+    readonly id: number;
+    readonly isActive: boolean;
+    readonly kind: TmReportKind;
+    readonly parameters: readonly TmReportParameter[];
+    readonly readable: boolean;
+    readonly root: string;
+    readonly title: string;
+    readonly title2?: string | null;
+    readonly title3?: string | null;
 }
 
 // @public

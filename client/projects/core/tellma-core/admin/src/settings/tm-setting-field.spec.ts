@@ -92,6 +92,12 @@ interface TmTestRendered {
 }
 
 describe('the settings fields', () => {
+  // The edit side and the keys' own edit controls load once, so a test that waits for the editors does not time
+  // their cold load.
+  beforeAll(async () => {
+    await Promise.all([import('@tellma/core/entity-editing'), import('./tm-setting-field-edit')]);
+  }, 60_000);
+
   /**
    * Starts the app with Read on Sales, and Save when asked.
    *
@@ -248,6 +254,30 @@ describe('the settings fields', () => {
     await routing.setText('{"north": 1}');
     await tmSettle();
     expect(rendered.details.model().entries['acme.sales.routing']).toEqual({ north: 1 });
+  });
+
+  it("sizes the view's value box as the edit side's form field sizes its control", async () => {
+    // The specs load no theme, so the field ladder's heights are set here, each one distinct.
+    const root = document.documentElement.style;
+    const ladder = { '--field-height': '38px', '--field-height-sm': '30px', '--field-height-lg': '48px' };
+    for (const [name, value] of Object.entries(ladder)) {
+      root.setProperty(name, value);
+    }
+    try {
+      await start();
+      const rendered = await render();
+      const host = rendered.fixture.nativeElement as HTMLElement;
+      const height = (selector: string): number =>
+        host.querySelector<HTMLElement>(`[data-tm-setting="acme.sales.defaultCurrencyId"] ${selector}`)!.getBoundingClientRect().height;
+      const viewed = height('.tm-setting-field__box');
+      await edit(rendered);
+      expect(viewed).toBe(height('.tm-form-field__box'));
+      expect(viewed).not.toBe(38);
+    } finally {
+      for (const name of Object.keys(ladder)) {
+        root.removeProperty(name);
+      }
+    }
   });
 
   it("shows the default's text again once Reset to default undoes typed text", async () => {

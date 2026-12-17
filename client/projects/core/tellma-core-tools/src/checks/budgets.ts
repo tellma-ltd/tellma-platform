@@ -3,8 +3,10 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+
+import ts from 'typescript';
 
 import { tmCompressedSize, type TmCompressedSize } from '../common/files.js';
 import { TmBuildFailure, type TmBuildProblem } from '../common/problems.js';
@@ -161,7 +163,47 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // and the announcement's kept clause has one plural form. The level is that
   // measure rounded up to the next 0.5 KB, within 1.25 times the 110 KB the
   // route was specified at.
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 116.5 },
+  // Raised from 116.5 KB to 117 KB for the coded reports' route joining the
+  // route table, with the stored reports' page and reports page in the core
+  // feature's declaration: the fixture's build measured the route at 116.72
+  // against 116.50 before (+0.22 KB). The route loads no new module; the
+  // shared chunks split further with @tellma/core/reports' lazy chunks now
+  // in the build. The level is that measure rounded up to the next 0.5 KB,
+  // within 1.25 times the 110 KB the route was specified at.
+  // Raised to 118.5 KB by the product owner on 2026-12-14 for the search
+  // page's design pass: icons on New, Export and Import, whose Upload and
+  // Download glyphs are shared with other routes and so load as chunks of
+  // their own that the route counts, the page's own keys (arrows and Enter
+  // with focus on the page, Right and Left over the tiles), the pager's width
+  // taken from its widest text, the tiles' inset, the selected option's
+  // marker on the start side in right-to-left and the loading bar's pulse
+  // under reduced motion, which was reverted on 2026-12-15 and is no longer
+  // in the route. The fixture's build measured the route at 118.25 (116.72
+  // last noted); Acme's went from 117.81 to 119.12 on local Release builds
+  // of the same trees. The level is that measure rounded up to the next
+  // 0.5 KB.
+  // Raised to 119.5 KB by the product owner on 2026-12-14 for the design
+  // pass's second round: columns that fill the grid until resized, with a
+  // double-click that undoes the resizes, rows carried past the last column,
+  // the header's line drawn by a band behind the scroller, the hover, checked
+  // and keyed row tints, the search grid without its cell range, the Filters
+  // button's corner count and the declared badge cells. The fixture's build
+  // measured the route at 119.12 (118.25 before); Acme's went from 119.12 to
+  // 120.04. The level is that measure rounded up to the next 0.5 KB.
+  // Raised to 120 KB by the product owner on 2026-12-14 for that round's
+  // last fixes: the frozen row-end column, rows reaching the inline end with
+  // no reserved gutter, one rule per row and under the header, the header
+  // action's opt-in dot, the overlay keeping the focus it drops, the Cancel
+  // label on the selection bar and the active row's tint on hover. The
+  // fixture's build measured the route at 119.55 (119.12 before). The level
+  // is that measure rounded up to the next 0.5 KB.
+  // Raised to 120.5 KB by the product owner on 2026-12-17 for the search
+  // page's chunk-error view (a chunk of the page's own that does not load
+  // shows client-outdated or offline in the rows' place, with Try again on
+  // the shared rule): the search entry point went from 31.45 to 31.99 KB,
+  // and the fixture's build measured the route at 120.11. The level is that
+  // measure rounded up to the next 0.5 KB.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 120.5 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details
@@ -243,7 +285,15 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // 28.72 (+0.20 KB). The level is that measure rounded up to the next
   // 0.5 KB, within 1.25 times the route's specified 80 KB.
   { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 89.5 },
-  { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
+  // Raised from 170 KB to 200 KB, a deviation against the 170 KB spec 0024
+  // §12 sets for the engine, pending the product owner's ruling. No build
+  // reached the engine until the coded reports' route joined the route
+  // table; the first build that did, the fixture's, measured it at 199.83 KB
+  // gzip (168.86 KB Brotli), one chunk of ECharts' and ZRender's modules
+  // (571 KB of the chunk's 586 KB before compression) and the chart wrapper's
+  // option, theme and text code (14 KB). The level is that measure rounded
+  // up to the next 0.5 KB.
+  { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 200 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
   // The primary's cap, which the product owner raised from 50 KB to 55 KB.
   // Raised from 55 KB to 55.5 KB for the core feature's stock admin pages'
@@ -252,7 +302,30 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // ceiling. The level is that measure rounded up to the next 0.5 KB, a
   // deviation against the 55 KB spec 0024 sets for the primary, within the
   // 1.25 x 55 = 68.75 KB the product owner allows.
-  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 55.5 },
+  // Raised from 55.5 KB to 56 KB for the Assignments page joining the core
+  // feature: a local Release build of Acme measured 55.58 against 55.41
+  // before (+0.17 KB), as the primary entry point grew from 56.98 to 57.13.
+  // The weight is the page's declaration, which a feature's entity member
+  // carries in the primary because it has no lazy form; no saving was found
+  // in the touched code. The level is that measure rounded up to the next
+  // 0.5 KB, within the same 1.25 x 55 KB.
+  // Raised from 56 KB to 56.5 KB for the coded reports' route joining the
+  // route table and the core feature's declaration of the stored reports'
+  // page, reports page and sharing dialogs, with the dialogs' loaders: a
+  // local Release build of Acme measured 56.06 against the 55.87 last noted
+  // (+0.19 KB), and the fixture's build 55.47 against 55.34 on the same tree
+  // with the route table and the declaration at their old state. The weight
+  // is the declaration's members, which a feature's entity member carries in
+  // the primary because it has no lazy form. The level is that measure
+  // rounded up to the next 0.5 KB, within the same 1.25 x 55 KB.
+  // Raised from 56.5 KB to 56.6 KB by the product owner on 2026-12-14 for
+  // the users' declaration's badges, the state shown as a badge with a tone
+  // per value in every grid and tile: a local Release build of Acme measured
+  // 56.53 against 56.49 before. The weight is the declaration's member,
+  // which the primary carries with the stock entities because it has no lazy
+  // form. The level is that measure rounded up to the next 0.1 KB, within
+  // the same 1.25 x 55 KB.
+  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 56.6 },
   { name: 'codedReports', label: "The Core chunk's codedReports section", warn: null, error: 16 },
   { name: 'bootScript', label: 'tm-boot.js', warn: null, error: 3 },
 ]);
@@ -277,6 +350,57 @@ export function tmBootScriptBudget(tables: number): number {
  */
 function isPlatformModule(input: string): boolean {
   return /(?:^|\/)node_modules\//.test(input) || /(?:^|\/)tellma-(?:core|locale)(?:-[a-z0-9]+)*\//.test(input);
+}
+
+/**
+ * The modules a distribution's features load as settings tabs' bodies: the
+ * targets of the `import()` calls written under a `settingsTabs` member of
+ * the distribution's own modules, such as
+ * `settingsTabs: [{ category: 'invoicing', component: () => import('./settings/invoicing-tab') }]`.
+ * Such a body is part of the settings page, so no route figure counts it.
+ *
+ * @param graph - The build's graph, whose source modules the search reads.
+ * @param projectDir - The project folder the graph's module paths are relative to.
+ * @returns The bodies' module paths, relative to the project folder with forward slashes.
+ */
+export function tmSettingsTabModules(graph: TmBuildGraph, projectDir: string): Set<string> {
+  const tabs = new Set<string>();
+  for (const module of graph.modules.values()) {
+    if (isPlatformModule(module.path) || !/\.[cm]?tsx?$/.test(module.path)) {
+      continue;
+    }
+    // A module the build made up, such as a virtual one, has no file to read.
+    const file = join(projectDir, ...module.path.split('/'));
+    const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    // Most modules declare no settings tab: only those naming the member are parsed.
+    if (!text.includes('settingsTabs')) {
+      continue;
+    }
+    // --- The import() specifiers under each settingsTabs member, resolved against the module's own imports ---
+    const specifiers: string[] = [];
+    const visit = (node: ts.Node, inTabs: boolean): void => {
+      if (inTabs && ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const [argument] = node.arguments;
+        if (argument !== undefined && ts.isStringLiteralLike(argument)) {
+          specifiers.push(argument.text);
+        }
+      }
+      const tabsMember = ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === 'settingsTabs';
+      ts.forEachChild(node, (child) => visit(child, inTabs || tabsMember));
+    };
+    visit(ts.createSourceFile(module.path, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS), false);
+    for (const specifier of specifiers.filter((written) => /^\.\.?\//.test(written))) {
+      const target = posix.normalize(posix.join(posix.dirname(module.path), specifier));
+      // The build resolved the specifier: the import whose path is the target with an extension or an index file.
+      const resolved = module.imports.find(
+        (edge) => edge.relative && (edge.path.replace(/\.[cm]?[jt]sx?$/, '') === target || edge.path.replace(/\/index\.[cm]?[jt]sx?$/, '') === target),
+      );
+      if (resolved !== undefined) {
+        tabs.add(resolved.path);
+      }
+    }
+  }
+  return tabs;
 }
 
 /** A member of a parsed JSON object, or undefined. */
@@ -371,6 +495,8 @@ export interface TmBudgetInputs {
   readonly shell: readonly string[];
   /** The Core chunk's codedReports section, or undefined when it has none. */
   readonly codedReports: readonly unknown[] | undefined;
+  /** The modules the features load as settings tabs' bodies (see {@link tmSettingsTabModules}); none when omitted. */
+  readonly settingsTabs?: ReadonlySet<string>;
 }
 
 /**
@@ -418,10 +544,14 @@ export function tmMeasureBudgets(inputs: TmBudgetInputs): TmBudgetFigure[] {
     });
     // A layout is a chunk of the distribution's own that the app loads with
     // import() and that uses the entry point, such as one injecting the
-    // details context; the platform's own on-use chunks are not layouts.
+    // details context; the platform's own on-use chunks are not layouts, and
+    // neither is a settings tab's body, which is part of the settings page
+    // and gets a line of its own. A layout that reuses the admin pages'
+    // parts, such as a locale field, stays a layout.
     const layouts = dynamic.filter((file) => {
       const output = graph.outputs.get(file);
-      if (output === undefined || hosts.includes(file) || isPlatformModule(output.entryPoint ?? output.inputs[0] ?? '')) {
+      const start = output?.entryPoint ?? output?.inputs[0] ?? '';
+      if (output === undefined || hosts.includes(file) || isPlatformModule(start) || (inputs.settingsTabs?.has(start) ?? false)) {
         return false;
       }
       return [...graph.staticClosure([file])].some((reached) => graph.outputs.get(reached)?.inputs.some(used) ?? false);

@@ -31,6 +31,7 @@ export const TM_STRINGS_AR: TmStringTree = {
     offline: {
       title: imperative('أنت غير متصل', 'أنتِ غير متصلة'),
       message: `${imperative('تحقق', 'تحققي')} من اتصالك. سنواصل المحاولة.`,
+      retry: `${imperative('تحقق', 'تحققي')} من اتصالك، ثم ${imperative('حاول', 'حاولي')} مرة أخرى.`,
     },
     forbidden: {
       title: 'ليست لديك صلاحية لذلك',
@@ -94,6 +95,12 @@ export const TM_STRINGS_AR: TmStringTree = {
     ended: {
       title: 'انتهت جلستك',
       message: `${imperative('سجّل', 'سجّلي')} الدخول للمتابعة. عملك محفوظ.`,
+    },
+    stepUpFailed: {
+      title: 'تعذّر التحقق من هويتك',
+      unmet: `يتطلب ذلك طريقة أقوى لتسجيل الدخول، مثل مفتاح المرور، وليست لدى حسابك بعد. ${imperative('أضف', 'أضيفي')} واحدة من صفحة حسابك، ثم ${imperative('حاول', 'حاولي')} مرة أخرى.`,
+      other: `${imperative('حاول', 'حاولي')} مرة أخرى. إن تكرر ذلك، ${imperative('تواصل', 'تواصلي')} مع المسؤول.`,
+      account: 'حسابي',
     },
   },
   updates: { banner: 'يتوفر إصدار جديد.' },

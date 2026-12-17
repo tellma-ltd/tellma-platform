@@ -7,12 +7,18 @@ import type { Route } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
+import { settleRead } from '../support/search';
 
 // A page chunk that fails to load (spec 0024 §4.4, §11): with no newer
 // version, the page shows the offline view, and its Try again loads the
 // page. Chromium today keeps a module that failed to load as failed until
 // its document goes, so a retry that imported it again in place would fail
-// at once; Try again loads the document again instead.
+// at once; Try again loads the document again instead. The search page
+// does the same for a part of its own a press loads, such as the Filters
+// panels, in its rows' place, and keeps the view while the browser is
+// offline. A page's action bar whose deferred buttons fail to load keeps
+// its primary actions usable as plain buttons, with one More trigger that
+// says why it is disabled.
 
 /** The window with the mark the test sets before Try again. */
 interface AcmeRetryWindow {
@@ -22,6 +28,9 @@ interface AcmeRetryWindow {
 
 /** The JavaScript chunks the build emits, which the route aborts. */
 const CHUNK = /\/chunk-[^/]+\.js$/;
+
+/** The compiled definition of the action bar's deferred view, which marks the chunk that holds it. */
+const BAR_VIEW = 'selectors:[["tm-page-action-bar-view"]]';
 
 test.describe('a chunk that fails to load', () => {
   // The worker would answer the chunks from its cache, past the page's
@@ -62,5 +71,84 @@ test.describe('a chunk that fails to load', () => {
     expect(
       await page.evaluate(() => (window as AcmeRetryWindow).__acmeBeforeRetry),
     ).toBeUndefined();
+  });
+
+  test("shows the search page's view in the rows' place when a part a press loads does not load, whose Try again loads the page", async ({
+    page,
+    context,
+    text,
+    cast,
+  }) => {
+    await signInAs(page, cast.user);
+    await settleRead(page, 'customers', () => page.goto('/1/customers'));
+    await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
+
+    // --- Every chunk fails as Filters is pressed, whose panels its first press loads ---
+    const aborted: string[] = [];
+    const abort = (route: Route): Promise<void> => {
+      aborted.push(route.request().url());
+      return route.abort('internetdisconnected');
+    };
+    await page.route(CHUNK, abort);
+    await page.locator('tm-search-host [data-tm-filters]').click();
+    const error = page.locator('tm-search-host .tm-search-host__region tm-route-error');
+    await expect(error).toBeVisible();
+    expect(aborted.length).toBeGreaterThan(0);
+    // A mark on this document, which a new document does not carry.
+    await page.evaluate(() => ((window as AcmeRetryWindow).__acmeBeforeRetry = true));
+
+    // --- Offline: Try again keeps the view, in this document ---
+    await context.setOffline(true);
+    await error.getByRole('button').click();
+    await expect(error).toBeVisible();
+    expect(await page.evaluate(() => (window as AcmeRetryWindow).__acmeBeforeRetry)).toBe(true);
+
+    // --- The network is back: Try again loads the document, which shows the rows ---
+    await context.setOffline(false);
+    await page.unroute(CHUNK, abort);
+    await settleRead(page, 'customers', () => error.getByRole('button').click());
+    await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
+    await expect(page.locator('tm-route-error')).toHaveCount(0);
+    expect(
+      await page.evaluate(() => (window as AcmeRetryWindow).__acmeBeforeRetry),
+    ).toBeUndefined();
+  });
+
+  test("keeps a page's action bar usable when its buttons' code fails to load", async ({
+    page,
+    cast,
+  }) => {
+    // --- The chunk that holds the bar's deferred view fails; every other chunk loads ---
+    const failed: string[] = [];
+    await page.route(CHUNK, async (route) => {
+      // Playwright's own HTTP client can see a reset before any answer; a GET has no side effects, so retry it once.
+      const response = await route.fetch({ maxRetries: 1 });
+      if ((await response.text()).includes(BAR_VIEW)) {
+        failed.push(route.request().url());
+        return route.abort('internetdisconnected');
+      }
+      return route.fulfill({ response });
+    });
+    await signInAs(page, cast.admin);
+    await page.goto('/1/reports/acme-credit-exposure');
+    await expect(page.locator('main h1')).toBeVisible();
+
+    // --- The live fallback: its primary actions usable, and one More trigger, which says why it is disabled ---
+    const bar = page.locator('main tm-page-action-bar');
+    const more = bar.locator('.tm-page-action-bar__more:visible');
+    await expect(more).toHaveCount(1);
+    // Disabled with its reason, so focusable: aria-disabled, never the native attribute.
+    await expect(more).toHaveAttribute('aria-disabled', 'true');
+    await expect(more).not.toHaveAttribute('disabled');
+    expect(failed).toHaveLength(1);
+    const live = bar.locator('.tm-page-action-bar__button:visible');
+    expect(await live.count()).toBeGreaterThan(0);
+    for (const button of await live.all()) {
+      await expect(button).toBeEnabled();
+      await expect(button).toHaveAttribute('data-tm-action');
+    }
+    // The stand-in stays, hidden, since the view that would drop it never drew.
+    await expect(bar.locator('.tm-page-action-bar__standin')).toBeHidden();
+    await expect(bar.locator('.tm-page-action-bar__standin')).toHaveCount(1);
   });
 });

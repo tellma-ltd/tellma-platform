@@ -127,6 +127,17 @@ describe('ICU message interpreter', () => {
       expect(format(message, {}, 'en-US')).toBe('They replied');
     });
 
+    it('matches a case whose key holds a hyphen, as the server reason codes do', () => {
+      const reasons =
+        '{reason, select, divide-by-zero {The query divided by zero.} other {A number in the query is too large.}}';
+      expect(format(reasons, { reason: 'divide-by-zero' }, 'en-US')).toBe(
+        'The query divided by zero.',
+      );
+      expect(format(reasons, { reason: 'overflow' }, 'en-US')).toBe(
+        'A number in the query is too large.',
+      );
+    });
+
     it('nests a plural inside a select case', () => {
       const nested =
         '{g, select, female {{n, plural, one {she has # item} other {she has # items}}} ' +

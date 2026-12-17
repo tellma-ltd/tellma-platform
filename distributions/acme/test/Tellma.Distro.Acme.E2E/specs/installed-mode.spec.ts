@@ -10,13 +10,13 @@ import { type AcmeLanguage, expect, test } from '../support/acme';
 import { SHELL_TEXT, activeOption, launcherField, sessionButton } from '../support/shell';
 
 // Installed mode (spec 0027 §7.1, §7.3, §13): run as an installed app, the
-// app bar shows Back and Forward from md, which move through the app's own
+// app bar shows Back and Forward from sm, which move through the app's own
 // history. The first flow runs the app in Chromium's app window (`--app`),
 // whose display mode is standalone; an app window is headed, so the flow
 // needs a display and skips on a Linux machine without one. The second runs
 // in the suite's own headless browser with the flag iOS sets on a
 // home-screen app, the other signal the shell follows, and checks that the
-// buttons hide below md.
+// buttons hide below sm.
 
 /**
  * Moves from the tenant home to the customers through the launcher, then
@@ -110,7 +110,7 @@ test.describe('installed mode', () => {
     await expect(sessionButton(page, lang)).toBeVisible();
     await backAndForward(page, lang);
 
-    // Below md, the buttons hide.
+    // Below sm, the buttons hide.
     await page.setViewportSize({ width: 390, height: 800 });
     await expect(page.locator('tm-app-bar .tm-app-bar__history')).toBeHidden();
   });

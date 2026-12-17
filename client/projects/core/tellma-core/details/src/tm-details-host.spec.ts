@@ -4,12 +4,12 @@
 // LICENSE file in the root directory of this source tree.
 
 import { Location } from '@angular/common';
-import { Component, computed, type ElementRef, inject, signal, viewChild } from '@angular/core';
+import { Component, computed, type ElementRef, inject, type Provider, signal, viewChild } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { type FieldTree, required, type SchemaPath, type SchemaPathTree } from '@angular/forms/signals';
 import { manualChangeDetection } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { Title } from '@angular/platform-browser';
+import { By, Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import type { RouterTestingHarness } from '@angular/router/testing';
 import { TmApiError, type TmBlobDescriptor, type TmJsonObject, TmPageActions } from '@tellma/core';
@@ -19,7 +19,9 @@ import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
+import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import { injectTmDetails } from './tm-details-context';
+import { TmDetailsController } from './tm-details-controller';
 import { TmDetailsKit } from './tm-details-kit';
 import { TM_DETAILS_RECORD } from './tm-details-record';
 
@@ -28,7 +30,8 @@ import { TM_DETAILS_RECORD } from './tm-details-record';
 // the Discard changes question, the held record under the bar on a refresh,
 // a step and a stale return, the empty record while nothing is held, the
 // quiet refresh, the permission reasons, the read failure's way out, a
-// failed refresh in view and edit mode, a layout that fails to load, an id
+// failed refresh in view and edit mode, a layout that fails to load (loaded
+// again in place, or the document again after its module failed), an id
 // no record can have, create and clone, Save waiting for the form's
 // uploads, and a page left while Save runs.
 
@@ -208,9 +211,14 @@ describe('the details host', () => {
    *
    * @param actions - The customer actions granted.
    * @param declaration - More of the customer's declaration.
+   * @param providers - Providers beside the app's, such as a test's own browser.
    */
-  async function start(actions: readonly string[] = ['Read', 'Save'], declaration: TmEntityRigOptions['customer'] = {}): Promise<void> {
-    rig = await tmEntityRig({ access: { securables: actions.map(grant) }, customer: declaration });
+  async function start(
+    actions: readonly string[] = ['Read', 'Save'],
+    declaration: TmEntityRigOptions['customer'] = {},
+    providers: readonly Provider[] = [],
+  ): Promise<void> {
+    rig = await tmEntityRig({ access: { securables: actions.map(grant) }, customer: declaration, providers });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => {
       const id = (call.body as { readonly id: number }).id;
       if (!hold) {
@@ -530,6 +538,19 @@ describe('the details host', () => {
     expect(reads()).toHaveLength(2);
   });
 
+  it('reads as background work only when the refresh asks, and the next read is the user’s again', async () => {
+    await start();
+    await openCustomer(5);
+
+    latest()!.details.refresh({ quiet: true, background: true });
+    await tmSettleUntil(() => reads().length === 2, 'the background refresh reads');
+    await tmSettleUntil(() => latest()?.details.status() === 'ready', 'the background refresh lands');
+    latest()!.details.refresh({ quiet: true });
+    await tmSettleUntil(() => reads().length === 3, 'the quiet refresh reads');
+
+    expect(reads().map((call) => (call.options as { readonly background?: boolean }).background === true)).toEqual([false, true, false]);
+  });
+
   it('disables Edit and New without the Save permission, saying why', async () => {
     await widen();
     await start(['Read']);
@@ -566,6 +587,58 @@ describe('the details host', () => {
     await link.click();
     await tmSettle();
     expect(TestBed.inject(Router).url).toBe('/17/customers');
+  });
+
+  it('shows the bar in New’s click, before the router reaches the create page, and clears it there', async () => {
+    await widen();
+    await start();
+    const page = await openCustomer(5);
+    await tmSettleUntil(() => document.querySelector('a.tm-details__create') !== null, 'New is on the toolbar');
+
+    await manualChangeDetection(async () => {
+      // The click and its own change detection, in one turn: the router has not moved yet.
+      document.querySelector<HTMLElement>('a.tm-details__create')!.click();
+      router.fixture.detectChanges();
+      expect(TestBed.inject(Router).url).toBe('/17/customers/5');
+      expect(await page.isProgressShown()).toBe(true);
+      expect(await page.getTitle()).toBe(nameOf(5));
+    });
+
+    await tmSettleUntil(() => latest()?.details.mode() === 'create', 'the create page renders');
+    expect(TestBed.inject(Router).url).toBe('/17/customers/new');
+    // The bar clears once the create page is there, after its least time on screen.
+    await tmSettleUntil(() => document.querySelector('.tm-details__bar')?.classList.contains('tm-progress-bar--hidden') === true, 'the bar clears');
+    const arrived = await TestbedHarnessEnvironment.loader(router.fixture).getHarness(TmDetailsPageHarness);
+    expect(await arrived.isProgressShown()).toBe(false);
+  });
+
+  it('clears the bar from New’s click once a guard cancels the navigation, the record kept', async () => {
+    await widen();
+    await start();
+    const page = await openCustomer(5);
+    await tmSettleUntil(() => document.querySelector('a.tm-details__create') !== null, 'New is on the toolbar');
+    // A guard on the record's route refuses to leave it, until the test ends.
+    let route = TestBed.inject(Router).routerState.snapshot.root;
+    while (route.firstChild !== null) {
+      route = route.firstChild;
+    }
+    const config = route.routeConfig!;
+    const guards = config.canDeactivate;
+    config.canDeactivate = [() => false, ...(guards ?? [])];
+    onTestFinished(() => {
+      config.canDeactivate = guards;
+    });
+
+    await manualChangeDetection(async () => {
+      document.querySelector<HTMLElement>('a.tm-details__create')!.click();
+      router.fixture.detectChanges();
+      expect(await page.isProgressShown()).toBe(true);
+    });
+
+    await tmSettleUntil(() => document.querySelector('.tm-details__bar')?.classList.contains('tm-progress-bar--hidden') === true, 'the bar clears');
+    expect(TestBed.inject(Router).url).toBe('/17/customers/5');
+    expect(await page.isProgressShown()).toBe(false);
+    expect(await page.getTitle()).toBe(nameOf(5));
   });
 
   it('starts a new record from its defaults with no request, and leaves it on Cancel', async () => {
@@ -765,6 +838,46 @@ describe('the details host', () => {
     await tmSettleUntil(() => latest()?.details.status() === 'ready', 'the layout loads');
     expect(await page.getErrorState()).toBeNull();
     expect(await page.getTitle()).toBe(nameOf(5));
+  });
+
+  it("loads the document again on Try again after the layout's module failed to load, importing and reading nothing more, and not on a background refresh", async () => {
+    const browserPage = new TmFakeSessionHost();
+    await start(undefined, undefined, [tmFakeSessionHostProvider(browserPage)]);
+    tmLoadTestPage.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    await open('/17/customers/5');
+    await errorState('the error state renders');
+    const loads = tmLoadTestPage.mock.calls.length;
+    const read = reads().length;
+
+    // A refresh the user did not ask for never loads the document again.
+    rig.router.fixture.debugElement.query(By.css('tm-details-host')).injector.get(TmDetailsController).refresh({ background: true });
+    await tmSettle();
+    expect(browserPage.reloads).toBe(0);
+
+    errorButton('Try again').click();
+    await tmSettle();
+    expect(browserPage.reloads).toBe(1);
+    expect([tmLoadTestPage.mock.calls.length, reads().length]).toEqual([loads, read]);
+    expect(document.querySelector('tm-error-state')).not.toBeNull();
+  });
+
+  it("keeps the error state on Try again after the layout's module failed to load while the browser is offline", async () => {
+    const browserPage = new TmFakeSessionHost();
+    await start(undefined, undefined, [tmFakeSessionHostProvider(browserPage)]);
+    tmLoadTestPage.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    await open('/17/customers/5');
+    await errorState('the error state renders');
+    const loads = tmLoadTestPage.mock.calls.length;
+
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      errorButton('Try again').click();
+      await tmSettle();
+    } finally {
+      offline.mockRestore();
+    }
+    expect([browserPage.reloads, tmLoadTestPage.mock.calls.length]).toEqual([0, loads]);
+    expect(document.querySelector('tm-error-state')).not.toBeNull();
   });
 
   it("renders a kit layout's cards as the band's grid items, its aside in a labelled column and its title extra after the badges", async () => {

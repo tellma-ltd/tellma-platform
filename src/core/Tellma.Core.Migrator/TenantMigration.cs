@@ -481,7 +481,8 @@ namespace Tellma.Core.Migrator
                 last = migrations.Database.GetMigrations().LastOrDefault()
                     ?? throw new MigratorFailureException($"The assembly {context.MigrationsAssembly.GetName().Name} carries no migration of the tenant model; scaffold one with dotnet ef migrations add.");
 
-                applied = (await migrations.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false)).Count();
+                // A history the migrator's migrations do not continue is refused before anything runs.
+                applied = (await MigrationHistory.PendingAsync(migrations.Database, database.Name, cancellationToken).ConfigureAwait(false)).Count;
 
                 // Marked before migrating: a failure part-way may leave some of them applied.
                 move.Due |= applied > 0;

@@ -31,13 +31,18 @@
 }
 
 /* Inside the field box the input dissolves into the chrome: the box owns
-   border + focus ring (:focus-within). */
+   border + focus ring (:focus-within). Its line height is a number rather
+   than the UA's `normal`: under `normal` a glyph from a fallback font (an
+   Arabic figure in a Latin-first font stack) makes the text's line taller
+   than the input, which re-centres it inside the input's box as the value
+   fills or clears, a layout shift though nothing visible moves. */
 .tm-input--in-field {
   flex: 1;
   min-inline-size: 0;
   padding: 0;
   border: none;
   background: transparent;
+  line-height: var(--leading-snug);
   /* stylelint-disable-next-line declaration-property-value-disallowed-list --
      The enclosing .tm-form-field__box:focus-within ring is the equally-visible
      substitute (§6); a second UA outline inside the box would double up. */

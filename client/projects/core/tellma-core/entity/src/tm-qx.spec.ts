@@ -148,6 +148,13 @@ describe('tmQx', () => {
         .toBe('not (x)');
     });
 
+    it('adds no pair to text that is one parenthesized group already', () => {
+      expect(tmQxPrint(tmQx.and(tmQx.raw(' (a or b) '), tmQx.path('c')))).toBe('(a or b) and c');
+      expect(tmQxPrint(tmQx.and(tmQx.raw("((a = ')'))"), tmQx.path('c')))).toBe("((a = ')')) and c");
+      expect(tmQxPrint(tmQx.and(tmQx.raw('(a) or (b)'), tmQx.path('c')))).toBe('((a) or (b)) and c');
+      expect(tmQxPrint(tmQx.and(tmQx.raw('f(a)'), tmQx.path('c')))).toBe('(f(a)) and c');
+    });
+
     it('refuses text that does not lex or cannot be grouped', () => {
       for (const text of ['', '   ', "a = 'b", 'a) or (b', 'a # b', '(a']) {
         expect(() => tmQx.raw(text)).toThrow(TypeError);

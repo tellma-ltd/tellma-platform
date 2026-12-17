@@ -69,21 +69,52 @@ describe('TmPageVisits', () => {
     window.dispatchEvent(new Event('pagehide'));
   }
 
-  beforeEach(async () => {
-    rig = await tmAppRig({ tenants: [tmTestMembership(17)] });
-    ({ telemetry } = rig);
+  /**
+   * Starts the app on tenant 17, whose centers answer their reads at once.
+   *
+   * @returns The rig.
+   */
+  async function start(): Promise<TmAppRig> {
+    const started = await tmAppRig({ tenants: [tmTestMembership(17)] });
     // The centers page is the search host, which is ready once its first read answers: no rows.
-    rig.api.respond('centers/query', (call: TmFakeApiCall) => {
+    started.api.respond('centers/query', (call: TmFakeApiCall) => {
       const terms = String((call.body as TmJsonObject)['select']).split(',');
       const columns = terms.map((term) => ({ name: term, type: 'String', nullable: true, groupingKey: false, path: term.split('.') }));
       return { rows: { columns, rows: [] }, count: 0 };
     });
     // A center's page is the details host, which publishes its own context, ready once the record's read answers.
-    rig.api.respond('centers/get', (call: TmFakeApiCall) => ({
+    started.api.respond('centers/get', (call: TmFakeApiCall) => ({
       entities: [{ id: (call.body as { readonly id: number }).id, name: 'Center' }],
       related: {},
       extras: { permissions: [] },
     }));
+    return started;
+  }
+
+  // The pages' code loads once, before the first test waits on a page: the search and details hosts' chunks and
+  // the chunks their first reads load, which only a visit to each reaches. Each test waits for its page with a
+  // 4 s deadline, which a cold fetch of that code from a busy test server must not spend; this visit waits for
+  // as long as the hook allows.
+  beforeAll(async () => {
+    await start();
+    const contexts = TestBed.inject(TmPageContexts);
+    /** Renders a task at a time until the condition holds, with no deadline of its own. */
+    const until = async (condition: () => boolean): Promise<void> => {
+      while (!condition()) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        TestBed.tick();
+      }
+    };
+    const harness = await tmNavigate('/17/centers');
+    await until(() => contexts.current()?.status() === 'ready');
+    await harness.navigateByUrl('/17/centers/5');
+    await until(() => contexts.current()?.entity === 'gl.Center' && contexts.current()?.status() === 'ready');
+    TestBed.resetTestingModule();
+  }, 60_000);
+
+  beforeEach(async () => {
+    rig = await start();
+    ({ telemetry } = rig);
   });
 
   afterEach(() => {

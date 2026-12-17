@@ -336,6 +336,21 @@ describe('tm-popover + tmPopoverTriggerFor', () => {
     expect(document.activeElement).toBe(outside);
   });
 
+  it('stays open when moving the focused element within the panel drops focus to the body', async () => {
+    const { fixture, root } = await setup(Host);
+    (root.querySelector('.trigger') as HTMLButtonElement).click();
+    await settle(fixture);
+    const field = document.activeElement as HTMLElement;
+    expect(field.className).toBe('inside-field');
+
+    // A reordered row: the element leaves and re-enters its parent, blurring in place.
+    const parent = field.parentElement!;
+    parent.appendChild(field);
+    expect(document.activeElement).toBe(document.body);
+    await settle(fixture);
+    expect(panel()).not.toBeNull();
+  });
+
   it('Escape closes even when focus rests on a programmatic anchor (overlay fallback)', async () => {
     const { fixture, root } = await setup(Host);
     const popover = fixture.debugElement.query(By.directive(TmPopover))

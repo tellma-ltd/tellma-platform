@@ -6,7 +6,6 @@
 import type { Type } from '@angular/core';
 import type { ɵTmShellComponents } from '@tellma/core';
 
-import { TmPagePlaceholder } from './tm-page-placeholder';
 import { TmTenantShell } from './tm-tenant-shell';
 
 // The components the primary entry point loads from this one, by name, each
@@ -23,5 +22,4 @@ export const TM_SHELL = {
   TmTenantShell: (): Promise<Type<unknown>> => Promise.resolve(TmTenantShell),
   TmTenantPicker: (): Promise<Type<unknown>> => tenantless().then((chunk) => chunk.TmTenantPicker),
   TmSignedOutPage: (): Promise<Type<unknown>> => tenantless().then((chunk) => chunk.TmSignedOutPage),
-  TmPagePlaceholder: (): Promise<Type<unknown>> => Promise.resolve(TmPagePlaceholder),
 } as const satisfies ɵTmShellComponents;

@@ -85,6 +85,7 @@ namespace Tellma.Core.AspNetCore.Limits
             new(TellmaRatePolicies.Export, 4, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: false),
             new(TellmaRatePolicies.Import, 5, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: false),
             new(TellmaRatePolicies.Reports, 6, RatePartitionKind.TenantSubject, HasLanes: true, ReplacesUserAndTenant: false),
+            new(TellmaRatePolicies.TestNotifications, 7, RatePartitionKind.Subject, HasLanes: false, ReplacesUserAndTenant: false),
 
             // --- Then the user's rate and the tenant's concurrency, the last permit taken ---
             new(TellmaRatePolicies.User, 10, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: false),

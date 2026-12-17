@@ -25,7 +25,9 @@ namespace Tellma.Core.IntegrationTests.Crud
     ///     round trip of their own, with the shipment stack's own stages run; a shipment's errors, and
     ///     a reference its row breaks, come back on the widget's paths naming the shipment stack; an
     ///     enlisted update under Check refuses a default stamp; a statement a caller or another stack's
-    ///     effect appends that writes the shipments' table is refused at append; and the shipment
+    ///     effect appends that writes the shipments' table is refused at append; an enlisted delete of
+    ///     the assignable shipments deletes their assignments and announces the change to the open
+    ///     rows' parties alone; and the shipment
     ///     stack's API action that loads a shipment and enlists it with its own frame commits on three
     ///     round trips, refused for a caller without its securable.
     /// </summary>
@@ -226,6 +228,56 @@ namespace Tellma.Core.IntegrationTests.Crud
             Assert.Equal(0, await CountAsync("[fixture].[Shipments] WHERE [Payload] = N'bypassed'"));
         }
 
+        // --- The assignments of shipments an enlisted delete removes ---
+
+        [Fact]
+        public async Task An_enlisted_delete_of_assignable_shipments_deletes_their_assignments_with_the_hosts_commit_and_announces_only_the_open_rows_parties()
+        {
+            fixture.Probe.Reset();
+            (int userId, string subject) = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null), (Widgets, AccessActions.Save, null));
+            (int assigner, _) = await fixture.Connect.SeedCallerAsync("Assigner");
+            (int bystander, _) = await fixture.Connect.SeedCallerAsync("Bystander");
+
+            // --- Two shipments, saved through a widget save ---
+            long[] shipments = [];
+            fixture.Probe.ValidateWidgets = async (service, context) =>
+                shipments = [.. (await service.EnlistSaveAsync(context.Host, [new Shipment { Payload = "assigned" }, new Shipment { Payload = "kept" }])).Rows.Select(static row => row.Id)];
+            _ = await CountedAsync(subject, scope => Service(scope).SaveAsync([NewWidget("assigned-1")], IdsOnly, Token));
+            Assert.Equal(2, shipments.Length);
+
+            // --- Each shipment's assignments: an open one the assigner handed the caller, and a
+            // completed one of the bystander's, whom an announcement to their parties would name ---
+            await fixture.Connect.ExecuteAsync(
+                ConnectDatabase.TenantA,
+                [
+                    .. shipments.SelectMany((shipment, index) => new[]
+                    {
+                        AssignmentInsert(910 + (index * 2), shipment, "Open", userId, assigner),
+                        AssignmentInsert(911 + (index * 2), shipment, "Completed", bystander, bystander),
+                    }),
+                ]);
+            fixture.Events.Clear();
+
+            // --- A widget save that enlists the delete of the first shipment ---
+            fixture.Probe.ValidateWidgets = (service, context) =>
+            {
+                _ = service.EnlistDelete(context.Host, [shipments[0]]);
+                return Task.CompletedTask;
+            };
+            _ = await CountedAsync(subject, scope => Service(scope).SaveAsync([NewWidget("assigned-2")], IdsOnly, Token));
+
+            // --- The deleted shipment's assignments went with it, in every state; the kept one's stayed ---
+            Assert.Equal(0, await CountAsync(Invariant($"[fixture].[Shipments] WHERE [Id] = {shipments[0]}")));
+            Assert.Equal(0, await CountAsync(Invariant($"[core].[Assignments] WHERE [Resource] = '{Shipments}' AND [TargetId] = {shipments[0]}")));
+            Assert.Equal(2, await CountAsync(Invariant($"[core].[Assignments] WHERE [Resource] = '{Shipments}' AND [TargetId] = {shipments[1]}")));
+
+            // --- Announced once, after the commit, to the open row's assignee and assigner alone ---
+            int[] parties = [.. new[] { userId, assigner }.Order()];
+            Assert.Equal(
+                [parties],
+                fixture.Events.Published.Where(static published => published.Name == "assignments.changed").Select(static published => published.UserIds.Order().ToArray()));
+        }
+
         // --- The API action ---
 
         [Fact]
@@ -274,6 +326,20 @@ namespace Tellma.Core.IntegrationTests.Crud
                 $"UPDATE [fixture].[Shipments] SET [Payload] = N'bypassed' WHERE [Id] = {EnlistmentDatabase.StoredShipment};",
                 new SqlOptions(writes: ShipmentsTable));
 #pragma warning restore TELLMA0006
+        }
+
+        /// <summary>An insert of one assignment of a shipment, as the writer would store it.</summary>
+        /// <param name="id">The assignment's id.</param>
+        /// <param name="shipmentId">The shipment.</param>
+        /// <param name="state">The state.</param>
+        /// <param name="assigneeId">The assignee.</param>
+        /// <param name="assignedById">The assigner.</param>
+        /// <returns>The insert.</returns>
+        private static string AssignmentInsert(int id, long shipmentId, string state, int assigneeId, int assignedById)
+        {
+            string closedAt = state == "Open" ? "NULL" : "SYSDATETIMEOFFSET()";
+            return Invariant(
+                $"INSERT INTO [core].[Assignments] ([Id], [Resource], [TargetId], [State], [AssigneeId], [AssignedById], [AssignedAt], [ClosedAt]) VALUES ({id}, '{Shipments}', {shipmentId}, '{state}', {assigneeId}, {assignedById}, SYSDATETIMEOFFSET(), {closedAt});");
         }
 
         /// <summary>Runs a call in a scope of the caller and counts the round trips it took.</summary>

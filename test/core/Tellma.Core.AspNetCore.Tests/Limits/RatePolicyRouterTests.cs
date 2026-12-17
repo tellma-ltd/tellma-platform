@@ -84,6 +84,42 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
         }
 
         [Fact]
+        public async Task Test_messages_take_an_hourly_window_of_the_account_across_tenants_apart_from_the_users_rate()
+        {
+            using RatePolicyRouter router = Router(static api => api.TestNotificationsPerHourPerUser = 2);
+            CancellationToken cancellation = TestContext.Current.CancellationToken;
+            string[] chain = [TellmaRatePolicies.TestNotifications, TellmaRatePolicies.User, TellmaRatePolicies.Tenant];
+
+            // --- Two sends from two tenants spend the account's hour ---
+            using RateLimitLease first = await router.AcquireAsync(ContextOf("1", "sub-1", chain), cancellationToken: cancellation);
+            using RateLimitLease second = await router.AcquireAsync(ContextOf("2", "sub-1", chain), cancellationToken: cancellation);
+            using RateLimitLease third = await router.AcquireAsync(ContextOf("1", "sub-1", chain), cancellationToken: cancellation);
+
+            Assert.True(first.IsAcquired);
+            Assert.True(second.IsAcquired);
+            RefusedLease refused = Assert.IsType<RefusedLease>(third);
+            Assert.Equal(TellmaRatePolicies.TestNotifications, refused.Policy);
+            Assert.True(refused.TryGetMetadata(MetadataName.RetryAfter, out TimeSpan retryAfter));
+            Assert.InRange(retryAfter, TimeSpan.FromMinutes(59), TimeSpan.FromHours(1));
+
+            // --- The user's own rate still admits the account's other requests, and another account sends ---
+            using RateLimitLease other = await router.AcquireAsync(ContextOf("1", "sub-1", TellmaRatePolicies.User, TellmaRatePolicies.Tenant), cancellationToken: cancellation);
+            using RateLimitLease another = await router.AcquireAsync(ContextOf("1", "sub-2", chain), cancellationToken: cancellation);
+            Assert.True(other.IsAcquired);
+            Assert.True(another.IsAcquired);
+        }
+
+        [Fact]
+        public void Test_messages_chain_ahead_of_the_users_rate_and_the_tenant()
+        {
+            RateChainSpec spec = RatePolicies.Resolve(Metadata(TellmaRatePolicies.User, TellmaRatePolicies.Tenant, TellmaRatePolicies.TestNotifications));
+
+            Assert.Equal(
+                [TellmaRatePolicies.TestNotifications, RatePolicies.UserAcrossTenants, TellmaRatePolicies.User, TellmaRatePolicies.Tenant],
+                spec.Policies.Select(static policy => policy.Name));
+        }
+
+        [Fact]
         public void A_cap_across_tenants_below_one_tenants_rate_is_refused_by_the_options()
         {
             ApiOptions api = new() { RequestsPerMinutePerUser = 600, RequestsPerMinutePerUserAcrossTenants = 599 };

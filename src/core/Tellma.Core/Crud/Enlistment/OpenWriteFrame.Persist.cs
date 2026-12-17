@@ -84,9 +84,9 @@ namespace Tellma.Core.Crud.Enlistment
             _rounds.Close(complete: true);
             ValidationOutcome.Raise(staleStamp: null, _errors, _confirmations!);
 
-            // --- Nothing enlisted: nothing to send, and no stamp but the frame's clock; else the
-            // groups, on the job's batch or one of their own ---
-            return _rounds.Groups.Count == 0
+            // --- Nothing enlisted and no statement of the work's own: nothing to send, and no stamp
+            // but the frame's clock; else the groups, on the job's batch or one of their own ---
+            return _rounds.Groups.Count == 0 && !HasStatements
                 ? new EnlistmentOutcome(_services.Time.GetUtcNow(), _run.Tags(committed: null), UserVersionTags: null)
                 : _completion is IDataBatch completion
                     ? await AppendAsync(completion).ConfigureAwait(false)
@@ -155,7 +155,9 @@ namespace Tellma.Core.Crud.Enlistment
             }
             catch (DataAccessAmbiguousException ambiguous) when (ambiguous.Verdict == CommitVerdict.Committed)
             {
-                // The probe found an inserted row: the batch committed, its response lost with the connection.
+                // The probe found an inserted row: the batch committed, its response lost with the
+                // connection. What the groups' composers announce without the results is announced first.
+                _run.AnnounceProvenCommitOf();
                 outcome = null;
             }
             catch (DataAccessAmbiguousException ambiguous)
@@ -220,6 +222,7 @@ namespace Tellma.Core.Crud.Enlistment
         /// <returns>A task that completes when the batch is composed.</returns>
         private ValueTask ComposeAsync(ConnectedUser user, IDataBatch batch)
         {
+            _run.PersistingOf(batch);
             return ComposeOntoAsync(user, batch);
         }
 
@@ -241,6 +244,9 @@ namespace Tellma.Core.Crud.Enlistment
             await ComposeGroupsAsync(batch, EnlistOrder.BeforeHost, first).ConfigureAwait(false);
             await ComposeGroupsAsync(batch, EnlistOrder.AfterHost, first).ConfigureAwait(false);
 
+            // --- The work's own statements, after every group, under the caller's authority ---
+            ComposeStatements(batch, first, callers);
+
             // --- The access guards, after every group, under the caller's authority again, when a
             // statement's declared writes meet a security table: the frame owns no table, and each
             // group's save or delete declares its target's ---
@@ -260,6 +266,27 @@ namespace Tellma.Core.Crud.Enlistment
             public static void AuthorizeFor(IDataBatch batch, IReadOnlySet<TableName> tables)
             {
                 Authorize(batch, tables);
+            }
+
+            /// <summary>Remembers the persist batch being composed, whose proven-commit announcements run if only the probe proves its commit.</summary>
+            /// <param name="batch">The persist batch.</param>
+            public void PersistingOf(IDataBatch batch)
+            {
+                Persisting(batch);
+            }
+
+            /// <summary>Runs the announcements of the persist batch whose commit only the probe proved, once.</summary>
+            public void AnnounceProvenCommitOf()
+            {
+                AnnounceProvenCommit();
+            }
+
+            /// <summary>Logs and counts a commit callback that a statement of the work's own registered and that failed.</summary>
+            /// <param name="callback">The callback.</param>
+            /// <param name="failure">Its failure.</param>
+            public void CallbackFailedOf(Delegate callback, Exception failure)
+            {
+                CallbackFailed(callback, failure);
             }
 
             /// <summary>The caller's read decision on an entity, for the user the current round is composed for.</summary>

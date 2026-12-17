@@ -36,6 +36,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, NavigationStart, Router, RouterLink, type UrlTree } from '@angular/router';
 import CircleAlert from 'lucide/dist/esm/icons/circle-alert.mjs';
 import Columns3 from 'lucide/dist/esm/icons/columns-3.mjs';
+import Download from 'lucide/dist/esm/icons/download.mjs';
 import Ellipsis from 'lucide/dist/esm/icons/ellipsis.mjs';
 import ExternalLink from 'lucide/dist/esm/icons/external-link.mjs';
 import Funnel from 'lucide/dist/esm/icons/funnel.mjs';
@@ -46,6 +47,7 @@ import Plus from 'lucide/dist/esm/icons/plus.mjs';
 import RefreshCw from 'lucide/dist/esm/icons/refresh-cw.mjs';
 import SearchX from 'lucide/dist/esm/icons/search-x.mjs';
 import Table2 from 'lucide/dist/esm/icons/table-2.mjs';
+import Upload from 'lucide/dist/esm/icons/upload.mjs';
 import {
   TmApi,
   TmApiError,
@@ -62,7 +64,6 @@ import {
   type TmActionResult,
   type TmColumnInput,
   type TmColumnPlan,
-  type TmColumnPreference,
   type TmContextError,
   type TmEntityDeclarationInput,
   type TmEntityDescriptor,
@@ -80,12 +81,18 @@ import {
   type TmSelectPlan,
   type TmTenantUrls,
   type TmVisibleData,
+  ɵTM_API_UPDATES,
+  ɵTM_ROUTE_ERROR_VIEWS,
   type ɵTmRouteDataInternal,
+  ɵTmRouteError,
+  type ɵTmRouteErrorKind,
+  ɵtmRetryInPlace,
   ɵtmRoutedTenant,
 } from '@tellma/core';
 import { TmFormats, TmValue, tmGridColumnFor } from '@tellma/core/entity';
 import { tmPageStateKey, ɵtmStoredExpansion } from '@tellma/core/memory';
 import { TmBreakpoints, ɵtmControlSize } from '@tellma/core-ui';
+import { TmBadge, type TmBadgeTone } from '@tellma/core-ui/badge';
 import { TmButton } from '@tellma/core-ui/button';
 import type { TmRowId } from '@tellma/core-ui/contracts';
 import { TmCounter } from '@tellma/core-ui/counter';
@@ -104,6 +111,7 @@ import {
   type TmGridSort,
 } from '@tellma/core-ui/grid';
 import { TmIcon, TmIconRegistry } from '@tellma/core-ui/icon';
+import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 import { TmMenu, TmMenuTrigger, type TmMenuItem } from '@tellma/core-ui/menu';
 import { TmPageHeader } from '@tellma/core-ui/page-header';
 import { TmPager } from '@tellma/core-ui/pager';
@@ -117,13 +125,16 @@ import { ɵTmSearchBulk } from './tm-search-bulk-bar';
 import type { ɵTmSearchBulkPage } from './tm-search-bulk-host';
 import type { ɵTmSearchColumnEditorApi, ɵTmSearchColumnsPage } from './tm-search-columns-host';
 import { ɵTM_SEARCH_CONTEXT } from './tm-search-context';
+import { ɵTmSearchDrillRow } from './tm-search-drill-row';
 import { tmSearchContextErrors, tmSearchDiagnose, tmSearchRefusedState } from './tm-search-diagnostics';
 import type { TmSearchTabView, ɵTmSearchFilterPanelsApi, ɵTmSearchFiltersPage } from './tm-search-filters-host';
-import type { TmSearchGridColumn, TmSearchShown, ɵTmSearchGridPage, ɵTmSearchTreeView } from './tm-search-grid-page';
+import { ɵTM_SEARCH_DEFAULT_FLEX, type TmSearchGridColumn, type TmSearchShown, type ɵTmSearchGridPage, type ɵTmSearchTreeView } from './tm-search-grid-page';
 import { TmSearchKeys } from './tm-search-keys';
 import {
   TM_SEARCH_EXPRESSION_LABEL,
   TM_SEARCH_MAX_COLUMNS,
+  tmSearchBadgeTone,
+  tmSearchBadgeTones,
   tmSearchColumnKey,
   tmSearchEffective,
   tmSearchFilterable,
@@ -131,7 +142,6 @@ import {
   tmSearchIsExpression,
   tmSearchIsTree,
   tmSearchMaxPage,
-  tmSearchOneValue,
   tmSearchPageSizes,
   tmSearchSameColumns,
   type TmSearchDeclaration,
@@ -163,6 +173,7 @@ import { TmSearchState as TmSearchStateView, tmSearchStateMessage, type TmSearch
 import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
 import { ɵTmSearchTabsMenu } from './tm-search-tabs-menu';
 import { ɵTmSearchTiles } from './tm-search-tiles';
+import { ɵTmSearchTransfer } from './tm-search-transfer';
 import type { ɵTmSearchReturn, ɵTmSearchReturnHost } from './tm-search-return';
 import type { ɵTmSearchTreeGrid } from './tm-search-tree-grid';
 import type { ɵTmSearchTreeHost, ɵTmSearchTreeModel } from './tm-search-tree-model';
@@ -200,6 +211,22 @@ import type { ɵTmSearchTreeHost, ɵTmSearchTreeModel } from './tm-search-tree-m
 // rule and the page's side of the tab's page state load beside the first
 // read, so a first visit's first frame carries none of them, nor the tab's
 // page state or tree memory services.
+//
+// A chunk of the page's own that fails to load (a deferred block's, the
+// declared results component, the tree's, the filter panels' or the column
+// editor's) follows spec 0024 §4.4 as the route host does: it is reported,
+// the worker checks for an update, and the results region shows
+// client-outdated (Reload) or offline (Try again) in the rows' place. Try
+// again follows the shared rule: after a module that failed to load it loads
+// the document again, which keeps the drafts, since the module stays failed
+// for the life of its document; while the browser is offline the view stays
+// and the app says it is offline; after any other failure it loads again in
+// place. A picker's page never loads the document again, since the page
+// beneath the picker may hold a draft: it shows offline alone, and after a
+// module's failure its Try again keeps the view and says so. The selection
+// bar's and Export and Import's blocks report their failure and keep their
+// own quiet fallbacks, and the return's, the owner's and a cell's chunks
+// leave the page working without them.
 
 /** What the host holds of the reads: the last result, the last failure, and whether rows were kept through an offline re-read. */
 interface TmSearchHeld {
@@ -252,14 +279,40 @@ const NO_IDS: ReadonlySet<TmId> = new Set();
 /** No rows on screen. */
 const NOTHING_SHOWN: TmSearchShown = { form: null, rows: [], matches: [], context: NO_IDS, set: null };
 
-/** The tree model's module, once a page of this tab loaded it: a return to a tree's page reaches it at once. */
-let treeModule: typeof import('./tm-search-tree-model') | null = null;
-
-/** The tree grid's component, which loads beside the tree model's module. */
-let treeGridType: Type<ɵTmSearchTreeGrid> | null = null;
 
 /** The return's module, once a page of this tab loaded it: a return reaches it at once, since only it writes snapshots. */
 let returnModule: typeof import('./tm-search-return') | null = null;
+
+/**
+ * Loads the reading of `search.query`'s and `search.set-columns`'s
+ * arguments, which only an invocation of either needs.
+ *
+ * @returns The chunk's exports.
+ */
+function argsChunk(): Promise<typeof import('./tm-search-args')> {
+  return import('./tm-search-args');
+}
+
+/**
+ * The tree's chunks (the model's and the tree grid's), once loaded, and
+ * their loader, beside the filter panels' loader, which a test may replace
+ * to fail a load. Internal.
+ */
+export const ɵtmSearchChunks: {
+  /** The tree model's module, once a page of this tab loaded it: a return to a tree's page reaches it at once. */
+  model: typeof import('./tm-search-tree-model') | null;
+  /** The tree grid's component, which loads beside the tree model's module. */
+  grid: Type<ɵTmSearchTreeGrid> | null;
+  /** Loads the tree model's chunk and the tree grid's, and resolves their exports. */
+  tree: () => Promise<[typeof import('./tm-search-tree-model'), typeof import('./tm-search-tree-grid')]>;
+  /** Loads the filter panels' chunk and resolves its component. */
+  filters: () => Promise<Type<ɵTmSearchFilterPanelsApi>>;
+} = {
+  model: null,
+  grid: null,
+  tree: () => Promise.all([import('./tm-search-tree-model'), import('./tm-search-tree-grid')]),
+  filters: () => import('./tm-search-filters').then((chunk) => chunk.ɵTmSearchFilterPanels),
+};
 
 /**
  * The owner's module and its loader, which a test may replace to fail the
@@ -325,6 +378,13 @@ let pages = 0;
 
 /** The keys that only modify another, which leave a pending Enter armed. */
 const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock']);
+
+/**
+ * An overlay open above the page that holds its own keys: a dialog (a modal
+ * or a popover), a menu or a list of options, in an overlay pane, which a
+ * page key must never reach through.
+ */
+const OVERLAY_ABOVE = '.cdk-overlay-pane :is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])';
 
 /** How many rows the first load's skeleton draws. */
 const SKELETON_ROWS = 12;
@@ -423,6 +483,27 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
 }
 
 /**
+ * What a deferred block of the search page renders when its chunk did not
+ * load: nothing of its own, since a toolbar's slot has no room for a view.
+ * It reports the failure and hands it to the page, whose results region
+ * shows the chunk's error view; hidden, for a block the page works without,
+ * it only reports it. Internal.
+ */
+@Component({ selector: 'tm-search-chunk-failed', changeDetection: ChangeDetectionStrategy.OnPush, template: '' })
+class TmSearchChunkFailed {
+  /** Reports the block's failure and, unless hidden, hands it to the page. */
+  constructor() {
+    // Angular gives an @error block no error object, so the failure is worded as a module's failure reads, in the
+    // fewest words the shared rule knows it by.
+    const error = Error('Loading chunk');
+    inject(TmTelemetry).error(error, { area: 'tm.search' });
+    if (!(inject(ElementRef).nativeElement as HTMLElement).hidden) {
+      inject(TmSearchHost).ɵchunkFailed(error);
+    }
+  }
+}
+
+/**
  * An entity's search page: the title and the toolbar over the grid of its
  * rows, each state of the read in the grid's place, and the pager. The
  * route host renders it for an entity's search route and a drill-through
@@ -438,6 +519,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
   imports: [
     NgComponentOutlet,
     RouterLink,
+    TmBadge,
     TmButton,
     TmCounter,
     TmGrid,
@@ -456,37 +538,49 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
     TmPager,
     TmProgressBar,
     TmSearchStateView,
+    TmSearchChunkFailed,
     TmSearchPageField,
     TmSegment,
     TmSegmented,
     TmSkeleton,
     TmValue,
+    ɵTmRouteError,
     ɵTmSearchBulk,
+    ɵTmSearchDrillRow,
     ɵTmSearchTabsMenu,
     ɵTmSearchTiles,
+    ɵTmSearchTransfer,
   ],
   providers: [{ provide: ɵTM_SEARCH_CONTEXT, useFactory: (): TmSearchContext => inject(TmSearchHost).ɵcontext }],
+  host: {
+    '(document:keydown)': 'pageKey($event)',
+    '(document:focusin)': 'focusMoved($event)',
+    '(document:focusout)': 'focusMoved($event)',
+  },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <!-- The header: the title and the search field, then Create and the page actions at the toolbar's start, Refresh
          and the pager at its end. A picker's modal title stands for the page's, and its toolbar keeps the pager, the
          page size and the view toggle alone. -->
     <tm-page-header>
-      @if (crumb; as back) {
+      @if (crumbHref) {
         <!-- A drill-through list's crumb: back to the page the drill came from. -->
-        <a tmPageBack data-tm-crumb [href]="crumbHref" (click)="goBack($event)">{{ back.fromTitle }}</a>
+        <a tmPageBack data-tm-crumb [href]="crumbHref" (click)="goBack($event)">{{ crumbTitle() }}</a>
       }
       @if (mode !== 'picker') {
         <h1 tmPageTitle tabindex="-1" [id]="ids.title">{{ title() }}</h1>
       }
 
       <!-- The tabs, in the form the width fixes: a segmented control from lg, a menu button sized to the widest
-           label at sm and md; below sm they sit in the Filters popup. -->
+           label at sm and md; below sm they sit in the Filters popup. A deferred block whose chunk does not load
+           here or below hands the failure to the results region, which shows the chunk's error view. -->
       <!-- Each form's code (the segmented control with the form-field contract it implements, the menu button
            with its menu) loads apart from the route's, right after the first render, over a stand-in of its
-           height. The segmented control's wrapper hands its size step down, and its stand-in sits beside the
-           block: the block inserts the control before its first update, which the control sits out of layout
-           until, and the global styles hide the stand-in only then. -->
+           geometry, so nothing after it on the row moves as the control lands: the segmented control's is its
+           track with each tab's label unpainted, the menu button's the same button, inert, with every label in
+           one cell and the chevron's empty box. The segmented control's wrapper hands its size step down. Each
+           stand-in sits beside the block: the block inserts the control before its first update, which the
+           control sits out of layout until, and the global styles hide the stand-in only then. -->
       @if (tabsForm() === 'segmented') {
         <span tmPageTitleExtra class="tm-search-host__deferred" [attr.data-size]="viewSize()">
           @defer (on immediate) {
@@ -495,17 +589,34 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
                 <tm-segment [value]="tab.key" [label]="tab.label" />
               }
             </tm-segmented>
+          } @error {
+            <tm-search-chunk-failed />
           }
-          <span class="tm-search-host__segmented-placeholder"></span>
+          <span class="tm-search-host__segmented-placeholder" aria-hidden="true">
+            <span class="tm-search-tabs-standin">
+              @for (tab of tabs(); track tab.key) {
+                <span>{{ tab.label }}</span>
+              }
+            </span>
+          </span>
         </span>
       }
       @if (tabsForm() === 'menu') {
         <span tmPageTitleExtra class="tm-search-host__deferred">
           @defer (on immediate) {
             <tm-search-tabs-menu [tabs]="tabs()" [tabKey]="tabKey()" [label]="text.tabs()" (tabSelect)="selectTab($event)" />
-          } @placeholder {
-            <span class="tm-search-host__segmented-placeholder"></span>
+          } @error {
+            <tm-search-chunk-failed />
           }
+          <span class="tm-search-tabs-menu-standin" inert>
+            <button tmButton type="button" variant="ghost">
+              <span>
+                @for (tab of tabs(); track tab.key) {
+                  <span [class.tm-search-tabs-menu-standin__current]="tab.key === tabKey()">{{ tab.label }}</span>
+                }
+              </span>
+            </button>
+          </span>
         </span>
       }
 
@@ -521,8 +632,8 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         (left)="disarm()"
       />
 
-      <!-- The Filters button: an icon below md, labelled from md, with room for a two-digit count; the error tone
-           while the filter expression is not valid. -->
+      <!-- The Filters button: the funnel, with the count as a badge on its corner, as the app bar's buttons carry
+           theirs, and the count in its name; the error tone while the filter expression is not valid. -->
       <button
         #filtersButton
         tmButton
@@ -535,25 +646,21 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         aria-haspopup="dialog"
         [attr.aria-expanded]="filtersOpen() ? 'true' : 'false'"
         [attr.aria-label]="filtersName()"
+        [title]="text.filters()"
         (click)="openFilters(filtersButton, false)"
       >
         <tm-icon [svg]="glyphs.funnel" />
-        @if (filtersLabelled()) {
-          <span class="tm-search-host__filters-label">{{ text.filters() }}</span>
-        }
-        <span class="tm-search-host__filters-count">
-          <tm-counter [value]="filterCount()" [tone]="filterInvalid() ? 'attention' : 'accent'" />
-        </span>
+        <tm-counter placement="overlay" [value]="filterCount()" [tone]="filterInvalid() ? 'attention' : 'accent'" />
       </button>
 
-      <!-- Create: a link while the user may create, else a button that says why not; icon-only in the narrowest form.
+      <!-- Create: a link while the user may create, else a button that says why not; its icon, then its label but in the
+           narrowest form.
            Each block has one root element, which the header projects by its selector. While rows are selected, the
            selection bar takes the leading group's place: Create, the page actions and More leave it. -->
       @if (!selecting() && createLink(); as action) {
         <a tmButton tmPageToolbar variant="primary" data-tm-create [routerLink]="action.href" [attr.aria-label]="compact() ? action.label : null">
-          @if (compact()) {
-            <tm-icon [svg]="glyphs.create" />
-          } @else {
+          <tm-icon [svg]="glyphs.create" />
+          @if (!compact()) {
             {{ action.label }}
           }
         </a>
@@ -568,15 +675,36 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
           [disabledReason]="action.reason"
           [attr.aria-label]="compact() ? action.label : null"
         >
-          @if (compact()) {
-            <tm-icon [svg]="glyphs.create" />
-          } @else {
+          <tm-icon [svg]="glyphs.create" />
+          @if (!compact()) {
             {{ action.label }}
           }
         </button>
       }
 
-      <!-- The declaration's primary page actions, after Create. -->
+      <!-- Export and Import, whose code loads apart from the route's right after the first render; below sm their
+           items open More, and while rows are selected the selection bar has their place. A picker has neither. -->
+      <!-- Their stand-in, the same buttons inert, so out of the tab order and the accessibility tree (the global styles
+           draw the chevron's empty box), holds their place from the first frame, so the page actions after them never move. It sits beside the block, not in its placeholder,
+           which the block drops before the controls' first update. Its data-transfer says which controls show: Export and
+           Import ('import'), Export alone ('export'), or none (no attribute); the global styles show it to match, and hide it once
+           the controls render or their chunk fails. -->
+      @if (bulkPage !== null) {
+        <span tmPageToolbar class="tm-search-host__transfer">
+          @defer (on immediate) {
+            <tm-search-transfer [page]="bulkPage" />
+          } @error {
+            <!-- Reported, and hidden, which hides the stand-in: the page works without Export and Import. -->
+            <tm-search-chunk-failed hidden />
+          }
+          <span class="tm-search-transfer-standin" inert [attr.data-transfer]="transfer()">
+            <button tmButton><tm-icon [svg]="glyphs.export" /><span class="tm-search-transfer-label">{{ text.export() }}</span></button>
+            <button tmButton><tm-icon [svg]="glyphs.import" /><span class="tm-search-transfer-label">{{ text.import() }}</span></button>
+          </span>
+        </span>
+      }
+
+      <!-- The declaration's primary page actions, after Create, Export and Import. -->
       @for (action of primaryActions(); track action.id) {
         <button tmButton tmPageToolbar type="button" [attr.data-tm-action]="action.id" [pending]="running().has(action.id)" (click)="invoke(action.id)">
           @if (action.icon) {
@@ -584,6 +712,17 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
           }
           {{ action.label }}
         </button>
+      }
+
+      <!-- A drill-through list's chips and Open in, lazily, while its link is valid. -->
+      @if (mode === 'list' && !selecting() && region()?.kind !== 'invalid-link') {
+        <span tmPageToolbar class="tm-search-host__drill-row">
+          @defer (on immediate) {
+            <tm-search-drill-row [filter]="state().listFilter" />
+          } @error {
+            <tm-search-chunk-failed />
+          }
+        </span>
       }
 
       <!-- More: the menu page actions; in the narrowest form, every declared one. The menu's code
@@ -596,6 +735,8 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             </button>
           }
           <tm-menu #more [items]="menuActions()" [aria-label]="text.moreActions()" />
+        } @error {
+          <tm-search-chunk-failed />
         }
       </span>
 
@@ -608,14 +749,10 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
           @defer (when !firstLoad()) {
             <tm-search-bulk [page]="bulkPage" />
           } @error {
-            <!-- No bar: the page keeps its leading group, and rows can still be checked and cleared in the results. -->
+            <!-- Reported, with no bar: the page keeps its leading group, and rows can still be checked and cleared in the results. -->
+            <tm-search-chunk-failed hidden />
           }
         </span>
-      }
-
-      <!-- A drill-through list's way to the entity's own search page, over the same filter and columns. -->
-      @if (!selecting() && openIn(); as link) {
-        <a tmButton tmPageToolbar variant="ghost" data-tm-open-in [routerLink]="link.url">{{ link.label }}</a>
       }
 
       <!-- Refresh re-reads the query; the pager ends the toolbar. Neither renders while the first load's
@@ -671,6 +808,8 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
               <tm-segment value="grid" icon="table-2" [label]="text.viewGrid()" />
               <tm-segment value="tiles" icon="layout-grid" [label]="text.viewTiles()" />
             </tm-segmented>
+          } @error {
+            <tm-search-chunk-failed />
           }
           <!-- The toggle's stand-in in its exact geometry, from the global styles: the track, two segments that draw
                an icon's box each, and their labels under the toggle's own container rule; so the swap moves nothing.
@@ -701,9 +840,13 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
       (click)="followed($event)"
       (auxclick)="followed($event)"
     >
-      <tm-progress-bar class="tm-search-host__progress" [active]="stale() || (hatched() && body() === null)" [label]="text.loading()" />
+      <tm-progress-bar class="tm-search-host__progress" [active]="!chunk() && (stale() || (hatched() && body() === null))" [label]="text.loading()" />
 
-      @if (hatched()) {
+      @if (chunk(); as kind) {
+        <!-- A chunk of the page's that did not load: client-outdated with Reload, or offline with Try again, in
+             the rows' place, since the page cannot work as it should until it loads. -->
+        <tm-route-error [view]="chunkViews[kind]" (retry)="retryChunk()" />
+      } @else if (hatched()) {
         <!-- The declaration's own results component, which reads the page through its context. -->
         @if (body(); as component) {
           <ng-container *ngComponentOutlet="component" />
@@ -719,9 +862,10 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             [targetOf]="targetFn()"
             [label]="title()"
             [loading]="firstLoad()"
-            [selectable]="selectable"
+            [selectable]="mode === 'picker' && selectable"
             [selectedIds]="selection()"
             (selectedIdsChange)="selected($event)"
+            [keyed]="keyed()"
             [(activeRowId)]="highlight"
             (rowActivate)="activate($event)"
             [state]="region()"
@@ -732,6 +876,8 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             (retry)="retry()"
             (edit)="editFilter()"
           />
+        } @error {
+          <tm-search-chunk-failed />
         } @placeholder {
           <div class="tm-search-host__tiles-placeholder">
             @for (row of skeletonRows; track row) {
@@ -746,6 +892,8 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
       } @else {
         <tm-grid
           class="tm-search-host__grid"
+          [class.tm-grid--keyed]="keyed()"
+          [class.tm-grid--no-range]="activation() === 'row'"
           [gridId]="gridId()"
           [contentKey]="contentKey()"
           [data]="rows()"
@@ -762,6 +910,8 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
           (rowActivate)="activate($event)"
           [extraMenuItems]="rowMenu()"
         >
+          <!-- Each column is at least its declared width and takes a share of the spare room in that proportion, so the
+               columns fill the page until the user resizes one, which fixes them all where they stand. -->
           @for (column of gridColumns(); track column.plan.key) {
             <tm-grid-column
               [key]="column.config.key"
@@ -773,7 +923,8 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
               [optionLabel]="column.config.optionLabel"
               [optionValue]="column.config.optionValue"
               [readonly]="true"
-              [width]="column.width"
+              [minWidth]="column.width"
+              [flex]="column.width ?? defaultFlex"
               [align]="column.config.align"
               [minDecimals]="column.config.minDecimals"
               [maxDecimals]="column.config.maxDecimals"
@@ -796,6 +947,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
                     data-tm-filter
                     [attr.data-key]="column.plan.key"
                     [active]="filterActive(column.plan.key)"
+                    dot
                     [attr.aria-label]="filterName(column)"
                     (click)="openColumnFilter(column.plan.key, $event)"
                   >
@@ -818,6 +970,14 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
                 <!-- A navigation's link, a thumbnail, a file: the typed value. -->
                 @case ('value') {
                   <tm-value *tmGridDisplay="let value; row as row" surface="grid" [property]="column.plan" [value]="row" />
+                }
+                <!-- A declared badge: the value's text in its tone. -->
+                @case ('badge') {
+                  <ng-template tmGridDisplay let-row="row">
+                    @if (cellText(column.plan, row); as text) {
+                      <tm-badge [tone]="badgeTone(column, row)">{{ text }}</tm-badge>
+                    }
+                  </ng-template>
                 }
                 <!-- The declared cell component, once loaded; its text until then. -->
                 @case ('display') {
@@ -851,12 +1011,16 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             </ng-template>
           }
 
-          <!-- The first load: skeleton rows in the grid's place, under its header. -->
+          <!-- The first load: skeleton rows in the grid's place, under its header, on the grid's own tracks, so each
+               bar sits under its column at every width; an empty cell holds the checkbox column's track. -->
           <div *tmGridLoading class="tm-search-host__skeleton" data-tm-skeleton>
             @for (row of skeletonRows; track row) {
               <div class="tm-search-host__skeleton-row">
+                @if (selectable) {
+                  <span></span>
+                }
                 @for (column of gridColumns(); track column.plan.key) {
-                  <span class="tm-search-host__skeleton-cell" [style.inline-size.px]="column.width ?? 160">
+                  <span class="tm-search-host__skeleton-cell">
                     <tm-skeleton />
                   </span>
                 }
@@ -964,8 +1128,8 @@ export class TmSearchHost implements OnInit {
 
   /** The declaration members the query model reads. */
   readonly #declaration = computed<TmSearchDeclaration>(() => {
-    const { columns, orderBy, tile, filters, tabs } = this.#declared();
-    return { columns, orderBy, tile, filters, tabs } as TmSearchDeclaration;
+    const { columns, orderBy, tile, badges, filters, tabs } = this.#declared();
+    return { columns, orderBy, tile, badges, filters, tabs } as TmSearchDeclaration;
   });
 
   /** The width class: narrow below `md`. */
@@ -1026,7 +1190,7 @@ export class TmSearchHost implements OnInit {
   });
 
   /** The query state, resolved from the address when the page opens and changed by the page's controls. */
-  private readonly state = linkedSignal<TmSearchResolution, TmSearchState>({
+  protected readonly state = linkedSignal<TmSearchResolution, TmSearchState>({
     source: this.#resolution,
     computation: (opened) => opened.state,
   });
@@ -1343,6 +1507,17 @@ export class TmSearchHost implements OnInit {
     };
   });
 
+  /**
+   * Whether the keys drive the results from where focus rests: the search
+   * field, or, outside a picker, the title, `main` or the page itself. The
+   * grid and the tiles then tint their active row, the one Enter opens;
+   * their own focus counts in their styles.
+   */
+  protected readonly keyed = signal(true);
+
+  /** A column's share of the spare room when it declares no width. */
+  protected readonly defaultFlex = ɵTM_SEARCH_DEFAULT_FLEX;
+
   /** Whether rows open: a picker's pick, a declared link, the details page the user may open, or a list's child row's owner. */
   protected readonly activation = computed(() =>
     this.mode === 'picker' || this.#declared().rowLink !== undefined || this.#details() || this.#owner() !== null
@@ -1409,7 +1584,7 @@ export class TmSearchHost implements OnInit {
 
   /** The tree grid's component, which has loaded whenever the rows show as a tree; `null` before. */
   protected get treeGridComponent(): Type<ɵTmSearchTreeGrid> | null {
-    return treeGridType;
+    return ɵtmSearchChunks.grid;
   }
 
   /** The tiles view, while the page shows it and its chunk has landed. */
@@ -1429,6 +1604,7 @@ export class TmSearchHost implements OnInit {
     activeDescendantId: computed(() => this.#rowsView()?.activeDescendantId() ?? null),
     pageStep: computed(() => this.#rowsView()?.pageStep() ?? 1),
     moveActiveRow: (by) => this.#rowsView()?.moveActiveRow(by),
+    stepActiveRow: (by) => this.#rowsView()?.stepActiveRow?.(by) ?? false,
     activateRow: (rowId, options) => this.#enter(rowId, options?.newTab === true),
   };
 
@@ -1507,29 +1683,26 @@ export class TmSearchHost implements OnInit {
   protected titleId = this.ids.title;
 
   /**
-   * A drill-through list's crumb: the title and the URL of the page the
-   * drill came from, from the history entry's drill state; `null` for none.
+   * The drill state the list opened with, which its crumb keeps while the
+   * list writes its own address.
    */
-  protected readonly crumb: { readonly fromUrl: string; readonly fromTitle: string } | null = this.#drillState();
-
-  /** The crumb's `href`, which a modified click or the browser's own menu follows; `null` without a crumb. */
-  protected readonly crumbHref: string | null = this.crumb && this.#location.prepareExternalUrl(this.crumb.fromUrl);
+  readonly #drill = this.#drillState();
 
   /**
-   * A drill-through list's link to the entity's own search page over the
-   * same filter and columns: for a top-level entity with a search page,
-   * while the link's filter is valid (neither a payload that does not
-   * decode nor a fixed leaf the server refused); `null` otherwise.
+   * Where a drill-through list's crumb leads: the page the drill came from,
+   * from the history entry's drill state, or the reports page for a bare
+   * link; `null` outside a list.
    */
-  protected readonly openIn = computed(() => {
-    const state = this.state();
-    const summary = this.#entities.summary(this.entity());
-    if (this.mode !== 'list' || this.region()?.kind === 'invalid-link' || summary?.kind !== 'stack') {
-      return null;
-    }
-    const url = this.#tenantUrls.search(summary.name, { ...(state.listFilter && { filter: state.listFilter }), cols: state.query.cols });
-    return { url: this.#router.parseUrl(url), label: this.#l10n.ɵtext('tm.search.openIn', { plural: this.title() })() };
-  });
+  readonly #crumbUrl: string | null = this.#drill?.fromUrl ?? (this.mode === 'list' ? this.#tenantUrls.search('core.Report') : null);
+
+  /**
+   * The crumb's title: the drill's source page's, or, for a bare link, the
+   * reports page's label in the current language.
+   */
+  protected readonly crumbTitle: Signal<string> = computed(() => this.#drill?.fromTitle ?? this.#entities.label('core.Report', true)());
+
+  /** The crumb's `href`, which a modified click or the browser's own menu follows; `null` without a crumb. */
+  protected readonly crumbHref: string | null = this.#crumbUrl && this.#location.prepareExternalUrl(this.#crumbUrl);
 
   /** The grid's content key: the identity of the rows on screen, which changes when another result lands. */
   protected readonly contentKey = computed(() => this.held().result?.key.canonical ?? '');
@@ -1550,6 +1723,7 @@ export class TmSearchHost implements OnInit {
   protected readonly gridColumns = computed<readonly TmSearchGridColumn[]>(() => {
     const plan = this.#plan();
     const descriptor = this.descriptor();
+    const declaration = this.#declaration();
     const { displayName } = descriptor;
     const names = new Set([displayName.source, ...(displayName.prefix === undefined ? [] : [displayName.prefix])].map((key) => key.toLowerCase()));
     let linked = false;
@@ -1562,6 +1736,8 @@ export class TmSearchHost implements OnInit {
       const link = !linked && names.has(column.key.toLowerCase()) && column.kind !== 'expression';
       linked ||= link;
       const zone = this.#formats.zoneSuffix(column);
+      // A badge column, unless a display component draws it.
+      const tones = display === null ? tmSearchBadgeTones(declaration, column.key) : null;
       return {
         plan: column,
         config,
@@ -1569,8 +1745,18 @@ export class TmSearchHost implements OnInit {
         expression,
         width: (input !== null && 'width' in input ? input.width : undefined) ?? config.width,
         sortable: column.kind !== 'expression' && config.sortable === true,
-        cell: display !== null ? 'display' : link ? 'link' : column.kind === 'navigation' || column.kind === 'image' || column.kind === 'file' ? 'value' : 'static',
+        cell:
+          display !== null
+            ? 'display'
+            : link
+              ? 'link'
+              : tones !== null
+                ? 'badge'
+                : column.kind === 'navigation' || column.kind === 'image' || column.kind === 'file'
+                  ? 'value'
+                  : 'static',
         display,
+        tones,
         filterable: tmSearchFilterable(descriptor, column),
       };
     });
@@ -1597,7 +1783,11 @@ export class TmSearchHost implements OnInit {
   /** The wire cells of the rows on screen, in their order, which name the tiles. */
   protected readonly heldSet = computed(() => this.shown().set);
 
-  /** Whether the invalid filter's and the calculation's states offer Edit filter: every mode but a drill-through list, which has no filter expression. */
+  /**
+   * Whether the page edits what it lists: every mode but a drill-through
+   * list, which has no filter expression for the invalid filter's and the
+   * calculation's states to offer Edit filter on, and imports nothing.
+   */
   protected readonly editable = this.mode !== 'list';
 
   /** The declared tabs, each with its label in the active language. */
@@ -1637,9 +1827,6 @@ export class TmSearchHost implements OnInit {
   /** Whether the column editor is open. */
   protected readonly columnsOpen = computed(() => this.#editor.instance()?.open() ?? false);
 
-  /** Whether the Filters button shows its label: from `md` up. */
-  protected readonly filtersLabelled = computed(() => this.#breakpoints.atLeast('md')());
-
   /** How many filters the query applies, as the Filters button counts them. */
   protected readonly filterCount = computed(() => tmSearchFilterCount(this.#setting(), this.state().query, this.tabsForm() === 'popup'));
 
@@ -1670,10 +1857,20 @@ export class TmSearchHost implements OnInit {
     drawer: this.#filtersPage.drawer,
     capped: computed(() => this.state().columnsCapped === true),
     setColumns: (columns) => this.#setColumns(columns),
+    resetWidths: () => this.#table()?.resetColumnWidths(),
   };
 
   /** The declaration's results component, once loaded. */
   protected readonly body = signal<Type<unknown> | null>(null);
+
+  /** Why a chunk of the page's did not load, once the update check answers; `null` while none has failed. */
+  protected readonly chunk = signal<ɵTmRouteErrorKind | null>(null);
+
+  /** The inline views of a chunk that did not load. */
+  protected readonly chunkViews = ɵTM_ROUTE_ERROR_VIEWS;
+
+  /** The first chunk that did not load: what its load rejected with, and what loads it again in place; `null` while none has failed. */
+  #chunkFailure: { readonly error: unknown; readonly again?: () => void } | null = null;
 
   /** The grid's order: the order column's, while it shows. */
   protected readonly sort = computed<TmGridSort | null>(() => {
@@ -1783,22 +1980,44 @@ export class TmSearchHost implements OnInit {
           .map((action) => ({ id: action.id, icon: action.icon, label: this.#l10n.ɵtext(action.labelKey)() })),
   );
 
-  /** The More menu's items: the `menu` page actions, and in the narrowest form every declared one; none while rows are selected. */
+  /**
+   * The More menu's items: the `menu` page actions, and in the narrowest
+   * form Export's and Import's, then every declared one; none while rows
+   * are selected.
+   */
   protected readonly menuActions = computed<readonly TmMenuItem[]>(() => {
     const running = this.#actions.running();
     if (this.selecting()) {
       return [];
     }
-    return this.#declaredActions()
-      .filter((action) => this.compact() || action.group === 'menu')
-      .map((action) => ({
-        id: action.id,
-        label: this.#l10n.ɵtext(action.labelKey)(),
-        ...(action.icon !== undefined && { icon: action.icon }),
-        disabled: running.has(action.id),
-        action: () => void this.invoke(action.id),
-      }));
+    return [
+      ...(this.bulkPage?.more()?.() ?? []),
+      ...this.#declaredActions()
+        .filter((action) => this.compact() || action.group === 'menu')
+        .map((action) => ({
+          id: action.id,
+          label: this.#l10n.ɵtext(action.labelKey)(),
+          ...(action.icon !== undefined && { icon: action.icon }),
+          disabled: running.has(action.id),
+          action: () => void this.invoke(action.id),
+        })),
+    ];
   });
+
+  /**
+   * Which of Export and Import show, from `sm` up while no rows are
+   * selected, by the operation they rest on: `import` when the entity
+   * imports (Export, a menu its file for import and its template join, and
+   * Import), `export` for a plain Export alone, as in a drill-through list,
+   * which imports nothing, and `undefined` for neither.
+   */
+  protected transfer(): 'import' | 'export' | undefined {
+    const operations = this.ɵcontext.descriptor.operations;
+    // The first of the two the page offers: import brings Export with it.
+    return this.compact() || this.selecting()
+      ? undefined
+      : (['import', 'export'] as const).find((operation) => operations.has(operation) && (operation === 'export' || this.editable));
+  }
 
   /** The ids of the page actions running, which their buttons show busy. */
   protected readonly running: Signal<ReadonlySet<string>>;
@@ -1807,6 +2026,8 @@ export class TmSearchHost implements OnInit {
   protected readonly glyphs = {
     refresh: RefreshCw,
     create: Plus,
+    export: Download,
+    import: Upload,
     columns: Columns3,
     funnel: Funnel,
     more: Ellipsis,
@@ -1814,21 +2035,10 @@ export class TmSearchHost implements OnInit {
     link: Link,
   };
 
-  /** The field's, the toolbar's, the grid's and the row menu's labels. */
-  protected readonly text = {
-    refresh: this.#l10n.ɵtext('tm.search.refresh'),
-    more: this.#l10n.ɵtext('tm.search.more'),
-    moreActions: this.#l10n.ɵtext('tm.search.moreActions'),
-    chooseColumns: this.#l10n.ɵtext('tm.search.chooseColumns'),
-    loading: this.#l10n.ɵtext('tm.search.loading'),
-    openInNewTab: this.#l10n.ɵtext('tm.search.openInNewTab'),
-    copyLink: this.#l10n.ɵtext('tm.search.copyLink'),
-    tabs: this.#l10n.ɵtext('tm.search.tabs'),
-    view: this.#l10n.ɵtext('tm.search.view'),
-    viewGrid: this.#l10n.ɵtext('tm.search.viewGrid'),
-    viewTiles: this.#l10n.ɵtext('tm.search.viewTiles'),
-    filters: this.#l10n.ɵtext('tm.search.filters'),
-  };
+  /** The field's, the toolbar's, the grid's and the row menu's labels, each its key's under `tm.search`. */
+  protected readonly text = Object.fromEntries(
+    ['refresh', 'more', 'moreActions', 'export', 'import', 'chooseColumns', 'loading', 'openInNewTab', 'copyLink', 'tabs', 'view', 'viewGrid', 'viewTiles', 'filters'].map((key) => [key, this.#l10n.ɵtext(`tm.search.${key}`)]),
+  ) as Readonly<Record<'refresh' | 'more' | 'moreActions' | 'export' | 'import' | 'chooseColumns' | 'loading' | 'openInNewTab' | 'copyLink' | 'tabs' | 'view' | 'viewGrid' | 'viewTiles' | 'filters', Signal<string>>>;
 
   /** The page actions, for the host's own controls. */
   readonly #actions = inject(TmPageActions);
@@ -1846,7 +2056,7 @@ export class TmSearchHost implements OnInit {
   /** The page's context, which `injectTmSearch()` returns and the page actions receive. Internal. */
   readonly ɵcontext: TmSearchContext;
 
-  /** What the selection bar reads of the page; `null` in a picker, whose selection has no bar. */
+  /** What the selection bar and the Export and Import controls read of the page; `null` in a picker, which has none of them. */
   protected readonly bulkPage: ɵTmSearchBulkPage | null;
 
   /** Creates the host: its strings and icons, the read's side effects, and the address it follows. */
@@ -1891,6 +2101,9 @@ export class TmSearchHost implements OnInit {
         : {
             context: this.ɵcontext,
             compact: this.compact,
+            selecting: this.selecting,
+            request: this.request,
+            more: signal<Signal<readonly TmMenuItem[]> | null>(null),
             actions: computed(() => (this.#declared().pageActions ?? []).filter((action) => action.selection === true)),
             injector: this.#injector,
             region: this.ids.region,
@@ -2112,12 +2325,18 @@ export class TmSearchHost implements OnInit {
     this.#return();
 
     // --- The declaration's results component, loaded beside the first read (the entity input is set by now) ---
+    // A load that fails shows the chunk's error view, whose Try again may load it again in place.
     const search = this.#declared().search;
     if (search !== undefined) {
-      componentOf(search).then(
-        (component) => this.body.set(component),
-        (error: unknown) => this.#telemetry.error(error, { area: 'tm.search' }),
-      );
+      const load = (): void =>
+        void componentOf(search).then(
+          (component) => this.body.set(component),
+          (error: unknown) => {
+            this.#telemetry.error(error, { area: 'tm.search' });
+            this.ɵchunkFailed(error, load);
+          },
+        );
+      load();
     }
 
     this.#publish();
@@ -2141,6 +2360,17 @@ export class TmSearchHost implements OnInit {
   }
 
   /**
+   * A badge cell's tone.
+   *
+   * @param column - The column.
+   * @param row - The row, as the grid passes it.
+   * @returns The tone the declaration names for the row's value, else `neutral`.
+   */
+  protected badgeTone(column: TmSearchGridColumn, row: unknown): TmBadgeTone {
+    return column.tones === null ? 'neutral' : tmSearchBadgeTone(column.tones, column.plan.value(row as TmPlanRow));
+  }
+
+  /**
    * A row's target, for its link.
    *
    * @param row - The row, as the grid passes it.
@@ -2157,16 +2387,17 @@ export class TmSearchHost implements OnInit {
    * @param event - The crumb's click.
    */
   protected goBack(event: MouseEvent): void {
-    // Only the crumb, which shows only with a drill, binds this; a modified click is the browser's.
+    // Only the crumb, which shows only in a list, binds this; a modified click is the browser's.
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
       return;
     }
     event.preventDefault();
     // The drill navigated here with its state, which the list's own address writes keep (spec 0034 §8.3).
-    if (this.#drillState() !== null && (this.#window?.history.length ?? 0) > 1) {
+    // A click comes from a browser's document, so the window is there.
+    if (this.#drillState() && this.#window!.history.length > 1) {
       this.#location.back();
     } else {
-      void this.#router.navigateByUrl(this.crumb!.fromUrl);
+      void this.#router.navigateByUrl(this.#crumbUrl!);
     }
   }
 
@@ -2263,6 +2494,82 @@ export class TmSearchHost implements OnInit {
     }
   }
 
+  /**
+   * Drives the results while focus rests on no control: on the title, where a
+   * navigation or a return puts it, or on the page itself. The keys do what
+   * they do from the field: the vertical arrows, PageUp and PageDown move the
+   * highlight, the horizontal arrows step a tile (in the reading direction),
+   * and Enter opens the highlighted row, with Mod in a new tab. A picker's
+   * results answer only inside its dialog, and none answer while a dialog,
+   * a menu or a list is open above the page, though its focus fell to the
+   * body.
+   *
+   * @param event - The keydown.
+   */
+  protected pageKey(event: KeyboardEvent): void {
+    const target = event.target;
+    if (
+      this.mode === 'picker' ||
+      event.defaultPrevented ||
+      !(target instanceof HTMLElement) ||
+      (target !== this.#document.body && !target.matches('[tmPageTitle], main')) ||
+      // A dialog, menu or list open above the page owns the keys, though its focus fell to the body.
+      this.#document.querySelector(OVERLAY_ABOVE) !== null
+    ) {
+      return;
+    }
+    // Mod (⌘ on Apple, Ctrl elsewhere) means a new tab on Enter; any other modifier leaves the key alone.
+    const apple = tmIsApplePlatform();
+    const mod = apple ? event.metaKey : event.ctrlKey;
+    if (event.altKey || event.shiftKey || (apple ? event.ctrlKey : event.metaKey) || (mod && event.key !== 'Enter')) {
+      return;
+    }
+    const driver = this.driver;
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+        driver.moveActiveRow(event.key === 'ArrowDown' ? 1 : -1);
+        break;
+      case 'PageDown':
+      case 'PageUp':
+        driver.moveActiveRow((event.key === 'PageDown' ? 1 : -1) * driver.pageStep());
+        break;
+      case 'ArrowRight':
+      case 'ArrowLeft': {
+        const forward = (event.key === 'ArrowRight') !== (getComputedStyle(target).direction === 'rtl');
+        if (driver.stepActiveRow?.(forward ? 1 : -1) !== true) {
+          return;
+        }
+        break;
+      }
+      case 'Enter':
+        if (event.repeat || !driver.activateRow(undefined, { newTab: mod })) {
+          return;
+        }
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  }
+
+  /**
+   * Follows focus to say whether the keys drive the results from where it
+   * rests: on a focusin, the element focused; on a focusout, the one focus
+   * goes to, or none (the page itself).
+   *
+   * @param event - The focusin or focusout.
+   */
+  protected focusMoved(event: FocusEvent): void {
+    const target = event.type === 'focusin' ? event.target : event.relatedTarget;
+    this.keyed.set(
+      target === null ||
+        (target instanceof HTMLElement &&
+          ((target.matches('[data-tm-search]') && this.#element.contains(target)) ||
+            (this.mode !== 'picker' && (target === this.#document.body || target.matches('[tmPageTitle], main'))))),
+    );
+  }
+
   /** Disarms a pending Enter: focus left the field, a pointer pressed, or the page navigates. */
   protected disarm(): void {
     this.#pending = null;
@@ -2321,6 +2628,55 @@ export class TmSearchHost implements OnInit {
   /** Reads the query again: the error view's Try again. */
   protected retry(): void {
     this.#refresh();
+  }
+
+  /**
+   * Hands the page a chunk of its own that did not load, which its caller
+   * has reported: the first such failure asks the worker whether an update
+   * explains it, and the results region then shows client-outdated (Reload)
+   * or offline (Try again) in the rows' place; a picker's page shows offline
+   * alone, since a Reload would take the page beneath the picker with it. A
+   * later failure keeps the view; when it is a module's, it becomes the
+   * failure Try again acts on, since only a new document recovers a module.
+   * Internal: the page's deferred blocks hand their failures here.
+   *
+   * @param error - What the load rejected with.
+   * @param again - What loads the chunk again in place, when Try again may.
+   */
+  ɵchunkFailed(error: unknown, again?: () => void): void {
+    if (this.#chunkFailure === null) {
+      this.#chunkFailure = { error, again };
+      // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
+      void this.#injector
+        .get(ɵTM_API_UPDATES)
+        .check()
+        .then((update) => this.chunk.set(this.mode !== 'picker' && (update === 'ready' || update === 'failed') ? 'client-outdated' : 'offline'));
+    } else if (!ɵtmRetryInPlace(this.#injector, error, false)) {
+      // With no reload, the shared rule only answers whether a load may run again in place, which it may not after a
+      // module's failure: that failure is the one Try again acts on, since only a new document recovers it.
+      this.#chunkFailure = { error };
+    }
+  }
+
+  /**
+   * The chunk's offline view's Try again, on the shared rule: after a module
+   * that failed to load, loads the document again, or keeps the view and
+   * says the app is offline while the browser is; after any other failure,
+   * clears the view and loads again in place, or with the next press for a
+   * part a press loads. A picker's page never loads the document again,
+   * since the page beneath the picker may hold a draft: after a module's
+   * failure it keeps the view and says so.
+   */
+  protected retryChunk(): void {
+    const failure = this.#chunkFailure!;
+    const picker = this.mode === 'picker';
+    if (ɵtmRetryInPlace(this.#injector, failure.error, !picker)) {
+      this.#chunkFailure = null;
+      this.chunk.set(null);
+      failure.again?.();
+    } else if (picker) {
+      this.#speak(this.#l10n.ɵtext('tm.search.offline')());
+    }
   }
 
   /**
@@ -2498,7 +2854,7 @@ export class TmSearchHost implements OnInit {
    * @param run - What the press does with the panels.
    */
   #withPanels(run: (panels: ɵTmSearchFilterPanelsApi) => void): void {
-    this.#attach(this.#panels, () => import('./tm-search-filters').then((chunk) => chunk.ɵTmSearchFilterPanels), this.#filtersPage, run);
+    this.#attach(this.#panels, ɵtmSearchChunks.filters, this.#filtersPage, run);
   }
 
   /**
@@ -2516,8 +2872,10 @@ export class TmSearchHost implements OnInit {
    * when it is attached, else once its chunk lands, which the first press
    * loads. While it loads, only the last press is answered, so a double
    * click opens a panel once rather than opening and closing it. A failed
-   * load or attach is reported and tried again on the next press; a page
-   * left while the chunk loads attaches nothing.
+   * load or attach is reported; a failed load also shows the chunk's error
+   * view, and after a failure that was no module's its Try again leaves the
+   * next press to load the part again. A page left while the chunk loads
+   * attaches nothing.
    *
    * @param attached - The part's holder.
    * @param load - Loads the part's component.
@@ -2539,23 +2897,30 @@ export class TmSearchHost implements OnInit {
     // The app is not stable while the chunk loads, so a test or a server render waits for the part.
     const loaded = this.#pendingTasks.add();
     void load()
-      .then((type) => {
-        if (this.#destroyRef.destroyed) {
-          return;
-        }
-        const ref = this.panelsSlot().createComponent(type);
-        try {
-          ref.setInput('page', page);
-          // The part's queries resolve before the first press reaches it.
-          ref.changeDetectorRef.detectChanges();
-        } catch (error) {
-          ref.destroy();
+      .then(
+        (type) => {
+          if (this.#destroyRef.destroyed) {
+            return;
+          }
+          const ref = this.panelsSlot().createComponent(type);
+          try {
+            ref.setInput('page', page);
+            // The part's queries resolve before the first press reaches it.
+            ref.changeDetectorRef.detectChanges();
+          } catch (error) {
+            ref.destroy();
+            throw error;
+          }
+          attached.instance.set(ref.instance);
+          attached.pending?.(ref.instance);
+        },
+        // A failed import shows the chunk's view, and leaves no part: a press after its Try again loads the chunk again.
+        (error: unknown) => {
+          this.ɵchunkFailed(error);
           throw error;
-        }
-        attached.instance.set(ref.instance);
-        attached.pending?.(ref.instance);
-      })
-      // A failed import or attach leaves no part, so the next press loads the chunk again.
+        },
+      )
+      // Reported, whether the import failed or the part's first render or the press did; only the import shows the view.
       .catch((error: unknown) => this.#telemetry.error(error, { area: 'tm.search' }))
       .finally(() => {
         attached.pending = null;
@@ -2949,19 +3314,22 @@ export class TmSearchHost implements OnInit {
     return this.#returns;
   }
 
-  /** Loads the return's code beside a first read, once per tab; a failed load leaves the pages remembering nothing. */
-  #loadReturn(): void {
+  /**
+   * Loads the return's code beside a first read, once per tab; a failed load
+   * leaves the pages remembering nothing.
+   *
+   * @returns Settles once the code has loaded or failed to.
+   */
+  async #loadReturn(): Promise<void> {
     if (returnModule === null && this.mode !== 'picker') {
-      import('./tm-search-return').then(
-        (module) => {
-          returnModule = module;
-          this.#returnNow();
-        },
-        (error: unknown) => this.#telemetry.error(error, { area: 'tm.search' }),
-      );
-    } else {
-      this.#returnNow();
+      try {
+        returnModule = await import('./tm-search-return');
+      } catch (error: unknown) {
+        this.#telemetry.error(error, { area: 'tm.search' });
+        return;
+      }
     }
+    this.#returnNow();
   }
 
   /**
@@ -2972,7 +3340,7 @@ export class TmSearchHost implements OnInit {
    * @returns The model, or `null` while its chunk has not loaded.
    */
   #treeNow(): ɵTmSearchTreeModel | null {
-    const module = treeModule;
+    const module = ɵtmSearchChunks.model;
     let tree = untracked(this.#tree);
     if (tree === null && module !== null) {
       tree = runInInjectionContext(this.#injector, () => new module.ɵTmSearchTreeModel(this as unknown as ɵTmSearchTreeHost));
@@ -2985,18 +3353,21 @@ export class TmSearchHost implements OnInit {
    * Loads the tree model's chunk, with the tree grid's beside it, once per
    * tab, and makes the page's model. The rows keep the list's skeleton until
    * both have landed, so the first load swaps once, to the tree grid's
-   * skeleton of the same geometry.
+   * skeleton of the same geometry. A chunk that fails to load fails the
+   * read, which reports it, and shows the chunk's error view, whose Try
+   * again may read again in place.
    *
    * @returns `null` once the model is made; the error when a chunk failed to load.
    */
   async #treeReady(): Promise<unknown> {
     try {
-      if (treeModule === null) {
-        const [model, grid] = await Promise.all([import('./tm-search-tree-model'), import('./tm-search-tree-grid')]);
-        treeGridType = grid.ɵTmSearchTreeGrid;
-        treeModule = model;
+      if (ɵtmSearchChunks.model === null) {
+        const [model, grid] = await ɵtmSearchChunks.tree();
+        ɵtmSearchChunks.grid = grid.ɵTmSearchTreeGrid;
+        ɵtmSearchChunks.model = model;
       }
     } catch (error: unknown) {
+      this.ɵchunkFailed(error, () => this.#refresh());
       return error;
     }
     this.#treeNow();
@@ -3019,7 +3390,8 @@ export class TmSearchHost implements OnInit {
     }
     // The memory's service ships with the tree's code, which makes it. Before that code loads in this tab, the
     // stored expansion is the whole of it: no change of this tab's can be waiting to be written.
-    return treeModule === null ? ɵtmStoredExpansion(this.#injector, this.from) : treeModule.ɵtmSearchExpanded(this.#injector, this.from);
+    const module = ɵtmSearchChunks.model;
+    return module === null ? ɵtmStoredExpansion(this.#injector, this.from) : module.ɵtmSearchExpanded(this.#injector, this.from);
   }
 
   // ---------------------------------------------------------------------------
@@ -3089,18 +3461,19 @@ export class TmSearchHost implements OnInit {
 
   /**
    * The drill state the history entry carries in a drill-through list: the
-   * page the drill came from, which its crumb returns to.
+   * page the drill came from, which its crumb returns to, and the report
+   * it came from.
    *
    * @returns The state, or `null` outside a list or for an entry with none.
    */
-  #drillState(): { readonly fromUrl: string; readonly fromTitle: string } | null {
+  #drillState(): { readonly fromUrl: string; readonly fromTitle: string; readonly from?: TmJson } | null {
     // The entry's `tmDrill` (spec 0034 §8.2).
     const entry = this.mode === 'list' ? (this.#location.getState() as { readonly tmDrill?: unknown } | null) : null;
     const drill = entry?.tmDrill as { readonly fromUrl?: unknown; readonly fromTitle?: unknown } | undefined;
     // Only an app path returns: a single "/" with no backslash or control character after it, since a
     // browser reads a backslash as "/" and drops a tab or a newline, either of which could make a URL that
     // leaves the app.
-    return typeof drill?.fromUrl === 'string' && /^\/(?!\/)[^\\\p{Cc}]*$/u.test(drill.fromUrl) && typeof drill.fromTitle === 'string' && drill.fromTitle !== ''
+    return typeof drill?.fromUrl === 'string' && /^\/(?!\/)[^\\\p{Cc}]*$/u.test(drill.fromUrl) && typeof drill.fromTitle === 'string' && drill.fromTitle
       ? (drill as { readonly fromUrl: string; readonly fromTitle: string })
       : null;
   }
@@ -3128,11 +3501,13 @@ export class TmSearchHost implements OnInit {
     }
     const descriptor = untracked(this.descriptor);
     // A tree entity's model loads beside its read, so the rows show once both have landed; the return's code loads
-    // beside the first read too, so a row opened as soon as the rows land is remembered.
+    // beside the first read too, and the rows wait for it as well, so a row opened as soon as they land is remembered:
+    // a read can land before the code does.
     const tree = tmSearchIsTree(descriptor) ? this.#treeReady() : null;
-    this.#loadReturn();
+    const returning = this.#loadReturn();
     try {
       const wire = await this.#api.read<TmSearchWire>(key.request.route, key.request.body, { signal });
+      await returning;
       const missing = await tree;
       if (missing !== null && missing !== undefined) {
         throw missing;
@@ -3185,7 +3560,12 @@ export class TmSearchHost implements OnInit {
     const filtered = query.columnFilters !== undefined || query.filter !== undefined || query.custom !== undefined;
     if (!filtered && query.q === undefined && query.inactive !== true) {
       const create = this.create();
-      return { kind: 'no-data', create: create !== null && create.reason === null ? { href: create.href, label: create.label } : null };
+      return {
+        kind: 'no-data',
+        create: create !== null && create.reason === null ? { href: create.href, label: create.label } : null,
+        // What the tab's, else the entity's, declaration says of where its rows come from, else the generic invitation to add one.
+        messageKey: tmSearchEffective(this.#setting(), query).tab?.emptyKey ?? this.#declared().emptyKey ?? 'tm.search.noDataMessage',
+      };
     }
     return { kind: 'no-matches', clear: filtered || query.inactive === true ? 'filters' : query.q !== undefined ? 'search' : null };
   }
@@ -3323,7 +3703,11 @@ export class TmSearchHost implements OnInit {
     );
   }
 
-  /** The page context's state: the query, the view, the list choice and the selection. */
+  /**
+   * The page context's state: the query, the view, the list choice and the
+   * selection; on a drill-through list, also the report the drill came
+   * from, by its id or key, `null` from a bare link or an inline report.
+   */
   #contextState(): TmJson {
     const setting = this.#setting();
     const query = this.state().query;
@@ -3335,6 +3719,9 @@ export class TmSearchHost implements OnInit {
       list: tmSearchIsTree(setting.descriptor) && !effective.tree,
       selectedIds: selection.slice(0, CONTEXT_SELECTED_IDS),
       selectedCount: selection.length,
+      // A drill-through list's `from` (spec 0034 §13): the id or key the report's drill row wrote to the
+      // entry's `tmDrill`, an in-app value like the rest of the entry's state.
+      ...(this.mode === 'list' && { from: this.#drill?.from ?? null }),
     };
   }
 
@@ -3428,9 +3815,9 @@ export class TmSearchHost implements OnInit {
         id: 'search.query',
         labelKey: 'tm.search.query',
         params: QUERY_PARAMS,
-        invoke: (args) => {
-          this.#update(queryPatch(args));
-          return Promise.resolve(done);
+        invoke: async (args) => {
+          this.#update((await argsChunk()).ɵtmSearchQueryPatch(args));
+          return done;
         },
       },
       destroyRef,
@@ -3440,13 +3827,13 @@ export class TmSearchHost implements OnInit {
         id: 'search.set-columns',
         labelKey: 'tm.search.setColumns',
         params: COLUMNS_PARAMS,
-        invoke: (args) => {
+        invoke: async (args) => {
           // Each entry reads as a stored preference's does: a declared expression keeps its label and type.
-          const columns = columnsArgs(args);
+          const columns = (await argsChunk()).ɵtmSearchColumnsArgs(args);
           if (columns.length > 0) {
             this.#setColumns(tmSearchColumnsFromPreference(this.#declaration(), columns));
           }
-          return Promise.resolve(done);
+          return done;
         },
       },
       destroyRef,
@@ -3476,7 +3863,8 @@ export class TmSearchHost implements OnInit {
   /**
    * Registers one of the declaration's page actions that does not act on
    * the selection: shown while its permission holds, and run in the host's
-   * injection context with the page's context.
+   * injection context with the page's context. The host presents the run's
+   * API error, as the selection's run does for an action over the selection.
    *
    * @param declared - The declared action.
    */
@@ -3493,12 +3881,33 @@ export class TmSearchHost implements OnInit {
         ...(declared.confirm !== undefined && { confirm: declared.confirm }),
         enabled: permitted,
         invoke: async () => {
-          await runInInjectionContext(this.#injector, () => declared.run(this.ɵcontext, [], []));
+          try {
+            await runInInjectionContext(this.#injector, () => declared.run(this.ɵcontext, [], []));
+          } catch (error) {
+            // The dispatcher leaves an API error to the action (spec 0026 §9.5): the error presenter shows it, and the
+            // rows stay as they are. Anything else is a fault the dispatcher reports.
+            if (!(error instanceof TmApiError)) {
+              throw error;
+            }
+            void this.#presentFailure(error);
+            return { outcome: 'failed', error };
+          }
           return { outcome: 'done' };
         },
       },
       this.#destroyRef,
     );
+  }
+
+  /**
+   * Shows a declared page action's failure through the error presenter,
+   * loaded on first use.
+   *
+   * @param error - The failure.
+   */
+  async #presentFailure(error: TmApiError): Promise<void> {
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    await this.#injector.get(TmErrorPresenter).present(error, { kind: 'action', entity: untracked(this.descriptor).name });
   }
 }
 
@@ -3531,60 +3940,3 @@ function columnIdentity(column: TmColumnInput<string>): string {
   return tmSearchIsExpression(column) ? `=${column.expression}` : tmSearchColumnKey(column).toLowerCase();
 }
 
-/**
- * The columns `search.set-columns`'s arguments name: each column key and
- * each expression that is one value with no parameter, as the column
- * editor's form takes them; the rest left out.
- *
- * @param args - The arguments.
- * @returns The columns, as a preference stores them.
- */
-function columnsArgs(args: TmJson): readonly TmColumnPreference[] {
-  const given = typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as TmJsonObject)['columns'] : undefined;
-  return (Array.isArray(given) ? given : []).filter(
-    (entry): entry is TmColumnPreference =>
-      (typeof entry === 'string' && entry !== '') ||
-      (typeof entry === 'object' &&
-        entry !== null &&
-        !Array.isArray(entry) &&
-        typeof entry['expression'] === 'string' &&
-        entry['expression'].trim() !== '' &&
-        tmSearchOneValue(entry['expression'])),
-  );
-}
-
-/**
- * The query patch `search.query`'s arguments name: each known member of
- * its type, the rest left out.
- *
- * @param args - The arguments.
- * @returns The patch.
- */
-function queryPatch(args: TmJson): Partial<TmSearchQuery> {
-  const given = (typeof args === 'object' && args !== null && !Array.isArray(args) ? args : {}) as TmJsonObject;
-  const patch: { -readonly [K in keyof TmSearchQuery]?: TmSearchQuery[K] } = {};
-  const text = (name: 'q' | 'tab' | 'filter' | 'order'): void => {
-    if (typeof given[name] === 'string') {
-      patch[name] = given[name];
-    }
-  };
-  const record = (name: 'columnFilters' | 'custom'): void => {
-    const value = given[name];
-    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-      patch[name] = Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
-    }
-  };
-  text('q');
-  text('tab');
-  text('filter');
-  text('order');
-  record('columnFilters');
-  record('custom');
-  if (typeof given['inactive'] === 'boolean') {
-    patch.inactive = given['inactive'];
-  }
-  if (typeof given['page'] === 'number' && Number.isInteger(given['page']) && given['page'] >= 1) {
-    patch.page = given['page'];
-  }
-  return patch;
-}

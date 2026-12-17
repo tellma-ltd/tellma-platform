@@ -50,10 +50,10 @@ namespace Tellma.Core.Notifications
             $"IF @@TRANCOUNT = 0 THROW {TellmaSqlErrors.Invariant}, N'{JobEnqueueCodes.OutsideTransaction}', 1;\n");
 
         /// <summary>
-        ///     Appends one request's statement: under <see cref="DuplicatePolicy.Replace" /> the refresh
+        ///     Appends one run's statement: under <see cref="DuplicatePolicy.Replace" /> the refresh
         ///     of the recipients' unread duplicates, then the insert of the other recipients' rows, then
-        ///     the delivery enqueue when the request has slices; for a channel-only type the delivery
-        ///     enqueue alone.
+        ///     the delivery enqueue when the run has slices; for a channel-only type the delivery
+        ///     enqueue alone. Each recipient's row takes the values of its own request.
         /// </summary>
         /// <remarks>
         ///     A statement that enqueues refuses to run outside a transaction: it throws
@@ -61,9 +61,9 @@ namespace Tellma.Core.Notifications
         ///     as every job enqueue does, so the jobs never commit apart from the rows they deliver.
         /// </remarks>
         /// <param name="batch">The batch the statement rides.</param>
-        /// <param name="request">The shaped request.</param>
+        /// <param name="request">The run of requests.</param>
         /// <returns>What the statement did, once the batch executed and the statement ran.</returns>
-        public static BatchResult<NotifyOutcome> Notify(DataBatch batch, ShapedNotification request)
+        public static BatchResult<NotifyOutcome> Notify(DataBatch batch, NotificationRun request)
         {
             ArgumentNullException.ThrowIfNull(batch);
             ArgumentNullException.ThrowIfNull(request);
@@ -203,25 +203,21 @@ namespace Tellma.Core.Notifications
         }
 
         /// <summary>
-        ///     The text of a request of a type with inbox rows: the replace under
+        ///     The text of a run of a type with inbox rows: the replace under
         ///     <see cref="DuplicatePolicy.Replace" />, the insert, then the delivery enqueue when the
-        ///     request has slices. Binds <c>p0</c> to <c>p7</c> and <c>t0</c>, then <c>t1</c> and <c>p8</c>
-        ///     for the enqueue.
+        ///     run has slices. Binds <c>p0</c>, <c>p1</c>, <c>t0</c> and <c>t1</c>, then <c>t2</c> and
+        ///     <c>p2</c> for the enqueue.
         /// </summary>
         /// <param name="draft">The statement's draft.</param>
-        /// <param name="request">The shaped request.</param>
+        /// <param name="request">The run of requests.</param>
         /// <returns>The text.</returns>
-        private static string InboxText(StatementDraft draft, ShapedNotification request)
+        private static string InboxText(StatementDraft draft, NotificationRun request)
         {
-            // --- The parameters, in the order the statement numbers them ---
+            // --- The parameters, in the order the statement numbers them: the run's own, then its
+            // requests' values, then their recipients, each naming its request ---
             string type = draft.Scalar(SqlDbType.NVarChar, request.Type, Notification.TypeLength);
-            string severity = draft.Scalar(SqlDbType.VarChar, request.Severity.ToString(), Notification.SeverityLength);
-            string arguments = draft.Scalar(SqlDbType.NVarChar, request.ArgumentsJson, Notification.ArgumentsLength);
-            string targetResource = draft.Scalar(SqlDbType.VarChar, request.TargetResource, Notification.TargetResourceLength);
-            string targetId = draft.Scalar(SqlDbType.BigInt, request.TargetId);
-            string actor = draft.Scalar(SqlDbType.Int, request.ActorUserId);
-            string dedupKey = draft.Scalar(SqlDbType.NVarChar, request.DedupKey, Notification.DedupKeyLength);
             string mutable = draft.Scalar(SqlDbType.Bit, request.Mutable);
+            string requests = draft.Table(request.Requests);
             string recipients = draft.Table(request.Recipients);
             string count = draft.Name(ReservedSqlNames.StatementNames.Count);
             string first = draft.Name(ReservedSqlNames.StatementNames.First);
@@ -237,21 +233,27 @@ namespace Tellma.Core.Notifications
                 _ = text.Append(OutsideTransactionGuard);
             }
 
-            // --- Replace only: the unread duplicates become this request's rows, ahead of the insert ---
+            // --- Replace only: the unread duplicates become their request's rows, ahead of the insert ---
             // The insert's duplicate predicate then skips every row refreshed here, so a recipient
-            // gets a refreshed row or a new one, never both.
+            // gets a refreshed row or a new one, never both. No two requests of a run name one
+            // recipient under one key, so each duplicate meets one recipient's row at most. The
+            // refreshed rows are dated by this statement, not by their requests: at the column's
+            // millisecond the run's rows mostly tie, and the inbox's order falls to their ids, where
+            // a refreshed row keeps its older one. Stamping each request a millisecond apart would
+            // keep call order, at the price of dating a long run's rows into the future.
             if (request.Policy == DuplicatePolicy.Replace)
             {
-                _ = text.Append(CultureInfo.InvariantCulture, $"UPDATE [n] SET [Type] = {type}, [Severity] = {severity}, [ArgumentsJson] = {arguments}, [TargetResource] = {targetResource},\n")
-                    .Append(CultureInfo.InvariantCulture, $"    [TargetId] = {targetId}, [ActorUserId] = {actor}, [CreatedAt] = SYSUTCDATETIME()\n")
+                _ = text.Append(CultureInfo.InvariantCulture, $"UPDATE [n] SET [Type] = {type}, [Severity] = [q].[Severity], [ArgumentsJson] = [q].[ArgumentsJson], [TargetResource] = [q].[TargetResource],\n")
+                    .Append("    [TargetId] = [q].[TargetId], [ActorUserId] = [q].[ActorUserId], [CreatedAt] = SYSUTCDATETIME()\n")
                     .Append("OUTPUT [inserted].[UserId]\n")
                     .Append(CultureInfo.InvariantCulture, $"FROM {Notifications.Delimited} AS [n] JOIN {recipients} AS [r] ON [r].[UserId] = [n].[UserId]\n")
-                    .Append(CultureInfo.InvariantCulture, $"WHERE [n].[DedupKey] = {dedupKey} AND [n].[ReadAt] IS NULL\n")
+                    .Append(CultureInfo.InvariantCulture, $"    JOIN {requests} AS [q] ON [q].[RequestOrdinal] = [r].[RequestOrdinal]\n")
+                    .Append("WHERE [n].[DedupKey] = [q].[DedupKey] AND [n].[ReadAt] IS NULL\n")
                     .Append(CultureInfo.InvariantCulture, $"  AND {active}\n")
                     .Append(CultureInfo.InvariantCulture, $"  AND {unmuted};\n");
             }
 
-            // --- The insert: one id range for every recipient, taken even when every one is filtered ---
+            // --- The insert: one id range for every recipient of the run, taken even when every one is filtered ---
             // The recipients are never empty: an empty request appends nothing. Under Ongoing a read
             // row counts as a duplicate too, so the predicate drops its ReadAt term.
             string duplicateReadTerm = request.Policy == DuplicatePolicy.Ongoing ? string.Empty : " AND [n].[ReadAt] IS NULL";
@@ -260,11 +262,11 @@ namespace Tellma.Core.Notifications
                 .Append(CultureInfo.InvariantCulture, $"EXEC sys.sp_sequence_get_range @sequence_name = N'{NotificationsSequence}', @range_size = {count}, @range_first_value = {first} OUTPUT;\n")
                 .Append(CultureInfo.InvariantCulture, $"INSERT INTO {Notifications.Delimited} ([Id], [UserId], [Type], [Severity], [ArgumentsJson], [TargetResource], [TargetId], [ActorUserId], [DedupKey], [CreatedAt])\n")
                 .Append("OUTPUT [inserted].[UserId]\n")
-                .Append(CultureInfo.InvariantCulture, $"SELECT CAST({first} AS int) + [r].[Ordinal], [r].[UserId], {type}, {severity}, {arguments}, {targetResource}, {targetId}, {actor}, {dedupKey}, SYSUTCDATETIME()\n")
-                .Append(CultureInfo.InvariantCulture, $"FROM {recipients} AS [r]\n")
+                .Append(CultureInfo.InvariantCulture, $"SELECT CAST({first} AS int) + [r].[Ordinal], [r].[UserId], {type}, [q].[Severity], [q].[ArgumentsJson], [q].[TargetResource], [q].[TargetId], [q].[ActorUserId], [q].[DedupKey], SYSUTCDATETIME()\n")
+                .Append(CultureInfo.InvariantCulture, $"FROM {recipients} AS [r] JOIN {requests} AS [q] ON [q].[RequestOrdinal] = [r].[RequestOrdinal]\n")
                 .Append(CultureInfo.InvariantCulture, $"WHERE {active}\n")
                 .Append(CultureInfo.InvariantCulture, $"  AND {unmuted}\n")
-                .Append(CultureInfo.InvariantCulture, $"  AND ({dedupKey} IS NULL OR NOT EXISTS (SELECT 1 FROM {Notifications.Delimited} AS [n] WHERE [n].[UserId] = [r].[UserId] AND [n].[DedupKey] = {dedupKey}{duplicateReadTerm}));");
+                .Append(CultureInfo.InvariantCulture, $"  AND ([q].[DedupKey] IS NULL OR NOT EXISTS (SELECT 1 FROM {Notifications.Delimited} AS [n] WHERE [n].[UserId] = [r].[UserId] AND [n].[DedupKey] = [q].[DedupKey]{duplicateReadTerm}));");
 
             // --- The delivery enqueue, after the insert ---
             if (request.Slices is not null)
@@ -278,13 +280,13 @@ namespace Tellma.Core.Notifications
         }
 
         /// <summary>
-        ///     The text of a request of a channel-only type: the delivery enqueue alone. Binds
+        ///     The text of a run of a channel-only type: the delivery enqueue alone. Binds
         ///     <c>t0</c>, <c>t1</c>, <c>p0</c> and <c>p1</c>.
         /// </summary>
         /// <param name="draft">The statement's draft.</param>
-        /// <param name="request">The shaped request, which has slices.</param>
+        /// <param name="request">The run of requests, which has slices.</param>
         /// <returns>The text.</returns>
-        private static string DeliveryOnlyText(StatementDraft draft, ShapedNotification request)
+        private static string DeliveryOnlyText(StatementDraft draft, NotificationRun request)
         {
             if (request.Slices is null)
             {
@@ -305,13 +307,13 @@ namespace Tellma.Core.Notifications
         ///     slice qualifies.
         /// </summary>
         /// <param name="draft">The statement's draft.</param>
-        /// <param name="request">The shaped request.</param>
+        /// <param name="request">The run of requests.</param>
         /// <param name="recipients">The recipients' table-valued parameter.</param>
         /// <param name="slices">The slices' table-valued parameter.</param>
         /// <param name="type">The type's parameter.</param>
         /// <param name="traceParent">The trace parent's parameter.</param>
         /// <returns>The text.</returns>
-        private static string EnqueueText(StatementDraft draft, ShapedNotification request, string recipients, string slices, string type, string traceParent)
+        private static string EnqueueText(StatementDraft draft, NotificationRun request, string recipients, string slices, string type, string traceParent)
         {
             string qualified = draft.Name("qualified");
             string jobFirst = draft.Name("jobFirst");

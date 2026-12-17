@@ -82,6 +82,40 @@ describe('the core feature’s stock declarations', () => {
     expect(await selectorOf(tmAccessPage.component)).toBe('tm-access-page');
   });
 
+  it("loads the exports' and imports' layouts, each in a chunk of its own, and shows their Resource as the entity's label", async () => {
+    const columnOf = (declaration: TmEntityDeclaration) =>
+      (declaration['columns'] as readonly (string | { readonly path: string; readonly display?: TmLazyComponent })[]).find(
+        (column) => typeof column === 'object' && column.path === 'Resource',
+      ) as { readonly display?: TmLazyComponent } | undefined;
+
+    expect(await selectorOf(tmExports['details'] as TmLazyComponent)).toBe('tm-export-details');
+    expect(await selectorOf(tmImports['details'] as TmLazyComponent)).toBe('tm-import-details');
+    expect(await selectorOf(columnOf(tmExports)?.display)).toBe('tm-entity-name-cell');
+    expect(await selectorOf(columnOf(tmImports)?.display)).toBe('tm-entity-name-cell');
+    expect(tmImports['columns']).toContain('Job.Status');
+  });
+
+  it("loads the schedules' and outgoing emails' layouts, each in a chunk of its own, and shows a schedule's job as its handler's label", async () => {
+    const handler = (tmSchedules['columns'] as readonly (string | { readonly path: string; readonly display?: TmLazyComponent })[]).find(
+      (column) => typeof column === 'object' && column.path === 'HandlerKey',
+    ) as { readonly display?: TmLazyComponent } | undefined;
+
+    expect(await selectorOf(tmSchedules['details'] as TmLazyComponent)).toBe('tm-schedule-details');
+    expect(await selectorOf(tmOutgoingEmails['details'] as TmLazyComponent)).toBe('tm-outgoing-email-details');
+    expect(await selectorOf(handler?.display)).toBe('tm-job-handler-cell');
+  });
+
+  it("says where the exports' and imports' rows come from while they have none, in the server's words", () => {
+    // Server resources, which travel with the label pack, so no bundle carries the copy.
+    expect(tmExports['emptyKey']).toBe('Core_Export_Empty');
+    expect(tmImports['emptyKey']).toBe('Core_Import_Empty');
+  });
+
+  it('declares the entities whose rows server workers move volatile, so a return to their pages reads them again', () => {
+    // Export jobs add exports, import jobs move imports and the outbox moves emails.
+    expect([tmExports, tmImports, tmOutgoingEmails].map((declaration) => declaration['volatile'])).toEqual([true, true, true]);
+  });
+
   describe("users' actions", () => {
     it('offers Invite to an active person who has not joined', () => {
       expect(visible(tmUsers, 'invite', { kind: 'Individual', state: 'Invited', isActive: true })).toBe(true);

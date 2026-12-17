@@ -24,18 +24,42 @@
  *   TELLMA_E2E_CONFIGURATION   the .NET build configuration, Debug by default
  *   TELLMA_E2E_WEBROOT         an app already built (a published wwwroot, say),
  *                              served as it is with no client build
+ *   TELLMA_E2E_DATABASES       the deployment's name in its databases' names,
+ *                              `e2e` by default (lower-case letters and digits)
+ *   TELLMA_E2E_HOST_DIR        the host's own output (its log and blob root),
+ *                              .artifacts/host by default; on Windows, a blob
+ *                              root that path would make too long moves to the
+ *                              user's temporary directory
+ *   TELLMA_E2E_PROVISION       live tenants to provision after the migration,
+ *                              as `<id>=<name>` pairs separated by semicolons;
+ *                              `<id>=<name>|<email>|<subject>` names the
+ *                              tenant's first administrator (Development only)
+ *   TELLMA_E2E_CONTROL_PLANE   a file the host writes the Migrator's settings
+ *                              to, so the suite's own helpers can change a
+ *                              tenant's state as an operator would; unset, no
+ *                              such file is written
  *
  * On a server that outlives the run (LocalDB or a named one) the databases
- * are kept between runs, named Tellma.e2e.<DB_SUFFIX from .dev-ports.local>.acme.*,
- * so a rerun migrates nothing and keeps its signed-in states. A container is
- * fresh every run, and so are the states. The host exits when Playwright
+ * are kept between runs, named Tellma.<deployment>.<DB_SUFFIX from .dev-ports.local>.acme.*,
+ * so a rerun migrates nothing and keeps its signed-in states. A kept database
+ * migrated before a migration was rewritten is one the migrator refuses: the
+ * host then stops with the names of this run's databases to drop, and drops
+ * none itself. A container is fresh every run, and so are the states. The host exits when Playwright
  * stops it, and takes the web host and the container with it.
  *
  * Usage: node host/acme-e2e-host.mjs   (Playwright's webServer runs it)
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -47,13 +71,56 @@ import {
   processAlive,
   staleContainers,
 } from './containers.mjs';
+import { staleDatabases } from './stale-databases.mjs';
 import { parseEnv } from 'node:util';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = resolve(packageDir, '..', '..', '..', '..');
-const artifacts = join(packageDir, '.artifacts', 'host');
+const artifacts = process.env['TELLMA_E2E_HOST_DIR']
+  ? resolve(process.env['TELLMA_E2E_HOST_DIR'])
+  : join(packageDir, '.artifacts', 'host');
 const acmeSrc = join(repoRoot, 'distributions', 'acme', 'src');
 const windows = process.platform === 'win32';
+
+/** The longest root the file-system blob store accepts on Windows, so its deepest blob path fits 260 characters. */
+const MAX_WINDOWS_BLOB_ROOT = 153;
+
+/**
+ * The web host's log settings that put its connections in its log: when a
+ * client's request dies with no answer (a socket hang up, a reset), the log
+ * says whether the host ever saw the connection, and when and why it closed
+ * it. Kestrel's connection events (accepted, closed, rejected, aborted), its
+ * refused requests (a header timeout, bad request data), its HTTP/2
+ * connection and stream errors, the socket transport's resets and FINs, and
+ * the TLS handshakes that fail are all Debug, under the Warning the
+ * deployment's settings keep for Microsoft.AspNetCore. Each line carries its
+ * time to the millisecond and the connection's id, so a request's line, its
+ * connection's lines and a test's failure line up.
+ *
+ * @type {Readonly<Record<string, string>>}
+ */
+const CONNECTION_LOGGING = {
+  'Serilog__MinimumLevel__Override__Microsoft.AspNetCore.Server.Kestrel.Connections': 'Debug',
+  'Serilog__MinimumLevel__Override__Microsoft.AspNetCore.Server.Kestrel.BadRequests': 'Debug',
+  'Serilog__MinimumLevel__Override__Microsoft.AspNetCore.Server.Kestrel.Http2': 'Debug',
+  'Serilog__MinimumLevel__Override__Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets': 'Debug',
+  'Serilog__MinimumLevel__Override__Microsoft.AspNetCore.Server.Kestrel.Https': 'Debug',
+  // The deployment's console line, with milliseconds and the connection's id.
+  Serilog__WriteTo__0__Args__outputTemplate:
+    '{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:lj} {TraceId} {ConnectionId}{NewLine}{Exception}',
+};
+
+// The blob root: beside the host's log, unless a deep clone on Windows makes
+// that path longer than the blob store accepts. It then moves to a short
+// folder of the user's temporary directory, named after the host's output
+// folder, so two clones never share one.
+const blobRoot =
+  !windows || join(artifacts, 'blobs').length <= MAX_WINDOWS_BLOB_ROOT
+    ? join(artifacts, 'blobs')
+    : join(
+        tmpdir(),
+        `tellma-blobs-${createHash('sha256').update(artifacts.toLowerCase()).digest('hex').slice(0, 12)}`,
+      );
 
 /** The children to stop when the host stops, newest first. */
 const cleanups = [];
@@ -70,6 +137,11 @@ if (!Number.isInteger(port) || port <= 0 || !mailDrop || !stateDir) {
 }
 const configuration = process.env['TELLMA_E2E_CONFIGURATION'] || 'Debug';
 const origin = `https://localhost:${port}`;
+const deployment = process.env['TELLMA_E2E_DATABASES'] || 'e2e';
+if (!/^[a-z][a-z0-9]*$/.test(deployment)) {
+  fail(`TELLMA_E2E_DATABASES is '${deployment}'; it is a lower-case word, such as e2e.`);
+}
+const provisions = parseProvisions(process.env['TELLMA_E2E_PROVISION'] ?? '');
 
 process.on('SIGINT', () => stop(130));
 process.on('SIGTERM', () => stop(143));
@@ -105,22 +177,78 @@ try {
     Tellma__Catalog__ConnectionString: sql.catalog,
     Tellma__Sql__Profiles__default: sql.profile,
     Tellma__Sql__DatabasePrefix: sql.prefix,
+    // The migrator stages the sample pictures where the web host reads them.
+    Tellma__Blobs__FileSystem__RootPath: blobRoot,
   };
+  if (blobRoot !== join(artifacts, 'blobs')) {
+    log(
+      `the blobs are kept in ${blobRoot}: the output folder's path is too long for the blob store on Windows`,
+    );
+  }
+  const migrator = (/** @type {string[]} */ build, /** @type {string[]} */ command) =>
+    run(
+      'dotnet',
+      [
+        'run',
+        '--project',
+        join(acmeSrc, 'Tellma.Distro.Acme.Migrator'),
+        '-c',
+        configuration,
+        ...build,
+        '--no-launch-profile',
+        '--',
+        ...command,
+      ],
+      settings,
+      command[0],
+      (output) => staleDatabases(output, sql, [1, 2, ...provisions.map((tenant) => tenant.id)]),
+    );
   log(`migrating ${sql.catalogName}`);
-  await run(
-    'dotnet',
-    [
-      'run',
-      '--project',
-      join(acmeSrc, 'Tellma.Distro.Acme.Migrator'),
-      '-c',
-      configuration,
-      '--no-launch-profile',
-      '--',
-      'migrate',
-    ],
-    settings,
-  );
+  await migrator([], ['migrate']);
+
+  // --- The live tenants the run asks for beyond the seed's, each administered by the seeded administrator ---
+  // A line that names its id converges: a rerun on a kept database finds the tenant registered and
+  // active, and changes nothing. The migrate above built the Migrator, so these runs skip the build.
+  for (const tenant of provisions) {
+    log(`provisioning tenant ${tenant.id}, "${tenant.name}"`);
+    const administrator = tenant.admin
+      ? ['--admin-email', tenant.admin.email, '--admin-subject', tenant.admin.subject]
+      : [];
+    await migrator(
+      ['--no-build'],
+      [
+        'provision',
+        '--tenant',
+        String(tenant.id),
+        '--name',
+        tenant.name,
+        '--category',
+        'Live',
+        ...administrator,
+      ],
+    );
+  }
+
+  // --- The suite's control plane: the Migrator's settings, for its helpers' operator commands ---
+  // Only a run whose configuration names the file gets one; the web host offers no such route.
+  const controlPlane = process.env['TELLMA_E2E_CONTROL_PLANE'];
+  if (controlPlane) {
+    mkdirSync(dirname(controlPlane), { recursive: true });
+    writeFileSync(
+      controlPlane,
+      JSON.stringify(
+        {
+          project: join(acmeSrc, 'Tellma.Distro.Acme.Migrator'),
+          configuration,
+          cwd: repoRoot,
+          env: settings,
+        },
+        null,
+        2,
+      ),
+    );
+    cleanups.push(() => rmSync(controlPlane, { force: true }));
+  }
 
   // --- The web host, serving the built app with the mail drop as its email transport ---
   // Kestrel serves HTTPS in Development with the ASP.NET development certificate, which a fresh
@@ -159,14 +287,28 @@ try {
       ...settings,
       Email__Provider: 'development-drop',
       Email__DevelopmentDrop__Directory: mailDrop,
-      Tellma__Blobs__FileSystem__RootPath: join(artifacts, 'blobs'),
       // Every worker's browser reaches the host from one loopback address, and
       // parallel tests share the principals, so the per-address and per-user
       // request rates stand for a whole office, not one person: the defaults
-      // (60 anonymous requests a minute per address) would refuse a run.
+      // (60 anonymous requests a minute per address) would refuse a run. So
+      // do the per-user Excel slots: one user's flows in parallel workers
+      // export and import at once, where the defaults (2 exports, 1 import)
+      // would refuse all but the first.
       Tellma__Api__AnonymousRequestsPerMinutePerIp: '100000',
       Tellma__Api__RequestsPerMinutePerUser: '100000',
       Tellma__Api__RequestsPerMinutePerUserAcrossTenants: '100000',
+      Tellma__Api__ConcurrentExportsPerUser: '64',
+      Tellma__Api__ConcurrentImportsPerUser: '64',
+      // The same loopback address asks the identity engine for every
+      // principal's sign-in code, one each on a fresh host: the default of 10
+      // codes an hour per address is one office's, below the suite's
+      // principals. Development accepts the raise; production refuses it.
+      TellmaIdentity__Development__MaxEmailCodesPerAddressPerHour: '200',
+      // The support flows send requests as the shared principals in every project and on every
+      // run, and a local database outlives its run: the daily limit (20 by default) stands for
+      // the office too.
+      Tellma__Support__MaxRequestsPerUserPerDay: '1000',
+      ...CONNECTION_LOGGING,
     },
     join(artifacts, 'host.log'),
   );
@@ -182,7 +324,7 @@ try {
 /**
  * The SQL Server the run uses, and the names and settings of its databases.
  *
- * @returns {Promise<{ catalog: string, catalogName: string, profile: string, prefix: string, fresh: boolean }>}
+ * @returns {Promise<{ catalog: string, catalogName: string, profile: string, prefix: string, server: string, fresh: boolean }>}
  */
 async function bringUpSql() {
   const choice =
@@ -190,7 +332,7 @@ async function bringUpSql() {
     process.env['TELLMA_TEST_SQL'] ||
     (windows ? 'localdb' : 'container');
   const suffix = devPorts()['DB_SUFFIX'];
-  const base = suffix ? `Tellma.e2e.${suffix}.acme` : 'Tellma.e2e.acme';
+  const base = suffix ? `Tellma.${deployment}.${suffix}.acme` : `Tellma.${deployment}.acme`;
 
   // --- A throwaway container, removed when the host stops ---
   if (choice === 'container') {
@@ -302,6 +444,8 @@ function databases(server, credential, base, fresh) {
     // The platform's startup check wants every credential profile to cap its pool.
     profile: [credential, 'Max Pool Size=20'].filter(Boolean).join(';'),
     prefix: base,
+    // The server as a SQL client names it, for the commands a refused kept database's message gives.
+    server: server.replace(/^[^=]*=\s*/, ''),
     fresh,
   };
 }
@@ -373,23 +517,67 @@ function buildClient() {
 }
 
 /**
+ * The live tenants TELLMA_E2E_PROVISION names, failing the host when it is malformed.
+ *
+ * @param {string} text `<id>=<name>` pairs separated by semicolons, each optionally followed by
+ *   `|<email>|<subject>`, its first administrator; or nothing.
+ * @returns {{ id: number, name: string, admin?: { email: string, subject: string } }[]} The tenants, in the order given.
+ */
+function parseProvisions(text) {
+  return text
+    .split(';')
+    .map((pair) => pair.trim())
+    .filter((pair) => pair.length > 0)
+    .map((pair) => {
+      const match = /^(\d{1,3})\s*=\s*([^|]*\S)\s*(?:\|\s*([^|\s]+)\s*\|\s*([^|\s]+)\s*)?$/.exec(
+        pair,
+      );
+      const id = match ? Number(match[1]) : 0;
+      // The migrator takes a requested id in 1-999; 1 and 2 are the seed's tenants.
+      if (!match || id < 3) {
+        fail(
+          `TELLMA_E2E_PROVISION holds '${pair}'; each pair is <id>=<name>, or <id>=<name>|<email>|<subject>, with an id from 3 to 999.`,
+        );
+      }
+      const name = match[2].trim();
+      return match[3] ? { id, name, admin: { email: match[3], subject: match[4] } } : { id, name };
+    });
+}
+
+/**
  * Runs a command to its end, failing the host when it fails.
  *
  * @param {string} command The command.
  * @param {string[]} args Its arguments.
  * @param {Record<string, string>} env Variables over the host's own.
+ * @param {string} [what] What the command does, for the failure's message; its last argument by default.
+ * @param {(output: string) => string} [explain] Explains a failure from the command's output, or returns nothing.
  */
-function run(command, args, env) {
+function run(command, args, env, what = args.at(-1), explain = () => '') {
   return new Promise((settle) => {
     const child = spawn(command, args, {
       cwd: repoRoot,
       env: { ...process.env, ...env },
-      stdio: 'inherit',
+      stdio: ['inherit', 'pipe', 'pipe'],
+    });
+
+    // --- The output goes on to the host's own, and is kept for the failure's explanation ---
+    let output = '';
+    child.stdout.on('data', (chunk) => {
+      output += chunk;
+      process.stdout.write(chunk);
+    });
+    child.stderr.on('data', (chunk) => {
+      output += chunk;
+      process.stderr.write(chunk);
     });
     child.on('error', (error) => fail(`${command} did not start: ${error.message}`));
-    child.on('exit', (code, signal) => {
+    child.on('close', (code, signal) => {
       if (code !== 0) {
-        fail(`${command} ${args.at(-1)} failed (${signal ?? code}).`);
+        const explanation = explain(output);
+        fail(
+          `${command} ${what} failed (${signal ?? code}).${explanation ? ` ${explanation}` : ''}`,
+        );
       }
       settle();
     });

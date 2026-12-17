@@ -112,27 +112,39 @@ const SHORTCUTS: Readonly<Record<TmPanel, { readonly id: string; readonly keys: 
 
     button {
       position: relative;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
+      isolation: isolate;
+      display: grid;
+      place-items: center;
       inline-size: 30px;
       block-size: 30px;
       padding: 0;
       border: 0;
-      border-radius: var(--radius-md);
+      border-radius: var(--tm-app-bar-attention-hover-radius, var(--radius-md));
       background: transparent;
       color: inherit;
       cursor: pointer;
     }
 
-    button:hover,
-    [aria-expanded='true'] {
+    /* Paint hover on the same full-height surface that receives pointer events.
+       Isolation keeps this layer behind the icon and counter without escaping the button. */
+    button::before {
+      position: absolute;
+      z-index: -1;
+      inset: var(--tm-app-bar-hit-inset, 0) 0;
+      border-radius: inherit;
+      content: '';
+    }
+
+    button:is(:hover, [aria-expanded='true'])::before {
       background: color-mix(in srgb, currentColor 10%, transparent);
     }
 
+    /* The app bar's ring (the page's ring outside the bar), with a transparent real outline beneath it that forced colors repaint. */
     button:focus-visible {
-      outline: var(--focus-ring-width) solid currentColor;
-      outline-offset: 1px;
+      border-radius: var(--radius-md);
+      outline: var(--focus-ring-width) solid transparent;
+      outline-offset: var(--focus-ring-offset);
+      box-shadow: var(--tm-app-bar-focus-ring, var(--focus-ring));
     }
   `,
 })

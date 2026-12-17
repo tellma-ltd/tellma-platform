@@ -3,12 +3,10 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-/// <reference types="@tellma/core-tools/lucide-icons" />
-
 import { TM_LAUNCHER_PROVIDERS, tmEntity, tmFeature, tmPage } from '@tellma/core';
-import Users from 'lucide/dist/esm/icons/users.mjs';
 
 import { AcmeInvoiceSearch } from './invoices/acme-invoice-search';
+import { creditExposureReport } from './reports/credit-exposure.report';
 
 /**
  * Acme's own feature, the client side of the server's `acme` feature: the
@@ -16,10 +14,13 @@ import { AcmeInvoiceSearch } from './invoices/acme-invoice-search';
  * the customers' search page, with its columns, its tiles, its credit
  * filter, its created-by-me switch and its credit limit's own cell, and
  * their details page, which also asks a corporate customer for a credit
- * limit; the sales invoices' search page, with its All and Open tabs; the
- * credit-review page under the GL module's Financials section; and the
- * launcher's bucket of matching sales invoices. Acme's coded reports join it
- * as the server side declares them.
+ * limit; the sales invoices' search page, with its All and Open tabs, and
+ * their details page, with Close on its toolbar; the credit-review page
+ * under the GL module's Financials section; the GL module's centers with
+ * Acme's manager among their columns and in their layout; the Invoicing
+ * settings tab's own body, with the next invoice number; and the launcher's
+ * bucket of matching sales invoices; and the credit exposure report, a
+ * coded report the server declares, placed in the Sales section.
  */
 export const acmeFeature = tmFeature({
   key: 'acme',
@@ -67,6 +68,9 @@ export const acmeFeature = tmFeature({
         { key: 'all', labelKey: 'Acme_SalesInvoice_TabAll' },
         { key: 'open', labelKey: 'Acme_SalesInvoice_TabOpen', queryex: 'IsClosed = false' },
       ],
+      // --- The layout loads with the first invoice's page; Close shows on its toolbar ---
+      details: () => import('./invoices/sales-invoice-details'),
+      actions: [{ name: 'close', button: true, icon: 'circle-check' }],
     }),
   ],
   pages: [
@@ -77,8 +81,17 @@ export const acmeFeature = tmFeature({
       section: 'financials',
     }),
   ],
-  // --- The Sales section's icon, which no platform surface registers ---
-  icons: { users: Users },
+  // --- The GL module's centers, patched: Acme's manager among the columns, and its own layout, which loads with the page ---
+  overrides: [
+    tmEntity('gl.Center', {
+      columns: ['Code', 'Name', 'CenterType', 'Manager', 'IsActive'],
+      details: () => import('./centers/my-center-details'),
+    }),
+  ],
+  // --- The coded reports' launcher placements: the credit exposure report under Sales ---
+  reports: [creditExposureReport],
+  // --- The Invoicing settings tab's own body, with the next invoice number; it loads with the tab ---
+  settingsTabs: [{ category: 'invoicing', component: () => import('./settings/invoicing-tab') }],
   // --- The launcher's sales-invoice bucket: its search loads on the first query that reaches it ---
   providers: [{ provide: TM_LAUNCHER_PROVIDERS, multi: true, useClass: AcmeInvoiceSearch }],
 });

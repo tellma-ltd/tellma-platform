@@ -31,8 +31,9 @@ import { TmSearchFiltersHarness } from './tm-search-filters-harness';
 // form, the Filters button and its popup, each column's filter button, the
 // Columns button and its column editor; and a tree entity's tree grid, its
 // Tree or List toggle, the notice of a tree shown as a list, a search
-// tree's context rows and their legend; and the selection bar, with its
-// count, its Actions menu and Clear selection.
+// tree's context rows and their legend; the selection bar, with its count,
+// its Actions menu and Clear selection; and the Export menu or button, the
+// Import button and the More menu.
 
 /** What the Create control of a search page is: a link to the create page, or a button that says why it is disabled. */
 export interface TmSearchPageCreate {
@@ -79,6 +80,12 @@ export class TmSearchPageHarness extends ComponentHarness {
 
   /** The More button. */
   readonly #more = this.locatorForOptional('[data-tm-more]');
+
+  /** The Export menu's button, or the plain Export button of an entity with one export. */
+  readonly #export = this.locatorForOptional(new HarnessPredicate(TmButtonHarness, { selector: '[data-tm-export]' }));
+
+  /** The Import button. */
+  readonly #import = this.locatorForOptional(new HarnessPredicate(TmButtonHarness, { selector: '[data-tm-import]' }));
 
   /** The first load's skeleton. */
   readonly #skeleton = this.locatorForOptional('[data-tm-skeleton]');
@@ -486,6 +493,55 @@ export class TmSearchPageHarness extends ComponentHarness {
    */
   async hasMore(): Promise<boolean> {
     return (await this.#more()) !== null;
+  }
+
+  /**
+   * Opens the More menu.
+   *
+   * @returns The open menu.
+   * @throws Error while the toolbar shows no More button.
+   */
+  async openMore(): Promise<TmMenuHarness> {
+    const more = await this.#more();
+    if (more === null) {
+      throw new Error("The search page's toolbar shows no More button.");
+    }
+    await more.click();
+    return this.documentRootLocatorFactory().locatorFor(TmMenuHarness)();
+  }
+
+  /**
+   * The toolbar's Export control: the Export menu's button, or the plain
+   * button of an entity that offers one export, as a child surface does.
+   *
+   * @returns Its harness, or `null` while it does not show: below `sm`, while rows are selected, or for an entity that exports nothing.
+   */
+  getExport(): Promise<TmButtonHarness | null> {
+    return this.#export();
+  }
+
+  /**
+   * Opens the Export menu.
+   *
+   * @returns The open menu, whose items read and click as any menu's.
+   * @throws Error while no Export menu shows.
+   */
+  async openExportMenu(): Promise<TmMenuHarness> {
+    const button = await this.#export();
+    if (button === null || (await (await button.host()).getAttribute('aria-haspopup')) === null) {
+      throw new Error("The search page's toolbar shows no Export menu.");
+    }
+    await button.click();
+    return this.documentRootLocatorFactory().locatorFor(TmMenuHarness)();
+  }
+
+  /**
+   * The toolbar's Import button.
+   *
+   * @returns Its harness, or `null` while it does not show: below `sm`, while rows are selected, or for an entity that imports nothing.
+   */
+  getImport(): Promise<TmButtonHarness | null> {
+    return this.#import();
   }
 
   /**

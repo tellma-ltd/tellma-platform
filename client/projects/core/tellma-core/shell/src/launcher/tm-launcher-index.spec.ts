@@ -16,12 +16,13 @@ import {
 
 // The launcher's page search as pure functions: the query's tokens, the two
 // match classes with the Arabic article's variants and the English terms,
-// the order of the matches, the create rows and the row cap, the marked runs
+// the order of the matches (a label's or title's match before a synonym's
+// within each class), the create rows and the row cap, the marked runs
 // of a label, and the work a 300-entry index takes to build and to query:
 // one fold of every term together, one of the query, none per match. The
 // wall-clock budgets are the nightly tier's, in the launcher's perf spec.
 
-/** A candidate of a kind, label and terms, the label its first term unless the terms say otherwise. */
+/** A candidate of a kind, label and terms, the label its first term and no synonyms unless the patch says otherwise. */
 function candidate(
   key: string,
   label: string,
@@ -35,6 +36,7 @@ function candidate(
     icon: 'file-text',
     description: null,
     terms: [label],
+    synonyms: [],
     create: null,
     ...patch,
   };
@@ -70,7 +72,8 @@ const SALES_INVOICES = candidate('sales-invoices', 'فواتير المبيعا�
   create: create('sales-invoices', 'فاتورة مبيعات · إنشاء'),
 });
 const CUSTOMERS = candidate('customers', 'العملاء', {
-  terms: ['العملاء', 'زبائن', 'Customers', 'Clients'],
+  terms: ['العملاء', 'Customers'],
+  synonyms: ['زبائن', 'Clients'],
   create: create('customers', 'عميل · إنشاء'),
 });
 const TO_CHASE = candidate('pin:a1', 'Invoices to chase', { kind: 'pin', href: '/17/sales-invoices?f.Due=lt:today' });
@@ -108,7 +111,7 @@ describe('the launcher page search', () => {
     });
 
     it("decides a candidate's class by its best term", () => {
-      const both = candidate('c', 'Accounts', { terms: ['Accounts', 'Chart of accounts'] });
+      const both = candidate('c', 'Accounts', { synonyms: ['Chart of accounts'] });
       expect(classes([both], 'chart')).toEqual(['Accounts: prefix']);
       expect(classes([both], 'count')).toEqual(['Accounts: contains']);
     });
@@ -171,6 +174,40 @@ describe('the launcher page search', () => {
       ]);
     });
 
+    // A page whose synonym is another page's title: in Arabic, the credit
+    // review page lists the credit exposure report's title among its
+    // synonyms, and its section comes first.
+    const REVIEW = candidate('credit-review', 'مراجعة الائتمان', {
+      terms: ['مراجعة الائتمان', 'Credit review'],
+      synonyms: ['حدود الائتمان', 'التعرض الائتماني', 'Credit limits', 'Exposure'],
+    });
+    const EXPOSURE = candidate('credit-exposure', 'التعرض الائتماني', { terms: ['التعرض الائتماني', 'Credit exposure'] });
+
+    it("lists a label's or title's match before a match on a synonym alone, within each class", () => {
+      // The report's own title, typed in full or in part, in either language.
+      for (const query of ['التعرض الائتماني', 'التعرض', 'تعرض', 'exposure']) {
+        expect(classes([REVIEW, EXPOSURE], query), query).toEqual(['التعرض الائتماني: prefix', 'مراجعة الائتمان: prefix']);
+      }
+      // The same within the contains class.
+      expect(classes([REVIEW, EXPOSURE], 'xposure')).toEqual(['التعرض الائتماني: contains', 'مراجعة الائتمان: contains']);
+      // A pin's title counts as a title, so it comes before the synonym's match too; the class still comes first.
+      const watch = candidate('pin:b2', 'Exposure watch', { kind: 'pin' });
+      const notes = candidate('notes', 'Notes on exposure');
+      expect(classes([REVIEW, notes, EXPOSURE, watch], 'expo')).toEqual([
+        'Notes on exposure: prefix',
+        'التعرض الائتماني: prefix',
+        'Exposure watch: prefix',
+        'مراجعة الائتمان: prefix',
+      ]);
+      // A synonym alone still finds its page, first when no label or title matches.
+      expect(rows([REVIEW, EXPOSURE], 'حدود')).toEqual(['مراجعة الائتمان']);
+    });
+
+    it("counts a synonym that folds to one of the candidate's labels as that label", () => {
+      const twin = candidate('t', 'Credit exposure', { synonyms: ['credit EXPOSURE', 'Exposure'] });
+      expect(classes([REVIEW, twin], 'exposure')).toEqual(['Credit exposure: prefix', 'مراجعة الائتمان: prefix']);
+    });
+
     it('follows a prefix-matched entity that may be created by its create row, three at most', () => {
       const entities = ['Cash', 'Cars', 'Cards', 'Carts', 'Cats'].map((label) => candidate(label, label, { create: create(label, `${label} · Create`) }));
       expect(rows(entities, 'ca')).toEqual(['Cash', 'Cash · Create', 'Cars', 'Cars · Create', 'Cards', 'Cards · Create', 'Carts', 'Cats']);
@@ -230,7 +267,8 @@ describe('the launcher page search', () => {
     const entries = Array.from({ length: 300 }, (_, i) => {
       const [a, b, c] = [i % 12, (i * 5 + 3) % 12, (i * 7 + 1) % 12];
       return candidate(`e${i}`, `${arabic[a]} ${arabic[b]} ${i}`, {
-        terms: [`${arabic[a]} ${arabic[b]} ${i}`, `${arabic[c]} ${i}`, `${words[c]} register`, `${words[a]} ${words[b]} ${i}`],
+        terms: [`${arabic[a]} ${arabic[b]} ${i}`, `${words[a]} ${words[b]} ${i}`],
+        synonyms: [`${arabic[c]} ${i}`, `${words[c]} register`],
         create: i % 3 === 0 ? create(`e${i}`, `${words[a]} ${i} · Create`) : null,
       });
     });

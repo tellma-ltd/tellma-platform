@@ -558,6 +558,29 @@ namespace Tellma.Core.Tests.Crud.Query
             Assert.Equal(CoreResources.User, refusal.Entity);
         }
 
+        [Fact]
+        public async Task A_path_read_on_a_reached_entity_is_checked_from_its_first_segment_under_that_entitys_own_decision()
+        {
+            _rig.Grant((QueryModel.Nodes, AccessActions.Read, "Code != 'N1'"));
+            await using AsyncServiceScope scope = _rig.Scope();
+            QueryTraversalRule rule = Assert.IsType<QueryTraversalRule>(scope.ServiceProvider.GetRequiredService<IQueryTraversalRule>());
+            QueryexEngine engine = scope.ServiceProvider.GetRequiredService<QueryexEngine>();
+            AccessDecision filtered = await scope.ServiceProvider.GetRequiredService<IAccessEvaluator>().EvaluateAsync(QueryModel.Nodes, AccessActions.Read, Token);
+            QueryexTextSite site = new(null, new QueryexSpan(0, 9));
+            Assert.Equal(AccessOutcome.Filtered, filtered.Outcome);
+
+            // As the root, the entity's own columns are read under its filter, so none is checked.
+            DiscoveryResult rooted = engine.DiscoverQuery(
+                new QueryDiscoverySpec { Filter = FilterTree.Leaf("CreatedAt != null") },
+                new DiscoveryOptions { Schema = _rig.Schema, Root = _rig.Schema.FindEntity(QueryModel.Nodes) });
+            Assert.Empty(rule.Check(_rig.Schema, QueryModel.Nodes, rooted, _ => filtered));
+
+            // Reached, a column past its projection needs the caller's unrestricted read of it; one in it reads.
+            TraversalRefusal refusal = Assert.Single(rule.CheckReached(_rig.Schema, QueryModel.Nodes, [new PathUse(["CreatedAt"], site)], _ => filtered));
+            Assert.Equal((QueryModel.Nodes, "CreatedAt"), (refusal.Entity, string.Join('.', refusal.Path.Segments)));
+            Assert.Empty(rule.CheckReached(_rig.Schema, QueryModel.Nodes, [new PathUse(["Code"], site)], _ => filtered));
+        }
+
         // --- The select-item types ---
 
         [Fact]

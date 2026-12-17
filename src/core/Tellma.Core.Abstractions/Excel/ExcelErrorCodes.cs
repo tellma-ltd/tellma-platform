@@ -32,6 +32,40 @@ namespace Tellma.Core.Abstractions.Excel
         /// </summary>
         public const string ExportCellTooLong = "Excel.Export.CellTooLong";
 
+        // --- Export: what fails a background export's job, each a message the string packs hold ---
+
+        /// <summary>
+        ///     The requester's read was refused when the job ran. Arguments: the refusal's
+        ///     <c>resource</c>, <c>action</c>, <c>reason</c> and <c>path</c>; the sentence the message
+        ///     selects, <c>refusal</c>; and the resource's and the action's labels,
+        ///     <c>resourceLabel</c> and <c>actionLabel</c>.
+        /// </summary>
+        public const string ExportForbidden = "Excel.Export.Forbidden";
+
+        /// <summary>The read asks for a recent, stronger sign-in, which a background job cannot give.</summary>
+        public const string ExportStepUpRequired = "Excel.Export.StepUpRequired";
+
+        /// <summary>The read is one only a person may make, and the job runs as a service account.</summary>
+        public const string ExportIndividualRequired = "Excel.Export.IndividualRequired";
+
+        /// <summary>The export's request is no longer one its resource accepts. Arguments: the refusal's own.</summary>
+        public const string ExportRefused = "Excel.Export.Refused";
+
+        /// <summary>
+        ///     The export's query no longer compiles. Arguments: the first diagnostic's <c>code</c>,
+        ///     <c>location</c> and own arguments, and its message rendered as <c>detail</c>.
+        /// </summary>
+        public const string ExportInvalidQuery = "Excel.Export.InvalidQuery";
+
+        /// <summary>
+        ///     The export crossed a ceiling that has no message of its own. Arguments: <c>limit</c>,
+        ///     <c>actual</c>, <c>maximum</c>.
+        /// </summary>
+        public const string ExportLimitExceeded = "Excel.Export.LimitExceeded";
+
+        /// <summary>The exported report was deleted, or the requester can no longer see it.</summary>
+        public const string ExportReportNotFound = "Excel.Export.ReportNotFound";
+
         // --- Import: file and package limits ---
 
         /// <summary>A synchronous import above its limits. Arguments: <c>rows</c>, <c>maxRows</c>, <c>bytes</c>, <c>maxBytes</c>.</summary>
@@ -158,6 +192,25 @@ namespace Tellma.Core.Abstractions.Excel
 
         /// <summary>A resumed background import read a file whose row order differs from its checkpoint's. Arguments: <c>expected</c>, <c>actual</c>.</summary>
         public const string ImportResumeMismatch = "Excel.Import.ResumeMismatch";
+
+        // --- Import: a background import's refusals of the caller's access or of its request, placed nowhere ---
+
+        /// <summary>
+        ///     The initiator's save was refused when a chunk ran. Arguments: the refusal's
+        ///     <c>resource</c>, <c>action</c>, <c>reason</c> and <c>path</c>; the sentence the message
+        ///     selects, <c>refusal</c>; and the resource's and the action's labels,
+        ///     <c>resourceLabel</c> and <c>actionLabel</c>.
+        /// </summary>
+        public const string ImportForbidden = "Excel.Import.Forbidden";
+
+        /// <summary>The save asks for a recent, stronger sign-in, which a background import cannot give.</summary>
+        public const string ImportStepUpRequired = "Excel.Import.StepUpRequired";
+
+        /// <summary>The save is one only a person may make, and the import runs as a service account.</summary>
+        public const string ImportIndividualRequired = "Excel.Import.IndividualRequired";
+
+        /// <summary>The import's request is no longer one its resource accepts. Arguments: the refusal's own.</summary>
+        public const string ImportRefused = "Excel.Import.Refused";
 
         /// <summary>The error code of a failed background import's job.</summary>
         public const string ImportFailed = "Excel.Import.Failed";

@@ -120,12 +120,13 @@ namespace Tellma.Identity.Areas.Identity.Pages.Account
         }
 
         /// <summary>
-        ///     Sends the holder of an already-used invitation on to sign in, when the link is
-        ///     genuinely one that was redeemed and the account it belongs to can now get in.
+        ///     Offers the holder of an already-used invitation a way on, when the link is genuinely
+        ///     one that was redeemed: the enrollment again in the browser that opened it before the
+        ///     ceremony finished, else the sign-in page for an account that can get in.
         /// </summary>
         /// <param name="code">The single-use invitation token.</param>
-        /// <returns>The redirect, or null when there is nothing better to offer than the
-        ///     generic page.</returns>
+        /// <returns>The enrollment page or the redirect, or null when there is nothing better to
+        ///     offer than the generic page.</returns>
         private async Task<IActionResult?> ConsumedRedirectAsync(string? code)
         {
             if (code is null
@@ -135,13 +136,34 @@ namespace Tellma.Identity.Areas.Identity.Pages.Account
                 return null;
             }
 
-            // Only for an account that can actually get in. One that was invited, had its link
-            // consumed, and still holds no credential has nothing to sign in with, and sending it
-            // to a login page would be a dead end wearing a different hat.
             TellmaIdentityUser? user = await userManager.FindByIdAsync(consumed.UserId);
-            if (user is null || !await HasCredentialAsync(user))
+            if (user is null)
             {
                 return null;
+            }
+
+            if (!await HasCredentialAsync(user))
+            {
+                // Opened, then reloaded or opened again before the passkey ceremony finished: the
+                // browser still holds the credential flow this invitation's first opening issued
+                // for this user, so the enrollment shows again under it, until that flow expires.
+                if (CredentialFlowCookie.Read(HttpContext) is { Purpose: CredentialFlowPurpose.Invitation } flow
+                    && string.Equals(flow.UserId, user.Id, StringComparison.Ordinal))
+                {
+                    ReturnUrl = flow.ReturnUrl;
+                    AllowFormActionTo(ReturnUrl);
+                    IsValid = true;
+                    return Page();
+                }
+
+                // Anywhere else (another browser, or a link a mail scanner fetched first), an
+                // account with no credential can still sign in with a code mailed to the address
+                // the invitation went to, so the sign-in page is a way in rather than a dead end;
+                // one that cannot sign in at all gets the generic page.
+                if (user.LifecycleState != UserLifecycleState.Active)
+                {
+                    return null;
+                }
             }
 
             // Re-checked against the client's registration for the same reason the redeem path

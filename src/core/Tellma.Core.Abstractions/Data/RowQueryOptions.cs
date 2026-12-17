@@ -7,9 +7,33 @@ using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Abstractions.Data
 {
-    /// <summary>What a <see cref="IDataBatch.Rows" /> statement returns besides its page of rows.</summary>
+    /// <summary>
+    ///     What a <see cref="IDataBatch.Rows" /> statement returns besides its page of rows, and the
+    ///     Queryex version it compiles under.
+    /// </summary>
     public sealed class RowQueryOptions
     {
+        /// <summary>
+        ///     The Queryex version every clause of the statement compiles under: the version a stored
+        ///     definition was validated under, so its select, ordering and measures read as they did
+        ///     when it was saved; null, the default, for the version this engine writes. A filter leaf
+        ///     that carries its own version keeps it.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">Set to a version this engine does not compile.</exception>
+        public int? QueryexVersion
+        {
+            get;
+            set
+            {
+                if (value is int version && !QueryexLanguage.IsSupported(version))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(value), version, "This engine does not compile that Queryex version.");
+                }
+
+                field = value;
+            }
+        }
+
         /// <summary>
         ///     When set, the page also carries the grand total, counted up to this cap: a total of
         ///     cap + 1 means "more than the cap".

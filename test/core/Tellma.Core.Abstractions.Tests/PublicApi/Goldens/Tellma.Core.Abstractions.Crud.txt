@@ -413,6 +413,7 @@ public abstract class PersistContext<TEntity>
     public required IReadOnlyList<TEntity> Entities { get; init; }
     public required RequestContext Context { get; init; }
     public required SqlIdentifier AffectedIds { get; init; }
+    public void Notify(IReadOnlyList<NotificationRequest> requests)
     public void Notify(NotificationRequest request)
     public void Withdraw(WithdrawRequest request)
 

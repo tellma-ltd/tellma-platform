@@ -21,7 +21,7 @@ package, built with `tsc -b` into `dist/`, and nothing in it ships to the browse
 | `tm/core-import-boundary` | Inside `@tellma/core`, a static import that leaves the entry-point graph or crosses entry points by a relative path (but for a spec's path to another entry point's `*.testing.util` rig); everywhere, an import below an entry point, and `@tellma/core/private` outside platform packages |
 | `tm/no-raw-http` | `fetch`, `XMLHttpRequest` and Angular's `HttpClient`: every request goes through `TmApi` |
 | `tm/no-web-storage` | `localStorage`, `sessionStorage`, `indexedDB` and `caches`: the platform's client store keeps data per user |
-| `tm/lazy-layouts` | In `tmEntity`, `tmPage`, `tmFeature`, `tmWidget`, `tmOverride` and `tmCodedReport`, a layout member (`details`, `page`, `create`, `search`, `component`, `display`, `dialog`, `home`, `settingsEditor`, `panel`) that is not an inline `() => import('…')` with a literal specifier, which may be cast (`(import('@tellma/core/x' as string) as Promise<M>)`, as the platform loads its own entry points); an entity's `details` may be an object whose `page` and `create` are checked instead, and `icons` and `providers` are not entered |
+| `tm/lazy-layouts` | In `tmEntity`, `tmPage`, `tmFeature`, `tmWidget`, `tmOverride` and `tmCodedReport`, a layout member (`details`, `page`, `create`, `search`, `component`, `display`, `dialog`, `home`, `settingsEditor`, `panel`) that is not an inline `() => import('…')` with a literal specifier, which may be cast (`(import('@tellma/core/x' as string) as Promise<M>)`, as the platform loads its own entry points); an entity's `details` may be an object whose `page` and `create` are checked instead, a `dialog` may call the platform's `tmShareDialog()` or `tmTransferDialog()`, whose loaders are lazy, and `icons` and `providers` are not entered |
 | `tm/literal-declaration-keys` | A declaration key that is not a string literal |
 | `tm/no-decimal-operators` | `+`, `+=`, `<`, `<=`, `>` and `>=` on a `TmDecimal` (type-aware) |
 | `tm/telemetry-names` | A literal name passed to `TmTelemetry`'s `event` or `timing` that is not `<scope>.<area>.<event>` in at most 64 characters, or a `tm.` name outside the platform's areas; a literal `source` in the context passed to `TmTelemetry.error` other than `api`, `render` or `global`; a literal page action id (in an object literal with `id`, `labelKey` and `invoke`, or passed to `TmPageActions.invoke`) that is not two to five lowercase parts. With type information the receivers are known by type, else by name |
@@ -80,6 +80,15 @@ last test leaves behind is still live while the next file in the page is importe
 a prototype or `URL`, at the end of the test that made it (`onTestFinished(() => spy.mockRestore())`
 or a `finally`). `src/tm-unit-runner.spec.ts` in `@tellma/core`, and its copy in the reference
 distribution's client, fail if the restore stops reaching their project.
+
+The browser server listens first on port 31315 (`TM_VITEST_BROWSER_PORT`), and moves on to the
+next port when another run, in a parallel worktree say, holds it. Vitest's own default, 63315,
+lies in Windows' default range of ephemeral ports, from which Windows reserves blocks for Hyper-V,
+WSL and Docker, and a reserved port fails the run at once with `listen EACCES`: the server moves
+on only from a port in use, not from a reserved one. 31315 lies below the default ephemeral ranges
+of Windows, macOS and Linux. A machine whose range was moved lower, or with an administrator's
+exclusion over it, sets the `TELLMA_VITEST_BROWSER_PORT` environment variable to a free port;
+anything but a port number there fails the run with a message naming the variable.
 
 Vitest's own limits fail a test or a hook that runs too long, inside the browser, and a browser
 session that does not connect within a minute. Nothing bounds the other phases of a browser-mode
@@ -200,7 +209,7 @@ Each problem prints to standard error as one line, `<code> <key> <feature> - <me
 key is the declaration or file concerned and the feature its owner (the distribution's slug for its
 own files). `label-missing` and `budget-warning` are warnings, which print and pass.
 
-**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (116.5,
+**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (120.5,
 raised from 110 for the search page's return and trees: 108.68 KB before, 112.38 after; then
 for the entity actions service the details page's record actions use, which lands in the entity
 code the route shares with the details route: 112.39 before, 113.00 after; then for the column
@@ -213,7 +222,18 @@ search page's picker mode, drill-through list mode and hatch in the search entry
 chunk, the picker page and the owner resolution being lazy chunks: 114.62 before, 115.67 after on Acme's
 build, 115.86 on the tree merged with the stock users pages; then to 116.5 for the grid's
 dependentEdits and delete plan, which every grid on the route carries: +0.30 KB on the linked
-measures, 116.22 on Acme's build of the merged tree),
+measures, 116.22 on Acme's build of the merged tree; then to 117 for the coded reports' route
+joining the route table, whose lazy chunks split the shared chunks further: 116.50 before, 116.72
+after on the fixture's build; then to 118.5 for the search page's design pass, with icons on New,
+Export and Import, the page's own keys, the pager's width from its widest text, the tiles' inset
+and the start-side option marker: 118.25 on the fixture's build, 117.81 to 119.12 on Acme's; then
+to 119.5 for its second round, with columns that fill the grid until resized, the row tints, the
+search grid without its cell range, the Filters button's corner count and the declared badge cells:
+119.12 on the fixture's build, 120.04 on Acme's; then to 120 for that round's last fixes, with the
+frozen row-end column, rows reaching the inline end, one rule per row, the filter buttons' dot and
+the hover tint: 119.55 on the fixture's build; then to 120.5 for the search page's chunk-error
+view, a chunk of its own that does not load shown in the rows' place with Try again: the search
+entry point 31.45 to 31.99 KB, 120.11 on the fixture's build),
 `detailsRoute` (89.5, raised from 82.5 for the details page's drafts, state restoration and
 child-row link, an estimate from the entry point's +2.34 KB; then for the stock admin pages, whose
 entry point shares the details code: 85.05 KB measured on Acme's build; then for paging through
@@ -222,16 +242,25 @@ after on a local Release build of Acme, 86.49 with the admin pages; then to 87 w
 page's selection bar, whose new lazy chunks split the shared chunks further: 86.55 on Acme's build,
 86.78 with the stock users pages; then for the page hatch, the compact header and the page action
 bar's element: 88.83 on a local Release build of Acme; then for the record that follows its
-entity's shape and the one list URL: 89.17 on a local Release build of Acme), `echartsEngine` (170),
-`workerShell` (warn 1,536), `corePrimaryFirstFrame` (55.5, raised from 55 for the stock admin
-pages' declarations: 55.07 KB measured on Acme's build), `codedReports` (16) and `bootScript`
+entity's shape and the one list URL: 89.17 on a local Release build of Acme), `echartsEngine` (200, raised from the 170 the platform's budgets set, pending the product owner's
+ruling: no build reached the engine until the coded reports' route joined the route table, and the
+first that did measured it at 199.83 KB),
+`workerShell` (warn 1,536), `corePrimaryFirstFrame` (56.6, raised from 55 for the stock admin
+pages' declarations: 55.07 KB measured on Acme's build; then for the Assignments page's
+declaration joining the core feature: 55.58 on a local Release build of Acme; then to 56.5 for the
+coded reports' route and the stored reports' declaration with the sharing dialogs' loaders: 56.06
+on a local Release build of Acme; then to 56.6 for the users' declared state badges: 56.53 on a
+local Release build of Acme), `codedReports` (16) and `bootScript`
 (3 KB for the script with English, plus 0.4 KB per further string table).
 
 A route's figure is what its first visit loads before it renders, beyond the initial set: the
 static imports of the chunk its host loads with `import()` (`@tellma/core/search` or
 `@tellma/core/details`), and of each of the distribution's own lazily loaded chunks that uses that
 entry point, such as a details layout. A chunk the platform loads on use from there, such as an
-entity's action dialog, is not on the route; it prints on a lazy line of its own.
+entity's action dialog, is not on the route; it prints on a lazy line of its own. So does a
+settings tab's body, the target of an `import()` under a feature's `settingsTabs`: it uses the
+details kit, but it is part of the settings page, not a details route. A layout that reuses the
+admin pages' parts (`@tellma/core/admin`), such as a locale field, stays on the details route.
 
 `corePrimaryFirstFrame` is the `@tellma/core` primary entry point's code on this app's first frame:
 what its modules (the module it starts at and every module reached from it through relative

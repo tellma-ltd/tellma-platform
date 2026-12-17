@@ -65,14 +65,9 @@ import { tmHomePosition } from './tm-home-telemetry';
       color: var(--text-body);
       text-decoration: none;
     }
+    /* The row's divider and keyboard ring are the dashboard stylesheet's list row's. */
     .tm-recents-widget__link:hover {
       background: var(--surface-hover);
-    }
-    .tm-recents-widget__link:focus-visible {
-      /* A transparent real outline beneath the token ring: forced colors strip box-shadows. */
-      outline: var(--focus-ring-width) solid transparent;
-      outline-offset: calc(-1 * var(--focus-ring-width));
-      box-shadow: inset var(--focus-ring);
     }
     .tm-recents-widget__icon {
       flex: none;

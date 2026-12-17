@@ -5,6 +5,7 @@
 
 import type { Signal } from '@angular/core';
 import type { SchemaPathTree } from '@angular/forms/signals';
+import type { TmBadgeTone } from '@tellma/core-ui/badge';
 
 import type { TmLazyComponent, TmSecurableRef } from '../declarations/tm-declaration-types';
 import { tmMarkDeclaration } from '../declarations/tm-declaration-registry';
@@ -47,6 +48,17 @@ export interface TmPlanRow {
    */
   get(path: string): unknown;
 }
+
+/**
+ * A badge property's tone for each of its values; a value it does not name
+ * shows in the `neutral` tone.
+ *
+ * @example
+ * ```ts
+ * const tones: TmBadgeTones = { Draft: 'neutral', Posted: 'success', Void: 'error' };
+ * ```
+ */
+export type TmBadgeTones = Readonly<Record<string, TmBadgeTone>>;
 
 /**
  * How an entity's tiles show a row: an image and four text corners, each a
@@ -156,7 +168,9 @@ export interface TmSearchPageActionDeclaration {
    * what it changes. An action over the selection runs through the
    * server's warnings: its write sends `confirmations` as its own, and when
    * the server warns, the user confirms and the action runs again with the
-   * keys confirmed, over the rows the user kept.
+   * keys confirmed, over the rows the user kept. A `TmApiError` it rejects
+   * with is presented by the search page, in the error dialog, and the rows
+   * stay as they are; the action shows nothing of its own.
    *
    * @param search - The search page's context.
    * @param ids - The selected rows' ids when `selection` is set, less any the user left out of a warning; else none.
@@ -197,6 +211,13 @@ export type TmColumnInput<N extends string> =
       readonly select?: readonly TmPath<N>[];
       /** A Queryex filter on the picker of an editable navigation cell. */
       readonly filter?: string;
+      /**
+       * `false`: the column neither sorts nor filters the rows, for a column
+       * whose `display` shows something other than its value, such as text
+       * rendered from a key. Its header takes no sort and no filter button,
+       * and an order or a column filter that names it drops.
+       */
+      readonly queryable?: false;
     }
   | {
       /** The Queryex expression the column shows. */
@@ -319,6 +340,8 @@ export interface TmTabDeclaration {
   readonly queryex?: string;
   /** The stack's named filter the tab applies. */
   readonly named?: string;
+  /** The server string key of the tab's message when it has no rows, such as `Core_Dashboard_Empty_Mine`; the entity's `emptyKey` by default. */
+  readonly emptyKey?: string;
 }
 
 /**
@@ -354,6 +377,11 @@ export interface TmEntityDeclarationInput<N extends string = string> {
   readonly orderBy?: TmOrderInput<N>;
   /** How the tile view shows a row. */
   readonly tile?: TmTileDeclaration<N>;
+  /**
+   * The properties whose values every grid and tile shows as badges, such as
+   * a state or a status, each with its tones by value.
+   */
+  readonly badges?: { readonly [P in TmPath<N>]?: TmBadgeTones };
   /** The custom filters the Filters popup offers. */
   readonly filters?: readonly TmCustomFilterDeclaration[];
   /** The search page's tabs. */
@@ -369,6 +397,13 @@ export interface TmEntityDeclarationInput<N extends string = string> {
   readonly pageActions?: readonly TmSearchPageActionDeclaration[];
   /** A component that replaces the search page's results region. */
   readonly search?: TmLazyComponent;
+  /**
+   * The string key of what the search page says while the entity has no
+   * rows at all, under its "Nothing here yet", such as where the rows come
+   * from; "Add one to get started." when omitted. A server resource key, such
+   * as `Core_Import_Empty`, keeps the copy out of every bundle.
+   */
+  readonly emptyKey?: string;
   /** The details page: its layout, or the layout with its options. */
   readonly details?: TmLazyComponent | TmDetailsDeclaration<N>;
   /**
@@ -417,6 +452,13 @@ export interface TmEntityDeclarationInput<N extends string = string> {
    * on return.
    */
   readonly embeds?: readonly string[];
+  /**
+   * Whether the entity's rows move on the server without a write from this
+   * tab, such as a job's progress or a user's inbox: a return to one of its
+   * remembered search or details pages shows the remembered rows and reads
+   * them again, as a stale page does, rather than trusting them.
+   */
+  readonly volatile?: boolean;
   /** Reserved: the string key of the entity's help. */
   readonly helpKey?: string;
 }

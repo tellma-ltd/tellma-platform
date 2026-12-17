@@ -32,7 +32,9 @@ export const TM_STRINGS_EN = {
     },
     offline: {
       title: "You're offline",
-      message: "Check your connection. We'll keep trying.",
+      // A route's view after a load failed: nothing retries on its own there.
+      // A request's offline message is the error presenter's own.
+      retry: 'Check your connection, then try again.',
     },
     forbidden: {
       title: "You don't have permission for this",
@@ -67,6 +69,8 @@ export const TM_STRINGS_EN = {
   attention: {
     banners: { offline: 'Connection lost. Reconnecting…' },
   },
+  // The report studio's edit page's title; the studio's own strings load with it.
+  studio: { title: 'Report studio' },
   // Copy diagnostics: the shortcut's row in the keyboard shortcuts dialog and the copy's two toasts.
   diagnostics: {
     copy: 'Copy diagnostics',

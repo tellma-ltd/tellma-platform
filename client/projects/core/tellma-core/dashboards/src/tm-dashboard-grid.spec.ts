@@ -318,7 +318,7 @@ describe('the dashboard grid', () => {
     expect(tile!.querySelector('section')?.getAttribute('aria-label')).toBe('Cash position');
     expect(tile!.querySelector('.cash')?.textContent).toBe('Cash 42');
     expect(gridOf(fixture).tiles()).toEqual([
-      { key: 'cash', title: 'Cash position', executedAt: null, status: 'ready' },
+      { key: 'cash', title: 'Cash position', executedAt: null, status: 'ready', stale: false },
     ]);
   });
 
@@ -539,8 +539,32 @@ describe('the dashboard grid', () => {
     expect(statusLine(tile!)).toMatch(/^Updated \d/);
     expect(tile!.querySelector('section')?.hasAttribute('aria-busy')).toBe(false);
     expect(gridOf(fixture).tiles()).toEqual([
-      { key: 'ar', title: 'Receivables', executedAt: at, status: 'ready' },
+      { key: 'ar', title: 'Receivables', executedAt: at, status: 'ready', stale: false },
     ]);
+  });
+
+  it("keeps the status line one text line tall before the first result, after a failed one and with the time, as the theme's line height sets", async () => {
+    // The tests load no theme, so the line height the tile reads is set here, at a size no default matches.
+    document.documentElement.style.setProperty('--card-subtitle-line-height', '23px');
+    try {
+      const fixture = await render([{ key: 'ar', type: 'acme.reporting', x: 0, y: 0, w: 6, h: 6 }]);
+      const [tile] = tiles(fixture);
+      const line = (): HTMLElement => tile!.querySelector<HTMLElement>('.tm-dashboard-tile__status')!;
+      expect(line().querySelector('.tm-skeleton__bar')).not.toBeNull();
+      expect(line().getBoundingClientRect().height).toBe(23);
+
+      // --- A failed first run leaves the line empty, then a result writes its time ---
+      reporting!.report({ status: 'error', executedAt: null, error: null });
+      await tmSettle();
+      expect(statusLine(tile!)).toBe('');
+      expect(line().getBoundingClientRect().height).toBe(23);
+      reporting!.report({ status: 'ready', executedAt: new Date().toISOString() });
+      await tmSettle();
+      expect(statusLine(tile!)).toMatch(/^Updated \d/);
+      expect(line().getBoundingClientRect().height).toBe(23);
+    } finally {
+      document.documentElement.style.removeProperty('--card-subtitle-line-height');
+    }
   });
 
   it('writes the date beside the time of a result from another day', async () => {

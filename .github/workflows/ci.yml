@@ -29,8 +29,8 @@ concurrency:
   cancel-in-progress: false
 
 # This file is the PR tier. Every job below excludes the nightly tier: dotnet tests carrying
-# [Trait("Category", "Nightly")] and Playwright tests tagged @nightly, @perf or @quarantine, plus the
-# Firefox and WebKit runs of @cross-engine tests. Those run in nightly-tier.yml. CONTRIBUTING.md lists the
+# [Trait("Category", "Nightly")] or [Trait("Category", "Quarantine")], and Playwright tests tagged @nightly, @perf, @quarantine or @visual (the
+# showcase's pixel baselines), plus the Firefox and WebKit runs of @cross-engine tests. Those run in nightly-tier.yml. CONTRIBUTING.md lists the
 # commands of both tiers; keep it in step with this file.
 jobs:
   # Build everything and run the unit suites (integration excluded) on both OSes.
@@ -92,7 +92,7 @@ jobs:
       # test that ran passing. Two lanes keep the step inside the job's timeout. That day,
       # Tellma.Core.AspNetCore.Tests alone took 16.8 min, the critical path, and every other
       # assembly together 14.3 min. Linux has not starved, so it keeps MSBuild's default.
-      - run: dotnet test Tellma.slnx -c Release --no-build ${{ runner.os == 'Windows' && '-m:2' || '' }} --filter "Category!=Integration&Category!=E2E&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test Tellma.slnx -c Release --no-build ${{ runner.os == 'Windows' && '-m:2' || '' }} --filter "Category!=Integration&Category!=E2E&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
         env:
           TELLMA_REQUIRE_PINNED_ICU: ${{ runner.os == 'Linux' && '1' || '0' }}
           TELLMA_REQUIRE_LANDLOCK: ${{ runner.os == 'Linux' && '1' || '0' }}
@@ -131,7 +131,7 @@ jobs:
         with:
           global-json-file: global.json
       # Normal verbosity and xUnit's diagnostic messages: see build-test.
-      - run: dotnet test Tellma.slnx -c Release --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test Tellma.slnx -c Release --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
 
   # Real `dotnet ef` end to end, in both DesignTimeServicesReference discovery flows:
   #   1. ProjectReference flow (Phase-1 in-repo): regenerate the MigrationsHost migration and
@@ -229,7 +229,7 @@ jobs:
         timeout-minutes: 10
         run: bash eng/playwright-browsers/install-browsers.sh chromium -- pwsh test/apps/Tellma.Identity.E2E/bin/Release/net10.0/playwright.ps1
       # Normal verbosity and xUnit's diagnostic messages: see build-test.
-      - run: dotnet test test/apps/Tellma.Identity.E2E -c Release --no-build --filter "Category=E2E&Category!=Nightly" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test test/apps/Tellma.Identity.E2E -c Release --no-build --filter "Category=E2E&Category!=Nightly&Category!=Quarantine" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -296,7 +296,7 @@ jobs:
       # generate already exists: the build step above writes it. No --pass-with-no-tests here: a
       # pattern that matched nothing would be a broken gate, and must fail.
       - name: PR-tier e2e (Chromium, nightly-tier tags excluded)
-        run: node client/scripts/e2e.mjs --project chromium --project touch --grep-invert "@nightly|@perf|@quarantine"
+        run: node client/scripts/e2e.mjs --project chromium --project touch --grep-invert "@nightly|@perf|@quarantine|@visual"
       - name: Upload the Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -347,11 +347,20 @@ jobs:
   # app into wwwroot. The served output must hold the hashed bundle and the worker.
   acme-client:
     if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
-    timeout-minutes: 45
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Three Linux legs, one per shard of the browser suite below, each with its own e2e host and
+        # artifacts; the Windows leg runs no shard. Every leg repeats the checks before the suite.
+        include:
+          - os: ubuntu-latest
+            shard: 1
+          - os: ubuntu-latest
+            shard: 2
+          - os: ubuntu-latest
+            shard: 3
+          - os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -381,7 +390,8 @@ jobs:
       - run: pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run typecheck
       - run: pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run lint
       - run: pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run test
-      - run: dotnet publish distributions/acme/src/Tellma.Distro.Acme.Web -c Release -o "${{ runner.temp }}/acme-web"
+      - id: publish
+        run: dotnet publish distributions/acme/src/Tellma.Distro.Acme.Web -c Release -o "${{ runner.temp }}/acme-web"
       - name: The published wwwroot serves the hashed app and its worker
         shell: bash
         run: |
@@ -418,21 +428,39 @@ jobs:
       # built, so no second client build runs. Chromium is the one installed above (one catalog
       # version of Playwright), so the step names the two Chromium projects: the Firefox and WebKit
       # projects run the cross-engine flows nightly. Windows runs it in the nightly tier, against
-      # LocalDB. Playwright's global timeout (17 minutes, the host's start included) ends a run
-      # below the step's limit, so a run out of time still stops on its own and writes its report,
-      # traces and errors for the upload below; a step killed at its limit leaves none of them.
+      # LocalDB. One runner can no longer hold the suite within its limit, so it runs as three
+      # Playwright shards on three Linux legs in parallel, each starting its own host. The config is
+      # fullyParallel, so the shards split by test, not by file: each takes about a third, which
+      # leaves room for a runner half again as slow as usual, as hosted runners at times are. Each
+      # shard's global timeout (22 minutes, the host's start included) ends a run below the step's
+      # limit, so a run out of time still stops on its own and writes its report, traces and
+      # errors for the upload below; a step killed at its limit leaves none of them.
       - name: Acme browser suite (Linux)
         if: runner.os == 'Linux'
-        timeout-minutes: 20
+        timeout-minutes: 25
         env:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
-        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@nightly|@perf|@quarantine" --global-timeout 1020000
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@nightly|@perf|@quarantine" --shard=${{ matrix.shard }}/3 --global-timeout 1320000
+      # The smoke of a clean clone (`pnpm run smoke`) on the same host, over databases of its own: a
+      # fresh SQL Server container, migrate, the provisioning of a third tenant, the web host over
+      # the published app, and one flow that signs the administrator in and opens search, details
+      # and the admin pages. It runs whenever the publish succeeded, even after the browser suite
+      # failed, so each gives its own verdict. Its global timeout (12 minutes, the host's start
+      # included) ends a run below the step's limit with its report written for the upload below.
+      # It runs on the first shard's leg alone: one smoke per run.
+      - name: Acme smoke (Linux)
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.shard == 1 && steps.publish.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
+          TELLMA_E2E_CONFIGURATION: Release
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/smoke.mjs --global-timeout 720000
       - name: Upload the Acme Playwright report on failure
         if: failure() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: acme-e2e-report
+          name: acme-e2e-report-shard-${{ matrix.shard }}
           path: distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts
           if-no-files-found: ignore
           # The report's folder is hidden, which the action skips unless told otherwise.

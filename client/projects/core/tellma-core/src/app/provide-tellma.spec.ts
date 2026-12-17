@@ -109,7 +109,11 @@ describe('provideTellma', () => {
   it('registers the attention documents as leader documents, with their store formats', () => {
     TestBed.configureTestingModule({ providers: [provideTellma(config), provideTellmaTesting()] });
     expect(TestBed.inject(TM_LEADER_DOCUMENTS)).toEqual(TM_ATTENTION_DOCUMENTS);
-    expect(TestBed.inject(TM_STORE_EXTRA_FORMATS)).toEqual({ inbox: 1 });
+    expect(TestBed.inject(TM_LEADER_DOCUMENTS).map(({ name, route }) => ({ name, route }))).toEqual([
+      { name: 'inbox', route: 'inbox/summary' },
+      { name: 'assignments', route: 'assignments/summary' },
+    ]);
+    expect(TestBed.inject(TM_STORE_EXTRA_FORMATS)).toEqual({ inbox: 1, assignments: 1 });
   });
 
   it('starts the offline banner, which shows once the server has been unreachable for 5 s', async () => {

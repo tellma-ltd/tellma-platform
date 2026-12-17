@@ -47,6 +47,9 @@ namespace Tellma.Core.Crud.Save
         /// <summary>The permission set the persist batch was last composed for; null before its first composition.</summary>
         private UserAccess? _persistSet;
 
+        /// <summary>The persist batch composed last, the one sent, when it takes proven-commit announcements; null before any.</summary>
+        private IBatchProvenCommit? _persisted;
+
         /// <summary>The scope's write services.</summary>
         protected SaveOperation Services { get; } = operation;
 
@@ -258,6 +261,29 @@ namespace Tellma.Core.Crud.Save
         protected void ProvenCommitReadFailed(Exception failure)
         {
             CrudLog.ProvenCommitReadFailed(Services.Logger, Resource, OperationName, Activity.Current?.TraceId.ToString(), failure);
+        }
+
+        /// <summary>Remembers the persist batch being composed: the runner sends the one composed last.</summary>
+        /// <param name="batch">The persist batch.</param>
+        protected void Persisting(IDataBatch batch)
+        {
+            _persisted = batch as IBatchProvenCommit;
+        }
+
+        // Spec 0012 §6.5 and spec 0015 §8: a persist whose response was lost but whose commit the
+        // probe proved ran no commit callback, because they read results the lost response never
+        // completed. What its composers can announce without them (the assignments, the inbox, the
+        // client events, the version tags' moves) they registered as proven-commit announcements,
+        // which run here, once, outside the transaction, before the post-commit phase.
+        /// <summary>
+        ///     Runs the announcements of the persist batch whose commit only the probe proved, once;
+        ///     each failure is logged and counted by the component that registered it.
+        /// </summary>
+        protected void AnnounceProvenCommit()
+        {
+            IBatchProvenCommit? sent = _persisted;
+            _persisted = null;
+            sent?.RunProvenCommitCallbacks(CallbackFailed);
         }
 
         /// <summary>Dispatches the loads of one validation round on one guarded batch; a round with none sends nothing.</summary>

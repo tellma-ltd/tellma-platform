@@ -18,7 +18,7 @@ export const TM_LAUNCHER_STRINGS_EN = {
   results: 'Pages and results',
   /** The hidden instructions that describe the input. */
   hint: 'Type to search. Use the arrow keys to move between options, Enter to open one, and Escape to close.',
-  /** Close, beside the field below md. */
+  /** Close, beside the field below sm. */
   close: 'Close',
   /** The bands' and the typed rows' headings and descriptions. */
   pinned: 'Pinned',

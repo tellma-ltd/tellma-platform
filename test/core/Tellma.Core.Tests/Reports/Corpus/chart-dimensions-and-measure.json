@@ -1,0 +1,35 @@
+{
+  "root": "fixture.Widget",
+  "kind": "Chart",
+  "expected": [
+    {
+      "pointer": "/chart/dimensions",
+      "code": "Report.ChartDimensions"
+    },
+    {
+      "pointer": "/chart/measure",
+      "code": "Report.ChartMeasureNotNumeric"
+    },
+    {
+      "pointer": "/chart/measure/path",
+      "code": "Report.InvalidExpression"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "chart": {
+      "type": "pie",
+      "dimensions": [
+        {
+          "path": "Kind"
+        },
+        {
+          "path": "Code"
+        }
+      ],
+      "measure": {
+        "path": "Name"
+      }
+    }
+  }
+}

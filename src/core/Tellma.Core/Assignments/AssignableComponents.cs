@@ -14,9 +14,10 @@ namespace Tellma.Core.Assignments
     // Spec 0028 §3.4: the [Assignable] realizer's components. The capability itself is the stack
     // descriptor's, read from the same attribute, and the startup check is AssignmentsCheck.
     /// <summary>
-    ///     Adds <see cref="AssignableDeleteEffect{TEntity}" />, closed over the leaf and attached by
-    ///     <c>core</c>, after every other component of each stack whose leaf carries an
-    ///     <see cref="AssignableAttribute" />, so a delete of its rows deletes their assignments.
+    ///     Adds <see cref="AssignmentTrailContributor{TEntity}" /> and <see cref="AssignableDeleteEffect{TEntity}" />,
+    ///     each closed over the leaf and attached by <c>core</c>, after every other component of each
+    ///     stack whose leaf carries an <see cref="AssignableAttribute" />: a details read of its rows can
+    ///     include their trail, and a delete of its rows deletes their assignments.
     /// </summary>
     internal static class AssignableComponents
     {
@@ -29,7 +30,7 @@ namespace Tellma.Core.Assignments
             return EntityShapes.GetAttribute<AssignableAttribute>(type) is not null;
         }
 
-        /// <summary>Appends the delete effect to the components of every assignable stack.</summary>
+        /// <summary>Appends the trail contributor and the delete effect to the components of every assignable stack.</summary>
         /// <param name="stacks">The settled stacks, their components attached.</param>
         /// <param name="record">The realised composition: its features.</param>
         public static void Attach(IReadOnlyList<ComposedStack> stacks, TellmaCompositionRecord record)
@@ -44,9 +45,10 @@ namespace Tellma.Core.Assignments
                     continue;
                 }
 
-                // The platform's own feature attaches the effect; a composition without it is a
+                // The platform's own feature attaches the components; a composition without it is a
                 // test's, and the stack's own feature stands in.
                 ITellmaFeature owner = record.Features.FirstOrDefault(static feature => feature is CoreFeature) ?? stack.Owner;
+                stack.Components.Add(new ComposedComponent(ComponentKind.DetailsContributor, typeof(AssignmentTrailContributor<>).MakeGenericType(stack.Leaf), owner));
                 stack.Components.Add(new ComposedComponent(ComponentKind.PersistEffect, typeof(AssignableDeleteEffect<>).MakeGenericType(stack.Leaf), owner));
             }
         }

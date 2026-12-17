@@ -14,6 +14,7 @@ public abstract class ActionContext<TEntity>
     public required IWriteHost Host { get; init; }
     public required RequestContext Context { get; init; }
     public required ValidationErrors<TEntity> Errors { get; init; }
+    public void Notify(IReadOnlyList<NotificationRequest> requests)
     public void Notify(NotificationRequest request)
     public void Save(IReadOnlyList<TEntity> entities)
     public void Update(IReadOnlyDictionary<string, object?> assignments)

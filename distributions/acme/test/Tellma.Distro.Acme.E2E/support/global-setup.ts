@@ -48,6 +48,8 @@ export default async function globalSetup(): Promise<void> {
  * @returns A promise that settles once the account reads Arabic.
  */
 async function readArabic(context: BrowserContext, principal: string): Promise<void> {
+  // A session tester's kept sign-in may be one an earlier run's sign-out ended: the identity
+  // engine then asks for a sign-in, and the harness signs in with an email code.
   await tmSignInToIdentityAs(context, principal);
   const page = await context.newPage();
   await page.goto(PROFILE_PAGE);

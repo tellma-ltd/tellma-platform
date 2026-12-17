@@ -6,6 +6,7 @@
 import { computed, DestroyRef, inject, Injectable, signal, type Signal } from '@angular/core';
 
 import { TM_API_HOST } from './tm-api-host';
+import { TM_WORKER_BYPASS_HEADER } from './tm-api-wire';
 
 // Whether the server is reachable (spec 0024 §10.5). It is false while the
 // browser says it is offline, or after a request failed at the network level.
@@ -120,7 +121,13 @@ export class TmApiOnline {
     const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
     let answered = false;
     try {
-      await this.#host.fetch(PROBE_URL, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+      // Past the service worker, which would answer a probe that finds no network with a 504 of its own.
+      await this.#host.fetch(PROBE_URL, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { [TM_WORKER_BYPASS_HEADER]: 'true' },
+        signal: controller.signal,
+      });
       answered = true;
     } catch {
       this.#delay = Math.min(this.#delay * 2, LAST_PROBE_MS);

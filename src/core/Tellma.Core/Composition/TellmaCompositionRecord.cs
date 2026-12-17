@@ -10,6 +10,7 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Notifications;
+using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Blobs;
 using Tellma.Core.Jobs;
@@ -99,6 +100,12 @@ namespace Tellma.Core.Composition
 
         /// <summary>The dashboard widget types the features contributed, in realisation order.</summary>
         public List<ContributedWidgetType> WidgetTypes { get; } = [];
+
+        /// <summary>The coded reports the features registered without a report action, in realisation order.</summary>
+        public List<ContributedCodedReport> CodedReports { get; } = [];
+
+        /// <summary>The standard reports the features ship, each with its document's text, in realisation order.</summary>
+        public List<ContributedReportSeed> ReportSeeds { get; } = [];
 
         /// <summary>
         ///     The blob-kind transforms: the features', in realisation order, then the host's, in call
@@ -216,6 +223,17 @@ namespace Tellma.Core.Composition
     /// <param name="SettingsType">The class its settings bind to; null when it has none.</param>
     /// <param name="Owner">The feature that contributed it.</param>
     internal sealed record ContributedWidgetType(string Key, Type? SettingsType, ITellmaFeature Owner);
+
+    /// <summary>A coded report a feature registered without a report action.</summary>
+    /// <param name="Item">The report as contributed.</param>
+    /// <param name="Owner">The feature that contributed it.</param>
+    internal sealed record ContributedCodedReport(CodedReportContributionItem Item, ITellmaFeature Owner);
+
+    /// <summary>A standard report a feature ships.</summary>
+    /// <param name="Seed">The seed as contributed.</param>
+    /// <param name="Document">The text of its definition document, read from the feature's assembly.</param>
+    /// <param name="Owner">The feature that shipped it.</param>
+    internal sealed record ContributedReportSeed(ReportSeed Seed, string Document, ITellmaFeature Owner);
 
     /// <summary>A background job handler a feature registered, as its attribute and interface declare it.</summary>
     /// <param name="HandlerType">The handler class.</param>

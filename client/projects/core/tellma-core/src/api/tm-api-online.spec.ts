@@ -50,7 +50,12 @@ describe('TmApiOnline', () => {
       expect(host.requests).toHaveLength(i);
       await vi.advanceTimersByTimeAsync(1);
       expect(host.requests).toHaveLength(i + 1);
-      expect(host.last().init).toMatchObject({ credentials: 'same-origin', cache: 'no-store' });
+      // Past the service worker, whose own 504 would read as an answer while the network is down.
+      expect(host.last().init).toMatchObject({
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'ngsw-bypass': 'true' },
+      });
       host.last().fail();
     }
     expect(probes(host).every((url) => url === '/health/live')).toBe(true);

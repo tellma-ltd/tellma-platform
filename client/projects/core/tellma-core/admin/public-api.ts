@@ -15,8 +15,18 @@
  * (`tm-role-fields`, `tm-role-tabs`), whose permissions grid and members
  * list load in chunks of their own; and the settings page
  * (`TmSettingsPage`), its source and context, and the parts a feature's own
- * settings tab reuses (`tm-setting-field`, `tm-settings-category`). It loads
- * with the pages that show them, never with the app's first frame.
+ * settings tab reuses (`tm-setting-field`, `tm-settings-category`); and
+ * the My settings hub (`TmMeHub`), the user's own Profile source page
+ * (`tmMeSource`, `tm-me-profile-layout`), Language & region, Display and
+ * the Notifications section's frame, whose bodies load in chunks of their
+ * own; the JSON text field (`tm-json-field`), which shows a JSON column
+ * indented and edits it as mono text; the Exports and Imports pages'
+ * Resource cell (`tm-entity-name-cell`), with their layouts, each in a
+ * chunk of its own, the import's following its job while it runs; and the
+ * Schedules and Outgoing emails pages' layouts and the schedules' Job cell,
+ * each in a chunk of its own, the email's with its sandboxed body viewer.
+ * It loads with the pages that show them, never with the app's first
+ * frame.
  *
  * @packageDocumentation
  */
@@ -56,3 +66,15 @@ export { injectTmSettings, type TmSettingsContext, ɵTmSettingsPageState } from 
 export { type TmSettingsModel, type TmSettingsPatch } from './src/settings/tm-settings-diff';
 export { TmSettingsPage } from './src/settings/tm-settings-page';
 export { tmSettingsSource, type TmSettingsDetailsWire as ɵTmSettingsDetailsWire, ɵtmSettingsRecord } from './src/settings/tm-settings-source';
+
+// --- The JSON text field, which a layout reuses for any JSON column ---
+export { TmJsonField } from './src/json/tm-json-field';
+
+// --- The Schedules, Outgoing emails, Exports and Imports pages: the Resource cell, and the loaders of the layouts and the Job cell ---
+export { TmEntityNameCell } from './src/transfers/tm-entity-name-cell';
+export { TM_ADMIN_LAYOUTS as ɵTM_ADMIN_LAYOUTS, type TmAdminLayouts as ɵTmAdminLayouts } from './src/tm-admin-layouts';
+
+// --- My settings: the hub, Profile's source and Profile's layout ---
+export { TmMeHub } from './src/me/tm-me-hub';
+export { TmMeProfileLayout } from './src/me/tm-me-profile-layout';
+export { tmMeSource } from './src/me/tm-me-source';

@@ -27,6 +27,9 @@ namespace Tellma.Core.AspNetCore.Limits
         /// <summary>The window of every rate policy: a minute.</summary>
         private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
 
+        /// <summary>The window of the test messages' policy: an hour.</summary>
+        private static readonly TimeSpan TestNotificationsWindow = TimeSpan.FromHours(1);
+
         /// <summary>The segments a sliding window is divided into.</summary>
         private const int SlidingSegments = 6;
 
@@ -160,6 +163,12 @@ namespace Tellma.Core.AspNetCore.Limits
                     ? Concurrency(partition, api.ConcurrentBatchReportsPerUser, api.BatchReportQueuePerUser)
                     : Concurrency(partition, api.ConcurrentReportsPerUser, api.ReportQueuePerUser),
                 TellmaRatePolicies.Telemetry => Sliding(partition, api.TelemetryBatchesPerMinutePerUser),
+                TellmaRatePolicies.TestNotifications => RateLimitPartition.GetFixedWindowLimiter(partition, _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = api.TestNotificationsPerHourPerUser,
+                    Window = TestNotificationsWindow,
+                    QueueLimit = 0,
+                }),
                 TellmaRatePolicies.Blobs => Concurrency(partition, api.ConcurrentBlobReadsPerTenant, api.BlobReadQueuePerTenant),
                 TellmaRatePolicies.Mcp => Sliding(partition, mcp.ToolCallsPerMinutePerUser),
                 _ => throw new InvalidOperationException($"The rate policy '{policy}' has no limits."),

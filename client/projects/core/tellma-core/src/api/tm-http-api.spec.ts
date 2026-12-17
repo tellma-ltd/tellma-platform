@@ -15,6 +15,7 @@ import { TmLaunch } from '../launch/tm-launch';
 import { TmClientMetadataStore, type TmContracts } from '../metadata/tm-client-metadata';
 import { TM_METADATA_LOADERS, type TmMetadataLoaders } from '../metadata/tm-metadata-loaders';
 import { TmTelemetry } from '../observe/tm-telemetry';
+import { TM_TELEMETRY_ROUTE } from '../observe/tm-telemetry-pipeline';
 import { TmRequestLog } from '../requests/tm-request-log';
 import { tmUnhandled, tmWaitUntil } from '../routes/tm-app.testing.util';
 import { tmProfileCookies, tmProfileCookieValue } from '../session/tm-profile.testing.util';
@@ -248,6 +249,8 @@ describe('TmHttpApi', () => {
       expect(request.header('Tellma-Priority')).toBe('low');
       expect(request.header('Content-Type')).toBe('application/json');
       expect(request.header('Tellma-Time-Zone')).toBeNull();
+      // Past the service worker, so an abort reaches the server.
+      expect(request.header('ngsw-bypass')).toBe('true');
 
       request.answer(tmAnswer(200, { result: [] }));
       await flush();
@@ -285,6 +288,8 @@ describe('TmHttpApi', () => {
       expect(request.header('Tellma-Contract')).toBe('fp-save');
       expect(request.header('Tellma-Activity')).toBeNull();
       expect(request.header('Tellma-Priority')).toBeNull();
+      // Nothing aborts a write, so it stays with the service worker, as a read does not.
+      expect(request.header('ngsw-bypass')).toBeNull();
     });
 
     it('refuses malformed confirmations in development', async () => {
@@ -1432,6 +1437,7 @@ describe('TmHttpApi', () => {
         'Content-Type': 'image/png',
         'Accept-Language': 'ar-SA',
         'Tellma-Calendar': 'uq',
+        'ngsw-bypass': 'true',
       });
       expect(xhr.headers['traceparent']).toMatch(TRACEPARENT);
       expect(xhr.body).toBeInstanceOf(Blob);
@@ -1539,11 +1545,34 @@ describe('TmHttpApi', () => {
       const request = rig.host.last();
       expect(request.url).toBe('/17/api/web/users/me/preferences');
       expect(request.init).toMatchObject({ method: 'POST', keepalive: true, credentials: 'same-origin', body: '{"theme":"dark"}' });
+      // Through the service worker, whose relay outlives the page.
+      expect(request.header('ngsw-bypass')).toBeNull();
       expect(request.header('Tellma-Activity')).toBe('background');
       expect(request.header('Content-Type')).toBe('application/json');
       expect(request.header('traceparent')).toMatch(TRACEPARENT);
       request.fail();
       await flush();
+    });
+
+    it("sends the telemetry relay's batch through the service worker, where an ordinary call goes past it", async () => {
+      const rig = await setUp();
+      rig.api.send(TM_TELEMETRY_ROUTE, { items: [] }, { background: true });
+      await flush();
+      const relayed = rig.host.last();
+      expect(relayed.url).toBe('/api/client-telemetry');
+      expect(relayed.init).toMatchObject({ method: 'POST', keepalive: true });
+      // The worker's relay of the batch outlives the page's unload.
+      expect(relayed.header('ngsw-bypass')).toBeNull();
+      relayed.fail();
+      await flush();
+
+      const read = track(rig.api.read('/bff/user', undefined, { ...signal(), method: 'GET' }));
+      await flush();
+      const request = rig.host.last();
+      expect(request.header('ngsw-bypass')).toBe('true');
+      request.answer(tmAnswer(200, { sub: FARAH }));
+      await flush();
+      expect(read.value).toEqual({ sub: FARAH });
     });
 
     it('goes to the tenant it names rather than the routed one', async () => {
@@ -1619,6 +1648,7 @@ describe('TmHttpApi', () => {
       expect(request.init.method).toBe('GET');
       expect(request.header('If-None-Match')).toBe('"v1"');
       expect(request.header('Tellma-Client')).toBe(`web/${UI_VERSION}`);
+      expect(request.header('ngsw-bypass')).toBe('true');
       request.answer(tmAnswer(304, undefined, { ETag: '"v1"' }));
       await flush();
       expect(fetched.value).toEqual({ status: 304, blob: null, etag: '"v1"' });
@@ -1634,7 +1664,7 @@ describe('TmHttpApi', () => {
       expect(fetched.value).toMatchObject({ status: 200, etag: '"v2"' });
     });
 
-    it("honours the caller's signal and never retries", async () => {
+    it("honours the caller's signal, and an abort is never retried", async () => {
       const rig = await setUp();
       const controller = new AbortController();
       const aborted = track(rig.api.fetchBlob('/17/blobs/51', { signal: controller.signal }));
@@ -1643,12 +1673,47 @@ describe('TmHttpApi', () => {
       await flush();
       expect(aborted.error).toBe(controller.signal.reason);
       expect(rig.host.requests[0].aborted).toBe(true);
-      const failed = track(rig.api.fetchBlob('/17/blobs/52'));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(rig.host.requests).toHaveLength(1);
+      expect(retries(rig)).toEqual([]);
+    });
+
+    it('retries a transient failure as a read does, then gives up as offline', async () => {
+      const rig = await setUp();
+      // One network failure, then the bytes: the picture loads after one retry.
+      const fetched = track(rig.api.fetchBlob('/17/blobs/51', { ifNoneMatch: '"v1"' }));
       await flush();
       rig.host.last().fail();
+      await vi.advanceTimersByTimeAsync(1_250);
+      expect(rig.host.requests).toHaveLength(2);
+      // The retry is the same conditional GET.
+      expect(rig.host.last().init.method).toBe('GET');
+      expect(rig.host.last().header('If-None-Match')).toBe('"v1"');
+      rig.host.last().answer(new Response(new Blob(['png']), { status: 200, headers: { ETag: '"v2"' } }));
+      await flush();
+      expect(fetched.value).toMatchObject({ status: 200, etag: '"v2"' });
+      expect(retries(rig)).toEqual(['network']);
+      // A 503 with Retry-After is retried too, under the same bound.
+      const unavailable = track(rig.api.fetchBlob('/17/blobs/52'));
+      await flush();
+      rig.host.last().answer(tmProblemAnswer(503, 'unavailable', { 'Retry-After': '1' }));
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(rig.host.requests).toHaveLength(4);
+      rig.host.last().answer(new Response(new Blob(['png']), { status: 200 }));
+      await flush();
+      expect(unavailable.value).toMatchObject({ status: 200 });
+      // Network failures past the bound reject as offline: three sends, no more.
+      const failed = track(rig.api.fetchBlob('/17/blobs/53'));
+      await flush();
+      for (let send = 0; send < 3; send++) {
+        rig.host.last().fail();
+        await vi.advanceTimersByTimeAsync(4_000);
+      }
       await vi.advanceTimersByTimeAsync(10_000);
       expect(failed.error).toMatchObject({ kind: 'offline', code: 'network' });
-      expect(rig.host.requests).toHaveLength(2);
+      expect(rig.host.requests).toHaveLength(7);
+      // Nothing of it reaches the request log.
+      expect(rig.log.entries).toHaveLength(0);
     });
 
     it('applies the user check at both ends, and maps a refusal', async () => {

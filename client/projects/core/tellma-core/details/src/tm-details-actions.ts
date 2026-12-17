@@ -120,6 +120,8 @@ interface TmToolbarAction {
   readonly enabled: boolean;
   /** Why it is disabled, for a fact the user can act on; `null` otherwise. */
   readonly reason: string | null;
+  /** Whether a toggle is on, which its button's `aria-pressed` says; `null` for an action that is no toggle. */
+  readonly pressed: boolean | null;
 }
 
 /**
@@ -167,6 +169,7 @@ interface TmToolbarAction {
               [attr.data-tm-action]="action.id"
               [disabled]="!action.enabled && !running().has(action.id)"
               [pending]="running().has(action.id)"
+              [attr.aria-pressed]="action.pressed"
               (click)="invoke(action.id)"
             >
               @if (action.icon) {
@@ -183,6 +186,7 @@ interface TmToolbarAction {
               [disabled]="!action.enabled && !running().has(action.id)"
               [pending]="running().has(action.id)"
               [attr.aria-label]="action.label"
+              [attr.aria-pressed]="action.pressed"
               [tmTooltip]="action.label"
               (click)="invoke(action.id)"
             >
@@ -259,7 +263,14 @@ export class TmDetailsActions implements OnInit {
       .filter((action) => action.group === 'primary' && !this.#frame().has(action.id) && action.id !== this.#controller.ɵrefreshId())
       .map((action) => {
         const enabled = action.enabled();
-        return { id: action.id, label: this.#label(action), icon: action.icon, enabled, reason: enabled ? null : action.disabledReason() };
+        return {
+          id: action.id,
+          label: this.#label(action),
+          icon: action.icon,
+          enabled,
+          reason: enabled ? null : action.disabledReason(),
+          pressed: action.pressed?.() ?? null,
+        };
       }),
   );
 
@@ -394,9 +405,10 @@ export class TmDetailsActions implements OnInit {
         if (refusal === undefined) {
           return null;
         }
+        // Any other reason is a server code, such as `Schedules.BuiltInImmutable`, whose resource is the code with `.` as `_` (spec 0024 §7.5).
         return refusal === 'outside-filter'
           ? this.#l10n.ɵtext('tm.details.outsideFilter', { permission: permissions.label(resource, permission)() })()
-          : this.#injector.get(TmServerText).message(refusal)();
+          : this.#injector.get(TmServerText).message(refusal.replaceAll('.', '_'))();
       });
     const can = (ability: 'create' | 'delete' | 'activate'): Signal<boolean> => computed(() => live() && (controller.record()?.can[ability]() ?? false));
     const register = (action: TmPageActionInput, destroyRef: DestroyRef = this.#destroyRef): void => this.#actions.register(action, destroyRef);

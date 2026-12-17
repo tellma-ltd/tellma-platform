@@ -6,11 +6,13 @@
 import type { TmStringTree } from '@tellma/core';
 import { TM_SUPPORT_STRINGS_AR } from '@tellma/locale-ar/support-strings';
 
+import { TM_SUPPORT_REQUEST_STRINGS_EN } from './tm-support-request-strings';
 import { TM_SUPPORT_STRINGS_EN } from './tm-support-strings';
 
-// The support tools' strings against the Arabic pack's part for them: a key
-// the pack lacks falls back to English mid-panel, and an argument it drops or
-// invents deletes a value from the sentence or renders empty text.
+// The support tools' strings and the support request page's against the
+// Arabic pack's parts for them: a key the pack lacks falls back to English
+// mid-panel, and an argument it drops or invents deletes a value from the
+// sentence or renders empty text.
 
 /**
  * Each message of a string tree by its dotted key path.
@@ -44,10 +46,10 @@ function argumentsOf(message: string | undefined): string[] {
   return [...(message ?? '').matchAll(/\{(\w+)/g)].map(([, name]) => name!).sort();
 }
 
-describe("the support tools' strings", () => {
+describe("the support tools' and the support request page's strings", () => {
   it('have their Arabic under the same keys, each message with the English arguments', () => {
-    const english = messages({ support: TM_SUPPORT_STRINGS_EN });
-    const arabic = new Map([...messages(TM_SUPPORT_STRINGS_AR)].filter(([path]) => path.startsWith('support.')));
+    const english = messages({ support: TM_SUPPORT_STRINGS_EN, supportRequest: TM_SUPPORT_REQUEST_STRINGS_EN });
+    const arabic = new Map([...messages(TM_SUPPORT_STRINGS_AR)].filter(([path]) => path.startsWith('support.') || path.startsWith('supportRequest.')));
 
     expect([...arabic.keys()].sort()).toEqual([...english.keys()].sort());
     for (const [path, message] of english) {

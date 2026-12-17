@@ -16,7 +16,7 @@ import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 import { TmChartHarness } from '@tellma/core-ui-testing';
 import { getInstanceByDom } from 'echarts/core';
 
-import { ɵTM_CHART_ENGINE_LOADER } from './internal/chart-loader';
+import { ɵTM_CHART_ENGINE } from './internal/chart-loader';
 import type { ɵTmChartEngine, ɵTmChartEngineFactory, ɵTmChartFail } from './internal/chart-plot';
 import { ɵtmResolveChartColor } from './internal/chart-theme';
 import { TmChart } from './tm-chart';
@@ -680,7 +680,7 @@ describe('TmChart', () => {
             : Promise.resolve(() => ({ render, dispose: vi.fn() })),
         );
         const { fixture, host, chart } = await setup(undefined, 'en', [
-          { provide: ɵTM_CHART_ENGINE_LOADER, useValue: loader },
+          { provide: ɵTM_CHART_ENGINE, useValue: loader },
         ]);
         await settleUntil(fixture, async () => (await chart.getView()) === 'table');
         expect(await chart.getView()).toBe('table');
@@ -711,7 +711,7 @@ describe('TmChart', () => {
           });
         const loader = (): Promise<ɵTmChartEngineFactory> => Promise.resolve(factory);
         const { fixture, host, chart } = await setup(undefined, 'en', [
-          { provide: ɵTM_CHART_ENGINE_LOADER, useValue: loader },
+          { provide: ɵTM_CHART_ENGINE, useValue: loader },
         ]);
         await settleUntil(fixture, async () => (await chart.getView()) === 'table');
         expect(await chart.getView()).toBe('table');
@@ -735,7 +735,7 @@ describe('TmChart', () => {
         };
         const loader = (): Promise<ɵTmChartEngineFactory> => Promise.resolve(factory);
         const { fixture, chart } = await setup(undefined, 'en', [
-          { provide: ɵTM_CHART_ENGINE_LOADER, useValue: loader },
+          { provide: ɵTM_CHART_ENGINE, useValue: loader },
         ]);
         await settleUntil(fixture, async () => fail !== undefined);
         expect(await chart.getView()).toBe('plot');
@@ -752,7 +752,7 @@ describe('TmChart', () => {
       const chunk = new Promise<ɵTmChartEngineFactory>((resolve) => (arrive = resolve));
       const factory = vi.fn<ɵTmChartEngineFactory>(() => fakeEngine());
       const { fixture } = await setup(undefined, 'en', [
-        { provide: ɵTM_CHART_ENGINE_LOADER, useValue: () => chunk },
+        { provide: ɵTM_CHART_ENGINE, useValue: () => chunk },
       ]);
       fixture.destroy();
       arrive(factory);

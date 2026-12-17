@@ -16,6 +16,23 @@
   min-block-size: 0;
 }
 
+/* ---- the header ---- */
+
+/* A compact header over the results: its controls are all small, so each
+   row is their height and the padding is tighter, 84px for both rows; and
+   the toolbar's buttons, the pager's status and its size select read at
+   12px. */
+tm-page-header {
+  --tm-page-header-row-size: var(--field-height-sm);
+  --page-header-padding-y: var(--space-2);
+  --page-header-padding-narrow: var(--space-2) var(--page-header-padding-x);
+  --button-font-size-sm: var(--text-xs);
+}
+
+tm-page-header tm-pager {
+  --field-font-size-sm: var(--text-xs);
+}
+
 /* ---- the results region ---- */
 
 .tm-search-host__region {
@@ -34,7 +51,12 @@
   z-index: 5;
 }
 
+/* The grid runs edge to edge under the header: square corners, and the
+   page's grey under and beside the rows. */
 .tm-search-host__grid {
+  --tm-grid-radius: 0;
+  --tm-grid-fill: var(--surface-subtle);
+
   flex: 1 1 auto;
   min-block-size: 0;
 }
@@ -44,6 +66,8 @@
 .tm-search-host__link {
   overflow: hidden;
   color: var(--text-link);
+  /* The link ink is lighter than the text's: the weight makes up for it. */
+  font-weight: var(--weight-medium);
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -78,15 +102,17 @@
   background: var(--field-bg);
 }
 
+/* A skeleton row takes the grid's tracks, which the grid sets on its host. */
 .tm-search-host__skeleton-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: var(--grid-template);
   align-items: center;
   block-size: var(--grid-row-height);
   border-block-end: var(--border-width) solid var(--border-subtle);
 }
 
 .tm-search-host__skeleton-cell {
-  flex: none;
+  min-inline-size: 0;
   padding-inline: var(--space-2);
 }
 
@@ -95,20 +121,23 @@
   padding-inline: var(--space-4);
 }
 
-/* The More button's slot and the selection bar's: no box of their own, so their controls sit in the toolbar's row. */
+/* The More button's slot, Export and Import's, the selection bar's and a drill-through list's row's: no box of their own, so their controls sit in the toolbar's row. */
+.tm-search-host__drill-row,
 .tm-search-host__more,
+.tm-search-host__transfer,
 .tm-search-host__bulk {
   display: contents;
 }
 
 /* ---- the Filters button ---- */
 
-/* The count keeps room for the counter's own two-digit pill (two of its 11px digits, its padding and its border,
-   about 24px), so the button keeps its width as filters apply: 3.5ch of the button's larger face covers it. */
-.tm-search-host__filters-count {
-  display: inline-flex;
-  justify-content: center;
-  min-inline-size: 3.5ch;
+/* A square around the funnel, whose count sits on its corner in a halo of the header's surface, so it takes no
+   room and the button never changes width as filters apply. */
+.tm-search-host__filters {
+  --counter-halo: var(--surface-page);
+
+  inline-size: var(--tm-button-block-size);
+  padding-inline: 0;
 }
 
 /* The error tone while the filter expression is not valid. */

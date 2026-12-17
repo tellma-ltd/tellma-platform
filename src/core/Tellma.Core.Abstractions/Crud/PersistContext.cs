@@ -100,7 +100,7 @@ namespace Tellma.Core.Abstractions.Crud
         /// <summary>The stack's entity name, which the assignments bind; set by the pipeline.</summary>
         internal string? Resource { get; init; }
 
-        /// <summary>The scope's notifier, which <see cref="Notify" /> and <see cref="Withdraw" /> append through; set by the pipeline.</summary>
+        /// <summary>The scope's notifier, which <see cref="Notify(NotificationRequest)" /> and <see cref="Withdraw" /> append through; set by the pipeline.</summary>
         internal INotifier? Notifier { get; init; }
 
         /// <summary>The scope's assignments service; null while the host registers none.</summary>
@@ -115,6 +115,22 @@ namespace Tellma.Core.Abstractions.Crud
         {
             ArgumentNullException.ThrowIfNull(request);
             ContextNotifier.Require(Notifier).Notify(Batch, [request]);
+        }
+
+        /// <summary>
+        ///     Appends notifications to <see cref="Batch" />; they are raised when the operation commits.
+        ///     Consecutive requests of one type are written by one statement, so raising many at once
+        ///     costs far less than raising each alone.
+        /// </summary>
+        /// <param name="requests">The notifications, in the order they are raised.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="requests" /> or one of them is null.</exception>
+        /// <exception cref="InvalidOperationException">A request breaks a rule of the notifier; nothing is appended.</exception>
+        /// <exception cref="NotSupportedException">The host registers no notifier.</exception>
+        public void Notify(IReadOnlyList<NotificationRequest> requests)
+        {
+            ArgumentNullException.ThrowIfNull(requests);
+            // A copy: a deferred batch reads the requests only when it composes, by which time the caller may have reused its list.
+            ContextNotifier.Require(Notifier).Notify(Batch, [.. requests]);
         }
 
         /// <summary>Appends a withdrawal of notifications to <see cref="Batch" />; it applies when the operation commits.</summary>

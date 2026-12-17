@@ -8,8 +8,10 @@ using System.ComponentModel.DataAnnotations;
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Realtime;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.IntegrationTests.Access;
+using Tellma.Core.IntegrationTests.Assignments;
 using Tellma.Core.IntegrationTests.Data;
 using Tellma.Testing.Entities;
 
@@ -98,13 +100,16 @@ namespace Tellma.Core.IntegrationTests.Crud
         /// <summary>The services' probe, inert until a test arms it.</summary>
         public EnlistmentProbe Probe { get; } = new();
 
+        /// <summary>The client events the instance's scopes published.</summary>
+        public AssignmentsDatabase.RecordingPublisher Events { get; } = new();
+
         /// <inheritdoc />
         public async ValueTask InitializeAsync()
         {
             await Connect.InitializeAsync();
             await Connect.ExecuteAsync(ConnectDatabase.TenantA, Seed);
             _instance = Connect.CreateInstance(
-                configure: services => services.AddSingleton(Probe),
+                configure: services => services.AddSingleton(Probe).AddScoped<IClientEventPublisher>(_ => Events),
                 compose: static tellma => tellma.AddFeature(new EnlistmentFeature()));
         }
 

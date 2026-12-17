@@ -210,6 +210,12 @@ describe('the role page', () => {
   let rig: TmEntityRig;
   let discover: TmFakeDiscover;
 
+  // The tabs' deferred blocks and the edit side load once, so a test that waits for the permissions grid does not
+  // time their cold load.
+  beforeAll(async () => {
+    await Promise.all([import('./tm-role-permissions'), import('./tm-role-members'), import('@tellma/core/entity-editing')]);
+  }, 60_000);
+
   /**
    * Starts the app as the system user, the fake server finding no field in {@link BAD_FILTER}.
    *
@@ -754,6 +760,31 @@ describe('the role page', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it('reads a member who arrives with a window started just past a minute boundary as active, not scheduled', async () => {
+      // The list draws its rows before the minute turns, and a read after it brings a member
+      // whose window starts at that minute, which is after the instant the rows were drawn at:
+      // no boundary lies ahead of the read to draw the words again, so the new row's words must
+      // read the clock as they are written.
+      let now = NOW - 10_000;
+      await start({ providers: [{ provide: TM_NOW, useValue: () => now }] });
+      const rendered = await render(role(), { problems: [], members: members([{ id: 81, userId: 7, name: 'Huda' }]) });
+      const list = await membersTab(rendered);
+      expect(await list.getPeriods()).toEqual(['Permanent']);
+
+      now = NOW + 5_000;
+      const startsAt = new Date(NOW).toISOString();
+      const endsAt = new Date(NOW + 3_600_000).toISOString();
+      rendered.details.land({
+        entity: role(),
+        related: {},
+        extras: { problems: [], members: members([{ id: 81, userId: 7, name: 'Huda' }, { id: 82, userId: 8, name: 'Omar', startsAt, endsAt }]) },
+      });
+      await tmSettle();
+      const periods = await list.getPeriods();
+      expect(periods).toHaveLength(2);
+      expect(periods[1]).toMatch(/^Active until /u);
     });
 
     it("says a role has no members, a reader who may read no user can't see them, and a public role has none", async () => {

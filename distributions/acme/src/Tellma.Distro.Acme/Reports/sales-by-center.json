@@ -1,0 +1,25 @@
+{
+  "formatVersion": 1,
+  "parameters": [
+    {
+      "key": "Year",
+      "labelKey": "Acme_Report_Year",
+      "required": true,
+      "default": "year(today())",
+      "type": "Numeric",
+      "display": "integer",
+      "format": { "grouping": false }
+    }
+  ],
+  "filter": "year(Invoice.PostingDate) = @Year",
+  "pivot": {
+    "rows": [ { "path": "Center", "expand": false, "attributes": [ { "path": "Center.Code" } ] } ],
+    "columns": [ { "expr": "quarter(Invoice.PostingDate)", "labelKey": "Acme_Report_Quarter" } ],
+    "measures": [
+      { "expr": "sum(Amount)", "labelKey": "Acme_Report_Sales", "format": { "decimals": 0 } },
+      { "expr": "count()", "labelKey": "Acme_Report_Lines" }
+    ],
+    "rowTotals": true,
+    "columnTotals": true
+  }
+}

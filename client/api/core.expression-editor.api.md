@@ -34,12 +34,14 @@ export class TmExpressionEditor implements TmFormFieldControl, TmCellEditor<stri
     readonly dirty: _angular_core.InputSignalWithTransform<boolean, unknown>;
     readonly disabled: _angular_core.InputSignalWithTransform<boolean, unknown>;
     readonly draft: _angular_core.InputSignal<TmQueryexDraft | undefined>;
+    protected dragging: boolean;
     readonly errors: _angular_core.InputSignal<readonly ValidationError.WithOptionalFieldTree[]>;
     focus(): void;
     protected focused: boolean;
     insertAtCaret(text: string): void;
     readonly invalid: _angular_core.InputSignalWithTransform<boolean, unknown>;
     readonly localizedErrors: () => readonly TmFieldError[];
+    protected onBeforeInput(event: InputEvent): void;
     onContainerClick(): void;
     protected onInput(event: Event): void;
     protected onKeydown(event: KeyboardEvent): void;
@@ -185,6 +187,7 @@ export function tmQxInsert(text: string, caret: number, insertion: string): {
 
 // @public
 export interface TmQxParameter {
+    readonly comparedWith?: readonly string[];
     readonly conflicting: boolean;
     readonly entity?: string;
     readonly name: string;

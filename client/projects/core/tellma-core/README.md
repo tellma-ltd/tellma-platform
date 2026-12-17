@@ -7,12 +7,12 @@ own.
 
 | Entry point | Holds | Loaded |
 |---|---|---|
-| `@tellma/core` | The distribution API: `bootstrapTellma`, `provideTellma`, `tmFeature`, the declaration functions (`tmEntity`, `tmPage`, `tmCodedReport`, `tmWidget`, `tmOverride`) and `TM_APP_DECLARATIONS`, the merged declarations; the client metadata's types, its loaders (`tmMetadataLoaders`) and the loaded Core chunk (`TM_CLIENT_METADATA`); the HTTP layer (`TmApi`, `TmApiError`, `TmProblem`), its plain-JSON value types (`TmJson`, `TmDecimal`, `TmId`) and the exact decimal helpers `TmDecimals`; telemetry (`TmTelemetry`) and the app's error handler (`TmErrorHandler`, with its records' type `TmErrorRecord`), the request log with Copy diagnostics (`TmRequestLog`), the running build's identity (`TmAppVersion`) and the support facade (`TmSupport`: Report a problem, the diagnostic file and the dump's sections); the page context and page actions (`TmPageContexts`, `TmPageActions`, `provideTmPageScope`) and the help seam (`TM_HELP_ARTICLES`); the session (`TmSession`, `tmSessionGuard`, `tmParseProfileCookie`), the launch mark (`TmLaunch`) and the single-membership rule (`tmSingleLiveTenant`); the client store (`TmClientStore`, `TmStoreRefusedError`, `TM_DOC_FORMATS`) and the tab bus (`TmTabBus`) with its message catalogue; the leader tab (`TmLeader`: whether this tab leads, the hub's status and the tenant's hub events) and the documents only the leader refreshes (`TM_LEADER_DOCUMENTS`); the boot script's result types and the app clock (`TM_NOW`); the derived router's pieces: the root component (`TmApp`), the route data (`TmRouteData`), the title strategy (`TmTitleStrategy`), the URL builders and classifier (`TmUrls`) with the search query's types; the entity registry (`TmEntities`, with its descriptors once the entity model loads, and the declaration types `tmEntity` takes, typed paths `TmPath` included), display names (`TmDisplayNames`, `tm-display-name`), client permissions (`TmPermissions`) and `tmRowsToObjects`; localization: `TmLocalization` (the language, the regional formats, the calendar and the zones, and their switches with the coalesced locale write), `TmServerText` (server codes and keys through the string packs) and `tmEnglish()`, the platform's English; the device time zone (`TmDeviceZone`: the per-device option that makes a change of the device's zone automatic, and the check that offers, once per change, to follow it; its zone document's types `TmZoneDoc` and `TmZoneUser`), whose check, prompt and document writes are lazily loaded chunks; the app-level keyboard shortcuts (`TmShortcuts`, `TmShortcut`, `TM_RESERVED_SHORTCUTS`, `TM_BROWSER_KEYS`, `TmShortcutConflictError`) and the shell frame's seams (`TmShell` with immersive mode, `TmShellMain`, `TM_SHELL_LAYOUT`); the banners (`TmBanners`) with the input-idle clock (`TmInputIdle`), the attention documents (`TM_ATTENTION_DOCUMENTS`, `TmInboxSummary`, `TmAssignmentsSummary`) and the toast durations (`TM_TOAST_FEEDBACK_MS`, `TM_TOAST_ARRIVAL_MS`); the navigation registry (`TmNavigation`: the launcher's sections and entries, and a stored URL's state), the pins model (`tmPinsKey`, `tmPinnedBarVisibleKey` and the pin types) and the launcher's provider seam (`TM_LAUNCHER_PROVIDERS`); the core feature's stock declarations (`tmUsers`, `tmRoles`, `tmSchedules`, `tmOutgoingEmails`, `tmExports`, `tmImports`, `tmAccessPage`), the metadata types of the settings, securables and job handlers, and `tmJsonTextSchema`, whose check loads in a chunk of its own | eager |
+| `@tellma/core` | The distribution API: `bootstrapTellma`, `provideTellma`, `tmFeature`, the declaration functions (`tmEntity`, `tmPage`, `tmCodedReport`, `tmWidget`, `tmOverride`) and `TM_APP_DECLARATIONS`, the merged declarations; the client metadata's types, its loaders (`tmMetadataLoaders`) and the loaded Core chunk (`TM_CLIENT_METADATA`); the HTTP layer (`TmApi`, `TmApiError`, `TmProblem`), its plain-JSON value types (`TmJson`, `TmDecimal`, `TmId`) and the exact decimal helpers `TmDecimals`; telemetry (`TmTelemetry`) and the app's error handler (`TmErrorHandler`, with its records' type `TmErrorRecord`), the request log with Copy diagnostics (`TmRequestLog`), the running build's identity (`TmAppVersion`) and the support facade (`TmSupport`: Report a problem, the diagnostic file and the dump's sections); the page context and page actions (`TmPageContexts`, `TmPageActions`, `provideTmPageScope`) and the help seam (`TM_HELP_ARTICLES`); the session (`TmSession`, `tmSessionGuard`, `tmParseProfileCookie`), the launch mark (`TmLaunch`) and the single-membership rule (`tmSingleLiveTenant`); the client store (`TmClientStore`, `TmStoreRefusedError`, `TM_DOC_FORMATS`) and the tab bus (`TmTabBus`) with its message catalogue; the leader tab (`TmLeader`: whether this tab leads, the hub's status and the tenant's hub events) and the documents only the leader refreshes (`TM_LEADER_DOCUMENTS`); the boot script's result types and the app clock (`TM_NOW`); the derived router's pieces: the root component (`TmApp`), the route data (`TmRouteData`), the title strategy (`TmTitleStrategy`), the URL builders and classifier (`TmUrls`) with the search query's types; the entity registry (`TmEntities`, with its descriptors once the entity model loads, and the declaration types `tmEntity` takes, typed paths `TmPath` included), display names (`TmDisplayNames`, `tm-display-name`), client permissions (`TmPermissions`) and `tmRowsToObjects`; localization: `TmLocalization` (the language, the regional formats, the calendar and the zones, and their switches with the coalesced locale write), `TmServerText` (server codes and keys through the string packs) and `tmEnglish()`, the platform's English; the device time zone (`TmDeviceZone`: the per-device option that makes a change of the device's zone automatic, and the check that offers, once per change, to follow it; its zone document's types `TmZoneDoc` and `TmZoneUser`), whose check, prompt and document writes are lazily loaded chunks; the app-level keyboard shortcuts (`TmShortcuts`, `TmShortcut`, `TM_RESERVED_SHORTCUTS`, `TM_BROWSER_KEYS`, `TmShortcutConflictError`) and the shell frame's seams (`TmShell` with immersive mode, `TmShellMain`, `TM_SHELL_LAYOUT`); the banners (`TmBanners`) with the input-idle clock (`TmInputIdle`), the attention documents (`TM_ATTENTION_DOCUMENTS`, `TmInboxSummary`, `TmAssignmentsSummary`) and the toast durations (`TM_TOAST_FEEDBACK_MS`, `TM_TOAST_ARRIVAL_MS`); the navigation registry (`TmNavigation`: the launcher's sections and entries, and a stored URL's state), the pins model (`tmPinsKey`, `tmPinnedBarVisibleKey` and the pin types) and the launcher's provider seam (`TM_LAUNCHER_PROVIDERS`); the core feature's stock declarations (`tmUsers`, `tmRoles`, `tmSchedules`, `tmOutgoingEmails`, `tmExports`, `tmImports`, `tmReports`, `tmAccessPage`), the report types (a definition document's `TmReportDocument`, a run's `TmReportResult`, and `TmReportRef` with `tmInlineReport`), the sharing dialogs' loaders (`tmShareDialog`, `tmTransferDialog`), the metadata types of the settings, securables and job handlers, and `tmJsonTextSchema`, whose check loads in a chunk of its own | eager |
 | `@tellma/core/attention` | The attention surfaces every page shows: the banner host (`tm-banner-host`), which renders the banner row from `TmBanners` and announces each banner as it is queued; the attention model (`TmAttention`: the bell's and the tray's badges, the open panel, the verbs with their same-frame overlays); the arrival engine (`TmArrivals`, with the `tmNotificationToastsKey` preference); the outcome toasts (`TmOutcomeToasts`, whose toasts load as a chunk with the first outcome); and the bell's and the tray's app-bar buttons (`TmAttentionButton`, under `tm-bell-button` and `tm-tray-button`), whose panels load as a chunk of their own on first intent | eager, preloaded with the app |
-| `@tellma/core/attention-rows` | The attention rows the panels, the arrival toasts and the home page share: the server text of notifications, jobs and assignment captions (`TmAttentionText`), the assignment list (`tm-assignment-list`, in its tray and home variants, either party), `tmIcuArguments`, the lookup of the record that owns a job, and the row anatomy and keyboard model the attention lists share | with the code that imports it |
+| `@tellma/core/attention-rows` | The attention rows the panels, the arrival toasts and the home page share: the server text of notifications, jobs and assignment captions (`TmAttentionText`), the assignment list (`tm-assignment-list`, in its tray and home variants, either party), `tmIcuArguments`, the lookup of the record that owns a job, the rule a page follows a job by (the job details page's and the import page's), and the row anatomy and keyboard model the attention lists share | with the code that imports it |
 | `@tellma/core/attention-pages` | The attention pages' bodies: the Notifications section of My settings (`tm-notification-settings`, `TmNotificationSettings`), which edits the signed-in user's or, given a user id, another user's arrival pop-ups and each notification type's channels and saves every change itself, and its page (`tm-notification-settings-page`, `TmNotificationSettingsPage`), which the hub renders as the section's body and which publishes its page context; and, for the core feature's declarations alone, the Notifications, Assignments and Jobs pages' list cells, the job details layout and the notification open route's page | lazy, with the pages that show it |
-| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone, the user page (`tm-user-details` and the parts a distribution's layout reuses) with its Invite, Issue credentials and Preferences dialogs, each dialog in a chunk of its own, the Access tab (`tm-user-access`) and the access page (`TmAccessPage`), whose bodies load in chunks of their own, the role page (`tm-role-details` and the parts a distribution's layout reuses), whose permissions grid and members list load in chunks of their own, and the settings page (`TmSettingsPage`, its source, `injectTmSettings`, `tm-setting-field` and the generic tab body `tm-settings-category`); the other pages' layouts, dialogs and cells join it as they land | lazy, with the pages that show them |
-| `@tellma/core/shell` | The shell frame both shells render (the skip link, the `header` with the app bar, banner row and pinned bar, the one scrolling `main`, and the reserved `aside`); the tenant shell with its app bar (the wordmark, Menu and search, the installed-mode Back and Forward, a lazy chunk loaded only once the app runs installed, the distribution's slots, the reserved bell and tray boxes, the markers and the session button), its pinned bar and its states, and `TmPins`, the user's pins in the routed tenant; the session menu, the markers' popovers and the slots' panels, a lazy chunk the app bar loads at idle; the pinned bar's menus, popover and drag and drop, a lazy chunk the bar loads at idle; the About, Shortcuts and Manage pins dialogs, a lazy chunk each; the tenantless shell with the tenant picker at `/tenants` and the signed-out page, a lazy chunk of this entry point that their routes load; and one placeholder page for the platform's page families | eager, through `import()`; the overlays, the dialogs, the installed-mode history and the tenantless pages lazy |
+| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone, the user page (`tm-user-details` and the parts a distribution's layout reuses) with its Invite, Issue credentials and Preferences dialogs, each dialog in a chunk of its own, the Access tab (`tm-user-access`) and the access page (`TmAccessPage`), whose bodies load in chunks of their own, the role page (`tm-role-details` and the parts a distribution's layout reuses), whose permissions grid and members list load in chunks of their own, the settings page (`TmSettingsPage`, its source, `injectTmSettings`, `tm-setting-field` and the generic tab body `tm-settings-category`), and the My settings hub (`TmMeHub`: Profile through `tmMeSource` and `TmMeProfileLayout`, Language & region with `tm-auto-time-zone` and Display, each in a chunk of its own, and the Notifications section, which it loads from `@tellma/core/attention-pages` with `import()`), the JSON text field (`TmJsonField`), the Exports and Imports pages' Resource cell (`TmEntityNameCell`) and layouts, each layout in a chunk of its own, and the Schedules and Outgoing emails pages' layouts and the schedules' Job cell, each in a chunk of its own, the email's with its sandboxed body viewer | lazy, with the pages that show them |
+| `@tellma/core/shell` | The shell frame both shells render (the skip link, the `header` with the app bar, banner row and pinned bar, the one scrolling `main`, and the reserved `aside`); the tenant shell with its app bar (the wordmark, Menu and search, the installed-mode Back and Forward, a lazy chunk loaded only once the app runs installed, the distribution's slots, the reserved bell and tray boxes, the markers and the session button), its pinned bar and its states, and `TmPins`, the user's pins in the routed tenant; the session menu, the markers' popovers and the slots' panels, a lazy chunk the app bar loads at idle; the pinned bar's menus, popover and drag and drop, a lazy chunk the bar loads at idle; the About, Shortcuts and Manage pins dialogs, a lazy chunk each; the tenantless shell with the tenant picker at `/tenants` and the signed-out page, a lazy chunk of this entry point that their routes load | eager, through `import()`; the overlays, the dialogs, the installed-mode history and the tenantless pages lazy |
 | `@tellma/core/memory` | The tab's memory of its pages: page state (`TmPageState`, `tmPageStateKey`) and tree expansion (`TmTreeExpansion`), which the page hosts load with them | lazy |
 | `@tellma/core/drafts` | A tab's unsaved form copies (`TmDrafts`), which the hosts that edit records (the details page, the stock pages, the report studio) load with them | lazy |
 | `@tellma/core/page-snapshot` | `tmSerializePageContext` and `TmPageContextSnapshot`: a page context read once into plain JSON, for the support dump and a future assistant | lazy, through `import()` by its callers |
@@ -21,28 +21,34 @@ own.
 | `@tellma/core/entity-editing` | The edit side over the entity model, which a page or dialog loads when it edits and a read-only page never reaches statically: the typed value in edit mode (`tm-value-editor`); the edit mode of the details layout kit's fields, which `tm-field` loads with `import()` on the first edit or once the record may be edited; the entity picker binding (`TmEntityPickers`), the entity fields over it (`tm-entity-field`, `tm-entity-multi-field`) and the page their pickers open (`TmLazyPickerPage`, which loads Advanced search's page from `@tellma/core/search` and Create… and Edit…'s page from `@tellma/core/details` with `import()`); and the column of a form's child grid that edits its cells (`tmEditableGridColumnFor`), whose paste resolver loads on the first paste. `@tellma/core/entity`'s generated action dialog loads it with `import()` | lazy, with the editing pages and dialogs |
 | `@tellma/core/uploads` | A form's uploads (`TmUploads`), which a form's host provides (a details record does in every mode) and the value editor lists its uploads in: the paths with an upload in flight, each one's progress, the blob each staged and the paths whose upload failed, with `removeRow` to move a collection's uploads up past a removed row and `cancelAll` to discard them all, as Cancel does; what a failed upload says (`tmUploadFailure`); an entry point of its own so that the search page, which imports `@tellma/core/entity`, never carries it | lazy, with the details page or the edit side |
 | `@tellma/core/details` | An entity record's details page: the routed host (`TmDetailsHost`) behind every `/{t}/{segment}/{id}` and `new` route, which reads, views, edits and creates the record, keeps an edit's draft in the tab and resumes it after a reload, returns to a record the tab remembers with no request, and shows the child row a `child` link names; the source page (`tm-details-page`, `TmDetailsPage`) over any other `TmDetailsSource`; the entity source (`tmEntitySource`); the record's context a layout reads with `injectTmDetails()`; the layout kit a layout is written in (`TmDetailsKit`: `tm-details-card` and its sections, `tm-field` with its own edit and view templates, `TmFieldGroup`, `tm-child-grid` and `tm-child-files` for child collections, `tm-details-tabs`, `tm-details-aside`, `tm-details-audit`, `*tmDetailsExtra`, `tmDetailsTitleExtra` and `tmDetailsHeaderBand`); the page action bar (`tm-page-action-bar`, `TmPageActionBar`), the compact header's end, which a page outside the host may render in its own `tm-page-header`; the validation every record's form gets (`tmDetailsPlatformSchema`); and the editor's leave guard (`tmLeaveGuard`) and dialogs (`TmDetailsDialogs`), which any editor page may reuse; and, in chunks of their own, the pager through search results, the entity picker's Create… and Edit… page, the page context, and the follow of a source's `changes` | lazy, with the first details route |
-| `@tellma/core/dashboards` | The dashboard grid (`tm-dashboard-grid`, `TmDashboardGrid`) with its tiles (`TmDashboardTile`) and its layout (`tmPackDashboard`); the tenant home: the host the home route renders (`TmHomeHost`), which renders a feature's `home` hatch in place of the platform's home page (`TmHomePage`), its greeting and date line (`TmHomeGreeting`) and its widgets (`TM_HOME_WIDGETS`); and the bodies of the core widget types, which their declarations load | lazy, with the home route |
+| `@tellma/core/dashboards` | The dashboard grid (`tm-dashboard-grid`, `TmDashboardGrid`) with its tiles (`TmDashboardTile`) and its layout (`tmPackDashboard`); the tenant home: the host the home route renders (`TmHomeHost`), which renders a feature's `home` hatch in place of the platform's home page (`TmHomePage`), its greeting and date line (`TmHomeGreeting`) and its widgets (`TM_HOME_WIDGETS`); the bodies of the core widget types, which their declarations load; a stored dashboard's model (`tmDashboardModel`), the binding of a report tile's arguments (`tmBindWidgetArguments`), and the loader of the stored dashboard's page (`tmDashboardPage`), the details page's hatch for `core.Dashboard` | lazy, with the home route |
 | `@tellma/core/column-filter` | `tm-column-filter`, the control that edits one column's filter: the operator, the values each column kind takes (a text input, exact number inputs, a date or a date range, an enum's checkboxes, multi-select or searchable multi-picker, true or false, related rows), Clear and Apply | lazy, when a column header's filter popover first opens |
 | `@tellma/core/expression-editor` | `tm-expression-editor`, the editor of one Queryex clause: a fixed-height box with the code drawn in colour under a native textarea, a status line with the problems list (F8 and Shift+F8 step through them), the clause's parameter chips, an insertion at the caret as one undo step (`insertAtCaret`) and a dropped path re-spaced, a form field control and a grid's popup cell editor; the draft its editors of one query share (`injectTmQueryexDraft`), which checks every clause with `queryex/discover` once the typing pauses; and the Queryex text it reads and writes beside the lexer: a text's parameters (`tmQxParameters`) and an insertion that never splits a token (`tmQxInsert`) | lazy, with the search page's advanced filter, the role editor's permission filters, the report studio and report parameters |
 | `@tellma/core/path-picker` | `tm-path-picker`, a root entity's fields as a tree: column keys or Queryex paths, navigations as branches, the multilingual twins, image and file navigations, date parts in the active calendar, a search three navigation steps deep, `tm.path` drags whose text is valid Queryex, activation and selection; paths the user cannot reach never show | lazy, with the search page's column chooser and advanced filter, the role editor and the report studio |
-| `@tellma/core/search` | An entity's search page and the drill-through list, one host (`tm-search-host`, the entity routes' component): the page header with the search field, Create, the declared page actions, Refresh and the pager; the grid over one read per query, with its links, skeleton rows, the results region's states and its row menu (Open in new tab, Copy link); the tiles in the grid's place, loaded the first time they show, and the view toggle; the tabs, as a segmented control, a menu button or a Filters popup group by width; each column's filter button and the Filters popup (the filter expression, Active only, the declared custom filters, the applied filters as chips), loaded on the first click of a filter button; type-to-search, the field's pending Enter and the undo anchor; the page state a return restores from with no request (the snapshot the page remembers as it is left and before it opens a row, and the rule that restores it when its rows still answer the query), loaded beside the first read; a tree entity's rows as a browse tree or, under a search, a search tree with its context rows and legend, with the Tree or List toggle, the remembered expansion and a too-large tree's list, whose model (with the toggle, the notice and the legend) and tree grid load beside a tree entity's first read and whose tree of tiles loads the first time it shows; the selection bar in the leading group's place while rows are selected (the count, the Actions menu with Activate, Deactivate, the entity's actions, the declared page actions over the selection and the deletes, and Clear selection), loaded once the first read has answered, and the bulk actions' runs through the confirmation loop, loaded with the first one; the host's page context and page actions; the drill-through list's fixed filter from its link, its crumb back to the page the drill came from, its way to the entity's own search page, and a child entity's rows opening their owner on the row, whose way up loads in a chunk of its own before such a list reads; and, in a chunk of its own that the entity picker loads, the picker's Advanced search page (the host in picker mode in the picker's modal, which closes with the pick, or with a multi-picker's whole selection on Done). A declaration's results component and display cells reach the page through `injectTmSearch` and the `TmSearchCell` base. Its query model (where a page's query state comes from, its canonical URL, how a change reaches history and the preferences, the rows request and its diagnostics) is internal, and so are the page's view parts (the field in the form field's chrome with its keys, the results region's states); the types a declaration and the details page name (`TmTileDeclaration`, `TmCustomFilterDeclaration`, `TmSearchPageActionDeclaration`, `TmSearchContext`, `TmColumnPreference`, `TmSearchSnapshot`) are the primary's, types only | lazy, with the route |
+| `@tellma/core/search` | An entity's search page and the drill-through list, one host (`tm-search-host`, the entity routes' component): the page header with the search field, Create, the declared page actions, Refresh and the pager; the grid over one read per query, with its links, skeleton rows, the results region's states and its row menu (Open in new tab, Copy link); the tiles in the grid's place, loaded the first time they show, and the view toggle; the tabs, as a segmented control, a menu button or a Filters popup group by width; each column's filter button and the Filters popup (the filter expression, Active only, the declared custom filters, the applied filters as chips), loaded on the first click of a filter button; type-to-search, the field's pending Enter and the undo anchor; the page state a return restores from with no request (the snapshot the page remembers as it is left and before it opens a row, and the rule that restores it when its rows still answer the query), loaded beside the first read; a tree entity's rows as a browse tree or, under a search, a search tree with its context rows and legend, with the Tree or List toggle, the remembered expansion and a too-large tree's list, whose model (with the toggle, the notice and the legend) and tree grid load beside a tree entity's first read and whose tree of tiles loads the first time it shows; the selection bar in the leading group's place while rows are selected (the count, the Actions menu with Activate, Deactivate, the entity's actions, the declared page actions over the selection and the deletes, and Clear selection), loaded once the first read has answered, and the bulk actions' runs through the confirmation loop, loaded with the first one; the host's page context and page actions; the offline or client-outdated view in the rows' place when a chunk of the page's own does not load, whose Try again loads the document again; the drill-through list's fixed filter from its link, its crumb back to the page the drill came from (or to the reports for a bare link), and, in a chunk loaded right after the first render, its chips (the drill's own, or the server's parse of a bare link's filter) and its way to the entity's own search page, and a child entity's rows opening their owner on the row, whose way up loads in a chunk of its own before such a list reads; Export (a menu of the grid as shown, the selection and the import template, or one button where the entity takes no import) and Import in the page header, or under More below `sm`, loaded right after the first render, with the export's run (a direct download, or a background export past the direct cap that the bell tracks) in a chunk loaded with the first export, and the import dialog (the file, its check with the columns, the mode, the row key and All or nothing, and the result) in a chunk loaded with the first Import, whose check step is a chunk of its own; and, in a chunk of its own that the entity picker loads, the picker's Advanced search page (the host in picker mode in the picker's modal, which closes with the pick, or with a multi-picker's whole selection on Done). A declaration's results component and display cells reach the page through `injectTmSearch` and the `TmSearchCell` base. Its query model (where a page's query state comes from, its canonical URL, how a change reaches history and the preferences, the rows request and its diagnostics) is internal, and so are the page's view parts (the field in the form field's chrome with its keys, the results region's states); the types a declaration and the details page name (`TmTileDeclaration`, `TmCustomFilterDeclaration`, `TmSearchPageActionDeclaration`, `TmSearchContext`, `TmColumnPreference`, `TmSearchSnapshot`) are the primary's, types only | lazy, with the route |
+| `@tellma/core/import-result` | `tm-import-result-view` (`TmImportResultView`), what an import came to: a completed import's counts, its child rows' counts and its warnings, or a refused or failed import's errors (the first 100, the count of the rest, and Copy errors), and the rows a stopped import saved; it reads an import's outcome, a refused import's problem body and a background import's stored result, and registers `tm.importResult` with its first view | with the code that imports it |
+| `@tellma/core/reports` | The report host (`tm-report-host`, `TmReportHost`), which runs one report in a page, a card, a widget or the assistant: its run (one per change, a superseded run aborted), the reloading bar, the states (fill in, no data, too much, needs fixing, a calculation error, stopped), the footer and Export; the parameter bar, whose fields commit one at a time and which below `sm` is a Parameters button with a summary over a drawer; `tm-report-parameter-field` (`TmReportParameterField`), one parameter's field; `tmReportArgsFromUrl` and `tmReportArgsToUrl`, a page's arguments as `p.*` query parameters; the list and summary renderers over the grid, and the pivot and chart renderers, each in a chunk of its own that loads with the first result of its kind; drill-through from a summary row, a pivot cell or a chart point to the drill-through list, and Export to Excel, each loaded with its first use; `tm-report-cell` (`TmReportCell`), one value as the built-in tables render it; `injectTmReportHost()`, which a coded report's own component reads; and the report pages the reports declaration loads: `TmReportPage`, a stored report's page inside the details host (its About popover, its parameter band and its actions: Share, Refresh, Export, Show as table, Edit, Expand all, Collapse all and Copy link), `TmCodedReportPage`, a coded report's page at `/:t/reports/:key` under its own header (and the forbidden view for a user without its permission), and `TmReportsPage`, the reports page's results region (the kinds' icons, the Standard badge, each tab's empty state and the launcher line), each page's body in a chunk of its own; it registers `tm.report` with its first host | lazy, through `import()` |
+| `@tellma/core/report-studio` | The report studio, a stored report's definition in a dark panel beside its preview, the details host's body in both modes: `TmReportStudio`, the stored reports' create hatch at `/{t}/reports/new` (with `?root=` and `?clone=`), and `TmReportStudioPage`, the edit page at `/{t}/reports/{id}/studio` with its own draft key; the definition column (with the parameter cards), the item editor and the preview each load in a chunk of their own, and the checks in another at idle. It registers `tm.studio` with its first studio | lazy, through `import()`, when a route opens |
+| `@tellma/core/sharing` | The sharing dialogs a shareable entity's actions declare through the primary's `tmShareDialog()` and `tmTransferDialog()`: `TmShareDialog`, which reads a row's grants and audience, stages user grants, role grants and the Everyone grant, warns who among them can't read the data, lists who can see the row and why, and saves at most one `share` and one `publish`, its body in a chunk of its own; and `TmTransferDialog`, Change owner's one field of active individual members. It loads none of `@tellma/core/reports` | lazy, through `import()`, when a dialog opens |
 | `@tellma/core/leader` | The leader election of the routed tenant over a Web Lock, and the leader tab's work: its realtime connection, the relay of hub events, the leader documents' reads and the polls of degraded mode; the app loads it with `import()` after its first render, and `TmLeader` reports what it decides | lazy, through `import()` after first render |
 | `@tellma/core/realtime` | The leader tab's realtime connection to its tenant's hub over `@microsoft/signalr`, which nothing else imports, with its own reconnect loop; platform-internal | lazy, through `import()` once a tab leads |
 | `@tellma/core/updates` | The app's updates through its service worker (`TmUpdates`): the worker's registration through the `tellma` Trusted Types policy, the update checks, the reload into a new version and the update banner; the app loads it with `import()` after its first render, and the HTTP layer's update check loads it on demand | lazy, through `import()` after first render |
 | `@tellma/core/errors` | Error presentation: `TmErrorPresenter`, whose one table turns a `TmApiError` into an error view, and which shows a write's or an action's error in the shared 5xx or 400 dialog, asks before a step-up, and handles a tenant that is gone or suspended; `tm-error-state` (`TmErrorState`), the inline state a page renders for a failed read | lazy, through `import()` with the first error presented |
-| `@tellma/core/support` | The support tools: the Diagnostics panel (`tm-diagnostics`, `TmDiagnosticsPanel`: the builds, the tenant, the tab and its connection, the recent requests with their references, Copy diagnostics, the diagnostic file and Report a problem), the support dialog (`TmSupportDialog`) and the support dump (`tmBuildSupportDump`, `tmDownloadSupportDump`, `tmSupportDumpFileName`), which `TmSupport` loads on first use | lazy, through `import()` by `TmSupport` |
+| `@tellma/core/support` | The support tools: the Diagnostics panel (`tm-diagnostics`, `TmDiagnosticsPanel`: the builds, the tenant, the tab and its connection, the recent requests with their references, Copy diagnostics, the diagnostic file and Report a problem), the support dialog (`TmSupportDialog`: Compose with the message, the diagnostic information and the screenshot, the page-data box and the warning; Download only; Sending; Sent; Failed with Try again), the screenshot (`TmScreenCapture`: one frame of the shared screen, or an attached image, each within 8 MiB, behind the `TM_DISPLAY_MEDIA` seam) the support dump (`tmBuildSupportDump`, `tmDownloadSupportDump`, `tmSupportDumpFileName`), which `TmSupport` loads on first use, and the Support requests details layout (`TmSupportRequestDetails`, with `tm-support-dump-summary`) | lazy, through `import()` by `TmSupport` and the Support requests declaration |
 | `@tellma/core/config-check` | `tmCheckAppConfig`, the check of an app's configuration against the client metadata, which the build runs in Node and a development app at startup, and `tmCheckEntityDeclaration`, the check of one entity declaration against the Entities chunk | lazy |
 | `@tellma/core/error-paths` | `tmSplitErrorPath` and `tmWalkErrorPath`, the server's error paths onto a Signal Forms tree, which an entity action's dialog and the details page's save land their errors by | with the code that imports it |
 | `@tellma/core/search-normalize` | `tmSearchNormalize`, the one text folding the launcher, the shortcuts filter, the field tree and the reports list match with | with the code that imports it |
 | `@tellma/core/private` | Wiring shared by the platform's own entry points and packages, such as the page action id and label key of an entity's own action, which the details page and the search page's selection bar share; no API goldens, no stability guarantee, never imported by app code | with the code that imports it |
+| `@tellma/core/page-names` | The names pins and recently visited pages show in place of the titles they stored, so they follow the active language (`ɵtmPageNames`), which the shell and recents share; no API goldens, no stability guarantee, never imported by app code | with the code that imports it |
 
 The other entry points of the framework arrive with the features they hold, each in the folder of
 its name. The package also ships plain assets: `boot/tm-boot.template.js`, the boot script's
 template, `styles.css`, the app's global stylesheet, which a distribution's `src/styles.css`
 imports first (the tokens, the Latin fonts, the directive stylesheets, `styles/tm-frame.css`, the
 shell frame's root variables and grid, `styles/tm-search.css`, the search page's view-toggle
-stand-in, which the page draws before the toggle's code loads, and `styles/tm-boot-page.css`, the
-boot page's styles), and the default brand files `brand/{wordmark,mark}-on-{dark,light}.svg`.
+stand-in, which the page draws before the toggle's code loads, `styles/tm-me.css`, My settings'
+frame, which the hub and the route host's `me` skeleton both draw with, `styles/tm-page-skeleton.css`,
+the route skeletons' boxes, and `styles/tm-boot-page.css`, the boot page's styles), and the default brand files `brand/{wordmark,mark}-on-{dark,light}.svg`.
 
 The platform's icon names live in `src/icons/platform-icons.ts`, which `provideTellma` registers
 before each feature's `icons`: a platform surface that draws a new name adds it there. A lazy
@@ -144,6 +150,176 @@ boot script and set by the launch redirect; it ends at the tenant's first 2xx, a
 another tenant, or when a `404 tenant-not-found` takes it. `tmSingleLiveTenant` is the
 single-membership rule, run over `src/launch/launch-landing-vectors.json`, which the server's
 landing test links too.
+
+`src/reports/report-document.schema.json` is the JSON Schema of a stored report's definition
+document, exported by the server from the records that bind it and checked in by its schema test.
+The client's report types are checked against it; nothing imports it at run time.
+
+### Reports
+
+A report runs in `tm-report-host` from `@tellma/core/reports`, under one of four modes: `page`,
+`card` on a details page, `widget` on a dashboard, and `assistant`. The `report` input is a
+stored report (`{ id }`), a coded report (`{ key }`) or an inline one (`tmInlineReport(name,
+report)`). The host sends one run per change of its arguments, page or refresh, and aborts the
+run a newer one supersedes. Argument keys match ignoring case, as the server matches them, and a
+bound value wins over a supplied one however either is spelled. A widget's runs go at the low
+priority; Export never does, and it sends the shown result's arguments. A list pages by 200 rows
+and a summary by 1,000, each with its count; a stored report whose kind the host does not know
+yet asks for a summary's page, so its first run shows a summary's totals and a list's count, and
+the pager and Refresh then keep the size of the page it shows until an argument changes. A
+coded report calls its route with the arguments in camelCase, or its patch's `run`, and shows its
+one page whole. A coded report's own `component` takes the renderer's place inside the host's
+skeleton and states; one with neither a route nor a `run` fetches its own data with the host's
+`signal()`, which aborts on `run()`, on an argument change and on leaving. A coded `run` and such
+a component (through the host's `background()`) learn whether a run is a background one, so a
+dashboard's scheduled refresh renews no session. Naming another report drops the supplied
+arguments, the held result, the failure, the notice and a pivot's expansion. A new document for
+the same inline report (an unnamed one is the same report for the host's life) runs again over
+them, reloading its held result. A list's navigation cells link to their targets; a summary's
+keys never do.
+
+`refresh` chooses how a run over a held result looks: `spinner` dims the output under a thin bar
+that stays at least 250 ms and holds across a superseded run; `silent` refreshes in the
+background, keeps the output on a failure and marks it stale in the footer, but clears it on
+`forbidden` or `not-found`; the stale marker's tooltip quotes the failed refresh's trace id. A
+required parameter with neither a value nor a default waits for it, and a card on a record being
+created shows "Available after saving" for a bound null. Outside a widget the footer is one line
+of a fixed height in every state, so the output's box never changes height. Each run records a
+`tm.report.run` timing, and a list row that opens its record a sampled `tm.report.open-record`
+event. The Arabic of `tm.report` is in `@tellma/locale-ar/reports-strings`.
+
+The parameter bar shows the parameters no `parameters` input binds, each in the field its type
+takes: an entity picker for a navigation, a select for a choice or a Bool (Any, Yes, No), a date
+picker for a date, a number or a text field. Above `sm` a field commits on a pick, on Enter or on
+leaving it, and each commit runs at once; below `sm` the bar is a Parameters button with a
+summary of the supplied values, whose drawer holds its fields' changes until Apply commits them
+together. A field left to its default shows the run's value hinted "Default", a required one
+with no default is marked Required, and Reset drops every supplied value. A value the server
+refuses (`Report.ArgumentInvalid`) marks its field and the host waits; Fill in focuses the first
+field a run waits for, opening the drawer below `sm`. The bar, its drawer and the fields'
+editors load in chunks of their own; the report page loads the bar with its own code, so a band
+whose parameters are known draws with the page's first frame. Until its editor's code lands, a
+field holds its place with its label's line and a box of the size its form field takes.
+
+In page mode the arguments are in the address, one `p.<key>` query parameter each beside the
+others, in the declared spelling and order (`tmReportArgsToUrl` writes them, `tmReportArgsFromUrl`
+reads them). Each commit and each run's echo rewrites them, replacing the history entry. A page
+opens over the address's arguments when it has any `p.*` key, and those define every argument;
+else over its page state's; else over the report's remembered values, the preference
+`report.<id|key>.params`, which keeps the last committed value of each parameter with no
+default; else over none. A link to the page with other `p.*` arguments applies them as its own
+and leaves the remembered values alone; one with none, such as the report's own link in the menu
+or a fragment, keeps the arguments and writes them back to the address. Until a stored report's
+parameters are known, its page sends the address's text as it is and the server parses it. The
+page state remembers the shown result with the arguments it answers, its page, scroll, pivot
+expansion, column widths and table view; going back restores them with no run when the address
+names those arguments, unless the result is over five minutes old or a write marked it stale,
+and a stored report changed since discards them and runs afresh from the first row. A page left
+while a commit's run is in flight, or after it failed or was cancelled, remembers the result it
+showed under the arguments that result answers, so going back to the committed address runs
+again.
+
+A pivot shows its cube on `tm-pivot`: members labelled as the report formats them, siblings of a
+navigation or a text term by label with the parent's own rows first and "(None)" last, every
+subtotal the server's, and its first expansion from each dimension's `expand`. A dimension is
+named by its axis and its position on it, as the server numbers each axis from 0. Member ids name
+one cube's members: a run with other arguments returns to the first expansion, and a refresh with
+the same arguments carries the expansion to the new cube by each member's identity. A chart lays its
+rows out for `tm-chart`, each member once in the order it first appears, with the type and
+options its layout or a studio's overlay names; the host starts loading the chart engine as soon
+as it knows its report is a chart, and records a `tm.report.engine-loaded` timing when it can
+tell whether the engine's scripts came from the cache. A summary
+row, a pivot value cell, a chart point, a chart table's row and a card drill through to
+`/{t}/list/{segment}#d=…`: the result's bound filter, each member's condition and the measure's,
+built through `tmQx`, never by concatenation. Under `leavesOnly` only leaf cells and summary rows
+drill. The host emits `drill`, whose listener may prevent the navigation, and in the assistant it
+only emits; otherwise it navigates with the source page and the chips in the history entry's
+state, or opens a new tab with Mod. A filter longer than the list's limit is refused in the
+notice strip. Export downloads the shown result's workbook in the tab under the Exporting… toast,
+with its progress and Cancel; a list or a summary whose count is capped, or whose download meets
+the server's row limit, exports in the background, which the bell tracks. Each drill and each
+export records an event. Their strings are `tm.reportOutput`, registered with their first use.
+
+`stateScope` keys a host's memory apart from another placement of the same report on the page.
+`@tellma/core-testing` has `TmReportHostHarness` and `tmReportResultFixture`, which lays a result
+out as the server does, a pivot's cube and a chart's layout included.
+
+### The report studio
+
+`@tellma/core/report-studio` builds a stored report. A new one opens at `/{t}/reports/new` as the
+stored reports' create hatch, with `?root=` preselecting a readable root (where the report starts,
+so the page opens with no unsaved changes) and `?clone=` naming the copy "Copy of …"; its first
+save lands on `/{t}/reports/{id}/studio`, the edit page, with the snapshot remembered, so the
+landing reads nothing and runs nothing and the host says "Report saved." in place of its "Saved",
+and the studio carries the create's workspace over, keyed by tenant and id: the panel's width, the
+collapsed columns, each report type's terms, the open item and the shown preview. The edit page is
+a `tm-details-page` with the studio as its hatch, the compact header, a crumb back to the report's own page and a
+draft under `TmDrafts.key(t, 'core.Report/studio', id)`, apart from the report page's. It enters
+edit mode quietly whenever the user may edit the report, and again after Save and after Cancel; a
+report the user may not edit shows read-only, its panel inert, with a "Save a copy" link to the
+create hatch with `?clone=` when the user may create a report.
+
+From `md` the panel and the preview sit side by side across a `tm-splitter`; below, a segmented
+control switches between them. The panel's two columns, the fields and the definition, each
+collapse to a rail. The fields column holds the Root select, the readable stacks and child
+surfaces by plural label (changing it with terms asks first, and clears the paths and expressions
+while keeping the parameters, Top, a pivot's totals and a chart's type, order and options), over
+a `tm-path-picker` with date parts. A field is dragged into a term list or a filter, or added by
+Enter or a double-click through the "Add to" menu of the report type's targets that take it:
+measure lists never take a date part, and add a number as its sum and anything else as its count;
+the attributes take the single row dimension's own paths. The definition column holds the report
+type, whose switch keeps each type's terms for the session while `definitionJson` holds the active
+type's block alone; General (the title and description in each content slot, the default title as
+the placeholder, and the code under More); a card per parameter the expressions name, in order of
+appearance; the filter and the having; and each type's sections, with their term lists on
+`tm-reorder-list`, order items, Top, the totals switches (a summary's unavailable, with its
+reason, until a column aggregates, and turned off when the last one goes), a chart's type, options
+and order, and the drill-through columns. An item's editor, below its list, edits its expression,
+its label in each slot, its display and format with the preview's resolved values as placeholders
+(the preview's column that names the term's own path or expression, so a term changed since the
+run reads none), a String or Bool term's Labels table (with Fill from preview, up to 100 labels)
+or its property's named enum (shown by default for a path to an enum property), and a dimension's order, auto-expand and tree (both on by default, stored only when
+turned off); a change of the display or the expression drops the format members it no longer
+shows. The preview is a `tm-report-host` over an unnamed inline report.
+
+The checks load in a chunk of their own once the browser is idle. On every keystroke they run the
+lexer and the structural rules the save's validator applies (the term counts, paths, trees, Top,
+a chart's dimensions and measure, the order items' columns, and the parameters' keys and count),
+under the validator's own codes and pointers. One Queryex draft checks every expression of the
+report together: the filter, the having, the order expressions, the pivot's measures and a
+totalled summary's as `measures` (so a measure that cannot be rolled up shows `QX4010`), and the
+other terms as `select`, each term's span mapped back to it by the offsets it was joined at. A
+parameter card shows the type the check inferred as a tag, or a warning-toned pick when the uses
+leave it open or disagree; a picked type goes with every check, the open item's included. The
+card also holds Required, the label per slot, the Default, the display and format for the type,
+and the compared entity, or an entity to pick for a number. A Default of a whole year, quarter,
+day or week proposes the `integer` display without grouping, and a comparison with an enum
+property proposes its named labels. A name no expression holds any more keeps its settings for
+the session, unsaved, and a create's first save hands those settings to the edit studio. A name the
+expressions use that the list lacks counts toward the limit, and its key is checked where it is
+first used. A preview's or a save's `422` maps by its `pointer`: to a term, a span, a parameter
+card, or General for any pointer the panel shows nowhere else, such as the totals. A problem with
+a term still to be added, such as a chart's missing measure, focuses its section, else the fields. The problems show as an error badge in the top row, whose list
+focuses each problem's source, its span selected, and each section's heading shows its count.
+Auto-preview is on unless the author turns it off. The preview then runs 600 ms after the last
+edit that leaves it stale, once no problem is left, and a query edit stops the run it outdates. A
+presentation edit (a label, display, format, expansion, or a chart's options or type with the same
+dimension count) re-renders the held result through the host's `overlay`, with no request. A
+presentation member cleared since the run, such as a label or a format member a new display drops,
+leaves the preview stale, since the result's own would show through. While a run loads, the held
+result keeps the overlay it had. Whenever the preview is stale and no run is pending, a strip says
+"Preview is out of date". The
+checks also register the `studio` page context, the `studio.preview` action in both modes, the
+`studio.share` action on the edit page (in the header's action bar, which opens the share dialog
+while the user's grants and the record leave share or publish open), and General's controls and
+`DefinitionJson` as the details host's fields, so a save's error focuses its control. Each run of
+the preview records a `tm.studio.preview` timing with its kind, in lower case as every report event
+spells it, and its outcome.
+Each field added records a `tm.studio.field-added` event, each type switch a
+`tm.studio.kind-switched` event with the two kinds in lower case, and a restored draft a
+`tm.studio.draft-restored` event. The
+Arabic of `tm.studio` is in `@tellma/locale-ar/studio-strings`. `@tellma/core-testing` has
+`TmReportStudioHarness`.
 
 ## Client state
 
@@ -409,16 +585,15 @@ A feature declares a leader document with a `TM_LEADER_DOCUMENTS` multi provider
 the route the leader reads it from, the events that re-read it, its client format version, and an
 optional `pollWhile`. Every tab reads it from the store; none but the leader fetches it.
 
-`provideTellma` registers the platform's own, `TM_ATTENTION_DOCUMENTS`: for now only `inbox`
-(`inbox/summary`, re-read on `inbox.changed` and `job.changed`, and polled while a job is `Pending`
-or `Running`, so a lost job event never strands the bell's progress ring). Its client mirror is
-`TmInboxSummary`, and `TmLaunchCache.docs.inbox` reads it for the routed tenant, so the bell and
-the home lists render warm with no request. `assignments` (`assignments/summary`, mirrored by
-`TmAssignmentsSummary`) joins it once the server maps its route; until then a registered read
-would fail on every leader refresh. Meanwhile it is a plain store format in `TM_DOC_FORMATS`, so
-`TmLaunchCache.docs.assignments` reads `undefined` and the tray and the home widgets show their
-no-data state; do not register it in `TM_LEADER_DOCUMENTS` elsewhere. Each name is registered once:
-a second registration of a name throws in development, and production keeps the first.
+`provideTellma` registers the platform's own, `TM_ATTENTION_DOCUMENTS`: `inbox` (`inbox/summary`,
+re-read on `inbox.changed` and `job.changed`, and polled while a job is `Pending` or `Running`, so a
+lost job event never strands the bell's progress ring) and `assignments` (`assignments/summary`,
+re-read on `assignments.changed`). Their client mirrors are `TmInboxSummary` and
+`TmAssignmentsSummary`, and `TmLaunchCache.docs.inbox` and `TmLaunchCache.docs.assignments` read
+them for the routed tenant, so the bell, the tray and the home lists render warm with no request.
+Their formats come from these registrations, not from `TM_DOC_FORMATS`; do not register either name
+in `TM_LEADER_DOCUMENTS` elsewhere. Each name is registered once: a second registration of a name
+throws in development, and production keeps the first.
 
 ## The HTTP layer
 
@@ -443,6 +618,14 @@ production both reject `server` unsent.
 - **Every call** carries `Tellma-Client`, `Accept-Language` and a fresh `traceparent`; tenant calls
   add `Tellma-Calendar` and, for described routes, `Tellma-Contract`. Reads may add
   `Tellma-Activity: background` and `Tellma-Priority: low`, writes `Tellma-Confirm`.
+- **Past the service worker.** Every call a caller can abort (a read, a download, an upload, a
+  blob read), and the `online` probe, carries `ngsw-bypass`, so Angular's worker leaves it to the
+  browser. A browser never passes a page's abort on to a fetch the worker relays, so through the
+  worker an aborted read would run on at the server; and the worker answers a request that finds
+  no network with a `504` of its own, which would read as the server's answer rather than as a
+  network failure. A write and a keepalive `send` (telemetry, preferences, the locale), which
+  nothing aborts, go through the worker: its relay of a send outlives the page's unload, where
+  the page's own request can be cancelled.
 - **Around every call** the profile cookie is checked before the send and again on the answer:
   no session runs the expiry path and rejects `unauthenticated`; another user runs the
   changed-user path and rejects `cancelled`, discarding the answer. The sign-out's answer, which
@@ -542,6 +725,12 @@ store's boot step, none of which waits for the API), the title strategy and the 
 which serves a path with a trailing slash at its canonical form. After the first render, at idle,
 the HTTP layer loads the Contracts chunk, so the first API call does not wait for it.
 
+A navigation whose chunk does not load, such as a shell's, asks the service worker for an update
+and shows `client-outdated` or `offline` over the outlet. With no newer version to blame, a
+document whose first navigation failed this way, and that is no reload itself, reloads once on its
+own (a tab that lands on the signed-out page while the browser clears its cache for the sign-out
+loses a fetch of its shell); the reload's own failure shows `offline` and Try again.
+
 The route table is fixed: `/` (the launch redirect), `/tenants`, `/signed-out`, and under `/{t}`
 the home, `settings`, `me`, `list/{segment}`, `reports/{key}`, the features' pages, and an
 entity's search (`/{t}/{segment}`), create (`new`) and details (`/{t}/{segment}/{id}`) pages. The
@@ -556,7 +745,13 @@ tenant's launch documents are current. A page that names a `securable` the user 
 forbidden view in place. A chunk that fails to load asks the service worker for an update and
 shows `client-outdated` or `offline`. The `client-outdated` view loads `@tellma/core/errors` at
 once and renders its `tm-error-state` in its place, whose Reload gets the update first; when that
-entry point cannot load, Reload reloads plainly, which no worker is in the way of. Each page gets its own page scope and leave checks, which a
+entry point cannot load, Reload reloads plainly, which no worker is in the way of. The `offline`
+view's Try again loads the document again after a module that failed to load, since the module
+stays failed for the life of its document, and loads again in place after any other failure; while
+the browser is offline it keeps the view and announces that the app is offline. Each lazy load
+that shows the `offline` view follows the same rule, except the entity picker's modal, which keeps
+its failure and announces it again, since a document reload would drop what lies under it.
+Each page gets its own page scope and leave checks, which a
 navigation away runs, a move between My settings sections or into another tenant included; a
 settings tab change keeps the page and runs none. On every page route, the host registers a
 default page context of the route's kind, titled as the document is, whose route template names
@@ -857,11 +1052,14 @@ loads from `@tellma/core/attention-pages` with `import()`.
   read-only or frozen tenant, or offline, disables it with the reason. While the job is pending or
   running the page follows it: `job.changed` naming it and a poll while the document is visible
   (every 5 s when the event cannot reach this viewer, else every 30 s) run quiet refreshes, at most
-  one in flight and one queued, and a status change is announced politely.
+  one in flight and one queued, and a status change is announced politely. The rule is
+  `/attention-rows`' own, which the import page follows its job by too.
 
-The Assignments page is declared (`tmAssignments`) in a module of its own, which nothing in the
-primary imports yet, so the bundle drops it: it joins the core feature only once the server
-composes the assignments' entity, which the merge would otherwise refuse as unknown. The list cells
+The Assignments page (`tmAssignments`) is a member of the core feature, declared in a module of
+its own: its three tabs (Assigned to me, Assigned by me, All), its target cell, whose body is a
+chunk of `/attention-pages`, and a row link that opens the row's target. The stack's `summary` and
+`seen` actions serve the tray and the home lists, so the declaration lists them to leave them out
+of every page. The list cells
 ship in the entry point itself; the open route's and the job details page's bodies are chunks of
 their own, each behind a thin shell that draws a skeleton and, if the chunk does not load, the
 inline client-outdated or offline view.
@@ -875,7 +1073,7 @@ budgeted on its own line, which the shell loads when it renders, drawing the bod
 skeleton meanwhile. The entry point's other pages and list cells therefore never download it. A
 chunk that fails to load follows the route host's rule: it is reported to telemetry, the worker
 checks for an update, and the section shows `client-outdated` (Reload) or `offline` (Try again,
-which loads the chunk again) inline, in the primary's `tm.errors` strings, with `aria-busy` cleared
+which follows the route host's rule) inline, in the primary's `tm.errors` strings, with `aria-busy` cleared
 and the page context in error. The same inline view shows when the error views' entry point does
 not load after a failed read, its Try again reading again.
 The body reads the user's stored deviations (`notification-preferences/get`) and lays the client metadata's
@@ -962,8 +1160,8 @@ registry and invokes actions in tests.
 
 The platform's implicit `core` feature declares the stock pages, as data in the primary,
 under the launcher's Administration section: Users (10), Roles (20), the access page (25),
-Settings (40), Schedules (50), Exports (70), Imports (80) and Outgoing emails (90); a pack's pages
-fall between them, as the GL pack's Centers (30) does. Each entity declaration sets its search
+Settings (40), Schedules (50), Exports (70), Imports (80), Outgoing emails (90) and Support
+requests (100); a pack's pages fall between them, as the GL pack's Centers (30) does. Each entity declaration sets its search
 page's columns and order and its promoted actions, with the facts each action's `visible`
 predicate reads: Invite shows on an active person who has not joined, Issue credentials on an
 active service account, Preferences on a person, Retry on an email still on its way or failed and
@@ -980,10 +1178,33 @@ hide: ['entry:core.OutgoingEmail'],
 JSON text, as the schedules' arguments do: its check, with Signal Forms, loads with the record's
 form, never with the first frame, and refuses text `JSON.parse` refuses, in the active language.
 
-Everything the pages render loads lazily, from `@tellma/core/admin`. Until a page's layout lands
-there, its entity has its search page and the generated action dialogs, and the access page shows
-the shell's placeholder. The stock actions' icons load once the app has started, since no first
-frame draws them.
+Support requests (`tmSupportRequests`) lists the requests the user may read, newest first by the
+stack's own order: every member reads the ones they sent, and an administrator every one. Its
+entry shows only while the distribution accepts support requests (`visibleWhen`), the stack has no
+save, so neither page offers Create or Edit, and `submit`, the support dialog's own call, is listed
+so the pages leave it out on purpose. Its details layout, `TmSupportRequestDetails`, is
+`@tellma/core/support`'s: the request's fields (the number, when and by whom it was sent, the page
+as an in-app link, both builds with a "Differs" badge when they disagree, whether it holds page
+data, and when it expires), the message with its trace ids and the downloads of the diagnostic
+file and the screenshot, then `tm-support-dump-summary` (`TmSupportDumpSummary`), which reads the
+stored diagnostic file member by member: the screenshot's thumbnail in a fixed 16:9 box, which
+opens the full image, the captured errors, the slow requests, the browser and the locale. The
+layout's body is a deferred chunk of its own, so the support dialog and the Diagnostics panel never
+load the details framework.
+
+Everything the other pages render loads lazily, from `@tellma/core/admin`: an action without a
+dialog of its own opens the generated dialog its metadata describes, and the access page shows the
+shell's placeholder while its body loads. The stock actions' icons load once the app has started,
+since no first frame draws them.
+
+`tm-json-field` (`TmJsonField`) is the field a layout gives a member that holds JSON text, such as
+the schedules' arguments or an export's request: indented, left to right and cut to six lines until
+Show all in view mode, mono text in edit mode, whose check is the declaration's
+`tmJsonTextSchema`.
+
+```html
+<tm-json-field path="ArgumentsJson" [span]="2" />
+```
 
 ### The user page
 
@@ -1041,8 +1262,9 @@ roles behind it (links, "until {time}", filters in mono), a criterion's reason, 
 permissions not in effect, and "Who else has this", a link to the access page on the pair. A search
 matches labels and raw names, a filter shows All, Allowed or Not allowed, and Refresh checks again.
 A language switch renders the rows again with no request. Its body is a chunk of its own; a chunk
-that does not load shows client-outdated (Reload) or offline (Try again, which reloads the page) in
-its place, as do the access page's body and its user picker.
+that does not load shows client-outdated (Reload) or offline (Try again, which reloads the page,
+or, while the browser is offline, keeps the view and says the app is offline) in its place, as do
+the access page's body and its user picker.
 
 `TmAccessPage`, the `access` page at `/{t}/access`, has two tabs whose state the URL holds:
 By permission (`?resource=acme.JournalEntry&action=Post`) picks a pair from a searchable picker and
@@ -1167,7 +1389,8 @@ as the field's view does:
 In a details layout a field takes its member's `path`, and a nullable member's first option is
 "Tenant default (…)", naming the value the tenant gives. With no details page above it, a field
 stands alone and binds `value`, with an optional `label`, `nullable` and `defaultLabel` (the default
-option's own text, such as a settings page's "Language default"). The server stays the authority:
+option's own text, such as a settings page's "Language default"), `disabled`, and `error`, the
+message a standalone field shows when the server refused its value. The server stays the authority:
 a value outside its set comes back as the field's error. A stored value outside the options stays
 as an option of its own, so it is never lost. Each option is a `dir="auto"` run, so a code or zone
 id, which reads left to right, keeps its direction in right-to-left text.
@@ -1176,6 +1399,104 @@ id, which reads left to right, keeps its direction in right-to-left text.
 <tm-language-field path="PreferredLanguage" scope="offered" />
 <tm-time-zone-field [(value)]="zone" />
 ```
+
+### The Schedules and Outgoing emails pages
+
+Their search pages show a schedule's job as its handler's label (the server's label, else its
+English fallback, else the key) and the emails that need attention through a filter.
+
+- **A schedule's page** shows, in its title row, a "Built-in" badge on a built-in schedule (an id up
+  to 999), whose fields lock but its names, cron expression and time zone, and whose Take over and
+  Deactivate hide; its Delete is disabled with the server's reason from the `permissions` extra.
+  A paused schedule leads with why and what brings it back ("Paused because its owner, Huda, is
+  inactive. Take it over, then activate it."). The job is write-once: a new schedule offers the
+  handlers the app schedules, or says that none can be; a stored one shows the label beside the
+  key. The cron expression is mono and left to right, with its hint; the time zone is nullable,
+  "Tenant default (…)" standing for the tenant's; the arguments are a `tm-json-field`. The aside
+  shows the `state` extra: the next run with how long until it, or "Not scheduled", the last run,
+  occurrence and skip, and the last job, opening its page. Run now toasts the job it starts and
+  reads the schedule again.
+- **An outgoing email's page** badges its state and its delivery status in the title row, then
+  shows four cards: the message (with the record it is about, labelled and linked to its page
+  while the user may read it), its delivery (with the error's code in the reader's language), the
+  body and the attachments. The body shows in `tm-email-body`, a sandboxed frame (no scripts, no
+  same origin, no referrer) over a UTF-8 object URL of the HTML as stored, with a policy that lets
+  it load only `data:` images and fonts and inline styles, DNS prefetching off, and a base that
+  opens every link in a new tab. The tags go after the doctype the HTML opens with, past the byte
+  order mark, white space, comments and bogus comments (such as an XML declaration) the parser
+  lets precede it, so the email keeps its rendering mode, and first otherwise; the HTML is scanned
+  the way the tokenizer reads those tokens, never parsed. Its `cid:` images resolve from the
+  attachments that carry their Content-IDs, as `data:` URLs, images of up to 2 MiB only; the view
+  shows busy while they load, for 5 seconds at most, then shows the email with those still to come
+  unresolved. Remote images and their links never load, which the viewer says. A link the email
+  aims at its own frame loads the remote page, with everything that page loads, when clicked; once
+  that page finishes loading, the frame's load tells the viewer it left the document, which it
+  then shows again, replacing the frame's history entry, so Back still leaves the page (a page
+  that never finishes loading stays shown). Switching to Text and back shows the same document
+  again. An HTML / Text
+  control switches to the plain text, wrapped in its own direction; a plain-text email shows its
+  text alone. The frame is 480 px tall, 320 px below sm; until the email lands, a placeholder holds
+  the control's row and the frame's height, and the view is reported once it does
+  (`tm.admin.email.body`). An explicit `<link rel="dns-prefetch">` or `preconnect` is outside any
+  policy's reach in some engines.
+
+### The Exports and Imports pages
+
+Both stacks have no save, so neither page offers Create or Edit, and each row expires (an export a
+week after it ran). Their search pages show the Resource column as the entity's plural label
+(`TmEntityNameCell`, "Centers" for `gl.Center`, the name as stored for an entity the app does not
+know), and say, while they have no rows at all, where rows come from ("Exports you run in the
+background appear here for 7 days.", "Imports you start from a list appear here.") through the
+declaration's `emptyKey`, which names server resources (`Core_Export_Empty`, `Core_Import_Empty`), so no bundle carries the copy. The exports' File column downloads the file, as every file column does;
+the imports' list carries each import's job's status.
+
+- **An export's page** leads with Download, then the resource, linked to its search page, the kind,
+  the file, the row count, the expiry ("in 6 days" beside the date), the job and who ran it; the
+  request the server stored sits in a collapsed card, indented, left to right and cut to six lines
+  until Show all.
+- **An import's page** shows its fields and a Result card over `tm-import-result-view`: the bar and
+  "Importing… 40%" while its job runs (the live region says "Importing…" alone, so a moving percent is never announced), then the counts, the warnings or the errors. While the job is
+  pending or running the page follows it by the job details page's rule, with quiet re-reads only,
+  and announces each status change politely ("Import finished.", "Import failed: 3 errors",
+  "Import stopped.", "Import waiting for confirmation."). A stopped import warns that the rows its
+  result lists stay saved; a job that ended with no result (stopped before its claim, or failed with
+  none recorded) shows why in the result's place, with View job. An import paused on warnings says so;
+  its initiator reads the warnings at their sheets and rows, then "and {n} more", with Confirm, which
+  sends their distinct keys (disabled on a read-only or frozen tenant, or offline; a list that moved
+  on is read again, with the server's message), and Stop, which asks first and stops the job; anyone
+  else, an administrator included, reads whom the import waits for. Deleting an import whose job may
+  still run is refused by the server, and the page shows the refusal as any failed delete.
+
+### My settings
+
+`TmMeHub` renders the `me` route and its four sections: Profile (the bare route's section too),
+Language & region, Display and Notifications. From md up a nav column lists them, the current one
+marked `aria-current="page"`, with Account last, a link into the identity server's account page in
+a new tab; below md a full-width menu button above the section offers the same links. The frame is
+the global `styles/tm-me.css`, which the route host's `me` skeleton draws too. Each section
+sets the document's title ("Language & region · My settings"), and its heading takes focus as it
+opens. A member of several tenants reads, under the heading, that the section applies in this tenant
+only (never on Display, whose theme is the device's). A read-only tenant locks Profile alone; a
+frozen one locks every control that writes to it, under a notice, and leaves the theme and the
+automatic time zone, which are the device's, live.
+
+- **Profile** is a settings-kind details page over `tmMeSource`, which reads the stored `me`
+  document's user with no request, saves the eight profile members through `users/me/save` with no
+  step-up, and adopts the `MeResult` it answers. A move of the `me` document that leaves those
+  members alone, such as a locale write's new stamp, rebases an edit, so its Save meets no conflict;
+  a draft resumed after a reload follows the same rule, taking the fresh stamp unless one of the
+  eight changed. Its draft key is its own (`core.User/me`), apart from the user page's.
+- **Language & region** is a card of standalone locale fields, saved as each one changes through
+  `TmLocalization.setLocale`, which coalesces the changes made within 600 ms into one
+  `users/me/locale` write; "Tenant default" sends the member in `reset`. A status line under the
+  card reads the routed tenant's save state, and after a refusal offers Try again, which sends the
+  refused members once more; a 422 marks its field with the server's message. Another tenant's
+  refusal shows nothing there. `tm-auto-time-zone` is the device's
+  own "Change my time zone automatically" checkbox over `TmDeviceZone`, applied at once.
+- **Display** holds the theme, a segmented control over `TmTheme`, and the pinned bar's switch,
+  whose curated preference is written at once.
+- **Notifications** frames `@tellma/core/attention-pages`' settings page, which the hub loads with
+  `import()`.
 
 ## Navigation and pins
 
@@ -1224,7 +1545,9 @@ the merged declarations: `summary`, `bySegment`, `declaration` and `label`. `loa
 Entities chunk once, with the entity model, a lazy chunk of its own (`tm-entity-model`) that
 weighs nothing on the first frame. After it, `get` returns an entity's descriptor gated by the
 routed tenant's languages: a twin beyond them is no property, and with two or three languages each
-twin's label carries its language's symbol ("Name (ع)") and its `contentDir` its direction.
+twin's label carries its language's symbol ("Name (ع)") and its `contentDir` its direction. An
+action's argument fields are gated and labelled the same way, so the generated dialog never shows a
+twin the tenant has no language for.
 `enum` labels a named enum's values, and `resolve` reads a column key or path: a scalar or twin
 (`value`), a group anchor (`text`), a navigation, or a blob navigation (`image`, `file`), with a
 slash label and the foreign key's path. Before the load a development app throws; a production
@@ -1255,7 +1578,9 @@ entity operation (the details page and the tenant's `ReadOnly` or `Frozen` state
 `@tellma/core/entity` holds what the page families build on the registry. `tmSelectPlan(root,
 keys)` reads each column key against the root entity and returns one column per key the user may
 read: its kind (a value, a multilingual group, a navigation, an image or a file), its label and
-type, its filter kind and the query's ordering for it (`orderBy('asc')`). The plan's `select`
+type, its filter kind and the query's ordering for it (`orderBy('asc')`). A column declared
+`{ path, display, queryable: false }`, whose cell shows something other than its value, takes
+neither: no filter kind and no ordering, so no grid sorts or filters by it. The plan's `select`
 holds every term the columns read, the root key first, each once: a group reads each of its slots, a navigation its
 key and its target's display-name members, an image its `Variants` and a file its `FileName`.
 Every term is checked against `TmPermissions.reachable`, and a key that names nothing, or that
@@ -1517,7 +1842,8 @@ export default class CustomerDetails {
   from the invocation on, so Edit waits too); one runs at a time. A disabled one says why, the
   first that applies: the tenant's read-only or
   frozen state, the missing grant, then the record's own refusal in the `permissions` extra
-  (`outside-filter` names the permission, any other key is the server's text). The menu groups
+  (`outside-filter` names the permission; any other reason is a server code, such as
+  `Schedules.BuiltInImmutable`, read as its resource with `.` as `_`). The menu groups
   them (the record's, the entity's own, then the deletes); below `lg`, New and the promoted
   actions move into its first group. Delete asks first, then writes under the busy overlay at
   once, marks the lists stale, forgets the record's snapshot, replaces the page with the list's
@@ -1537,7 +1863,14 @@ export default class CustomerDetails {
   only while a write is in flight. A navigation whose state carries `tmPageFocus: false` moves no
   focus, so the saved record's page can focus Edit.
 - **Other sources.** A settings page renders `<tm-details-page [source]="source" [layout]="layout" />`
-  over a `TmDetailsSource` of its own, with the same lifecycle and header, unrouted.
+  over a `TmDetailsSource` of its own, with the same lifecycle and header, unrouted. `hatch` lets
+  its layout fill the band as a page hatch does, `header="compact"` gives it the compact header a
+  hatch declares (one title row ending in the page's action bar, which shows the page's primary
+  actions in every mode), `[crumb]` draws a link above the title (the
+  record's title unless it says), and `[savedAnnouncement]` is what a create's save says as it
+  lands on the page, in place of "Saved". A layout's `edit({ quiet: true })` enters edit mode with
+  no announcement and no focus move, and `update(recipe, { seed: true })` writes a new record's
+  starting values, such as a hatch's query, into the base too, so the record opens clean.
 - **A page hatch.** `details: { page, create?, edit?: 'page', refresh?: 'page', header?, createdUrl? }`
   renders `page` as the whole body region in place of the card columns, filling the band and
   scrolling with it, with the route's query parameters bound to the inputs it declares. The
@@ -1623,17 +1956,22 @@ The strings merge into the English translation, so they format through the same 
 and a language's table that holds the same keys (a locale pack's `tm.value`) wins, English being
 the fallback. A scope registers once and belongs to one entry point. `@tellma/core/entity`
 registers `tm.value` when `TmFormats` is first created, and `@tellma/core/entity-editing`
-registers `tm.picker` when `TmEntityPickers` is;
+registers `tm.picker` when `TmEntityPickers` is; `@tellma/core/reports` registers `tm.report` when its first host is created;
 `TmEntityActions` merges its default confirmation's two keys into `tm.entity` (a scope no other
 entry point registers), and the confirmation and action dialogs register `tm.confirmations` and
 `tm.actionDialog` from their own chunks; the filters' and the expression editor's strings follow
 the same seam. `@tellma/core/details` registers `tm.details` when its first page is created, its save flow's
 chunk registers `tm.detailsSave` as it loads, and its dialogs' chunk registers `tm.detailsDialogs`; and
 `@tellma/core/dashboards` registers `tm.dashboard` and its keys of `tm.home` (the greeting and the
-grid's label, beside the title the route reads from the primary) when its first component is. `@tellma/core/attention`
+grid's label, beside the title the route reads from the primary) when its first component is; the
+dashboards page's tabs and empty states are the server's (`Core_Dashboard_Tab_All`,
+`Core_Dashboard_Empty_All` and the rest), as the reports page's are, so no bundle carries them; the
+stored dashboard's page registers `tm.dashboardPage` from its chunk, and its editor registers
+`tm.dashboardEditor` from the editor's chunk, whose Arabic is in
+`@tellma/locale-ar/dashboard-editor-strings`. `@tellma/core/attention`
 registers `tm.attention` when its first service is created, its arrival toasts' chunk registers
 `tm.arrivals` as it loads, and its panels' chunk registers `tm.attentionPanels`;
-`@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, the user page's, its memberships' and its dialogs' strings, the role page's, beside the titles the launcher reads from the primary) and `tm.digits` when its first component is created. The seam itself costs the primary one method
+`@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, the user page's, its memberships' and its dialogs' strings, the role page's, beside the titles the launcher reads from the primary) and `tm.digits` when its first component is created; the Exports and Imports pages' layouts register `tm.admin.transfers`, `tm.admin.exports` and `tm.admin.imports`, the schedule page's `tm.admin.schedules` and the outgoing email page's its keys under `tm.admin.emails`, beside the primary's filter label, from their own chunks; the empty states' copy is the server's (`Core_Export_Empty`, `Core_Import_Empty`), so no bundle carries it. The seam itself costs the primary one method
 and a set of the scopes registered.
 
 ## Dashboards and the home page
@@ -1642,7 +1980,8 @@ A widget type is a `tmWidget(key, …)` declaration in a feature's `widgets`: it
 (a lazy component), default and minimum sizes, the permission its tiles require, and whether its
 tiles show the status line. The core feature declares the three built-in lists:
 `core.assignments-to-me` and `core.assignments-by-me`, the open assignments either way, and
-`core.recents`, the recently visited pages. The app's configuration check holds
+`core.recents`, the recently visited pages; and `core.report`, a stored or a coded report with a
+status line, whose body is the report host in widget mode, from a chunk of its own. The app's configuration check holds
 the declarations to the server's emitted widget types, so a type the server does not register
 fails the check. A widget (`TmDashboardWidgetModel`) places one type on a dashboard: its key, its
 title, its box on twelve columns of 30 px rows, and its settings.
@@ -1682,6 +2021,60 @@ its place. Hovering or focusing a recent page preloads it; preloading the home r
 hatch. The host registers the `home` page context, with the three lists' rows, and times each
 visit once as `tm.home.rendered`, from the route's start to the first frame with every tile's
 body; opening a list's row and following "View all" are reported too.
+
+A stored dashboard (`core.Dashboard`, declared by the core feature as `tmDashboards`) opens on the
+details page, whose hatch is the dashboard page's chunk (`tmDashboardPage()`), under the compact
+header. `tmDashboardModel` reads its record: the parameters, the refresh interval, and each widget
+keyed `w{id}` (`n{index}` before its first save), with unparsable settings marked invalid. The
+grid resolves a report tile against the record's `view` extra (a stored report's title, parameters
+and denied state, which the server decides) or against the app's coded reports (whose denied state
+the client decides from the securable), and titles it by its own title, then its type's, then the
+report's. The report tile's body runs the host with the arguments `tmBindWidgetArguments` binds: a
+fixed value as it is, an unbound parameter never, and otherwise the named or same-key dashboard
+parameter; while a required one is unset, the tile waits with "Fill in {label} above" and runs
+nothing. The tile's menu adds Open report, with the arguments in the URL, and Export to Excel.
+
+The page shows the parameter bar, the reports' own, in the header's band, with "Report default"
+where every tile it feeds agrees on a default. It reads the arguments from `p.*` in the address,
+else from the tab's memory, else from the user's preference, and writes each change to the address
+and the preference. A tile with a refresh interval (its own,
+else the dashboard's) runs again on a timer from its last run's end, in a chunk of its own that
+loads only when a tile has one: one timer to the earliest due tile, held while the page is hidden,
+offline or edited, and caught up in reading order. Refresh reads the record and every tile again.
+Leaving the page keeps each tile's result, view, run end and the arguments that fed it in the tab's
+memory, so a return shows them without a run, a stale return runs them again over what they show,
+and a tile whose arguments the return changed runs afresh. `?present` presents the dashboard alone:
+full screen with a wake lock, no menus, no drill-through, the pointer hidden while still, and
+Escape, Back or leaving full screen to exit. While presenting, the `dashboard` page context stands
+in a page scope of its own that holds only Full screen and Exit presentation, so the details host's
+actions and their shortcuts are out of reach. The page registers the `dashboard` page context and
+its actions, and reports `tm.dashboard.*` telemetry.
+
+In edit and create mode the page swaps the grid for the editor (`tm-dashboard-editor`), a chunk of
+its own that loads when the user may edit and points at Edit or the action bar's More, or opens the
+editor; the tiles it shows keep what the grid showed, with no run, and hand it back when editing
+ends. The canvas lays the working copy out on the same twelve columns, each tile inert behind a
+grip: the grip's arrows move the tile a column or a row (Left and Right mirrored right to left),
+Shift with them resizes it, Delete removes it, and each change is announced; a pointer drag on the
+grip previews the layout an animation frame at a time from the layout it began with, scrolls at
+the edges, and writes once on drop, while Escape cancels it. The placement rules are pure
+functions in `dashboards/src/tm-dashboard-arrange.ts`: clamp to the columns, push the tiles below
+down, then compact upward. Each tile's edit menu offers Edit widget, Size (the named widths,
+Taller and Shorter) and Move (Up, Down, To start, To end), and Remove. Add widget opens the
+gallery, whose Reports list holds the built-in reports the user may run apart from the saved
+reports the user reads, and whose Other list holds the other widget types; an added tile takes the
+first column below the lowest tile and focus moves to its grip, and a report with a required
+parameter that nothing feeds opens the widget's dialog. The widget's dialog edits its titles,
+refresh interval, its type's settings editor (whose inputs are `TmWidgetSettingsEditorInputs`) and
+the source of each report parameter: the same-key dashboard parameter, another one, a fixed value or
+the report's default, which it refuses for a required parameter with no default. The dashboard's
+settings dialog edits the titles, code, refresh interval and the parameters, and names the tiles a
+parameter feeds before removing it. Both dialogs edit the working copy as the user types, and Done
+closes them. A refused Save's problems land on the tiles (a row's problem marks its tile, and its
+summary item focuses the tile's grip), on the dialogs' fields, and in the summary, which words a
+stored report the saver cannot read as `Dashboard_ReportInvisible`; the editor reports
+`tm.dashboard.edited` once per operation and way, and `tm.dashboard.saved` with each Save's outcome.
+`@tellma/core-testing` has a harness for the editor, its tiles, the gallery and both dialogs.
 
 ## The search page's query model
 

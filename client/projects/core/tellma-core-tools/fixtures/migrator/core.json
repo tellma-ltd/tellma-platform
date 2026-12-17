@@ -50,7 +50,7 @@
   "notificationChannels": [],
   "clientEvents": [],
   "jobHandlers": [],
-  "widgetTypes": ["core.assignments-to-me", "core.assignments-by-me", "core.recents"],
+  "widgetTypes": ["core.assignments-to-me", "core.assignments-by-me", "core.recents", "core.report"],
   "codedReports": [],
   "routing": {
     "serverFirstSegments": [

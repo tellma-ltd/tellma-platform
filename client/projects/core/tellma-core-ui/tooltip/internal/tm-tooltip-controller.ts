@@ -34,15 +34,16 @@ function parseCssTime(value: string, fallback: number): number {
  * description, the hover, focus, long-press and (optionally) tap paths,
  * the shared Escape stack, and the lazily created floating surface.
  *
- * `TmTooltip` drives one from its inputs; `tmButton` drives its own for a
- * disabled reason when the button carries no `tmTooltip`, and a segment of
- * `tm-segmented` one while it shows its icon alone. The listeners are
+ * `TmTooltip` drives one from its inputs; `tmButton` and `tm-switch` drive
+ * their own for a disabled reason (the button when it carries no
+ * `tmTooltip`), and a segment of `tm-segmented` one while it shows its icon
+ * alone. The listeners are
  * attached here rather than as host bindings so a host that only sometimes
  * needs a tooltip (a button while it has a reason) pays for none of it the
  * rest of the time.
  *
- * @internal Shared by `TmTooltip`, `TmButton`, `TmCopyButton` and the
- * segmented control's icon-only segments; never use directly.
+ * @internal Shared by `TmTooltip`, `TmButton`, `TmSwitch`, `TmCopyButton`
+ * and the segmented control's icon-only segments; never use directly.
  */
 export class ɵTmTooltipController {
   /** Whether a touch tap on the host shows the tooltip (long-press always does). */
@@ -74,18 +75,20 @@ export class ɵTmTooltipController {
    * @param host The element the tooltip describes and anchors to.
    * @param viewContainer Where the surface is created, resolved on first show.
    * @param describer The CDK describer that registers the text as the host's description.
+   * @param focusTarget The element whose keyboard focus shows the tooltip: the host itself, or a control inside it, such as a switch's native input.
    */
   constructor(
     private readonly host: HTMLElement,
     private readonly viewContainer: () => ViewContainerRef,
     private readonly describer: AriaDescriber,
+    private readonly focusTarget: HTMLElement = host,
   ) {
     host.addEventListener('pointerenter', this.onPointerEnter);
     host.addEventListener('pointerleave', this.onPointerLeave);
     host.addEventListener('pointerdown', this.onPointerDown);
     host.addEventListener('pointerup', this.onPointerUp);
-    host.addEventListener('focus', this.onFocus);
-    host.addEventListener('blur', this.onBlur);
+    focusTarget.addEventListener('focus', this.onFocus);
+    focusTarget.addEventListener('blur', this.onBlur);
     this.disposeLongPress = ɵtmObserveLongPress(host, () => this.showUntilNextTap());
   }
 
@@ -126,8 +129,8 @@ export class ɵTmTooltipController {
     this.host.removeEventListener('pointerleave', this.onPointerLeave);
     this.host.removeEventListener('pointerdown', this.onPointerDown);
     this.host.removeEventListener('pointerup', this.onPointerUp);
-    this.host.removeEventListener('focus', this.onFocus);
-    this.host.removeEventListener('blur', this.onBlur);
+    this.focusTarget.removeEventListener('focus', this.onFocus);
+    this.focusTarget.removeEventListener('blur', this.onBlur);
     this.removeDescriptions();
     this.panelRef?.destroy();
     this.panelRef = null;
@@ -190,7 +193,7 @@ export class ɵTmTooltipController {
 
   /** Keyboard focus shows immediately; programmatic or pointer focus does not. */
   private readonly onFocus = (): void => {
-    if (this.host.matches(':focus-visible')) {
+    if (this.focusTarget.matches(':focus-visible')) {
       this.showNow();
     }
   };
@@ -203,7 +206,7 @@ export class ɵTmTooltipController {
    */
   private readonly onBlur = (): void => {
     queueMicrotask(() => {
-      if (document.activeElement !== this.host) {
+      if (document.activeElement !== this.focusTarget) {
         this.hideNow();
       }
     });

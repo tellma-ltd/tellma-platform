@@ -47,11 +47,12 @@ import {
   TmServerText,
   TmTelemetry,
   TmUrls,
+  ɵtmRetryInPlace,
 } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
 import { ɵtmLoad } from '@tellma/core/entity';
 
-import type { TmDetailsMode, TmDetailsStatus } from './tm-details-context';
+import type { TmDetailsCrumb, TmDetailsEditOptions, TmDetailsMode, TmDetailsRefreshOptions, TmDetailsStatus, TmDetailsUpdateOptions } from './tm-details-context';
 import type { TmDetailsDraftHost } from './tm-details-draft';
 import { tmDetailsChildLink, tmDetailsCloneStrip, tmDetailsCreateModel, type TmDetailsDraftFate, tmDetailsDraftFate } from './tm-details-model';
 import type { TmDetailsPaging, TmDetailsPagingHost } from './tm-details-paging';
@@ -92,6 +93,12 @@ export interface TmDetailsSetup<T> {
   readonly declaration?: Signal<TmDetailsDeclaration<string> | null>;
   /** The routed page's query, which reaches a hatch's inputs; absent elsewhere. */
   readonly query?: Signal<Readonly<Record<string, string>>>;
+  /** A source page's header form, which the routed page takes from its declaration; absent for the standard one. */
+  readonly header?: Signal<'standard' | 'compact'>;
+  /** A source page's crumb, which the routed page draws from its entity's list; absent or `null` for none. */
+  readonly crumb?: Signal<TmDetailsCrumb | null>;
+  /** What a create's save says as it lands on a source page, in place of "Saved"; absent or `null` for that. */
+  readonly saved?: Signal<string | null>;
   /** The entity picker's Create or Edit page the host runs in a modal; absent on a page. */
   readonly picker?: TmDetailsPickerSetup;
 }
@@ -149,6 +156,8 @@ interface TmReadParams<T> {
   readonly generation: number;
   /** Whether the read shows no progress bar and no busy state. */
   readonly quiet: boolean;
+  /** Whether the read is background work, which renews no session. */
+  readonly background: boolean;
 }
 
 /** What a read returns: its request, so its record lands under the right key, and the record. */
@@ -166,9 +175,6 @@ export interface TmDetailsTitle {
   /** The plain text, which the document title takes; empty while unknown. */
   readonly text: string;
 }
-
-/** A failed layout load, as an error the page's error state describes. */
-const LAYOUT_FAILED = (): TmApiError => new TmApiError({ kind: 'offline', code: 'layout-not-loaded' });
 
 // Spec 0031 §13: the page state is held in memory per tab, and a snapshot is
 // only ever remembered through the restore chunk, which the host loads
@@ -319,8 +325,11 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   readonly ɵpage: Signal<{ readonly hatch: boolean; readonly edit: boolean; readonly refresh: boolean; readonly compact: boolean }> = computed(() => {
     const setup = this.#setupOf();
     const declared = setup.declaration?.() ?? null;
-    return { hatch: setup.hatch?.() ?? false, edit: declared?.edit === 'page', refresh: declared?.refresh === 'page', compact: declared?.header === 'compact' };
+    return { hatch: setup.hatch?.() ?? false, edit: declared?.edit === 'page', refresh: declared?.refresh === 'page', compact: (declared?.header ?? setup.header?.()) === 'compact' };
   });
+
+  /** A source page's own crumb, or `null` for none. Internal: the frame draws it. */
+  readonly ɵcrumb: Signal<TmDetailsCrumb | null> = computed(() => this.#setupOf().crumb?.() ?? null);
 
   /** The routed page's query, which a hatch takes as its inputs; empty elsewhere. Internal. */
   readonly ɵquery: Signal<Readonly<Record<string, string>>> = computed(() => this.#setupOf().query?.() ?? {});
@@ -349,8 +358,13 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     { equal: (a, b) => a.key === b.key && a.source === b.source && a.cloneSource === b.cloneSource },
   );
 
-  /** The refresh generation, and whether the refresh that set it is quiet, for the record it asked about. */
-  readonly #generation = signal<{ readonly count: number; readonly quiet: boolean; readonly key: string }>({ count: 0, quiet: false, key: '' });
+  /** The refresh generation, and whether the refresh that set it is quiet and background work, for the record it asked about. */
+  readonly #generation = signal<{ readonly count: number; readonly quiet: boolean; readonly background: boolean; readonly key: string }>({
+    count: 0,
+    quiet: false,
+    background: false,
+    key: '',
+  });
 
   // Spec 0031 §8.3, §13: the page of a record the tab remembers renders it
   // with no request; a stale one renders too, and a read refreshes it, as
@@ -401,7 +415,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     if (!resumes && snapshot?.key === routed.key && !snapshot.stale && snapshot.generation === generation.count) {
       return undefined;
     }
-    return { routed, generation: generation.count, quiet: generation.quiet && generation.key === routed.key };
+    // A refresh's manner applies to the record it asked about; another record's read is the user's own.
+    const asked = generation.key === routed.key;
+    return { routed, generation: generation.count, quiet: generation.quiet && asked, background: generation.background && asked };
   });
 
   // Spec 0031 §3.3: one read keyed by the routed record and a refresh
@@ -412,7 +428,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     params: () => this.#params(),
     loader: async ({ params, abortSignal }) => {
       const reader = params.routed.cloneSource ?? params.routed.source;
-      return { params, record: await reader.read(abortSignal) };
+      return { params, record: await reader.read(abortSignal, params.background ? { background: true } : undefined) };
     },
   });
 
@@ -800,7 +816,12 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       const first = untracked(() => source.changes?.());
       if (source.changes !== undefined) {
         void import('./tm-details-follow').then(
-          (chunk) => chunk.ɵtmDetailsFollow(this, source, first, () => this.#routed().key, this.#injector),
+          // A page left before the chunk lands has nothing to follow, and its injector can no longer create the effect.
+          (chunk) => {
+            if (!this.#destroyed) {
+              chunk.ɵtmDetailsFollow(this, source, first, () => this.#routed().key, this.#injector);
+            }
+          },
           // A chunk that cannot load leaves the page as the read left it, as a source without `changes` is.
           () => undefined,
         );
@@ -998,10 +1019,13 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
 
   /**
    * Enters edit mode: no copy and no request; focus goes to the first
-   * editable field. A routed page whose hatch edits on its own route has no
-   * edit mode, so it does nothing there.
+   * editable field, and the mode is announced, unless the entry is quiet. A
+   * routed page whose hatch edits on its own route has no edit mode, so it
+   * does nothing there.
+   *
+   * @param options - `quiet` announces nothing and leaves focus where it is.
    */
-  edit(): void {
+  edit(options: TmDetailsEditOptions = {}): void {
     const record = this.#record();
     if (record === null || record.mode() !== 'view' || this.status() !== 'ready' || !record.can.edit() || this.ɵpage().edit) {
       return;
@@ -1009,6 +1033,10 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     // Spec 0031 §3.4, §4.2: the base is the server copy itself; the first write copies the root.
     record.base.set(record.entity() ?? null);
     record.mode.set('edit');
+    // A page that enters edit mode on its own, such as a studio, says nothing and moves no focus.
+    if (options.quiet === true) {
+      return;
+    }
     this.#announce(this.#l10n.ɵtext('tm.details.editing', { name: this.title().text })());
     afterNextRender(
       () => {
@@ -1120,12 +1148,19 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /**
    * Reads the record again: in view mode the whole record, in edit mode its
    * related rows and extras only; a new record has nothing to read again.
-   * After a failed layout load, loads the layout again too.
+   * After a failed layout load, loads the layout again too; after a module
+   * of the layout's that failed to load, a refresh with no options, which is
+   * the user's own, loads the document again instead, since the module
+   * stays failed for the life of its document, and a refresh with options,
+   * or one while the browser is offline, does nothing.
    *
-   * @param options - `quiet` shows no progress bar and no busy state.
+   * @param options - `quiet` shows no progress bar and no busy state; `background` marks the read as background work, which renews no session.
    */
-  refresh(options?: { readonly quiet?: boolean }): void {
+  refresh(options?: TmDetailsRefreshOptions): void {
     if (this.#layoutFailure() !== null) {
+      if (!ɵtmRetryInPlace(this.#injector, this.#layoutFailure(), !options)) {
+        return;
+      }
       this.#layoutFailure.set(null);
       void this.#loadLayout(untracked(this.#setupOf().layout));
     }
@@ -1133,16 +1168,22 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     if (routed.id === null && untracked(this.#read.status) !== 'error') {
       return;
     }
-    this.#generation.update((generation) => ({ count: generation.count + 1, quiet: options?.quiet === true, key: routed.key }));
+    this.#generation.update((generation) => ({
+      count: generation.count + 1,
+      quiet: options?.quiet === true,
+      background: options?.background === true,
+      key: routed.key,
+    }));
   }
 
   /**
    * Writes the working copy in code, in edit and create mode; the record turns dirty.
    *
    * @param recipe - The next working copy from the current one.
+   * @param options - `seed` for a new record's starting values: in create mode the base takes them too.
    * @throws Error in development, in view mode.
    */
-  update(recipe: (model: T) => T): void {
+  update(recipe: (model: T) => T, options?: TmDetailsUpdateOptions): void {
     const record = this.#record();
     if (record === null || record.mode() === 'view') {
       if (typeof ngDevMode !== 'undefined' && ngDevMode) {
@@ -1151,6 +1192,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       return;
     }
     record.model.update(recipe);
+    if (options?.seed === true && record.mode() === 'create') {
+      record.base.set(untracked(record.model));
+    }
   }
 
   /** Dismisses the notice the status strip shows; the next one, if any, shows in its place. */
@@ -1253,7 +1297,8 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       // The save's own navigation says so; a later Back or Forward to the entry, which restores its state, does not.
       const navigation = this.#navigation();
       if (navigation?.trigger === 'imperative' && navigation.extras.state?.['tmSaved'] === true) {
-        this.#announce(this.#l10n.ɵtext('tm.details.saved')());
+        // A source page may say it in its own words, such as the report studio's "Report saved." (spec 0034 §12.9).
+        this.#announce(this.#setupOf().saved?.() ?? this.#l10n.ɵtext('tm.details.saved')());
         this.#afterRender(() => this.ɵfocusEdit());
       }
     }
@@ -1578,9 +1623,12 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         }
         this.#layout.set(typeof loaded === 'function' ? loaded : loaded.default);
       }
-    } catch {
+    } catch (error: unknown) {
       if (run === this.#layoutRun) {
-        this.#layoutFailure.set(LAYOUT_FAILED());
+        // A failed layout load, as an error the page's error state describes; it
+        // keeps what the load rejected with as its message, by which a refresh
+        // tells a module that failed to load from any other failure.
+        this.#layoutFailure.set(new TmApiError({ kind: 'offline', code: 'layout-not-loaded', message: String(error) }));
       }
     }
   }
@@ -1588,7 +1636,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /**
    * Why the record's own `permissions` extra refuses an ability:
    * `outside-filter` names the securable's permission; any other reason is
-   * a server key.
+   * a server code, read as its resource, the code with `.` as `_`.
    *
    * @param ability - The ability, such as `save`.
    * @param securable - The securable an `outside-filter` refusal names.
@@ -1599,9 +1647,10 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     if (refusal === undefined) {
       return null;
     }
+    // Any other reason is a server code, such as `Schedules.BuiltInImmutable`, whose resource is the code with `.` as `_` (spec 0024 §7.5).
     return refusal === 'outside-filter'
       ? this.#l10n.ɵtext('tm.details.outsideFilter', { permission: this.#permissions.label(resource, action)() })()
-      : this.#injector.get(TmServerText).message(refusal)();
+      : this.#injector.get(TmServerText).message(refusal.replaceAll('.', '_'))();
   }
 
   /**

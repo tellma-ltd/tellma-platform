@@ -5,6 +5,8 @@
 
 import { type BrowserContext, expect, type Page } from '@playwright/test';
 
+import { tmCspViolationCounts } from './tm-csp-scope';
+
 // The app-level e2e helpers (spec 0024 §13): what the boot script decided,
 // what the client store holds, a warm app, several tabs, and the content
 // security policy's violations. They read the app's own state (the boot
@@ -73,13 +75,15 @@ interface TmE2eWindow {
     readonly mark: TmBootFacts['mark'];
   };
   /** The binding the CSP watch reports through. */
-  readonly __tmCspViolation?: (violation: Omit<TmCspViolation, 'page'>) => void;
+  readonly __tmCspViolation?: (
+    violation: Omit<TmCspViolation, 'page'> & { readonly policy: string },
+  ) => void;
 }
 
 /** The name of the client store's database and of its one object store. */
 const STORE = { database: 'tm-app', docs: 'docs' } as const;
 
-/** How long the worker may take to install and cache the shell. */
+/** How long each step of the warm-up may take by default, the worker's install and its shell cache included. */
 const WARM_UP_TIMEOUT_MS = 60_000;
 
 /**
@@ -172,17 +176,17 @@ export function tmStoredDocs(
  *
  * @param page - A page of a signed-in context.
  * @param url - Where the app opens; the tenant home of the user's landing when omitted.
+ * @param timeout - How long each step may take, in ms; a minute when omitted. An engine whose
+ *   worker caches the shell slowly, such as WebKit's, may need longer.
  * @returns A promise that settles once the app is warm.
  */
-export async function warmUp(page: Page, url = '/'): Promise<void> {
+export async function warmUp(page: Page, url = '/', timeout = WARM_UP_TIMEOUT_MS): Promise<void> {
   await page.goto(url);
-  await expect
-    .poll(async () => (await tmBootFacts(page)).state, { timeout: WARM_UP_TIMEOUT_MS })
-    .toBe('run');
+  await expect.poll(async () => (await tmBootFacts(page)).state, { timeout }).toBe('run');
 
   // --- The worker: it controls the page and has cached its whole shell group ---
   await page.waitForFunction(() => navigator.serviceWorker?.controller != null, null, {
-    timeout: WARM_UP_TIMEOUT_MS,
+    timeout,
   });
   await expect
     .poll(
@@ -206,7 +210,7 @@ export async function warmUp(page: Page, url = '/'): Promise<void> {
           }
           return false;
         }),
-      { timeout: WARM_UP_TIMEOUT_MS, message: 'the service worker cached its shell group' },
+      { timeout, message: 'the service worker cached its shell group' },
     )
     .toBe(true);
 
@@ -226,7 +230,7 @@ export async function warmUp(page: Page, url = '/'): Promise<void> {
           .map(([, name]) => name.replace(/@\d+$/, ''));
         return record?.sub === sub && wanted.every((name) => names.includes(name));
       },
-      { timeout: WARM_UP_TIMEOUT_MS, message: 'the client store holds the launch documents' },
+      { timeout, message: 'the client store holds the launch documents' },
     )
     .toBe(true);
 }
@@ -257,7 +261,12 @@ export async function openTabs(
 /**
  * Collects every violation of the content security policy that the
  * context's pages report, from the first script of every document on.
- * Install it before the first navigation.
+ * Violations of the policy an outgoing email's body frame carries in its
+ * own document (`TM_EMAIL_FRAME_POLICY`) are left out: they are that
+ * policy refusing what the email asks for. Every other violation in that
+ * frame, and in any other frame, counts. A frame sandboxed without scripts
+ * runs no script of the watch in some engines, Chromium among them, so
+ * nothing it does is heard there. Install it before the first navigation.
  *
  * @param context - The browser context.
  * @returns The watch.
@@ -266,8 +275,15 @@ export async function tmCspWatch(context: BrowserContext): Promise<TmCspWatch> {
   const violations: TmCspViolation[] = [];
   await context.exposeBinding(
     '__tmCspViolation',
-    (source, violation: Omit<TmCspViolation, 'page'>) => {
-      violations.push({ page: source.page?.url() ?? '', ...violation });
+    (
+      source,
+      { policy, ...violation }: Omit<TmCspViolation, 'page'> & { readonly policy: string },
+    ) => {
+      // The outgoing email page's body frame carries a policy of its own that refuses every remote
+      // load by design (spec 0032 §10.2): a violation of that policy there is the policy working.
+      if (tmCspViolationCounts(source.frame.url(), policy)) {
+        violations.push({ page: source.page?.url() ?? '', ...violation });
+      }
     },
   );
   await context.addInitScript(() => {
@@ -276,6 +292,7 @@ export async function tmCspWatch(context: BrowserContext): Promise<TmCspWatch> {
         directive: event.effectiveDirective,
         blocked: event.blockedURI,
         source: event.sourceFile ? `${event.sourceFile}:${event.lineNumber}` : '',
+        policy: event.originalPolicy,
       });
     });
   });

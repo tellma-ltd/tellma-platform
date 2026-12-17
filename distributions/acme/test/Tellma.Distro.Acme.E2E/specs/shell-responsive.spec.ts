@@ -23,13 +23,13 @@ import {
 // its marker shows, the app bar's items are checked cell by cell at 390,
 // 576, 768, 992, 1200 and 1440 px: the mark or the wordmark, Menu alone or
 // grouped with its word, search as an icon after the spacer, in the group,
-// or as a field of at most 280, 440 or 560 px with its keycap from xl, the
+// or as a field of at most 280, 440 or 560 px with its keycap from lg, the
 // 30 px bell and tray, the marker as a circle or a chip, and the session
 // button's avatar, tenant name and user name, with 30 px icon buttons and
-// gaps of 6 px below md and 8 px from md. The pinned bar shows at every
+// gaps of 6 px below sm and 8 px from sm. The pinned bar shows at every
 // width, as pills with the current one first below md; the launcher opens as
-// the sheet, full screen below sm and with the pinned band, below md, and as
-// the panel from md; the session menu opens inside the viewport, and the
+// the full-screen sheet below sm, and as the panel from sm, with the pinned
+// band below md; the session menu opens inside the viewport, and the
 // page never scrolls sideways. The sandbox serves three pins, the routed
 // page's last. A phone width and a desktop width run on each pull request;
 // the rest run nightly.
@@ -102,22 +102,22 @@ async function insideViewport(overlay: Locator, width: number): Promise<void> {
  */
 async function checkAppBar(page: Page, lang: AcmeLanguage, width: number): Promise<void> {
   const bar = page.locator('tm-app-bar');
+  const sm = width >= 576;
   const md = width >= 768;
   const lg = width >= 992;
-  const xl = width >= 1200;
 
-  // --- The wordmark: the 18 px mark below md, the 14 px wordmark from md ---
-  expect((await size(bar.locator('.tm-app-bar__wordmark img'))).height).toBe(md ? 14 : 18);
+  // --- The wordmark: the 18 px mark below sm, the 14 px wordmark from sm ---
+  expect((await size(bar.locator('.tm-app-bar__wordmark img'))).height).toBe(sm ? 14 : 18);
 
-  // --- The gaps: 6 px below md, 8 px from md ---
+  // --- The gaps: 6 px below sm, 8 px from sm ---
   expect(await bar.evaluate((element) => getComputedStyle(element).columnGap)).toBe(
-    md ? '8px' : '6px',
+    sm ? '8px' : '6px',
   );
 
-  // --- Menu: a 30 px icon button below md, grouped with its word from md ---
+  // --- Menu: a 30 px icon button below sm, grouped with its word from sm ---
   await expect(bar.locator('.tm-app-bar__menu')).toBeVisible();
-  expect(await drawn(bar.locator('.tm-app-bar__menu .tm-app-bar__wide'))).toBe(md);
-  if (!md) {
+  expect(await drawn(bar.locator('.tm-app-bar__menu .tm-app-bar__wide'))).toBe(sm);
+  if (!sm) {
     for (const button of ['.tm-app-bar__menu', '.tm-app-bar__narrow-search']) {
       expect(await size(bar.locator(button)), button).toEqual({
         width: 30,
@@ -126,16 +126,16 @@ async function checkAppBar(page: Page, lang: AcmeLanguage, width: number): Promi
     }
   }
 
-  // --- Search: after the spacer below md, the group's icon at md, the field from lg ---
-  expect(await drawn(bar.locator('.tm-app-bar__narrow-search'))).toBe(!md);
-  expect(await drawn(bar.locator('.tm-app-bar__group-search'))).toBe(md && !lg);
-  expect(await drawn(bar.locator('.tm-app-bar__field'))).toBe(lg);
-  expect(await drawn(bar.locator('.tm-app-bar__keycap'))).toBe(xl);
-  if (md && !lg) {
+  // --- Search: after the spacer below sm, the group's icon at sm, the field from md ---
+  expect(await drawn(bar.locator('.tm-app-bar__narrow-search'))).toBe(!sm);
+  expect(await drawn(bar.locator('.tm-app-bar__group-search'))).toBe(sm && !md);
+  expect(await drawn(bar.locator('.tm-app-bar__field'))).toBe(md);
+  expect(await drawn(bar.locator('.tm-app-bar__keycap'))).toBe(lg);
+  if (sm && !md) {
     expect((await size(bar.locator('.tm-app-bar__group'))).height).toBe(30);
   }
-  if (lg) {
-    const most = width >= 1440 ? 560 : xl ? 440 : 280;
+  if (md) {
+    const most = width >= 1440 ? 560 : lg ? 440 : 280;
     expect((await size(bar.locator('.tm-app-bar__field'))).width).toBeLessThanOrEqual(most);
   }
 
@@ -154,22 +154,22 @@ async function checkAppBar(page: Page, lang: AcmeLanguage, width: number): Promi
     expect((await size(slot)).width).toBe(0);
   }
 
-  // --- The sandbox marker: a 24 px circle below md, a chip with its word from md ---
+  // --- The sandbox marker: a 24 px circle below sm, a chip with its word from sm ---
   const marker = bar.locator('.tm-app-bar__marker[data-tm-marker="sandbox"]');
   await expect(marker).toBeVisible();
   await expect(marker).toHaveAccessibleName(new RegExp(SHELL_TEXT[lang].sandbox));
-  if (md) {
+  if (sm) {
     expect((await size(marker.locator('.tm-app-bar__marker-label'))).width).toBeGreaterThan(1);
   } else {
     expect(await size(marker)).toEqual({ width: 24, height: 24 });
   }
 
-  // --- The session button: the avatar, then the tenant's name from md and the user's from xl ---
+  // --- The session button: the avatar, then the tenant's name from sm and the user's from lg ---
   await expect(sessionButton(page, lang)).toBeVisible();
-  expect(await drawn(bar.locator('.tm-app-bar__session .tm-app-bar__tenant'))).toBe(md);
-  expect(await drawn(bar.locator('.tm-app-bar__session .tm-app-bar__user'))).toBe(xl);
-  if (md) {
-    expect((await size(bar.locator('.tm-app-bar__session'))).width).toBe(xl ? 200 : 160);
+  expect(await drawn(bar.locator('.tm-app-bar__session .tm-app-bar__tenant'))).toBe(sm);
+  expect(await drawn(bar.locator('.tm-app-bar__session .tm-app-bar__user'))).toBe(lg);
+  if (sm) {
+    expect((await size(bar.locator('.tm-app-bar__session'))).width).toBeLessThanOrEqual(260);
   }
 }
 
@@ -212,8 +212,8 @@ test.describe('the shell at every width', () => {
         'the page never scrolls sideways',
       ).toBeLessThanOrEqual(width);
 
-      // --- The launcher: the sheet below md, the panel from md ---
-      if (width < 768) {
+      // --- The launcher: the sheet below sm, the panel from sm ---
+      if (width < 576) {
         await page.locator('tm-app-bar .tm-app-bar__narrow-search').click();
         const sheet = page.locator('.tm-launcher__sheet');
         await expect(sheet).toBeVisible();
@@ -226,7 +226,7 @@ test.describe('the shell at every width', () => {
             ]),
           ).toEqual([width, HEIGHT]);
         }
-      } else if (width < 992) {
+      } else if (width < 768) {
         await page.locator('tm-app-bar .tm-app-bar__group-search').click();
       } else {
         await page.keyboard.press('ControlOrMeta+K');

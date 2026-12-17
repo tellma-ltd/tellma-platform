@@ -340,7 +340,9 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
 
     <!-- Row 3: the band, under the progress bar and the status strip, which overlay its top edge. -->
     <div class="tm-details__body">
-      <tm-progress-bar class="tm-details__bar" [active]="controller.holding()" [label]="text('loading')" />
+      <!-- The bar runs over a held record, and from New's click until the create page replaces this one, so New
+           changes the screen in its click's frame however long the router takes to get there. -->
+      <tm-progress-bar class="tm-details__bar" [active]="controller.holding() || running().has(ids().create)" [label]="text('loading')" />
       <div class="tm-details__strip">
         @if (controller.summary(); as summary) {
           <!-- A failed Save's error summary, first in the strip's order. -->
@@ -480,7 +482,7 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       margin: 0;
       padding-inline: var(--page-header-padding-x);
       overflow: hidden;
-      color: var(--text-default);
+      color: var(--text-body);
       text-overflow: ellipsis;
       white-space: nowrap;
     }
@@ -730,12 +732,21 @@ export class TmDetailsFrame implements OnInit {
 
   /**
    * The crumb: the entity's plural label, linking to the list the record
-   * was opened from, on the page last read, else to its search page; none
-   * on a source page.
+   * was opened from, on the page last read, else to its search page; on a
+   * source page, its own crumb, if any.
    */
   protected readonly crumb = computed(() => {
     const source = this.controller.source();
-    if (!this.controller.routed || source.kind !== 'details') {
+    if (!this.controller.routed) {
+      // A source page's own crumb, such as a studio's link back to its record's page, named by the record unless it says.
+      const own = this.controller.ɵcrumb();
+      if (own === null) {
+        return null;
+      }
+      const title = this.controller.title;
+      return { label: computed(() => own.label ?? title().text), url: this.#injector.get(Router).parseUrl(own.url) };
+    }
+    if (source.kind !== 'details') {
       return null;
     }
     // Spec 0031 §12.2: the list's canonical URL, which carries its query.
@@ -807,10 +818,10 @@ export class TmDetailsFrame implements OnInit {
       icons.register(Object.fromEntries(missing));
     }
 
-    // --- The document title names the record (spec 0031 §5.1); a picker's modal leaves the page's title ---
+    // --- The document title names the record (spec 0031 §5.1), or the source's own; a picker's modal leaves the page's title ---
     if (!this.picker) {
       const titles = inject(TmTitleStrategy);
-      titles.ɵsetPageTitle(this, computed(() => controller.title().text));
+      titles.ɵsetPageTitle(this, computed(() => controller.source().pageTitle?.() ?? controller.title().text));
       inject(DestroyRef).onDestroy(() => titles.ɵsetPageTitle(this, null));
     }
 
@@ -904,11 +915,11 @@ export class TmDetailsFrame implements OnInit {
           shortcut: 'F2',
           enabled: this.editEnabled,
           disabledReason: computed(() => (viewing() ? controller.editReason() : null)),
-          invoke: (_args, origin) => {
+          invoke: async (_args, origin) => {
             controller.edit();
             // Spec 0031 §18: how users enter edit mode, sampled.
             this.#injector.get(TmTelemetry).event('tm.details.edit', { via: origin }, { sampled: true });
-            return Promise.resolve({ outcome: 'done' });
+            return { outcome: 'done' };
           },
         });
       }
@@ -955,9 +966,9 @@ export class TmDetailsFrame implements OnInit {
         group: 'primary',
         order: 25,
         enabled: viewing,
-        invoke: () => {
+        invoke: async () => {
           controller.refresh();
-          return Promise.resolve({ outcome: 'done' });
+          return { outcome: 'done' };
         },
       });
     }

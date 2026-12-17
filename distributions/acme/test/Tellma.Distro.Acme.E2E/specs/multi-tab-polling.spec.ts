@@ -3,17 +3,18 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { BrowserContext } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { signInAs, tmE2eHost, warmUp } from '@tellma/core-testing/e2e';
 
 import { ACME_PRINCIPALS, expect, test } from '../support/acme';
 import {
   type SentSync,
+  expectVisibility,
   hubLock,
   launchRealTabs,
   openTab,
   recordSyncs,
-  visibility,
+  tabsShape,
   watchHub,
 } from '../support/tabs';
 
@@ -21,7 +22,8 @@ import {
 // syncs the tenant every 60 s while one of the tenant's tabs is visible, its
 // own or a follower's, and not at all while none is. The tabs are real tabs
 // of one window, which a hidden tab's timers throttle in, and the flow waits
-// out whole minutes, so it runs nightly, in the English project alone.
+// out whole minutes, so it runs nightly, in the English project alone, on
+// Linux and on Windows.
 
 /** The tenant the tabs show. */
 const TENANT = 1;
@@ -86,8 +88,13 @@ function onePollApart(
 test.describe('realtime off', () => {
   test('the leader polls every 60 s while one of its tabs is visible, and never while none is @nightly', async () => {
     test.setTimeout(12 * 60_000);
+    // On the Windows runner a real tab brought to the front has sometimes left the other tab
+    // visible too, as if each had a window of its own: a failed wait on a tab's visibility reports
+    // each tab's window and visibility record first, and a run notes the tabs' shape as it ends.
     const origin = tmE2eHost().origin;
     const tabs = await launchRealTabs();
+    // The flow's tabs, by name, as they open.
+    const named: Record<string, Page> = {};
     try {
       const { context } = tabs;
       await realtimeOff(context);
@@ -96,19 +103,23 @@ test.describe('realtime off', () => {
 
       // --- The leader: the first tab; a follower opens in front of it ---
       const leader = context.pages()[0] ?? (await context.newPage());
+      named['leader'] = leader;
       const leaderHub = watchHub(leader);
       // The tabs tester, whose preferences no long flow writes, so no other flow's write moves the
       // tags a hidden tab's answer reports.
       await signInAs(leader, ACME_PRINCIPALS.tabs);
       await warmUp(leader, `${origin}/1`);
       const follower = await openTab(context, `${origin}/1`);
+      named['follower'] = follower.page;
       await expect.poll(async () => (await hubLock(follower.page, TENANT)).waiting).toBe(1);
 
       // --- The leader in front: it polls once a minute ---
-      await leader.bringToFront();
-      await expect.poll(() => visibility(leader)).toBe('visible');
-      await expect.poll(() => visibility(follower.page)).toBe('hidden');
+      // Each phase's clock starts before its tab comes to the front: the tab acts on the change at
+      // once, so a sync it sends then may land before the flow has read the visibility it waits for.
       const shown = Date.now();
+      await leader.bringToFront();
+      await expectVisibility(tabs, leader, 'visible', named);
+      await expectVisibility(tabs, follower.page, 'hidden', named);
       await expect
         .poll(() => since(shown).length, { timeout: 2 * POLL_MS + 30_000, intervals: [1_000] })
         .toBeGreaterThanOrEqual(2);
@@ -118,16 +129,17 @@ test.describe('realtime off', () => {
 
       // --- Another tab in front: no tab of the tenant is visible, and nothing polls ---
       const blank = await context.newPage();
-      await expect.poll(() => visibility(leader)).toBe('hidden');
-      await expect.poll(() => visibility(follower.page)).toBe('hidden');
+      named['blank'] = blank;
+      await expectVisibility(tabs, leader, 'hidden', named);
+      await expectVisibility(tabs, follower.page, 'hidden', named);
       const hidden = Date.now();
       await blank.waitForTimeout(QUIET_MS);
       expect(since(hidden), 'no sync while every tab of the tenant is hidden').toEqual([]);
 
       // --- The follower in front: its probe gets the overdue poll at once, then one a minute ---
-      await follower.page.bringToFront();
-      await expect.poll(() => visibility(follower.page)).toBe('visible');
       const returned = Date.now();
+      await follower.page.bringToFront();
+      await expectVisibility(tabs, follower.page, 'visible', named);
       await expect
         .poll(() => since(returned).length, { timeout: POLL_MS + 30_000, intervals: [1_000] })
         .toBeGreaterThanOrEqual(2);
@@ -141,6 +153,7 @@ test.describe('realtime off', () => {
       expect(leaderHub.opened()).toBe(0);
       expect(follower.hub.opened()).toBe(0);
     } finally {
+      test.info().annotations.push({ type: 'tabs', description: await tabsShape(tabs, named) });
       await tabs.close();
     }
     expect(tabs.csp.violations(), 'no page violated the content security policy').toEqual([]);

@@ -121,6 +121,16 @@ namespace Tellma.Core.AspNetCore.Observability
             Message = "The post-sign-in landing could not read the user's tenant memberships; the sign-in returns to the root, where the application decides.")]
         public static partial void BffLandingFailed(ILogger logger, Exception exception);
 
+        /// <summary>A sign-in's callback failed, so the browser returns to the application without a new session.</summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="error">The protocol error the identity server answered, or <c>none</c>.</param>
+        /// <param name="exception">The failure.</param>
+        [LoggerMessage(
+            EventName = "BffSignInFailed",
+            Level = LogLevel.Warning,
+            Message = "A sign-in's callback failed (protocol error {Error}); the browser returns to the application without a new session.")]
+        public static partial void BffSignInFailed(ILogger logger, string error, Exception? exception);
+
         /// <summary>A global sign-out could not reach the identity server's end-session endpoint, so it signed out locally.</summary>
         /// <param name="logger">The logger.</param>
         /// <param name="exception">The failure; null when the identity server's metadata names no end-session endpoint.</param>

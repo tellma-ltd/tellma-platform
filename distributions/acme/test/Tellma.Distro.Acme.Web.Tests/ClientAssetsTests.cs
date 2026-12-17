@@ -138,7 +138,19 @@ namespace Tellma.Distro.Acme.Web.Tests
 
             // --- The keys alone, the platform's first: Acme registers none of its own yet ---
             using var core = JsonDocument.Parse(emit.Chunk("core-"));
-            Assert.Equal(["core.assignments-to-me", "core.assignments-by-me", "core.recents"], core.RootElement.GetProperty("widgetTypes").EnumerateArray().Select(static key => key.GetString()));
+            Assert.Equal(["core.assignments-to-me", "core.assignments-by-me", "core.recents", "core.report"], core.RootElement.GetProperty("widgetTypes").EnumerateArray().Select(static key => key.GetString()));
+        }
+
+        [Fact]
+        public async Task The_emit_lists_the_credit_exposure_report_with_its_route_and_parameters()
+        {
+            using AcmeEmit emit = await AcmeEmit.RunAsync(TestContext.Current.CancellationToken);
+
+            // --- Acme's one coded report, on its own route under its own securable, exported by the platform; the emit orders each object's members ---
+            using var core = JsonDocument.Parse(emit.Chunk("core-"));
+            JsonElement report = Assert.Single(core.RootElement.GetProperty("codedReports").EnumerateArray());
+            using var expected = JsonDocument.Parse(/*lang=json,strict*/ """{"key":"acme-credit-exposure","feature":"acme","route":"acme-reports/credit-exposure","securable":["acme.CreditExposureReport","Read"],"kind":"Summary","titleKey":"Acme_Report_CreditExposure","export":"Platform","parameters":[{"key":"AsOf","type":"Date","required":true,"hasDefault":true,"labelKey":"Acme_Report_CreditExposure_AsOf"},{"key":"Customer","type":"Numeric","integer":true,"entity":"acme.Customer","required":false,"hasDefault":false,"labelKey":"Acme_Report_CreditExposure_Customer"}]}""");
+            Assert.True(JsonElement.DeepEquals(expected.RootElement, report), report.GetRawText());
         }
 
         /// <summary>Runs an emit under a culture, restoring the caller's cultures after it.</summary>

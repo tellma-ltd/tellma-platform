@@ -33,8 +33,11 @@
   scrollbar-gutter: stable;
 }
 
+/* The lattice keeps the page's inset from the list's edges, inside the
+   scroll area. */
 .tm-tiles__canvas {
   position: relative;
+  margin: var(--tm-tiles-inset, 0);
 }
 
 .tm-tiles__line {
@@ -107,8 +110,12 @@
   background: var(--tiles-hover-bg);
 }
 
-/* The active tile: the active-row tint under an accent bar at inline-start. */
-.tm-tiles__item--active {
+/* The active tile: an accent bar at inline-start, always, which marks the
+   tile last moved to or opened; and the active-row tint under it only
+   while the keys move it: the list holds focus, or its page says its keys
+   drive the list from where focus rests (`tm-tiles--keyed` on the host). */
+:host(:focus-within) .tm-tiles__item--active,
+:host(.tm-tiles--keyed) .tm-tiles__item--active {
   background: var(--tiles-active-bg);
 }
 

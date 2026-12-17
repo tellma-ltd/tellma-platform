@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The standard reports' documents, under fixed logical names the seeds read them by. -->
+    <EmbeddedResource Include="Reports\sales-by-center.json" LogicalName="Tellma.Distro.Acme.Reports.sales-by-center.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The unit tests drive the sample step's name slots and key filters directly. -->
     <InternalsVisibleTo Include="Tellma.Distro.Acme.Web.Tests" />
   </ItemGroup>

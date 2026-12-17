@@ -128,7 +128,7 @@ describe('the shell frame', () => {
       expect(written()).toEqual({ 'wordmark-on-dark': '', 'wordmark-on-light': '', 'mark-on-dark': '', 'mark-on-light': '' });
     });
 
-    it("give the bar's wordmark its file's box whether or not the file has loaded, and the mark's below md", async () => {
+    it("give the bar's wordmark its file's box whether or not the file has loaded, and the mark's below sm", async () => {
       const viewport = [window.innerWidth, window.innerHeight] as const;
       try {
         // The unit runner serves no brand file, so the image may be loading or failed: the box comes from the ratio alone.
@@ -141,7 +141,11 @@ describe('the shell frame', () => {
         await page.viewport(1000, 900);
         await tmSettleUntil(() => box()[1] === 14, 'the wordmark lays out');
         expect(box()).toEqual([70, 14]);
-        await page.viewport(600, 900);
+        // The wordmark holds down to sm, and the mark takes over just below it.
+        await page.viewport(576, 900);
+        await tmSettleUntil(() => box()[1] === 14, 'the wordmark lays out at sm');
+        expect(box()).toEqual([70, 14]);
+        await page.viewport(575, 900);
         await tmSettleUntil(() => box()[1] === 18, 'the mark lays out');
         expect(box()).toEqual([18, 18]);
       } finally {

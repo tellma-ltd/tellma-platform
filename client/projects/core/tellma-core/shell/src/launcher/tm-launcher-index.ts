@@ -18,7 +18,10 @@ import { tmSearchNormalize } from '@tellma/core/search-normalize';
 // - prefix: every query token starts a word of one term, in any order;
 // - contains: every token of two or more characters occurs in one term.
 //
-// A candidate's best term decides its class. An Arabic word of four or more
+// A candidate's best term decides its class. Within a class, a candidate
+// whose label or title matched comes before one found only through a
+// synonym, so a page whose synonym is another page's title never ranks
+// above the page that bears it. An Arabic word of four or more
 // letters that starts with "ال" also counts without it, so "عملاء" starts
 // "العملاء". The rows a query shows are capped at 50, the first three
 // prefix-class entities that may be created each followed by a create row.
@@ -61,8 +64,10 @@ export interface TmLauncherCandidate {
   readonly icon: string;
   /** The muted line beside its label: an entry's section, "Pinned" or "Recently visited"; `null` for none. */
   readonly description: string | null;
-  /** The texts it is found by, as displayed: the label first. */
+  /** The labels and titles it is found by, as displayed: the label first. */
   readonly terms: readonly string[];
+  /** The other names it is found by, never shown, which rank below its labels and titles; none for a pin or a recent page. */
+  readonly synonyms: readonly string[];
   /** An entity's create page and that row's label, when the user may create one; else `null`. */
   readonly create: { readonly href: string; readonly label: string } | null;
 }
@@ -73,6 +78,8 @@ interface TmIndexedTerm {
   readonly text: string;
   /** Its words, each word's "ال" variant beside it. */
   readonly words: readonly string[];
+  /** Whether it is a synonym rather than a label or title. */
+  readonly synonym: boolean;
 }
 
 /** A candidate in the index. */
@@ -197,10 +204,12 @@ export function tmLauncherCandidates(sources: TmLauncherSources): TmLauncherCand
   // --- The entries, in the registry's order ---
   for (const entry of sources.entries) {
     const own = sources.terms(entry, language);
-    const terms = [own.label, ...own.synonyms];
+    const terms = [own.label];
+    const synonyms = [...own.synonyms];
     if (language !== 'en') {
       const english = sources.terms(entry, 'en');
-      terms.push(english.label, ...english.synonyms);
+      terms.push(english.label);
+      synonyms.push(...english.synonyms);
     }
     candidates.push({
       kind: 'entry',
@@ -210,6 +219,7 @@ export function tmLauncherCandidates(sources: TmLauncherSources): TmLauncherCand
       icon: entry.icon,
       description: entry.section === undefined ? null : (sources.sections.get(entry.section) ?? null),
       terms,
+      synonyms,
       create: entry.createHref !== null && entry.entity !== undefined ? { href: entry.createHref, label: sources.createLabel(entry.entity) } : null,
     });
   }
@@ -220,13 +230,13 @@ export function tmLauncherCandidates(sources: TmLauncherSources): TmLauncherCand
     pinHrefs.add(href);
     if (sources.entry(href) === undefined) {
       const icon = sources.entry(href.split(/[?#]/, 1)[0]!)?.icon ?? 'pin';
-      pins.push({ kind: 'pin', key: `pin:${id}`, href, label, icon, description: sources.pinned, terms: [label, title], create: null });
+      pins.push({ kind: 'pin', key: `pin:${id}`, href, label, icon, description: sources.pinned, terms: [label, title], synonyms: [], create: null });
     }
   }
   const recents: TmLauncherCandidate[] = [];
   for (const { url, title, icon } of sources.recents) {
     if (sources.entry(url) === undefined && !pinHrefs.has(url)) {
-      recents.push({ kind: 'recent', key: `recent:${url}`, href: url, label: title, icon, description: sources.recent, terms: [title], create: null });
+      recents.push({ kind: 'recent', key: `recent:${url}`, href: url, label: title, icon, description: sources.recent, terms: [title], synonyms: [], create: null });
     }
   }
   candidates.push(...pins.sort(byLabel), ...recents.sort(byLabel));
@@ -248,8 +258,9 @@ export function tmLauncherIndex(candidates: readonly TmLauncherCandidate[]): TmL
   // A fold's fixed steps cost more than its characters, so the terms fold
   // joined. Folding acts on each character alone and keeps the joiner, so
   // each part is its term's fold but for the spaces at its ends. A term
-  // that holds the joiner itself folds alone.
-  const raw = candidates.flatMap((candidate) => candidate.terms);
+  // that holds the joiner itself folds alone. Each candidate's labels and
+  // titles come before its synonyms.
+  const raw = candidates.flatMap((candidate) => [...candidate.terms, ...candidate.synonyms]);
   let folded = tmSearchNormalize(raw.join(JOINER)).split(JOINER);
   if (folded.length !== raw.length) {
     folded = raw.map((term) => tmSearchNormalize(term));
@@ -259,9 +270,11 @@ export function tmLauncherIndex(candidates: readonly TmLauncherCandidate[]): TmL
   let at = 0;
   for (const candidate of candidates) {
     const terms: TmIndexedTerm[] = [];
-    for (let i = 0; i < candidate.terms.length; i++) {
+    const count = candidate.terms.length + candidate.synonyms.length;
+    for (let i = 0; i < count; i++) {
       const text = folded[at++]!.trim();
-      // A candidate has a handful of terms, so a scan beats a set.
+      // A candidate has a handful of terms, so a scan beats a set. A
+      // synonym that folds to one of its labels counts as the label.
       if (text === '' || terms.some((indexed) => indexed.text === text)) {
         continue;
       }
@@ -272,7 +285,7 @@ export function tmLauncherIndex(candidates: readonly TmLauncherCandidate[]): TmL
           words.push(word.slice(ARTICLE.length));
         }
       }
-      terms.push({ text, words });
+      terms.push({ text, words, synonym: i >= candidate.terms.length });
     }
     entries.push({ candidate, terms });
   }
@@ -291,8 +304,9 @@ export function tmLauncherTokens(query: string): readonly string[] {
 }
 
 /**
- * The candidates a query matches, prefix matches first, each class in the
- * index's order.
+ * The candidates a query matches, prefix matches first. Within each class,
+ * the candidates a label or title matched come first, then those only a
+ * synonym matched, each group in the index's order.
  *
  * @param index - The index.
  * @param tokens - The query's tokens, from {@link tmLauncherTokens}.
@@ -305,16 +319,25 @@ export function tmLauncherMatch(index: TmLauncherIndex, tokens: readonly string[
   // A one-character token takes part in a prefix match only: on its own, it
   // would make every term that holds the letter a contains match.
   const long = tokens.filter((token) => token.length >= 2);
-  const prefix: TmLauncherMatch[] = [];
-  const contains: TmLauncherMatch[] = [];
+  // The four tiers, best first: a prefix match on a label or title, a
+  // prefix match on a synonym alone, then the same two for contains.
+  const tiers: TmLauncherMatch[][] = [[], [], [], []];
   for (const { candidate, terms } of index.entries) {
-    if (terms.some((term) => tokens.every((token) => term.words.some((word) => word.startsWith(token))))) {
-      prefix.push({ candidate, match: 'prefix' });
-    } else if (long.length > 0 && terms.some((term) => long.every((token) => term.text.includes(token)))) {
-      contains.push({ candidate, match: 'contains' });
+    // The best tier any term reaches; a synonym's tier is one below its label's.
+    let best = tiers.length;
+    for (const term of terms) {
+      const below = term.synonym ? 1 : 0;
+      if (best > below && tokens.every((token) => term.words.some((word) => word.startsWith(token)))) {
+        best = below;
+      } else if (best > 2 + below && long.length > 0 && long.every((token) => term.text.includes(token))) {
+        best = 2 + below;
+      }
+    }
+    if (best < tiers.length) {
+      tiers[best]!.push({ candidate, match: best < 2 ? 'prefix' : 'contains' });
     }
   }
-  return [...prefix, ...contains];
+  return tiers.flat();
 }
 
 /**

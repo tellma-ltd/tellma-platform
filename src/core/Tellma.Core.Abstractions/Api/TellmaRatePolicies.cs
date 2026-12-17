@@ -46,6 +46,13 @@ namespace Tellma.Core.Abstractions.Api
         /// </summary>
         public const string Reports = "tellma-reports";
 
+        /// <summary>
+        ///     Test messages one user sends themselves per hour across tenants, a fixed window, ahead of
+        ///     <see cref="User" /> and <see cref="Tenant" />: each one is a real message to an address
+        ///     the user set and nobody verified, sent outside the outbox.
+        /// </summary>
+        public const string TestNotifications = "tellma-test-notifications";
+
         /// <summary>Client telemetry batches per minute of one user, a sliding window apart from <see cref="User" />.</summary>
         public const string Telemetry = "tellma-telemetry";
 

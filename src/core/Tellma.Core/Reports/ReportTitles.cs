@@ -16,7 +16,9 @@ namespace Tellma.Core.Reports
     // name. Each language pack orders and separates the two parts its own way; the result is cut to
     // the title's 255 characters. A root the model does not name (the validator refuses it) renders
     // as the name itself, so the default never fails the save that the validator will refuse anyway.
-    /// <summary>Renders a stored report's default title in a tenant's content languages.</summary>
+    // §11.3: a coded report's result without a title takes its title key's text, in the same slot's
+    // language, so an export's file stem and its job label always have one.
+    /// <summary>Renders a stored report's default title, and a coded report's keyed title, in a tenant's content languages.</summary>
     /// <param name="texts">The composed features' shared resources, whose default-title text renders.</param>
     /// <param name="labels">The labels by convention, which render the root's plural label.</param>
     /// <param name="negotiator">The localization negotiator, which builds each slot's localization.</param>
@@ -28,6 +30,9 @@ namespace Tellma.Core.Reports
 
         /// <summary>The most characters a title holds.</summary>
         public const int MaxLength = 255;
+
+        /// <summary>The most characters a description holds.</summary>
+        public const int MaxDescriptionLength = 1024;
 
         /// <summary>The most content slots a multilingual text group has.</summary>
         public const int MaxSlots = 3;
@@ -50,26 +55,8 @@ namespace Tellma.Core.Reports
         {
             ArgumentOutOfRangeException.ThrowIfNegative(slot);
 
-            // --- The slot's language: its tenant language, negotiated as a preference over nothing else ---
-            IDisposable? scope = null;
-            if (settings is not null && slot < settings.Languages.Count && settings.Languages[slot] is LanguageInfo language)
-            {
-                LocalizationContext localization = negotiator.Negotiate(new NegotiationInput(
-                    AcceptLanguage: null,
-                    CalendarHeader: null,
-                    TimeZoneHeader: null,
-                    PreferredLanguage: language.Code,
-                    PreferredCalendar: null,
-                    PreferredTimeZone: null,
-                    PreferredRegion: null,
-                    MessageLanguage: null,
-                    MessageCalendar: null,
-                    settings));
-                scope = LocalizationScope.Enter(localization);
-            }
-
-            // --- The text, in that language ---
-            using (scope)
+            // --- The text, in the slot's language ---
+            using (Enter(settings, slot))
             {
                 string entity = Entity(root);
                 Dictionary<string, object?> arguments = new(StringComparer.Ordinal)
@@ -82,19 +69,83 @@ namespace Tellma.Core.Reports
             }
         }
 
+        /// <summary>A coded report's title: its title key's text in one content slot's tenant language.</summary>
+        /// <param name="titleKey">The string resource key of the title.</param>
+        /// <param name="settings">The tenant's settings, whose languages name each slot's language; null for the current culture.</param>
+        /// <param name="slot">The zero-based content slot.</param>
+        /// <returns>The title, at most 255 characters; the key itself when no resource has it.</returns>
+        public string Keyed(string titleKey, TenantSettings? settings, int slot)
+        {
+            ArgumentNullException.ThrowIfNull(titleKey);
+            ArgumentOutOfRangeException.ThrowIfNegative(slot);
+            using (Enter(settings, slot))
+            {
+                return Cut(texts.Render(titleKey) ?? titleKey);
+            }
+        }
+
+        /// <summary>A standard report's description: its description key's text in one content slot's tenant language.</summary>
+        /// <param name="descriptionKey">The string resource key of the description.</param>
+        /// <param name="settings">The tenant's settings, whose languages name each slot's language; null for the current culture.</param>
+        /// <param name="slot">The zero-based content slot.</param>
+        /// <returns>The description, at most 1024 characters; the key itself when no resource has it.</returns>
+        public string KeyedDescription(string descriptionKey, TenantSettings? settings, int slot)
+        {
+            ArgumentNullException.ThrowIfNull(descriptionKey);
+            ArgumentOutOfRangeException.ThrowIfNegative(slot);
+            using (Enter(settings, slot))
+            {
+                return Cut(texts.Render(descriptionKey) ?? descriptionKey, MaxDescriptionLength);
+            }
+        }
+
         /// <summary>Cuts a text to a title's length, never between the two halves of a surrogate pair.</summary>
         /// <param name="text">The text.</param>
         /// <returns>The text, at most 255 characters.</returns>
         internal static string Cut(string text)
         {
+            return Cut(text, MaxLength);
+        }
+
+        /// <summary>Cuts a text to a length, never between the two halves of a surrogate pair.</summary>
+        /// <param name="text">The text.</param>
+        /// <param name="maxLength">The most characters the result holds.</param>
+        /// <returns>The text, at most <paramref name="maxLength" /> characters.</returns>
+        private static string Cut(string text, int maxLength)
+        {
             ArgumentNullException.ThrowIfNull(text);
-            if (text.Length <= MaxLength)
+            if (text.Length <= maxLength)
             {
                 return text;
             }
 
-            int length = char.IsHighSurrogate(text[MaxLength - 1]) ? MaxLength - 1 : MaxLength;
+            int length = char.IsHighSurrogate(text[maxLength - 1]) ? maxLength - 1 : maxLength;
             return text[..length];
+        }
+
+        /// <summary>Enters a content slot's tenant language, negotiated as a preference over nothing else.</summary>
+        /// <param name="settings">The tenant's settings; null for the current culture.</param>
+        /// <param name="slot">The zero-based content slot.</param>
+        /// <returns>The scope to leave; null when the slot names no tenant language, which keeps the current culture.</returns>
+        private IDisposable? Enter(TenantSettings? settings, int slot)
+        {
+            if (settings is null || slot >= settings.Languages.Count || settings.Languages[slot] is not LanguageInfo language)
+            {
+                return null;
+            }
+
+            LocalizationContext localization = negotiator.Negotiate(new NegotiationInput(
+                AcceptLanguage: null,
+                CalendarHeader: null,
+                TimeZoneHeader: null,
+                PreferredLanguage: language.Code,
+                PreferredCalendar: null,
+                PreferredTimeZone: null,
+                PreferredRegion: null,
+                MessageLanguage: null,
+                MessageCalendar: null,
+                settings));
+            return LocalizationScope.Enter(localization);
         }
 
         /// <summary>The root's plural label, or the root's name when the model does not name it.</summary>

@@ -14,11 +14,19 @@ import {
   gridRows,
   highlighted,
   pressUntilFocused,
+  rendered,
   searchField,
   settleRead,
   settled,
 } from '../support/search';
 import { closeHeld, holdPreferenceWrites } from '../support/shell';
+import {
+  IMPORT_CODES,
+  TRANSFER_TEXT,
+  importButton,
+  importDialog,
+  isPost,
+} from '../support/transfer';
 
 // The search page by keyboard alone (spec 0030 §6, §19): a printable key
 // typed on the page searches, the arrows move the highlight from the field,
@@ -79,6 +87,8 @@ test.describe('keyboard only', () => {
     for (let press = 0; press < 25; press++) {
       await page.keyboard.press('ArrowDown');
     }
+    // The row is read once the last key's move has rendered, never the row before it.
+    await rendered(page);
     await expect(highlighted(page)).toHaveCount(1);
     await expect(highlighted(page)).toBeInViewport();
     const code = await codeOf(page, highlighted(page));
@@ -110,8 +120,8 @@ test.describe('keyboard only', () => {
       await closeHeld(page);
     });
 
-    // Quarantined: on the Linux runner the flow sometimes waits a minute for a response and fails
-    // with its page already closed.
+    // Quarantined: main and chunk-*.js ERR_ABORTED boot stall on the Linux runner, seen in chromium;
+    // the app never boots, so the flow waits a minute for its read and fails with its page closed.
     test("Alt+ArrowDown opens a header's filter, and the editor's handles move a column @quarantine", async ({
       page,
       lang,
@@ -166,13 +176,13 @@ test.describe('keyboard only', () => {
   });
 
   test.describe('the selection', () => {
-    /** The customer the flow deactivates, by its id, once known. */
-    let bulkId: number | null = null;
+    /** The customers the flow deactivates, by their ids, once known: the ones its write carried. */
+    let bulkIds: readonly number[] | null = null;
     /** The `Tellma-Client` header the app sends, which a direct call to the API needs. */
     let client: string | null = null;
 
     test.beforeEach(async ({ page, cast }) => {
-      bulkId = null;
+      bulkIds = null;
       client = null;
       page.on('request', (request) => {
         client ??= request.headers()['tellma-client'] ?? null;
@@ -184,14 +194,14 @@ test.describe('keyboard only', () => {
 
     // However the flow ends, its customer is active again.
     test.afterEach(async ({ page }) => {
-      if (bulkId !== null && client !== null) {
+      if (bulkIds !== null && client !== null) {
         const response = await page.context().request.post('/2/api/web/customers/activate', {
           headers: {
             'Content-Type': 'application/json',
             'Tellma-Client': client,
           },
           data: JSON.stringify({
-            ids: [bulkId],
+            ids: bulkIds,
             returnEntities: false,
           }),
         });
@@ -199,9 +209,7 @@ test.describe('keyboard only', () => {
       }
     });
 
-    // Quarantined: on the Linux runner the highlighted row is sometimes the next one, not the one
-    // the flow expects, in both languages.
-    test('Space selects the highlighted row, and its Actions menu deactivates it, then activates it again @quarantine', async ({
+    test('Space selects the highlighted row, and its Actions menu deactivates it, then activates it again', async ({
       page,
       lang,
     }) => {
@@ -215,6 +223,9 @@ test.describe('keyboard only', () => {
       for (let press = 0; press <= BULK_ROW[lang]; press++) {
         await page.keyboard.press('ArrowDown');
       }
+      // The row is read once the highlight shows on the flow's row, never the row before it. Its
+      // aria-rowindex counts from 1 and the header row first.
+      await expect(highlighted(page)).toHaveAttribute('aria-rowindex', String(BULK_ROW[lang] + 2));
       await expect(highlighted(page)).toHaveCount(1);
       // The row's key in the grid, and its id from its link to its details page.
       const bulkKey = await highlighted(page).getAttribute('data-tm-key');
@@ -252,10 +263,12 @@ test.describe('keyboard only', () => {
             response.request().method() === 'POST' &&
             new URL(response.url()).pathname === `/2/api/web/customers/${verb}`,
         );
-        // From here on the clean-up reactivates the customer, however the flow ends.
-        bulkId = id;
+        // From here on the clean-up reactivates the customer, however the flow ends: the one the
+        // write carried, once it is known, so a wrong row never stays inactive.
+        bulkIds = [id];
         await chooseMenuItem(page, action);
         const response = await written;
+        bulkIds = (response.request().postDataJSON() as { ids?: number[] }).ids ?? bulkIds;
         expect(response.ok(), `the ${verb} write`).toBe(true);
         // The write carries the highlighted row alone.
         expect(response.request().postDataJSON()).toEqual(expect.objectContaining({ ids: [id] }));
@@ -265,10 +278,72 @@ test.describe('keyboard only', () => {
         await settled(page);
         await expect(highlighted(page)).toHaveAttribute('data-tm-key', bulkKey!);
       }
-      bulkId = null;
+      bulkIds = null;
     });
   });
 
-  // The import dialog arrives with the export and import checkpoint (spec 0030 §13.3).
-  test.fixme('an import runs by keyboard alone', async () => {});
+  test('an import runs by keyboard alone, from the Export menu to Done', async ({
+    page,
+    lang,
+    cast,
+  }, testInfo) => {
+    const text = TRANSFER_TEXT[lang];
+    const code = IMPORT_CODES.keyboard[lang];
+    // Export for import and Import need the customers' create-and-edit permission, which the
+    // editor holds and the Arabic project's user, a sales representative, lacks.
+    await signInAs(page, cast.editor);
+    // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
+    await warmUp(page, '/1');
+    await settleRead(page, 'customers', () =>
+      page.goto(`/2/customers?view=grid&q=${encodeURIComponent(code)}`),
+    );
+    await expect(gridRows(page)).toHaveCount(1);
+
+    // --- Tab reaches Export; Enter opens its menu, and Export for import downloads the file ---
+    await pressUntilFocused(page, 'Tab', 'tm-search-host [data-tm-export]');
+    await page.keyboard.press('Enter');
+    const download = page.waitForEvent('download');
+    await chooseMenuItem(page, text.exportForImport);
+    const file = testInfo.outputPath(`${code}.xlsx`);
+    await (await download).saveAs(file);
+
+    // --- Tab reaches Import; Enter opens the dialog ---
+    await pressUntilFocused(page, 'Tab', 'tm-search-host [data-tm-import]');
+    await page.keyboard.press('Enter');
+    const dialog = importDialog(page);
+    await expect(dialog).toHaveAttribute('data-step', 'file');
+
+    // --- Tab reaches the drop zone, and Enter opens the file picker ---
+    // The chooser is awaited before the Tabs, which open none: the browser intercepts the picker
+    // only once that interception is on, and Enter's click on the file input follows at once.
+    const chooser = page.waitForEvent('filechooser');
+    await pressUntilFocused(page, 'Tab', 'tm-import-dialog tm-dropzone');
+    await page.keyboard.press('Enter');
+    await (await chooser).setFiles(file);
+    await expect(dialog).toHaveAttribute('data-step', 'check');
+
+    // --- Tab reaches the mode, and the arrows choose Update existing rows ---
+    await pressUntilFocused(page, 'Tab', 'tm-import-dialog [data-tm-import-mode]');
+    const update = dialog.getByRole('radio', { name: text.update });
+    // Insert is checked first and Update comes next, so one ArrowDown checks it; the arrows
+    // move by Up and Down alike in either direction. One press, never a loop that presses until
+    // Update reads checked: the check renders a frame after the key, so an early read would
+    // press again and move past it.
+    await page.keyboard.press('ArrowDown');
+    await expect(update).toBeChecked();
+
+    // --- Tab reaches Import, and Enter imports: the customer's own values go back unchanged ---
+    await pressUntilFocused(page, 'Tab', 'tm-import-dialog [data-tm-import-run]');
+    const imported = page.waitForResponse((response) => isPost(response, 2, 'customers/import'));
+    await page.keyboard.press('Enter');
+    const response = await imported;
+    expect(response.ok(), `the import: ${response.status()}`).toBe(true);
+
+    // --- The result step; Tab reaches Done, and Enter closes the dialog, focus back on Import ---
+    await expect(dialog).toHaveAttribute('data-step', 'result');
+    await pressUntilFocused(page, 'Tab', 'tm-import-dialog [data-tm-import-done]');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect(importButton(page)).toBeFocused();
+  });
 });

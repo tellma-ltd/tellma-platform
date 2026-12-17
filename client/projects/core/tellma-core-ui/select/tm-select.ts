@@ -99,7 +99,10 @@ import { TmSelectBase } from './tm-select-base';
       (attach)="anchored.handleAttach()"
     >
       <ng-template ngComboboxPopup [combobox]="cb">
-        <div class="tm-select__panel">
+        <!-- A press inside the panel must not take focus from the trigger: a
+             pointer pick then leaves focus where a keyboard pick does, and the
+             panel's removal on commit cannot drop it on the page's body. -->
+        <div class="tm-select__panel" (mousedown)="$event.preventDefault()">
           <ul
             ngListbox
             ngComboboxWidget
@@ -286,6 +289,13 @@ export class TmSelect<T>
         this.value.set(newValue);
         this.selectionChange.emit(newValue);
       }
+    }
+    // A pick made while focus sits inside the panel (a click that moved
+    // focus to a row, as an assistive technology's can) hands focus back to
+    // the trigger before the panel goes, so it never falls to the body.
+    const panel = this.listbox()?.element;
+    if (panel?.contains(panel.ownerDocument.activeElement)) {
+      this.focus();
     }
     // Activation fires whether or not the value changed: same-value
     // reselection closes with no special case.

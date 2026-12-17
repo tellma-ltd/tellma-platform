@@ -648,6 +648,25 @@ namespace Tellma.Core.Tests.Data.Queries
         }
 
         [Fact]
+        public void A_rows_query_compiles_under_the_version_its_options_name_and_refuses_one_this_engine_does_not_compile()
+        {
+            DataBatch batch = _harness.Batch();
+            QuerySpec spec = new() { Root = Entity("qx.Gadget"), Select = "Name, sum(Price)", Aggregate = true, Measures = "sum(Price) / count()", OrderBy = "Name" };
+
+            // --- The version this engine writes, named or not, is one statement: one compile, one handle ---
+            BatchResult<RowPage> named = batch.Rows(spec, null, new RowQueryOptions { QueryexVersion = QueryexLanguage.Version });
+            Assert.Same(named, batch.Rows(spec, null, null));
+            _ = Assert.Single(batch.Statements);
+
+            // --- A version above it, or below the oldest it compiles, is refused where it is named ---
+            foreach (int unsupported in new[] { QueryexLanguage.Version + 1, QueryexLanguage.Minimum - 1 })
+            {
+                ArgumentOutOfRangeException refused = Assert.Throws<ArgumentOutOfRangeException>(() => new RowQueryOptions { QueryexVersion = unsupported });
+                Assert.Equal(unsupported, refused.ActualValue);
+            }
+        }
+
+        [Fact]
         public void An_identical_query_shares_its_handle_until_a_declared_write()
         {
             DataBatch batch = _harness.Batch();

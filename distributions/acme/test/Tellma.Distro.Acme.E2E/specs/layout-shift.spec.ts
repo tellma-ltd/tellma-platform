@@ -7,13 +7,32 @@ import { type Page, type Route } from '@playwright/test';
 import { holdNetwork, signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, holdSegmentedChunks, holdSelectChunks, test } from '../support/acme';
+import { animationsFinished } from '../support/entity';
 import { describeShifts, recordShifts, settledShifts } from '../support/layout';
+import {
+  fakeCapture,
+  isScreenshotUpload,
+  isSubmit,
+  openCustomers,
+  openSupport,
+  SUPPORT_TEXT,
+  takeScreenshot,
+} from '../support/support';
 
 // Stable layout (spec 0024 §14): the skeleton a cold entry holds has the
-// page's final geometry, so the page replaces it with no layout shift.
+// page's final geometry, so the page replaces it with no layout shift; and
+// the support dialog keeps its geometry through its own work (spec 0026
+// §14).
+
+/**
+ * How long a cold load with the worker blocked may take to show the page's
+ * heading: every script of the page then comes from the network through the
+ * hold's route, which a busy machine slows past an assertion's usual wait.
+ */
+const COLD_LOAD_MS = 15_000;
 
 test.describe('layout shift', () => {
-  test('a cold entry moves from its skeleton to its chrome with zero shift', async ({
+  test('a cold entry keeps its page stable while the session fits its synced identity', async ({
     page,
     text,
     cast,
@@ -31,10 +50,20 @@ test.describe('layout shift', () => {
     await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
 
     const shifts = await settledShifts(page);
-    // The scores alone decide; the message names what moved, and from where to where.
+    // A cold identity may resize the content-sized session button and move the bell and tray
+    // horizontally. Every other source, and any vertical movement, remains a layout regression.
+    const unexpected = shifts.filter((shift) => {
+      if (shift.sources.length === 0) return true;
+      return shift.sources.some((source) => {
+        if (!source.inSessionCluster) return true;
+        const before = source.previousRect.split(/[ ,x]/).map(Number);
+        const after = source.currentRect.split(/[ ,x]/).map(Number);
+        return before[1] !== after[1] || before[3] !== after[3];
+      });
+    });
     expect(
-      shifts.map((shift) => shift.value),
-      describeShifts(shifts),
+      unexpected.map((shift) => shift.value),
+      describeShifts(unexpected),
     ).toEqual([]);
   });
 
@@ -108,7 +137,9 @@ test.describe('layout shift', () => {
       const select = await holdSelectChunks(page);
 
       await page.goto('/1/customers');
-      await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible({
+        timeout: COLD_LOAD_MS,
+      });
       const standIn = page.locator('tm-pager .tm-pager__proxy');
       const next = page.locator('tm-pager .tm-pager__next');
       // The page settles first: its rows, the pager's status and the fonts.
@@ -154,7 +185,9 @@ test.describe('layout shift', () => {
         const segmented = await holdSegmentedChunks(page);
 
         await page.goto('/1/customers');
-        await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible({
+          timeout: COLD_LOAD_MS,
+        });
         const standIn = page.locator('.tm-search-view-standin');
         const refresh = page.locator('tm-page-header [data-tm-refresh]');
         // The page settles first: its rows, the pager's status and the fonts.
@@ -186,6 +219,69 @@ test.describe('layout shift', () => {
         ).toEqual([]);
       });
     }
+  });
+
+  // Spec 0026 §14: the capture hides the support dialog with `visibility`, so nothing reflows
+  // while it runs; the screenshot slot is a fixed 16:9 box, so the preview fills it without moving
+  // anything; and the upload's progress lies across the slot's foot. The boxes are compared as
+  // well as the shifts, since a shift within half a second of a click is not reported.
+  test('the support dialog moves nothing across the capture, the preview and the send', async ({
+    page,
+    lang,
+    cast,
+  }) => {
+    // Tall enough for the whole dialog: in a shorter one its body scrolls the slot into view as
+    // the focus moves, which moves the boxes on screen without any change of layout.
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await fakeCapture(page.context());
+    await signInAs(page, cast.user);
+    await recordShifts(page);
+    await openCustomers(page);
+    const dialog = await openSupport(page, lang);
+    // The dialog rests: its fonts loaded and its entrance (a fade and a slight scale) finished.
+    await page.evaluate(() => document.fonts.ready);
+    await animationsFinished(page);
+    const slot = dialog.locator('.tm-support-dialog__slot');
+    const footer = dialog.locator('[tmModalFooter]');
+    const boxes = async (): Promise<unknown[]> => [
+      await dialog.boundingBox(),
+      await slot.boundingBox(),
+      await footer.boundingBox(),
+    ];
+    const before = await boxes();
+    const earlier = (await settledShifts(page)).length;
+
+    // --- The capture and its preview ---
+    await takeScreenshot(dialog, lang);
+    expect(await boxes()).toEqual(before);
+
+    // --- The send, its upload held so its progress shows ---
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(
+      (url) => isScreenshotUpload(url.href),
+      async (route) => {
+        await released;
+        await route.fallback();
+      },
+    );
+    const answered = page.waitForResponse((response) => isSubmit(response.url()));
+    await dialog.getByRole('button', { name: SUPPORT_TEXT[lang].send, exact: true }).click();
+    await expect(dialog.getByRole('progressbar')).toBeVisible();
+    expect(await boxes()).toEqual(before);
+
+    // Only the dialog's own work is judged: the shifts reported after it opened, up to the send's
+    // progress. The receipt that follows is the Sent state, which replaces the form.
+    const shifts = (await settledShifts(page)).slice(earlier);
+    expect(
+      shifts.map((shift) => shift.value),
+      describeShifts(shifts),
+    ).toEqual([]);
+    release();
+    await answered;
+    await expect(
+      dialog.getByRole('button', { name: SUPPORT_TEXT[lang].close, exact: true }).last(),
+    ).toBeFocused();
   });
 
   // An error state inside the content box needs a page whose read fails (specs 0030, 0031).

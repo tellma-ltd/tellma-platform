@@ -61,13 +61,14 @@ function inboxVerb(route: string): TmSearchPageActionDeclaration['run'] {
  */
 export const tmNotifications = tmEntity('core.Notification', {
   columns: [
-    // The client-rendered text. Spec 0028 §10.2 asks that it be neither
-    // sortable nor filterable, which a column's inputs cannot say yet, so its
-    // header still sorts, and its filter still matches, by the raw type key.
+    // The client-rendered text, neither sortable nor filterable (spec 0028
+    // §10.2): its raw type key would sort and match in an order and on words
+    // the user never sees.
     {
       path: 'Type',
       select: ['Severity', 'ArgumentsJson', 'ReadAt', 'TargetResource', 'TargetId'],
       display: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmNotificationTextCell),
+      queryable: false,
     },
     'ActorUser',
     'CreatedAt',
@@ -80,6 +81,9 @@ export const tmNotifications = tmEntity('core.Notification', {
   ],
   // The open route marks the row read, then opens its target.
   rowLink: (row: TmPlanRow) => inject(TmUrls).page(`notifications/${String(row.id)}/open`),
+  // Arrivals, the bell's verbs, the open route and other tabs move the inbox,
+  // so a return to the page reads its rows again under the remembered ones.
+  volatile: true,
   pageActions: [
     { id: 'attention.notifications.read-all', labelKey: 'Core_Notification_ReadAll', icon: 'check-check', run: inboxVerb('inbox/read-all') },
     {
@@ -149,4 +153,8 @@ export const tmJobs = tmEntity('core.Job', {
     { name: 'confirm', visible: () => false },
   ],
   details: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmJobDetails),
+  // Workers, other users and other tabs move jobs on, so a return to the list
+  // or to a job's page reads it again: the follow rule then starts from the
+  // server's status, not a remembered one.
+  volatile: true,
 });

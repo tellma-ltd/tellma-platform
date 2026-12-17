@@ -1,7 +1,7 @@
 {
   "name": "tellma-platform",
   "version": "0.0.0",
-  "description": "The root of the repository's pnpm workspace. Its scripts run the client gates from the repository root; each one forwards to the platform's Angular workspace in client/.",
+  "description": "The root of the repository's pnpm workspace. Its scripts run the client gates from the repository root, each one forwarding to the platform's Angular workspace in client/, and the smoke of a clean clone, which runs the reference distribution end to end.",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.9.0",
@@ -26,6 +26,7 @@
     "api:approve": "pnpm --dir client run api:approve",
     "docs:build": "pnpm --dir client run docs:build",
     "golden:approve": "pnpm --dir client run golden:approve",
-    "size:check": "pnpm --dir client run size:check"
+    "size:check": "pnpm --dir client run size:check",
+    "smoke": "node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/smoke.mjs"
   }
 }

@@ -25,7 +25,7 @@ namespace Tellma.Core.AspNetCore.Tests.Surfaces
     public sealed class SpaHostingTests(SpaHostingTests.Host fixture) : IClassFixture<SpaHostingTests.Host>
     {
         /// <summary>The index page's text.</summary>
-        private const string IndexText = "<!doctype html><title>Acme</title>";
+        internal const string IndexText = "<!doctype html><title>Acme</title>";
 
         [Fact]
         public async Task A_hashed_file_is_cached_for_good()
@@ -255,7 +255,7 @@ namespace Tellma.Core.AspNetCore.Tests.Surfaces
         /// <summary>Asserts a response is the index page with its headers.</summary>
         /// <param name="response">The response.</param>
         /// <param name="body">Its body.</param>
-        private static void AssertIndex(HttpResponseMessage response, string body)
+        internal static void AssertIndex(HttpResponseMessage response, string body)
         {
             Assert.Equal(IndexText, body);
             Assert.Equal(SpaHosting.NoCache, response.Headers.CacheControl?.ToString());

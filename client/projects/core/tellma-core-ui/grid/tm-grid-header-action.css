@@ -30,6 +30,8 @@
   line-height: 1;
   vertical-align: middle;
   cursor: pointer;
+  /* The on state's dot rides the block-start, inline-end corner. */
+  position: relative;
 }
 
 @media (hover: hover) {
@@ -41,6 +43,22 @@
 /* The on state: the accent ink, and the hidden "Active" description. */
 :host(.tm-grid-header-action--active) {
   color: var(--color-primary);
+}
+
+/* The dotted on state's accent dot, the counter's accent fill inside a halo
+   of the header surface, so a persisting state reads apart by shape and not
+   only by ink. */
+:host(.tm-grid-header-action--dot)::after {
+  content: '';
+  position: absolute;
+  inset-block-start: calc(var(--space-1) / 2);
+  inset-inline-end: calc(var(--space-1) / 2);
+  inline-size: calc(var(--space-1) * 1.5);
+  block-size: calc(var(--space-1) * 1.5);
+  border-radius: var(--radius-full);
+  background: var(--counter-accent-bg);
+  box-shadow: 0 0 0 var(--counter-halo-width) var(--grid-header-bg);
+  pointer-events: none;
 }
 
 /* A transparent real outline beneath the token ring: forced colors strip
@@ -65,6 +83,13 @@
   :host(.tm-grid-header-action--active) {
     color: var(--tm-grid-overlay-ink, Highlight);
     border-color: var(--tm-grid-overlay-ink, Highlight);
+  }
+
+  /* The dot's fill is forced away: it keeps the on state's ink. */
+  :host(.tm-grid-header-action--dot)::after {
+    forced-color-adjust: none;
+    background: var(--tm-grid-overlay-ink, Highlight);
+    box-shadow: none;
   }
 
   :host(:focus-visible) {

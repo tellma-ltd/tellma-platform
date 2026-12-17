@@ -18,6 +18,7 @@ describe('the @tellma/core entry-point table', () => {
       '.',
       './attention-rows',
       './error-paths',
+      './page-names',
       './private',
       './search-normalize',
     ]);
@@ -26,6 +27,7 @@ describe('the @tellma/core entry-point table', () => {
       './attention',
       './attention-rows',
       './error-paths',
+      './page-names',
       './private',
       './search-normalize',
     ]);
@@ -33,6 +35,7 @@ describe('the @tellma/core entry-point table', () => {
 
   it('keeps the shared entry points off the primary and out of each other', () => {
     expect([...tmAllowedImports(TM_CORE_ENTRY_POINTS, './private')]).toEqual(['.']);
+    expect([...tmAllowedImports(TM_CORE_ENTRY_POINTS, './page-names')]).toEqual(['.']);
     expect([...tmAllowedImports(TM_CORE_ENTRY_POINTS, './search-normalize')]).toEqual([]);
     expect([...tmAllowedImports(TM_CORE_ENTRY_POINTS, './error-paths')]).toEqual([]);
     expect([...tmAllowedImports(TM_CORE_ENTRY_POINTS, './attention-rows')]).toEqual(['.']);
@@ -47,7 +50,9 @@ describe('the @tellma/core entry-point table', () => {
       './entity',
       './error-paths',
       './expression-editor',
+      './import-result',
       './memory',
+      './page-names',
       './path-picker',
       './private',
       './search-normalize',
@@ -86,10 +91,27 @@ describe('the @tellma/core entry-point table', () => {
     }
   });
 
+  it('lets the search page and the stock pages import the import result view, and keeps it off the first frame and the details page', () => {
+    expect(TM_CORE_ENTRY_POINTS['./import-result']).toEqual({ load: 'lazy', imports: [] });
+    for (const host of ['./search', './admin']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, host).has('./import-result')).toBe(true);
+    }
+    for (const other of ['.', './attention', './shell', './entity', './details']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, other).has('./import-result')).toBe(false);
+    }
+  });
+
   it('lets the attention pages build the job details layout from the details kit, off the first frame', () => {
     expect(TM_CORE_ENTRY_POINTS['./attention-pages']).toEqual({ load: 'lazy', imports: ['./details'] });
     for (const eager of ['.', './attention', './shell']) {
       expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, eager).has('./attention-pages')).toBe(false);
+    }
+  });
+
+  it('lets the support entry point build the support request details body from the details kit, off the first frame', () => {
+    expect(TM_CORE_ENTRY_POINTS['./support']).toEqual({ load: 'lazy', imports: ['./page-snapshot', './details'] });
+    for (const eager of ['.', './attention', './shell']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, eager).has('./support')).toBe(false);
     }
   });
 
@@ -112,6 +134,28 @@ describe('the @tellma/core entry-point table', () => {
     for (const other of ['.', './attention', './shell', './entity', './column-filter']) {
       expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, other).has('./expression-editor')).toBe(false);
       expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, other).has('./path-picker')).toBe(false);
+    }
+  });
+
+  it("lets the dashboards' page and report widget sit on the details host, the tab's memory and the report host", () => {
+    for (const other of ['./recents', './entity', './details', './memory', './reports']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, './dashboards').has(other)).toBe(true);
+    }
+    for (const other of ['./search', './sharing', './entity-editing']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, './dashboards').has(other)).toBe(false);
+    }
+    for (const other of ['./reports', './details', './memory', './entity']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, other).has('./dashboards')).toBe(false);
+    }
+  });
+
+  it('lets the sharing dialogs pick with the edit side, and keeps them apart from the reports and the page hosts', () => {
+    expect(TM_CORE_ENTRY_POINTS['./sharing']).toEqual({ load: 'lazy', imports: ['./entity', './entity-editing'] });
+    for (const other of ['./reports', './search', './details', './dashboards']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, './sharing').has(other)).toBe(false);
+    }
+    for (const other of ['.', './attention', './shell', './entity', './reports']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, other).has('./sharing')).toBe(false);
     }
   });
 

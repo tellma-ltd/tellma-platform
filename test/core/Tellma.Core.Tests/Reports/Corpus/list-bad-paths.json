@@ -1,0 +1,36 @@
+{
+  "root": "fixture.Widget",
+  "kind": "List",
+  "expected": [
+    {
+      "pointer": "/list/columns/1/path",
+      "code": "Report.UnknownPath"
+    },
+    {
+      "pointer": "/list/columns/2/expr",
+      "code": "Report.UnknownMember"
+    },
+    {
+      "pointer": "/list/top",
+      "code": "Report.TopOutOfRange"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "list": {
+      "columns": [
+        {
+          "path": "CreatedBy.Name"
+        },
+        {
+          "path": "CreatedBy.Nope"
+        },
+        {
+          "path": "Code",
+          "expr": "Code"
+        }
+      ],
+      "top": 10001
+    }
+  }
+}

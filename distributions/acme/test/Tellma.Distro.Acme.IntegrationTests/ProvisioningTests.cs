@@ -19,6 +19,7 @@ using Tellma.Core.Identity;
 using Tellma.Core.Migrator;
 using Tellma.Distro.Acme.Development;
 using Tellma.Distro.Acme.Migrator;
+using Tellma.Distro.Acme.Reports;
 using Tellma.Distro.Acme.TestSupport;
 using Tellma.Identity.Data;
 using Tellma.Identity.TestSupport;
@@ -27,9 +28,10 @@ namespace Tellma.Distro.Acme.IntegrationTests
 {
     /// <summary>
     ///     Acme's provisioning from an empty server and both halves of its first-administrator
-    ///     bootstrap: <c>migrate</c> creating every table the composed model maps, with the platform's
-    ///     and the sample data's steps recorded at version 1 and no identity column, row version or
-    ///     trigger anywhere; the development administrator bound without an invitation and joining on
+    ///     bootstrap: <c>migrate</c> creating every table the composed model maps, with the platform's,
+    ///     the sample data's and the standard report's steps recorded at their versions and no
+    ///     identity column, row version or trigger anywhere; the development administrator bound
+    ///     without an invitation and joining on
     ///     first sign-in; and a deployed-style <c>provision --admin-email</c> inviting its
     ///     administrator through the in-process identity engine, queueing the welcome email and
     ///     inviting again when rerun, while a sandbox's administrator without an account is refused
@@ -90,8 +92,12 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     Assert.Equal(1, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [sys].[table_types] WHERE [is_user_defined] = 1 AND [name] LIKE N'{type}[_]________';"));
                 }
 
-                // --- The steps that provisioned the tenant, each at its version: the sample data's among them ---
-                foreach ((string step, int version) in ((string, int)[])[("core.bootstrap-administrator", 1), ("gl.sample-centers", 1), (AcmeSampleDataStep.StepName, AcmeSampleDataStep.StepVersion)])
+                // --- The steps that provisioned the tenant, each at its version: the sample data's and the standard report's among them ---
+                foreach ((string step, int version) in ((string, int)[])[
+                    ("core.bootstrap-administrator", 1),
+                    ("gl.sample-centers", 1),
+                    (AcmeSampleDataStep.StepName, AcmeSampleDataStep.StepVersion),
+                    ("core.report-seeds/" + AcmeReportSeeds.SalesByCenterCode, AcmeReportSeeds.SalesByCenter.Version)])
                 {
                     Assert.Equal(version, await ScalarAsync<int>(db, $"SELECT [Version] FROM [dbo].[__TellmaProvisioning] WHERE [Step] = N'{step}';"));
                 }

@@ -78,8 +78,9 @@ function feature(patch: Partial<TmFeatureDefinition> = {}): TmFeature {
       tmEntity('gl.Center', { section: 'finance' }),
       tmEntity('acme.Currency', { details: tmLoadTestPage }),
       tmEntity('acme.SalesInvoiceLine', {}),
-      tmEntity('core.Report', { details: tmLoadTestPage }),
     ],
+    // The core feature declares stored reports; the test gives them a details page.
+    overrides: [tmEntity('core.Report', { details: tmLoadTestPage })],
     pages: [
       tmPage('credit-review', { component: tmLoadTestPage, titleKey: 'Acme_CreditReview', section: 'sales', order: 10 }),
       tmPage('centers/:id/map', { component: tmLoadTestPage, titleKey: 'Acme_CenterMap', section: 'finance' }),

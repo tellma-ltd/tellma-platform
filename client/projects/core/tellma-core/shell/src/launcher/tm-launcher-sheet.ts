@@ -22,10 +22,10 @@ import X from 'lucide/dist/esm/icons/x.mjs';
 
 import type { TmLauncher } from './tm-launcher';
 
-// The launcher below md (spec 0027 §9.1): a TmModal of size lg labelled
-// "Menu", full screen below sm, with a 44 px field beside Close above the
-// panel's listbox. A deferred chunk of its own, which the panel loads once
-// the viewport is below md, so a wide screen never loads it. The field is
+// The launcher below sm (spec 0027 §9.1): a full-screen TmModal of size lg
+// labelled "Menu", with a 44 px field beside Close above the panel's
+// listbox. A deferred chunk of its own, which the panel loads once the
+// viewport is below sm, so a wide screen never loads it. The field is
 // the panel's combobox input; its keys and text are the panel's. The panel
 // opens the modal and matches its keys, so this chunk imports neither the
 // modal service nor the shortcut grammar: an app's bundler then keeps those

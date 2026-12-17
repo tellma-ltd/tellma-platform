@@ -48,14 +48,34 @@ namespace Tellma.Core.Crud.Query
         internal static object? Convert(QueryexParameterDeclaration declaration, JsonElement element)
         {
             ArgumentNullException.ThrowIfNull(declaration);
+            return TryConvert(declaration.Type, element, urlText: false, out object? value)
+                ? value
+                : throw new BadRequestException(
+                    $"The argument '{declaration.Name}' is not a {TypeName(declaration.Type)} value.",
+                    new Dictionary<string, object?>(StringComparer.Ordinal) { ["parameter"] = declaration.Name });
+        }
+
+        /// <summary>
+        ///     Converts one JSON value to a type by the wire's exact grammars; a JSON null converts to
+        ///     null. A value that arrived as URL text may also spell a boolean as the text
+        ///     <c>true</c> or <c>false</c>.
+        /// </summary>
+        /// <param name="type">The type.</param>
+        /// <param name="element">The value.</param>
+        /// <param name="urlText">Whether a boolean may arrive as its URL text.</param>
+        /// <param name="value">The CLR value the batch binds; null for a JSON null.</param>
+        /// <returns>True when the value converts.</returns>
+        internal static bool TryConvert(QueryexType type, JsonElement element, bool urlText, out object? value)
+        {
             if (element.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             {
-                return null;
+                value = null;
+                return true;
             }
 
-            object? value = declaration.Type switch
+            value = type switch
             {
-                QueryexType.QxBool => Bool(element),
+                QueryexType.QxBool => Bool(element, urlText),
                 QueryexType.QxString => element.ValueKind == JsonValueKind.String ? element.GetString() : null,
                 QueryexType.QxNumeric => Number(element),
                 QueryexType.QxGuid => element.ValueKind == JsonValueKind.String && Guid.TryParseExact(element.GetString(), "D", out Guid guid) ? guid : null,
@@ -69,20 +89,21 @@ namespace Tellma.Core.Crud.Query
                 _ => null,
             };
 
-            return value ?? throw new BadRequestException(
-                $"The argument '{declaration.Name}' is not a {TypeName(declaration.Type)} value.",
-                new Dictionary<string, object?>(StringComparer.Ordinal) { ["parameter"] = declaration.Name });
+            return value is not null;
         }
 
-        /// <summary>A boolean: a JSON <c>true</c> or <c>false</c>.</summary>
+        /// <summary>A boolean: a JSON <c>true</c> or <c>false</c>, or, as URL text, the string <c>true</c> or <c>false</c>.</summary>
         /// <param name="element">The value.</param>
+        /// <param name="urlText">Whether the strings are accepted.</param>
         /// <returns>The boolean; null for any other JSON value.</returns>
-        private static bool? Bool(JsonElement element)
+        private static bool? Bool(JsonElement element, bool urlText)
         {
             return element.ValueKind switch
             {
                 JsonValueKind.True => true,
                 JsonValueKind.False => false,
+                JsonValueKind.String when urlText && element.ValueEquals("true") => true,
+                JsonValueKind.String when urlText && element.ValueEquals("false") => false,
                 JsonValueKind.Undefined or JsonValueKind.Object or JsonValueKind.Array or JsonValueKind.String or JsonValueKind.Number or JsonValueKind.Null => null,
                 _ => null,
             };

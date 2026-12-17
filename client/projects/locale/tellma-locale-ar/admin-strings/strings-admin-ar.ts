@@ -17,10 +17,15 @@ import type { TmStringTree } from '@tellma/core';
 // own beside the platform's main one, so each one's ceiling holds, and it holds
 // the whole `admin` scope, since `tmArabic()` merges the tables under `tm`
 // one scope deep. Labels are nouns, as Arabic interfaces write them; the
-// tenant is "الشركة", as the shell's strings name it. The Access tab, the
+// tenant is "الشركة", as the shell's strings name it. The My settings hub's
+// strings sit under `tm.admin.me`, beside its title. The Access tab, the
 // access page's tabs and another user's Preferences dialog sit under
 // `tm.admin.userAccess`, `tm.admin.access` (beside the page's title) and
-// `tm.admin.preferences`.
+// `tm.admin.preferences`. The Exports and Imports pages' strings sit under
+// `tm.admin.exports` and `tm.admin.imports`, and what both share under
+// `tm.admin.transfers`. The schedule page's strings sit under
+// `tm.admin.schedules`, and the outgoing email page's and its body
+// viewer's under `tm.admin.emails`, beside the attention filter's label.
 
 /**
  * The Arabic of the stock admin pages, under `tm`: the `admin` and `digits`
@@ -29,7 +34,34 @@ import type { TmStringTree } from '@tellma/core';
 export const TM_ADMIN_STRINGS_AR: TmStringTree = {
   admin: {
     settings: { title: 'الإعدادات' },
-    me: { title: 'إعداداتي' },
+    me: {
+      title: 'إعداداتي',
+      // The My settings hub: its sections, Account, the scope line and a frozen tenant's notice.
+      profile: 'الملف الشخصي',
+      region: 'اللغة والمنطقة',
+      display: 'العرض',
+      notifications: 'الإشعارات',
+      account: 'الحساب',
+      newTab: '(يُفتح في علامة تبويب جديدة)',
+      scope: 'ينطبق في {tenant} فقط.',
+      frozen: '{tenant} قيد الصيانة، لذا لا يمكن تغيير هذه الإعدادات الآن.',
+      // Profile.
+      emailHint: 'بريدك الإلكتروني لتسجيل الدخول. غيّره من الحساب.',
+      signature: 'التوقيع',
+      // Language & region: the save's status line and the automatic time zone.
+      saving: 'جارٍ الحفظ…',
+      saved: 'حُفظت جميع التغييرات',
+      failed: 'تعذّر حفظ تغييراتك',
+      autoTimeZone: 'غيّر منطقتي الزمنية تلقائيًا عندما تتغير المنطقة الزمنية لهذا الجهاز',
+      deviceHint: 'يُحفظ على هذا الجهاز فقط.',
+      // Display.
+      theme: 'المظهر',
+      system: 'النظام',
+      light: 'فاتح',
+      dark: 'داكن',
+      pinnedBar: 'إظهار الشريط المثبّت',
+      pinnedBarHint: 'ينطبق في {tenant} على جميع أجهزتك.',
+    },
     access: {
       title: 'الوصول',
       // The access page's tabs and their pickers.
@@ -91,8 +123,64 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       loadFailed: 'تعذّر تحميل هذه التفضيلات.',
       close: 'إغلاق',
     },
-    emails: { attention: 'تحتاج إلى متابعة' },
+    emails: {
+      attention: 'تحتاج إلى متابعة',
+      message: 'الرسالة',
+      delivery: 'التسليم',
+      body: 'المحتوى',
+      attachments: 'المرفقات',
+      regarding: 'بخصوص',
+      format: 'صيغة المحتوى',
+      html: 'HTML',
+      text: 'نص',
+      frame: 'محتوى البريد',
+      remote: 'لا تُحمَّل الصور البعيدة ولا الروابط إليها.',
+    },
+    schedules: {
+      builtIn: 'مدمج',
+      paused: {
+        OwnerInactive: 'متوقف مؤقتًا لأن مالكه، {name}، غير نشط. تولَّ الجدول ثم فعِّله.',
+        Exhausted: 'متوقف مؤقتًا لأن تعبيره لن يتحقق مرة أخرى. عدِّل التعبير ثم فعِّل الجدول.',
+        HandlerRetired: 'متوقف مؤقتًا لأن مهمته لم تعد موجودة في هذا الإصدار.',
+      },
+      cronHint: 'خمسة حقول: الدقيقة، والساعة، ويوم الشهر، والشهر، ويوم الأسبوع. مثال: 0 6 * * 1-5 يعمل الساعة 06:00 في أيام العمل.',
+      noHandlers: 'لا توجد مهمة يمكن جدولتها بعد.',
+      status: 'الحالة',
+      nextRun: 'التشغيل التالي',
+      lastRun: 'آخر تشغيل',
+      lastOccurrence: 'آخر موعد',
+      lastSkipped: 'آخر تخطٍّ',
+      lastJob: 'آخر مهمة',
+      notScheduled: 'غير مجدول',
+      job: 'المهمة {id}',
+    },
     json: { invalid: 'هذا النص ليس JSON صالحًا.' },
+    transfers: {
+      request: 'الطلب',
+    },
+    exports: {
+      download: 'تنزيل',
+    },
+    imports: {
+      result: 'النتيجة',
+      stopped: 'أُوقف هذا الاستيراد. تبقى الصفوف المذكورة على أنها محفوظة محفوظةً، ولم يُستورد باقي الملف.',
+      cancelled: 'أُوقف هذا الاستيراد قبل استيراد أي صف.',
+      failed: 'انتهى هذا الاستيراد بخطأ. تبقى الصفوف المحفوظة قبل الخطأ محفوظةً.',
+      viewJob: 'عرض المهمة',
+      pending: 'هذا الاستيراد متوقف مؤقتًا حتى تأكيد تحذيراته.',
+      waitingFor: 'بانتظار {name}.',
+      warningsFailed: 'تعذّر تحميل التحذيرات.',
+      stop: 'إيقاف الاستيراد',
+      stopTitle: 'إيقاف هذا الاستيراد؟',
+      stopMessage: 'تبقى الصفوف المحفوظة محفوظةً. لن يُستورد باقي الملف.',
+      keepRunning: 'متابعة التشغيل',
+      finished: 'اكتمل الاستيراد.',
+      failedWith: 'فشل الاستيراد: {message}',
+      errorCount: '{n, plural, zero {لا أخطاء} one {خطأ واحد} two {خطآن} few {# أخطاء} many {# خطأً} other {# خطأ}}',
+      failedPlain: 'فشل الاستيراد.',
+      stoppedNow: 'أُوقف الاستيراد.',
+      awaiting: 'الاستيراد بانتظار التأكيد.',
+    },
     locale: {
       language: 'اللغة',
       calendar: 'التقويم',

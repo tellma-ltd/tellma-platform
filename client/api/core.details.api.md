@@ -153,7 +153,7 @@ export interface TmDetailsContext<T = TmJsonObject> {
     } | null>;
     readonly descriptor: TmEntityDescriptor;
     readonly dirty: Signal<boolean>;
-    edit(): void;
+    edit(options?: TmDetailsEditOptions): void;
     readonly entity: Signal<T | undefined>;
     readonly error: Signal<TmApiError | null>;
     readonly extras: Signal<Readonly<Record<string, TmJson>>>;
@@ -161,9 +161,7 @@ export interface TmDetailsContext<T = TmJsonObject> {
     readonly id: Signal<TmId | null>;
     readonly mode: Signal<TmDetailsMode>;
     readonly model: Signal<T>;
-    refresh(options?: {
-        readonly quiet?: boolean;
-    }): void;
+    refresh(options?: TmDetailsRefreshOptions): void;
     readonly refused: Signal<Readonly<Record<string, string>>>;
     registerCollection(name: string, collection: TmDetailsCollectionRef, destroyRef?: DestroyRef): void;
     registerField(path: string, field: TmDetailsFieldRef, destroyRef?: DestroyRef): void;
@@ -171,7 +169,13 @@ export interface TmDetailsContext<T = TmJsonObject> {
     save(): Promise<boolean>;
     readonly source: TmDetailsSource<T>;
     readonly status: Signal<TmDetailsStatus>;
-    update(recipe: (model: T) => T): void;
+    update(recipe: (model: T) => T, options?: TmDetailsUpdateOptions): void;
+}
+
+// @public
+export interface TmDetailsCrumb {
+    readonly label?: string;
+    readonly url: string;
 }
 
 // @public
@@ -181,6 +185,11 @@ export class TmDetailsDialogs {
     leave(): Promise<'discard' | 'stay'>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsDialogs, never>;
     static ɵprov: i0.ɵɵInjectableDeclaration<TmDetailsDialogs>;
+}
+
+// @public
+export interface TmDetailsEditOptions {
+    readonly quiet?: boolean;
 }
 
 // @public
@@ -205,6 +214,7 @@ export interface TmDetailsFieldRef {
     focus(): void;
     readonly label: Signal<string>;
     readonly labelKey: string;
+    message?(code: string): string | null;
     readonly secret?: boolean;
 }
 
@@ -235,9 +245,13 @@ export type TmDetailsMode = 'create' | 'edit' | 'view';
 // @public
 export class TmDetailsPage {
     constructor();
+    readonly crumb: InputSignal<TmDetailsCrumb | null>;
+    readonly hatch: InputSignalWithTransform<boolean, unknown>;
+    readonly header: InputSignal<'compact' | 'standard'>;
     readonly layout: InputSignal<TmLazyComponent | Type<unknown>>;
+    readonly savedAnnouncement: InputSignal<string | null>;
     readonly source: InputSignal<TmDetailsSource<unknown>>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsPage, "tm-details-page", never, { "source": { "alias": "source"; "required": true; "isSignal": true; }; "layout": { "alias": "layout"; "required": true; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsPage, "tm-details-page", never, { "source": { "alias": "source"; "required": true; "isSignal": true; }; "layout": { "alias": "layout"; "required": true; "isSignal": true; }; "hatch": { "alias": "hatch"; "required": false; "isSignal": true; }; "header": { "alias": "header"; "required": false; "isSignal": true; }; "crumb": { "alias": "crumb"; "required": false; "isSignal": true; }; "savedAnnouncement": { "alias": "savedAnnouncement"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsPage, never>;
 }
 
@@ -245,10 +259,21 @@ export class TmDetailsPage {
 export function tmDetailsPlatformSchema<T>(p: SchemaPathTree<T>, descriptor: TmEntityDescriptor, options?: TmDetailsSchemaOptions): void;
 
 // @public
+export interface TmDetailsReadOptions {
+    readonly background?: boolean;
+}
+
+// @public
 export interface TmDetailsRecord<T> {
     readonly entity: T;
     readonly extras?: Readonly<Record<string, TmJson>>;
     readonly related?: Readonly<Record<string, readonly TmJsonObject[]>>;
+}
+
+// @public
+export interface TmDetailsRefreshOptions {
+    readonly background?: boolean;
+    readonly quiet?: boolean;
 }
 
 // @public
@@ -287,7 +312,8 @@ export interface TmDetailsSource<T> {
     readonly id: Signal<TmId | null>;
     readonly kind: 'details' | 'settings';
     readonly looseMembers?: readonly string[];
-    read(signal: AbortSignal): Promise<TmDetailsRecord<T>>;
+    readonly pageTitle?: Signal<string>;
+    read(signal: AbortSignal, options?: TmDetailsReadOptions): Promise<TmDetailsRecord<T>>;
     rebase?(base: T): T | null;
     resume?(draft: T, fresh: T): TmDetailsResumed<T>;
     readonly saveSecurable?: Signal<TmSecurableRef | null>;
@@ -347,6 +373,11 @@ export class TmDetailsTitleExtra {
 }
 
 // @public
+export interface TmDetailsUpdateOptions {
+    readonly seed?: boolean;
+}
+
+// @public
 export function tmEntitySource<T = TmJsonObject>(descriptor: TmEntityDescriptor, id: Signal<TmId | null>): TmDetailsSource<T>;
 
 // @public
@@ -394,6 +425,7 @@ export class TmFieldEdit {
 // @public
 export interface TmFieldEditContext {
     readonly $implicit: FieldTree<unknown>;
+    readonly label: string;
     readonly property: TmNavigationDescriptor | TmPropertyDescriptor | null;
 }
 
@@ -436,6 +468,7 @@ export class TmPageActionBar {
     protected readonly more: i0.Signal<string>;
     protected readonly offline: i0.Signal<string>;
     protected readonly primary: i0.Signal<readonly TmPageAction[]>;
+    protected readonly standin: i0.Signal<boolean>;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmPageActionBar, "tm-page-action-bar", never, {}, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmPageActionBar, never>;
 }

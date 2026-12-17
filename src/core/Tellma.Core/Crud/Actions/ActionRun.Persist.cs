@@ -101,7 +101,9 @@ namespace Tellma.Core.Crud.Actions
             }
             catch (DataAccessAmbiguousException ambiguous) when (ambiguous.Verdict == CommitVerdict.Committed)
             {
-                // The probe found a row the batch inserted: the action committed, its response lost with the connection.
+                // The probe found a row the batch inserted: the action committed, its response lost
+                // with the connection. What its composers announce without the results is announced first.
+                AnnounceProvenCommit();
                 return await AfterProvenCommitAsync().ConfigureAwait(false);
             }
             catch (DataAccessAmbiguousException ambiguous)
@@ -193,6 +195,7 @@ namespace Tellma.Core.Crud.Actions
         {
             // --- Every entry is abandoned unsent when a task composed after reading Persisted, a flow
             // that left the rounds failed, or a task reported an error once the rounds ended ---
+            Persisting(batch);
             ThrowIfReleasedFlowFailed();
             if (_context is not null && _errors.HasErrors)
             {

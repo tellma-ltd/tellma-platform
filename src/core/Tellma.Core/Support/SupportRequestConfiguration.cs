@@ -10,8 +10,8 @@ using Tellma.Core.Abstractions.Support;
 namespace Tellma.Core.Support
 {
     /// <summary>
-    ///     The model configuration of <c>core.SupportRequests</c>: the two indexes the sender's list
-    ///     and daily limit, and the file retention, seek.
+    ///     The model configuration of <c>core.SupportRequests</c>: the three indexes the newest-first
+    ///     lists, the sender's list and daily limit, and the file retention seek.
     /// </summary>
     /// <remarks>
     ///     The class's attributes carry the column widths. The conventions give the table its sequence
@@ -26,6 +26,13 @@ namespace Tellma.Core.Support
         public void Configure(EntityTypeBuilder<SupportRequest> builder)
         {
             ArgumentNullException.ThrowIfNull(builder);
+
+            // --- Every request, newest first: the administrators' page and the support team's list ---
+            // Ids are not in the order requests are sent (each process reserves ranges ahead, and a
+            // refused submit gives its id back), so the lists order by time, the id breaking a tie.
+            _ = builder.HasIndex(static request => new { request.CreatedAt, request.Id })
+                .HasDatabaseName("IX_SupportRequests_CreatedAt")
+                .IsDescending(true, true);
 
             // --- A member's requests, newest first: the self-scoped list and the daily limit's count ---
             _ = builder.HasIndex(static request => new { request.CreatedById, request.CreatedAt })

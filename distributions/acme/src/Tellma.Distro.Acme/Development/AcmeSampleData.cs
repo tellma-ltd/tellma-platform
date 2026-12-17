@@ -29,8 +29,51 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>The code of the role that reads and saves the customers, with the currencies their form reads.</summary>
         public const string CustomerEditorsRoleCode = "CustomerEditors";
 
+        /// <summary>The code of the role that reads the sales pages and assigns and posts the invoices.</summary>
+        public const string InvoiceApproversRoleCode = "InvoiceApprovers";
+
         /// <summary>The center readers' filter on <c>gl.Center</c>: the sales centers alone.</summary>
         public const string CenterReadersFilter = "CenterType = 'Sale'";
+
+        /// <summary>The code of the role whose one grant reads the users, and no role, so its members see no Access tab on a user.</summary>
+        public const string UserReadersRoleCode = "UserReaders";
+
+        /// <summary>The code of the role an administrator grants for a time: the customers' read and save, with the currencies' read.</summary>
+        public const string AuditorsRoleCode = "Auditors";
+
+        /// <summary>The email address of the user that is neither invited nor joined, with a scheduled and an ended membership.</summary>
+        public const string NewUserEmail = "new-user@example.com";
+
+        /// <summary>The email address of the user that is invited and has not joined.</summary>
+        public const string InvitedUserEmail = "invited-user@example.com";
+
+        /// <summary>The invited user's subject, which the development identity server does not seed, so nobody signs in as it.</summary>
+        public const string InvitedUserSubject = "00000000-0000-0000-0000-000000000100";
+
+        /// <summary>The days from the step's run to the new user's scheduled membership's start, and back to its ended one's.</summary>
+        public const int ScheduledMembershipDays = 30;
+
+        /// <summary>
+        ///     The seconds from the step's run to the end of the new user's ended membership: a save
+        ///     refuses a window that has ended already, so it is saved ending this soon after, with room
+        ///     for a slow save to land before the end.
+        /// </summary>
+        public const int EndingMembershipSeconds = 90;
+
+        /// <summary>The sample outgoing email's subject, by which a re-run finds it.</summary>
+        public const string SampleEmailSubject = "Your Acme statement";
+
+        /// <summary>The sample outgoing email's one recipient, an address outside the tenant.</summary>
+        public const string SampleEmailRecipient = "accounts@example.com";
+
+        /// <summary>The content id of the sample outgoing email's inline image, which its HTML body shows by <c>cid:</c>.</summary>
+        public const string SampleEmailContentId = "logo@acme.example";
+
+        /// <summary>The file name of the sample outgoing email's inline image.</summary>
+        public const string SampleEmailImageName = "acme-logo.png";
+
+        /// <summary>The days from the step's run to the sample outgoing email's send-after instant: it waits pending until then.</summary>
+        public const int SampleEmailDelayDays = 365;
 
         /// <summary>The number of sample customers.</summary>
         public const int CustomerCount = 60;

@@ -20,6 +20,7 @@ using Tellma.Core.Mcp.Confirmations;
 using Tellma.Core.Mcp.Describe;
 using Tellma.Core.Mcp.Hosting;
 using Tellma.Core.Mcp.Observability;
+using Tellma.Core.Mcp.Rendering;
 using Tellma.Core.Mcp.Resources;
 using Tellma.Core.Mcp.Tools;
 
@@ -83,6 +84,7 @@ namespace Tellma.Core.Mcp
             _ = services.AddSingleton<DescribeCache>();
             _ = services.AddScoped<McpRequestAccess>();
             _ = services.AddScoped<McpCallState>();
+            _ = services.AddScoped<ReportMarkdownWriter>();
             _ = services.AddSingleton<IStartupCheck, McpToolNameCheck>();
 
             // The confirmations the write tools issue: protected by the host's data-protection ring, so

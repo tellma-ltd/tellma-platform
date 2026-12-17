@@ -24,6 +24,7 @@ export { TmDetailsPage } from './src/tm-details-page';
 
 // --- The page's action bar, which the compact header ends with, and a page outside the host renders too ---
 export { TmPageActionBar } from './src/tm-page-action-bar';
+export { ɵTM_PAGE_ACTION_BAR_HOST, type ɵTmPageActionBarHost } from './src/tm-page-action-bar-host';
 
 // --- The record's context, as its layout sees it ---
 export {
@@ -31,9 +32,13 @@ export {
   TM_DETAILS_CONTEXT as ɵTM_DETAILS_CONTEXT,
   type TmDetailsCollectionRef,
   type TmDetailsContext,
+  type TmDetailsCrumb,
+  type TmDetailsEditOptions,
   type TmDetailsFieldRef,
   type TmDetailsMode,
+  type TmDetailsRefreshOptions,
   type TmDetailsStatus,
+  type TmDetailsUpdateOptions,
   type TmRelated,
 } from './src/tm-details-context';
 
@@ -66,6 +71,7 @@ export { type TmConflictInfo, TmDetailsDialogs } from './src/tm-details-dialogs'
 export {
   type TmDetailsAbilities,
   type TmDetailsChange,
+  type TmDetailsReadOptions,
   type TmDetailsRecord,
   type TmDetailsResumed,
   type TmDetailsSource,

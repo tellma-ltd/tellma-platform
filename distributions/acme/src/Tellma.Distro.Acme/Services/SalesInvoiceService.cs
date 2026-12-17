@@ -34,15 +34,6 @@ namespace Tellma.Distro.Acme.Services
         public const string PostAction = "post";
 
         /// <summary>
-        ///     The most invoices one <c>assign</c> hands on: each emails its assignee by a statement of
-        ///     its own in the action's batch, and the batch binds a bounded number of parameters.
-        /// </summary>
-        public const int MaxAssignTargets = 100;
-
-        /// <summary>The argument of <see cref="AcmeValidationCodes.TooManyInvoicesToAssign" /> that carries <see cref="MaxAssignTargets" />.</summary>
-        public const string MaxArgument = "max";
-
-        /// <summary>
         ///     Closes the target invoices. Requires the <c>Close</c> action on the invoices; closing a
         ///     closed invoice leaves it closed.
         /// </summary>
@@ -59,10 +50,8 @@ namespace Tellma.Distro.Acme.Services
 
         /// <summary>
         ///     Hands the target invoices to a user, with an optional comment, and emails the assignee
-        ///     when they turned that on. Requires the <c>Assign</c> action on the invoices; more than
-        ///     <see cref="MaxAssignTargets" /> targets are refused with
-        ///     <see cref="AcmeValidationCodes.TooManyInvoicesToAssign" />, and an assignee who is not an
-        ///     active individual member rolls the action back with
+        ///     when they turned that on, one email per invoice. Requires the <c>Assign</c> action on the
+        ///     invoices; an assignee who is not an active individual member rolls the action back with
         ///     <see cref="AssignmentsValidationCodes.AssigneeInvalid" />. Assigning an invoice to its
         ///     current assignee hands it on again.
         /// </summary>
@@ -76,22 +65,17 @@ namespace Tellma.Distro.Acme.Services
             ArgumentNullException.ThrowIfNull(context);
             ArgumentNullException.ThrowIfNull(arguments);
 
-            // --- Too many targets: the hook refuses the action, so nothing is composed ---
-            if (context.Ids.Count > MaxAssignTargets)
-            {
-                return;
-            }
-
             // --- The invoices, whose serial numbers caption the assignments ---
             await context.Loader.LoadAsync().ConfigureAwait(false);
             List<AssignmentTarget> targets = new(context.Entities.Count);
+            List<NotificationRequest> emails = new(context.Entities.Count);
             foreach (SalesInvoice invoice in context.Entities)
             {
                 string number = invoice.SerialNumber.ToString(CultureInfo.InvariantCulture);
                 targets.Add(new AssignmentTarget(invoice.Id, new AssignmentCaption(Code: number)));
 
-                // --- The assignee's email, in the same batch, by the channel-only type ---
-                context.Notify(new NotificationRequest(
+                // --- The assignee's email of the invoice, by the channel-only type ---
+                emails.Add(new NotificationRequest(
                     AcmeNotifications.InvoiceAssignedType,
                     [arguments.AssigneeId],
                     new { number, comment = arguments.Comment },
@@ -101,7 +85,8 @@ namespace Tellma.Distro.Acme.Services
                     DedupKey: null));
             }
 
-            // --- Every invoice handed on by one statement ---
+            // --- Every invoice handed on, and every email raised, each by one statement in the same batch ---
+            context.Notify(emails);
             context.Assignments.Assign(targets, arguments.AssigneeId, arguments.Comment);
         }
 
@@ -121,27 +106,6 @@ namespace Tellma.Distro.Acme.Services
             context.Update(new Dictionary<string, object?>(StringComparer.Ordinal) { [nameof(SalesInvoice.IsPosted)] = true });
             context.Assignments.Complete([.. context.Ids.Select(static id => (long)id)]);
             return Task.CompletedTask;
-        }
-
-        /// <summary>Validates an action: <c>assign</c> hands on at most <see cref="MaxAssignTargets" /> invoices.</summary>
-        /// <param name="action">The action's name.</param>
-        /// <param name="context">The action's context.</param>
-        /// <returns>A task that completes when the rule ran.</returns>
-        protected override async Task ValidateActionAsync(string action, ActionContext<SalesInvoice, int> context)
-        {
-            ArgumentNullException.ThrowIfNull(action);
-            ArgumentNullException.ThrowIfNull(context);
-            await base.ValidateActionAsync(action, context).ConfigureAwait(false);
-
-            // Each target's email binds parameters of its own in the action's one batch, so the
-            // count is bounded before anything is composed.
-            if (string.Equals(action, AssignAction, StringComparison.Ordinal) && context.Ids.Count > MaxAssignTargets)
-            {
-                context.Errors.Add(
-                    ValidationPath.Root,
-                    AcmeValidationCodes.TooManyInvoicesToAssign,
-                    new Dictionary<string, object?>(StringComparer.Ordinal) { [MaxArgument] = MaxAssignTargets });
-            }
         }
     }
 }

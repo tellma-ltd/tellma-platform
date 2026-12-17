@@ -38,7 +38,9 @@ export interface TmRouteErrorView {
 }
 
 // The English strings, in the platform's English table, are worded as spec
-// 0024 §11's table words them.
+// 0024 §11's table words them, but the offline view's message: after a load
+// that failed nothing retries on its own, so it asks the user to try again
+// rather than promising "We'll keep trying".
 /** The route's error views: a chunk that did not load, a page the user may not open, and a path no route matches. */
 export const TM_ROUTE_ERROR_VIEWS: Readonly<Record<TmRouteErrorKind | 'forbidden' | 'not-found', TmRouteErrorView>> = {
   'client-outdated': {
@@ -48,7 +50,7 @@ export const TM_ROUTE_ERROR_VIEWS: Readonly<Record<TmRouteErrorKind | 'forbidden
   },
   offline: {
     title: 'tm.errors.offline.title',
-    message: 'tm.errors.offline.message',
+    message: 'tm.errors.offline.retry',
     action: ['retry', 'tm.errors.retry'],
   },
   forbidden: {

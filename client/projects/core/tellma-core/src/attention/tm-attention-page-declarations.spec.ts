@@ -55,6 +55,13 @@ describe("the core feature's attention pages", () => {
     expect(member(tmNotifications, 'rowLink')).toBeTypeOf('function');
   });
 
+  it("show the Notifications page's rendered text in a column that neither sorts nor filters", () => {
+    const columns = member(tmNotifications, 'columns') as readonly (string | Readonly<Record<string, unknown>>)[];
+    const type = columns.find((column) => typeof column === 'object' && column['path'] === 'Type') as Readonly<Record<string, unknown>>;
+    expect(type['display']).toBeTypeOf('function');
+    expect(type['queryable']).toBe(false);
+  });
+
   it("send each inbox verb's write, with the selected rows' ids and the confirmed warnings when it acts on them, then refresh the page", async () => {
     TestBed.configureTestingModule({ providers: [TmFakeApi, { provide: TmApi, useExisting: TmFakeApi }] });
     const api = TestBed.inject(TmFakeApi);
@@ -92,8 +99,14 @@ describe("the core feature's attention pages", () => {
     expect(member(tmJobs, 'details')).toBeTypeOf('function');
   });
 
-  it('hold the Assignments page back from the core feature until the server composes its entity', () => {
-    expect(TM_CORE_FEATURE.entities).not.toContain(tmAssignments);
+  it('declare the inbox and the jobs volatile, so a return to either page reads it again', () => {
+    expect(member(tmNotifications, 'volatile')).toBe(true);
+    expect(member(tmJobs, 'volatile')).toBe(true);
+  });
+
+  it('join the Assignments page to the core feature with its tabs, leaving the tray actions out of pages', () => {
+    expect(TM_CORE_FEATURE.entities).toContain(tmAssignments);
+    expect(member(tmAssignments, 'actions')).toEqual([{ name: 'summary' }, { name: 'seen' }]);
     expect(member(tmAssignments, 'tabs')).toEqual([
       { key: 'to-me', labelKey: 'Core_Assignment_Tab_ToMe', queryex: "AssigneeId = me() and State = 'Open'" },
       { key: 'by-me', labelKey: 'Core_Assignment_Tab_ByMe', queryex: "AssignedById = me() and AssigneeId != me() and State = 'Open'" },

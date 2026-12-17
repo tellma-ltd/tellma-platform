@@ -110,6 +110,16 @@ describe('TmPageState', () => {
     expect(pageState.isStale(OTHER_TENANT)).toBe(false);
   });
 
+  it('holds a volatile entry stale on every remember, a fresh one included', () => {
+    pageState.remember(CENTERS, { path: CENTERS }, { volatile: true });
+    expect(pageState.isStale(CENTERS)).toBe(true);
+    pageState.remember(CENTERS, { path: CENTERS, scroll: 40 }, { keepStale: false, volatile: true });
+    expect(pageState.isStale(CENTERS)).toBe(true);
+    // Remembered without it, the entry is fresh again.
+    pageState.remember(CENTERS, { path: CENTERS });
+    expect(pageState.isStale(CENTERS)).toBe(false);
+  });
+
   it('marks every page of the tenant stale when its permissions tag moves', async () => {
     rememberAll();
     await tmSettle();

@@ -55,6 +55,12 @@ export interface TmRememberOptions {
    * the entry stale too.
    */
   readonly shows?: readonly string[];
+  /**
+   * Whether the state's rows move on the server without a write from this
+   * tab, such as a job's progress or a user's inbox: the entry is held
+   * stale, so every return shows it and reads its rows again.
+   */
+  readonly volatile?: boolean;
 }
 
 /** One remembered page. */
@@ -138,14 +144,15 @@ export class TmPageState {
 
   /**
    * Remembers a page's state, replacing what it held; the page becomes the
-   * most recently used, and is no longer stale unless `keepStale` keeps it.
+   * most recently used, and is no longer stale unless `keepStale` keeps it
+   * or `volatile` holds it so.
    *
    * @param key - The page's key.
    * @param state - The state, held by reference.
-   * @param options - Whether a stale mark stays, and the other entities the state embeds.
+   * @param options - Whether a stale mark stays, the other entities the state embeds, and whether its rows are volatile.
    */
   remember<T>(key: TmPageStateKey, state: T, options: TmRememberOptions = {}): void {
-    const stale = options.keepStale === true && this.#entries.get(key)?.stale === true;
+    const stale = options.volatile === true || (options.keepStale === true && this.#entries.get(key)?.stale === true);
     this.#entries.delete(key);
     this.#entries.set(key, { state, stale, shows: options.shows ?? [] });
     // The least recently used goes past the bound.

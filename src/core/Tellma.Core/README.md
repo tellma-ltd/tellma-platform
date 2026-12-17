@@ -925,7 +925,7 @@ the conventional keys walk too), the first declared key wins, then falls back to
 | Navigation | `P_<navigation>`, `P_<foreign key>`, `<foreign key>`, `<navigation>`; a sibling has no foreign key of its own |
 | Collection | `P_<collection>`, the child's `P_Plural`, the child's `P` |
 | Action | `P_Action_<Action>`, `Action_<Action>` |
-| Action field | `P_Action_<Action>_<field>`, `P_<field>`, `<field>`; an `[EntityRef]` field drops its `Id` (`AssigneeId` reads `Assignee`) |
+| Action field | `P_Action_<Action>_<field>`, `P_<field>`, `<field>`; an `[EntityRef]` field drops its `Id` (`AssigneeId` reads `Assignee`), and a multilingual twin reads its anchor's |
 | Enum value | `S_<enum>_<value>` over every schema whose entities, setting keys or action arguments carry the enum, in that order |
 | Setting | the setting's label key |
 | Value-set value | the value's literal label, else its label key, else the value |
@@ -942,7 +942,10 @@ A multilingual twin (`Name2`, `Name3`) reads its primary's label: alone when the
 content language, followed by the language's symbol in parentheses (`Name (ع)`) when it has more,
 and the twin's humanized name beyond the tenant's shape. The key-resolving twins
 (`PropertyLabelKey`, …) return the first key of the chain that English declares, a twin's being its
-primary's, and null when none is.
+primary's, and null when none is. An action's arguments form a group as an entity's properties do: a
+`[property: Multilingual]` anchor and its `P2`/`P3` twins, found by name, which must be nullable
+strings the wire carries (`MeSaveRequest`'s `Name`). Each member of the group carries its slot in the
+client metadata, and the twins take the anchor's key, so no twin has a key of its own.
 
 `ConventionalStringKeys.Of(services)` lists every key a composed model derives by convention
 (entities and their members, the read-only roots the query language reads and their columns,
@@ -1229,11 +1232,21 @@ user, type and channel that differs from the channel's default). `Notification` 
 stack.
 
 `Notifier` (scoped `INotifier`) checks and shapes every request in C# before it appends anything,
-refusing a rule broken with `InvalidOperationException`, then appends one statement per request to
-the caller's persist batch. The statement reserves one id range for the request's distinct
+refusing a rule broken with `InvalidOperationException`, then appends one statement per run of
+consecutive requests to the caller's persist batch. A run's requests share a type, a duplicate
+policy and a delivery, and no two name one recipient under one duplicate key (compared as the
+platform collation compares keys; a request whose key leaves printable ASCII, where the two
+comparisons need not agree, runs alone), so the statement does what one per request would. The one
+difference is the rows' `CreatedAt`, which the statement stamps rather than each request: a
+user's rows from one run share the millisecond the column keeps, so the inbox lists them by id,
+newest first, which puts a row inserted for an earlier request above a row refreshed in place for a
+later one. Statements one per request, run back to back, mostly shared that millisecond too. It binds the
+type and the muting flag as scalars, each request's values as a `NotificationRequestList` row and
+every recipient, naming its request, as a `NotificationRowList` row, so a call of hundreds of
+requests binds a handful of parameters. The statement reserves one id range for the run's
 recipients and inserts a row for each one who is active, has not muted a mutable type, and holds no
-duplicate (an unread row of the key, or any row under `Ongoing`); under `Replace` it first refreshes
-each unread duplicate in place. It then enqueues one `core.notification-delivery` job per slice of
+duplicate of its request (an unread row of the key, or any row under `Ongoing`); under `Replace` it
+first refreshes each unread duplicate in place. It then enqueues one `core.notification-delivery` job per slice of
 `DeliverySliceSize` recipients in which an active recipient receives a channel other than the inbox,
 by the user's preference or the channel's default. The delivering channels are the registered ones
 an `INotificationChannel` sender serves, resolved once by `NotificationDeliveryChannels`; with none,
@@ -1319,6 +1332,28 @@ Once a batch commits, one `assignments.changed` event per batch reaches every pa
 changed (the new and old assignees and assigners; for a delete, those of the rows that were open);
 a commit only the commit probe proved reaches the whole tenant. `tellma.assignments.written` counts
 the rows by operation (`assign`, `hand-off`, `complete`, `withdraw`, `delete`) and resource.
+
+The read side is the `assignments` stack (`AssignmentService`, `Query | Details`, read-only for
+agents). `AssignmentAccessCriteria` scopes every member to the rows assigned to them or by them
+(`AssigneeId = me() or AssignedById = me()`, reason `self`) with no role grant; a stored grant on
+`core.Assignment` widens it. Two member-only actions serve the tray and the home lists, both hidden
+from agents:
+
+- `summary` is one Read batch: the caller's seen stamp first, then the counts capped at
+  `SummaryCountCap` (open, new since the stamp, never the caller's own assigns, and open rows the
+  caller assigned to others), the newest `SummaryLatestCount` rows of both lists, and the users
+  those rows name, through the users' stack's related select over the ids the statement chose,
+  with no row filter, as any read's related column is. Every statement seeks an
+  open-row index, so closed history never lengthens it. The web host stamps no activity for it, and
+  `tellma.assignments.summaries` counts the calls.
+- `seen` is one Persist batch that sets `core.UserStamps.AssignmentsSeenAt` to the database's clock
+  and returns it; once it commits, `assignments.changed` reaches the caller's other tabs. A
+  read-only tenant admits it, a frozen one refuses it.
+
+Every assignable stack serves the `assignments` details extra (`AssignmentTrail`): the newest
+`TrailRowCount` rows of the visible targets in every state, newest first and without their captions,
+the users those rows name, and whether older rows exist. The target's own read decides which rows
+it covers.
 
 | Check | Fails when | Needs infrastructure |
 |---|---|---|
@@ -1636,7 +1671,9 @@ rule itself asks for the step-up of each sensitive entity a path reads beyond it
 direct `Read` of it asks (`StepUpRequiredException`, or `IndividualRequiredException` for a service
 account), never for the platform's own work, so no consumer of the public contract can skip it.
 Its `Refusals` walks the same paths without the step-up, for an authoring tool: a step-up is the
-session's to satisfy, not the text's to fix.
+session's to satisfy, not the text's to fix. Its `CheckReached` walks paths read on an entity
+reached by a navigation, as if written after it: their first segment is checked too, and nothing is
+root-like, so only the caller's unrestricted `Read` of that entity reads beyond its projection.
 
 `QueryWireDiagnostics` carries a located diagnostic, or a located discovery site, to the wire's
 `QueryDiagnostic` and `QueryexSite`: the request clause (`select`, `filters[i]`, `namedFilters[i]`,
@@ -2008,6 +2045,10 @@ tenant, in a job that runs on one and in a provisioning step, refused in any oth
   appends its groups to the completion batch the worker composes, after the outcome statement, and
   runs their post-commit phase once the worker reports the commit. A provisioning step runs inside
   a frame of its own, opened by `IProvisioningFrameOpener` around the step's creation and run.
+  The platform's own work may add raw, declared-write statements to an open frame through the
+  internal `IOpenWriteStatements.OnPersist` (the injected host implements it): the batch carries
+  them after every group, under the caller's authority and ahead of the access guards, recorded on
+  its first composition and replayed on a re-entry, as a front-door save's `OnPersist` is.
 - **`IApiActionInvoker`** accepts only the registry's own `ApiActionDescriptor` instance, resolves
   the handler for each request, requires the action's securable (or, for a member-only action, a
   connected member; the system scope passes), walks the body's annotations at the body's own member
@@ -2055,6 +2096,248 @@ and hands back the confirmed set the paths are decided from.
   compared with and the entity a key or foreign key at that path's end identifies; each path with
   the entity its last segment is read on; and the comparisons with their filter's index, dotted
   path or canonical expression, operator and literal in the wire's scalar encoding.
+
+## Report planning and the save-time compile
+
+A stored report's document becomes a Queryex statement through `ReportCompiler` (internal,
+`Tellma.Core.Reports`), which never touches a database: it reads the tenant shape's schema, the
+query surfaces and the display-name layouts, and plans one `ReportPlan` per (root, kind, document,
+shape, content slot, Queryex version).
+
+- **Terms to items.** A value term selects its path; a text term every twin the shape admits; a
+  navigation its key and its display-name columns (`max()` of them in a grouping kind, so the key
+  alone groups); an image its key and `Variants`; a file its key and `FileName`; an expression as
+  written. A list opens with the root's key, then a child's top-level owner's key, and for a
+  grandchild its parent's key too, so each row can link to the record that owns it. A pivot's flat
+  row reads each attribute as `max()` beside its key, so an attribute whose values have no order (an
+  identifier) is refused there as `Report.AttributeNotOrderable`; a tree row's members carry its
+  attributes, which the statement never selects but discovery still reads.
+- **Pivots.** A pivot's leaf statement groups by one key per dimension, rows first: a tree by the
+  fact's own node, a value or an expression as written, a text by every admitted twin. A flat
+  navigation's display-name columns and attributes read as `max()` beside its key; the measures go to
+  `QuerySpec.Measures`, the `having` is a plain `HAVING`, and the rows are ordered by the first key.
+  Each tree dimension adds a member statement over its tree entity, with no row filter: the node's
+  key and parent key (read without a traversal check), its display-name columns, then the tree row's
+  attributes made relative to the tree (`Center.Code` becomes `Code`, an expression's paths
+  rewritten in place). The plan's `CubeLayout` records where the cube builder finds each key, display
+  row and attribute, in the leaf rows or in a member statement's. Save compiles each member
+  statement too, so a ceiling only the members cross is the document's problem at the attribute that
+  crosses it.
+- **Ordering and pages.** A text orders by its active slot (`coalesce(NameN, Name)`), a navigation
+  by its prefix and then its name. With no ordering a list takes its root's default and a summary its
+  first grouping key, ordered as that term orders: a navigation by its name and a text by its twin in
+  the active slot. A page never reads past the report's `top`; a summary with totals carries its
+  measures on its first and export pages and takes one row more on a first page that may not hold
+  every row. A chart takes its `top`, else one past `MaxChartPoints`; a pivot's leaf statement takes
+  one past `MaxPivotRows`, with its measures apart in `QuerySpec.Measures`.
+- **Locating a problem.** Every select, order and measure item remembers the member it came from,
+  so an engine diagnostic is reported as `Report.InvalidExpression` at that member, with its span
+  rebased into the author's text, or the whole member when the platform derived the text or wrapped
+  it, as in an attribute's `max()`. A clause past its length ceiling is reported at the item that
+  crosses the ceiling; past its token ceiling, at the crossing token's item.
+- **Ceilings.** Every text of a document is read under `QueryexProfiles.ReportLimits`: a term's
+  expression, its one-item check and its type, the filter, the group-level predicate and the composed
+  statement alike, so a term the statement admits is never refused alone. A ceiling that stops the
+  plan's discovery, which also reads a tree row's attributes, is the document's problem at the text
+  that crosses it, so a saved plan never leaves a path or a parameter unread.
+- **Save.** `ReportValidator` plans the document under the current Queryex version, keeps the stored
+  version when no expression changed (and refuses such a save as `Report.QueryexVersionUnsupported`
+  when this engine does not compile that version, never stamping it anew), discovers every parameter
+  use, adds a referenced parameter the list lacks, removes an unreferenced one, fills an absent type
+  from inference and an absent entity from the key or foreign key the parameter is compared with,
+  compiles the defaults as one constant statement, and compiles the statement a run would compile
+  under `QueryexProfiles.ReportLimits`. The stored document is that normalized form.
+- **The plan cache.** `ReportPlanCache` holds up to `ReportsOptions.PlanCacheSize` plans, least
+  recently used first out, keyed by `ReportPlanKey`: the tenant, then a stored report's id and
+  `ModifiedAt` or an inline document's root, kind and SHA-256 of its canonical JSON, then the shape and
+  the content slot. A planning with a problem is never cached.
+
+## Running a report
+
+`ReportService.RunAsync` (the reports' `run` action, `reports/run`) checks the request's shape and
+page, then hands a `ReportSource` to `IReportEngine` (scoped, internal `ReportEngine`), which runs a
+list, a summary, a chart or a pivot under the caller's permissions and shapes the `ReportResult`.
+
+- **Sources.** A stored report (`ReportSource.Stored`) loads in one Read round trip under the
+  caller's Read decision on the reports; with a dashboard named, a filtered decision is widened by
+  `or` with `IDashboardReadThrough`'s tree ([Stored dashboards](#stored-dashboards)), so a report
+  the caller sees on a dashboard they read loads too. A report the caller cannot see is `404`. An inline document (`ReportSource.Inline`) is
+  validated in full on every run, its problems answered at `inline.document`; a document built in
+  code (`ReportSource.Code`) is validated the same way, its problems a developer's defect (`500`),
+  and its one page must hold every row.
+- **Arguments.** `ReportArguments` sorts the request's arguments over the document's parameters:
+  keys match ignoring case, a JSON string converts as a link's text does, a null omits an optional
+  parameter, and every refusal (`Report.ArgumentRequired`, `Report.ArgumentInvalid`) is collected at
+  `arguments.<key>` before any is thrown. The defaults of the parameters left out evaluate in one
+  constant statement, under the report's Queryex version and the request's context, so `today()` in
+  a default is the statement's. Every parameter is echoed back with its source.
+- **The statement.** The root's grant is required first; every path of every clause passes the
+  traversal rule; the plan's statement joins the root decision's filter, compiles under the
+  report's own Queryex version with the arguments bound and the omitted parameters folded, and
+  reads its page and its capped count in one guarded Read batch, compiled under the same version
+  (`RowQueryOptions.QueryexVersion`), under `ReportsOptions.CommandTimeout`. A stored report that no
+  longer compiles is `400 query-invalid` at its members' pointers, logged at Warning. A list column
+  that reads a geography value, which no page can carry, is refused at its term with the query's
+  code `Query.GeographyNotSelectable`: inside `Report.InvalidExpression` on a save or an inline
+  run, and as the `400 query-invalid` diagnostic itself on a stored report's run. A summary's key
+  or a chart's dimension never compiles one, since a grouping key must be comparable. A pivot's
+  member statements read in the same batch as its leaf statement, under no filter: a tree's
+  ancestors show their display rows even where the caller's own filter on the tree hides them, and
+  the cube drops every node that is neither a leaf row's node nor an ancestor of one. Since they
+  read the tree's attributes on every node, every run first checks the attributes' paths with
+  `CheckReached` from the tree entity, under the caller's own decision on it: an attribute past the
+  tree's related projection is `403 forbidden` (`restricted-path`, the path as written) unless that
+  decision is unrestricted, even where the leaf statement reaches the tree as a child surface's owner.
+  A run is one round trip, one more to load a stored report, one more to evaluate defaults.
+- **The answer.** A row past the page proves more rows: a chart is then refused as
+  `Report.TooManyPoints` and a coded report as `MaxTake`. The partial columns are dropped from the
+  rows. A summary whose page holds every row has a totals row, each measure folded in C# from its
+  partials by the statement's `MeasureEvaluator`, so totals agree with SQL digit for digit; else
+  `TotalsOmitted` is set. A list carries its row identity; a summary or a chart its drill payload
+  (the filter and each term's text with the arguments written in, each measure's row condition).
+- **The cube.** A pivot reads one leaf row past `MaxPivotRows`, which refuses it as
+  `413 Report.TooManyRows`. `CubeBuilder` then rolls the leaf rows up in C#: each row's chain on each
+  axis (a tree node, its ancestors, a phantom member for a node's own rows when it also has rows
+  below, `(None)` for a null key, the inner dimension under each deepest outer member), the
+  partials folded into rows first and then columns, and every measure evaluated in every cell by the
+  statement's `MeasureEvaluator`, so each subtotal divides its rolled-up sums as SQL Server would.
+  `MaxPivotRowMembers`, `MaxPivotColumnMembers`, `MaxPivotCells` and `MaxPivotCellPartials` are
+  checked as members and cells appear (`413 Report.TooManyCells`), and the build observes the
+  request's cancellation every 4,096 rows or cells. Members sort by kind (a phantom first, `(None)`
+  last), then by value or by caption under the request's culture with digits compared as numbers,
+  and are numbered in pre-order per axis; the same rows in any order give byte-identical cubes. Ids
+  hold within one result: another run's arguments, data, language, culture or calendar can number
+  the same member otherwise, so a member is matched across runs by its chain of dimension, kind and
+  key. A cell travels as one array, `[row, column, v0, v1, …]`.
+- **Measure failures.** A division by zero or an overflow, raised by SQL or by the totals, is
+  `422 Report.MeasureFailed` when the document's user can fix it (an owned stored report, an unnamed
+  inline one), logged at Information; otherwise (a standard report, a named inline report, a coded
+  one) it is a `500`, logged at Error with the failing cell. A pivot names the first failing cell
+  in (row, column) order by its members' captions, outermost dimension first; a total names none.
+  A sum that passes 38 digits while loading or folding marks its cell and every cell it folds into,
+  and a marked cell fails as an overflow at `/pivot/measures` when the evaluation reaches it, so an
+  earlier cell's own failure still comes first.
+- **Telemetry.** Every run is timed by kind, source and outcome (`tellma.reports.run.duration`),
+  counts its rows (a pivot's leaf rows) and its cancellations, and runs under a `report run` span tagged with the report's
+  id or inline name and its kind. An unnamed inline report's name is empty, which tells it from a
+  coded report, and a request's name is cut to a title's 255 characters before it tags a span or
+  labels a log. A coded report's run is spanned and timed once, by its interceptor, tagged with
+  the report's key: a document its method runs records only its rows, and its logs name the key.
+
+## Coded reports
+
+A coded report is declared once on the server. Usually it is `[CodedReport(key, titleKey, kind)]`
+on an `[ApiAction]` of a routed service or of an entity's own service, never on a companion. The
+action is read-only, idempotent and long, takes one positional arguments record and returns
+`Task<ReportResult>`; its own `Resource` and `Action` are the report's securable (on an entity's
+service, which names no `Resource`, the entity's resource and the action's `Action`). A report whose
+client code fetches it is registered in composition with `contribution.CodedReport<TArguments>(...)`,
+which also registers its securable. Both forms meet in `CodedReportRegistry`
+(`ICodedReportRegistry`), built on first use from the stack registry's action descriptors and the
+composition record, actions first. The `core.coded-reports` check reports every refusal:
+
+- a report action on a companion, a member-only one, or one that breaks the action contract;
+- a `[CodedReport]` method no action describes, and an action answering a `ReportResult` that
+  declares no report (the reports' own `run` excepted);
+- a key that is not two or more lower-case words joined by hyphens of at most 64 characters, one
+  the routes reserve, another feature's entity's path, or one declared twice;
+- an arguments record that is not positional, a member that cannot be omitted or no parameter type
+  holds, a renamed member, a key repeated ignoring case, more than 20 parameters, an entity on a
+  member that is not numeric or that no picker reads, and a display, format or choices the report
+  document rules refuse for the member's type;
+- a custom export that is no action, or that is not read-only, idempotent, long and hidden from the
+  agents, returning an `ExportOutcome` over the report's arguments under the report's securable.
+
+A report the check refuses for any of these reasons, every declaration of a repeated key included,
+is left out of the registry's list and lookups, so a composition that skips the check neither
+publishes it to the client nor intercepts its action.
+
+A parameter's key is its member's name, its label key `{titleKey}_{key}` unless
+`[ReportParameter(LabelKey = ...)]` names one, and `HasDefault` says the method fills it when it is
+omitted. `CodedReportClientAssetContributor` publishes the registry as the Core chunk's
+`codedReports` section, without the export's route.
+
+`CodedReportInterceptor` wraps every report action after the securable check. It refuses each
+required argument the method does not default as `Report.ArgumentRequired` at its member, spans and
+times the run with the report's key (a refused argument as an `error` run, as a stored or inline
+run's is), warns (`DefaultUndeclared`) when the result echoes a default
+the record does not declare, titles an untitled result from the title key, and fails a result of
+another kind. A method builds its result with `IReportResults`: `Table` wraps rows it read, a list
+or a summary of at most `MaxTake` rows, each column described from its row-set columns; `RunAsync`
+runs a document through the engine as `ReportSource.Code`, under the viewer's own permissions, so a
+report never reads more than its viewer may.
+
+## Standard reports
+
+A feature ships a standard report with `contribution.ReportSeed(seed)`: a `ReportSeed` names its
+code, root, kind, the embedded JSON resource of the feature's assembly that holds its document, its
+title and description keys, the roles it is published to and its version.
+`ReportSeedContributionRealizer` refuses, as a composition problem, a code that does not start with
+the feature's name and a dot (or is longer than 50 characters, or holds white space), a code another
+seed took, a version below 1, grants that name no role, a role twice or more than a report holds, a
+document resource the assembly does not embed, and a document that does not bind. Each seed it
+accepts becomes the provisioning step `core.report-seeds/<code>` (`ReportSeedProvisioningStep`), at
+order 900, after every pack's and distribution's step, whose version is the seed's: a new seed runs
+once in every tenant, a raised version re-runs its step alone, and a seed removed from the
+composition leaves its row as it is. The `core.report-seeds` startup check validates each document
+over its root and kind in every multilingual shape, and refuses a title, description or label key no
+composed resource declares.
+
+The step reads the row that holds the code, active or not:
+
+- **none:** it inserts the report as an enlisted save in its provisioning frame, with no owner and
+  its titles and descriptions rendered from the keys in each tenant language, and grants each named
+  role the tenant has by one declared-write statement into `core.ReportShares` in the same frame,
+  shared by the system user; a role the tenant lacks is skipped with the warning `SeedRoleMissing`;
+- **one no one owns:** it rewrites the root, kind, document, titles and descriptions, and leaves the
+  grants as they are, so an administrator's shares stick;
+- **one a user owns:** it writes nothing and warns `SeedCodeTaken`, so an upgrade never overwrites a
+  user's report.
+
+Outside a system scope a save that sets a report's code on insert, or changes it, to one starting
+with a composed feature's name and a dot is refused as `Report.CodeReserved` at `[i].Code`; a row
+that keeps such a code saves.
+
+## Exporting a report
+
+The reports' `export` action (`reports/export`) answers a workbook of a stored, an inline or a
+coded report (`ReportExportRequest`: exactly one of `id`, `inline` and `key`, and `arguments`), run
+exactly as `run` would under the caller's permissions, so an export never shows a row the screen
+would not. `export/start` queues the same export as a background job (`ReportExportJobArguments`,
+resource `core.Report`, labelled `Core_Job_ExportReport` with the report's title) once the report
+loads, the caller may read its root and the arguments bind; the job writes an export row and raises
+`core.export.ready` as a stack's export does, its progress a percent of the first page's count.
+`export` carries the `tellma-reports` rate policy; `export/start` only enqueues, so it carries none,
+as no stack's `export/start` does.
+
+- **Pages.** `IReportEngine.PagesAsync` reads a list or a summary as every page of `MaxTake` rows.
+  The first page of a list or a summary counts the rows up to the export's cap (`ExcelOptions.MaxSynchronousExportRows`
+  synchronously; `MaxExportRows`, within one worksheet, in a job), so an export past it is refused
+  as `413 Excel.ExportRowLimitExceeded` before any file exists, naming `export/start` when that
+  route writes more. A summary's partials fold page by page, so the last page's totals are the
+  screen's. A pivot, a chart and a coded report are one page; a pivot or a chart always fits, and a
+  coded list or summary without a count meets the cap by its rows.
+- **Coded reports.** A key resolves through `CodedReportRegistry`. The platform's export invokes
+  the report action once, under its securable, with the arguments bound into its record (keys
+  matched ignoring case; a refusal at `arguments.<key>`; a key named twice in two cases is a bad
+  request). A custom export invokes its export action, synchronously only, which answers
+  `IReportResults.ExportAsync` (the platform's workbook, titled by the report's title key) or a
+  workbook of its own. A report without an export refuses both routes.
+- **The layout.** `IReportLayout` plans a `ReportSheet` from the first page and lays out its rows
+  page by page. A list, a summary or a chart is one table, its totals row last with `Total` in its
+  first empty cell. A pivot is `Compact` (the screen's layout fully expanded: a header row per
+  column level and a measures row, each column member's subtotal after its children and the total
+  last, rows in pre-order with the total last, a phantom captioned `{label} (direct)`) or `Flat` (a
+  row per cube cell, a column per level and an Id column beside a navigation's, `(Total)` where a
+  position is rolled up, and an empty cell below a ragged tree's leaf). A sheet wider or longer than a worksheet is
+  `413 Report.ExportTooWide`. Cells hold typed values; a navigation's display name, a text's twin
+  in the content slot, a file's name and an enum's label are strings.
+- **The workbook.** `ReportExcelWriter` writes the sheet through `IExcelExporter.WriteTableAsync`:
+  bold header rows, the pane frozen below them and after a compact pivot's row headers, each row
+  kind's style (a subtotal's by its depth) and its depth's indent, a right-to-left sheet in a
+  right-to-left culture. A number takes `#,##0` or `0` with its places and a percent `%`; a month is
+  a date serial under the calendar's locale tag where Excel has the calendar, else text; a quarter,
+  a year, a month's or weekday's name, an enum and any string are text.
 
 ## The route model
 
@@ -2873,7 +3156,9 @@ A feature registers each dashboard widget type it ships with `contribution.Widge
 feature's name, a dot, then a hyphenated lower-case name, such as `acme.cash-position`.
 `WidgetTypeRegistry` (`IWidgetTypeRegistry`) lists the types in realisation order, `CoreFeature`'s
 first, each with its feature, its settings class and its subject: only `core.report` shows a
-report. Core registers `core.recents`, the recently visited pages. `WidgetTypeClientAssetContributor`
+report. Core registers the three built-in lists, `core.assignments-to-me`, `core.assignments-by-me`
+and `core.recents`, then `core.report`, whose settings are `ReportWidgetSettings`: a binding per
+report parameter, each exactly one of `parameter`, `value` or `unbound: true`. `WidgetTypeClientAssetContributor`
 writes every key into the `widgetTypes` section of the client metadata's Core chunk, so the client's
 build refuses a widget it declares that the server does not register. The client declares how each
 type renders; the server never renders a widget.
@@ -2882,13 +3167,63 @@ type renders; the server never renders a widget.
 |---|---|---|
 | `core.widget-types` | a key breaks the grammar, or its first segment is not the registering feature's name; a key is registered twice; a settings type is not a concrete, closed class | no |
 
+## Stored dashboards
+
+`DashboardService` (route `dashboards`) is the stored dashboards' stack: query, details, save,
+delete, activate and deactivate, with the shareable's `share`, `publish` and `transfer` actions and
+an `audience` action. A dashboard (`core.Dashboards`, temporal) holds a title in three content
+slots, an optional refresh interval, a parameters document (`ParametersJson`, an array of
+`DashboardParameter`) and at most 24 widgets (`core.DashboardWidgets`, temporal), each a type, at
+most one stored or coded report, a box on twelve columns, an optional refresh and settings. Its
+grants live in `core.DashboardShares`, beside the row, so a share never stamps it, and a new grant
+notifies its grantee with `core.dashboard.shared`. `Tellma:Dashboards` binds `DashboardOptions`:
+`MinRefreshMinutes`, 1 to 60, the shortest interval a save accepts.
+
+- **Save.** An empty title takes "Untitled dashboard" in each of the tenant's content slots, and
+  each parameter's type is stored in its canonical spelling. `DashboardValidator` loads the stored
+  reports the widgets show in the save's first round trip under the saver's read grant, and the
+  ones a widget keeps (a stored widget of the same id already shows them) unfiltered too, decides the saver's coded report
+  securables from the cached permission set, and runs `DashboardRules` over each row: the refresh
+  intervals, the parameters (their keys, entities and displays by the report validator's own
+  parameter rules), each widget's type, subject, coded report key, grid cell, overlap and settings
+  (bound strictly and case-sensitively to the type's settings class within 8 KB, then their
+  annotations), and a report widget's bindings against its report's parameters. A stored report a
+  widget adds or changes must be one the saver reads, which the platform's reference check
+  enforces (`Fk.NotFound`); a coded one must be registered and its securable held
+  (`Dashboard.ReportInvisible`). A reference the stored dashboard already held stays valid. The
+  bindings are judged only against a report the widget keeps or the saver may read or run, so an
+  unreadable report is refused exactly as a missing one, at the same cost and with nothing of its
+  parameters told. A fixed null on a stored report's required parameter is refused, default or
+  not, as its run refuses one; two binding keys that differ only in case are refused. A
+  save that leaves the widgets out keeps them; when it changes the parameters, the stored widgets
+  load in the same round trip and their bindings are judged as kept, their reports read in a
+  second one.
+- **View extra.** The `view` details extra (`DashboardViewContributor`) adds three statements to
+  the details batch: every widget of the visible dashboards with its stored report's summary, read
+  through the widget with no access filter on the reports; those reports' definition documents,
+  whose parameters the summaries carry, read raw since the query schema holds no JSON column; and,
+  under the caller's `Read` decision on the reports, which of them the caller reads directly. Each tile's `MissingAccess` is the
+  caller's denied `Read` decision on its report's root, a child root composing its owner's.
+- **Read-through.** `DashboardReadThrough` (`IDashboardReadThrough`, scoped) answers the reports'
+  run with the tree that admits a report a widget of the named dashboard shows, under the caller's
+  `Read` filter on the dashboards, memoized per scope; it is never an access criterion on the
+  reports, and the report's data stays under the viewer's own grants. `DashboardsUsing` answers a
+  report's delete and audience with the dashboards that show it, at most 20 per report, each titled
+  when the caller reads it.
+- **Audience.** The `audience` action (`Share`, long, idempotent, the `tellma-reports` rate policy)
+  resolves the dashboard's audience with one data securable per distinct tile data: a stored
+  report's root under `Read`, a coded report's own securable, in the order of each one's first
+  widget.
+
 ## Support requests
 
 A member reports a problem from inside the app through `SupportRequestService` (route
 `support-requests`, hidden from MCP), which stores one `core.SupportRequests` row a report. Its
 stack offers query, details, delete and enlist, never a save: the only way in is the member-only
 `submit` action, a mutation that is not idempotent. It takes a `SupportRequestSubmission` and
-answers a `SupportRequestReceipt` with the new id and whether any administrator was told.
+answers a `SupportRequestReceipt` with the new id and whether any administrator was told. Lists are
+newest first by `CreatedAt`, the id breaking a tie (`IX_SupportRequests_CreatedAt`): ids come from
+ranges each process reserves ahead, so a later request may carry a lower one.
 
 - The body's shape is checked before any round trip (`SupportSubmissions`): every trace id is 32
   lowercase hexadecimal characters and at most twenty are sent (`SupportRequests.TraceId`); the
@@ -3054,6 +3389,41 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   `ImportConcurrencyRetries` times. The answer is the inserted and updated counts at every depth,
   the rows' range and the warnings; the import counts its rows, lookups, durations, refusals and
   retries, and logs each completion and refusal.
+- **Background exports and imports.** `export/start` and `export-for-import/start` (under the
+  stack's `Read`, allowed in a `ReadOnly` tenant, and `export/start` on every exportable child
+  surface) and `import/start` (under the stack's `Save`) check the request as their synchronous
+  twins do, then hand it to a job with the caller's culture, calendar, zone and language
+  (`ExcelJobStarts`); a request that would not fit a job's arguments is a `BadRequestException`. An
+  export's start enqueues `core.export` and answers its job alone; an import's start inserts its
+  `core.Imports` row, which owns the upload, and the row's persist enqueues `core.import`, so the
+  answer names both. `ExportJobHandler` checks the run-as user's `Read` again, writes the workbook
+  through the same planner and writer with the job's progress, stages it as an `export-file` blob and
+  inserts the `core.Exports` row that commits it, then notifies the requester
+  (`core.export.ready`); a refusal no attempt gets past fails the job once (`ExcelJobRefusals`),
+  each under a code the string packs hold a message for: a denial as `Excel.Export.Forbidden` (the
+  resource and action also as labels in the requester's language), a step-up or a person's own
+  action as `Excel.Export.StepUpRequired` or `IndividualRequired` (a job's scope carries no sign-in),
+  a malformed request as `Excel.Export.Refused`, a query that no longer compiles as
+  `Excel.Export.InvalidQuery` (its first diagnostic's code and rendered message), a ceiling as its
+  own code when it has a message (the row cap `MaxExportRows`, a cell's length) else
+  `Excel.Export.LimitExceeded`, a refused blob or a query's arithmetic failure with its code, and a
+  report gone as `Excel.Export.ReportNotFound`. `ImportJobHandler` commits in steps: it parses the
+  committed upload whole, then saves it chunk by chunk, each chunk at most `ImportChunkRows` parent
+  rows (grown only to the next boundary no row's references cross, within the save's ceilings) and
+  committed with its checkpoint (`ImportCheckpointState`: the next position, the order's hash, the
+  counts, the committed row ranges and the ids later chunks bind new rows' sheet identities to) in
+  the same transaction. A retried attempt resumes after the last committed chunk and refuses a file
+  whose order no longer hashes as the checkpoint's (`Import.ResumeMismatch`); a requested cancel lets
+  the chunk in flight commit, then records a stopped outcome; a lost lease or a host stop rolls the
+  chunk back. A chunk's warnings leave the job waiting for its initiator at the rows' cells, and a
+  chunk's errors stop the import, recording at most `MaxReportedErrors` errors with the ranges
+  already committed on the row; a refusal of the initiator's access or of the request is recorded
+  there once as one error placed nowhere (`Excel.Import.Forbidden`, `StepUpRequired`,
+  `IndividualRequired` or `Refused`), so the save of a stack whose `Save` is sensitive, which a job's
+  scope cannot step up for, ends at its first chunk rather than retrying. `atomic` saves the whole file as one chunk, refused above
+  `MaxAtomicImportRows` (`Import.TooLargeForAtomic`). The outcome is recorded on the `core.Imports`
+  row and the requester notified (`core.import.completed`); the chunks and resumptions are counted
+  and logged (`ImportChunkCommitted`, `ImportResumed`).
 - **The records.** `core.Exports` and `core.Imports` record each workbook operation, each row its
   creator's alone (`ExportAccessCriteria`, `ImportAccessCriteria`), with its file a blob of the
   `export-file` or `import-file` kind and its job a `core.Jobs` row. Both stacks serve query, details
@@ -3095,11 +3465,11 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
 | `Access/` | Internally: the access tables' configurations and seeds, the user stamp and preference rows, the securable registry with its name grammar and feature contributor, the securables section of the client metadata, the permission set build: the classifier, the builder, the interner and the access instruments and logs; and the user connection: the connect prologue, the connect, permissions and profile caches, the connector, the guarded runner and the connect initializer; and the permission filter rules the role save and the Queryex discovery share. |
 | `Identity/` | `IdentityServerClient`; internally its transport and token cache, the wire shapes and their source-generated JSON metadata, the options' settling and validator, the composition step that binds them and registers the named HTTP client, the instruments and the log events. |
 | `Notifications/` | `NotificationTypeRegistry`, `NotificationChannelRegistry`, `ClientEventRegistry`, `NotificationsClientAssetContributor`, `ClientEventPublisher`, `NullClientEventPublisher`, `NotificationConfiguration` and `NotificationDeliveryArguments`; internally the notifier, its statements and the delivering channels, the email channel's sender, the renderer, the preference row, the metrics, the name grammars, the hub-less real-time status, the composition step and the log events. |
-| `Assignments/` | Internally: the assignment table's model configuration, the writer behind `IAssignments` with its fixed statements, instrument and log events, the `[Assignable]` realizer's delete effect, the `assignments` check and the composition step that binds the options. |
+| `Assignments/` | The assignments' stack service (`AssignmentService`) and its dependencies bundle; internally: the assignment table's model configuration, the self-scope criterion, the writer behind `IAssignments` and the summary's and seen mark's fixed statements, instruments and log events, the `[Assignable]` realizer's trail extra and delete effect, the `assignments` check and the composition step that binds the options. |
 | `Outbox/` | `OutgoingEmailService`; internally the outbox, the stored address lists, the outgoing emails' model configuration, the sending job's handler and the composition step that binds the outbox's options. |
-| `Sharing/` | Internally: the share tables' model configuration, a shareable's shape in the model, the bespoke access criteria and the shared-with-me filter, the shares extra, the sharing commands behind share, publish and transfer, the `core.shareables` check and the composition step that binds `Tellma:Sharing`. |
-| `Dashboards/` | Internally: the widget type realizer, `WidgetTypeRegistry`, the key grammar, the `core.widget-types` check and the `widgetTypes` contributor ([Dashboard widget types](#dashboard-widget-types)). |
-| `Reports/` | `ReportService`, the reports' stack service, and `ReportServiceDependencies`; internally the reports' model configuration, the default titles, the document's binding and expressions, the dashboards' null read-through and the composition step that binds `Tellma:Reports`. |
+| `Sharing/` | Internally: the share tables' model configuration, a shareable's shape in the model, the bespoke access criteria and the shared-with-me filter, the shares extra, the sharing commands behind share, publish and transfer, the `core.shareables` check and the composition step that binds `Tellma:Sharing`. The audience resolver (`IAudienceResolver`, one per scope, closed over the user and role leaves): one guarded read loads the row under the caller's `Share` decision (an invisible row is not found), its owner and grants and those of the rows seen through, the stored permissions of active roles that may reach the rows (any action on the resource, an owner up its chain or `*`), the current audience members of the roles named, the audience size, the first users by display name when a grant reaches everyone, and per data securable its readers' count and which of the named users read it (a bespoke `Read` criterion makes everyone a reader); a second read runs only when a filtered permission may reach the rows, one statement per distinct filter text under its own version; a filter that calls `me()` (`ViewerFilters`) is never evaluated: its grant is listed with `DependsOnViewer` and reaches no one. The `audience` route takes the `tellma-reports` rate policy. `AudienceComposer` merges the grants into members (access `Owner` > `Edit` > `View`), cuts them at `MaxAudienceMembers` with `Total` and `CannotRead` exact, and lists no member to a caller without `core.Role` × `Read`; `tellma.sharing.audience.members` records each audience's size by resource. |
+| `Dashboards/` | `DashboardService`, the dashboards' stack service with its sharing and `audience` actions, and `DashboardServiceDependencies`; internally the dashboards' model configuration, `DashboardValidator` and `DashboardRules`, the `view` extra's contributor, `DashboardReadThrough`, the share notice's type and the composition step that binds `Tellma:Dashboards` ([Stored dashboards](#stored-dashboards)); the widget type realizer, `WidgetTypeRegistry`, the key grammar, the `core.widget-types` check and the `widgetTypes` contributor ([Dashboard widget types](#dashboard-widget-types)). |
+| `Reports/` | `ReportService`, the reports' stack service with its `audience` action (the report's root under `Read` as the data securable, its dashboards as the rows seen through), and `ReportServiceDependencies`; internally the reports' model configuration, the default titles, the document's binding (each failure mapped to a code at the member's JSON pointer) and expressions, `ReportValidator` (the save-time structural rules over the tenant's schema, and the normalization that stores a bare-path expression as its path), `ReportPath` (a term's path resolved to a value, text, navigation, image or file), `ReportDisplays` (the display vocabulary per type, the default display a path or outermost call infers, and the default decimals), `ReportDocumentSchema` (the document's JSON Schema, checked in at `client/projects/core/tellma-core/src/reports/report-document.schema.json` by `ReportDocumentSchemaTests`) and the composition step that binds `Tellma:Reports`. The coded reports' runtime: the realizer of a registration, `CodedReportRegistry` (both declaration forms, read from the stack registry's actions and the composition record, with every refusal of the `core.coded-reports` check), the arguments record's reader, the interceptor around every report action (the required arguments the method does not default, the run's span and metrics, the undeclared-default warning, the title, the kind), `ReportResults` (`IReportResults`) and the `codedReports` client metadata contributor. The standard reports: the seeds' realizer, their provisioning step `core.report-seeds/<code>` and the `core.report-seeds` check. |
 | `Support/` | `SupportRequestService` and `SupportRequestServiceDependencies`; internally the submit's shape rules and derived values, the self-scope criteria, the model configuration, the administrators' notice, the instrument, the log events and the composition step that binds `Tellma:Support` ([Support requests](#support-requests)). |
 | `Client/` | Internally: the client entity model, its data types, the action arguments' fields and schema, the declarations writer and the client-asset contributor; and `ClientSyncService`, the `client/sync` route. |
 | `Localization/` | `LanguageCatalog`, `LanguageDeclaration`, `LocalizationNegotiator`, `ValueSetRegistry`, `IcuStringLocalizerFactory`, `ConventionalStringKeys`; internally the catalogue's data, the declaration's resolution, the `Accept-Language` reader, the negotiated cultures, the pinned culture data with its reader, writer and generator source, the localizer's resource reader, ICU renderer, calendar formatter, argument reader and missing-key telemetry, the string-pack composer with its resource sources and client-asset contributor, the label provider, the label key chains, the named enums, the key conventions and the name humanizer. |

@@ -13,11 +13,13 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Localization;
+using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Mcp.Rendering;
 using Tellma.Core.Mcp.Resources;
 using Tellma.Core.Mcp.Tools;
 using Tellma.Core.Queryex;
+using Tellma.Core.Reports;
 
 namespace Tellma.Core.Mcp.Describe
 {
@@ -37,7 +39,7 @@ namespace Tellma.Core.Mcp.Describe
     internal sealed class EntityDescriber
     {
         /// <summary>The options action argument schemas are exported with: the wire's.</summary>
-        private static readonly JsonSchemaExporterOptions ExporterOptions = new() { TreatNullObliviousAsNonNullable = true };
+        internal static readonly JsonSchemaExporterOptions ExporterOptions = new() { TreatNullObliviousAsNonNullable = true };
 
         /// <summary>The entities the tools reach.</summary>
         private readonly McpEntities _entities;
@@ -54,25 +56,36 @@ namespace Tellma.Core.Mcp.Describe
         /// <summary>The securables, which mark the sensitive operations.</summary>
         private readonly ISecurableRegistry _securables;
 
+        /// <summary>The coded reports, whose actions' schemas require only what their reports require.</summary>
+        private readonly CodedReportRegistry _codedReports;
+
         /// <summary>Creates the describer.</summary>
         /// <param name="entities">The entities the tools reach.</param>
         /// <param name="registry">Every registered stack and child surface.</param>
         /// <param name="metadata">The entities' metadata.</param>
         /// <param name="schemas">The query schemas.</param>
         /// <param name="securables">The securables.</param>
+        /// <param name="codedReports">The coded reports.</param>
         public EntityDescriber(
-            McpEntities entities, IStackRegistry registry, IEntityMetadataProvider metadata, IQueryexSchemaProvider schemas, ISecurableRegistry securables)
+            McpEntities entities,
+            IStackRegistry registry,
+            IEntityMetadataProvider metadata,
+            IQueryexSchemaProvider schemas,
+            ISecurableRegistry securables,
+            CodedReportRegistry codedReports)
         {
             ArgumentNullException.ThrowIfNull(entities);
             ArgumentNullException.ThrowIfNull(registry);
             ArgumentNullException.ThrowIfNull(metadata);
             ArgumentNullException.ThrowIfNull(schemas);
             ArgumentNullException.ThrowIfNull(securables);
+            ArgumentNullException.ThrowIfNull(codedReports);
             _entities = entities;
             _registry = registry;
             _metadata = metadata;
             _schemas = schemas;
             _securables = securables;
+            _codedReports = codedReports;
         }
 
         /// <summary>The catalogue: each stack the tools reach, then each child entity under its owner.</summary>
@@ -487,10 +500,42 @@ namespace Tellma.Core.Mcp.Describe
                 if (arguments is not null)
                 {
                     JsonNode schema = TellmaJson.Options.GetJsonSchemaAsNode(arguments, ExporterOptions);
+                    if (action is ApiActionDescriptor api && _codedReports.Of(api) is CodedReportDescriptor report)
+                    {
+                        RequireReportParameters(schema, report);
+                    }
+
                     _ = text.Append("\n\n```json\n").Append(schema.ToJsonString(TellmaJson.Options)).Append("\n```");
                 }
 
                 _ = text.Append('\n');
+            }
+        }
+
+        // Spec 0016 §11.5 with spec 0033 §11: the exporter marks every positional constructor
+        // parameter required, but a coded report applies the defaults of the parameters it declares
+        // with one and omits the optional ones, so its schema requires only the parameters declared
+        // required without a default.
+        /// <summary>
+        ///     Narrows a coded report action's schema to require exactly the parameters its report
+        ///     requires without a default, by their wire names; no list when none is.
+        /// </summary>
+        /// <param name="schema">The arguments record's exported schema.</param>
+        /// <param name="report">The coded report.</param>
+        internal static void RequireReportParameters(JsonNode schema, CodedReportDescriptor report)
+        {
+            if (schema is not JsonObject root)
+            {
+                return;
+            }
+
+            JsonNode?[] required = [.. report.Parameters
+                .Where(static parameter => parameter is { Required: true, HasDefault: false })
+                .Select(static parameter => JsonValue.Create(TellmaJson.Options.PropertyNamingPolicy?.ConvertName(parameter.Key) ?? parameter.Key))];
+            _ = root.Remove("required");
+            if (required.Length > 0)
+            {
+                root["required"] = new JsonArray(required);
             }
         }
 

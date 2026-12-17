@@ -54,7 +54,10 @@ namespace Tellma.Core.Crud.Details
         /// <summary>The grouped reads of what each collection level points at.</summary>
         private readonly List<(DetailsTargets Targets, BatchResult<RowPage> Rows)> _targets = [];
 
-        /// <summary>The producers' reads of other entities whose rows a computed extra receives and whose related columns join the related entities.</summary>
+        /// <summary>
+        ///     The producers' reads of other entities whose rows a computed extra receives, and whose
+        ///     related columns join the read's related entities or fill the extra's own.
+        /// </summary>
         private readonly List<EntityRowsRead> _rowReads = [];
 
         /// <summary>The extras the producers added, by name, each producing its value after the batch; null for one omitted on purpose.</summary>
@@ -261,12 +264,24 @@ namespace Tellma.Core.Crud.Details
             return JsonSerializer.SerializeToElement(value, TellmaJson.Options);
         }
 
-        /// <summary>The related entities of the rows and of their collections, each entity once with the columns all its sources carried.</summary>
+        /// <summary>
+        ///     The related entities of the rows and of their collections, each entity once with the
+        ///     columns all its sources carried; on the way, fills the rows of every producer's read, and
+        ///     the related entities of each read that keeps them to its extra.
+        /// </summary>
         /// <param name="rows">The related entities the entity query gathered from the rows.</param>
         /// <returns>The related entities.</returns>
         private RelatedEntities Related(RelatedEntities rows)
         {
-            if (_targets.Count == 0 && _rowReads.Count == 0)
+            // --- The producers' reads that keep what their rows point at to their extra: each its own collector ---
+            foreach (EntityRowsRead read in _rowReads.Where(static read => read.OwnsRelated))
+            {
+                RelatedCollector own = new();
+                read.Rows = _materials.Materializer.Read(_materials.Map, read.Entity, read.Read.Value.Rows, own).Instances;
+                read.Related = _materials.Materializer.Build(own);
+            }
+
+            if (_targets.Count == 0 && !_rowReads.Exists(static read => !read.OwnsRelated))
             {
                 return rows;
             }
@@ -285,7 +300,7 @@ namespace Tellma.Core.Crud.Details
 
             // --- The producers' reads of other entities: their own columns fill the rows a computed
             // extra receives, and their related columns join the related entities ---
-            foreach (EntityRowsRead read in _rowReads)
+            foreach (EntityRowsRead read in _rowReads.Where(static read => !read.OwnsRelated))
             {
                 read.Rows = _materials.Materializer.Read(_materials.Map, read.Entity, read.Read.Value.Rows, collector).Instances;
             }
@@ -444,17 +459,21 @@ namespace Tellma.Core.Crud.Details
                 string name, QuerySpec spec, QueryArguments? arguments, Func<IReadOnlyList<TEntity>, IReadOnlyList<TRow>, TValue> compute)
                 where TRow : class
             {
-                // --- The query is rooted at the rows' entity, so its own columns fill the rows ---
-                EntityMetadata entity = owner._materials.Map.Metadata(spec.Root);
-                if (!typeof(TRow).IsAssignableFrom(entity.ClrType))
-                {
-                    throw new InvalidOperationException(
-                        $"{producer.Name} adds the details extra '{name}' over a query rooted at {entity.Name}, whose rows are not {typeof(TRow).Name}. Root the query at the rows' entity.");
-                }
-
                 EntityRowsRead? read = null;
                 owner.Add(producer, declared, name, visible => Serialize(compute(visible, [.. read!.Rows.Cast<TRow>()])));
-                read = new EntityRowsRead(entity, owner._batch.Rows(spec, arguments, options: null));
+                read = new EntityRowsRead(RowsEntity<TRow>(name, spec), owner._batch.Rows(spec, arguments, options: null), ownsRelated: false);
+                owner._rowReads.Add(read);
+            }
+
+            /// <inheritdoc />
+            public void AddComputedExtra<TRow, TValue>(
+                string name, QuerySpec spec, QueryArguments? arguments, Func<IReadOnlyList<TEntity>, IReadOnlyList<TRow>, RelatedEntities, TValue> compute)
+                where TRow : class
+            {
+                // --- As above, but what the rows point at stays with the extra ---
+                EntityRowsRead? read = null;
+                owner.Add(producer, declared, name, visible => Serialize(compute(visible, [.. read!.Rows.Cast<TRow>()], read.Related)));
+                read = new EntityRowsRead(RowsEntity<TRow>(name, spec), owner._batch.Rows(spec, arguments, options: null), ownsRelated: true);
                 owner._rowReads.Add(read);
             }
 
@@ -462,6 +481,21 @@ namespace Tellma.Core.Crud.Details
             public void OmitExtra(string name)
             {
                 owner.Add(producer, declared, name, produce: null);
+            }
+
+            /// <summary>The entity a computed extra's query is rooted at, which must be its rows': its own columns fill the rows.</summary>
+            /// <typeparam name="TRow">The rows' type.</typeparam>
+            /// <param name="name">The extra's name.</param>
+            /// <param name="spec">The query.</param>
+            /// <returns>The entity's metadata.</returns>
+            /// <exception cref="InvalidOperationException">The query is rooted at an entity whose rows are not <typeparamref name="TRow" />.</exception>
+            private EntityMetadata RowsEntity<TRow>(string name, QuerySpec spec)
+            {
+                EntityMetadata entity = owner._materials.Map.Metadata(spec.Root);
+                return typeof(TRow).IsAssignableFrom(entity.ClrType)
+                    ? entity
+                    : throw new InvalidOperationException(
+                        $"{producer.Name} adds the details extra '{name}' over a query rooted at {entity.Name}, whose rows are not {typeof(TRow).Name}. Root the query at the rows' entity.");
             }
 
             /// <inheritdoc />
@@ -472,10 +506,14 @@ namespace Tellma.Core.Crud.Details
         }
     }
 
-    /// <summary>A producer's read of another entity: its statement, and the rows it filled once the batch ran.</summary>
+    /// <summary>
+    ///     A producer's read of another entity: its statement, the rows it filled once the batch ran,
+    ///     and, when the extra keeps them, the related entities its rows point at.
+    /// </summary>
     /// <param name="entity">The read's entity.</param>
     /// <param name="read">The read's statement.</param>
-    internal sealed class EntityRowsRead(EntityMetadata entity, BatchResult<RowPage> read)
+    /// <param name="ownsRelated">Whether what the rows point at stays with the extra rather than joining the read's related entities.</param>
+    internal sealed class EntityRowsRead(EntityMetadata entity, BatchResult<RowPage> read, bool ownsRelated)
     {
         /// <summary>The read's entity.</summary>
         public EntityMetadata Entity { get; } = entity;
@@ -483,8 +521,14 @@ namespace Tellma.Core.Crud.Details
         /// <summary>The read's statement.</summary>
         public BatchResult<RowPage> Read { get; } = read;
 
+        /// <summary>Whether what the rows point at stays with the extra rather than joining the read's related entities.</summary>
+        public bool OwnsRelated { get; } = ownsRelated;
+
         /// <summary>The rows the read's own columns filled, in row order; empty until the related entities are assembled.</summary>
         public IReadOnlyList<object> Rows { get; set; } = [];
+
+        /// <summary>What the rows point at, when <see cref="OwnsRelated" />; empty until the related entities are assembled, and always otherwise.</summary>
+        public RelatedEntities Related { get; set; } = new();
     }
 
     /// <summary>What a details composition turns rows read into related entities with.</summary>

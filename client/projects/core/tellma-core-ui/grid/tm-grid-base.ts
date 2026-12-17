@@ -389,6 +389,15 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
     this.core.clearHistory();
   }
 
+  /**
+   * Undoes every column resize, as a double-click on a resize handle does:
+   * each column lays out at its declared width again, and the grid's stored
+   * widths are dropped.
+   */
+  resetColumnWidths(): void {
+    this.core.resize.reset();
+  }
+
   /** Focuses the grid: the active cell when one exists, else the container. */
   focus(): void {
     this.core.focus();

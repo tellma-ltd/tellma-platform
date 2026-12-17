@@ -20,18 +20,27 @@
 #   - dotnet: every test carrying [Trait("Category", "Nightly")], whatever its other Category
 #     (Integration and E2E tests included), except Live=true suites, which need credentials and
 #     run in nightly.yml. On Linux all of them; on Windows those that are neither Integration nor
-#     E2E, matching the OS coverage the PR tier gives each kind.
+#     E2E, matching the OS coverage the PR tier gives each kind. Quarantined tests excluded.
+#   - dotnet quarantine: every test carrying [Trait("Category", "Quarantine")], once, in two jobs
+#     of their own that never decide the run's verdict: on Linux all of them, on Windows those that
+#     are neither Integration nor E2E plus those of the four suites integration-windows runs, so each
+#     kind keeps the OS coverage the tiers give it. Each job lists the tests' outcomes in its summary.
 #   - dotnet integration on Windows: the PR tier runs no integration tests on Windows, so this
 #     tier runs the platform's (Tellma.Core.IntegrationTests), the web surface's
 #     (Tellma.Core.AspNetCore.IntegrationTests) and the reference distribution's
 #     (Tellma.Distro.Acme.IntegrationTests) integration suites there, against LocalDB, with the PR
-#     tier's own filter: their tests that are not Nightly and not Live=true. The other integration
-#     suites, and every Nightly integration test, run on Linux only.
-#   - Playwright: every test tagged @nightly, @cross-engine or @perf, on all four projects, minus
-#     the quarantined ones. The Firefox and WebKit projects keep their own @cross-engine filter on
-#     top, so a @nightly or @perf test reaches them only when it is also tagged @cross-engine.
+#     tier's own filter: their tests that are not Nightly, not quarantined and not Live=true. The
+#     other integration suites, and every Nightly integration test, run on Linux only.
+#   - Playwright: every test tagged @nightly, @cross-engine, @perf or @visual, on all four projects,
+#     minus the quarantined ones. The Firefox and WebKit projects keep their own @cross-engine filter
+#     on top, so a @nightly or @perf test reaches them only when it is also tagged @cross-engine. The
+#     @visual tests compare the report renderers' screenshots with the committed baselines, on
+#     Chromium; a dispatch with `visual-baselines` set first writes every baseline afresh on this
+#     Linux runner and uploads them as the `visual-baselines` artifact, to be committed.
 #   - The Acme browser suite: its @nightly and @perf gates on Linux, and every flow on Windows
 #     against LocalDB, quarantined tests excluded; the PR tier runs the other flows on Linux.
+#   - The smoke of a clean clone (`pnpm run smoke`) on Windows against LocalDB; the PR tier runs it
+#     on Linux.
 #   - Quarantined Playwright tests (@quarantine) run in jobs of their own, ten times each, and
 #     report per test whether they passed, flaked or failed: the showcase's in
 #     client-e2e-quarantine, on every engine, and the Acme browser suite's in acme-e2e-quarantine,
@@ -42,7 +51,12 @@
 name: Nightly tier
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      visual-baselines:
+        description: Write the showcase's @visual baselines afresh and upload them as an artifact
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -90,7 +104,7 @@ jobs:
       # A filter that matches no test is not an error for `dotnet test`: each assembly reports
       # "No test matches the given testcase filter" and the step still exits 0.
       - name: Nightly-tier dotnet tests
-        run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Nightly&Live!=true"
+        run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Nightly&Category!=Quarantine&Live!=true"
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -126,7 +140,7 @@ jobs:
           path: ${{ runner.temp }}/build-evidence
           if-no-files-found: ignore
       - name: Nightly-tier dotnet unit tests
-        run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Nightly&Category!=Integration&Category!=E2E&Live!=true"
+        run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Nightly&Category!=Quarantine&Category!=Integration&Category!=E2E&Live!=true"
 
   # The distribution host's four integration suites on Windows, against LocalDB rather than a
   # container (the Windows runners have no Linux containers): the platform's catalog and migrator
@@ -188,10 +202,156 @@ jobs:
       # Normal verbosity and xUnit's diagnostic messages, as in ci.yml's build-test job. Here they
       # show what the end-of-suite drops on LocalDB retried, and every database a failed cleanup
       # left behind.
-      - run: dotnet test test/core/Tellma.Core.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
-      - run: dotnet test distributions/acme/test/Tellma.Distro.Acme.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
-      - run: dotnet test test/core/Tellma.Core.AspNetCore.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
-      - run: dotnet test test/core/Tellma.Core.Mcp.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test test/core/Tellma.Core.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test distributions/acme/test/Tellma.Distro.Acme.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test test/core/Tellma.Core.AspNetCore.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test test/core/Tellma.Core.Mcp.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+
+  # The quarantined dotnet tests on Linux, every kind (Integration and E2E included, as the dotnet
+  # job runs them), once each: flaky tests taken out of every other filter until they are fixed. The
+  # job never decides the run's verdict (job-level `continue-on-error`), and its test step has a time
+  # limit of its own, so a quarantined test that hangs ends that step, not the job, and the summary
+  # still runs. The summary lists each test's outcome and warns of each failure; the TRX files and
+  # any identity E2E traces are uploaded whatever the outcome.
+  dotnet-quarantine:
+    if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
+    continue-on-error: true
+    timeout-minutes: 75
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: dotnet restore Tellma.slnx
+      - name: Build
+        id: build
+        shell: bash
+        timeout-minutes: 14
+        run: bash eng/dotnet-build/build-with-evidence.sh --timeout 12m --evidence "$RUNNER_TEMP/build-evidence" -- Tellma.slnx -c Release --no-restore
+      - name: Upload the build evidence
+        if: always() && (steps.build.outcome == 'failure' || steps.build.outcome == 'cancelled')
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-evidence-quarantine-${{ runner.os }}
+          path: ${{ runner.temp }}/build-evidence
+          if-no-files-found: ignore
+      - name: Install Chromium
+        timeout-minutes: 10
+        run: bash eng/playwright-browsers/install-browsers.sh chromium -- pwsh test/apps/Tellma.Identity.E2E/bin/Release/net10.0/playwright.ps1
+      - name: Quarantined dotnet tests
+        timeout-minutes: 40
+        run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Quarantine&Live!=true" --logger "console;verbosity=normal" --logger trx --results-directory "${{ runner.temp }}/quarantine" -- xUnit.DiagnosticMessages=true
+      - name: Summarise the quarantined tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node client/scripts/dotnet-quarantine-summary.mjs "${{ runner.temp }}/quarantine"
+      - name: Upload the quarantined-test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-quarantine-dotnet-linux
+          path: |
+            ${{ runner.temp }}/quarantine
+            test/apps/Tellma.Identity.E2E/bin/Release/net10.0/playwright-traces
+          if-no-files-found: ignore
+
+  # The quarantined dotnet tests on Windows, once each, with the coverage the other jobs give each
+  # kind there: those that are neither Integration nor E2E, as dotnet-windows runs the nightly ones,
+  # then those of the four integration suites integration-windows runs, against LocalDB set up as it
+  # does. Outside the verdict, with a time limit per test step and a summary, as on Linux; each step
+  # runs whatever the one before it concluded.
+  dotnet-quarantine-windows:
+    if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
+    continue-on-error: true
+    timeout-minutes: 90
+    runs-on: windows-latest
+    env:
+      TELLMA_TEST_SQL: 'Server=(localdb)\MSSQLLocalDB;Integrated Security=True;TrustServerCertificate=True'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # As in integration-windows: the tool is located rather than assumed, and its folder added
+      # to the PATH of the later steps.
+      - name: Start LocalDB
+        shell: pwsh
+        run: |
+          if (-not (Get-Command sqllocaldb -ErrorAction SilentlyContinue)) {
+            choco install sqllocaldb --no-progress -y
+            $tool = Get-ChildItem "$env:ProgramFiles\Microsoft SQL Server\*\Tools\Binn\SqlLocalDB.exe" | Select-Object -First 1
+            if (-not $tool) { throw 'SqlLocalDB.exe was not found after its install.' }
+            $env:PATH += ";$($tool.DirectoryName)"
+            Add-Content -Path $env:GITHUB_PATH -Value $tool.DirectoryName
+          }
+          if (-not (sqllocaldb info | Where-Object { $_.Trim() -eq 'MSSQLLocalDB' })) {
+            sqllocaldb create MSSQLLocalDB
+          }
+          sqllocaldb start MSSQLLocalDB
+      - run: dotnet restore Tellma.slnx
+      - name: Build
+        id: build
+        shell: bash
+        timeout-minutes: 14
+        run: bash eng/dotnet-build/build-with-evidence.sh --timeout 12m --evidence "$RUNNER_TEMP/build-evidence" -- Tellma.slnx -c Release --no-restore
+      - name: Upload the build evidence
+        if: always() && (steps.build.outcome == 'failure' || steps.build.outcome == 'cancelled')
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-evidence-quarantine-${{ runner.os }}
+          path: ${{ runner.temp }}/build-evidence
+          if-no-files-found: ignore
+      # As in integration-windows: a query against master, retried until it answers, leaves the
+      # instance warm before a suite's first catalog load.
+      - name: Warm LocalDB
+        shell: pwsh
+        run: |
+          if (-not (Get-Command sqlcmd -ErrorAction SilentlyContinue)) {
+            choco install sqlcmd --no-progress -y
+          }
+          sqllocaldb start MSSQLLocalDB
+          $pipe = (sqllocaldb info MSSQLLocalDB | Select-String 'np:\S+').Matches[0].Value
+          for ($attempt = 1; $attempt -le 5; $attempt++) {
+            sqlcmd -S $pipe -E -d master -l 30 -b -Q 'SELECT 1'
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep -Seconds 5
+          }
+          throw 'LocalDB did not answer a query against master.'
+      - name: Quarantined dotnet unit tests
+        timeout-minutes: 20
+        run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Quarantine&Category!=Integration&Category!=E2E&Live!=true" --logger "console;verbosity=normal" --logger trx --results-directory "${{ runner.temp }}/quarantine" -- xUnit.DiagnosticMessages=true
+      - name: Quarantined Tellma.Core.IntegrationTests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 15
+        run: dotnet test test/core/Tellma.Core.IntegrationTests -c Release --no-build --filter "Category=Integration&Category=Quarantine&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" --logger trx --results-directory "${{ runner.temp }}/quarantine" -- xUnit.DiagnosticMessages=true
+      - name: Quarantined Tellma.Distro.Acme.IntegrationTests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 15
+        run: dotnet test distributions/acme/test/Tellma.Distro.Acme.IntegrationTests -c Release --no-build --filter "Category=Integration&Category=Quarantine&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" --logger trx --results-directory "${{ runner.temp }}/quarantine" -- xUnit.DiagnosticMessages=true
+      - name: Quarantined Tellma.Core.AspNetCore.IntegrationTests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 15
+        run: dotnet test test/core/Tellma.Core.AspNetCore.IntegrationTests -c Release --no-build --filter "Category=Integration&Category=Quarantine&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" --logger trx --results-directory "${{ runner.temp }}/quarantine" -- xUnit.DiagnosticMessages=true
+      - name: Quarantined Tellma.Core.Mcp.IntegrationTests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 15
+        run: dotnet test test/core/Tellma.Core.Mcp.IntegrationTests -c Release --no-build --filter "Category=Integration&Category=Quarantine&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" --logger trx --results-directory "${{ runner.temp }}/quarantine" -- xUnit.DiagnosticMessages=true
+      - name: Summarise the quarantined tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node client/scripts/dotnet-quarantine-summary.mjs "${{ runner.temp }}/quarantine"
+      - name: Upload the quarantined-test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-quarantine-dotnet-windows
+          path: ${{ runner.temp }}/quarantine
+          if-no-files-found: ignore
 
   # The Acme browser suite's nightly gates on Linux (spec 0024 §12): installability, the cold
   # launch on Slow 4G and the warm chrome under CPU throttling, all through Chromium's DevTools
@@ -311,6 +471,7 @@ jobs:
       # prompt, and every account's chain engine, .NET's included, trusts that store's roots. The
       # private key stays in the user's store, and the trust goes with the runner at the job's end.
       - name: Trust the development certificate
+        id: trust
         shell: pwsh
         run: |
           dotnet dev-certs https
@@ -382,6 +543,19 @@ jobs:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
         run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@quarantine"
+      # The smoke of a clean clone (`pnpm run smoke`) against LocalDB, over databases of its own:
+      # migrate, the provisioning of a third tenant, the web host over the published app, and one
+      # flow that signs the administrator in and opens search, details and the admin pages. The PR
+      # tier runs it on Linux. It runs whenever the certificate step succeeded, even after the
+      # browser suite failed, so each gives its own verdict.
+      - name: Acme smoke (Windows)
+        if: ${{ !cancelled() && steps.trust.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          TELLMA_E2E_SQL: localdb
+          TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
+          TELLMA_E2E_CONFIGURATION: Release
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/smoke.mjs --global-timeout 720000
       - name: Upload the Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -426,8 +600,21 @@ jobs:
       - run: pnpm run build:showcase
       # No --project: on CI the script runs all four projects in one invocation. Without
       # --pass-with-no-tests Playwright fails a run that selects nothing.
+      # The report renderers' pixel baselines (spec 0034 §14), on a dispatch that asks for them:
+      # written afresh on this Linux runner, then uploaded for a commit beside their spec. The run
+      # below compares against them; a baseline not committed yet skips its comparison.
+      - name: Visual baselines
+        if: ${{ inputs.visual-baselines }}
+        run: node scripts/e2e.mjs --project chromium --grep "@visual" --grep-invert "@quarantine" --update-snapshots=all
+      - name: Upload the visual baselines
+        if: ${{ inputs.visual-baselines }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-baselines
+          path: client/e2e/specs/*-snapshots
+          if-no-files-found: error
       - name: Nightly-tier e2e (all engines)
-        run: node scripts/e2e.mjs --grep "@nightly|@cross-engine|@perf" --grep-invert "@quarantine" --pass-with-no-tests
+        run: node scripts/e2e.mjs --grep "@nightly|@cross-engine|@perf|@visual" --grep-invert "@quarantine" --pass-with-no-tests
       - name: Upload the Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4

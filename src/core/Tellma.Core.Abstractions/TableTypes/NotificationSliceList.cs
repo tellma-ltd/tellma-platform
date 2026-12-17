@@ -9,7 +9,7 @@ using Tellma.Core.Abstractions.Entities;
 namespace Tellma.Core.Abstractions.TableTypes
 {
     /// <summary>
-    ///     A row of the slices table-valued parameter of a notification request: one slice of the
+    ///     A row of the slices table-valued parameter of a notification statement: one slice of one
     ///     request's recipients and the arguments of the delivery job that would carry it to the
     ///     channels other than the inbox.
     /// </summary>
@@ -22,7 +22,7 @@ namespace Tellma.Core.Abstractions.TableTypes
     [TableType]
     public class NotificationSliceList
     {
-        /// <summary>The slice's position among the request's slices, from 0, <c>int</c>; the key.</summary>
+        /// <summary>The slice's position among the statement's slices, from 0, <c>int</c>; the key.</summary>
         [Key]
         public int SliceOrdinal { get; set; }
 

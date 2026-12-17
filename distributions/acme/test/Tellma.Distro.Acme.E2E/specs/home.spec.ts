@@ -5,7 +5,7 @@
 
 import { tmSignInToIdentityAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 
 // The tenant home (spec 0035 §15) against the real distribution: a sign-in
 // lands on /1, titled by the greeting with the user's name over today's
@@ -15,11 +15,9 @@ import { expect, test } from '../support/acme';
 // visited list as a link back to it.
 
 test.describe('the tenant home', () => {
-  // On a localhost scope the Angular worker prefetches its whole shell group before it answers
-  // any fetch, so a worker registered on the landing would hold the launcher's and the Centers
-  // page's lazy chunks behind that prefetch, which a production scope runs at idle instead.
-  // This test is not about the worker.
-  test.use({ serviceWorkers: 'block' });
+  // The worker's install would hold the launcher's and the Centers page's lazy chunks. This test
+  // is not about the worker.
+  blockServiceWorker();
 
   test('a sign-in lands on the home, its greeting over the three home lists, whose recent pages list a page once visited', async ({
     page,

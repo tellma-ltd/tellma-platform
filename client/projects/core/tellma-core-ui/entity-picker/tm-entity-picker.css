@@ -159,6 +159,12 @@
   font-weight: var(--weight-medium);
 }
 
+/* A shadow's offset is physical: right to left, the marker moves to the
+   right edge, the row's start. */
+.tm-entity-picker__option[aria-selected='true']:dir(rtl) {
+  box-shadow: inset calc(-1 * var(--focus-ring-width)) 0 0 var(--accent);
+}
+
 /* The label line. Its text sits in <bdi> runs (one, or one per label part),
    so a label in another script than the page keeps its own order; the
    line itself follows the page direction, which keeps parts in order. */

@@ -16,6 +16,7 @@ import {
 } from '@tellma/core-testing/e2e';
 
 import {
+  blockServiceWorker,
   comeIntoViewUntil,
   expect,
   expireInApp,
@@ -166,12 +167,10 @@ test.describe('session', () => {
   });
 
   test.describe('cold', () => {
-    // On a localhost scope the Angular worker prefetches its whole shell group before it answers
-    // any fetch, so a worker registered on the first page would hold the next lazy chunk these
-    // tests wait for (the session flows', a restarted tab's) behind that prefetch, which a
-    // production scope runs at idle instead. Neither test is about the worker (the ones above
-    // warm it up on purpose).
-    test.use({ serviceWorkers: 'block' });
+    // The worker's install would hold the next lazy chunk these tests wait for (the session
+    // flows', a restarted tab's). Neither test is about the worker (the ones above warm it up on
+    // purpose).
+    blockServiceWorker();
 
     test('a changed user reaches a tab that never came into view', async ({
       page,
@@ -248,11 +247,9 @@ test.describe('session', () => {
     // The order the sign-out's requests leave in, and the events the batches before the logout carry.
     const sent: string[] = [];
     const events: string[] = [];
-    // The service worker carries these pages' requests: its own request is the one that leaves
-    // for the server, while Playwright reports the page's side only once the worker answers it,
-    // which for a batch answered after the logout comes after the logout's, and for a batch the
-    // page's leaving cuts short may come with no body. So each request counts at whichever side
-    // shows it first, a batch once by its body.
+    // Each request counts at whichever side of the service worker Playwright shows it from
+    // first, a batch once by its body: a batch the page's leaving cuts short may come with no
+    // body.
     const batches = new Set<string>();
     context.on('request', (request) => {
       const { pathname } = new URL(request.url());
@@ -304,12 +301,8 @@ test.describe('session', () => {
     release();
   });
 
-  // --- Pending: a step-up save (spec 0031's details saves) ---
-  test.fixme('a step-up save asks for the stronger sign-in and saves on return', async () => {});
-  // --- Pending: the sign-out flows that need a save in another tab (spec 0031's details saves) ---
-  test.fixme('sign-out across three tabs: a running save that succeeds signs out with no question', async () => {});
-  test.fixme('sign-out across three tabs: a save that fails shows the confirm', async () => {});
-  test.fixme('sign-out across three tabs: a dirty idle tab shows the confirm at once', async () => {});
+  // The step-up save and the sign-outs that meet a save or a dirty tab are
+  // session-sign-out.spec.ts's, with the session tester.
   // --- Pending: signed out elsewhere needs the hub's sign-out message (spec 0025) ---
   test.fixme('signed out elsewhere: the sign-out reaches every tab', async () => {});
 });

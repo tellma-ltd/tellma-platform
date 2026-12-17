@@ -71,7 +71,9 @@ import { ɵTM_SEARCH_BULK_STRINGS_EN } from './tm-search-bulk-strings';
 // tenant's state refuses it, or while the selection is larger than the
 // entity's `maxIds`. One bulk action runs at a time, the Actions button busy
 // meanwhile and the page usable; what an action does when it runs loads on
-// first use.
+// first use. The menu's first group, Export and Export for import over the
+// selection, invokes the Export controls' `search.export` under the same
+// gate.
 
 /** The icons the bar and its menu draw, registered when they first load. */
 const ICONS = { 'circle-check': CircleCheck, 'circle-off': CircleOff, trash: Trash };
@@ -107,10 +109,18 @@ interface TmBulkEntry {
   readonly reason: Signal<string | null>;
   /** Whether the menu lists it: a declared action's `requires` holds. */
   readonly shown: Signal<boolean>;
+  /** For an export over the selection, the arguments of the Export controls' `search.export`, which it invokes in place of a page action of its own. */
+  readonly exportArgs?: TmJsonObject;
 }
 
-/** The Actions menu's groups after Export, in order. */
-type TmBulkGroup = 'state' | 'entity' | 'page' | 'delete';
+/** The Actions menu's groups, in order. */
+type TmBulkGroup = 'export' | 'state' | 'entity' | 'page' | 'delete';
+
+/** The exports over the selection, which the Export controls' `search.export` runs: each with its kind, its label's key and the operation it needs. */
+const EXPORTS = [
+  { kind: 'grid', labelKey: 'export', operation: 'export' },
+  { kind: 'for-import', labelKey: 'exportForImport', operation: 'import' },
+] as const;
 
 /** What the bulk actions rest on: the entity's metadata, its own actions over a selection and the declared ones. */
 interface TmBulkPlan {
@@ -144,12 +154,23 @@ interface TmBulkPlan {
       display: contents;
     }
 
-    /* The count: one line, its digits of one width, so the bar keeps its place as it changes. */
+    /* The count: one line at the toolbar buttons' size, its digits of one width, so the bar keeps its place as it
+       changes. */
     .tm-search-bulk__count {
       align-self: center;
+      color: var(--text-strong);
+      font-size: var(--button-font-size-sm);
+      font-weight: var(--weight-medium);
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
+
+    /* The Actions menu's element is no item of the row, so Actions and Clear selection keep the toolbar's one gap;
+       its panel opens in the top layer. */
+    tm-menu {
+      display: none;
+    }
+
   `,
   template: `
     @if (count() > 0) {
@@ -162,17 +183,17 @@ interface TmBulkPlan {
       </button>
       <tm-menu #actionsMenu [items]="menu()" [aria-label]="text('actions')" />
 
-      <!-- Clear selection: the bar leaves with the selection, and focus moves to the results. -->
+      <!-- Cancel selection: the bar leaves with the selection, and focus moves to the results. Its short label drops
+           on a narrow page as Export's and Import's do (the global search styles); its name stays. -->
       <button
         tmButton
         type="button"
-        variant="ghost"
         data-tm-selection-clear
         [attr.aria-label]="text('clear')"
         [title]="text('clear')"
         (click)="clear()"
       >
-        <tm-icon [svg]="glyphs.clear" />
+        <tm-icon [svg]="glyphs.clear" /><span class="tm-search-bulk-label">{{ text('cancel') }}</span>
       </button>
     }
   `,
@@ -206,19 +227,12 @@ export class ɵTmSearchBulk implements OnInit {
   /** The bulk actions, by the menu group they belong to, in registration order. */
   readonly #entries = signal<readonly (TmBulkEntry & { readonly group: TmBulkGroup })[]>([]);
 
-  /** The Actions menu's groups: Export's stubs, the state, the entity's actions, the declared ones, then the deletes. */
+  /** The Actions menu's groups: the exports, the state, the entity's actions, the declared ones, then the deletes. */
   protected readonly menu = computed<readonly TmMenuGroup[]>(() => {
     const busy = this.busy();
     const text = (key: string): string => this.#l10n.ɵtext(key)();
-    // Export and Export for import arrive with the export dialog; until then they show, disabled.
-    const exports: TmMenuItem[] = ['export', 'exportForImport'].map((key) => ({
-      id: `search.export.${key}`,
-      label: text(`tm.searchBulk.${key}`),
-      disabled: true,
-      action: () => undefined,
-    }));
-    const groups: TmMenuItem[][] = [exports];
-    for (const group of ['state', 'entity', 'page', 'delete'] as const) {
+    const groups: TmMenuItem[][] = [];
+    for (const group of ['export', 'state', 'entity', 'page', 'delete'] as const) {
       groups.push(
         this.#entries()
           .filter((entry) => entry.group === group && entry.shown())
@@ -230,7 +244,7 @@ export class ɵTmSearchBulk implements OnInit {
               label: text(entry.labelKey),
               ...(entry.icon !== undefined && { icon: entry.icon }),
               ...(reason === null ? { disabled: !enabled || busy } : { disabledReason: reason }),
-              action: () => void this.#actions.invoke(entry.id, {}, 'user'),
+              action: () => void this.#actions.invoke(entry.exportArgs ? 'search.export' : entry.id, entry.exportArgs ?? {}, 'user'),
             };
           }),
       );
@@ -335,6 +349,22 @@ export class ɵTmSearchBulk implements OnInit {
         destroyRef,
       );
     };
+
+    // --- Export and Export for import over the selection, which the Export controls' page action runs; a drill-through list imports nothing ---
+    if (segment !== null) {
+      for (const { kind, labelKey, operation } of EXPORTS) {
+        if (operations.has(operation) && (operation === 'export' || untracked(this.page).context.mode !== 'list')) {
+          entries.push({
+            id: `search.export.${kind}`,
+            labelKey: `tm.searchBulk.${labelKey}`,
+            shown: always,
+            group: 'export',
+            exportArgs: { kind, scope: 'selection' },
+            ...permitted(operation),
+          });
+        }
+      }
+    }
 
     // --- Activate and Deactivate, on an activatable entity ---
     if (segment !== null && capabilities.has('activatable') && operations.has('save')) {

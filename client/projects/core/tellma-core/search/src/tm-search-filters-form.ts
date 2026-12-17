@@ -24,6 +24,7 @@ import {
   type Signal,
 } from '@angular/core';
 import ChevronLeft from 'lucide/dist/esm/icons/chevron-left.mjs';
+import ChevronRight from 'lucide/dist/esm/icons/chevron-right.mjs';
 import Plus from 'lucide/dist/esm/icons/plus.mjs';
 import { TmLocalization, type TmColumnPlan, type TmSearchQuery } from '@tellma/core';
 import { TmColumnFilter } from '@tellma/core/column-filter';
@@ -38,14 +39,18 @@ import { TmSwitch } from '@tellma/core-ui/switch';
 
 import type { ɵTmSearchFiltersHost } from './tm-search-filters-host';
 
-// The Filters popup's body (spec 0030 §10): the tabs below `sm`, the filter
-// expression, Active only, the custom filters, the applied column filters
-// as chips (and an order on a hidden column), Add column filter, then Clear
-// all and Apply. Every edit is staged here: the body is created when the
+// The Filters popup's body (spec 0030 §10, reordered in human testing): the
+// tabs below `sm`, the custom filters, Active only, the applied column
+// filters as chips (and an order on a hidden column), Add column filter, then
+// Advanced, folded unless an expression is held, with the filter expression;
+// then Clear all and Apply. Every edit is staged here: the body is created when the
 // popup opens and destroyed when it closes, so a dismissal discards the
 // staged edits, and Apply turns them into one query change. A chip, or a
 // column picked from Add column filter, opens that column's filter in
 // place, with Back; its Apply and Clear stage the column's filter.
+
+/** The next Advanced region's id suffix, so each form's button controls its own region. */
+let nextAdvancedId = 0;
 
 /** Matches the elements focus may move to inside the body. */
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -102,28 +107,7 @@ interface TmSearchFilterChip {
           </tm-radio-group>
         }
 
-        <!-- 2. The filter expression; Mod+Enter applies. -->
-        @if (shown.expression()) {
-          <div class="tm-search-filters__section">
-            <span class="tm-search-filters__label" aria-hidden="true">{{ text.filterExpression() }}</span>
-            <tm-expression-editor
-              clause="filter"
-              [draft]="draft"
-              [root]="shown.root()"
-              [rows]="3"
-              [ariaLabel]="text.filterExpression()"
-              [(value)]="filter"
-              (submit)="apply()"
-            />
-          </div>
-        }
-
-        <!-- 3. Active only, on activatable entities. -->
-        @if (shown.activeOnly()) {
-          <tm-switch data-tm-filters-active [(checked)]="activeOnly">{{ text.activeOnly() }}</tm-switch>
-        }
-
-        <!-- 4. The custom filters, in declaration order: a switch, or a radio group with Any first. -->
+        <!-- 2. The custom filters, in declaration order: a switch, or a radio group with Any first. -->
         @for (custom of shown.custom(); track custom.key) {
           @if (custom.options; as options) {
             <div class="tm-search-filters__section">
@@ -151,7 +135,12 @@ interface TmSearchFilterChip {
           }
         }
 
-        <!-- 5. The applied column filters and a hidden order, as chips; Add column filter opens a new one in place. -->
+        <!-- 3. Active only, on activatable entities. -->
+        @if (shown.activeOnly()) {
+          <tm-switch data-tm-filters-active [(checked)]="activeOnly">{{ text.activeOnly() }}</tm-switch>
+        }
+
+        <!-- 4. The applied column filters and a hidden order, as chips; Add column filter opens a new one in place. -->
         @if (chips().length > 0 || order() !== null) {
           <tm-chip-set data-tm-filters-applied [ariaLabel]="text.appliedFilters()">
             @for (chip of chips(); track chip.key) {
@@ -173,6 +162,40 @@ interface TmSearchFilterChip {
           </button>
           <tm-menu #add [items]="addItems()" [aria-label]="text.addColumnFilter()" />
         }
+
+        <!-- 5. Advanced, folded unless an expression is held or asked for: the filter expression; Mod+Enter applies. -->
+        @if (shown.expression()) {
+          <div class="tm-search-filters__section">
+            <button
+              tmButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="tm-search-filters__disclosure"
+              data-tm-filters-advanced
+              [attr.aria-expanded]="advanced() ? 'true' : 'false'"
+              [attr.aria-controls]="advancedId"
+              (click)="advanced.set(!advanced())"
+            >
+              <tm-icon class="tm-search-filters__chevron" [class.tm-search-filters__chevron--open]="advanced()" [svg]="glyphs.disclose" />
+              {{ text.advanced() }}
+            </button>
+            @if (advanced()) {
+              <div class="tm-search-filters__section" [id]="advancedId">
+                <span class="tm-search-filters__label" aria-hidden="true">{{ text.filterExpression() }}</span>
+                <tm-expression-editor
+                  clause="filter"
+                  [draft]="draft"
+                  [root]="shown.root()"
+                  [rows]="3"
+                  [ariaLabel]="text.filterExpression()"
+                  [(value)]="filter"
+                  (submit)="apply()"
+                />
+              </div>
+            }
+          </div>
+        }
       </div>
 
       <!-- The footer: Clear all stages the defaults; Apply applies, unless the last completed check found problems. -->
@@ -192,7 +215,7 @@ interface TmSearchFilterChip {
 
     .tm-search-filters__title {
       margin: 0;
-      font: var(--font-heading-sm, inherit);
+      font: inherit;
       font-weight: 600;
     }
 
@@ -216,8 +239,29 @@ interface TmSearchFilterChip {
       font-weight: 600;
     }
 
-    .tm-search-filters__add {
+    .tm-search-filters__add,
+    .tm-search-filters__disclosure {
       align-self: flex-start;
+    }
+
+    /* Advanced's chevron points along the line while folded, and down once unfolded. */
+    .tm-search-filters__chevron {
+      transition: transform var(--duration-fast) var(--ease-standard);
+    }
+
+    .tm-search-filters__chevron--open {
+      transform: rotate(90deg);
+    }
+
+    /* Right to left, the glyph is mirrored to point left: it turns the other way to point down. */
+    .tm-search-filters__chevron--open:dir(rtl) {
+      transform: rotate(-90deg);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .tm-search-filters__chevron {
+        transition: none;
+      }
     }
 
     .tm-search-filters__footer {
@@ -259,6 +303,15 @@ export class ɵTmSearchFiltersForm {
 
   /** The staged filter expression. */
   protected readonly filter = linkedSignal(() => this.#opened().filter ?? '');
+
+  /**
+   * Whether Advanced is unfolded: from the start when the query holds an
+   * expression or the editor is to take focus, then as the user folds it.
+   */
+  protected readonly advanced = linkedSignal(() => (this.#opened().filter ?? '') !== '' || this.focusEditor());
+
+  /** The id of Advanced's region, which its button controls. */
+  protected readonly advancedId = `tm-search-filters-advanced-${nextAdvancedId++}`;
 
   /** Whether Active only is staged on. */
   protected readonly activeOnly = linkedSignal(() => this.#opened().inactive !== true);
@@ -341,7 +394,7 @@ export class ɵTmSearchFiltersForm {
   );
 
   /** The glyphs of Back and Add column filter; Back points against the reading direction. */
-  protected readonly glyphs = { back: { node: ChevronLeft, mirrorInRtl: true }, add: Plus };
+  protected readonly glyphs = { back: { node: ChevronLeft, mirrorInRtl: true }, add: Plus, disclose: { node: ChevronRight, mirrorInRtl: true } };
 
   /** The popup's labels. */
   protected readonly text = {
@@ -352,6 +405,7 @@ export class ɵTmSearchFiltersForm {
     any: this.#l10n.ɵtext('tm.searchFilters.any'),
     appliedFilters: this.#l10n.ɵtext('tm.searchFilters.appliedFilters'),
     addColumnFilter: this.#l10n.ɵtext('tm.searchFilters.addColumnFilter'),
+    advanced: this.#l10n.ɵtext('tm.searchFilters.advanced'),
     back: this.#l10n.ɵtext('tm.searchFilters.back'),
     clearAll: this.#l10n.ɵtext('tm.searchFilters.clearAll'),
     apply: this.#l10n.ɵtext('tm.searchFilters.apply'),

@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { Injector, signal, untracked, type Signal } from '@angular/core';
+import { Injectable, Injector, signal, untracked, type Signal } from '@angular/core';
 import {
   TmLocalization,
   TmTelemetry,
@@ -52,6 +52,7 @@ type TmMutableQuery = { -readonly [K in keyof TmSearchQuery]: TmSearchQuery[K] }
 type TmSearchDropReason = 'invalid-value' | 'expression';
 
 /** Telemetry that accepts every item and keeps none, for planning a state again without reporting its drops again. */
+@Injectable()
 class TmSearchQuietTelemetry extends TmTelemetry {
   /** Always empty: nothing is recorded. */
   override readonly recent: Signal<readonly TmTelemetryItem[]> = signal<readonly TmTelemetryItem[]>([]).asReadonly();
@@ -110,9 +111,11 @@ export function tmSearchShownDefaults(setting: TmSearchSetting): readonly TmColu
 }
 
 /**
- * One column key planned against the page's entity: the column it shows,
- * or `null` when it does not resolve or the user may not read it. The plan
- * reports such a key as dropped, under the given source.
+ * One column key planned against the page's entity, as an order or a
+ * filter reads it: the column it shows, which neither orders nor filters
+ * when its declaration says so, or `null` when it does not resolve or the
+ * user may not read it. The plan reports such a key as dropped, under the
+ * given source.
  *
  * @param setting - The page's setting.
  * @param key - The column key.
@@ -120,7 +123,11 @@ export function tmSearchShownDefaults(setting: TmSearchSetting): readonly TmColu
  * @returns The column, or `null`.
  */
 export function tmSearchColumnPlan(setting: TmSearchSetting, key: string, source: TmColumnSource): TmColumnPlan | null {
-  return tmSelectPlan(setting.descriptor, [key], [], { injector: setting.injector, source }).columns[0] ?? null;
+  // Only the declaration's `queryable: false` carries over: its `select` paths serve the cell, not the order or the
+  // filter, and planning them here would report their drops again under this key's source.
+  const declared = tmSearchColumnInput(setting.declaration, key);
+  const input: TmColumnInput<string> = typeof declared === 'object' && 'path' in declared && declared.queryable === false ? { path: key, queryable: false } : key;
+  return tmSelectPlan(setting.descriptor, [input], [], { injector: setting.injector, source }).columns[0] ?? null;
 }
 
 /**

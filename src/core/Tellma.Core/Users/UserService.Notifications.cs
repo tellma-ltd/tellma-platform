@@ -5,6 +5,7 @@
 
 using System.Globalization;
 using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
@@ -54,6 +55,7 @@ namespace Tellma.Core.Users
         /// <exception cref="ValidationException">The channel is the inbox, or no channel has the key.</exception>
         /// <exception cref="DependencyUnavailableException">The channel's transport failed or refused the message.</exception>
         [ApiAction(MeTestNotificationAction, MemberOnly = true)]
+        [RatePolicy(TellmaRatePolicies.TestNotifications)]
         public async Task<TestNotificationResult> SendTestNotificationAsync(TestNotificationRequest request, CancellationToken cancellationToken = default)
         {
             if (request is null)

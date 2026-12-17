@@ -33,6 +33,9 @@ export const TM_E2E_ENV: {
 };
 
 // @public
+export const TM_EMAIL_FRAME_POLICY = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
+
+// @public
 export interface TmAxeViolation {
     readonly help: string;
     readonly id: string;
@@ -177,6 +180,6 @@ export function tmStoredDocs(page: Page, prefix?: string): Promise<readonly (rea
 export function tmWatchPage(page: Page): TmPageWatch;
 
 // @public
-export function warmUp(page: Page, url?: string): Promise<void>;
+export function warmUp(page: Page, url?: string, timeout?: number): Promise<void>;
 
 ```

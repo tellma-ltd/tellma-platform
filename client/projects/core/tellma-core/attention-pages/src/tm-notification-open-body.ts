@@ -99,9 +99,10 @@ function textOf(row: TmEntityType<'core.Notification'>, member: keyof TmEntityTy
         <tm-route-error [view]="views.offline" (retry)="open()" />
       }
       @case ('error') {
-        <!-- The error views' entry point did not load: client-outdated or offline, which loads it again. -->
+        <!-- The error views' entry point did not load: client-outdated or offline, whose Try again reloads the document
+             after a module that failed, else opens the notification again. -->
         @if (errorsFailure(); as kind) {
-          <tm-route-error [view]="views[kind]" (retry)="open()" />
+          <tm-route-error [view]="views[kind]" (retry)="retryErrors()" />
         }
       }
     }
@@ -159,6 +160,15 @@ export class TmNotificationOpenBody {
       this.id();
       untracked(() => void this.open());
     });
+  }
+
+  /**
+   * The Try again of the view the error views' failed load shows: the
+   * document again after a module that failed, else the notification opened
+   * again.
+   */
+  protected retryErrors(): void {
+    this.#errors.retry(() => void this.open());
   }
 
   /** Opens the notification: finds it, marks it read and replaces the URL with its target. */

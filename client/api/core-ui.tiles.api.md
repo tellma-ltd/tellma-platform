@@ -95,6 +95,7 @@ export class TmTiles<T> implements TmGridDriverTarget {
     protected readonly skeletonColumns: Signal<readonly number[]>;
     protected readonly skeletonLines: Signal<readonly number[]>;
     protected readonly stacked: Signal<boolean>;
+    stepActiveRow(by: number): boolean;
     protected readonly tree: Signal<boolean>;
     protected readonly treeMode: Signal<ɵTmTilesTree<T> | null>;
     static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmTiles<any>, "tm-tiles", never, { "data": { "alias": "data"; "required": false; "isSignal": true; }; "rowId": { "alias": "rowId"; "required": true; "isSignal": true; }; "layout": { "alias": "layout"; "required": true; "isSignal": true; }; "ariaLabel": { "alias": "ariaLabel"; "required": true; "isSignal": true; }; "loading": { "alias": "loading"; "required": false; "isSignal": true; }; "selectable": { "alias": "selectable"; "required": false; "isSignal": true; }; "selectedIds": { "alias": "selectedIds"; "required": false; "isSignal": true; }; "activeRowId": { "alias": "activeRowId"; "required": false; "isSignal": true; }; "rowClass": { "alias": "rowClass"; "required": false; "isSignal": true; }; }, { "selectedIds": "selectedIdsChange"; "activeRowId": "activeRowIdChange"; "rowActivate": "rowActivate"; }, ["contentDef", "emptyDef", "loadingDef"], never, true, never>;

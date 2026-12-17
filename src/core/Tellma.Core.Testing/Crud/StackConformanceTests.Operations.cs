@@ -12,6 +12,7 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
+using Tellma.Core.Abstractions.Validation;
 using Xunit;
 
 namespace Tellma.Core.Testing.Crud
@@ -59,10 +60,17 @@ namespace Tellma.Core.Testing.Crud
                 operations.Add(($"the action {action.Name}", true, Reach.NotFound, (scope, id) => ActAsync(scope, action.Name, id, ActionArguments(action))));
             }
 
-            // An import inspection and an import name an upload that does not exist, so each answers the upload as not found.
+            // An import inspection and an import name an upload that does not exist, so each answers
+            // the upload as not found. A background import keeps the request as an import row that
+            // owns the upload, so the row's save refuses the upload as one it cannot attach. A
+            // background export answers its queued job.
             foreach (ApiActionDescriptor action in Stack.Actions.OfType<ApiActionDescriptor>())
             {
-                Reach reach = action.RequestType == typeof(InspectImportRequest) || action.RequestType == typeof(ImportRequest) ? Reach.UploadNotFound : Reach.Answers;
+                Reach reach = action.RequestType == typeof(StartImportRequest)
+                    ? Reach.UploadNotAttachable
+                    : action.RequestType == typeof(InspectImportRequest) || action.RequestType == typeof(ImportRequest)
+                    ? Reach.UploadNotFound
+                    : Reach.Answers;
                 operations.Add(($"the API action {action.Name}", true, reach, (scope, _) => InvokeAsync(scope, action)));
             }
 
@@ -93,6 +101,11 @@ namespace Tellma.Core.Testing.Crud
                         Assert.True(
                             failure is NotFoundException missingUpload && missingUpload.Resource == blob && missingUpload.Ids.SequenceEqual([MissingUploadId.ToString(CultureInfo.InvariantCulture)]),
                             $"{Stack.Resource}: {name} of a missing upload answered {Describe(failure)} rather than as not found, naming it.");
+                        break;
+                    case Reach.UploadNotAttachable:
+                        Assert.True(
+                            failure is ValidationException invalid && invalid.Errors.Count == 1 && invalid.Errors[0].Code == ValidationCodes.BlobNotAttachable,
+                            $"{Stack.Resource}: {name} of a missing upload answered {Describe(failure)} rather than refusing the upload as one it cannot attach.");
                         break;
                     case Reach.AnswersNone:
                         Assert.True(failure is null && rows == 0, $"{Stack.Resource}: {name} naming a missing row answered {(failure is null ? $"{rows} rows" : Describe(failure))} rather than none.");
@@ -312,6 +325,9 @@ namespace Tellma.Core.Testing.Crud
 
             /// <summary>The upload the request names refused as not found, named by its id.</summary>
             UploadNotFound,
+
+            /// <summary>The upload the request names refused by the save of the row that would own it, as one it cannot attach.</summary>
+            UploadNotAttachable,
 
             /// <summary>A refusal as not found, naming the stack's resource and the id.</summary>
             NotFound,

@@ -41,6 +41,7 @@ import {
 } from './tm-api-seams';
 import {
   TM_OUTDATED,
+  TM_WORKER_BYPASS_HEADER,
   tmKindOf,
   tmParseProblem,
   tmParseStepUp,
@@ -52,10 +53,15 @@ import {
 // The HTTP layer (spec 0024 §10). Every call runs §10.3's steps: the user
 // check, the offline-write gate, the send under one AbortController that
 // follows the caller's signal and the watchdog, the response check, the
-// observers, and the status mapping of §10.6. Reads retry by §10.5's table;
-// writes, uploads, sends and blob fetches never do. This class implements
+// observers, and the status mapping of §10.6. Reads and blob fetches retry by
+// §10.5's table; writes, uploads and sends never do. This class implements
 // TmApi's members structurally and imports its file only for types, so the
 // public class can name this one as its root default without a module cycle.
+// Its development checks test `ngDevMode` before the host's mode, so a
+// production build drops them and their messages.
+
+/** Angular's development-mode flag, which a production build defines as false. */
+declare const ngDevMode: unknown;
 
 /** The watchdog of an ordinary call, in milliseconds. */
 const WATCHDOG_MS = 60_000;
@@ -386,7 +392,7 @@ export class TmHttpApi implements TmApi {
     const json = body === undefined ? undefined : JSON.stringify(body);
     const bytes = json === undefined ? 0 : new TextEncoder().encode(json).byteLength;
     if (bytes > SEND_LIMIT_BYTES) {
-      if (this.#host.devMode()) {
+      if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#host.devMode()) {
         throw new Error(`The send to '${route}' is ${bytes} bytes, over the 16 KB limit.`);
       }
       return;
@@ -408,6 +414,7 @@ export class TmHttpApi implements TmApi {
       client,
       tmRandomHex(16, this.#random),
       json === undefined ? null : 'application/json',
+      false,
     );
     if (options.background === true) {
       headers['Tellma-Activity'] = 'background';
@@ -478,7 +485,6 @@ export class TmHttpApi implements TmApi {
     reader: TmReader<R, T>,
   ): Promise<T> {
     const traceId = tmRandomHex(16, this.#random);
-    const dev = this.#host.devMode();
     const read = mode === 'read';
     const method = read && options.method === 'GET' ? 'GET' : 'POST';
     const tenantId = this.#tenantOf(route, options.tenantId);
@@ -486,11 +492,16 @@ export class TmHttpApi implements TmApi {
 
     // --- Development checks of the call's shape ---
     // `!= null`: an undefined body and a null one alike are no body.
-    if (method === 'GET' && body != null && dev) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#host.devMode() && method === 'GET' && body != null) {
       throw new Error(`The GET of '${route}' has a body.`);
     }
     const confirmations = options.confirmations ?? [];
-    if (dev && (confirmations.length > MAX_CONFIRMATIONS || !confirmations.every((key) => CONFIRMATION_KEY.test(key)))) {
+    if (
+      typeof ngDevMode !== 'undefined' &&
+      ngDevMode &&
+      this.#host.devMode() &&
+      (confirmations.length > MAX_CONFIRMATIONS || !confirmations.every((key) => CONFIRMATION_KEY.test(key)))
+    ) {
       throw new Error(
         `'${route}' confirms ${confirmations.length} keys: at most 16 keys of 1-100 visible ASCII characters, no comma.`,
       );
@@ -501,7 +512,7 @@ export class TmHttpApi implements TmApi {
     const key = contractKey(method, route);
     const fingerprint = contracts.fingerprints.get(key);
     const idempotent = method === 'GET' || fingerprint === undefined || contracts.idempotent.has(key);
-    if (read && !idempotent && dev) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#host.devMode() && read && !idempotent) {
       throw new Error(`'${route}' is not safe to retry: call it with write().`);
     }
 
@@ -605,7 +616,10 @@ export class TmHttpApi implements TmApi {
       client: this.#clientId(),
       headers: ifNoneMatch === undefined ? {} : { 'If-None-Match': ifNoneMatch },
       write: false,
-      retried: false,
+      // A GET, retried as any read is: one failure on a busy network or host would
+      // otherwise leave the picture's load-failure notice up until the page reloads.
+      // Spec 0024 §10.5 says a blob fetch is never retried; it follows the read rules.
+      retried: true,
       // Images would crowd out the calls a support message quotes.
       logged: false,
       authenticated,
@@ -637,7 +651,7 @@ export class TmHttpApi implements TmApi {
     if (tenant !== null) {
       return tenant;
     }
-    if (this.#host.devMode()) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#host.devMode()) {
       throw new Error(`'${route}' was called with no tenant: pass tenantId, or call it under a tenant's route.`);
     }
     throw new TmApiError({ kind: 'server', code: 'no-tenant' });
@@ -775,26 +789,35 @@ export class TmHttpApi implements TmApi {
     if (LOCAL_PATH.test(url) && !DOT_SEGMENT.test(url.split(/[?#]/, 1)[0])) {
       return url;
     }
-    if (this.#host.devMode()) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#host.devMode()) {
       throw new Error(`'${url}' is not a path on this origin.`);
     }
     throw new TmApiError({ kind: 'server', code: 'invalid-url' });
   }
 
   /**
-   * The headers every call sends, with a fresh span id.
+   * The headers every call sends, with a fresh span id, and for a call its
+   * caller can abort the header that sends it past the service worker, so
+   * the abort reaches the server. A write and a send, which nothing aborts,
+   * stay with the worker.
    *
    * @param tenantId - The call's tenant, or `null`.
    * @param client - The `Tellma-Client` value.
    * @param traceId - The call's trace id.
    * @param contentType - The body's media type, or `null` without a body.
+   * @param abortable - Whether the call's caller can abort it.
    * @returns The headers.
    */
-  #headers(tenantId: number | null, client: string, traceId: string, contentType: string | null): Record<string, string> {
+  #headers(tenantId: number | null, client: string, traceId: string, contentType: string | null, abortable: boolean): Record<string, string> {
     const headers: Record<string, string> = {
       'Tellma-Client': client,
       traceparent: `00-${traceId}-${tmRandomHex(8, this.#random)}-01`,
     };
+    // Only a call its caller can abort gains from going past the worker; a write and a send stay with it, and the
+    // worker's relay of a send outlives the page's unload.
+    if (abortable) {
+      headers[TM_WORKER_BYPASS_HEADER] = 'true';
+    }
     const language = this.#locale.acceptLanguage();
     if (language !== '') {
       headers['Accept-Language'] = language;
@@ -896,7 +919,7 @@ export class TmHttpApi implements TmApi {
     try {
       response = await this.#host.fetch(call.url, {
         method: call.method,
-        headers: { ...this.#headers(call.tenantId, call.client, call.traceId, call.body === undefined ? null : 'application/json'), ...call.headers },
+        headers: { ...this.#headers(call.tenantId, call.client, call.traceId, call.body === undefined ? null : 'application/json', call.cancel !== null), ...call.headers },
         body: call.body,
         credentials: 'same-origin',
         signal: controller.signal,
@@ -926,7 +949,7 @@ export class TmHttpApi implements TmApi {
    */
   #xhrAttempt(call: TmCall, file: Blob, onProgress: ((fraction: number) => void) | undefined): Promise<TmAttempt<TmBlobDescriptor>> {
     // An empty type would leave the body undeclared, which the server refuses.
-    const headers = this.#headers(call.tenantId, call.client, call.traceId, file.type === '' ? 'application/octet-stream' : file.type);
+    const headers = this.#headers(call.tenantId, call.client, call.traceId, file.type === '' ? 'application/octet-stream' : file.type, true);
     return import('./tm-api-transfer').then(
       ({ tmSendFile }) =>
         tmSendFile(

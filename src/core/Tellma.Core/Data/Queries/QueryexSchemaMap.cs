@@ -87,6 +87,15 @@ namespace Tellma.Core.Data.Queries
                     nameof(descriptor));
         }
 
+        /// <summary>The metadata of an entity of the schema, when it has any.</summary>
+        /// <param name="descriptor">The entity's descriptor.</param>
+        /// <returns>The metadata; null for a read-only root or a descriptor of another schema.</returns>
+        public EntityMetadata? Find(EntityDescriptor descriptor)
+        {
+            ArgumentNullException.ThrowIfNull(descriptor);
+            return _metadata.GetValueOrDefault(descriptor);
+        }
+
         /// <summary>The class a statement over an entity of the schema maps its errors to.</summary>
         /// <param name="descriptor">The entity's descriptor.</param>
         /// <returns>The entity's class; null for a read-only root, which has none.</returns>

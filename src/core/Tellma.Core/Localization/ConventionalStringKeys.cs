@@ -11,6 +11,7 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Notifications;
+using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Access;
 using Tellma.Core.Client;
@@ -25,8 +26,9 @@ namespace Tellma.Core.Localization
     /// <summary>
     ///     Every shared string resource key a realised composition's model gives a meaning to by
     ///     convention: the keys its labels, settings, securables, notifications, job handlers,
-    ///     calendars, value sets and brand are looked up by. A resource audit checks a feature's
-    ///     resources against them, so a key nothing would ever look up is found before it ships.
+    ///     coded reports, calendars, value sets and brand are looked up by. A resource audit checks
+    ///     a feature's resources against them, so a key nothing would ever look up is found before
+    ///     it ships.
     /// </summary>
     /// <remarks>
     ///     <para>The families, each from the registry that declares its subjects:</para>
@@ -62,7 +64,8 @@ namespace Tellma.Core.Localization
     ///             with stacks composed, the keys of each action of a stack or a child query surface
     ///             and those of its argument fields, <c>&lt;Resource&gt;_Action_&lt;Name&gt;_&lt;Field&gt;</c>,
     ///             <c>&lt;Resource&gt;_&lt;Field&gt;</c> and <c>&lt;Field&gt;</c>, where a field is
-    ///             named by its C# property name, less the trailing <c>Id</c> of an entity reference;
+    ///             named by its C# property name, less the trailing <c>Id</c> of an entity reference
+    ///             (a multilingual group's twins take their anchor's label, so they have none);
     ///         </item>
     ///         <item>
     ///             with setting keys composed, each key's label and <c>…_Description</c>, its group's
@@ -74,6 +77,10 @@ namespace Tellma.Core.Localization
     ///             <c>NotificationType_&lt;key&gt;</c>; each notification category's
     ///             <c>NotificationCategory_&lt;category&gt;</c>; each channel's
     ///             <c>NotificationChannel_&lt;key&gt;</c>; each job handler's <c>JobHandler_&lt;key&gt;</c>;
+    ///         </item>
+    ///         <item>
+    ///             each coded report's title key, description key and parameters' label keys,
+    ///             as its declaration names them and the client metadata publishes them;
     ///         </item>
     ///         <item>
     ///             each calendar's <c>Calendar_&lt;code&gt;</c> and month names
@@ -123,6 +130,7 @@ namespace Tellma.Core.Localization
             AddSettings(keys, settings);
             AddNotifications(keys, services.GetRequiredService<INotificationTypeRegistry>(), services.GetRequiredService<INotificationChannelRegistry>());
             AddJobHandlers(keys, services.GetService<JobHandlerRegistry>());
+            AddCodedReports(keys, services.GetService<ICodedReportRegistry>());
             AddCalendars(keys, services.GetRequiredService<ICalendarRegistry>());
             AddValueSets(keys, services.GetRequiredService<IValueSetRegistry>());
             keys.UnionWith(DistributionKeys);
@@ -233,9 +241,10 @@ namespace Tellma.Core.Localization
                 keys.UnionWith(ActionKeys(resource, action.Name));
 
                 // An argument field: the action's own key, the resource's member key, the shared key.
+                // A multilingual group's twins take their anchor's label, so they have no key of their own.
                 if (ActionArguments.TypeOf(action) is Type arguments)
                 {
-                    foreach (ActionArguments.Member member in ActionArguments.Members(arguments))
+                    foreach (ActionArguments.Member member in ActionArguments.Members(arguments).Where(static member => member.Multilingual is not { Slot: > 1 }))
                     {
                         keys.UnionWith(LabelChains.ActionField(resource, action.Name, LabelChains.FieldName(member.Property)));
                     }
@@ -303,6 +312,23 @@ namespace Tellma.Core.Localization
             {
                 _ = keys.Add($"Calendar_{code}");
                 keys.UnionWith(Enumerable.Range(1, registry[code].MonthCount).Select(month => $"Calendar_{code}_Month{month}"));
+            }
+        }
+
+        /// <summary>The coded reports' title keys, description keys and parameters' label keys.</summary>
+        /// <param name="keys">The keys so far.</param>
+        /// <param name="registry">The coded-report registry; null where no reports are composed.</param>
+        private static void AddCodedReports(HashSet<string> keys, ICodedReportRegistry? registry)
+        {
+            foreach (CodedReportDescriptor report in registry?.Reports ?? [])
+            {
+                _ = keys.Add(report.TitleKey);
+                if (report.DescriptionKey is string description)
+                {
+                    _ = keys.Add(description);
+                }
+
+                keys.UnionWith(report.Parameters.Select(static parameter => parameter.LabelKey));
             }
         }
 

@@ -52,6 +52,15 @@ const OPAQUE_MEMBERS: ReadonlySet<string> = new Set(['icons', 'providers']);
  */
 const OBJECT_FORM_MEMBERS: ReadonlySet<string> = new Set(['details']);
 
+// The sharing dialogs' loaders (spec 0034 §2.3) return an inline import of
+// their entry point, so calling one in a declaration loads nothing.
+/**
+ * The platform's own dialog loaders, which `dialog` may call instead of an
+ * inline import: each returns a loader that imports `@tellma/core/sharing`,
+ * so the call itself loads nothing.
+ */
+const PLATFORM_DIALOG_LOADERS: ReadonlySet<string> = new Set(['tmShareDialog', 'tmTransferDialog']);
+
 /** Unwraps `x as T` and `x satisfies T`. */
 function unwrap(node: TSESTree.Node): TSESTree.Node {
   return node.type === AST_NODE_TYPES.TSAsExpression || node.type === AST_NODE_TYPES.TSSatisfiesExpression
@@ -92,13 +101,28 @@ function isLazyLoader(node: TSESTree.Node): boolean {
 }
 
 /**
+ * Whether `node` calls one of the platform's dialog loaders, such as
+ * `tmShareDialog()`, with no arguments.
+ */
+function isPlatformDialogLoader(node: TSESTree.Node): boolean {
+  const call = unwrap(node);
+  return (
+    call.type === AST_NODE_TYPES.CallExpression &&
+    call.arguments.length === 0 &&
+    call.callee.type === AST_NODE_TYPES.Identifier &&
+    PLATFORM_DIALOG_LOADERS.has(call.callee.name)
+  );
+}
+
+/**
  * `tm/lazy-layouts`: in the arguments of a declaration function (`tmEntity`,
  * `tmPage`, `tmFeature`, `tmWidget`, `tmOverride`, `tmCodedReport`), every
  * layout member (`details`, `page`, `create`, `search`, `component`,
  * `display`, `dialog`, `home`, `settingsEditor`, `panel`) must be
  * `() => import('…')`, its specifier a literal, even when cast. An entity's `details` may instead be an object whose
  * own layout members (`page`, `create`) are checked; `icons` and `providers`
- * are not entered.
+ * are not entered. A `dialog` may also call the platform's
+ * `tmShareDialog()` or `tmTransferDialog()`, whose loaders are lazy.
  */
 export const tmLazyLayouts = tmCreateRule({
   name: 'lazy-layouts',
@@ -148,7 +172,7 @@ export const tmLazyLayouts = tmCreateRule({
           const value = unwrap(property.value);
           if (OBJECT_FORM_MEMBERS.has(name) && value.type === AST_NODE_TYPES.ObjectExpression) {
             walk(value);
-          } else if (!isLazyLoader(property.value)) {
+          } else if (!isLazyLoader(property.value) && !(name === 'dialog' && isPlatformDialogLoader(property.value))) {
             context.report({ node: property.value, messageId: 'notLazy', data: { member: name } });
           }
           continue;

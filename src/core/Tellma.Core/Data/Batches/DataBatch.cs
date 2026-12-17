@@ -207,6 +207,21 @@ namespace Tellma.Core.Data.Batches
         } = QueryexLimits.Default;
 
         /// <inheritdoc />
+        public TimeSpan? CommandTimeout
+        {
+            get;
+            set
+            {
+                if (value is TimeSpan timeout)
+                {
+                    ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero, nameof(value));
+                }
+
+                field = value;
+            }
+        }
+
+        /// <inheritdoc />
         public IReadOnlySet<TableName> WrittenTables => _written;
 
         /// <inheritdoc />
@@ -275,6 +290,15 @@ namespace Tellma.Core.Data.Batches
 
         /// <summary>The users whose user-level tags the bump epilogue moved, as its reader read them; null when it moved none.</summary>
         internal IReadOnlyList<AffectedUser>? AffectedUsers { get; private set; }
+
+        /// <summary>
+        ///     Whether the batch committed on a re-run that followed a sent writing attempt whose
+        ///     outcome stayed unknown: a batch whose statements may run twice. That attempt may have
+        ///     committed first, so what the committed attempt's results report may be less than the
+        ///     batch changed: an idempotent statement re-run over its own committed work finds nothing
+        ///     left to do.
+        /// </summary>
+        internal bool RanAfterUnknownOutcome { get; private set; }
 
         /// <summary>
         ///     Every table a statement of the batch may write: <see cref="WrittenTables" /> and the
@@ -538,15 +562,8 @@ namespace Tellma.Core.Data.Batches
             _proven.Add(callback);
         }
 
-        /// <summary>
-        ///     Runs the announcements of a commit only the commit probe proved, once, in registration
-        ///     order: the owner of a batch that surfaced as committed without its response calls this
-        ///     after it caught the proof. A failing announcement is handed to
-        ///     <paramref name="failed" /> and the rest still run.
-        /// </summary>
-        /// <param name="failed">Told of each announcement that threw.</param>
-        /// <exception cref="InvalidOperationException">The batch has not executed, or the announcements already ran.</exception>
-        internal void RunProvenCommitCallbacks(Action<Exception> failed)
+        /// <inheritdoc />
+        public void RunProvenCommitCallbacks(Action<Delegate, Exception> failed)
         {
             ArgumentNullException.ThrowIfNull(failed);
             if (_broken || _stage != Stage.Sealed)
@@ -570,7 +587,7 @@ namespace Tellma.Core.Data.Batches
                 }
                 catch (Exception exception) when (exception is not OutOfMemoryException)
                 {
-                    failed(exception);
+                    failed(callback, exception);
                 }
             }
         }
@@ -959,6 +976,12 @@ namespace Tellma.Core.Data.Batches
         internal void ReportUserVersionTags(UserVersionTagSnapshot snapshot)
         {
             ReadUserVersionTags = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
+        }
+
+        /// <summary>Marks the batch as committed on a re-run that followed a sent writing attempt whose outcome stayed unknown.</summary>
+        internal void ReportRanAfterUnknownOutcome()
+        {
+            RanAfterUnknownOutcome = true;
         }
 
         /// <summary>Reports the users whose user-level tags the bump epilogue moved, from its reader.</summary>

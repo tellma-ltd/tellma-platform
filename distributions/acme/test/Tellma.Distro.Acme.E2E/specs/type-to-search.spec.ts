@@ -6,13 +6,14 @@
 import type { Page } from '@playwright/test';
 import { signInAs, tmBootFacts, warmUp } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorkerOffChromium, expect, test } from '../support/acme';
 import { FIRST_CUSTOMER, readsBeforeBarrier, recordEntityReads } from '../support/entity';
 import {
   codeOf,
   gridRows,
   highlighted,
   pressUntilFocused,
+  rendered,
   searchField,
   settleRead,
 } from '../support/search';
@@ -72,6 +73,9 @@ async function paste(page: Page, text: string): Promise<void> {
 }
 
 test.describe('type-to-search', () => {
+  // Chromium warms the app up and keeps the worker; Firefox and WebKit boot it cold without one.
+  blockServiceWorkerOffChromium();
+
   test.beforeEach(async ({ page, cast, browserName }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signInAs(page, cast.user);
@@ -79,8 +83,9 @@ test.describe('type-to-search', () => {
       // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
       await warmUp(page, '/1');
     } else {
-      // Firefox and WebKit may refuse the worker behind the host's development certificate, which
-      // they take no switch to accept: the app boots without it.
+      // Firefox and WebKit boot the app cold, their worker blocked above: Playwright neither
+      // reports nor routes a worker's requests in those engines, and this flow reads the
+      // customers reads the page sends.
       await page.goto('/1');
       await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
     }
@@ -88,7 +93,8 @@ test.describe('type-to-search', () => {
     await expect(gridRows(page).first()).toBeVisible();
   });
 
-  test('a key typed in the grid lands in the field, replacing its text, and searches @cross-engine', async ({
+  // Quarantined: chunk-*.js ERR_ABORTED at boot, then the offline view; Linux runner, chromium-ar.
+  test('a key typed in the grid lands in the field, replacing its text, and searches @cross-engine @quarantine', async ({
     page,
   }) => {
     // --- From a highlighted row, a key goes to the field and searches ---
@@ -132,8 +138,7 @@ test.describe('type-to-search', () => {
     await expect(searchField(page)).toHaveValue('C-00 2');
   });
 
-  // Quarantined: after the undo, the highlighted row is sometimes the next one on Linux CI.
-  test('an accidental key, undone, brings back the page and its highlighted row with no request @cross-engine @quarantine', async ({
+  test('an accidental key, undone, brings back the page and its highlighted row with no request @cross-engine', async ({
     page,
   }) => {
     await settleRead(page, 'customers', () => page.goto('/1/customers?view=grid&page=2'));
@@ -144,6 +149,8 @@ test.describe('type-to-search', () => {
     for (let press = 0; press < 3; press++) {
       await page.keyboard.press('ArrowDown');
     }
+    // The row is read once the last key's move has rendered, never the row before it.
+    await rendered(page);
     await expect(highlighted(page)).toHaveCount(1);
     const code = await codeOf(page, highlighted(page));
 

@@ -8,12 +8,14 @@ import type { TmStringTree } from '@tellma/core';
 // The error presenter's English strings (spec 0024 §8.3, §11), worded as
 // the spec's table words them. They join the platform's `tm.errors` table
 // when the presenter loads; the rows the route's own error views already
-// show (offline, forbidden, client-outdated, Reload and Try again) stay
-// there, in the primary table, and the presenter reuses them. Reload's
-// download flow is this entry point's alone, so its words are here.
+// show (offline's title, forbidden, client-outdated, Reload and Try again)
+// stay there, in the primary table, and the presenter reuses them. A
+// request's offline message, which no route view shows, and Reload's
+// download flow are this entry point's alone, so their words are here.
 
 /** The error presenter's English strings, merged under `tm.errors`. */
 export const TM_ERROR_STRINGS_EN = {
+  offline: { message: "Check your connection. We'll keep trying." },
   notSent: { message: "Your changes are kept. Save again when you're back online." },
   outcomeUnknown: {
     title: "We couldn't confirm this",

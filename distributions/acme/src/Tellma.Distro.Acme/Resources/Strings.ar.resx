@@ -60,6 +60,9 @@
   <data name="Acme_Customer_Contacts" xml:space="preserve">
     <value>جهات الاتصال</value>
   </data>
+  <data name="Acme_Customer_SalesByMonth" xml:space="preserve">
+    <value>المبيعات حسب الشهر</value>
+  </data>
   <data name="Acme_CustomerContact" xml:space="preserve">
     <value>جهة الاتصال</value>
   </data>
@@ -123,6 +126,58 @@
   <data name="Acme_CreditReview_Threshold" xml:space="preserve">
     <value>النسبة من حد الائتمان</value>
   </data>
+  <data name="Acme_CreditReview_Run" xml:space="preserve">
+    <value>تشغيل المراجعة</value>
+  </data>
+  <data name="Acme_CreditReview_Reviewed" xml:space="preserve">
+    <value>{count, plural, zero {لا يوجد عملاء لديهم حد ائتمان.} one {عميل واحد لديه حد ائتمان.} two {عميلان لديهما حد ائتمان.} few {# عملاء لديهم حد ائتمان.} many {# عميلًا لديهم حد ائتمان.} other {# عميل لديهم حد ائتمان.}}</value>
+  </data>
+  <data name="Acme_CreditReview_Failed" xml:space="preserve">
+    <value>تعذّر تشغيل المراجعة.</value>
+  </data>
+  <!-- The credit exposure report: its securable, title, parameters and columns -->
+  <data name="Securable_acme_CreditExposureReport" xml:space="preserve">
+    <value>تقرير التعرض الائتماني</value>
+  </data>
+  <data name="Acme_Report_CreditExposure" xml:space="preserve">
+    <value>التعرض الائتماني</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_AsOf" xml:space="preserve">
+    <value>حتى تاريخ</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_Customer" xml:space="preserve">
+    <value>العميل</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_CreditLimit" xml:space="preserve">
+    <value>حد الائتمان</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_Open" xml:space="preserve">
+    <value>الفواتير المفتوحة</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_Headroom" xml:space="preserve">
+    <value>الهامش المتبقي</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_OverLimit" xml:space="preserve">
+    <value>متجاوز للحد</value>
+  </data>
+  <data name="Acme_Report_SalesByCenter" xml:space="preserve">
+    <value>المبيعات حسب المركز</value>
+  </data>
+  <data name="Acme_Report_SalesByCenter_Description" xml:space="preserve">
+    <value>المبيعات حسب المركز والربع لسنة، مع إجماليات الصفوف والأعمدة.</value>
+  </data>
+  <data name="Acme_Report_Year" xml:space="preserve">
+    <value>السنة</value>
+  </data>
+  <data name="Acme_Report_Quarter" xml:space="preserve">
+    <value>الربع</value>
+  </data>
+  <data name="Acme_Report_Sales" xml:space="preserve">
+    <value>المبيعات</value>
+  </data>
+  <data name="Acme_Report_Lines" xml:space="preserve">
+    <value>البنود</value>
+  </data>
   <!-- Sales invoices, their lines and their attachments -->
   <data name="Acme_SalesInvoice" xml:space="preserve">
     <value>فاتورة المبيعات</value>
@@ -159,6 +214,12 @@
   </data>
   <data name="Acme_SalesInvoice_TabOpen" xml:space="preserve">
     <value>المفتوحة</value>
+  </data>
+  <data name="Acme_SalesInvoice_RelatedDocuments" xml:space="preserve">
+    <value>مستندات ذات صلة</value>
+  </data>
+  <data name="Acme_SalesInvoice_RelatedDocuments_None" xml:space="preserve">
+    <value>ليس لهذا العميل فواتير أخرى.</value>
   </data>
   <data name="Acme_SalesInvoice_Action_Assign" xml:space="preserve">
     <value>إسناد</value>
@@ -262,9 +323,6 @@
   <!-- Validation -->
   <data name="Acme_Customers_NegativeCreditLimit" xml:space="preserve">
     <value>لا يمكن أن يكون حد الائتمان سالبًا.</value>
-  </data>
-  <data name="Acme_SalesInvoices_TooManyToAssign" xml:space="preserve">
-    <value>يمكن إسناد {max} فاتورة على الأكثر في المرة الواحدة.</value>
   </data>
   <data name="Acme_Settings_InvoicePaddingOutOfRange" xml:space="preserve">
     <value>يظهر رقم الفاتورة بعدد أرقام بين 1 و12.</value>

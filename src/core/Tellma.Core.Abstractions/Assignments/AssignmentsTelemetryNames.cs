@@ -21,6 +21,9 @@ namespace Tellma.Core.Abstractions.Assignments
         /// </summary>
         public const string Written = "tellma.assignments.written";
 
+        /// <summary>Counter (<c>{summary}</c>): summaries read, each one call of the tray's or the home lists' summary. Untagged.</summary>
+        public const string Summaries = "tellma.assignments.summaries";
+
         /// <summary>
         ///     The operation tag: <see cref="AssignOperation" />, <see cref="HandOffOperation" />,
         ///     <see cref="CompleteOperation" />, <see cref="WithdrawOperation" /> or

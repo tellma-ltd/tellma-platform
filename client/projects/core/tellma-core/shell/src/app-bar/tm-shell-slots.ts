@@ -9,7 +9,7 @@ import { TM_APP_DECLARATIONS, TmLocalization, type TmShellSlot } from '@tellma/c
 // The distribution's app-bar slots (spec 0027 §7.2), in feature order, each
 // with its label and its badge's count. A badge function is called once, in
 // the tenant shell's injection context, so the app bar's buttons and the
-// session menu's rows below md read the same count.
+// session menu's rows below sm read the same count.
 
 /** One distribution slot as the shell shows it. */
 export interface TmShellSlotView {

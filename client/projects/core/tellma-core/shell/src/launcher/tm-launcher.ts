@@ -32,12 +32,12 @@ import { tmPushEscapeDismissal } from '@tellma/core-ui/overlay';
 // the tenant it was typed in: a tenant switch, through /tenants or a deep
 // link, clears it.
 //
-// An open that beats the chunk, or below md the Menu modal's own chunk,
+// An open that beats the chunk, or below sm the Menu modal's own chunk,
 // shows the app bar's skeleton until it lands, and this service answers it
 // meanwhile as the open launcher would (§9.2): Escape, a press outside the
 // controls that open it, Tab, a path change and a focus that moves elsewhere
-// close it. Its keys are the launcher's, never the page's: from lg up the
-// app bar's field, its input, takes focus at once; below lg the skeleton
+// close it. Its keys are the launcher's, never the page's: from md up the
+// app bar's field, its input, takes focus at once; below md the skeleton
 // does, and the keys typed there become the launcher's text.
 
 /** What opened the launcher, as `tm.launcher.opened` reports it: `link` is an in-page link to it. */
@@ -54,7 +54,7 @@ export interface TmLauncherSurface {
   readonly hintId: string;
   /** The id of the active option, or `null`; it reads signals, so a binding follows it. */
   readonly activeId: Signal<string | null>;
-  /** Whether the app bar's search field is the surface's input, as it is from `lg` up. */
+  /** Whether the app bar's search field is the surface's input, as it is from `md` up. */
   readonly usesField: Signal<boolean>;
   /** Whether an open waits for a piece of the surface still loading, so the app bar's skeleton shows. */
   readonly waiting: Signal<boolean>;
@@ -171,7 +171,7 @@ export class TmLauncher {
   /** Whether the launcher is open before its surface can show, so the app bar shows its skeleton. Internal. */
   readonly ɵpending: Signal<boolean> = computed(() => this.#open() && (this.#surface()?.waiting() ?? true));
 
-  /** The app bar's search field, the input from `lg` up; `null` before the bar renders. Internal. */
+  /** The app bar's search field, the input from `md` up; `null` before the bar renders. Internal. */
   ɵfield: HTMLInputElement | null = null;
 
   /** The app bar's Menu button, where focus goes when no control had it; `null` before the bar renders. Internal. */
@@ -289,7 +289,7 @@ export class TmLauncher {
   }
 
   /**
-   * Hears that the app bar's skeleton rendered, or went: below `lg`, where
+   * Hears that the app bar's skeleton rendered, or went: below `md`, where
    * no input exists yet, it takes focus, so the keys typed while the open
    * waits are the launcher's. Internal: the app bar calls it.
    *
@@ -322,7 +322,7 @@ export class TmLauncher {
     const surface = untracked(this.#surface);
     if (surface !== null) {
       surface.open(via, reopened, returnTo, false);
-      // Below md, the open may wait for the Menu modal's chunk.
+      // Below sm, the open may wait for the Menu modal's chunk.
       this.#arm();
       if (this.#guard !== null) {
         this.#focus(via);
@@ -338,9 +338,9 @@ export class TmLauncher {
   }
 
   /**
-   * The input of an open that waits: from lg up the app bar's field takes
+   * The input of an open that waits: from md up the app bar's field takes
    * focus at once and, but for a press in it, which placed the caret, has
-   * its text selected; below lg the skeleton takes it as it renders, and a
+   * its text selected; below md the skeleton takes it as it renders, and a
    * key typed there first replaces the text, as over a selection.
    */
   #focus(via: TmLauncherVia): void {
@@ -358,7 +358,7 @@ export class TmLauncher {
     }
   }
 
-  /** Whether the app bar's field shows, so it is the launcher's input: from lg up. */
+  /** Whether the app bar's field shows, so it is the launcher's input: from md up. */
   #fieldShows(): boolean {
     return this.ɵfield !== null && this.ɵfield.getClientRects().length > 0;
   }
@@ -401,7 +401,7 @@ export class TmLauncher {
    *   skeleton) closes it;
    * - a focus that moves elsewhere, a dialog's for one, closes it;
    * - Tab closes it;
-   * - below lg, where the skeleton holds focus, every other key is the
+   * - below md, where the skeleton holds focus, every other key is the
    *   launcher's, never the page's, and a printable one or Backspace edits
    *   its text. A shortcut's chord goes on to the shortcut registry, Escape
    *   to the dismissal stack, and a composition's keys to the composition.
@@ -440,7 +440,7 @@ export class TmLauncher {
 
   /**
    * Gives focus back as an open that waited closes, as the open surface
-   * would (spec 0027 §5.3): on Escape, and on Tab below lg, to the control
+   * would (spec 0027 §5.3): on Escape, and on Tab below md, to the control
    * that had it, from which Tab moves on; after a press outside, to that
    * control when the press left focus nowhere.
    */
@@ -500,7 +500,7 @@ export class TmLauncher {
     if (pending !== null && untracked(this.#open)) {
       ref.instance.open(pending.via, false, pending.returnTo, untracked(this.#query) !== pending.query);
     }
-    // Below md, the open may go on to wait for the Menu modal's chunk.
+    // Below sm, the open may go on to wait for the Menu modal's chunk.
     if (!untracked(this.ɵpending)) {
       this.#disarm();
     }

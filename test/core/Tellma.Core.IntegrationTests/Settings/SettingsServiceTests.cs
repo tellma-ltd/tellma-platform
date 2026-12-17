@@ -4,6 +4,9 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using System.Globalization;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
@@ -14,7 +17,10 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Access;
 using Tellma.Core.Caching;
+using Tellma.Core.Data;
+using Tellma.Core.Data.Batches;
 using Tellma.Core.IntegrationTests.Access;
 
 namespace Tellma.Core.IntegrationTests.Settings
@@ -23,7 +29,8 @@ namespace Tellma.Core.IntegrationTests.Settings
     ///     The settings service's actions through the action invoker against real databases: the
     ///     stamps of a save, a concurrent first write, the settings tag, a language change, the name
     ///     mirror, refresh-caches, the grants, the editor's view and its related rows, the cached views
-    ///     after a save, and the round trips a save and a stale instance take.
+    ///     after a save, the round trips a save and a stale instance take, and the announcements of a
+    ///     save whose commit only the probe proved.
     /// </summary>
     /// <param name="fixture">The class's databases, reset before each test.</param>
     [Trait("Category", "Integration")]
@@ -573,6 +580,25 @@ namespace Tellma.Core.IntegrationTests.Settings
             Assert.Equal(5, details.Values[SettingsSuiteKeys.Shelf.Name].GetInt32());
         }
 
+        // --- A commit whose response was lost ---
+
+        [Fact]
+        public async Task A_save_whose_commit_only_the_probe_proved_runs_its_announcements_once_logs_a_failing_one_and_still_answers()
+        {
+            string admin = await AdminAsync();
+            LostResponseRunner.Announcements announcements = new();
+            await using ServiceProvider lossy = fixture.CreateInstance(configure: services => services.Replace(ServiceDescriptor.Scoped<IGuardedBatchRunner>(
+                provider => new LostResponseRunner(ActivatorUtilities.CreateInstance<GuardedBatchRunner>(provider), announcements))));
+
+            SettingsSaveResult saved = await InvokeAsync<SettingsSaveResult>(admin, "save", Entries((SettingsSuiteKeys.Width.Name, "8", null)), lossy);
+
+            // --- The save answers from its closing reads; its announcements ran once, the failing one logged ---
+            Assert.Equal(8, saved.Details.Values[SettingsSuiteKeys.Width.Name].GetInt32());
+            Assert.Equal(1, announcements.Runs);
+            FakeLogRecord logged = Assert.Single(lossy.GetFakeLogCollector().GetSnapshot(), static record => record.Id.Name == "SettingsAnnouncementFailed");
+            Assert.Equal(LogLevel.Error, logged.Level);
+        }
+
         // --- Helpers ---
 
         /// <summary>A patch of typed members, checked against no stamp until the test sets one.</summary>
@@ -741,6 +767,51 @@ namespace Tellma.Core.IntegrationTests.Settings
                 .Single(static service => service.Route == "settings").Actions
                 .Single(candidate => candidate.Name == action);
             return scope.ServiceProvider.GetRequiredService<IApiActionInvoker>().InvokeAsync(descriptor, body, Token);
+        }
+
+        /// <summary>
+        ///     A guarded runner whose persist batches commit and then lose their response, as the probe
+        ///     proves: each one carries an announcement that counts its runs and one that fails.
+        /// </summary>
+        /// <param name="inner">The runner that runs the batches.</param>
+        /// <param name="announcements">Counts the counting announcement's runs.</param>
+        private sealed class LostResponseRunner(IGuardedBatchRunner inner, LostResponseRunner.Announcements announcements) : IGuardedBatchRunner
+        {
+            /// <inheritdoc />
+            public async Task<TResult> RunAsync<TResult>(
+                BatchPurpose purpose,
+                Func<ConnectedUser, IDataBatch, ValueTask> compose,
+                Func<ConnectedUser, BatchOutcome, TResult> read,
+                CancellationToken cancellationToken = default)
+            {
+                if (purpose != BatchPurpose.Persist)
+                {
+                    return await inner.RunAsync(purpose, compose, read, cancellationToken);
+                }
+
+                // --- The persist runs and commits, with the two announcements beside the caller's ---
+                _ = await inner.RunAsync(
+                    purpose,
+                    async (user, batch) =>
+                    {
+                        await compose(user, batch);
+                        IBatchProvenCommit proven = Assert.IsAssignableFrom<IBatchProvenCommit>(batch);
+                        proven.OnCommitProven(() => throw new InvalidOperationException("The announcement failed."));
+                        proven.OnCommitProven(() => announcements.Runs++);
+                    },
+                    read,
+                    cancellationToken);
+
+                // --- Its response is lost, and the probe finds it committed ---
+                throw new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), CommitVerdict.Committed);
+            }
+
+            /// <summary>How many times the counting announcement ran.</summary>
+            public sealed class Announcements
+            {
+                /// <summary>The runs.</summary>
+                public int Runs { get; set; }
+            }
         }
 
         /// <summary>A row of the version tags.</summary>

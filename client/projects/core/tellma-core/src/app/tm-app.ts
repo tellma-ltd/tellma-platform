@@ -20,6 +20,13 @@ import { tmIsChunkError } from './tm-chunk-error';
 // Try again loads the failed address as a new document: Chromium today keeps
 // a module that failed to load as failed until its document goes, so the
 // router's own retry would fail again without a request.
+//
+// A document's first navigation whose chunk failed with no newer version to
+// blame was most often cut short rather than missing: a tab that lands on the
+// signed-out page while the browser clears its cache for the sign-out loses a
+// fetch of its shell. Such a document reloads once on its own; the reload's
+// own failure, a navigation of type `reload`, shows `offline`, so it never
+// loops.
 
 /** The failure of the last navigation, when a chunk did not load. */
 @Injectable({ providedIn: 'root' })
@@ -45,14 +52,25 @@ export class TmNavigationFailure {
 
   /**
    * Handles a failed navigation: a chunk that did not load asks the worker
-   * for an update. Other errors are the global error handler's.
+   * for an update. With none to blame, a document whose first navigation
+   * failed, and that is no reload itself, reloads once. Other errors are the
+   * global error handler's.
    *
    * @param failure - The router's error event.
    */
   ɵfailed(failure: NavigationError): void {
     if (tmIsChunkError(failure.error)) {
       this.#url = failure.url;
-      void this.#updates.check().then((update) => this.#view.set(update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline'));
+      // No navigation has landed in this document, and it was not loaded by a reload.
+      const again = !this.#router.navigated && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type !== 'reload';
+      void this.#updates.check().then((update) => {
+        const outdated = update === 'ready' || update === 'failed';
+        if (again && !outdated) {
+          this.#host.location.reload();
+        } else {
+          this.#view.set(outdated ? 'client-outdated' : 'offline');
+        }
+      });
     }
   }
 

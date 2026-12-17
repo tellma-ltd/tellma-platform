@@ -66,6 +66,16 @@ export interface TmDetailsAbilities {
   readonly activate: Signal<boolean>;
 }
 
+/** How a details source reads its record. */
+export interface TmDetailsReadOptions {
+  /**
+   * Whether the read is background work, such as a job follow's poll: the
+   * source passes it on to its API reads, so the read renews no session
+   * and stamps no activity.
+   */
+  readonly background?: boolean;
+}
+
 /**
  * Where a details page reads and writes its record: an entity's API, or a
  * settings page's own endpoints. The host reads it once per record key and
@@ -91,15 +101,21 @@ export interface TmDetailsSource<T> {
   readonly id: Signal<TmId | null>;
   /** A fixed title's key; absent, the title is the record's display name. */
   readonly titleKey?: string;
+  /**
+   * The page's part of the document title, such as a hub section's
+   * "Profile · My settings"; the header's title when absent.
+   */
+  readonly pageTitle?: Signal<string>;
   /** The key of the record's draft, from `TmDrafts.key`; `null` keeps no draft. */
   readonly draftKey: Signal<string | null>;
   /**
    * Reads the record.
    *
    * @param signal - Cancels the read when the page leaves or a newer read supersedes it.
+   * @param options - Whether the read is background work, which its API reads carry as `background`.
    * @returns The record, its related rows and its extras; it rejects with `TmApiError`.
    */
-  read(signal: AbortSignal): Promise<TmDetailsRecord<T>>;
+  read(signal: AbortSignal, options?: TmDetailsReadOptions): Promise<TmDetailsRecord<T>>;
   /**
    * Writes the record.
    *
@@ -261,8 +277,10 @@ export function tmEntitySource<T = TmJsonObject>(descriptor: TmEntityDescriptor,
       const tenantId = urls.tenantId();
       return tenantId === null ? null : drafts.key(tenantId, name, id() ?? 'new');
     }),
-    read: (abort) =>
-      api.read<TmEntitiesResult<T>>(`${segment}/get`, { id: untracked(id), include }, { signal: abort }).then(recordOf),
+    read: (abort, options) =>
+      api
+        .read<TmEntitiesResult<T>>(`${segment}/get`, { id: untracked(id), include }, { signal: abort, ...(options?.background === true && { background: true }) })
+        .then(recordOf),
     write: ({ model, concurrency, confirmations }) =>
       api
         .write<TmEntitiesResult<T>>(writeRoute, { entities: [model], returnEntities: true, include, concurrency }, { confirmations })

@@ -14,9 +14,10 @@ import {
   type Signal,
   type WritableSignal,
 } from '@angular/core';
-import { TmApi, TmApiError, TmServerText, TmTelemetry, type TmJson } from '@tellma/core';
+import { TmApi, TmApiError, TmLocalization, TmServerText, TmTelemetry, type TmJson } from '@tellma/core';
 import { tmQxLex } from '@tellma/core/entity';
 
+import { ɵTM_QUERYEX_STRINGS_EN } from './tm-queryex-strings';
 import { tmQxParameters, ɵtmQxFold } from './tm-qx-text';
 import type {
   TmQueryexDiscoverRequest,
@@ -87,6 +88,8 @@ export interface TmQxParameter {
   readonly conflicting: boolean;
   /** The entity whose key it is compared with, such as `core.User`. */
   readonly entity?: string;
+  /** The path it is compared with, such as `['Customer', 'Status']`, once checked. */
+  readonly comparedWith?: readonly string[];
 }
 
 /** The draft of one query's Queryex, shared by the editors of its clauses. */
@@ -284,7 +287,8 @@ class TmQueryexDraftImpl implements TmQueryexDraft {
             name,
             type: confirmed.get(folded) ?? info?.type ?? null,
             conflicting: (info?.conflicts.length ?? 0) > 0,
-            ...(info?.entity !== undefined && { entity: info.entity }),
+            entity: info?.entity,
+            comparedWith: info?.comparedWith,
           });
         }
       }
@@ -301,6 +305,8 @@ class TmQueryexDraftImpl implements TmQueryexDraft {
   constructor(options: TmQueryexDraftOptions) {
     this.#options = options;
     this.root = options.root;
+    // The problems' and the types' words, which every view of the draft reads.
+    inject(TmLocalization).ɵregisterStrings('queryex', ɵTM_QUERYEX_STRINGS_EN);
 
     // --- Each change of what would be sent restarts the wait ---
     effect(() => {

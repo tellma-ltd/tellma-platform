@@ -22,11 +22,12 @@ import {
   TmGridLoadingDef,
   TmGridRowEndHeaderDef,
 } from '@tellma/core-ui/grid';
+import { TmBadge } from '@tellma/core-ui/badge';
 import { TmIcon } from '@tellma/core-ui/icon';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import { TmTreeGrid } from '@tellma/core-ui/tree-grid';
 
-import type { ɵTmSearchGridPage } from './tm-search-grid-page';
+import { ɵTM_SEARCH_DEFAULT_FLEX, type ɵTmSearchGridPage } from './tm-search-grid-page';
 import { TmSearchState as TmSearchStateView } from './tm-search-state';
 
 // The tree grid of a tree entity's search page (spec 0030 §16): the grid's
@@ -48,6 +49,7 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
   imports: [
     NgComponentOutlet,
     RouterLink,
+    TmBadge,
     TmGridColumn,
     TmGridDisplayDef,
     TmGridEmptyDef,
@@ -69,6 +71,8 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
     @if (search.treeView(); as tree) {
       <tm-tree-grid
         class="tm-search-tree-grid__grid"
+        [class.tm-grid--keyed]="search.keyed()"
+        [class.tm-grid--no-range]="search.activation() === 'row'"
         [gridId]="search.gridId()"
         [contentKey]="search.contentKey()"
         [data]="search.rows()"
@@ -104,7 +108,8 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
             [optionLabel]="column.config.optionLabel"
             [optionValue]="column.config.optionValue"
             [readonly]="true"
-            [width]="column.width"
+            [minWidth]="column.width"
+            [flex]="column.width ?? defaultFlex"
             [align]="column.config.align"
             [minDecimals]="column.config.minDecimals"
             [maxDecimals]="column.config.maxDecimals"
@@ -127,6 +132,7 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
                   data-tm-filter
                   [attr.data-key]="column.plan.key"
                   [active]="search.filterActive(column.plan.key)"
+                  dot
                   [attr.aria-label]="search.filterName(column)"
                   (click)="search.openColumnFilter(column.plan.key, $event)"
                 >
@@ -152,6 +158,14 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
               <!-- A navigation's link, a thumbnail, a file: the typed value. -->
               @case ('value') {
                 <tm-value *tmGridDisplay="let value; row as row" surface="grid" [property]="column.plan" [value]="row" />
+              }
+              <!-- A declared badge: the value's text in its tone. -->
+              @case ('badge') {
+                <ng-template tmGridDisplay let-row="row">
+                  @if (search.cellText(column.plan, row); as text) {
+                    <tm-badge [tone]="search.badgeTone(column, row)">{{ text }}</tm-badge>
+                  }
+                </ng-template>
               }
               <!-- The declared cell component, once loaded; its text until then. -->
               @case ('display') {
@@ -185,12 +199,16 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
           </ng-template>
         }
 
-        <!-- The first load: skeleton rows in the grid's place, under its header. -->
+        <!-- The first load: skeleton rows in the grid's place, under its header, on the grid's own tracks, so each
+             bar sits under its column at every width; an empty cell holds the checkbox column's track. -->
         <div *tmGridLoading class="tm-search-tree-grid__skeleton" data-tm-skeleton>
           @for (row of search.skeletonRows; track row) {
             <div class="tm-search-tree-grid__skeleton-row">
+              @if (search.selectable) {
+                <span></span>
+              }
               @for (column of search.gridColumns(); track column.plan.key) {
-                <span class="tm-search-tree-grid__skeleton-cell" [style.inline-size.px]="column.width ?? 160">
+                <span class="tm-search-tree-grid__skeleton-cell">
                   <tm-skeleton />
                 </span>
               }
@@ -235,6 +253,8 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
     .tm-search-host__link {
       overflow: hidden;
       color: var(--text-link);
+      /* The link ink is lighter than the text's: the weight makes up for it. */
+      font-weight: var(--weight-medium);
       text-decoration: none;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -277,15 +297,17 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
       background: var(--field-bg);
     }
 
+    /* A skeleton row takes the grid's tracks, which the grid sets on its host. */
     .tm-search-tree-grid__skeleton-row {
-      display: flex;
+      display: grid;
+      grid-template-columns: var(--grid-template);
       align-items: center;
       block-size: var(--grid-row-height);
       border-block-end: var(--border-width) solid var(--border-subtle);
     }
 
     .tm-search-tree-grid__skeleton-cell {
-      flex: none;
+      min-inline-size: 0;
       padding-inline: var(--space-2);
     }
 
@@ -298,6 +320,9 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
 export class ɵTmSearchTreeGrid {
   /** The page: the rows, the columns, the states, the tree and the handlers. */
   readonly page: InputSignal<ɵTmSearchGridPage> = input.required<ɵTmSearchGridPage>();
+
+  /** A column's share of the spare room when it declares no width, as on the flat grid. */
+  protected readonly defaultFlex = ɵTM_SEARCH_DEFAULT_FLEX;
 
   /** The tree grid, which the search field drives and the row menu reads. */
   readonly grid: Signal<TmTreeGrid<TmPlanRow> | undefined> = viewChild<TmTreeGrid<TmPlanRow>>(TmTreeGrid);

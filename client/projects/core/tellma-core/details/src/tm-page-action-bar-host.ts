@@ -3,13 +3,13 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type ElementRef, InjectionToken, type Signal, type WritableSignal } from '@angular/core';
+import { InjectionToken, type Signal, type WritableSignal } from '@angular/core';
 import type { TmMenuGroup } from '@tellma/core-ui/menu';
 
 // What the page action bar's element and its deferred view share: the seam
 // a page host fills (the details host's own menu groups, and the actions it
-// hides for now), the element the view measures, and the rule for the
-// buttons' primary look.
+// hides for now), the element the view measures with the stand-in it drops,
+// and the rule for the buttons' primary look.
 
 /**
  * What a page host tells its action bar beside the page's actions. Internal:
@@ -25,8 +25,16 @@ export interface ɵTmPageActionBarHost {
 /** The page host's seam for its action bar. Internal: the details host provides it. */
 export const ɵTM_PAGE_ACTION_BAR_HOST = new InjectionToken<ɵTmPageActionBarHost>('ɵTM_PAGE_ACTION_BAR_HOST');
 
-/** The action bar's element, which its deferred view measures as it is created. Internal. */
-export const ɵTM_PAGE_ACTION_BAR_ELEMENT = new InjectionToken<ElementRef<HTMLElement>>('ɵTM_PAGE_ACTION_BAR_ELEMENT');
+/** The action bar as its deferred view sees it. Internal: the bar provides it to the view. */
+export interface ɵTmPageActionBarElement {
+  /** The bar's element, which the view measures as it is created. */
+  readonly nativeElement: HTMLElement;
+  /** Whether the bar's stand-in is on the page, which the view clears once it has drawn. */
+  readonly standin: WritableSignal<boolean>;
+}
+
+/** The action bar's element and stand-in, for its deferred view. Internal. */
+export const ɵTM_PAGE_ACTION_BAR_ELEMENT = new InjectionToken<ɵTmPageActionBarElement>('ɵTM_PAGE_ACTION_BAR_ELEMENT');
 
 /** The ids whose buttons take the primary look: a page's Edit and Save, as the details toolbar draws them. Internal. */
 export const ɵTM_PRIMARY_LOOK = /\.(edit|save)$/;

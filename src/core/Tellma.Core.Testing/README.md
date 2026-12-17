@@ -164,7 +164,9 @@ skipped with its reason; one that needs what only the distribution can supply (a
 stack, a row of another entity that references it, the rows of a stack that saves none) fails,
 naming the member to override. What no descriptor says is the closing class's to state: what the
 stack's validators load and in how many dependent rounds, the arguments of its entity actions and
-the bodies of its API actions, and which references to the stack the in-use case exercises.
+the bodies of its own API actions (the platform's workbook export and import routes, the
+background ones among them, have theirs by default), and which references to the stack the in-use
+case exercises.
 
 **[CrudInstrumentCollector](Crud/CrudInstrumentCollector.cs)** collects every measurement of the
 pipeline's `tellma.crud.*` instruments on one host's meter factory and holds each to its

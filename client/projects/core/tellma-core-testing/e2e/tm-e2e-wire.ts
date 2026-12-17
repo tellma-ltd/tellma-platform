@@ -5,8 +5,9 @@
 
 // The plain rules behind the e2e helpers, free of Playwright and of Node, so
 // the unit suite pins them: which requests are the server's, which API route
-// a request names, the problem body a faked refusal answers with, and the
-// sign-in code in a message.
+// a request names, the problem body a faked refusal answers with, the
+// sign-in code in a message, and when a held rename of a kept sign-in is
+// tried again (the file system and the clock are handed in).
 
 /** One message the e2e host's development mail drop wrote. */
 export interface TmDroppedMail {
@@ -154,4 +155,63 @@ export function tmSignInCode(text: string): string | null {
 export function tmMailIsFor(mail: TmDroppedMail, email: string): boolean {
   const wanted = email.toLowerCase();
   return mail.to.some((address) => address.address.toLowerCase() === wanted);
+}
+
+/** How long, on Windows, a rename onto a file that another process holds open is tried again. */
+export const ɵTM_RENAME_RETRY_MS = 10_000;
+
+/** The codes Windows gives a rename onto a file that another process holds open. */
+const RENAME_HELD: ReadonlySet<string> = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
+/** What {@link ɵtmReplaceFile} renames, removes and waits with. Internal. */
+export interface ɵTmReplaceFileIo {
+  /** The platform, as Node's `process.platform` names it. */
+  readonly platform: string;
+  /** Renames a file onto another, replacing it. */
+  rename(from: string, to: string): Promise<void>;
+  /** Removes a file, if it is there. */
+  remove(path: string): Promise<void>;
+  /** The time, in ms. */
+  now(): number;
+  /** Waits a while. */
+  sleep(ms: number): Promise<void>;
+}
+
+/**
+ * Renames a file onto another, which it replaces. Windows refuses to replace
+ * a file that another process holds open, with `EPERM`, `EACCES` or `EBUSY`:
+ * another worker reads the kept sign-in without the lock, and a virus
+ * scanner may open either file. Such a hold lasts moments, so on Windows the
+ * rename is tried again, after pauses growing from 10 ms to 250 ms, until
+ * {@link ɵTM_RENAME_RETRY_MS} has passed. Elsewhere a rename never waits on
+ * a reader, and its first failure is final, as is any other error. A failed
+ * rename removes the temporary file. Internal: the sign-in helper's.
+ *
+ * @param from - The temporary file.
+ * @param to - The file it replaces.
+ * @param io - The file system, the platform and the clock.
+ * @returns A promise that settles once the file is in place.
+ * @throws Error the rename's own error, once it is final.
+ */
+export async function ɵtmReplaceFile(
+  from: string,
+  to: string,
+  io: ɵTmReplaceFileIo,
+): Promise<void> {
+  const deadline = io.now() + ɵTM_RENAME_RETRY_MS;
+  for (let pause = 10; ; pause = Math.min(2 * pause, 250)) {
+    try {
+      await io.rename(from, to);
+      return;
+    } catch (error) {
+      const code = (error as { readonly code?: unknown } | null)?.code;
+      const held = typeof code === 'string' && RENAME_HELD.has(code);
+      if (io.platform !== 'win32' || !held || io.now() >= deadline) {
+        await io.remove(from);
+        throw error;
+      }
+      // Another process still holds the file: a short, growing pause before the next try.
+      await io.sleep(pause);
+    }
+  }
 }

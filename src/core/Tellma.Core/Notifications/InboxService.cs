@@ -4,8 +4,6 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Extensions.Options;
-using System.Collections.Concurrent;
-using System.Reflection;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
@@ -13,12 +11,11 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Realtime;
-using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Crud;
 using Tellma.Core.Data.Batches;
-using Tellma.Core.Queryex;
+using Tellma.Core.Users;
 
 namespace Tellma.Core.Notifications
 {
@@ -50,21 +47,6 @@ namespace Tellma.Core.Notifications
         IOptions<NotificationsOptions> options,
         NotificationsMetrics metrics)
     {
-        /// <summary>The generic actors' read, closed over the users' leaf on first use.</summary>
-        private static readonly MethodInfo ActorsOfMethod = typeof(InboxService).GetMethod(nameof(ActorsOf), BindingFlags.NonPublic | BindingFlags.Static)
-            ?? throw new InvalidOperationException("The inbox service's generic actors' read is missing.");
-
-        /// <summary>The closed actors' reads, by the users' leaf.</summary>
-        private static readonly ConcurrentDictionary<Type, ActorsReader> Readers = new();
-
-        /// <summary>One leaf's actors' read: appends the query and returns what fills the related entities.</summary>
-        /// <param name="batch">The batch.</param>
-        /// <param name="entity">The users' leaf.</param>
-        /// <param name="projection">The projected columns, key first.</param>
-        /// <param name="actors">The batch-local table of the actors' ids.</param>
-        /// <returns>What fills the related entities after execution.</returns>
-        private delegate Action<RelatedEntities> ActorsReader(IDataBatch batch, EntityMetadata entity, IReadOnlySet<string> projection, string actors);
-
         /// <summary>
         ///     The bell's summary for the caller: the capped unseen and unread counts, the most severe
         ///     unseen row, the newest rows, the caller's own jobs that have not ended, the users who
@@ -84,7 +66,7 @@ namespace Tellma.Core.Notifications
                 {
                     // --- The statement, then the actors' entity query over the table it declared ---
                     rows = InboxStatements.Summary(Internal(batch), limits.SummaryCountCap, limits.SummaryLatestCount, out string table);
-                    actors = ComposeActors(batch, table);
+                    actors = RelatedUsers.Compose(batch, table, accessor.Current, stacks, metadata, schemas);
                     return ValueTask.CompletedTask;
                 },
                 (_, _) =>
@@ -231,51 +213,6 @@ namespace Tellma.Core.Notifications
         {
             return batch as DataBatch
                 ?? throw new InvalidOperationException("The guarded runner's batch is not one a tenant database created, so the inbox's statements cannot ride it.");
-        }
-
-        /// <summary>
-        ///     Appends the actors' entity query: the users whose ids the summary's actors table holds,
-        ///     projected to their related select, with no row filter.
-        /// </summary>
-        /// <param name="batch">The batch.</param>
-        /// <param name="actors">The actors table the summary declared.</param>
-        /// <returns>What fills the related entities after execution.</returns>
-        /// <exception cref="InvalidOperationException">The scope's context carries no tenant settings.</exception>
-        private Action<RelatedEntities> ComposeActors(IDataBatch batch, string actors)
-        {
-            TenantSettings settings = accessor.Current.TenantSettings
-                ?? throw new InvalidOperationException("The scope's context carries no tenant settings, so the inbox's actors cannot be read.");
-            EntityMetadata users = metadata.Get(typeof(User));
-            IReadOnlySet<string> projection = RelatedProjections.Of(stacks, users, schemas.GetSchema(settings.Shape));
-            ActorsReader reader = Readers.GetOrAdd(users.ClrType, static leaf => ActorsOfMethod.MakeGenericMethod(leaf).CreateDelegate<ActorsReader>());
-            return reader(batch, users, projection, actors);
-        }
-
-        /// <summary>One leaf's actors' read: the query restricted to the actors table, then added to the related entities.</summary>
-        /// <typeparam name="TUser">The users' leaf.</typeparam>
-        /// <param name="batch">The batch.</param>
-        /// <param name="entity">The leaf's metadata.</param>
-        /// <param name="projection">The projected columns, key first.</param>
-        /// <param name="actors">The batch-local table of the actors' ids.</param>
-        /// <returns>What fills the related entities after execution.</returns>
-        private static Action<RelatedEntities> ActorsOf<TUser>(IDataBatch batch, EntityMetadata entity, IReadOnlySet<string> projection, string actors)
-            where TUser : class
-        {
-            BatchResult<EntityQueryResult<TUser>> rows = batch.Query(new EntityQuery<TUser>
-            {
-                Select = string.Join(", ", projection),
-                Restrictions = [new KeySetRestriction(entity.Key.Name, actors)],
-                OrderBy = entity.Key.Name,
-            });
-
-            return related =>
-            {
-                IReadOnlyList<TUser> found = rows.Value.Entities;
-                if (found.Count > 0)
-                {
-                    related.Add(entity.Name, found, projection);
-                }
-            };
         }
     }
 }

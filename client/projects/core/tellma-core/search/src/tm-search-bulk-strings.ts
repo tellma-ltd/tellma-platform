@@ -15,11 +15,12 @@ import type { TmStringTree } from '@tellma/core';
  * `tm.searchBulk`. Internal: the selection bar registers them.
  */
 export const ɵTM_SEARCH_BULK_STRINGS_EN = {
-  // The bar: the count, in full and below sm, the Actions menu and Clear selection.
+  // The bar: the count, in full and below sm, the Actions menu, and Cancel selection's name and short label.
   selected: '{n, plural, one {# item selected} other {# items selected}}',
   selectedShort: '{n, number} selected',
   actions: 'Actions',
-  clear: 'Clear selection',
+  clear: 'Cancel selection',
+  cancel: 'Cancel',
   // The Actions menu's items.
   export: 'Export',
   exportForImport: 'Export for import',

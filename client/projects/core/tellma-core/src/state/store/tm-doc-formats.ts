@@ -27,10 +27,6 @@ export const TM_DOC_FORMATS: Readonly<Record<string, number>> = Object.freeze({
   tenant: 1,
   sync: 1,
   zone: 1,
-  // The assignments summary is a stored document before the leader reads it:
-  // until the server serves its route, no leader document is registered for
-  // it, so it reads as absent. Its leader registration supersedes this entry.
-  assignments: 1,
   'entity:': 1,
   'tree:': 1,
 });

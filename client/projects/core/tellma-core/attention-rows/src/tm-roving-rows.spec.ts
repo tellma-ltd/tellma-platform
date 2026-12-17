@@ -23,7 +23,7 @@ import { TmRovingRows } from './tm-roving-rows';
     <ul tmRovingRows [fallback]="heading" (rowDelete)="deleted($event)">
       @for (id of ids(); track id) {
         <li data-tm-row [attr.data-tm-id]="id">
-          <a data-tm-row-control [attr.href]="'#' + id">Row {{ id }}</a>
+          <a data-tm-row-control [attr.href]="linked() ? '#' + id : null">Row {{ id }}</a>
           <button type="button" data-tm-row-control>Clear {{ id }}</button>
         </li>
       }
@@ -33,6 +33,8 @@ import { TmRovingRows } from './tm-roving-rows';
 class Host {
   /** The rows' ids. */
   readonly ids = signal([1, 2, 3]);
+  /** Whether the rows' links have a target, as rows whose target has no page do not. */
+  readonly linked = signal(true);
   /** The ids whose Delete key was pressed. */
   readonly deletes: string[] = [];
 
@@ -42,10 +44,11 @@ class Host {
   }
 }
 
-/** Renders the host in a direction. */
-async function setup(dir: 'ltr' | 'rtl' = 'ltr'): Promise<ComponentFixture<Host>> {
+/** Renders the host in a direction, its rows' links with or without a target. */
+async function setup(dir: 'ltr' | 'rtl' = 'ltr', linked = true): Promise<ComponentFixture<Host>> {
   TestBed.configureTestingModule({ providers: [{ provide: Directionality, useValue: { value: dir, change: { subscribe: () => ({}) } } }] });
   const fixture = TestBed.createComponent(Host);
+  fixture.componentInstance.linked.set(linked);
   document.body.appendChild(fixture.nativeElement as HTMLElement);
   await fixture.whenStable();
   return fixture;
@@ -78,6 +81,21 @@ describe('tmRovingRows', () => {
     expect(stops(fixture)).toEqual(['Row 1']);
     control(fixture, 'Clear 2').focus();
     expect(stops(fixture)).toEqual(['Clear 2']);
+  });
+
+  it('makes rows whose links have no target one tab stop the arrows move through', async () => {
+    const fixture = await setup('ltr', false);
+    const first = control(fixture, 'Row 1');
+    expect(first.hasAttribute('href')).toBe(false);
+    expect(first.getAttribute('tabindex')).toBe('0');
+
+    // Focusable as the stop, and the arrows reach the other rows' links.
+    first.focus();
+    expect(document.activeElement).toBe(first);
+    press('ArrowDown');
+    expect(document.activeElement?.textContent?.trim()).toBe('Row 2');
+    expect(control(fixture, 'Row 2').getAttribute('tabindex')).toBe('0');
+    expect(first.getAttribute('tabindex')).toBe('-1');
   });
 
   it('moves between rows by the arrows, Home and End, stopping at the ends', async () => {

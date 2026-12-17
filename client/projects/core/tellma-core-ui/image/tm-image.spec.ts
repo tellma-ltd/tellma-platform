@@ -37,8 +37,8 @@ async function pngBlob(width: number, height: number): Promise<Blob> {
       [src]="src()"
       [etag]="etag()"
       alt="Agent avatar"
-      [width]="50"
-      [height]="50"
+      [width]="size()"
+      [height]="size()"
       [defer]="false"
       [mode]="mode()"
       [editSrc]="editSrc()"
@@ -48,6 +48,7 @@ async function pngBlob(width: number, height: number): Promise<Blob> {
   `,
 })
 class Host {
+  readonly size = signal(50);
   readonly src = signal('/img/agent-7');
   readonly etag = signal<string | null>('v1');
   readonly mode = signal<'view' | 'edit'>('view');
@@ -486,6 +487,44 @@ describe('tm-image', () => {
     fixture.componentInstance.etag.set('v2');
     await until(fixture, () => query(fixture, '.tm-image__img') !== null);
     expect(noticeText(fixture)).toBe('');
+  });
+
+  it('a load failure in edit mode shows its notice above the chrome, with the Replace button usable', async () => {
+    const control = setupFetcher();
+    control.fail = true;
+    // The box's sizes come from the theme's tokens, which a unit run does not load.
+    const tokens = { '--space-1': '4px', '--space-2': '8px', '--text-xs': '12px', '--image-chrome-button-size': '20px', '--image-chrome-icon-size': '14px' };
+    for (const [name, value] of Object.entries(tokens)) {
+      document.body.style.setProperty(name, value);
+    }
+    try {
+      // The value editor's box, then a smaller one.
+      for (const size of [72, 50]) {
+        const fixture = TestBed.createComponent(Host);
+        fixture.componentInstance.size.set(size);
+        fixture.componentInstance.mode.set('edit');
+        fixture.componentInstance.editSrc.set('/img/agent-7/original');
+        await fixture.whenStable();
+        await until(fixture, () => noticeText(fixture) !== '');
+
+        // The notice's text is longer than the room above the chrome, so it
+        // is cut there, and the chrome's buttons cover none of it.
+        const replace = query<HTMLElement>(fixture, '[data-tm-image-action="replace"]')!;
+        const notice = query<HTMLElement>(fixture, '.tm-image__notice')!;
+        const chrome = query<HTMLElement>(fixture, '.tm-image__chrome')!.getBoundingClientRect();
+        expect(notice.scrollHeight, `${size} px`).toBeGreaterThan(notice.clientHeight);
+        expect(notice.getBoundingClientRect().bottom, `${size} px`).toBeLessThanOrEqual(chrome.top);
+
+        // A pointer at the button's centre lands on the button.
+        const box = replace.getBoundingClientRect();
+        expect(replace.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)), `${size} px`).toBe(true);
+        fixture.destroy();
+      }
+    } finally {
+      for (const name of Object.keys(tokens)) {
+        document.body.style.removeProperty(name);
+      }
+    }
   });
 
   it('re-opening a stored image restores its committed crop; a new version does not', async () => {

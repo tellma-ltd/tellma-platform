@@ -21,7 +21,12 @@ const light: TmSchemeColors = {
     strong: '{ink.900}',
     body: '{grey.700}',
     secondary: '{grey.500}',
-    muted: '{grey.400}',
+    // Muted text still carries words, so it reads at 4.5:1 or more on the
+    // page, subtle, sunken, card and hover surfaces (4.6:1 on sunken, 5.1:1
+    // on white); a selected or highlighted fill takes secondary. Grey-400, which was 3.4:1 on white, stays for the field roles
+    // below that carry no words to read: their icons (3:1 is enough for a
+    // graphic) and their disabled text (WCAG exempts it).
+    muted: '#5E7076',
     onDark: '{white}',
     link: '{teal.600}',
   },
@@ -72,7 +77,9 @@ const light: TmSchemeColors = {
     focusHalo: '{teal.50}',
     text: '{ink.900}',
     textDisabled: '{grey.400}',
-    placeholder: '{grey.400}',
+    // Placeholder text carries words, as muted text does, so it is muted
+    // text: 5.1:1 on the field, 4.9:1 on the filled field.
+    placeholder: '{text.muted}',
     icon: '{grey.400}',
   },
   // Eight hues that tell things apart (chart series, keyed avatars), in a
@@ -119,7 +126,11 @@ const dark: TmSchemeColors = {
     strong: darkNeutral[900],
     body: darkNeutral[700],
     secondary: darkNeutral[500],
-    muted: darkNeutral[400],
+    // Lighter than the neutral 400, which was 4.2:1 on a card and 3.6:1 on a
+    // hovered row: 4.5:1 or more on the page, the subtle, sunken, card,
+    // hover and inverse surfaces, and on the studio's ink panels. Not on a
+    // selected or highlighted fill (3.4 to 4.3:1): text there is secondary.
+    muted: '#87999F',
     onDark: darkNeutral[900],
     link: '{teal.300}',
   },
@@ -177,7 +188,9 @@ const dark: TmSchemeColors = {
     focusHalo: 'rgba(76, 160, 182, 0.22)',
     text: darkNeutral[900],
     textDisabled: darkNeutral[400],
-    placeholder: darkNeutral[400],
+    // Muted text, as in light, where the neutral 400 read 4.2:1 on the
+    // field: 5.3:1 on the field, 4.9:1 on the filled field.
+    placeholder: '{text.muted}',
     icon: darkNeutral[400],
   },
   // The same eight hues, re-toned for the dark surfaces: tints are deep, and
@@ -316,6 +329,10 @@ export const tmTokensDefault: TmTokens = {
       // Label and hint are chrome around the control, not part of it: they
       // hold their type through every size so a dense form still reads.
       labelFontSize: '13px',
+      // One leading in every language, the body's: a label is a line of
+      // chrome above a box of fixed height, so the field keeps its height
+      // when the language's leading changes.
+      labelLineHeight: '{font.leading.body}',
       hintFontSize: '{font.size.xs}',
       errorIconSize: '13px',
       optionHeight: '30px',
@@ -524,6 +541,10 @@ export const tmTokensDefault: TmTokens = {
       rowGap: '8px',
       gap: '8px',
       titleFontSize: '16px',
+      // The title's line, the same in every language: tall enough for the
+      // Arabic face's marks above and below the letters, which the title's
+      // clip would otherwise cut, and well inside the row's field height.
+      titleLineHeight: '28px',
       backFontSize: '13px',
       separatorSize: '14px',
     },

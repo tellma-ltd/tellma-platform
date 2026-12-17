@@ -228,7 +228,7 @@ interface TmExpressionForm {
 
     .tm-search-columns__title {
       margin: 0;
-      font: var(--font-heading-sm, inherit);
+      font: inherit;
       font-weight: 600;
     }
 
@@ -540,12 +540,14 @@ export class ɵTmSearchColumnsForm {
   /**
    * Reset to default: the code default as the user may read it, which
    * deletes the preference and drops `cols` from the URL, even when a stored
-   * preference already shows the default (spec 0030 §11.4).
+   * preference already shows the default (spec 0030 §11.4), at their
+   * default widths, undoing the user's resizes.
    */
   protected reset(): void {
     const page = this.page();
     this.notice.set(null);
     page.setColumns(tmSearchShownDefaults(untracked(page.setting)));
+    page.resetWidths();
     this.picked.set(this.#pathKeys());
   }
 

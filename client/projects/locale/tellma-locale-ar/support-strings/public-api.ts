@@ -1,7 +1,8 @@
 /**
  * The Arabic of the platform's support tools, of @tellma/locale-ar: the
- * support dialog's title and offline line, under `tm.supportHost`, and the
- * Diagnostics panel's header, request grid and buttons, under `tm.support`.
+ * support dialog's title and offline line, under `tm.supportHost`, the
+ * Diagnostics panel's header, request grid and buttons, under `tm.support`,
+ * and the support request page's labels, under `tm.supportRequest`.
  * A Tellma app's `tmArabic()` loads this entry point on the first switch to
  * Arabic, beside the other tables, and merges it into the platform's table.
  *

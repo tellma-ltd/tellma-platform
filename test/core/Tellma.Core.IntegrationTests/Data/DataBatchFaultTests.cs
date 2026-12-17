@@ -568,6 +568,50 @@ namespace Tellma.Core.IntegrationTests.Data
             }
         }
 
+        [Fact]
+        public async Task An_idempotent_write_that_commits_on_its_re_run_after_a_lost_connection_tells_its_commit_callbacks_so()
+        {
+            await SeedTagsAsync(GateName, "fx-a");
+            await using Gate gate = await Gate.CloseAsync(fixture.Tenant.ConnectionString);
+            using Instruments instruments = new(fixture);
+            await using AsyncServiceScope scope = fixture.Tenant.CreateScope();
+
+            // --- The first attempt dies after its write, its outcome unknown; the re-run commits ---
+            DataBatch batch = Batch(scope, BatchPurpose.Persist);
+            _ = batch.Sql(
+                $"UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'fx-a';",
+                new SqlOptions(writes: Set(VersionTags), idempotent: true));
+            Ready(batch, async (attempt, spid) =>
+            {
+                if (attempt == 1)
+                {
+                    await KillAsync(spid);
+                }
+                else
+                {
+                    await gate.OpenAsync();
+                }
+            });
+            _ = batch.Sql(GateText, null);
+            bool? told = null;
+            batch.OnCommitted(_ => told = batch.RanAfterUnknownOutcome);
+
+            _ = await batch.ExecuteAsync(Token);
+
+            // --- Re-run unprobed, and the callbacks know the lost attempt may have committed first ---
+            Assert.True(told);
+            Assert.Empty(instruments.Probes());
+            Assert.Equal([DataMetrics.AmbiguousClass], instruments.RetryClasses());
+
+            // --- A batch that commits on its first attempt is not marked ---
+            DataBatch plain = Batch(scope, BatchPurpose.Persist);
+            _ = plain.Sql(
+                $"UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'fx-a';",
+                new SqlOptions(writes: Set(VersionTags), idempotent: true));
+            _ = await plain.ExecuteAsync(Token);
+            Assert.False(plain.RanAfterUnknownOutcome);
+        }
+
         [Theory]
         [InlineData(true)]
         [InlineData(false)]

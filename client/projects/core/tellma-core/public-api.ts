@@ -129,7 +129,13 @@ export type { TmPageKind } from './src/context/tm-page-kind';
 
 // Localization: the language, the regional formats, the calendar and the zones, server text and English.
 export { TmLocalization, type TmLocaleChange } from './src/l10n/tm-localization';
-export type { TmLocaleSave } from './src/l10n/tm-locale-write';
+export type {
+  TmLocaleFailure as ɵTmLocaleFailure,
+  TmLocaleMember as ɵTmLocaleMember,
+  TmLocaleQueue as ɵTmLocaleQueue,
+  TmLocaleSave,
+  TmLocaleStored as ɵTmLocaleStored,
+} from './src/l10n/tm-locale-write';
 export { TmServerText, type TmProblemText } from './src/l10n/tm-server-text';
 export { tmEnglish } from './src/l10n/tm-english';
 // The device's time zone: the per-device option and the check that offers
@@ -158,6 +164,7 @@ export { TmLaunchTimer as ɵTmLaunchTimer } from './src/routes/tm-route-host';
 // The entity registry: summaries, descriptors and paths, display names, permissions.
 export { TmEntities } from './src/entity/tm-entities';
 export type {
+  TmActionFieldDescriptor,
   TmChildDescriptor,
   TmEntityActionDescriptor,
   TmEntityDescriptor,
@@ -195,6 +202,7 @@ export { tmPage, type TmPageDeclaration, type TmPageDefinition } from './src/dec
 export {
   tmEntity,
   type TmActionConfirmation,
+  type TmBadgeTones,
   type TmColumnInput,
   type TmCustomFilterDeclaration,
   type TmDetailsDeclaration,
@@ -225,17 +233,55 @@ export {
   type TmReportParameter,
   type TmReportParameterType,
 } from './src/reports/tm-coded-report';
+// A report's wire mirrors, types only: its definition document and a run's
+// answer. The report host and the studio live in lazy entry points.
+export type {
+  TmReportChart,
+  TmReportChartOptions,
+  TmReportChartType,
+  TmReportDimension,
+  TmReportDocument,
+  TmReportList,
+  TmReportOrder,
+  TmReportPivot,
+  TmReportSummary,
+  TmReportTerm,
+  TmReportThreshold,
+} from './src/reports/tm-report-document';
+export type {
+  TmReportArgumentSource,
+  TmReportArgumentValue,
+  TmReportChartLayout,
+  TmReportColumn,
+  TmReportColumnKind,
+  TmReportColumnRole,
+  TmReportCube,
+  TmReportCubeCell,
+  TmReportCubeLevel,
+  TmReportCubeMember,
+  TmReportCubeMemberKind,
+  TmReportDrill,
+  TmReportResult,
+  TmReportRowIdentity,
+  TmReportTable,
+  TmReportValueType,
+} from './src/reports/tm-report-result';
+export { tmInlineReport, type TmInlineReport, type TmReportRef } from './src/reports/tm-report-ref';
 export {
   tmWidget,
+  type TmDashboardParameter,
+  type TmDashboardView,
   type TmDashboardWidgetModel,
+  type TmDashboardWidgetView,
   type TmTextSlots,
+  type TmWidgetReportSummary,
   type TmWidgetDefinition,
   type TmWidgetSize,
   type TmWidgetTypeDeclaration,
 } from './src/dashboards/tm-widget';
 export type { TmSettingsTabDeclaration } from './src/admin/tm-settings-tab';
-// The core feature's stock entities and the access page, which it declares;
-// a distribution patches them through its overrides.
+// The core feature's stock entities, the access page and the Support requests
+// pages, which it declares; a distribution patches them through its overrides.
 export {
   tmAccessPage,
   tmExports,
@@ -245,7 +291,12 @@ export {
   tmRoles,
   tmSchedules,
   tmUsers,
+  TM_USER_STATE_TONES as ɵTM_USER_STATE_TONES,
 } from './src/admin/tm-admin-entities';
+export { tmSupportRequests } from './src/support/tm-support-requests-declaration';
+export { tmReports, tmReportStudioPage } from './src/reports/tm-reports-declaration';
+export { tmDashboards } from './src/dashboards/tm-dashboards-declaration';
+export { tmShareDialog, tmTransferDialog } from './src/sharing/tm-sharing-dialogs';
 export type { TmNavContext, TmNavEntry, TmNavSection } from './src/nav/tm-nav-declarations';
 export type { TmShellSlot } from './src/nav/tm-shell-slot';
 
@@ -430,6 +481,10 @@ export {
   type TmRouteErrorKind as ɵTmRouteErrorKind,
   type TmRouteErrorView as ɵTmRouteErrorView,
 } from './src/routes/tm-route-error';
+// Try again after a lazy load that failed, which the entry points' views
+// share with the route host: a module reloads the document, anything else
+// loads again in place; not for app code.
+export { tmRetryInPlace as ɵtmRetryInPlace } from './src/app/tm-chunk-error';
 export type { TmRouteDataInternal as ɵTmRouteDataInternal } from './src/routes/tm-routes';
 export {
   TM_DRAFT_KEY_PREFIX as ɵTM_DRAFT_KEY_PREFIX,
@@ -442,7 +497,11 @@ export {
 // The client state's dump section, as a type: its builder is the support host chunk's alone, so the
 // first frame does not carry it.
 export type { TmStateDumpSection as ɵTmStateDumpSection } from './src/state/tm-state-dump';
-export { TM_STATE_PARTS as ɵTM_STATE_PARTS, type TmStateParts as ɵTmStateParts } from './src/state/tm-state-parts';
+export {
+  TM_STATE_PARTS as ɵTM_STATE_PARTS,
+  type TmLocaleWriteFace as ɵTmLocaleWriteFace,
+  type TmStateParts as ɵTmStateParts,
+} from './src/state/tm-state-parts';
 export type { TmStoredDocInfo as ɵTmStoredDocInfo } from './src/state/store/tm-client-store';
 
 // The launch: the single-membership rule and the automatic-entry mark.
@@ -503,6 +562,7 @@ export { TmBanners, type TmBannerLevel, type TmBannerOptions, type TmBannerRef, 
 export { TmInputIdle } from './src/attention/tm-input-idle';
 export {
   TM_ATTENTION_DOCUMENTS,
+  type TmAssignmentsSeenResult,
   type TmAssignmentsSummary,
   type TmInboxRunningJob,
   type TmInboxSummary,
