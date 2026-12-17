@@ -46,7 +46,7 @@ Every `<tm-menu>` in `client/projects` (no distribution uses one):
 | --- | --- | --- |
 | Search selection bar (`tm-search-host.ts`, More's menu below sm) | gapped flex slot | count no longer 8 px in (pinned, unit + e2e) |
 | Bulk bar's Actions (`tm-search-bulk-bar.ts`) | gapped flex slot | was patched locally; now by core-ui (pinned, unit) |
-| Transfer's Export (`tm-search-transfer.ts`) | gapped flex slot | was patched locally; now by core-ui (covered by the selection bar test) |
+| Transfer's Export (`tm-search-transfer.ts`) | gapped flex slot | was patched locally; now by core-ui (pinned in fix1: unit test in `tm-search-transfer.spec.ts`, and the e2e stand-in test; see R1-1) |
 | Page action bar view | header end slot | was patched locally; still pinned by `tm-details-hatch.spec.ts` (fails without the fix, see below) |
 | Bell panel header (`tm-attention-panels`) | 4 px gap | More now ends flush (pinned) |
 | Dashboard tile options (`tm-dashboard-grid`) | 4 px gap | options button now ends flush (pinned) |
@@ -177,3 +177,142 @@ with an Acme Release build as `TELLMA_E2E_WEBROOT`, `--retries 0`.
   passed.
 - E2E must-fail: above.
 - .NET: nothing touched, so no build, format or test was run. No e2e database was dropped.
+
+## Review 1
+
+Reviewer 1, commit 520902e7 (based on platform-core 30408b25). Read-only review under D-424: no
+builds, unit tests, e2e or size builds were run; the CI run for pc/PC-FB23 at 520902e7 is
+`skipped` (a non-integrate push), so there is no gate run to cite yet.
+
+What I checked and found sound:
+- **The rule.** `.tm-menu { display: contents }` (tm-menu.css:15-17). Nothing reads the host's
+  box: `TmMenu` measures only `overlayRef.overlayElement` and its registered triggers
+  (tm-menu.ts:270-320); focus returns to the stored invoker (tm-menu.ts:410); the host's
+  `aria-label` is bound to `null` and it has no role (tm-menu.ts:168-173), so there is nothing a
+  `display: contents` engine bug could drop. `tmCreateAnchoredOverlay` passes `usePopover: 'inline'`
+  (tm-anchored-overlay.ts:169-177), so an element anchor's popover is inserted after the anchor
+  and a point or rectangle anchor's in the overlay container; neither is under the host. The
+  submenu host stays `display: none` and anchors to its parent row, unchanged. Every `open()`
+  caller passes a trigger, a row, a handle or a point, never the `<tm-menu>` element itself
+  (report studio :585, manage pins :746, session menu :229, grid core :2129/:2147, pin overlays
+  :344, reorder list :481, the two triggers). RTL: the CDK resolves `start`/`end` against the
+  injected `Directionality`, not the host's box. No `:host`, harness, e2e locator or consumer
+  stylesheet styles or measures a `tm-menu` element, and no broader rule (`.tm-card__actions > *`,
+  `.tm-modal__body:has(...) > *`, `.tm-details__cards > *`) reaches a menu host's `display`.
+- **The audit.** I listed every `<tm-menu>` in `client/projects` and `distributions` (19 sites
+  outside core-ui's own examples and showcase) and checked each one's container. The table has
+  every site. The "none" rows hold: the me-hub bar is a block holding a full-width button; the
+  dashboard editor's cell is `position: relative` with its controls absolutely positioned; the
+  tabs menu's `inline-flex` host sets no gap; the pin overlays' host is `position: absolute`;
+  the reorder list's host is a block; the grid context menu's host is an unstyled element in the
+  grid view; the studio checks' badge trails the top row (`flex-wrap`, so the old stray item
+  could only ever have pushed a wrap). The details toolbar's slot width feeds nothing: the frame's
+  `ResizeObserver` reads the header's width (tm-details-frame.ts:846), not the slot's content.
+- **The local patches.** The three removed rules were the only `tm-menu` rules outside core-ui;
+  no test asserts their computed style. The page action bar is still pinned by
+  `tm-details-hatch.spec.ts`, and the bulk bar's internal gaps by the new selection-bar test and
+  the e2e `spaces` at 1440 px.
+- **The new geometry checks** assert the strong form (exact one-gap spacing and a zero end or
+  start inset against the container's content edge, after checking the gap token itself is
+  non-zero), so a stray empty item fails them. The core-ui test's row is self-contained (an
+  explicit 10 px gap) and also checks the panel still opens at the trigger. The two unit-env
+  workarounds still pin the bug: with the stand-in drawn first, the selection-bar test still sees
+  More's stray item (stand-in to count) and the Actions menu's (Actions to Clear), matching the
+  reported 16/8/16; the studio's explicit 600 px height is asserted before the split's end inset
+  is measured, and the trailing `#addTo` menu is the only item after the split. The LEDGER row's
+  seven sites are each pinned.
+- **The e2e.** `selectionBarPlace` measures from the slot's content edge in the slot's own
+  direction and computes the spaces from the right in RTL; at 390 px the bar's items may shrink
+  under the pager but gaps do not, so `{ start: 0, spaces: [gap, gap] }` is sound there.
+  1440 px is not skipped: the check runs at every width, and at 1440 px it guards the bulk bar's
+  Actions-to-Clear gap now that its local patch is gone.
+- **TSDoc and comments.** The `TmMenu` paragraph and the CSS comment are accurate (the panel is in
+  the top layer for both insertion points) and cite no spec, PC id or `docs/` path. The new util
+  has no PC ids, sits beside its sibling `*.testing.util.ts` files (lint-config and public-API
+  treatment identical), and is documented throughout.
+- **Bytes.** No ceiling raised; the reported numbers match the change (a smaller menu style rule,
+  two chunks losing a rule).
+
+### Findings
+
+**R1-1 (minor). The audit row for Transfer's Export names a test that cannot see it, and the
+site's actual pin was never shown to fail.**
+`plans/platform-core/reviews/PC-FB23.md:49` says the Export menu's site is "covered by the
+selection bar test". It is not: `tm-search-transfer` renders nothing while rows are selected
+(`shown = computed(() => !this.page().compact() && !this.page().selecting())`,
+`client/projects/core/tellma-core/search/src/tm-search-transfer.ts:177`, used at :123), so the
+selection-bar unit test (`tm-search-bulk-bar.spec.ts:425-451`) never has the Export button or its
+menu among its drawn items. The reported must-fail numbers say the same thing: three spaces
+(16/8/16), so four drawn items (the stand-in, count, Actions, Clear), with no Export or Import.
+The site is in fact guarded by the existing e2e "Export and Import's stand-in holds their exact
+place" (`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/search-geometry.spec.ts:334-374`):
+it compares the real Export (a menu on Acme customers) and Import with the stand-in, which has no
+menu, so a stray item between them would put the real Import one gap after the stand-in's. But
+the e2e must-fail ran against an Acme build of HEAD, where `tm-search-transfer.ts` still had its
+local `tm-menu { display: contents }`, so that test was never seen to fail for this site, and no
+unit test pins it. Failure scenario: a later change to core-ui's host rule brings back the gap
+between Export and Import, and the only check that would notice is a 1440 px e2e whose failure
+for this cause has not been shown.
+Fix: correct the audit row to name the e2e stand-in test as the pin. Then either run that test
+once on chromium with the core-ui rule reverted (on this tree, not HEAD) and record the failure,
+or add a unit check in `tm-search-transfer.spec.ts` (or the search host spec, with no selection)
+that Import starts one gap after Export while the Export menu renders.
+
+**R1-2 (minor). Two of the new shared helpers do not do what their TSDoc says.**
+`client/projects/core/tellma-core/src/routes/tm-layout.testing.util.ts`:
+- `tmSpaceBetween` (:74-91) is documented as measuring "in the direction of the element that
+  lays them out", which is the container, but it reads `getComputedStyle(first).direction` (:90).
+  An item with its own `dir` (the shell already puts `dir="auto"` on user names, and a `[lang]`
+  item of another script could gain one) would measure the wrong way and return a large negative
+  space in an LTR row, or the reverse in RTL. Today's call sites pass buttons with no `dir`, so
+  nothing fails yet. This helper is now shared, which is where such misuse would come from.
+- `tmLayoutItems` (:116-137) is documented as returning "the items a flex or grid container lays
+  out", but it returns every displayed child, including `position: absolute` or `fixed` ones,
+  which are not flex or grid items and take no gap. A spec that uses it on a row holding an
+  absolutely positioned badge or overlay would get a false "two gaps" result.
+Fix: in `tmSpaceBetween`, take the direction from the container. Add an optional `container`
+parameter, or use `first.parentElement` and climb past `display: contents` ancestors. Or else
+reword the TSDoc to say the first box's direction is used. In `tmLayoutItems`, skip children
+whose computed `position` is `absolute` or `fixed`, or state in the TSDoc that they are included.
+
+### Responses
+
+- **R1-1: fixed in fix1.** The audit row now names the real pins. `tm-search-transfer` renders
+  nothing while rows are selected, so the selection-bar test never saw Export; the reviewer is
+  right.
+  - New unit test in `tm-search-transfer.spec.ts`, "set Import one gap after Export, the Export
+    menu taking no place between them". It runs at 1280 px with the theme's tokens. It checks
+    that the `<tm-menu>` is the Export button's next element, that Import is an item of the same
+    layout container, that the container's gap is 8, and that the space from Export to Import is
+    8.
+  - Must-fail, uncommitted: core-ui's rule put back to `display: block`, with the transfer patch
+    still removed. The new test fails ("expected 16 to be close to 8"); the other 23 pass. With
+    the fix: 24 of 24 pass.
+  - E2E on the same reverted tree: an Acme Release build with the rule put back and all three
+    local patches still removed, chromium and chromium-ar, `--retries 0`. 6 of 6 selected tests
+    fail:
+    - "Export and Import's stand-in holds their exact place…" (1440) fails on both projects. In
+      chromium the stand-in's Import is at x 205 and the real Import at x 213. This is the stray
+      8 px after the Export menu.
+    - "rows 1 and 2 keep their boxes through a selection…" fails at 1440 on both projects, with
+      spaces `[8, 16]`: the bulk bar's Actions menu, now unpatched.
+    - The same test fails at 390 on both projects, with `start: 8` and spaces `[8, 16]`.
+    - So the e2e also catches the bulk bar's internal gap at 1440, which the first must-fail
+      could not show, because HEAD still had that patch.
+- **R1-2: fixed in fix1** (`tm-layout.testing.util.ts`).
+  - New exported `tmLayoutContainer(element)`: the nearest ancestor that generates a box,
+    climbing past `display: contents`. `tmSpaceBetween` reads the direction from the first box's
+    layout container, not the box itself, and its TSDoc says so.
+  - `tmLayoutItems` now skips children whose computed `position` is `absolute` or `fixed`, and
+    its TSDoc says so.
+  - No call site's result changes: the five `tmSpaceBetween` sites measure buttons and blocks
+    with no `dir` of their own. The one `tmLayoutItems` site, the selection bar, has no
+    out-of-flow child in its slot. The 7 suites that use the helpers pass unchanged.
+
+Fix1 tests, all local on Windows, with the rule as committed:
+- Client `lint`, `typecheck`: pass. `lint:test`: 54 files, 609 tests pass.
+- `ng test core`: `tm-search-transfer` and the 7 helper suites (attention panels, dashboard grid,
+  tenantless shell, manage pins, report studio, search host, bulk bar): 8 files, 330 tests pass.
+- Acme E2E `lint` (prettier) and `typecheck`: pass.
+- `search-geometry.spec.ts`, chromium and chromium-ar, `--repeat-each 2 --retries 0`, against
+  the fixed Acme Release build from commit 1: 52 passed. Fix1 changes no product code.

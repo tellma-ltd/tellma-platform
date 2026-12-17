@@ -72,9 +72,24 @@ export function tmEndInset(element: Element, container: Element, axis: TmLayoutA
 }
 
 /**
+ * The element whose box lays out another's: its nearest ancestor that
+ * generates a box, past any that generates none (`display: contents`).
+ *
+ * @param element - The element.
+ * @returns Its layout container; `null` for the root.
+ */
+export function tmLayoutContainer(element: Element): Element | null {
+  let parent = element.parentElement;
+  while (parent !== null && getComputedStyle(parent).display === 'contents') {
+    parent = parent.parentElement;
+  }
+  return parent;
+}
+
+/**
  * The space between two neighbouring boxes along an axis, in the direction
- * of the element that lays them out: from the end of the first to the start
- * of the second.
+ * of the element that lays them out (the first box's layout container):
+ * from the end of the first to the start of the second.
  *
  * @param first - The box that comes first in reading order.
  * @param second - The box that comes after it.
@@ -87,7 +102,9 @@ export function tmSpaceBetween(first: Element, second: Element, axis: TmLayoutAx
   if (axis === 'block') {
     return after.top - before.bottom;
   }
-  return getComputedStyle(first).direction === 'rtl' ? before.left - after.right : after.left - before.right;
+  // The row's direction, not the item's: an item may set its own (dir="auto" on a name, say).
+  const container = tmLayoutContainer(first) ?? first;
+  return getComputedStyle(container).direction === 'rtl' ? before.left - after.right : after.left - before.right;
 }
 
 /**
@@ -117,8 +134,10 @@ export async function tmAnimationsEnded(): Promise<void> {
  * The items a flex or grid container lays out, in document order: its
  * children, with the children of any child that generates no box of its own
  * (`display: contents`) in that child's place, at any depth. A child that is
- * not displayed is no item. An item may still be empty: an element of zero
- * size is an item all the same, and takes a gap on either side.
+ * not displayed is no item, nor is one taken out of flow
+ * (`position: absolute` or `fixed`), which takes no gap. An item may still be
+ * empty: an element of zero size is an item all the same, and takes a gap on
+ * either side.
  *
  * @param container - The container.
  * @returns Its items.
@@ -126,10 +145,10 @@ export async function tmAnimationsEnded(): Promise<void> {
 export function tmLayoutItems(container: Element): Element[] {
   const items: Element[] = [];
   for (const child of container.children) {
-    const display = getComputedStyle(child).display;
+    const { display, position } = getComputedStyle(child);
     if (display === 'contents') {
       items.push(...tmLayoutItems(child));
-    } else if (display !== 'none') {
+    } else if (display !== 'none' && position !== 'absolute' && position !== 'fixed') {
       items.push(child);
     }
   }

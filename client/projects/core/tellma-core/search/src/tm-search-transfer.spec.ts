@@ -18,9 +18,12 @@ import { TmOutcomeToasts } from '@tellma/core/attention';
 import { TmPageContextHarness, TmSearchPageHarness, tmTestEntities, type TmFakeApi, type TmFakeApiCall } from '@tellma/core-testing';
 import { TM_DEVICE_TIME_ZONE, TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 import { TM_SEARCH_STRINGS_AR } from '@tellma/locale-ar/search-strings';
+import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { tmUseTokens } from '../../src/routes/tm-axe.testing.util';
+import { tmGapOf, tmLayoutContainer, tmLayoutItems, tmSpaceBetween } from '../../src/routes/tm-layout.testing.util';
 import { TM_TEST_CUSTOMERS } from './tm-search.testing.util';
 import { ɵTM_IMPORT_CHECK_STRINGS_EN } from './tm-import-check-strings';
 import { ɵTM_IMPORT_DIALOG_STRINGS_EN } from './tm-import-dialog-strings';
@@ -247,6 +250,26 @@ describe('the search page’s Export controls', () => {
       await page.clearSelection();
       await tmSettle();
       expect(await page.getExport()).not.toBeNull();
+    });
+
+    it('set Import one gap after Export, the Export menu taking no place between them', async () => {
+      // The theme's tokens, so the toolbar's slot has its gap: without it it is none, and an extra item between the
+      // two buttons would move nothing.
+      onTestFinished(tmUseTokens());
+      // A page wide enough to hold the toolbar, whose slot clips what it cannot hold.
+      const viewport = [window.innerWidth, window.innerHeight] as const;
+      await browser.viewport(1280, 900);
+      onTestFinished(() => browser.viewport(...viewport));
+      await open();
+
+      // The Export menu's element sits between the two buttons, and the row they are items of is the toolbar's slot.
+      const exportButton = document.querySelector('tm-search-host tm-search-transfer [data-tm-export]')!;
+      const importButton = document.querySelector('tm-search-host tm-search-transfer [data-tm-import]')!;
+      expect(exportButton.nextElementSibling?.tagName).toBe('TM-MENU');
+      const row = tmLayoutContainer(exportButton)!;
+      expect(tmLayoutItems(row)).toContain(importButton);
+      expect(tmGapOf(row)).toBe(8);
+      expect(tmSpaceBetween(exportButton, importButton)).toBeCloseTo(8, 1);
     });
 
     it('hold their place from the first frame with a stand-in of the same buttons, inert', async () => {
