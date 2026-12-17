@@ -16,7 +16,7 @@ import { ɵTM_PAGE_ACTION_BAR_ELEMENT, ɵTM_PAGE_ACTION_BAR_HOST, ɵTM_PRIMARY_L
 // The action bar's buttons and menu (spec 0031 §5.4), which the bar loads
 // just after the first frame: a view over the routed page's actions, as its
 // page context publishes them merged with its page scope's. The header's
-// container query labels the buttons from md, as the bar's placeholder does,
+// container query labels the buttons from md, as the bar's stand-in does,
 // so the swap moves nothing; the header's width, read as the view is created
 // and followed after, decides only the tooltips and, below sm, which primary
 // actions past the first two move into the menu. A details host supplies the
@@ -187,16 +187,18 @@ export class TmPageActionBarView {
   /** Reads the header's width as the view is created, then follows it. */
   constructor() {
     // --- The header's width: the bar draws no box of its own, so the header it ends is measured, else its parent ---
-    const bar = inject(ɵTM_PAGE_ACTION_BAR_ELEMENT).nativeElement;
+    const { nativeElement: bar, standin } = inject(ɵTM_PAGE_ACTION_BAR_ELEMENT);
     const measured = (): Element | null => bar.closest('.tm-page-header') ?? bar.parentElement;
     // The bar's element is on the page when its code loads after the first frame: its width lays the first render
-    // out, so the swap from the placeholder moves nothing.
+    // out, so the swap from the stand-in moves nothing.
     const now = measured()?.getBoundingClientRect().width ?? 0;
     if (now > 0) {
       this.#width.set(now);
     }
     const destroyRef = inject(DestroyRef);
     afterNextRender(() => {
+      // Drawn: the bar drops the stand-in it hid as this view's first update pass ran.
+      standin.set(false);
       const target = measured();
       if (target === null) {
         return;

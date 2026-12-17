@@ -317,3 +317,56 @@ page's layout is unchanged in fix1).
 
 Checks for fix1: client `lint`, `typecheck` and `api:check` (no report changed) pass; `ng build
 core` + `size:check` gate OK (`@tellma/core` 58.16 of 58.2).
+
+### CI fixes (integrate)
+
+**CI run 49955221221, chromium-ar, `warm-launch.spec.ts:482`: fixed at the cause.** The test failed
+on its first try and passed on retry. The coded credit-exposure page's header end slot went from
+30 to 38 px tall for one frame (14,88 1080x30, then 14,84 1080x38 at 481.8 ms), then back.
+- *Root cause.* The end slot holds `tm-page-action-bar`. Its `@defer (on immediate)` block inserts
+  `tm-page-action-bar-view` in creation mode when the chunk resolves, which also drops the
+  placeholder. The view's first update pass runs in the change detection that this schedules, and
+  a frame can paint before that pass. In that frame, the view shows only its static More button.
+  The button has the default 38 px height because its `tm-button--sm` and `tm-button--ghost`
+  classes are host bindings, and the primary buttons, which come from `@for`, are not created
+  yet.
+- *Measured locally.* A frame log of the end slot over six warm launches (chromium-ar) showed the
+  same sequence every time: 30 px (placeholder), 38 px (the view's More button alone), 30 px
+  (the view drawn).
+- *Not this batch.* `git diff 214e850b HEAD` touches none of these: `details/`, `core-ui/`,
+  `tm-report-page-body.ts` or `tm-coded-report-page.ts`. The batch's `tm-report-page.ts` change
+  styles only the stored page's host. The bar has rendered this way since PC-162 and PC-198 on
+  `platform-core`. `main` has no action bar at all.
+- *Fix.* This follows the search page's deferred controls (`styles/tm-search.css`).
+  - The stand-in, which is the bar's existing disabled fallback, now sits beside the deferred
+    block instead of in its `@placeholder`.
+  - The view stays `display: none` until its More button has its look (`:has(.tm-button--ghost)`),
+    and the stand-in hides in that same frame.
+  - In its `afterNextRender`, the view clears a `standin` signal. It reaches the signal through
+    the element seam it already injects, so the bar drops the stand-in and the page holds one
+    set of buttons.
+  - When the view's code cannot load, the live fallback's More button hides the stand-in.
+- *Budget.* `/details` measured 29.37 KB (it was 29.24) against 29.25, so it takes the 29.5 that
+  D-541 allows, with a budgetNotes entry. An output listened to by the bar measured 29.40 and was
+  not used. The view chunk is 1.95 of 2. `/reports` is unchanged at 20.30 (the bar is in
+  `/details`).
+- *API.* `core.details.api.md` gains the bar's protected `standin` signal.
+- *Unit test.* `tm-details-hatch.spec`'s `barBlock` skips descending into a block that renders
+  nothing in its state. Angular's `DeferBlockFixture.getDeferBlocks` reads the container's first
+  view without checking that one exists. The placeholder-geometry test now also checks that one
+  More trigger is left once the view has drawn.
+
+Checks for the CI fix:
+- Client `lint`, `typecheck` and `api:check` pass. `ng build core` + `size:check` gate OK. The
+  Acme Release build passes: corePrimaryFirstFrame 56.60 of 56.6, detailsRoute 92.31 of 93.
+- `ng test core`: `tm-details-hatch`, `tm-details-host`, `tm-report-page` and
+  `tm-dashboard-editor` (139 passed).
+- Credit-exposure no-shift test, `--repeat-each 20 --retries 0`, chromium-ar: 20 of 20 passed. A
+  frame log over 120 warm launches never showed the end slot at anything but 30 px.
+- Wider e2e on chromium and chromium-ar, `--retries 0`: 159 passed, 2 failed, 5 skipped.
+  - Specs run: `warm-launch`, `dashboard-widths`, `dashboard-keyboard`, `dashboard-journeys`,
+    `report-keyboard`, `report-axe`, `report-journeys`, `studio-keyboard`, `details-keyboard`,
+    `details-geometry`, `details-save`, `details-rtl` and `report-rtl-widths`.
+  - The 2 failures are the `@quarantine` My settings timing test (medians 1.26 s), which CI
+    excludes.
+  - The pinned stored-pivot and studio shift gaps failed as pinned.

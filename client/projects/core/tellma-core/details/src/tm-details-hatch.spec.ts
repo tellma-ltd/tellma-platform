@@ -445,7 +445,11 @@ describe("the details page's hatch", () => {
     const collect = async (found: readonly DeferBlockFixture[]): Promise<void> => {
       for (const block of found) {
         blocks.push(block);
-        await collect(await block.getDeferBlocks());
+        // A block that renders nothing in its state (the bar's, which has no placeholder) holds no view past its
+        // container's 10 header slots, and its fixture would read that missing view; it holds no blocks either.
+        if ((block as unknown as TmDeferBlockInternals).block.lContainer.length > 10) {
+          await collect(await block.getDeferBlocks());
+        }
       }
     };
     await collect(await rig.router.fixture.getDeferBlocks());
@@ -751,6 +755,8 @@ describe("the details page's hatch", () => {
       await tmSettle();
       expect(document.querySelector('tm-page-action-bar-view')).not.toBeNull();
       expect(visible()).toHaveLength(shown);
+      // Once the view has drawn, the page holds its buttons alone.
+      expect(document.querySelectorAll('tm-page-action-bar .tm-page-action-bar__more')).toHaveLength(1);
       const drawn = end();
       expect([drawn.left, drawn.width]).toEqual([held.left, held.width]);
     });
