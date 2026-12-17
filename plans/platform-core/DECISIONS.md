@@ -386,6 +386,18 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-545 — The platform's default searchRoute rises to 120.5 for PC-F225 (2026-12-17)
+
+PC-FB20's integrate (merged on 5b69a795) passes every Acme and entry-point budget, but lint:test fails 5 of 609. The core-tools fixture app's build reports `searchRoute` at 120.11 KB, over the default error level of 120 in tellma-core-tools' budgets.ts.
+- The growth is PC-F225's search chunk-error view: /search goes from 31.45 to 31.99, after fix1's trims.
+- Ahmad's D-541 raised the /search entry to 32 and allowed Acme's own searchRoute up to 121.5 for exactly this item. It didn't name the platform default, which distributions without their own line use.
+
+Ruling (orchestrator, under D-031 with D-541's intent): raise the default searchRoute error level from 120 to 120.5.
+- That is the next 0.5 KB above the measured 120.11, for a spec'd addition. PC-FB20's fix1 already took the honest savings in the code it touched.
+- The change needs a budgetNotes or budgets.ts comment naming PC-F225's error view and the figures, and the integrate's reviewer checks the measurement.
+- Acme's own line stays at 121 (120.98 measured).
+- D-031's revisit clause: the default has now risen four times (117, 118.5, 119.5, 120, 120.5). The search route is the one to re-split if another raise comes.
+
 ## D-544 — Socket hang-ups in harness fetches: retry ECONNRESET once now (2026-12-17)
 
 PC-F234's third sighting is PC-FB18 CI 50015918163 on 378a3686: layout-shift.spec:177 (chromium-ar) failed with `route.fetch: socket hang up` on a static `GET chunk-….js` in support/acme.ts:501's chunk-holding route.

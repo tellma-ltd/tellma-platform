@@ -58,7 +58,9 @@ import { startBackgroundExport } from '../support/transfer';
 // minute. An operator's change of a tenant to ReadOnly, through the
 // Migrator, reaches every tab of two browsers of its administrator through one
 // sync per browser, and within the design's bound in the timing flow; the tenant
-// is the state tests' own, which no other flow's principal sees. The election, the bus and the store work the same in every
+// is the state tests' own, which no other flow's principal sees. On that tenant,
+// after those flows, its administrator's save of the General settings asks for
+// the stronger sign-in, which a passkey answers. The election, the bus and the store work the same in every
 // language, so these flows run in the English project alone.
 
 /** The tenant every scenario runs in. */
@@ -954,7 +956,8 @@ test.describe('several tabs', () => {
   });
 
   // --- The tenant's state (spec 0011): an operator sets the state tests' tenant ReadOnly ---
-  // Both flows change the one tenant's state, so they run in this order, in one worker.
+  // Both flows change the one tenant's state, and the General settings' save its settings, so
+  // they run in this order, in one worker.
   test.describe('tenant state', () => {
     // Two browsers, the Migrator's runs, and the registry's refresh.
     test.describe.configure({ mode: 'serial', timeout: 240_000 });
@@ -974,6 +977,34 @@ test.describe('several tabs', () => {
       expect(late, "from the Migrator's set-state to the last tab's marker").toBeLessThanOrEqual(
         READ_ONLY_DESIGNED_MS,
       );
+    });
+
+    // The General category's save is the one sensitive settings save (spec 0014 §4.3, spec 0032
+    // §7): it runs here, after the state flows, since its save moves the tenant's settings tag,
+    // which every page connected to the tenant syncs on, and those flows count each browser's syncs.
+    test("the General settings' save asks for the stronger sign-in and saves on return", async ({
+      page,
+    }) => {
+      await withPasskey(page, STATE_TENANT.admin, `/${STATE_TENANT.id}/settings/general`);
+      const name = page.locator('[data-tm-field="Name"] input').first();
+
+      // --- The organization's name, saved after the step-up ---
+      // A run that failed before its restore left the other name, which this one restores.
+      const renamed = `${STATE_TENANT.name} (renamed)`;
+      await page.locator(DETAILS.edit).click();
+      const next = (await name.inputValue()) === renamed ? STATE_TENANT.name : renamed;
+      await name.fill(next);
+      expect((await saveSteppingUp(page, 'settings', 'en')).status()).toBe(200);
+      await expect(page.locator(DETAILS.edit)).toBeVisible();
+      await expect(page.locator('[data-tm-field="Name"]').first()).toContainText(next);
+
+      // --- The name restored, on the session's recent stronger sign-in ---
+      if (next !== STATE_TENANT.name) {
+        await page.locator(DETAILS.edit).click();
+        await name.fill(STATE_TENANT.name);
+        expect((await saveStepped(page, 'settings', 'en')).status()).toBe(200);
+        await expect(page.locator(DETAILS.edit)).toBeVisible();
+      }
     });
   });
 

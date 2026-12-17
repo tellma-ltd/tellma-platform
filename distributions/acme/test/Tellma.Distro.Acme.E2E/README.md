@@ -70,7 +70,10 @@ node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --grep "@qua
 
 Arguments pass through to `playwright test`; `--project chromium` or `--project chromium-ar` runs
 one language. A run that names no project runs all four, so it needs every engine installed. The report and traces go to `.artifacts/`, beside the host's log
-(`.artifacts/host/host.log`), its mail drop and blob root, and the kept sign-ins. CI passes
+(`.artifacts/host/host.log`), its mail drop and blob root, and the kept sign-ins. The host's log
+times each line to the millisecond and names its connection, and it holds Kestrel's connection
+events (accepted, closed, reset, refused, a failed TLS handshake), so a request that died with
+no answer shows whether the host ever saw it. CI passes
 `--global-timeout` below its step's limit, the host's start included, so a run out of time still
 writes its report for the upload.
 `pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run typecheck` and `run lint` check the

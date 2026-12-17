@@ -117,18 +117,20 @@ export const ADMIN_TEXT: Readonly<Record<AcmeLanguage, AdminText>> = {
 };
 
 /**
- * Signs a context in as a steward, warms the app up, gives the steward a
- * passkey on the context's own virtual authenticator, enrolled on the
- * identity server's profile, and opens the path given. The authenticator
- * lives with the context, so each flow enrolls a passkey of its own.
+ * Signs a context in as a steward, warms the app up in the path's tenant,
+ * gives the steward a passkey on the context's own virtual authenticator,
+ * enrolled on the identity server's profile, and opens the path given. The
+ * authenticator lives with the context, so each flow enrolls a passkey of
+ * its own.
  *
  * @param page - The flow's page.
- * @param steward - The steward's email address.
+ * @param steward - The steward's email address, a member of the path's tenant.
  * @param path - The app path to open, such as `/1/users/new` or a stored record's.
  * @returns A promise that settles once the page shows the path: Save on a new record, Edit on a stored one.
  */
 export async function withPasskey(page: Page, steward: string, path: string): Promise<void> {
-  await openTenant(page, steward);
+  // The path's first segment is its tenant.
+  await openTenant(page, steward, Number(path.split('/')[1]));
 
   // --- A passkey, on an authenticator that answers at once ---
   const cdp = await page.context().newCDPSession(page);

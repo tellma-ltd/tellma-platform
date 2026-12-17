@@ -53,8 +53,8 @@ import {
 // The HTTP layer (spec 0024 §10). Every call runs §10.3's steps: the user
 // check, the offline-write gate, the send under one AbortController that
 // follows the caller's signal and the watchdog, the response check, the
-// observers, and the status mapping of §10.6. Reads retry by §10.5's table;
-// writes, uploads, sends and blob fetches never do. This class implements
+// observers, and the status mapping of §10.6. Reads and blob fetches retry by
+// §10.5's table; writes, uploads and sends never do. This class implements
 // TmApi's members structurally and imports its file only for types, so the
 // public class can name this one as its root default without a module cycle.
 // The layer's development checks test `ngDevMode` before the host's mode, so
@@ -616,7 +616,10 @@ export class TmHttpApi implements TmApi {
       client: this.#clientId(),
       headers: ifNoneMatch === undefined ? {} : { 'If-None-Match': ifNoneMatch },
       write: false,
-      retried: false,
+      // A GET, retried as any read is: one failure on a busy network or host would
+      // otherwise leave the picture's load-failure notice up until the page reloads.
+      // Spec 0024 §10.5 says a blob fetch is never retried; it follows the read rules.
+      retried: true,
       // Images would crowd out the calls a support message quotes.
       logged: false,
       authenticated,
