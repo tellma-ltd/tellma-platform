@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { Route } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
@@ -17,8 +18,8 @@ import {
   settleSearch,
 } from '../support/entity';
 import { salesCardSettled } from '../support/details';
-import { switchLanguage } from '../support/reports';
-import { restoreLanguage, storedLanguage } from '../support/shell';
+import { chooseLanguage, switchLanguage } from '../support/reports';
+import { restoreLanguage, sessionButton, storedLanguage } from '../support/shell';
 
 // A language switch needs no request (spec 0029 §6.2, §18; spec 0030 §5.4):
 // the entity model and its labels are on the device, and the grid's plan
@@ -30,30 +31,51 @@ import { restoreLanguage, storedLanguage } from '../support/shell';
 // the stored language back as it found it and reads it back, so a write
 // that got past the hold cannot turn the specs after it to the other
 // language. The shell's own traffic around a switch is the shell's specs'
-// to pin.
+// to pin. A page that ends in the middle of its locale write, before the
+// write was sent or while it is held, leaves the stored language as the
+// flow found it: no write of the departing page reaches the server, the
+// one the app sends as the page goes included.
 
 /** The Name column's label in each language. */
 const NAME_COLUMN: Readonly<Record<AcmeLanguage, string>> = { en: 'Name', ar: 'الاسم' };
 
+/** How many times a flow reads the stored language after its page ended, half a second apart. */
+const AFTER_READS = 6;
+
+/**
+ * Tells the held locale write from the other held user writes.
+ *
+ * @param route - A held write.
+ * @returns True for the locale write.
+ */
+function isLocaleWrite(route: Route): boolean {
+  return new URL(route.request().url()).pathname.endsWith('/users/me/locale');
+}
+
 test.describe('entity language switch', () => {
   /** The shared principal's stored language as the flow found it; `undefined` until it is read. */
   let language: string | null | undefined;
+  /** The user writes the flow's page sent, held unanswered. */
+  let held: readonly Route[] = [];
 
   test.beforeEach(async ({ page, cast }) => {
     // Unread until this flow reads it, so a failed read restores nothing.
     language = undefined;
     await signInAs(page, cast.user);
     language = await storedLanguage(page.context());
-    await holdUserWrites(page.context());
+    held = await holdUserWrites(page.context());
   });
 
   // The page closes while the locale write is held, so the write it would
   // flush as it goes never reaches the user's stored language; then the
   // stored language goes back as the flow found it, in case a write got past
-  // the hold. A flow that never read the stored language writes none back.
+  // the hold. A flow that never read the stored language writes none back,
+  // and a flow that ended its page itself has released the writes already.
   test.afterEach(async ({ page }) => {
     const context = page.context();
-    await releaseUserWrites(page);
+    if (!page.isClosed()) {
+      await releaseUserWrites(page);
+    }
     if (language !== undefined) {
       await restoreLanguage(context, language);
     }
@@ -101,5 +123,40 @@ test.describe('entity language switch', () => {
     await switchLanguage(page, lang, other);
     await expect(title).toHaveText(`C-001 - ${FIRST_CUSTOMER[other].name}`);
     expect(await readsBeforeBarrier(page, reads), 'the switch read nothing').toEqual([]);
+  });
+
+  // --- A page that ends in the middle of its locale write ---
+  // No service worker controls the page, as none does before the worker takes a new page over, so
+  // the locale write is the page's own request and a failure of it is a network failure to the
+  // app. The stored language is read for a few seconds after the flow's end, before the hook puts
+  // it back: a write of the departing page lands within moments of its departure.
+  test.describe('a page that ends in the middle of its locale write', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    for (const moment of ['before it was sent', 'while it is held'] as const) {
+      test(`leaves the stored language as the flow found it, ended ${moment}`, async ({
+        page,
+        lang,
+      }) => {
+        const other: AcmeLanguage = lang === 'en' ? 'ar' : 'en';
+        await page.goto('/1');
+        await expect(sessionButton(page, lang)).toBeVisible({ timeout: 15_000 });
+        // The app sends the choice some 600 ms after the click, so the flow can end before it.
+        await chooseLanguage(page, lang, other);
+        if (moment === 'while it is held') {
+          await expect
+            .poll(() => held.some(isLocaleWrite), { message: 'the locale write, held' })
+            .toBe(true);
+        }
+        await releaseUserWrites(page);
+
+        for (let read = 1; read <= AFTER_READS; read++) {
+          expect(await storedLanguage(page.context()), `the stored language, read ${read}`).toBe(
+            language,
+          );
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      });
+    }
   });
 });

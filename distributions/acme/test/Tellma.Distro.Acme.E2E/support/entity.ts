@@ -6,7 +6,7 @@
 import { type BrowserContext, type Locator, type Page, type Route, expect } from '@playwright/test';
 import { tmIsServerPath } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, type AcmeTestOutcome, reportIfFailed } from './acme';
+import { type AcmeLanguage, type AcmeTestOutcome, leaveHeldWrites, quietDepartures } from './acme';
 
 // The entity model's facts the entity flows share: the search page's parts
 // that host the expression editor, the path tree picker and the column
@@ -545,8 +545,8 @@ function userWrites(url: URL): boolean {
  * Holds, unanswered, every write of the user's preferences and locale in
  * tenant 1 that the context's pages send, so a flow that changes the shown
  * columns or the language changes the device alone: the principals are
- * shared by flows that run in parallel. The flow ends with
- * {@link releaseUserWrites}.
+ * shared by flows that run in parallel. The flow holds them before it
+ * loads the app, and ends with {@link releaseUserWrites}.
  *
  * @param context - The context.
  * @returns The held writes so far, which the flow may read.
@@ -554,6 +554,7 @@ function userWrites(url: URL): boolean {
 export async function holdUserWrites(context: BrowserContext): Promise<readonly Route[]> {
   const held = HELD.get(context) ?? [];
   HELD.set(context, held);
+  await quietDepartures(context);
   await context.route(userWrites, (route) => {
     held.push(route);
   });
@@ -561,24 +562,17 @@ export async function holdUserWrites(context: BrowserContext): Promise<readonly 
 }
 
 /**
- * Ends a flow whose user writes were held: when the test failed, has the
- * page watch read the page first; then aborts the writes held and any the
- * app sends as it goes, leaves the app's page, and closes it. A write
- * left paused when its page closes would go on to the server, so none is.
+ * Ends a flow whose user writes were held, so that none of them reaches the
+ * server, nor any the app still had queued: leaves the page as
+ * {@link leaveHeldWrites} does, a failed test's page read first, then
+ * closes it and drops the context's routes.
  *
  * @param page - The flow's page.
  * @param outcome - How the test has ended so far, the running test's when omitted.
  */
 export async function releaseUserWrites(page: Page, outcome?: AcmeTestOutcome): Promise<void> {
   const context = page.context();
-  // A later route runs first, so it aborts the writes the app sends as it leaves.
-  await context.route(userWrites, (route) => route.abort().catch(() => undefined));
-  // A failed test's page watch reads the page before it goes; a write the report's pagehide
-  // flushes is held or aborted by the routes, and the held ones are aborted next.
-  await reportIfFailed(page, outcome);
-  const held = HELD.get(context)?.splice(0) ?? [];
-  await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
-  await page.goto('about:blank');
+  await leaveHeldWrites(page, userWrites, HELD.get(context) ?? [], outcome);
   await page.close();
   await context.unrouteAll({ behavior: 'ignoreErrors' });
 }

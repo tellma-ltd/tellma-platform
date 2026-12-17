@@ -6,8 +6,9 @@
 // The plain rules behind the e2e helpers, free of Playwright and of Node, so
 // the unit suite pins them: which requests are the server's, which API route
 // a request names, the problem body a faked refusal answers with, the
-// sign-in code in a message, and when a held rename of a kept sign-in is
-// tried again (the file system and the clock are handed in).
+// sign-in code in a message, when a held rename of a kept sign-in is tried
+// again (the file system and the clock are handed in), and which failed read
+// of a page a navigation ended.
 
 /** One message the e2e host's development mail drop wrote. */
 export interface TmDroppedMail {
@@ -155,6 +156,22 @@ export function tmSignInCode(text: string): string | null {
 export function tmMailIsFor(mail: TmDroppedMail, email: string): boolean {
   const wanted = email.toLowerCase();
   return mail.to.some((address) => address.address.toLowerCase() === wanted);
+}
+
+/** What Playwright says, in every engine, when a navigation destroyed the document a read ran in. */
+const NAVIGATION_ENDED = 'Execution context was destroyed';
+
+/**
+ * Whether a read of a page failed because a navigation destroyed the
+ * document it ran in, such as a page that reloads or a tab that restarts
+ * while the read is on its way, rather than for any other reason, a closed
+ * page among them. Internal: the boot facts' read.
+ *
+ * @param error - What the read threw.
+ * @returns True when a navigation ended the read.
+ */
+export function ɵtmNavigationEnded(error: unknown): boolean {
+  return error instanceof Error && error.message.includes(NAVIGATION_ENDED);
 }
 
 /** How long, on Windows, a rename onto a file that another process holds open is tried again. */

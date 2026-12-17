@@ -285,7 +285,11 @@ test.describe('the large cube', () => {
     expect(await calls()).toBeLessThanOrEqual(first + (await rendered()));
   });
 
-  test('@perf @nightly scrolling the large cube keeps each step inside a frame budget', async ({ page, browserName }) => {
+  // Quarantined: on the nightly Linux runner the median step measured 50.7 ms against its 50 ms
+  // bound and passed on retry. Each step's time runs from a page evaluation before the wheel to the
+  // second animation frame after it, so it holds two protocol round trips and up to two frame
+  // intervals besides the scroll's own work; the annotation records every step for the triage.
+  test('@perf @nightly @quarantine scrolling the large cube keeps each step inside a frame budget', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Wall-clock frame timing is measured on Chromium.');
     await open(page, 'pivot-large');
     const scroller = page.getByTestId('pivot-large').locator('.tm-pivot__scroller');
@@ -307,6 +311,10 @@ test.describe('the large cube', () => {
       }
     }
     steps.sort((a, b) => a - b);
+    test.info().annotations.push({
+      type: 'scroll steps (ms, sorted)',
+      description: steps.map((step) => step.toFixed(1)).join(', '),
+    });
     expect(steps[Math.floor(steps.length / 2)]).toBeLessThan(50);
     expect(steps[Math.floor(steps.length * 0.95)]).toBeLessThan(120);
   });

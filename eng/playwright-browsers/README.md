@@ -48,6 +48,17 @@ leaves the decision to the launch probe. To install them on such a machine, run 
    does not find the apt lock still held. When every attempt fails, or root is not available
    without a password, the script emits a `::warning::` that names the packages still missing,
    and carries on to the probe instead of failing.
+
+   `install-deps` starts with `apt-get update`, which fails as a whole when any one source cannot
+   be read, so a third-party repository on the runner image (`packages.microsoft.com`, for one,
+   which has refused some cloud regions with 403 and "no longer signed") would otherwise block the
+   Ubuntu packages on every attempt. After a failed attempt the script reads its output for the
+   sources apt could not read. When none of them is Ubuntu's own (a host of `ubuntu.com`) and each
+   is defined in a file of its own under `/etc/apt/sources.list.d`, it sets those files aside
+   (renamed with a `.disabled` suffix, which apt passes over silently), warns with their names,
+   and runs one more attempt at once. The files are put back when the script exits, whatever the
+   outcome. A failed Ubuntu source is never set aside: an Ubuntu mirror outage still takes the
+   bounded retries and then the launch probe's verdict.
 3. **Probe each browser**: launch it headlessly through the same CLI, open a small `data:` page and
    screenshot it once the page has rendered a frame. A browser that cannot launch fails the step,
    whatever happened in step 2. The probe waits for the frame because the CLI otherwise takes the
@@ -63,6 +74,7 @@ leaves the decision to the launch probe. To install them on such a machine, run 
 | apt mirrors | Libraries on the runner | Result |
 | --- | --- | --- |
 | Reachable | Any | Dependencies installed, the browsers launch, the step passes. |
+| Reachable, but a third-party source fails | Any | That source's file is set aside with a warning, the retry installs the dependencies, the step passes. |
 | Unreachable | All present (only fonts or other optional packages missing) | A warning on the run's summary page; the browsers launch; the step passes. |
 | Unreachable | A shared library missing | The launch probe fails with Playwright's list of missing libraries; the step fails. |
 | Any | Nothing missing | apt is skipped; the browsers launch; the step passes. |

@@ -6,6 +6,7 @@
 import { type BrowserContext, expect, type Page } from '@playwright/test';
 
 import { tmCspViolationCounts } from './tm-csp-scope';
+import { ɵtmNavigationEnded } from './tm-e2e-wire';
 
 // The app-level e2e helpers (spec 0024 §13): what the boot script decided,
 // what the client store holds, a warm app, several tabs, and the content
@@ -86,24 +87,46 @@ const STORE = { database: 'tm-app', docs: 'docs' } as const;
 /** How long each step of the warm-up may take by default, the worker's install and its shell cache included. */
 const WARM_UP_TIMEOUT_MS = 60_000;
 
+/** The boot facts of a document whose boot script has not run. */
+const NO_BOOT: TmBootFacts = {
+  state: null,
+  cold: null,
+  auto: null,
+  sub: null,
+  email: null,
+  mark: null,
+};
+
 /**
- * What the boot script decided for the page's current document.
+ * What the boot script decided for the page's current document. While a
+ * navigation replaces the document, as when the page reloads or its tab
+ * restarts, the next document's script has not run yet, so a poll over a
+ * page that navigates reads "not yet" rather than failing.
  *
  * @param page - The page.
- * @returns The boot facts; every member is `null` before the script ran.
+ * @returns The boot facts; every member is `null` before the script ran, and while a navigation replaces the document.
  */
-export function tmBootFacts(page: Page): Promise<TmBootFacts> {
-  return page.evaluate(() => {
-    const boot = (window as TmE2eWindow).__tmBoot;
-    return {
-      state: boot?.state ?? null,
-      cold: boot?.cold ?? null,
-      auto: boot?.auto ?? null,
-      sub: boot?.profile?.sub ?? null,
-      email: boot?.profile?.email ?? null,
-      mark: boot?.mark ?? null,
-    };
-  });
+export async function tmBootFacts(page: Page): Promise<TmBootFacts> {
+  try {
+    return await page.evaluate(() => {
+      const boot = (window as TmE2eWindow).__tmBoot;
+      return {
+        state: boot?.state ?? null,
+        cold: boot?.cold ?? null,
+        auto: boot?.auto ?? null,
+        sub: boot?.profile?.sub ?? null,
+        email: boot?.profile?.email ?? null,
+        mark: boot?.mark ?? null,
+      };
+    });
+  } catch (error) {
+    // A navigation destroyed the document the read ran in; any other failure, a closed page among
+    // them, is the caller's.
+    if (ɵtmNavigationEnded(error)) {
+      return NO_BOOT;
+    }
+    throw error;
+  }
 }
 
 /**
