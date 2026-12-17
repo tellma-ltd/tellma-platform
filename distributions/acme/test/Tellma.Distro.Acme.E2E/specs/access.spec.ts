@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { type AcmeLanguage, blockServiceWorkerOffChromium, expect, test } from '../support/acme';
 import { openTenant } from '../support/details';
 
 // The access page against the real server (spec 0032 §4.9, §14): the
@@ -19,6 +19,9 @@ const TABS: Readonly<Record<AcmeLanguage, { readonly byUser: string }>> = {
 };
 
 test.describe('access', () => {
+  // Chromium warms the app up and keeps the worker; Firefox and WebKit boot it cold without one.
+  blockServiceWorkerOffChromium();
+
   test("lists who may save sales invoices, then shows a holder's access by user @cross-engine", async ({
     page,
     cast,

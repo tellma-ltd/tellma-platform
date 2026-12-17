@@ -5,7 +5,7 @@
 
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { type AcmeLanguage, blockServiceWorkerOffChromium, expect, test } from '../support/acme';
 import { field, firstRow, landed, openTenant } from '../support/details';
 
 // The GL pack's Centers page over the sample centers (spec 0032 §6): Acme
@@ -19,6 +19,9 @@ import { field, firstRow, landed, openTenant } from '../support/details';
 const MANAGER: Readonly<Record<AcmeLanguage, string>> = { en: 'Manager', ar: 'المدير' };
 
 test.describe('centers', () => {
+  // Chromium warms the app up and keeps the worker; Firefox and WebKit boot it cold without one.
+  blockServiceWorkerOffChromium();
+
   test('opens as a tree of the sample centers, which expands into the children @cross-engine', async ({
     page,
     cast,

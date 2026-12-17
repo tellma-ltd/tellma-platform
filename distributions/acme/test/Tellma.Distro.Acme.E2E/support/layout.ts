@@ -60,6 +60,16 @@ export function describeShifts(shifts: readonly AcmeShift[]): string {
  * @returns A promise that settles once the recording is installed.
  */
 export async function recordShifts(page: Page): Promise<void> {
+  // Only an engine that reports layout shifts can record none: elsewhere `observe` merely warns,
+  // and a test would pass whatever the layout did.
+  const reported = await page.evaluate(() =>
+    PerformanceObserver.supportedEntryTypes.includes('layout-shift'),
+  );
+  if (!reported) {
+    throw new Error(
+      'This engine does not report layout shifts, so none can be recorded; hold the boxes still with recordBoxMoves instead.',
+    );
+  }
   await page.context().addInitScript(() => {
     // The node's tag, id and first two classes, then its ancestors', up to four in all.
     const path = (node: Node | null): string => {
@@ -144,4 +154,122 @@ export function settledShifts(page: Page): Promise<AcmeShift[]> {
         ),
       ),
   );
+}
+
+// The box record the cross-engine geometry flows share: only Chromium reports
+// layout shifts, so where a flow must hold a few boxes still in every engine,
+// it samples them in every frame the page draws instead. A sample is taken
+// after the frame's layout and before its paint, so a box drawn in one frame
+// only is seen.
+
+/** One move of a box the page holds still, as the failure message shows it. */
+export interface AcmeBoxMove {
+  /** The selector of the box that moved. */
+  readonly selector: string;
+  /** Its box in the frame before, as `x,y widthxheight`. */
+  readonly from: string;
+  /** Its box in the frame it moved in, as `x,y widthxheight`, or `(gone)` when it left the page or was drawn empty. */
+  readonly to: string;
+  /** When that frame was drawn, in milliseconds from the document's start. */
+  readonly at: number;
+}
+
+/**
+ * Records every move of the given boxes in the page's next documents: in
+ * every frame, each selector's first match that is drawn with a size is
+ * sampled, and once there is one, any later frame that draws it elsewhere,
+ * at another size, or draws no match at all counts as a move. Works in every
+ * engine.
+ *
+ * @param page - The page, before the documents load.
+ * @param selectors - The boxes to hold still, each by the selector of its element.
+ * @returns A promise that settles once the recording is installed.
+ */
+export async function recordBoxMoves(page: Page, selectors: readonly string[]): Promise<void> {
+  await page.context().addInitScript((selectors: readonly string[]) => {
+    const rect = (box: DOMRect): string =>
+      `${box.x.toFixed(1)},${box.y.toFixed(1)} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`;
+    const moves: AcmeBoxMove[] = ((window as { __acmeBoxMoves?: AcmeBoxMove[] }).__acmeBoxMoves =
+      []);
+    // Each box as the last sampled frame drew it: null until it is first drawn with a size.
+    const last: (string | null)[] = selectors.map(() => null);
+    const sample = (): void => {
+      selectors.forEach((selector, index) => {
+        // The first match with a size: a hidden one (`display: none`) has none.
+        const box = Array.from(document.querySelectorAll(selector), (element) =>
+          element.getBoundingClientRect(),
+        ).find((candidate) => candidate.width > 0 && candidate.height > 0);
+        const drawn = box === undefined ? null : rect(box);
+        const before = last[index];
+        if (before === null || before === undefined) {
+          last[index] = drawn;
+          return;
+        }
+        const now = drawn ?? '(gone)';
+        if (now !== before) {
+          moves.push({ selector, from: before, to: now, at: performance.now() });
+          last[index] = now;
+        }
+      });
+    };
+
+    // --- The frame clock: a hidden sentinel whose width flips in every animation frame ---
+    // Its resize observer is called after the frame's layout, past every animation-frame callback
+    // the page queued, and before the paint: each sample is the frame as it is drawn.
+    const sentinel = document.createElement('div');
+    sentinel.setAttribute('aria-hidden', 'true');
+    sentinel.style.cssText =
+      'position: fixed; inset-block-start: 0; inset-inline-start: 0; block-size: 1px; inline-size: 1px; opacity: 0; pointer-events: none; contain: strict';
+    new ResizeObserver(sample).observe(sentinel);
+    let wide = false;
+    const flip = (): void => {
+      if (!sentinel.isConnected && document.documentElement !== null) {
+        document.documentElement.append(sentinel);
+      }
+      wide = !wide;
+      sentinel.style.inlineSize = wide ? '2px' : '1px';
+      requestAnimationFrame(flip);
+    };
+    requestAnimationFrame(flip);
+  }, selectors);
+}
+
+/**
+ * The box moves the page's current document recorded, read two frames on, so
+ * the frame drawn last is sampled.
+ *
+ * @param page - The page.
+ * @returns The moves.
+ */
+export async function settledBoxMoves(page: Page): Promise<AcmeBoxMove[]> {
+  const moves = await page.evaluate(
+    () =>
+      new Promise<AcmeBoxMove[] | null>((settle) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() =>
+            settle((window as { __acmeBoxMoves?: AcmeBoxMove[] }).__acmeBoxMoves ?? null),
+          ),
+        ),
+      ),
+  );
+  if (moves === null) {
+    throw new Error('The document records no boxes: call recordBoxMoves before it loads.');
+  }
+  return moves;
+}
+
+/**
+ * Lists the box moves, one line each, so a failure can be read from the log
+ * alone.
+ *
+ * @param moves - The moves the page recorded.
+ * @returns The failure message.
+ */
+export function describeBoxMoves(moves: readonly AcmeBoxMove[]): string {
+  return [
+    'boxes moved:',
+    ...moves.map(
+      (move) => `  ${move.selector}: ${move.from} -> ${move.to} at ${move.at.toFixed(1)} ms`,
+    ),
+  ].join('\n');
 }

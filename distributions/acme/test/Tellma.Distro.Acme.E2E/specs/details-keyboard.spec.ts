@@ -5,7 +5,7 @@
 
 import { type Page } from '@playwright/test';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorkerOffChromium, expect, test } from '../support/acme';
 import {
   customerId,
   DETAILS,
@@ -88,6 +88,9 @@ async function saveByKey(page: Page): Promise<number> {
 }
 
 test.describe('details keyboard', () => {
+  // Chromium warms the app up and keeps the worker; Firefox and WebKit boot it cold without one.
+  blockServiceWorkerOffChromium();
+
   test('F2, a field and a grid cell, Mod+S, a 422 fixed from the summary and the conflict dialog', async ({
     page,
     cast,

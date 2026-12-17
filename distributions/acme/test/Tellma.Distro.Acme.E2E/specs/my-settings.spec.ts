@@ -6,7 +6,13 @@
 import { type Page } from '@playwright/test';
 
 import { droppedTo } from '../support/admin';
-import { ACME_TENANTS, type AcmeLanguage, expect, test } from '../support/acme';
+import {
+  ACME_TENANTS,
+  type AcmeLanguage,
+  blockServiceWorkerOffChromium,
+  expect,
+  test,
+} from '../support/acme';
 import { DETAILS, field, firstRow, landed, latinDigits, openTenant } from '../support/details';
 import { openSessionMenu, pinnedBar } from '../support/shell';
 
@@ -152,6 +158,9 @@ async function resetLocaleField(page: Page, index: number, current: string): Pro
 }
 
 test.describe('my settings', () => {
+  // Chromium warms the app up and keeps the worker; Firefox and WebKit boot it cold without one.
+  blockServiceWorkerOffChromium();
+
   test('saves a field of the profile @cross-engine', async ({ page, cast, text }) => {
     await openTenant(page, cast.steward);
     await page.goto(`/${PROFILE_TENANT}/me/profile`);

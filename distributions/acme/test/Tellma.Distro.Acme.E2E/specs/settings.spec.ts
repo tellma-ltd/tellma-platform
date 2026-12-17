@@ -5,7 +5,13 @@
 
 import { type Locator, type Page, type Response } from '@playwright/test';
 import { ADMIN_TEXT, nextSave, SAVE_TIMEOUT_MS } from '../support/admin';
-import { ACME_TENANTS, type AcmeText, expect, test } from '../support/acme';
+import {
+  ACME_TENANTS,
+  type AcmeText,
+  blockServiceWorkerOffChromium,
+  expect,
+  test,
+} from '../support/acme';
 import { openTenant } from '../support/details';
 
 // The settings page against the real server (spec 0032 §7, §13, §14). None
@@ -129,6 +135,9 @@ function freshPrefix(tag: string): string {
 }
 
 test.describe('settings', () => {
+  // Chromium warms the app up and keeps the worker; Firefox and WebKit boot it cold without one.
+  blockServiceWorkerOffChromium();
+
   test.describe('the invoicing keys', () => {
     // The English project owns the invoicing keys, and its flows on them run one at a time.
     test.describe.configure({ mode: 'serial' });

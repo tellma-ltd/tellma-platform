@@ -297,8 +297,10 @@ export async function salesCardSettled(page: Page): Promise<boolean> {
  * Signs in and opens tenant 1, capturing the `Tellma-Client` header the app
  * sends, which a direct call to the API needs, then warms the app up, so
  * the details page's lazy chunks come from the service worker's cache: a
- * cold load's chunk fetches can abort and leave the page loading. An engine
- * that refuses the worker waits for the app to run instead. The page opens
+ * cold load's chunk fetches can abort and leave the page loading. In
+ * Firefox and WebKit the app boots cold and the page waits for it to run:
+ * a flow that opens the tenant there calls `blockServiceWorkerOffChromium()`,
+ * so no worker registers beneath it. The page opens
  * the tenant once: a second navigation that starts while the worker installs
  * gives a document the worker never claims.
  *
@@ -315,8 +317,9 @@ export async function openTenant(page: Page, user: string): Promise<string> {
     // The warm-up's own navigation is the one that sends the header.
     await warmUp(page, '/1');
   } else {
-    // Firefox and WebKit may refuse the worker behind the host's development certificate, which
-    // they take no switch to accept: the app boots without it.
+    // Firefox and WebKit boot the app cold, their worker blocked by the flow's
+    // blockServiceWorkerOffChromium(): Playwright neither reports nor routes a worker's requests
+    // in those engines, so the flow's routes and request records see only the page's own.
     await page.goto('/1');
     await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
   }

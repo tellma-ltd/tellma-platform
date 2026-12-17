@@ -140,17 +140,20 @@ function numberOf(value: unknown): number | null {
     ɵTmReportParameterBar,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'tm-report-page-body' },
   styles: `
-    .tm-report-page-body {
+    /* The body is as tall as its page, whose own height is definite (the stored page's is the details band's
+       visible height, the coded page's the route host's). A coded page's header, with its parameter band, keeps
+       its height, and the output (the report host, a shrinking flex item) takes the rest, so it scrolls in its
+       own box and the header never moves; on a stored page the details host draws the header, and the output is
+       the body's only box (spec 0034 §3.3, §10.1). */
+    :host {
       display: flex;
       flex-direction: column;
-      min-block-size: 0;
-      flex: 1 1 auto;
+      block-size: 100%;
     }
 
-    .tm-report-page-body > tm-report-host {
-      flex: 1 1 auto;
+    tm-page-header {
+      flex: none;
     }
 
     .tm-report-page-body__about {
