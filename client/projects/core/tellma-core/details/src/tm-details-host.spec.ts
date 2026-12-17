@@ -589,6 +589,58 @@ describe('the details host', () => {
     expect(TestBed.inject(Router).url).toBe('/17/customers');
   });
 
+  it('shows the bar in New’s click, before the router reaches the create page, and clears it there', async () => {
+    await widen();
+    await start();
+    const page = await openCustomer(5);
+    await tmSettleUntil(() => document.querySelector('a.tm-details__create') !== null, 'New is on the toolbar');
+
+    await manualChangeDetection(async () => {
+      // The click and its own change detection, in one turn: the router has not moved yet.
+      document.querySelector<HTMLElement>('a.tm-details__create')!.click();
+      router.fixture.detectChanges();
+      expect(TestBed.inject(Router).url).toBe('/17/customers/5');
+      expect(await page.isProgressShown()).toBe(true);
+      expect(await page.getTitle()).toBe(nameOf(5));
+    });
+
+    await tmSettleUntil(() => latest()?.details.mode() === 'create', 'the create page renders');
+    expect(TestBed.inject(Router).url).toBe('/17/customers/new');
+    // The bar clears once the create page is there, after its least time on screen.
+    await tmSettleUntil(() => document.querySelector('.tm-details__bar')?.classList.contains('tm-progress-bar--hidden') === true, 'the bar clears');
+    const arrived = await TestbedHarnessEnvironment.loader(router.fixture).getHarness(TmDetailsPageHarness);
+    expect(await arrived.isProgressShown()).toBe(false);
+  });
+
+  it('clears the bar from New’s click once a guard cancels the navigation, the record kept', async () => {
+    await widen();
+    await start();
+    const page = await openCustomer(5);
+    await tmSettleUntil(() => document.querySelector('a.tm-details__create') !== null, 'New is on the toolbar');
+    // A guard on the record's route refuses to leave it, until the test ends.
+    let route = TestBed.inject(Router).routerState.snapshot.root;
+    while (route.firstChild !== null) {
+      route = route.firstChild;
+    }
+    const config = route.routeConfig!;
+    const guards = config.canDeactivate;
+    config.canDeactivate = [() => false, ...(guards ?? [])];
+    onTestFinished(() => {
+      config.canDeactivate = guards;
+    });
+
+    await manualChangeDetection(async () => {
+      document.querySelector<HTMLElement>('a.tm-details__create')!.click();
+      router.fixture.detectChanges();
+      expect(await page.isProgressShown()).toBe(true);
+    });
+
+    await tmSettleUntil(() => document.querySelector('.tm-details__bar')?.classList.contains('tm-progress-bar--hidden') === true, 'the bar clears');
+    expect(TestBed.inject(Router).url).toBe('/17/customers/5');
+    expect(await page.isProgressShown()).toBe(false);
+    expect(await page.getTitle()).toBe(nameOf(5));
+  });
+
   it('starts a new record from its defaults with no request, and leaves it on Cancel', async () => {
     await start();
     const page = await open('/17/customers/new');

@@ -517,7 +517,8 @@ export async function holdChunks(page: Page, marker: string): Promise<ChunksHold
   let holding = true;
   await page.route('**/*.js', async (route) => {
     try {
-      const response = await route.fetch();
+      // Playwright's own HTTP client can see a reset before any answer; a GET has no side effects, so retry it once.
+      const response = await route.fetch({ maxRetries: 1 });
       const body = await response.text();
       const answer = () => route.fulfill({ response, body });
       if (holding && body.includes(marker)) {

@@ -3,10 +3,19 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { Page } from '@playwright/test';
 import { signInAs, tmE2eHost, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
-import { hubLock, launchRealTabs, openTab, visibility, watchHub } from '../support/tabs';
+import {
+  expectVisibility,
+  hubLock,
+  launchRealTabs,
+  openTab,
+  tabsShape,
+  visibility,
+  watchHub,
+} from '../support/tabs';
 
 // The hidden-leader soak (spec 0025 §14): a leader tab that stays hidden for
 // 15 minutes keeps its one hub connection, and no follower takes the lead.
@@ -15,7 +24,7 @@ import { hubLock, launchRealTabs, openTab, visibility, watchHub } from '../suppo
 // about one a minute: the server's client timeout and the followers' rules
 // must ride that out. The tabs are real tabs of one window, so the leader is
 // hidden and throttled as a user's background tab is. It runs nightly, in
-// the English project alone.
+// the English project alone, on Linux and on Windows.
 
 /** The tenant the tabs show. */
 const TENANT = 1;
@@ -37,20 +46,19 @@ test.describe('the hidden-leader soak', () => {
     cast,
   }, testInfo) => {
     test.setTimeout(SOAK_MS + 10 * 60_000);
-    // Scoped off Windows: on the Windows CI runner, a real tab brought to the front sometimes
-    // leaves the other tab visible too, as if each had opened in a window of its own. The cause
-    // is open; locally on Windows the tabs hide one another as they should.
-    test.skip(
-      process.platform === 'win32',
-      'Real tabs do not always hide one another on the Windows runner.',
-    );
+    // On the Windows runner a real tab brought to the front has sometimes left the other tab
+    // visible too, as if each had a window of its own: a failed wait on a tab's visibility reports
+    // each tab's window and visibility record first, and a run notes the tabs' shape as it ends.
     const origin = tmE2eHost().origin;
     const tabs = await launchRealTabs();
+    // The flow's tabs, by name, as they open.
+    const named: Record<string, Page> = {};
     try {
       const { context } = tabs;
 
       // --- The leader: the first tab, with its hub up ---
       const leader = context.pages()[0] ?? (await context.newPage());
+      named['leader'] = leader;
       const leaderHub = watchHub(leader);
       await signInAs(leader, cast.user);
       await warmUp(leader, `${origin}/1`);
@@ -75,7 +83,8 @@ test.describe('the hidden-leader soak', () => {
 
       // --- A follower opens in front, which hides the leader ---
       const follower = await openTab(context, `${origin}/1`);
-      await expect.poll(() => visibility(leader)).toBe('hidden');
+      named['follower'] = follower.page;
+      await expectVisibility(tabs, leader, 'hidden', named);
       await expect.poll(async () => (await hubLock(follower.page, TENANT)).waiting).toBe(1);
 
       // --- Fifteen minutes: every minute the leader still holds the lock and its connection ---
@@ -101,6 +110,7 @@ test.describe('the hidden-leader soak', () => {
         description: `the longest gap of the hidden leader's chained 1 s timer: ${Math.round(Math.max(0, ...gaps))} ms over ${gaps.length} ticks`,
       });
     } finally {
+      testInfo.annotations.push({ type: 'tabs', description: await tabsShape(tabs, named) });
       await tabs.close();
     }
     expect(tabs.csp.violations(), 'no page violated the content security policy').toEqual([]);

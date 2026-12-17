@@ -651,10 +651,23 @@ function pageSize(kind: TmReportKind | undefined): number | undefined {
       block-size: 100%;
     }
 
-    /* The bar's room while its code loads: one line of sm fields, each a label line over its control,
-       and the bar's end padding. */
+    /* The bar's room while its code loads, as tall as the bar that takes its place, with the bar's end padding.
+       Below sm the bar is its compact form: the sm Parameters button beside its summary, a line of the body's
+       text, whichever is taller (a script with a tall leading makes the line taller than the button). */
     .tm-report-host__parameters {
-      block-size: calc(var(--field-label-font-size) * var(--field-label-line-height) + var(--field-label-gap-sm) + var(--field-height-sm) + var(--space-3));
+      block-size: calc(max(var(--field-height-sm), 1lh) + var(--space-3));
+    }
+
+    /* From sm, the bar is one line of sm fields: in an assistant's answer each with its label inside, and
+       elsewhere each a label line over its control. */
+    @media (width >= 576px) {
+      .tm-report-host__parameters {
+        block-size: calc(var(--field-height-sm) + var(--space-3));
+      }
+
+      .tm-report-host:not(.tm-report-host--assistant) > .tm-report-host__parameters {
+        block-size: calc(var(--field-label-font-size) * var(--field-label-line-height) + var(--field-label-gap-sm) + var(--field-height-sm) + var(--space-3));
+      }
     }
 
     .tm-report-host__output {

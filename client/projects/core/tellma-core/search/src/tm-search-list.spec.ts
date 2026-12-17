@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { Location } from '@angular/common';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
@@ -15,7 +16,8 @@ import { TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@
 import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
-import { tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import { injectTmSearch } from './tm-search-context';
 import { ɵtmSearchOwnerLoader } from './tm-search-host';
 import { tmSearchTestPayload } from './tm-search.testing.util';
@@ -32,7 +34,8 @@ import { tmSearchTestPayload } from './tm-search.testing.util';
 // and open their owner on the row, or read without their owner's links when
 // that code fails to load, and its export at its own route; a list imports
 // nothing, so it offers a plain Export. Then the `search` hatch: a declared component in place
-// of the results region, which drives the page through its context.
+// of the results region, which drives the page through its context, and the offline view in
+// its place when its chunk does not load.
 
 /** One row as the fake server holds it, by select term. */
 type TmRow = Readonly<Record<string, TmJson>>;
@@ -498,6 +501,60 @@ describe('the drill-through list and the search hatch', () => {
 
       host()!.querySelector<HTMLButtonElement>('[data-test-row="2"]')!.click();
       await tmSettleUntil(() => address() === '/17/customers/2', 'the row opens');
+    });
+
+    it("shows the offline view in the results region when the component's module fails to load, whose Try again loads the document again, or keeps the view while the browser is offline", async () => {
+      const browser = new TmFakeSessionHost();
+      let loads = 0;
+      const failed = new TypeError('Failed to fetch dynamically imported module: /chunk-results.js');
+      await open(() => '/17/customers', {
+        customer: { ...CUSTOMER, search: () => (++loads, Promise.reject(failed)) } as never,
+        providers: [tmFakeSessionHostProvider(browser)],
+      });
+      await tmSettleUntil(() => host()!.querySelector('.tm-search-host__region tm-route-error button') !== null, 'the error view shows');
+      const region = host()!.querySelector('.tm-search-host__region')!;
+      expect(region.textContent).toContain("You're offline");
+      // The bar no longer runs for the component that will not come, once its minimum time on screen is over.
+      await tmSettleUntil(
+        () => host()!.querySelector('tm-progress-bar')!.classList.contains('tm-progress-bar--hidden'),
+        'the bar goes',
+      );
+      expect(host()!.querySelector('.tm-test-results')).toBeNull();
+      const said = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+
+      // --- Offline: the view stays, and the app says it is offline ---
+      const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        region.querySelector<HTMLButtonElement>('tm-route-error button')!.click();
+        await tmSettle();
+      } finally {
+        offline.mockRestore();
+      }
+      expect([browser.reloads, loads]).toEqual([0, 1]);
+      expect(region.querySelector('tm-route-error')).not.toBeNull();
+      expect(said).toHaveBeenCalledWith("You're offline");
+
+      // --- Online: the document loads again, and the module is not imported again in this one ---
+      region.querySelector<HTMLButtonElement>('tm-route-error button')!.click();
+      await tmSettle();
+      expect([browser.reloads, loads]).toEqual([1, 1]);
+    });
+
+    it("loads the component again in place on Try again after a failure that was no module's", async () => {
+      let loads = 0;
+      await open(() => '/17/customers', {
+        customer: {
+          ...CUSTOMER,
+          // The first load fails as a loader's own fault would; the next one lands.
+          search: () => (++loads === 1 ? Promise.reject(new Error('the loader failed')) : Promise.resolve(TmTestResults)),
+        } as never,
+      });
+      await tmSettleUntil(() => host()!.querySelector('.tm-search-host__region tm-route-error button') !== null, 'the error view shows');
+
+      host()!.querySelector<HTMLButtonElement>('.tm-search-host__region tm-route-error button')!.click();
+      await tmSettleUntil(() => host()!.querySelector('.tm-test-results li') !== null, 'the component renders the rows');
+      expect(loads).toBe(2);
+      expect(host()!.querySelector('tm-route-error')).toBeNull();
     });
   });
 });

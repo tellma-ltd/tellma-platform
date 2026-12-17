@@ -1664,7 +1664,7 @@ describe('TmHttpApi', () => {
       expect(fetched.value).toMatchObject({ status: 200, etag: '"v2"' });
     });
 
-    it("honours the caller's signal and never retries", async () => {
+    it("honours the caller's signal, and an abort is never retried", async () => {
       const rig = await setUp();
       const controller = new AbortController();
       const aborted = track(rig.api.fetchBlob('/17/blobs/51', { signal: controller.signal }));
@@ -1673,12 +1673,47 @@ describe('TmHttpApi', () => {
       await flush();
       expect(aborted.error).toBe(controller.signal.reason);
       expect(rig.host.requests[0].aborted).toBe(true);
-      const failed = track(rig.api.fetchBlob('/17/blobs/52'));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(rig.host.requests).toHaveLength(1);
+      expect(retries(rig)).toEqual([]);
+    });
+
+    it('retries a transient failure as a read does, then gives up as offline', async () => {
+      const rig = await setUp();
+      // One network failure, then the bytes: the picture loads after one retry.
+      const fetched = track(rig.api.fetchBlob('/17/blobs/51', { ifNoneMatch: '"v1"' }));
       await flush();
       rig.host.last().fail();
+      await vi.advanceTimersByTimeAsync(1_250);
+      expect(rig.host.requests).toHaveLength(2);
+      // The retry is the same conditional GET.
+      expect(rig.host.last().init.method).toBe('GET');
+      expect(rig.host.last().header('If-None-Match')).toBe('"v1"');
+      rig.host.last().answer(new Response(new Blob(['png']), { status: 200, headers: { ETag: '"v2"' } }));
+      await flush();
+      expect(fetched.value).toMatchObject({ status: 200, etag: '"v2"' });
+      expect(retries(rig)).toEqual(['network']);
+      // A 503 with Retry-After is retried too, under the same bound.
+      const unavailable = track(rig.api.fetchBlob('/17/blobs/52'));
+      await flush();
+      rig.host.last().answer(tmProblemAnswer(503, 'unavailable', { 'Retry-After': '1' }));
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(rig.host.requests).toHaveLength(4);
+      rig.host.last().answer(new Response(new Blob(['png']), { status: 200 }));
+      await flush();
+      expect(unavailable.value).toMatchObject({ status: 200 });
+      // Network failures past the bound reject as offline: three sends, no more.
+      const failed = track(rig.api.fetchBlob('/17/blobs/53'));
+      await flush();
+      for (let send = 0; send < 3; send++) {
+        rig.host.last().fail();
+        await vi.advanceTimersByTimeAsync(4_000);
+      }
       await vi.advanceTimersByTimeAsync(10_000);
       expect(failed.error).toMatchObject({ kind: 'offline', code: 'network' });
-      expect(rig.host.requests).toHaveLength(2);
+      expect(rig.host.requests).toHaveLength(7);
+      // Nothing of it reaches the request log.
+      expect(rig.log.entries).toHaveLength(0);
     });
 
     it('applies the user check at both ends, and maps a refusal', async () => {

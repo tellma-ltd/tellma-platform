@@ -168,7 +168,8 @@ export abstract class TmApi {
   /**
    * Fetches the bytes of an image or another blob for `tm-image`, whose
    * `TM_BLOB_FETCHER` `provideTellma` points here. A `GET`, revalidated with
-   * `If-None-Match`, never retried, and kept out of the request log.
+   * `If-None-Match`, retried on a transient failure as a read is, and kept
+   * out of the request log.
    *
    * @param url - The blob's URL, such as `/17/blobs/51?size=64`.
    * @param options - The held ETag, and the signal that aborts the fetch.

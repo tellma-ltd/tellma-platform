@@ -85,6 +85,31 @@ const windows = process.platform === 'win32';
 /** The longest root the file-system blob store accepts on Windows, so its deepest blob path fits 260 characters. */
 const MAX_WINDOWS_BLOB_ROOT = 153;
 
+/**
+ * The web host's log settings that put its connections in its log: when a
+ * client's request dies with no answer (a socket hang up, a reset), the log
+ * says whether the host ever saw the connection, and when and why it closed
+ * it. Kestrel's connection events (accepted, closed, rejected, aborted), its
+ * refused requests (a header timeout, bad request data), its HTTP/2
+ * connection and stream errors, the socket transport's resets and FINs, and
+ * the TLS handshakes that fail are all Debug, under the Warning the
+ * deployment's settings keep for Microsoft.AspNetCore. Each line carries its
+ * time to the millisecond and the connection's id, so a request's line, its
+ * connection's lines and a test's failure line up.
+ *
+ * @type {Readonly<Record<string, string>>}
+ */
+const CONNECTION_LOGGING = {
+  'Serilog__MinimumLevel__Override__Microsoft.AspNetCore.Server.Kestrel.Connections': 'Debug',
+  'Serilog__MinimumLevel__Override__Microsoft.AspNetCore.Server.Kestrel.BadRequests': 'Debug',
+  'Serilog__MinimumLevel__Override__Microsoft.AspNetCore.Server.Kestrel.Http2': 'Debug',
+  'Serilog__MinimumLevel__Override__Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets': 'Debug',
+  'Serilog__MinimumLevel__Override__Microsoft.AspNetCore.Server.Kestrel.Https': 'Debug',
+  // The deployment's console line, with milliseconds and the connection's id.
+  Serilog__WriteTo__0__Args__outputTemplate:
+    '{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:lj} {TraceId} {ConnectionId}{NewLine}{Exception}',
+};
+
 // The blob root: beside the host's log, unless a deep clone on Windows makes
 // that path longer than the blob store accepts. It then moves to a short
 // folder of the user's temporary directory, named after the host's output
@@ -283,6 +308,7 @@ try {
       // run, and a local database outlives its run: the daily limit (20 by default) stands for
       // the office too.
       Tellma__Support__MaxRequestsPerUserPerDay: '1000',
+      ...CONNECTION_LOGGING,
     },
     join(artifacts, 'host.log'),
   );

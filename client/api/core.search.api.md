@@ -4,13 +4,17 @@
 
 ```ts
 
+import { ActivatedRouteSnapshot } from '@angular/router';
 import * as _angular_core from '@angular/core';
+import { ApplicationConfig } from '@angular/core';
 import { ApplicationRef } from '@angular/core';
+import { CanActivateFn } from '@angular/router';
 import { CdkConnectedOverlay } from '@angular/cdk/overlay';
 import { CdkConnectedOverlayConfig } from '@angular/cdk/overlay';
 import { ConnectedPosition } from '@angular/cdk/overlay';
 import { DestroyRef } from '@angular/core';
 import { EnvironmentProviders } from '@angular/core';
+import { ErrorHandler } from '@angular/core';
 import { FieldTree } from '@angular/forms/signals';
 import { FlexibleOverlayPopoverLocation } from '@angular/cdk/overlay';
 import { InjectionToken } from '@angular/core';
@@ -19,13 +23,17 @@ import { InputSignal } from '@angular/core';
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { LogicFn } from '@angular/forms/signals';
 import * as lucide from 'lucide';
+import { Observable } from 'rxjs';
 import { OnInit } from '@angular/core';
 import { PathKind } from '@angular/forms/signals';
+import { Provider } from '@angular/core';
+import { RouterStateSnapshot } from '@angular/router';
 import { SchemaPath } from '@angular/forms/signals';
 import { SchemaPathRules } from '@angular/forms/signals';
 import { SchemaPathTree } from '@angular/forms/signals';
 import { Signal } from '@angular/core';
 import { TemplateRef } from '@angular/core';
+import { TitleStrategy } from '@angular/router';
 import { Type } from '@angular/core';
 import { UrlTree } from '@angular/router';
 import { ValidationError } from '@angular/forms/signals';
@@ -56,6 +64,8 @@ export class TmSearchHost implements OnInit {
     protected cellText(column: TmColumnPlan, row: unknown): string;
     protected chooseColumns(): void;
     protected readonly choosesColumns: boolean;
+    protected readonly chunk: WritableSignal<TmRouteErrorKind | null>;
+    protected readonly chunkViews: Readonly<Record<"forbidden" | "not-found" | TmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
     protected clear(what: 'filters' | 'search'): void;
     protected readonly columnsOpen: Signal<boolean>;
     protected readonly compact: Signal<boolean>;
@@ -153,6 +163,7 @@ export class TmSearchHost implements OnInit {
     }[]>;
     protected readonly region: Signal<TmSearchRegionState | null>;
     protected retry(): void;
+    protected retryChunk(): void;
     protected readonly rowId: (row: TmPlanRow) => TmId;
     protected readonly rowMenu: Signal<readonly TmMenuItem[]>;
     protected readonly rows: Signal<readonly TmPlanRow[]>;
