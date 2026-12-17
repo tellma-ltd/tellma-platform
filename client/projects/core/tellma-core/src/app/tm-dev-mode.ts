@@ -11,7 +11,9 @@ import { InjectionToken, isDevMode } from '@angular/core';
 
 /**
  * Whether the app runs in development mode: `isDevMode` unless a spec
- * provides another answer. Internal.
+ * provides another answer. Apart from the telemetry pipeline's, the checks
+ * that read it also need a development build: an optimized build drops them,
+ * so it ignores a `true` answer. Internal.
  */
 export const TM_DEV_MODE = new InjectionToken<() => boolean>('TM_DEV_MODE', {
   providedIn: 'root',

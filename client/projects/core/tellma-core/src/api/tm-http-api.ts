@@ -57,8 +57,8 @@ import {
 // writes, uploads, sends and blob fetches never do. This class implements
 // TmApi's members structurally and imports its file only for types, so the
 // public class can name this one as its root default without a module cycle.
-// Its development checks test `ngDevMode` before the host's mode, so a
-// production build drops them and their messages.
+// The layer's development checks test `ngDevMode` before the host's mode, so
+// a production build drops them and their messages.
 
 /** Angular's development-mode flag, which a production build defines as false. */
 declare const ngDevMode: unknown;

@@ -300,6 +300,16 @@ describe('TmHttpApi', () => {
       expect(rig.host.requests).toHaveLength(0);
     });
 
+    it('sends malformed confirmations as they are in production', async () => {
+      const rig = await setUp();
+      rig.host.dev = false;
+      const many = Array.from({ length: 17 }, (_, i) => `Key.${i}`);
+      track(rig.api.write('centers/save', {}, { confirmations: many }));
+      track(rig.api.write('centers/save', {}, { confirmations: ['A,B'] }));
+      await flush();
+      expect(rig.host.requests.map((request) => request.header('Tellma-Confirm'))).toEqual([many.join(', '), 'A,B']);
+    });
+
     it('gives every call a fresh trace id', async () => {
       const rig = await setUp();
       track(rig.api.write('centers/save', {}));
@@ -315,6 +325,19 @@ describe('TmHttpApi', () => {
     it('rejects a body on a GET in development', async () => {
       const rig = await setUp();
       await expect(rig.api.read('/bff/user', { x: 1 }, { ...signal(), method: 'GET' })).rejects.toThrow(/has a body/);
+    });
+
+    it('sends a GET without its body in production', async () => {
+      const rig = await setUp();
+      rig.host.dev = false;
+      const read = track(rig.api.read('/bff/user', { x: 1 }, { ...signal(), method: 'GET' }));
+      await flush();
+
+      const request = rig.host.last();
+      expect([request.url, request.init.method, request.init.body, request.header('Content-Type')]).toEqual(['/bff/user', 'GET', undefined, null]);
+      request.answer(tmAnswer(200, { sub: FARAH }));
+      await flush();
+      expect(read.value).toEqual({ sub: FARAH });
     });
   });
 

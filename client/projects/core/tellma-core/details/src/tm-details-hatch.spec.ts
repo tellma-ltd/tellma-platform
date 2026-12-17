@@ -464,6 +464,19 @@ describe("the details page's hatch", () => {
     return found[0]!;
   }
 
+  /**
+   * Supplies the theme's gap between a header slot's items for the rest of
+   * the test. The test app has no global theme, so the gap is otherwise
+   * none, and an extra item in the slot would move none of its neighbours.
+   */
+  function headerGap(): void {
+    const root = document.documentElement.style;
+    root.setProperty('--page-header-gap', '8px');
+    onTestFinished(() => {
+      root.removeProperty('--page-header-gap');
+    });
+  }
+
   beforeEach(async () => {
     TmTestReportHatch.latest = null;
     TmTestStudioLayout.latest = null;
@@ -741,6 +754,7 @@ describe("the details page's hatch", () => {
       [500, 2],
     ])("holds the bar's places before its code lands, in the geometry it then draws, %i px wide", async (width, shown) => {
       setup.extra = true;
+      headerGap();
       await browser.viewport(width, 900);
       // Every deferred block holds its placeholder until the test renders it.
       await start({ header: 'compact' }, DeferBlockBehavior.Manual);
@@ -749,12 +763,22 @@ describe("the details page's hatch", () => {
       const end = (): DOMRect => document.querySelector('.tm-page-header__title-row > .tm-page-header__end')!.getBoundingClientRect();
       const visible = (): HTMLButtonElement[] =>
         [...document.querySelectorAll<HTMLButtonElement>('tm-page-action-bar .tm-page-action-bar__button')].filter((button) => button.getClientRects().length > 0);
+      // The slot takes the row's free space, so its box cannot see its buttons move along the row: the first
+      // button's box and the More trigger's are compared too.
+      const boxes = (): number[][] =>
+        [visible()[0]!, ...[...document.querySelectorAll('tm-page-action-bar .tm-page-action-bar__more')].filter((more) => more.getClientRects().length > 0)].map(
+          (element) => {
+            const box = element.getBoundingClientRect();
+            return [box.left, box.top, box.width, box.height];
+          },
+        );
 
       await tmSettle();
       expect(document.querySelector('tm-page-action-bar-view')).toBeNull();
       expect(visible().map((button) => button.disabled)).toEqual(Array<boolean>(shown).fill(true));
       expect((document.querySelector('.tm-page-action-bar__more') as HTMLButtonElement).disabled).toBe(true);
       const held = end();
+      const heldBoxes = boxes();
 
       await block.render(DeferBlockState.Complete);
       await tmSettle();
@@ -764,10 +788,13 @@ describe("the details page's hatch", () => {
       expect(document.querySelectorAll('tm-page-action-bar .tm-page-action-bar__more')).toHaveLength(1);
       const drawn = end();
       expect([drawn.left, drawn.width]).toEqual([held.left, held.width]);
+      // The first button and the More trigger stay where the stand-in drew them, at its size.
+      expect(boxes()).toEqual(heldBoxes);
     });
 
     it("shows the live buttons alone, in the stand-in's place, when the bar's code fails before it ever drew", async () => {
       setup.extra = true;
+      headerGap();
       await browser.viewport(1280, 900);
       // Every deferred block holds its placeholder until the test renders it, so the view never draws.
       await start({ header: 'compact' }, DeferBlockBehavior.Manual);
@@ -776,8 +803,14 @@ describe("the details page's hatch", () => {
       const end = (): DOMRect => document.querySelector('.tm-page-header__title-row > .tm-page-header__end')!.getBoundingClientRect();
       const shown = <T extends Element>(selector: string): T[] =>
         [...document.querySelectorAll<T>(`tm-page-action-bar ${selector}`)].filter((element) => element.getClientRects().length > 0);
+      // The first button's box, which sees a move along the row that the slot's own box cannot.
+      const first = (): number[] => {
+        const box = shown('.tm-page-action-bar__button')[0]!.getBoundingClientRect();
+        return [box.left, box.top, box.width, box.height];
+      };
       await tmSettle();
       const held = end();
+      const heldFirst = first();
       const standin = shown<HTMLButtonElement>('.tm-page-action-bar__button').map((button) => button.getAttribute('aria-label'));
 
       await block.render(DeferBlockState.Error);
@@ -795,6 +828,7 @@ describe("the details page's hatch", () => {
       expect([span !== null, span?.getClientRects().length]).toEqual([true, 0]);
       const after = end();
       expect([after.left, after.width]).toEqual([held.left, held.width]);
+      expect(first()).toEqual(heldFirst);
     });
 
     it("keeps Save and Cancel usable, and says why the menu is disabled, when the bar's code cannot load", async () => {

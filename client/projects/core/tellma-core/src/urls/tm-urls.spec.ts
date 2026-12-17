@@ -147,6 +147,26 @@ describe('TmUrls', () => {
     });
   });
 
+  describe("a search page's query", () => {
+    /** A query with one invalid parameter beside a valid one. */
+    const params = (): URLSearchParams => new URLSearchParams('q=jed&page=zero');
+
+    it('drops an invalid parameter, and warns of it in development', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      expect(rig.urls.parseSearch(params(), '')).toEqual({ q: 'jed' });
+      expect(warn.mock.calls).toEqual([["The parameter 'page=zero' is invalid and was dropped."]]);
+    });
+
+    it('drops an invalid parameter silently in production', async () => {
+      TestBed.resetTestingModule();
+      rig = await tmAppRig({ providers: [{ provide: TM_DEV_MODE, useValue: () => false }] });
+      await tmNavigate('/17/centers');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      expect(rig.urls.parseSearch(params(), '')).toEqual({ q: 'jed' });
+      expect(warn).not.toHaveBeenCalled();
+    });
+  });
+
   describe('describe', () => {
     it.each(TM_ROUTE_CASES.map((row) => [row.url, row.described] as const))('classifies %s as the router routes it', (url, described) => {
       if (described === null) {

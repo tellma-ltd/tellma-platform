@@ -33,9 +33,10 @@ import {
 // recents, notification targets and server-built links. Every builder of
 // `TmUrls` uses the routed tenant; `forTenant` builds links into any tenant.
 // `describe` classifies a stored URL exactly as the route table routes it,
-// and `preload` loads a route's chunks at idle, running no guard. Its
-// development checks test `ngDevMode` before the app's mode, so a production
-// build drops them and their messages.
+// and `preload` loads a route's chunks at idle, running no guard. The URL
+// builders' development checks, and the warning for a dropped query entry,
+// test `ngDevMode` before the app's mode, so a production build drops them
+// and their messages.
 
 /** Angular's development-mode flag, which a production build defines as false. */
 declare const ngDevMode: unknown;

@@ -42,7 +42,11 @@ export interface TmApiHost {
    * @param array - The array to fill.
    */
   random(array: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer>;
-  /** Whether the app runs in development mode, where a misuse of the layer throws. */
+  /**
+   * Whether the app runs in development mode, where a misuse of the layer
+   * throws. The checks also need a development build: an optimized build
+   * drops them, so it ignores a `true` answer.
+   */
   devMode(): boolean;
 }
 

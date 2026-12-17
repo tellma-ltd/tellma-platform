@@ -29,7 +29,6 @@ import { deleteDashboards, saveSalesOverview, tilesSettled } from '../support/da
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import { DETAILS, customerId, firstRow, invoiceId, landed } from '../support/details';
 import {
-  type AcmeBoxMove,
   type AcmeShift,
   describeBoxMoves,
   describeShifts,
@@ -511,16 +510,18 @@ test.describe('warm launch, report pages', () => {
           return;
         }
 
-        // The coded page's title row, action bar slot and first button, held still in every engine.
-        // The view's buttons land one slot gap from the stand-in's, as the view's More menu host is
-        // one more item of the slot: a known gap, allowed once (none when the view draws before the
-        // stand-in is ever drawn), and every other move fails.
+        // The coded page's title row, action bar slot and first button, held still in every engine:
+        // the view's buttons land exactly where the stand-in's were drawn, so any move fails. An
+        // engine may draw the view before the stand-in is ever drawn (WebKit often does, its chunk
+        // already in hand), and then no move can be seen: so the view's More must also end flush
+        // with the slot's end, as the stand-in's does, with no item after it adding a gap.
         if (report.kind === 'coded') {
           const moves = await settledBoxMoves(page);
-          const known = moves.filter(isMenuGapMove);
-          expect(known.length, `${page.url()}: ${describeBoxMoves(known)}`).toBeLessThanOrEqual(1);
-          const departures = moves.filter((move) => !isMenuGapMove(move));
-          expect(departures, `${page.url()}: ${describeBoxMoves(departures)}`).toEqual([]);
+          expect(moves, `${page.url()}: ${describeBoxMoves(moves)}`).toEqual([]);
+          expect(
+            await moreInset(page),
+            `${page.url()}: More's inset from the slot's end`,
+          ).toBeCloseTo(0, 1);
         }
         if (!shiftsReported) {
           return;
@@ -648,25 +649,24 @@ const CODED_HEADER_BOXES = [
 ] as const;
 
 /**
- * Whether a box move is the coded page's known one: its action bar's first
- * button moved along the row by the header slot's 8 px gap, keeping its size
- * and its line, as the view's buttons replace the stand-in's.
+ * How far the coded report page's drawn More actions trigger ends from its
+ * header slot's end, along the row and in the page's direction: none when
+ * the trigger is the slot's last item.
  *
- * @param move - The move.
- * @returns Whether it is the known move.
+ * @param page - The page, its action bar drawn.
+ * @returns The inset, in CSS pixels.
  */
-function isMenuGapMove(move: AcmeBoxMove): boolean {
-  if (move.selector !== CODED_HEADER_BOXES[2] || move.to === '(gone)') {
-    return false;
-  }
-  const from = rectOf(move.from);
-  const to = rectOf(move.to);
-  return (
-    Math.abs(Math.abs(to.x - from.x) - 8) < 0.5 &&
-    to.y === from.y &&
-    to.width === from.width &&
-    to.height === from.height
-  );
+function moreInset(page: Page): Promise<number> {
+  return page.evaluate((selector) => {
+    const slot = document.querySelector(selector)!;
+    const box = slot.getBoundingClientRect();
+    const more = Array.from(slot.querySelectorAll('.tm-page-action-bar__more'), (element) =>
+      element.getBoundingClientRect(),
+    ).find((candidate) => candidate.width > 0)!;
+    return getComputedStyle(slot).direction === 'rtl'
+      ? more.left - box.left
+      : box.right - more.right;
+  }, CODED_HEADER_BOXES[1]);
 }
 
 /**
