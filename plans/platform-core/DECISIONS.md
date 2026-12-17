@@ -455,6 +455,8 @@ Ruling (orchestrator): don't quarantine test by test.
 - **Scope:** idempotent GETs only. Leave non-GET APIRequestContext calls as they are, because a POST that reached the server must not be repeated. The quarantined tenant-shell:168 stays quarantined until PC-FB19's log names the cause.
 - **PC-F234 stays open:** its job is the root cause. Once the connection log shows the cause, keep, widen or remove the retry, and un-quarantine.
 
+Addendum (2026-12-17, PC-FB23 CI fixes 3, 8d9a85ff): the same reset hit a direct `page.request.get` of a chunk (home-transfer.spec, CI 50144965612), which D-544 had not covered. The rule now covers every GET the Acme E2E sends through Playwright's request client: `maxRetries: 1` was added to the three `request.get` calls (home-transfer, outgoing-emails, service-worker). POSTs stay unretried. host.log shows the reset came from the client during the TLS handshake, before any request was read, so a retry cannot repeat a request the server already handled. PC-F234 keeps the root cause.
+
 ## D-543 — corePrimaryFirstFrame sits on its line, and lazy-chunk hashes tip it over (2026-12-16)
 
 PC-FB18's integrate (a16f055e) failed CI 49993753632 in all four acme-client jobs on `corePrimaryFirstFrame` at 56.60 over 56.6 (57,958.4 B). PC-FB18 measured byte for byte:
