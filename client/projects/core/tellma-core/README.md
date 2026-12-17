@@ -1262,8 +1262,9 @@ roles behind it (links, "until {time}", filters in mono), a criterion's reason, 
 permissions not in effect, and "Who else has this", a link to the access page on the pair. A search
 matches labels and raw names, a filter shows All, Allowed or Not allowed, and Refresh checks again.
 A language switch renders the rows again with no request. Its body is a chunk of its own; a chunk
-that does not load shows client-outdated (Reload) or offline (Try again, which reloads the page) in
-its place, as do the access page's body and its user picker.
+that does not load shows client-outdated (Reload) or offline (Try again, which reloads the page,
+or, while the browser is offline, keeps the view and says the app is offline) in its place, as do
+the access page's body and its user picker.
 
 `TmAccessPage`, the `access` page at `/{t}/access`, has two tabs whose state the URL holds:
 By permission (`?resource=acme.JournalEntry&action=Post`) picks a pair from a searchable picker and

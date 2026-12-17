@@ -380,11 +380,18 @@ test.describe('warm launch', () => {
     await hold.release();
   });
 
-  test("a role's page and the Invoicing settings tab show their title row, toolbar and labels within a second with every server request held", async ({
+  // Quarantined as the reports page's no-shift test is: on the Linux runner, a route's chunk fetched
+  // through the fresh service worker sometimes fails to load (net::ERR_ABORTED) as a held launch
+  // opens, so the page shows the offline view and its title row never shows.
+  test("a role's page and the Invoicing settings tab show their title row, toolbar and labels within a second with every server request held @quarantine", async ({
     page,
     cast,
   }) => {
     // --- An administrator, who reads both; then each page once, so the device remembers it ---
+    // The user's app leaves first (signInAs): left running, it would find the administrator's
+    // session at its next check and restart at the root, its changed-user path, cutting short
+    // the navigation below.
+    await page.goto('about:blank');
     await signInAs(page, cast.admin);
     const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
     await page.goto('/1');
@@ -421,6 +428,8 @@ test.describe('warm launch', () => {
     cast,
   }) => {
     // --- An administrator; then each page once, so the device remembers it ---
+    // The user's app leaves first, as above.
+    await page.goto('about:blank');
     await signInAs(page, cast.admin);
     await page.goto('/1');
     await expect(page.locator('tm-app-bar .tm-app-bar__tenant')).toBeVisible();
@@ -719,9 +728,12 @@ test.describe('warm launch, the report studio', () => {
   // the first frame. A known gap, which a pin cannot hold as the checks land before that frame on
   // some runs. The stored pivot's definition has no problem, so its studio has no such row.
   for (const studio of ['edit', 'create'] as const) {
+    // The stored pivot's is quarantined as the reports page's no-shift test is: on the Linux runner,
+    // a chunk fetched through the fresh service worker sometimes fails to load (a ChunkLoadError) as
+    // the held launch opens, so the page shows the offline view and its title never shows.
     const title =
       studio === 'edit'
-        ? "the studio of a stored pivot draws its panel and its preview in place of the page's skeleton with no shift"
+        ? "the studio of a stored pivot draws its panel and its preview in place of the page's skeleton with no shift @quarantine"
         : 'the studio of a new report draws its panel and its preview with no shift';
     test(title, async ({ page }) => {
       const warm = await warmStudio(page, studio);

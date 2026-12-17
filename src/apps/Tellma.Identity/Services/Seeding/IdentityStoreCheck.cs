@@ -81,6 +81,17 @@ namespace Tellma.Identity.Services.Seeding
                             + "ApplyMigrations off and migrate the store outside the host.");
                 }
 
+                // An existing store whose history has diverged from the engine's is refused before
+                // anything is applied, as the migrator refuses it.
+                if (exists
+                    && IdentityMigrationHistory.Divergence(
+                        [.. await database.GetAppliedMigrationsAsync(cancellationToken)],
+                        [.. database.GetMigrations()],
+                        databaseName) is { } divergence)
+                {
+                    throw new IdentityStoreCheckException("The identity store check failed: " + divergence);
+                }
+
                 IdentityStoreCheckLog.ApplyingMigrations(logger, databaseName);
                 await database.MigrateAsync(cancellationToken);
 

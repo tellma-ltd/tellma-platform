@@ -169,7 +169,8 @@ namespace Tellma.Core.Migrator.Commands
             await using (var migrations = CatalogDbContext.Create(catalog.ConnectionString))
             {
                 migrations.Database.SetCommandTimeout(bounds.MigrationCommandTimeout);
-                applied = (await migrations.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false)).Count();
+                // A history the migrator's migrations do not continue is refused before anything runs.
+                applied = (await MigrationHistory.PendingAsync(migrations.Database, database.Name, cancellationToken).ConfigureAwait(false)).Count;
                 await migrations.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
                 grants = ApplicationGrants.ForCatalog(migrations.Model, context.InProcIdentity);
             }

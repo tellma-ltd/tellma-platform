@@ -31,19 +31,34 @@
  *                              root that path would make too long moves to the
  *                              user's temporary directory
  *   TELLMA_E2E_PROVISION       live tenants to provision after the migration,
- *                              as `<id>=<name>` pairs separated by semicolons
+ *                              as `<id>=<name>` pairs separated by semicolons;
+ *                              `<id>=<name>|<email>|<subject>` names the
+ *                              tenant's first administrator (Development only)
+ *   TELLMA_E2E_CONTROL_PLANE   a file the host writes the Migrator's settings
+ *                              to, so the suite's own helpers can change a
+ *                              tenant's state as an operator would; unset, no
+ *                              such file is written
  *
  * On a server that outlives the run (LocalDB or a named one) the databases
  * are kept between runs, named Tellma.<deployment>.<DB_SUFFIX from .dev-ports.local>.acme.*,
- * so a rerun migrates nothing and keeps its signed-in states. A container is
- * fresh every run, and so are the states. The host exits when Playwright
+ * so a rerun migrates nothing and keeps its signed-in states. A kept database
+ * migrated before a migration was rewritten is one the migrator refuses: the
+ * host then stops with the names of this run's databases to drop, and drops
+ * none itself. A container is fresh every run, and so are the states. The host exits when Playwright
  * stops it, and takes the web host and the container with it.
  *
  * Usage: node host/acme-e2e-host.mjs   (Playwright's webServer runs it)
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,6 +71,7 @@ import {
   processAlive,
   staleContainers,
 } from './containers.mjs';
+import { staleDatabases } from './stale-databases.mjs';
 import { parseEnv } from 'node:util';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -185,6 +201,7 @@ try {
       ],
       settings,
       command[0],
+      (output) => staleDatabases(output, sql, [1, 2, ...provisions.map((tenant) => tenant.id)]),
     );
   log(`migrating ${sql.catalogName}`);
   await migrator([], ['migrate']);
@@ -194,10 +211,43 @@ try {
   // active, and changes nothing. The migrate above built the Migrator, so these runs skip the build.
   for (const tenant of provisions) {
     log(`provisioning tenant ${tenant.id}, "${tenant.name}"`);
+    const administrator = tenant.admin
+      ? ['--admin-email', tenant.admin.email, '--admin-subject', tenant.admin.subject]
+      : [];
     await migrator(
       ['--no-build'],
-      ['provision', '--tenant', String(tenant.id), '--name', tenant.name, '--category', 'Live'],
+      [
+        'provision',
+        '--tenant',
+        String(tenant.id),
+        '--name',
+        tenant.name,
+        '--category',
+        'Live',
+        ...administrator,
+      ],
     );
+  }
+
+  // --- The suite's control plane: the Migrator's settings, for its helpers' operator commands ---
+  // Only a run whose configuration names the file gets one; the web host offers no such route.
+  const controlPlane = process.env['TELLMA_E2E_CONTROL_PLANE'];
+  if (controlPlane) {
+    mkdirSync(dirname(controlPlane), { recursive: true });
+    writeFileSync(
+      controlPlane,
+      JSON.stringify(
+        {
+          project: join(acmeSrc, 'Tellma.Distro.Acme.Migrator'),
+          configuration,
+          cwd: repoRoot,
+          env: settings,
+        },
+        null,
+        2,
+      ),
+    );
+    cleanups.push(() => rmSync(controlPlane, { force: true }));
   }
 
   // --- The web host, serving the built app with the mail drop as its email transport ---
@@ -274,7 +324,7 @@ try {
 /**
  * The SQL Server the run uses, and the names and settings of its databases.
  *
- * @returns {Promise<{ catalog: string, catalogName: string, profile: string, prefix: string, fresh: boolean }>}
+ * @returns {Promise<{ catalog: string, catalogName: string, profile: string, prefix: string, server: string, fresh: boolean }>}
  */
 async function bringUpSql() {
   const choice =
@@ -394,6 +444,8 @@ function databases(server, credential, base, fresh) {
     // The platform's startup check wants every credential profile to cap its pool.
     profile: [credential, 'Max Pool Size=20'].filter(Boolean).join(';'),
     prefix: base,
+    // The server as a SQL client names it, for the commands a refused kept database's message gives.
+    server: server.replace(/^[^=]*=\s*/, ''),
     fresh,
   };
 }
@@ -467,8 +519,9 @@ function buildClient() {
 /**
  * The live tenants TELLMA_E2E_PROVISION names, failing the host when it is malformed.
  *
- * @param {string} text `<id>=<name>` pairs separated by semicolons, or nothing.
- * @returns {{ id: number, name: string }[]} The tenants, in the order given.
+ * @param {string} text `<id>=<name>` pairs separated by semicolons, each optionally followed by
+ *   `|<email>|<subject>`, its first administrator; or nothing.
+ * @returns {{ id: number, name: string, admin?: { email: string, subject: string } }[]} The tenants, in the order given.
  */
 function parseProvisions(text) {
   return text
@@ -476,15 +529,18 @@ function parseProvisions(text) {
     .map((pair) => pair.trim())
     .filter((pair) => pair.length > 0)
     .map((pair) => {
-      const match = /^(\d{1,3})\s*=\s*(\S.*)$/.exec(pair);
+      const match = /^(\d{1,3})\s*=\s*([^|]*\S)\s*(?:\|\s*([^|\s]+)\s*\|\s*([^|\s]+)\s*)?$/.exec(
+        pair,
+      );
       const id = match ? Number(match[1]) : 0;
       // The migrator takes a requested id in 1-999; 1 and 2 are the seed's tenants.
       if (!match || id < 3) {
         fail(
-          `TELLMA_E2E_PROVISION holds '${pair}'; each pair is <id>=<name>, with an id from 3 to 999.`,
+          `TELLMA_E2E_PROVISION holds '${pair}'; each pair is <id>=<name>, or <id>=<name>|<email>|<subject>, with an id from 3 to 999.`,
         );
       }
-      return { id, name: match[2].trim() };
+      const name = match[2].trim();
+      return match[3] ? { id, name, admin: { email: match[3], subject: match[4] } } : { id, name };
     });
 }
 
@@ -495,18 +551,33 @@ function parseProvisions(text) {
  * @param {string[]} args Its arguments.
  * @param {Record<string, string>} env Variables over the host's own.
  * @param {string} [what] What the command does, for the failure's message; its last argument by default.
+ * @param {(output: string) => string} [explain] Explains a failure from the command's output, or returns nothing.
  */
-function run(command, args, env, what = args.at(-1)) {
+function run(command, args, env, what = args.at(-1), explain = () => '') {
   return new Promise((settle) => {
     const child = spawn(command, args, {
       cwd: repoRoot,
       env: { ...process.env, ...env },
-      stdio: 'inherit',
+      stdio: ['inherit', 'pipe', 'pipe'],
+    });
+
+    // --- The output goes on to the host's own, and is kept for the failure's explanation ---
+    let output = '';
+    child.stdout.on('data', (chunk) => {
+      output += chunk;
+      process.stdout.write(chunk);
+    });
+    child.stderr.on('data', (chunk) => {
+      output += chunk;
+      process.stderr.write(chunk);
     });
     child.on('error', (error) => fail(`${command} did not start: ${error.message}`));
-    child.on('exit', (code, signal) => {
+    child.on('close', (code, signal) => {
       if (code !== 0) {
-        fail(`${command} ${what} failed (${signal ?? code}).`);
+        const explanation = explain(output);
+        fail(
+          `${command} ${what} failed (${signal ?? code}).${explanation ? ` ${explanation}` : ''}`,
+        );
       }
       settle();
     });

@@ -20,6 +20,13 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>The seed tenant that alone holds <see cref="SandboxOnly" />: Acme's sandbox of tenant 1.</summary>
         public const int SandboxTenantId = 2;
 
+        /// <summary>
+        ///     The tenant that holds <see cref="StateTester" /> and no other individual: the browser
+        ///     suite's host provisions it, with the state tester as its first administrator, for the
+        ///     flows that change a tenant's state, which no other flow's principal may see.
+        /// </summary>
+        public const int StateTenantId = 9;
+
         /// <summary>The name of the service account every development tenant holds, a member of the <c>Sales</c> role without credentials.</summary>
         public const string ServiceAccountName = "Acme Integration";
 
@@ -152,6 +159,14 @@ namespace Tellma.Distro.Acme.Development
             "access@localhost", "00000000-0000-0000-0000-000000000026", "Access Tester", "مختبر الصلاحيات");
 
         /// <summary>
+        ///     An administrator of <see cref="StateTenantId" /> and of no other tenant, whom only the
+        ///     end-to-end flows that change that tenant's state sign in as, so no other flow's tenant
+        ///     picker or pages see the tenant or its state move.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal StateTester = new(
+            "state@localhost", "00000000-0000-0000-0000-000000000027", "State Tester", "مختبر الحالة");
+
+        /// <summary>
         ///     A member of the <c>InvoiceApprovers</c> role in every development tenant whom only the
         ///     English end-to-end flows of the assignments sign in as: the user who hands an invoice on,
         ///     so the toasts and badges those flows read move for their own hand-offs alone.
@@ -185,7 +200,7 @@ namespace Tellma.Distro.Acme.Development
         [
             SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, TabsTester, SessionEnglish, SessionArabic,
             StewardEnglish, StewardArabic, AuditorEnglish, AuditorArabic, AssignerEnglish, AssigneeEnglish, AssignerArabic, AssigneeArabic,
-            ExpiringEnglish, ExpiringArabic, AccessTester,
+            ExpiringEnglish, ExpiringArabic, AccessTester, StateTester,
         ];
     }
 

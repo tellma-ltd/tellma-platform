@@ -386,6 +386,56 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-544 — Socket hang-ups in harness fetches: retry ECONNRESET once now (2026-12-17)
+
+PC-F234's third sighting is PC-FB18 CI 50015918163 on 378a3686: layout-shift.spec:177 (chromium-ar) failed with `route.fetch: socket hang up` on a static `GET chunk-….js` in support/acme.ts:501's chunk-holding route.
+- The first two sightings were an APIRequestContext POST and a route.fetch GET.
+- All three go from Playwright's own Node HTTP client to Kestrel, not from the browser. The product never takes this path.
+- PC-FB19's Kestrel connection logging, which would prove the idle-close theory, is queued behind PC-FB18. That is the batch this flake keeps red.
+
+Ruling (orchestrator): don't quarantine test by test.
+- **Fix now:** pass Playwright's `maxRetries: 1` on the harness's route.fetch calls. Playwright retries only ECONNRESET network errors, which is the exact failure, and a socket that never answered can't have side effects.
+- **Scope:** idempotent GETs only. Leave non-GET APIRequestContext calls as they are, because a POST that reached the server must not be repeated. The quarantined tenant-shell:168 stays quarantined until PC-FB19's log names the cause.
+- **PC-F234 stays open:** its job is the root cause. Once the connection log shows the cause, keep, widen or remove the retry, and un-quarantine.
+
+## D-543 — corePrimaryFirstFrame sits on its line, and lazy-chunk hashes tip it over (2026-12-16)
+
+PC-FB18's integrate (a16f055e) failed CI 49993753632 in all four acme-client jobs on `corePrimaryFirstFrame` at 56.60 over 56.6 (57,958.4 B). PC-FB18 measured byte for byte:
+- **Base 31abc228:** 57,956 B locally.
+- **The branch:** 57,958 B locally; CI's figure must be 57,959–57,963 B.
+- **The primary's code is byte-identical** (174,336 B raw) on both. The only differences are 60 hashed lazy-chunk names that the primary imports. PC-FB18 changed two lazy chunks, so their hashes changed, and different hash characters compress differently by a few bytes.
+- PC-FB21 measured the unchanged base at 57,959 B on its machine, already over.
+
+So the line no longer has room for hash noise. Every batch that changes any lazy chunk the primary names can go red on it by chance.
+
+Ruling (orchestrator):
+- Don't raise the line: D-537 asks Ahmad whether this budget gets room, and hash slack is not a spec'd addition under D-031.
+- Don't land "when the hashes happen to come in under". That gates by luck.
+- Take real savings in the primary instead, with no behaviour change: dead code, duplicated literals, an import that pulls more than it uses, or a primary string that belongs in a lazy table.
+  - Target at least 100 B gzip of headroom, so hash churn of ±10 B can't tip it.
+  - It lands in PC-FB18's next CI-fix commit, and a reviewer checks it like any other change.
+- If under 20 B can be found without a behaviour change, PC-FB18 stops. I then put the line to Ahmad with D-537.
+
+Addendum (PC-FB18 CI fixes, 32c24fbb): nine development-only checks in tm-http-api.ts and tm-urls.ts now test `ngDevMode` first, so production builds drop them. The primary went from 57,957 B to 57,531 B, 427 B under the line; Acme corePrimaryFirstFrame is 56.18 and core '.' 57.74 of 58.2. A separate reviewer checks that none of the nine was a real production guard.
+
+Process note: the brief's prettier-compare command (`npx prettier`, from D-528's stash alternative) made npx fetch prettier 3.10.3 from the npm registry into the npm cache, because prettier isn't installed at the slot root. No repo file changed. Briefs now say `cd <slot>/client && git show HEAD:<path> | pnpm exec prettier --stdin-filepath <path>` and forbid npx.
+
+## D-542 — A third Linux shard for the Acme browser suite (2026-12-16)
+
+- **The red run.** PC-FB15's CI 49937546010 (9b156415) lost acme-client shard 2 to the 22-minute global timeout: 369 passed, 2 interrupted, 10 did not run. Nothing failed an assertion.
+- **The cause.** The runner was slow; the suite did not grow. Comparing each spec and project pair with the same test count, the red run was 1.49x slower than the branch's previous run (median of 84 pairs) and 1.71x slower than PC-FB16's green 49908178935. The summed test time was 2,404 s against 1,447 s. Shard 1 was slow in the same run too. The batch added no e2e time to shard 2.
+- **Why not the timeout.** D-489 already raised it from 17 to 22 minutes for the same kind of slow runner, and PC-F167 split the suite into two shards. Shard 2 now takes about 15.5 minutes on a normal runner, so any runner 1.5x slower trips the limit. PROCESS §5.3 forbids re-running to get green.
+- **My ruling.** acme-client becomes a three-shard Linux matrix, landing in PC-FB15's CI fixes 2. The 22-minute timeout and the step and job limits stay. The cost is one more Linux runner per run; the gain is about a third more room in each shard.
+- **First three-shard run.** CI 49942804312 on c19d2a6e went green. The suite times were 13.6, 15.9 and 13.8 minutes for 256, 253 and 254 tests. Each shard holds about two thirds of the old tests, yet the times barely fell. So per-shard fixed costs (host start, warm-ups) dominate, or the runners are still slow today. Headroom is now about 6 minutes, and I will watch the next runs.
+
+## D-541 — Ahmad's rulings on D-538 and D-539: /details to 29.5, /search to 32 (2026-12-16)
+
+Ahmad, verbatim: "Raise `/details` to 29.5" and "Raise `/search` to 32".
+
+- **D-538 closed.** `@tellma/core/details` may rise from 29.25 to 29.5 KB, which gives about 250 B of working room. PC-F146's progress-bar binding (13 B) can land. PC-FB15 applies the raise if its integrate needs it; otherwise the batch that carries PC-F146 applies it. Either way it gets a budgetNotes entry.
+- **D-539 closed for `/search`.** `@tellma/core/search` may rise from 31.5 to 32 KB, so PC-F225's error view (31.87 KB measured) fits. The raise lands with PC-F225.
+- **Acme searchRoute.** I asked whether Acme's `searchRoute` budget (121, about 120.8 measured) may rise to 121.5 if PC-F225 needs it. Ahmad, verbatim: "Yes, to 121.5". The batch that carries PC-F225 raises it only if needed, with a budget note.
+
 ## D-540 — PC-FB18: `./reports` raised to 20.5 for the placeholder below sm (2026-12-16)
 
 - **The overrun.** PC-F229 sizes the report host's parameter-band placeholder per breakpoint, so the output no longer moves when the compact bar loads below sm. It takes `./reports` from 20.29 KB to 20.33 KB against its 20.3 ceiling.
@@ -508,6 +558,9 @@ While recording PC-B11, the orchestrator ran `git stash list`, with its output d
 Addendum: PC-F222's implementer reported the same slip in slot pc-f4: a read-only `git stash list` tacked onto a prettier command. It too changed nothing and was self-reported.
 
 - 2026-12-16, PC-FB18 Review 1: the reviewer ran `gh api` twice to read upstream vitest-dev/vitest#12304. The permission check denied both, and the reviewer stopped as briefed. I told it to finish without the upstream comparison and to record that gap. I suggested no other route to upstream.
+- 2026-12-16, PC-FB19 impl: the implementer ran `git stash` once by mistake. It restored its files from the stash commit with `git checkout a980e6ba -- <files>` and ran no other stash command. The entry a980e6ba ("WIP on pc/PC-FB19") stays in the shared refs/stash. D-444 forbids every stash command, so neither I nor an agent drops it; Ahmad may drop it.
+- 2026-12-16, PC-FB15 CI fixes: a prettier-comparison command ended in `git stash 2>/dev/null` by mistake and stashed two uncommitted edits. The agent re-applied them from its scratch scripts and ran no other stash command. The entry "WIP on pc/PC-FB15: 9826d700" stays in the shared refs/stash beside a980e6ba. Neither I nor an agent drops either one (D-444); Ahmad may. That makes three stash slips today, so stash is now a recurring agent habit. I am adding an explicit reminder to every brief and resume message.
+- 2026-12-16, PC-FB20 impl: a stray `git stash` ran at the end of a prettier check, the same shape as PC-FB15's slip, even though the rule now heads every brief. The agent restored the files with `git restore --source=40949725...` and ran no other stash command. The entry 40949725 ("WIP on pc/PC-FB20: 214e850b") is in the shared stash, the third left there today; Ahmad may drop them. The likely habit is stashing to compare prettier's output before and after a change. From now on, briefs say how to do that without stash: `git show HEAD:<path> | npx prettier --stdin-filepath <path>`, or copy files to the scratch folder.
 
 ## D-527 — PC-B11 batch review: deviations and one budget question (questions for Ahmad)
 

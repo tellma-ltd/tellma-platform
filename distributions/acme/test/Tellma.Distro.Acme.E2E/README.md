@@ -19,18 +19,19 @@ Tellma.Distro.Acme.E2E/
 ├── scripts/host-port.mjs    # the host's port: the worktree's pinned one, or one the OS assigns
 ├── host/acme-e2e-host.mjs   # SQL Server, migrate, provision, client build, the web host
 ├── host/containers.mjs      # which SQL Server containers a starting run may remove, and its tests
+├── host/stale-databases.mjs # what the host says when the Migrator refuses a kept database, and its tests
 ├── support/acme.ts          # the fixture (the CSP and page watches), the casts and texts, shared page probes
 ├── support/attention.ts     # the bell, the tray, their panels, toasts and banners; served summaries, verbs and hub events
 ├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
 ├── support/search.ts        # the search pages' texts, parts, waits, boxes and keyboard helpers
 ├── support/details.ts       # the details pages' texts, parts, records and reads
 ├── support/admin.ts         # the admin pages' texts, the steward's passkey and step-up saves, the mail drop
-├── support/session.ts       # the session testers' sign-in, renewed with a code when the kept one fails
 ├── support/support.ts       # the support tools' texts, the fake screen capture, the ways into the support dialog
 ├── support/transfer.ts      # the search page's Export and Import: texts, controls, the dialog, the imported customers, background starts
 ├── support/emails.ts        # the outgoing email page's routed email: its body's traps, the held read, the frame's probes
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 ├── support/tabs.ts          # the flows over several tabs: hub watches, dropped events, the hub lock, syncs, tab controls, real tabs
+├── support/tenant-state.ts  # the state tests' tenant, and its state set through the Migrator as an operator would
 ├── support/reports.ts       # the report pages' and the studio's texts, parts, saves, drags, menus, runs and telemetry
 ├── support/dashboards.ts    # the dashboard pages' texts, parts and editor; saved dashboards; tile runs held, failed and recorded
 ├── smoke/                   # the smoke's flow and the tenant it provisions
@@ -136,8 +137,20 @@ nightly tier, each after the browser suite.
    them (error MSB4166). Then each live tenant `TELLMA_E2E_PROVISION` names, as `<id>=<name>`
    pairs separated by semicolons (ids from 3, past the seed's), goes through the Migrator's
    `provision --tenant <id> --name <name> --category Live`, administered by the seed's
-   administrator with Acme's development data; a rerun on kept databases finds it provisioned and
-   changes nothing.
+   administrator with Acme's development data, or by the administrator a pair names as
+   `<id>=<name>|<email>|<subject>` (`--admin-email`, `--admin-subject`); a rerun on kept databases
+   finds it provisioned and changes nothing. The browser suite's configuration adds the state
+   tests' tenant, 9, "Acme State", administered by `state@localhost`, whom Acme's development data
+   makes its only individual, so no other principal's picker or pages list it. With
+   `TELLMA_E2E_CONTROL_PLANE` set, which the browser suite's configuration alone sets, the host
+   then writes the Migrator's settings to that file (`.artifacts/control-plane.json`) and removes it
+   when it stops: `setTenantState` in `support/tenant-state.ts` runs the Migrator's `set-state` on
+   the state tests' tenant with them, as an operator would. The web host offers no such route. Kept databases migrated before a migration was rewritten (the migrations are
+   squashed while nothing is deployed) are refused by the Migrator, which names each database whose
+   migration history has diverged and changes none of them; the host then stops with the names of
+   this run's databases (`Tellma.<deployment>.<DB_SUFFIX>.acme.*`, catalog last) and the `sqlcmd`
+   command that drops them. It drops nothing itself, and no other database is this run's
+   (`host/stale-databases.mjs`, tested by `run test`).
 4. **The web host.** `dotnet run --no-launch-profile` of `Tellma.Distro.Acme.Web` (so the SPA proxy
    is off) with `--webroot` set to the built app and `Tellma__PublicOrigin` set to the host's own
    origin, which also moves the in-process identity authority. Email goes to the **development mail
@@ -200,12 +213,11 @@ the development host on `ACME_WEB` or with another worktree.
   as, so their hand-offs move no other flow's badges or toasts. The session testers are the only principals whose identity sessions a flow ends or steps up
   (`session.spec.ts` signs out as the cast's user but answers the identity engine's end-session
   itself): `session-sign-out.spec.ts` signs in as the project's tester and runs serially, so a
-  sign-out that ends the tester's sessions everywhere ends no other flow's. A tester signed out everywhere cannot sign in again with its kept
-  sign-in (a known gap the file pins), so only the file's last flow completes a sign-out. The
-  global setup's sign-in of the Arabic tester and the file's first sign-in drop a kept sign-in that
-  fails and sign in again with an email code (`signInFreshOnFailure` in `support/session.ts`), so
-  the file's flows run on a kept database as on a fresh one; the file's later sign-ins use the kept
-  one as it stands, so a flow that ends the session early fails the next. A fresh host's run asks
+  sign-out that ends the tester's sessions everywhere ends no other flow's. The identity engine refuses a signed-out session's cookie
+  wherever a browser kept it, so a tester's kept sign-in that a sign-out ended sends the next
+  sign-in to the engine's sign-in page, and the harness signs in again with an email code: the
+  file's flows run on a kept database as on a fresh one, and its last flow checks that refusal
+  with a cookie it kept itself. A fresh host's run asks
   the identity engine for one code per principal it signs in, all from one loopback address, so
   the host raises the engine's Development-only cap of codes per address an hour from ten to 200.
   The stewards, administrators of tenants 1 and 2, one per project (`cast.steward`), are the only
@@ -317,8 +329,11 @@ the development host on `ACME_WEB` or with another worktree.
   connected tab of that principal through the hub; a flow whose steward changes a user's roles
   or memberships signs in as the access tester, whom no other flow's access depends on, and gives
   a membership a window shorter than any editor offers with `shortenWindow` in
-  `support/admin.ts`. `dropHubEvents` drops chosen events from the hub's frames before the page
-  hears them, so a flow sees what the leader's polls alone keep current. These flows run in the
+  `support/admin.ts`. The flow in which an operator sets a tenant ReadOnly signs in as
+  `state@localhost` on the state tests' tenant, starts it Active, sets it ReadOnly with
+  `setTenantState` and restores it in a `finally`, so no other flow sees the state move; its
+  `@perf` twin also holds the change to 15 s. `dropHubEvents` drops chosen events from the hub's
+  frames before the page hears them, so a flow sees what the leader's polls alone keep current. These flows run in the
   English project alone: no language changes the election, the hub, the bus or the store.
 - The attention flows (spec 0028) take their parts from `support/attention.ts`: the bell's and the
   tray's buttons, counters and panels, the toasts and the banner row, the texts they match in both

@@ -19,14 +19,17 @@ namespace Tellma.Identity.Services.Sessions
     /// </summary>
     public interface ISessionRegistry
     {
-        /// <summary>Creates or refreshes a session row at interactive sign-in.</summary>
+        /// <summary>
+        ///     Creates or refreshes a session row at interactive sign-in. A session that has ended
+        ///     stays ended: its row is left as it is, and the caller starts a new session instead.
+        /// </summary>
         /// <param name="sid">The session identifier.</param>
         /// <param name="userId">The signed-in user.</param>
         /// <param name="userAgent">The browser's user-agent, truncated for display.</param>
         /// <param name="ipAddress">The observed client IP.</param>
         /// <param name="cancellationToken">Aborts the operation.</param>
-        /// <returns>A task that completes when the row is stored.</returns>
-        Task UpsertSessionAsync(string sid, string userId, string? userAgent, string? ipAddress, CancellationToken cancellationToken);
+        /// <returns>True when the session is active; false when it has ended, and nothing was stored.</returns>
+        Task<bool> UpsertSessionAsync(string sid, string userId, string? userAgent, string? ipAddress, CancellationToken cancellationToken);
 
         /// <summary>
         ///     Records that a client obtained tokens under a session (fan-out target list), and the
@@ -84,6 +87,16 @@ namespace Tellma.Identity.Services.Sessions
         /// <param name="cancellationToken">Aborts the operation.</param>
         /// <returns>A task that completes when the acknowledgment is stored.</returns>
         Task MarkNotifiedAsync(string sid, string clientId, CancellationToken cancellationToken);
+
+        /// <summary>
+        ///     Whether a session is in the store and has not ended: the check every use of a session
+        ///     cookie makes, so a cookie kept past a sign-out, a "sign out everywhere" or the prune of
+        ///     its session no longer signs anyone in.
+        /// </summary>
+        /// <param name="sid">The session identifier.</param>
+        /// <param name="cancellationToken">Aborts the operation.</param>
+        /// <returns>True when the session is active; false when it has ended or its row is gone.</returns>
+        Task<bool> IsActiveAsync(string sid, CancellationToken cancellationToken);
 
         /// <summary>
         ///     Records that an active session was just observed at the authority, so its idle
