@@ -386,6 +386,22 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-542 — A third Linux shard for the Acme browser suite (2026-12-16)
+
+- **The red run.** PC-FB15's CI 49937546010 (9b156415) lost acme-client shard 2 to the 22-minute global timeout: 369 passed, 2 interrupted, 10 did not run. Nothing failed an assertion.
+- **The cause.** The runner was slow; the suite did not grow. Comparing each spec and project pair with the same test count, the red run was 1.49x slower than the branch's previous run (median of 84 pairs) and 1.71x slower than PC-FB16's green 49908178935. The summed test time was 2,404 s against 1,447 s. Shard 1 was slow in the same run too. The batch added no e2e time to shard 2.
+- **Why not the timeout.** D-489 already raised it from 17 to 22 minutes for the same kind of slow runner, and PC-F167 split the suite into two shards. Shard 2 now takes about 15.5 minutes on a normal runner, so any runner 1.5x slower trips the limit. PROCESS §5.3 forbids re-running to get green.
+- **My ruling.** acme-client becomes a three-shard Linux matrix, landing in PC-FB15's CI fixes 2. The 22-minute timeout and the step and job limits stay. The cost is one more Linux runner per run; the gain is about a third more room in each shard.
+- **First three-shard run.** CI 49942804312 on c19d2a6e went green. The suite times were 13.6, 15.9 and 13.8 minutes for 256, 253 and 254 tests. Each shard holds about two thirds of the old tests, yet the times barely fell. So per-shard fixed costs (host start, warm-ups) dominate, or the runners are still slow today. Headroom is now about 6 minutes, and I will watch the next runs.
+
+## D-541 — Ahmad's rulings on D-538 and D-539: /details to 29.5, /search to 32 (2026-12-16)
+
+Ahmad, verbatim: "Raise `/details` to 29.5" and "Raise `/search` to 32".
+
+- **D-538 closed.** `@tellma/core/details` may rise from 29.25 to 29.5 KB, which gives about 250 B of working room. PC-F146's progress-bar binding (13 B) can land. PC-FB15 applies the raise if its integrate needs it; otherwise the batch that carries PC-F146 applies it. Either way it gets a budgetNotes entry.
+- **D-539 closed for `/search`.** `@tellma/core/search` may rise from 31.5 to 32 KB, so PC-F225's error view (31.87 KB measured) fits. The raise lands with PC-F225.
+- **Acme searchRoute.** I asked whether Acme's `searchRoute` budget (121, about 120.8 measured) may rise to 121.5 if PC-F225 needs it. Ahmad, verbatim: "Yes, to 121.5". The batch that carries PC-F225 raises it only if needed, with a budget note.
+
 ## D-540 — PC-FB18: `./reports` raised to 20.5 for the placeholder below sm (2026-12-16)
 
 - **The overrun.** PC-F229 sizes the report host's parameter-band placeholder per breakpoint, so the output no longer moves when the compact bar loads below sm. It takes `./reports` from 20.29 KB to 20.33 KB against its 20.3 ceiling.
@@ -508,6 +524,8 @@ While recording PC-B11, the orchestrator ran `git stash list`, with its output d
 Addendum: PC-F222's implementer reported the same slip in slot pc-f4: a read-only `git stash list` tacked onto a prettier command. It too changed nothing and was self-reported.
 
 - 2026-12-16, PC-FB18 Review 1: the reviewer ran `gh api` twice to read upstream vitest-dev/vitest#12304. The permission check denied both, and the reviewer stopped as briefed. I told it to finish without the upstream comparison and to record that gap. I suggested no other route to upstream.
+- 2026-12-16, PC-FB19 impl: the implementer ran `git stash` once by mistake. It restored its files from the stash commit with `git checkout a980e6ba -- <files>` and ran no other stash command. The entry a980e6ba ("WIP on pc/PC-FB19") stays in the shared refs/stash. D-444 forbids every stash command, so neither I nor an agent drops it; Ahmad may drop it.
+- 2026-12-16, PC-FB15 CI fixes: a prettier-comparison command ended in `git stash 2>/dev/null` by mistake and stashed two uncommitted edits. The agent re-applied them from its scratch scripts and ran no other stash command. The entry "WIP on pc/PC-FB15: 9826d700" stays in the shared refs/stash beside a980e6ba. Neither I nor an agent drops either one (D-444); Ahmad may. That makes three stash slips today, so stash is now a recurring agent habit. I am adding an explicit reminder to every brief and resume message.
 
 ## D-527 — PC-B11 batch review: deviations and one budget question (questions for Ahmad)
 
