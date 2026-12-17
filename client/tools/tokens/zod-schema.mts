@@ -125,6 +125,7 @@ export const tmTokensZodSchema = z.object({
       labelGapSm: value,
       labelGapLg: value,
       labelFontSize: value,
+      labelLineHeight: value,
       hintFontSize: value,
       errorIconSize: value,
       optionHeight: value,

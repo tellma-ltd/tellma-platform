@@ -22,9 +22,11 @@ using Tellma.Core.AspNetCore.Hosting;
 using Tellma.Core.Email;
 using Tellma.Core.Testing.Email;
 using Tellma.Identity.Data;
+using Tellma.Identity.Data.Entities;
 using Tellma.Identity.Services.Audit;
 using Tellma.Identity.Services.BackchannelLogout;
 using Tellma.Identity.Services.Email;
+using Tellma.Identity.Services.Sessions;
 using Tellma.Testing.WebHost;
 
 namespace Tellma.Core.AspNetCore.Tests.Hosting
@@ -157,7 +159,7 @@ namespace Tellma.Core.AspNetCore.Tests.Hosting
         public async Task An_engine_sign_in_alone_does_not_authenticate_the_platform_s_session_surfaces()
         {
             // --- A sign-in cookie the engine itself accepts ---
-            string cookie = fixture.EngineCookie(new Claim(ClaimTypes.NameIdentifier, "sub-1"), new Claim("sub", "sub-1"));
+            string cookie = fixture.EngineCookie("sid-1", new Claim(ClaimTypes.NameIdentifier, "sub-1"), new Claim("sub", "sub-1"));
             await using (AsyncServiceScope scope = fixture.Test.Services.CreateAsyncScope())
             {
                 DefaultHttpContext probe = new() { RequestServices = scope.ServiceProvider };
@@ -177,7 +179,7 @@ namespace Tellma.Core.AspNetCore.Tests.Hosting
         public async Task The_engine_s_sign_out_page_ends_the_engine_s_session_when_a_platform_session_is_also_present()
         {
             // --- The engine's sign-in and the platform's session, both held by one browser ---
-            string cookies = fixture.EngineCookie(new Claim(ClaimTypes.NameIdentifier, "sub-2"), new Claim("sid", "sid-2"))
+            string cookies = fixture.EngineCookie("sid-2", new Claim(ClaimTypes.NameIdentifier, "sub-2"))
                 + "; " + fixture.Test.Cookie();
 
             // --- The page's form and its antiforgery cookie ---
@@ -275,14 +277,22 @@ namespace Tellma.Core.AspNetCore.Tests.Hosting
             /// <summary>The sessions the engine's sign-out ended.</summary>
             internal RecordingLogoutService Logouts { get; } = new();
 
-            /// <summary>A sign-in cookie the engine accepts, for a principal of the given claims, issued now.</summary>
-            /// <param name="claims">The principal's claims.</param>
+            /// <summary>The engine's sessions, without its database: the ones this suite started are active.</summary>
+            internal InMemorySessionRegistry Sessions { get; } = new();
+
+            /// <summary>
+            ///     A sign-in cookie the engine accepts, issued now, for a principal of the given claims in
+            ///     a session the engine holds as active, as every cookie of its sign-in names one.
+            /// </summary>
+            /// <param name="sid">The session the cookie belongs to.</param>
+            /// <param name="claims">The principal's other claims.</param>
             /// <returns>The cookie, as a <c>Cookie</c> header carries it.</returns>
-            internal string EngineCookie(params Claim[] claims)
+            internal string EngineCookie(string sid, params Claim[] claims)
             {
                 CookieAuthenticationOptions engine = Test.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
                 DateTimeOffset now = Test.Time.GetUtcNow();
-                ClaimsPrincipal principal = new(new ClaimsIdentity(claims, IdentityConstants.ApplicationScheme));
+                Sessions.Start(sid);
+                ClaimsPrincipal principal = new(new ClaimsIdentity([.. claims, new Claim("sid", sid)], IdentityConstants.ApplicationScheme));
                 string value = engine.TicketDataFormat.Protect(new AuthenticationTicket(
                     principal,
                     new AuthenticationProperties { IssuedUtc = now, ExpiresUtc = now.AddHours(1) },
@@ -315,6 +325,11 @@ namespace Tellma.Core.AspNetCore.Tests.Hosting
                         Capture = services.AddCapturingEmail(CapturingEmailMode.Transport);
                         services.RemoveAll<IEmailDispatchRecorder>();
                         _ = services.AddSingleton<IEmailDispatchRecorder>(Recorder);
+
+                        // The session store every use of the engine's sign-in cookie reads, which
+                        // needs the database, held in memory.
+                        services.RemoveAll<ISessionRegistry>();
+                        _ = services.AddSingleton<ISessionRegistry>(Sessions);
 
                         // The sign-out's fan-out and audit, which need the database, recorded or dropped.
                         services.RemoveAll<IBackchannelLogoutService>();
@@ -367,6 +382,83 @@ namespace Tellma.Core.AspNetCore.Tests.Hosting
             public Task TerminateAllSessionsAsync(string subject, CancellationToken cancellationToken)
             {
                 return Task.CompletedTask;
+            }
+        }
+
+        /// <summary>
+        ///     The engine's session store, without its database: a session the suite or a sign-in
+        ///     started is active until it is terminated, and an ended session never resumes.
+        /// </summary>
+        internal sealed class InMemorySessionRegistry : ISessionRegistry
+        {
+            /// <summary>Every session started, by identifier: true while it is active, false once it has ended.</summary>
+            private readonly ConcurrentDictionary<string, bool> _active = new(StringComparer.Ordinal);
+
+            /// <summary>Holds a session as active.</summary>
+            /// <param name="sid">The session's identifier.</param>
+            public void Start(string sid)
+            {
+                _active[sid] = true;
+            }
+
+            /// <inheritdoc />
+            public Task<bool> UpsertSessionAsync(string sid, string userId, string? userAgent, string? ipAddress, CancellationToken cancellationToken)
+            {
+                // An ended session stays ended; any other is recorded as active.
+                return Task.FromResult(_active.GetOrAdd(sid, true));
+            }
+
+            /// <inheritdoc />
+            public Task<bool> RegisterClientAsync(string sid, string clientId, string? authorizationId, CancellationToken cancellationToken)
+            {
+                return Task.FromResult(_active.GetValueOrDefault(sid));
+            }
+
+            /// <inheritdoc />
+            public Task<IReadOnlyList<IdentitySessionClient>> TerminateAsync(string sid, CancellationToken cancellationToken)
+            {
+                if (_active.ContainsKey(sid))
+                {
+                    _active[sid] = false;
+                }
+
+                return Task.FromResult<IReadOnlyList<IdentitySessionClient>>([]);
+            }
+
+            /// <inheritdoc />
+            public Task<IReadOnlyList<IdentitySessionClient>> TerminateAllAsync(string userId, CancellationToken cancellationToken)
+            {
+                return Task.FromResult<IReadOnlyList<IdentitySessionClient>>([]);
+            }
+
+            /// <inheritdoc />
+            public Task<IReadOnlyList<IdentitySession>> GetActiveSessionsAsync(string userId, CancellationToken cancellationToken)
+            {
+                return Task.FromResult<IReadOnlyList<IdentitySession>>([]);
+            }
+
+            /// <inheritdoc />
+            public Task MarkNotifiedAsync(string sid, string clientId, CancellationToken cancellationToken)
+            {
+                return Task.CompletedTask;
+            }
+
+            /// <inheritdoc />
+            public Task<bool> IsActiveAsync(string sid, CancellationToken cancellationToken)
+            {
+                return Task.FromResult(_active.GetValueOrDefault(sid));
+            }
+
+            /// <inheritdoc />
+            public Task TouchAsync(string sid, CancellationToken cancellationToken)
+            {
+                return Task.CompletedTask;
+            }
+
+            /// <inheritdoc />
+            public Task<SessionPruneResult> PruneAsync(DateTimeOffset idleSince, DateTimeOffset terminatedSince, CancellationToken cancellationToken)
+            {
+                return Task.FromResult(new SessionPruneResult(0, 0));
             }
         }
 

@@ -329,6 +329,10 @@ export const tmTokensDefault: TmTokens = {
       // Label and hint are chrome around the control, not part of it: they
       // hold their type through every size so a dense form still reads.
       labelFontSize: '13px',
+      // One leading in every language, the body's: a label is a line of
+      // chrome above a box of fixed height, so the field keeps its height
+      // when the language's leading changes.
+      labelLineHeight: '{font.leading.body}',
       hintFontSize: '{font.size.xs}',
       errorIconSize: '13px',
       optionHeight: '30px',
@@ -537,6 +541,10 @@ export const tmTokensDefault: TmTokens = {
       rowGap: '8px',
       gap: '8px',
       titleFontSize: '16px',
+      // The title's line, the same in every language: tall enough for the
+      // Arabic face's marks above and below the letters, which the title's
+      // clip would otherwise cut, and well inside the row's field height.
+      titleLineHeight: '28px',
       backFontSize: '13px',
       separatorSize: '14px',
     },

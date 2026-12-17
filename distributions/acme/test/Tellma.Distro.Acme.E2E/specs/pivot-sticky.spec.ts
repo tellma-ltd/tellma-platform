@@ -6,7 +6,7 @@
 import type { Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import { describeShifts, recordShifts, settledShifts } from '../support/layout';
 import {
   clientHeader,
@@ -197,6 +197,10 @@ async function recordedFrames(page: Page): Promise<PaintedFrame[]> {
 }
 
 test.describe('pivot sticky', () => {
+  // The pivot's chunk and the frames the resize records, which the worker's install on the first
+  // page would hold back: the sticky block is not about the worker.
+  blockServiceWorker();
+
   let client = '';
   let saved: number[] = [];
 

@@ -230,8 +230,9 @@ in Chrome you can also use DevTools > More tools > WebAuthn > "Enable virtual au
 environment"). Then choose **Continue** in the dialog and use the passkey. If you choose
 **Continue** without a passkey, you come back to the same page with your changes and a note,
 "Couldn't confirm it's you", whose **My account** button opens the account page. This round trip
-is not covered by an automated test yet (PC-F147, section 7.2), so report anything that goes
-wrong.
+is covered by the automated browser suite (a virtual passkey on Chromium, for the users, the
+roles, the role and membership changes several tabs see, and a step-up save on a customer); the
+General tab's save is not, so report anything that goes wrong there.
 
 ### 4.4 Ports and worktrees
 
@@ -292,9 +293,11 @@ sqlcmd -S "(localdb)\MSSQLLocalDB" -Q "DROP DATABASE [Tellma.dev.acme.1]"
 (one command per database, the catalog last). On Linux, remove the container and start a new one.
 
 You need this after pulling commits that rewrote a migration (the run squashes migrations while
-nothing is deployed): `migrate` then fails with SQL error 2714 ("There is already an object named
-…") or 50501. The smoke's own databases on Windows can go stale the same way: delete the
-`Tellma.smoke.acme.*` databases (section 3) and run the smoke again.
+nothing is deployed): `migrate` then reports `failed` for each such database, saying its
+"migration history has diverged" and naming it, and changes none of them. The browser suite's and
+the smoke's own databases on Windows (`Tellma.e2e.<DB_SUFFIX>.acme.*`,
+`Tellma.smoke.<DB_SUFFIX>.acme.*`) can go stale the same way: their host then stops and names the
+databases to drop and the command; drop them (section 3) and run again.
 
 ## 5. Tenants, accounts and sample data
 
@@ -305,6 +308,7 @@ nothing is deployed): `migrate` then fails with SQL error 2714 ("There is alread
 | 1 | Acme | Live | English, Arabic | Gregorian, Umm al-Qura | every account below except `sandbox@localhost` |
 | 2 | Acme Sandbox | Sandbox of tenant 1 | English, Arabic | Gregorian, Umm al-Qura | every account below |
 | 3 | Acme Smoke | Live (smoke only) | English | Gregorian | as tenant 1; exists only in the smoke's databases |
+| 9 | Acme State | Live (browser suite only) | English, Arabic | Gregorian, Umm al-Qura | `state@localhost` alone; exists only in the browser suite's databases |
 
 A sandbox is a test copy of a live tenant. The app marks it with a "Sandbox" marker in the app bar,
 and the tenant picker nests it under its live tenant.
@@ -325,6 +329,7 @@ language on the identity server's account page or in the app's account menu.
 | `pins-en@localhost`, `pins-ar@localhost` | Pins Tester, Arabic Pins Tester | Sales | spare sales users (the automated suites write their pins) |
 | `tabs@localhost` | Tabs Tester | Sales | a spare sales user (the automated multi-tab suites use it) |
 | `access@localhost` | Access Tester | Sales | a spare sales user (the automated multi-tab suites change its memberships) |
+| `state@localhost` | State Tester | Administrator of tenant 9 alone | the automated suite's tenant-state flow; no tenant of yours lists it |
 
 Every tenant also holds a service account, "Acme Integration" (a Sales member with no
 credentials), for the integration and API scenarios.
@@ -398,9 +403,7 @@ on 2026-12-04, the ones a tester can see first.
 
 | Item | What you may see |
 |---|---|
-| PC-F147 | The step-up round trip has no automated test yet: the users and roles suites stop at the "Confirm it's you" dialog. Report anything that goes wrong after **Continue** (section 4.3). |
 | PC-F123 | The centers search page as a user who can read no root center (`centers@localhost`): the tree stays busy and empty. Use `/1/centers?list=1` instead. |
-| PC-F149, PC-F150 | After signing out everywhere (or after a session was ended and cleaned up), a browser that kept its sign-in cookie can get "We couldn't sign you in" on its next sign-in instead of the sign-in form; clear the site's cookies for `localhost` and sign in again. |
 | PC-F151 | In Firefox and Safari, setting a customer's picture fails ("This type of file isn't accepted." in Safari; no preview after Replace in Firefox). Chrome and Edge work. |
 | PC-F133 | In a narrow window (below the small breakpoint), the selection bar's Clear sits under the pager's Next, and clicks go to Next. |
 | PC-F128 | Saving a record with a required name cleared (for example a center's) fails with a generic server error instead of a "required" message. |
@@ -411,14 +414,12 @@ on 2026-12-04, the ones a tester can see first.
 | PC-F148 | In Arabic, a screen reader announces a child row by its number in Arabic-Indic digits instead of the row phrase. |
 | PC-F135 | Enter on a highlighted search row paints the details page a few frames late; noticeable only on a slow machine. |
 | PC-F126 | In Safari (WebKit), the first undo after dropping a column into the expression editor leaves mangled text. |
-| PC-F118 | After an image upload that spans a page render, the page stays "busy" until you leave it, which delays the service worker's registration. |
 | PC-F119 | The Notifications page's Type column sorts and filters by its raw key. |
 | PC-F114 | Some action-field labels in other languages use their own label keys (in progress). |
 | PC-F145 | Job progress lines read "Deleted 1 exports" (plural for one). |
 | PC-F131 | Many notices at once are slow; Acme refuses to assign more than 100 records in one go. |
 | PC-F132 | An assignment change can go unannounced after a save whose outcome was proven late; not visible until assignments show (section 7.1). |
 | PC-F162 | Support requests (server side only for now) are listed by id, not strictly newest first. |
-| PC-F140 | A kept test database (smoke or browser suite) goes stale when a migration is rewritten (section 4.6). |
 | PC-F90, PC-F104, PC-F108, PC-F116, PC-F122, PC-F127, PC-F137, PC-F138, PC-F142, PC-F144, PC-F152 to PC-F156, PC-F158 to PC-F161 | Test, CI or build hygiene, and one deferred migration step; nothing visible. |
 
 ### 7.3 Known flaky tests
@@ -475,7 +476,7 @@ something, so mention the item.
 | `git clone` fails with "Filename too long", or the smoke stops on the blob store's root path length | The clone's path is too long for Windows: section 2. |
 | Every page shows a Vite error overlay, `Failed to resolve import` | The packages are out of date: run `pnpm install` at the repository root, then restart the development server. |
 | Sign-in fails with a certificate or "untrusted root" error in the web host's log | Run `dotnet dev-certs https --trust` (section 1). |
-| `migrate` fails with SQL error 2714 or 50501 | The databases predate a rewritten migration: section 4.6. |
+| `migrate` reports a database whose "migration history has diverged" | The databases predate a rewritten migration: section 4.6. |
 | No sign-in code arrives | The hourly limit (section 4.3), or you are reading the wrong console: the code is printed by the web host. |
 | The browser warns about the certificate on `https://localhost:4200` | Accept it once; it is the local development certificate. |
 | A port is in use | Section 4.4. |

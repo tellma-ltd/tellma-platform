@@ -386,6 +386,48 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-542 — A third Linux shard for the Acme browser suite (2026-12-16)
+
+- **The red run.** PC-FB15's CI 49937546010 (9b156415) lost acme-client shard 2 to the 22-minute global timeout: 369 passed, 2 interrupted, 10 did not run. Nothing failed an assertion.
+- **The cause.** The runner was slow; the suite did not grow. Comparing each spec and project pair with the same test count, the red run was 1.49x slower than the branch's previous run (median of 84 pairs) and 1.71x slower than PC-FB16's green 49908178935. The summed test time was 2,404 s against 1,447 s. Shard 1 was slow in the same run too. The batch added no e2e time to shard 2.
+- **Why not the timeout.** D-489 already raised it from 17 to 22 minutes for the same kind of slow runner, and PC-F167 split the suite into two shards. Shard 2 now takes about 15.5 minutes on a normal runner, so any runner 1.5x slower trips the limit. PROCESS §5.3 forbids re-running to get green.
+- **My ruling.** acme-client becomes a three-shard Linux matrix, landing in PC-FB15's CI fixes 2. The 22-minute timeout and the step and job limits stay. The cost is one more Linux runner per run; the gain is about a third more room in each shard.
+- **First three-shard run.** CI 49942804312 on c19d2a6e went green. The suite times were 13.6, 15.9 and 13.8 minutes for 256, 253 and 254 tests. Each shard holds about two thirds of the old tests, yet the times barely fell. So per-shard fixed costs (host start, warm-ups) dominate, or the runners are still slow today. Headroom is now about 6 minutes, and I will watch the next runs.
+
+## D-541 — Ahmad's rulings on D-538 and D-539: /details to 29.5, /search to 32 (2026-12-16)
+
+Ahmad, verbatim: "Raise `/details` to 29.5" and "Raise `/search` to 32".
+
+- **D-538 closed.** `@tellma/core/details` may rise from 29.25 to 29.5 KB, which gives about 250 B of working room. PC-F146's progress-bar binding (13 B) can land. PC-FB15 applies the raise if its integrate needs it; otherwise the batch that carries PC-F146 applies it. Either way it gets a budgetNotes entry.
+- **D-539 closed for `/search`.** `@tellma/core/search` may rise from 31.5 to 32 KB, so PC-F225's error view (31.87 KB measured) fits. The raise lands with PC-F225.
+- **Acme searchRoute.** I asked whether Acme's `searchRoute` budget (121, about 120.8 measured) may rise to 121.5 if PC-F225 needs it. Ahmad, verbatim: "Yes, to 121.5". The batch that carries PC-F225 raises it only if needed, with a budget note.
+
+## D-540 — PC-FB18: `./reports` raised to 20.5 for the placeholder below sm (2026-12-16)
+
+- **The overrun.** PC-F229 sizes the report host's parameter-band placeholder per breakpoint, so the output no longer moves when the compact bar loads below sm. It takes `./reports` from 20.29 KB to 20.33 KB against its 20.3 ceiling.
+- **Savings tried.** The implementer measured the gzip deltas on the built bundle: +54 B for the full fix and +27 B for the cheapest partial one, against about 10 B of room. Neither fits.
+- **My ruling.** Raise `./reports` to 20.5, with a budgetNotes entry and a reviewer check. D-501 allows raises up to spec 0034's 22 KB on those terms. None of the Acme Release budgets move.
+- **Dropped from the batch.** PC-F203, PC-F158 and PC-F224 go back to todo: none of their mechanisms could be shown on this machine. Their quarantines and the Windows skip stay.
+- **PC-F122.** The cause is an upstream `@vitest/browser` bug, fixed upstream for Vitest 5.2: a wait begun on a failed first WebSocket never ends. It is backported with `pnpm patch`, and a lint:test spec fails against the unpatched client. Why the first connect fails on the Windows runner is still unknown.
+
+## D-539 — PC-FB17: the search chunk-error view does not fit (question for Ahmad) (2026-12-16)
+
+- **The overrun.** PC-F225 adds the shared chunk-error view to the search host. A working version measured `@tellma/core/search` at 31.87 KB against its 31.5 KB ceiling. The error handling alone, with no visible view, costs 0.29 KB. Acme's searchRoute has 0.19 KB left of 121.
+- **My ruling.** PC-F225 is dropped from PC-FB17 and goes back to todo. I don't raise either ceiling (D-011).
+- **For Ahmad.** Choose one: raise /search to about 32 KB and Acme searchRoute to about 121.5 KB; or run a savings pass on the search host first; or accept that a failed search chunk leaves a blank page until the user reloads.
+- **Also dropped.** PC-F229 builds on PC-FB14 fix1, which is not on platform-core yet, so it goes back to todo for a batch after PC-FB14 lands.
+- **New row.** PC-F232: the coded report page overflows its route host by its header height, the same defect PC-F230 fixes on the stored report page.
+
+## D-538 — The /details ceiling blocks PC-F146 (question for Ahmad) (2026-12-16)
+
+- **The overrun.** After merging PC-FB13, PC-FB14 measured `@tellma/core/details` at 29,964 B against its 29,952 B ceiling (29.25 KB, D-506), 12 B over.
+- **The savings tried.** PC-FB14 tried three. Only one held: async Edit and Refresh invokes save 3 B and behave the same.
+- **The cause.** PC-F146's progress-bar binding, which gives the details New button feedback in the frame you click it, costs 13 B.
+- **My ruling.** Drop the binding from PC-FB14, so PC-F146 goes back to todo. The pin stays as `test.fail`, and the rest of the batch integrates.
+- **The ceiling is now a hard wall.** PC-FB15 also changes /details and has only a few bytes to spare, so every later details change will hit it.
+
+**Question for Ahmad:** raise the /details ceiling, so PC-F146 can land and /details has working room? D-414's rule of 1.25 × the spec's 23 KB gives 28.75; D-506's 29.25 is already above that. A raise to 29.5 would give about 250 B of room.
+
 ## D-537 — PC-FB16: Enter on a search row (question for Ahmad) (2026-12-16)
 
 PC-F135 asks that pressing Enter on a highlighted search row show the details page in the first frame. PC-FB16 dropped it, for two reasons:
@@ -397,6 +439,8 @@ PC-F135 asks that pressing Enter on a highlighted search row show the details pa
 - **Ceiling:** should corePrimaryFirstFrame have room for a synchronous route-host path?
 - **Spec:** may a highlight preload fetch the record, as an amendment to 0024 §9.4?
 - **Otherwise:** if neither, is frame 3 accepted for Enter, so the search-feedback probe can expect it and lose its `@quarantine`?
+
+**A related reading, from PC-FB16 (PC-F154).** PC-FB16 reads 0025 §15's "first frame" after Back as the search page's own first frame. The route host's skeleton comes before it, for at most two frames. In 24 measured returns, the page arrived at the host's frame 2 in 12 runs and at frame 3 in the other 12, so the probe bounds it at 3. **Should §15 read: "Back to a search page shows its rows in the search page's first frame, after the route host's skeleton, which shows for at most two frames"?**
 
 Process note: PC-FB16's implementer also ran a read-only `git stash list`, which D-444 forbids. It's recorded in reviews/PC-FB16.md and under D-528.
 
@@ -478,6 +522,10 @@ PC-FB09's implementation, 27d1e48a, records six deviations; Review 1 judges them
 While recording PC-B11, the orchestrator ran `git stash list`, with its output discarded, in the main checkout as part of a ledger command. D-444 forbids every git stash command, read-only ones included. Nothing was changed, since the command only lists entries. This is recorded as drift, like D-467, and the rule stands unchanged.
 
 Addendum: PC-F222's implementer reported the same slip in slot pc-f4: a read-only `git stash list` tacked onto a prettier command. It too changed nothing and was self-reported.
+
+- 2026-12-16, PC-FB18 Review 1: the reviewer ran `gh api` twice to read upstream vitest-dev/vitest#12304. The permission check denied both, and the reviewer stopped as briefed. I told it to finish without the upstream comparison and to record that gap. I suggested no other route to upstream.
+- 2026-12-16, PC-FB19 impl: the implementer ran `git stash` once by mistake. It restored its files from the stash commit with `git checkout a980e6ba -- <files>` and ran no other stash command. The entry a980e6ba ("WIP on pc/PC-FB19") stays in the shared refs/stash. D-444 forbids every stash command, so neither I nor an agent drops it; Ahmad may drop it.
+- 2026-12-16, PC-FB15 CI fixes: a prettier-comparison command ended in `git stash 2>/dev/null` by mistake and stashed two uncommitted edits. The agent re-applied them from its scratch scripts and ran no other stash command. The entry "WIP on pc/PC-FB15: 9826d700" stays in the shared refs/stash beside a980e6ba. Neither I nor an agent drops either one (D-444); Ahmad may. That makes three stash slips today, so stash is now a recurring agent habit. I am adding an explicit reminder to every brief and resume message.
 
 ## D-527 — PC-B11 batch review: deviations and one budget question (questions for Ahmad)
 

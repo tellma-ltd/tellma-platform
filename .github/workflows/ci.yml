@@ -351,13 +351,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Two Linux legs, one per shard of the browser suite below, each with its own e2e host and
+        # Three Linux legs, one per shard of the browser suite below, each with its own e2e host and
         # artifacts; the Windows leg runs no shard. Every leg repeats the checks before the suite.
         include:
           - os: ubuntu-latest
             shard: 1
           - os: ubuntu-latest
             shard: 2
+          - os: ubuntu-latest
+            shard: 3
           - os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
@@ -426,9 +428,10 @@ jobs:
       # built, so no second client build runs. Chromium is the one installed above (one catalog
       # version of Playwright), so the step names the two Chromium projects: the Firefox and WebKit
       # projects run the cross-engine flows nightly. Windows runs it in the nightly tier, against
-      # LocalDB. One runner can no longer hold the suite within its limit, so it runs as two
-      # Playwright shards on two Linux legs in parallel, each starting its own host. The config is
-      # fullyParallel, so the shards split by test, not by file: each takes about half. Each
+      # LocalDB. One runner can no longer hold the suite within its limit, so it runs as three
+      # Playwright shards on three Linux legs in parallel, each starting its own host. The config is
+      # fullyParallel, so the shards split by test, not by file: each takes about a third, which
+      # leaves room for a runner half again as slow as usual, as hosted runners at times are. Each
       # shard's global timeout (22 minutes, the host's start included) ends a run below the step's
       # limit, so a run out of time still stops on its own and writes its report, traces and
       # errors for the upload below; a step killed at its limit leaves none of them.
@@ -438,7 +441,7 @@ jobs:
         env:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
-        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@nightly|@perf|@quarantine" --shard=${{ matrix.shard }}/2 --global-timeout 1320000
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@nightly|@perf|@quarantine" --shard=${{ matrix.shard }}/3 --global-timeout 1320000
       # The smoke of a clean clone (`pnpm run smoke`) on the same host, over databases of its own: a
       # fresh SQL Server container, migrate, the provisioning of a third tenant, the web host over
       # the published app, and one flow that signs the administrator in and opens search, details

@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 
 import { defineConfig, devices } from '@playwright/test';
 
+import { STATE_TENANT_PROVISION } from './support/tenant-state';
+
 /** This package's directory, which every path below is relative to. */
 const packageDir = dirname(fileURLToPath(import.meta.url));
 
@@ -30,6 +32,14 @@ const origin = `https://localhost:${port}`;
 process.env['TELLMA_E2E_ORIGIN'] = origin;
 process.env['TELLMA_E2E_MAIL_DROP'] = join(packageDir, '.artifacts', 'host', 'mail');
 process.env['TELLMA_E2E_STATE_DIR'] = join(packageDir, '.artifacts', 'state');
+
+// --- The state tests' tenant and the control plane its flows change its state through ---
+// Every worker loads this file again with the variables already set, so the tenant is added once.
+const provisions = (process.env['TELLMA_E2E_PROVISION'] ?? '').split(';').filter(Boolean);
+if (!provisions.includes(STATE_TENANT_PROVISION)) {
+  process.env['TELLMA_E2E_PROVISION'] = [...provisions, STATE_TENANT_PROVISION].join(';');
+}
+process.env['TELLMA_E2E_CONTROL_PLANE'] = join(packageDir, '.artifacts', 'control-plane.json');
 
 export default defineConfig({
   testDir: './specs',

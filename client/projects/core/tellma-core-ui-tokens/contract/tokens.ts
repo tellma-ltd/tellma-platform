@@ -283,6 +283,12 @@ export interface TmTokens {
       readonly labelGapSm: string;
       readonly labelGapLg: string;
       readonly labelFontSize: string;
+      /**
+       * The label's line height. It does not follow the language's leading,
+       * so a field, and a row or band of fields, is as tall in every
+       * language.
+       */
+      readonly labelLineHeight: TmTokenValue;
       readonly hintFontSize: TmTokenValue;
       /** Size of the in-field glyph that marks an invalid control. */
       readonly errorIconSize: string;

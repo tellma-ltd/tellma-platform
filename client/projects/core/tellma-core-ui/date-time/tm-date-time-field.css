@@ -31,6 +31,8 @@
 .tm-date-time-field__label {
   font-size: var(--field-label-font-size);
   font-weight: var(--weight-medium);
+  /* A form field's label line, so the boxes line up with a field's beside them. */
+  line-height: var(--field-label-line-height);
   color: var(--text-strong);
 }
 

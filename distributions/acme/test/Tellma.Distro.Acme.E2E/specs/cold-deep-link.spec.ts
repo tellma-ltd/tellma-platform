@@ -6,7 +6,7 @@
 import { type Page } from '@playwright/test';
 import { signInAs, tmIsServerPath } from '@tellma/core-testing/e2e';
 
-import { expect, headings, recordHeadings, test } from '../support/acme';
+import { blockServiceWorker, expect, headings, recordHeadings, test } from '../support/acme';
 import { salesCardSettled } from '../support/details';
 
 // Stable layout on a cold deep link (spec 0024 §14): the route skeleton holds
@@ -67,12 +67,10 @@ async function customerByCode(page: Page, client: string, code: string): Promise
 }
 
 test.describe('cold deep link', () => {
-  // A cold deep link is the first load on a device, before any worker is installed. On a
-  // localhost scope the Angular worker prefetches its whole shell group before it answers any
-  // fetch, so a worker registered on the deep link would hold its next lazy chunk (the details
-  // page's edit mode) behind that prefetch, which a production scope runs at idle instead.
-  // Neither test is about the worker.
-  test.use({ serviceWorkers: 'block' });
+  // A cold deep link is the first load on a device, before any worker is installed, and the
+  // worker's install would hold its next lazy chunk (the details page's edit mode). Neither test
+  // is about the worker.
+  blockServiceWorker();
 
   test('a cold deep link renders its page and never another first', async ({
     page,

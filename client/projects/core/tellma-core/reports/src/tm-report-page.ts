@@ -26,7 +26,6 @@ import { ɵTmReportPageBody } from './tm-report-page-body';
   selector: 'tm-report-page',
   imports: [TmSkeleton, ɵTmReportPageBody],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'tm-report-page' },
   styles: `
     /* The details band grows a hatch with its content and scrolls it; a report's page is as tall as the band's
        visible height instead (the band is a size container), so the output, as tall as the page, scrolls in its

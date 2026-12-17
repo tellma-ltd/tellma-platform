@@ -4,9 +4,15 @@
 // LICENSE file in the root directory of this source tree.
 
 import { type BrowserContext, type Page, type Route } from '@playwright/test';
-import { openTabs, signInAs } from '@tellma/core-testing/e2e';
+import { openTabs, signInAs, tmE2eHost } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, type AcmeText, expect, test } from '../support/acme';
+import {
+  type AcmeLanguage,
+  type AcmeText,
+  blockServiceWorker,
+  expect,
+  test,
+} from '../support/acme';
 import {
   customerId,
   DETAILS,
@@ -17,7 +23,6 @@ import {
   freshAmount,
   landed,
 } from '../support/details';
-import { signInFreshOnFailure } from '../support/session';
 import { SHELL_TEXT, openSessionMenu, shownFrame, watchFrame } from '../support/shell';
 
 // The session's flows that end or step up the session (spec 0024 §8.3,
@@ -32,16 +37,11 @@ import { SHELL_TEXT, openSessionMenu, shownFrame, watchFrame } from '../support/
 // each project's flows sign in as its own session tester, whom no other
 // flow signs in, one at a time.
 //
-// Known gap: once the tester has signed out everywhere, the identity
-// engine still takes the ended session's cookie, refuses the grant with
-// login_required, and the BFF ends its sign-in callback with no session, so
-// the tester cannot sign in again with that cookie. The suite's
-// kept sign-in is such a cookie, so only the file's last flow completes a
-// sign-out and the gap is pinned after it. The file's first sign-in, whose
-// kept sign-in an earlier run's sign-out may have ended, signs in again with
-// an email code when it fails, so every flow runs on every host; every later
-// sign-in uses the kept one as it stands, so a flow that ends the tester's
-// session before the last fails the next one rather than costing a code.
+// A sign-out ends the identity session too, and the identity engine refuses
+// that session's cookie wherever a browser kept it: the suite's kept sign-in
+// is such a cookie once a flow signed out, so the next sign-in round trip
+// reaches the engine's sign-in page and signs in again with an email code.
+// The file's last flow checks exactly that, with a cookie it kept itself.
 
 /** What the sign-out flows match beyond the suite's texts, in a project's language. */
 interface SignOutText {
@@ -70,29 +70,14 @@ const SIGN_OUT_TEXT: Readonly<Record<AcmeLanguage, SignOutText>> = {
 /** The customers' save route, as the app calls it. */
 const SAVE_ROUTE = '**/1/api/web/customers/save';
 
-/** The sign-in failure the known gap ends in: the BFF's callback returns with no session of the tester. */
-const ENDED_SESSION = /ended without a session of that user/;
+/** The BFF's cookies, which the identity engine's sign-in is kept apart from. */
+const APP_SESSION_COOKIES: readonly string[] = ['__Host-tellma.session', 'tellma.profile'];
 
-/** Whether this worker has signed the tester in yet; a retry runs in a new worker, which renews again. */
-let signedIn = false;
+/** The identity engine's sign-in cookie, the one the kept-cookie flow is about. */
+const IDENTITY_SSO_COOKIE = 'tellma.identity.sso';
 
-/**
- * Signs the context in as the session tester: the worker's first sign-in
- * with an email code when its kept sign-in is one a sign-out ended (the
- * known gap above), every later one with the kept sign-in alone.
- *
- * @param page - The test's page.
- * @param user - The session tester.
- * @returns A promise that settles once the context holds the session.
- */
-async function signInTester(page: Page, user: string): Promise<void> {
-  if (signedIn) {
-    await signInAs(page, user);
-    return;
-  }
-  await signInFreshOnFailure(user, () => signInAs(page, user));
-  signedIn = true;
-}
+/** The identity engine's sign-in page. */
+const IDENTITY_SIGN_IN = /\/id\/Identity\/Account\/Login(?:$|[?#])/;
 
 /**
  * Checks that the session outlived a cancelled sign-out: the tab reloads
@@ -120,7 +105,7 @@ async function threeTabs(
   user: string,
   code: string,
 ): Promise<{ readonly tabs: readonly [Page, Page, Page]; readonly id: number }> {
-  await signInTester(page, user);
+  await signInAs(page, user);
   const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
   await page.goto('/1');
   const client = (await call).headers()['tellma-client']!;
@@ -220,8 +205,12 @@ async function recordOverlay(context: BrowserContext, label: string): Promise<Re
 }
 
 test.describe('session sign-out and step-up', () => {
-  // One session tester per project: its flows run one at a time, and only the last one signs out.
+  // One session tester per project: its flows run one at a time.
   test.describe.configure({ mode: 'serial' });
+  // The worker's install would hold the details pages' lazy chunks behind the click-frame probe and
+  // the confirm's wait, and the telemetry flow's routes read the page's own requests. These flows
+  // are not about the worker.
+  blockServiceWorker();
 
   test('a step-up save asks for the stronger sign-in and saves on return', async ({
     page,
@@ -229,7 +218,7 @@ test.describe('session sign-out and step-up', () => {
     lang,
   }) => {
     const words = DETAILS_TEXT[lang];
-    await signInTester(page, cast.session);
+    await signInAs(page, cast.session);
 
     // --- A passkey for the session tester, on this context's own authenticator ---
     const cdp = await page.context().newCDPSession(page);
@@ -404,11 +393,60 @@ test.describe('session sign-out and step-up', () => {
     expect(order.indexOf('telemetry')).toBeLessThan(order.indexOf('logout'));
   });
 
-  test('known gap: after signing out everywhere, the tester cannot sign in again with the kept sign-in', async ({
+  test("after a sign-out, the ended session's kept identity cookie asks for a sign-in, and the tester signs in again", async ({
+    browser,
     page,
     cast,
+    lang,
+    text,
   }) => {
-    // The next run's first sign-in renews the ended one with a code, so this flow asks for none.
-    await expect(signInAs(page, cast.session)).rejects.toThrow(ENDED_SESSION);
+    await signInAs(page, cast.session);
+    await page.goto('/1');
+    await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
+
+    // --- The identity engine's cookies as the context holds them, before the sign-out ends their session ---
+    const kept = (await page.context().cookies()).filter(
+      (cookie) => !APP_SESSION_COOKIES.includes(cookie.name),
+    );
+    expect(
+      kept.map((cookie) => cookie.name),
+      "the context holds the identity engine's sign-in",
+    ).toContain(IDENTITY_SSO_COOKIE);
+    await signOut(page, lang);
+    await allSignedOut([page], text);
+
+    // --- Another browser still holding them: the round trip stops at the sign-in page, with no failure ---
+    const other = await browser.newContext({
+      baseURL: tmE2eHost().origin,
+      ignoreHTTPSErrors: true,
+    });
+    try {
+      await other.addCookies(kept);
+      const tab = await other.newPage();
+      const failures: string[] = [];
+      tab.on('response', (response) => {
+        if (response.request().isNavigationRequest() && response.status() >= 500) {
+          failures.push(`${response.status()} at ${response.url()}`);
+        }
+      });
+      await tab.goto('/bff/login?returnUrl=%2Ftenants&ui_locales=en');
+      await expect(tab).toHaveURL(IDENTITY_SIGN_IN);
+      expect(failures).toEqual([]);
+      expect(
+        (await other.cookies()).some((cookie) => cookie.name === APP_SESSION_COOKIES[0]),
+        'the other browser holds no app session',
+      ).toBe(false);
+      expect(
+        (await other.cookies()).some((cookie) => cookie.name === IDENTITY_SSO_COOKIE),
+        "the identity engine deleted the ended session's cookie",
+      ).toBe(false);
+    } finally {
+      await other.close();
+    }
+
+    // --- The suite's kept sign-in is that ended one too: signing in again asks for a code, and lands signed in ---
+    await signInAs(page, cast.session);
+    await page.goto('/1');
+    await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
   });
 });

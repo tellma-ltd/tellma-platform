@@ -39,7 +39,6 @@ export class TmPivot {
     protected readonly expandedGlyph: lucide.IconNode;
     readonly expandedRows: _angular_core.ModelSignal<ReadonlySet<number>>;
     focus(): void;
-    protected readonly headerHeight: _angular_core.Signal<number>;
     protected readonly headerRows: _angular_core.Signal<readonly (readonly HeadView[])[]>;
     readonly model: _angular_core.InputSignal<TmPivotModel>;
     protected onClick(event: MouseEvent): void;
@@ -50,7 +49,7 @@ export class TmPivot {
     protected onPointerDown(event: PointerEvent): void;
     protected onPointerOver(event: PointerEvent): void;
     protected onScroll(): void;
-    protected readonly plan: _angular_core.Signal<ɵTmPivotWidthPlan>;
+    protected readonly plan: _angular_core.WritableSignal<ɵTmPivotWidthPlan>;
     protected readonly resolvedSize: _angular_core.Signal<TmControlSize>;
     readonly size: _angular_core.InputSignal<TmControlSize | undefined>;
     protected tabIndexAt(row: number, column: number): number;
