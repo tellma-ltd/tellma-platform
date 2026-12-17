@@ -17,6 +17,7 @@ import { TmConfirmHarness } from '@tellma/core-ui-testing';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { ɵtmSearchChunks } from './tm-search-host';
 import { tmSearchViewKey } from './tm-search-preferences';
 import { ɵTM_SEARCH_TREE_STRINGS_EN } from './tm-search-tree-strings';
 import { tmSearchTestReturnLoads } from './tm-search.testing.util';
@@ -29,7 +30,7 @@ import { tmSearchTestReturnLoads } from './tm-search.testing.util';
 // when a write made it stale and is forgotten when that read is refused,
 // the header over skeleton rows while a tree's first load brings its code,
 // the list a tree too large to load shows instead, an expand whose read
-// fails, a search tree with its context rows, the row opened from the page
+// fails, a tree's code that does not load, a search tree with its context rows, the row opened from the page
 // highlighted on Back, the tree of tiles a narrow page shows, and Delete with
 // descendants over the selection.
 
@@ -431,6 +432,59 @@ describe('tm-search-host, a tree entity', () => {
       await treeShows(2, 'West collapses again');
       expect(await tree.isExpanded(0)).toBe(false);
       expect([...TestBed.inject(TmTreeExpansion).expanded(CENTERS_PAGE)()]).not.toContain(1);
+    });
+  });
+
+  describe("the tree's code", () => {
+    /**
+     * Fails the tree's chunks' next loads, with nothing of them loaded in
+     * this tab, until the test ends.
+     *
+     * @param errors - What each next load rejects with; a later load loads.
+     */
+    function failTreeLoads(...errors: Error[]): void {
+      const { model, grid, tree } = ɵtmSearchChunks;
+      ɵtmSearchChunks.model = null;
+      ɵtmSearchChunks.grid = null;
+      ɵtmSearchChunks.tree = () => {
+        const error = errors.shift();
+        return error === undefined ? tree() : Promise.reject(error);
+      };
+      onTestFinished(() => {
+        Object.assign(ɵtmSearchChunks, { model, grid, tree });
+      });
+    }
+
+    /**
+     * How many failures the page reported.
+     *
+     * @param rig - The rig.
+     * @returns The count.
+     */
+    function reported(rig: TmEntityRig): number {
+      return rig.telemetry.recent().filter((item) => item.name === 'tm.error.captured' && item.props['area'] === 'tm.search').length;
+    }
+
+    it("shows the chunk's error view in the rows' place, reported, when a module of the tree does not load", async () => {
+      failTreeLoads(new TypeError('Failed to fetch dynamically imported module: /chunk-tree-model.js'));
+      const rig = await centersRig();
+      await rig.router.navigateByUrl('/17/centers');
+      await tmSettleUntil(() => host()?.querySelector('.tm-search-host__region tm-route-error') != null, 'the error view shows');
+      expect(treeRows()).toBe(-1);
+      expect(reported(rig)).toBeGreaterThanOrEqual(1);
+    });
+
+    it("reads again in place on the view's Try again after a failure that was no module's, and shows the tree", async () => {
+      failTreeLoads(new Error('The tree could not be made.'));
+      const rig = await centersRig();
+      await rig.router.navigateByUrl('/17/centers');
+      await tmSettleUntil(() => host()?.querySelector('.tm-search-host__region tm-route-error') != null, 'the error view shows');
+      expect(reported(rig)).toBeGreaterThanOrEqual(1);
+
+      host()!.querySelector<HTMLButtonElement>('.tm-search-host__region tm-route-error button')!.click();
+      await tmSettleUntil(() => settled() && treeRows() > 0, 'the tree shows');
+      expect(host()!.querySelector('.tm-search-host__region tm-route-error')).toBeNull();
+      expect(treeRows()).toBe(2);
     });
   });
 

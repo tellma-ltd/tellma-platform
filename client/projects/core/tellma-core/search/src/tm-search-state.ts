@@ -25,6 +25,7 @@ import { TmButton } from '@tellma/core-ui/button';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
 
 import type { TmSearchKeys } from './tm-search-keys';
+import { ɵTM_SEARCH_PICKER } from './tm-search-picker';
 
 // The results region's states (spec 0030 §5.3): each a `tm-empty-state`,
 // or the error view of any other failed read. They render no live region
@@ -42,6 +43,7 @@ import type { TmSearchKeys } from './tm-search-keys';
 // module's failure it loads the document again, since the module stays
 // failed for the life of its document, or keeps the line and says the app
 // is offline while the browser is; after any other failure it reads again.
+// A picker's page never loads the document again: it reads again whatever failed.
 // The host
 // renders the state inside the grid's empty template, so the
 // header and its Columns button stay reachable; the copy is
@@ -223,6 +225,8 @@ export class TmSearchState {
   readonly #errorViewsMissing = signal(false);
   /** What the error views' load rejected with, which decides what the line's Try again does. */
   #missing: unknown = null;
+  /** The picker, when the page is a picker's, whose Try again never loads the document again; `null` otherwise. */
+  readonly #picker = inject(ɵTM_SEARCH_PICKER, { optional: true });
 
   /** The state. */
   readonly state: InputSignal<TmSearchRegionState> = input.required<TmSearchRegionState>();
@@ -284,10 +288,14 @@ export class TmSearchState {
    * The line's Try again, while the error views cannot load: after their
    * module failed to load, loads the document again, or keeps the line and
    * says the app is offline while the browser is; after any other failure,
-   * asks the page to read again.
+   * asks the page to read again. A picker's page never loads the document
+   * again, since the page beneath the picker may hold a draft: it asks the
+   * page to read again whatever failed, which leaves the line in place while
+   * the read still fails and shows the rows once it does not.
    */
   protected retryMissing(): void {
-    if (ɵtmRetryInPlace(this.#injector, this.#missing)) {
+    // The picker, an object, stands for true.
+    if (this.#picker || ɵtmRetryInPlace(this.#injector, this.#missing)) {
       this.retry.emit();
     }
   }

@@ -221,9 +221,12 @@ import type { ɵTmSearchTreeHost, ɵTmSearchTreeModel } from './tm-search-tree-m
 // the document again, which keeps the drafts, since the module stays failed
 // for the life of its document; while the browser is offline the view stays
 // and the app says it is offline; after any other failure it loads again in
-// place. The selection bar's and Export and Import's blocks keep their own
-// quiet fallbacks, and the return's, the owner's and a cell's chunks leave
-// the page working without them.
+// place. A picker's page never loads the document again, since the page
+// beneath the picker may hold a draft: it shows offline alone, and after a
+// module's failure its Try again keeps the view and says so. The selection
+// bar's and Export and Import's blocks report their failure and keep their
+// own quiet fallbacks, and the return's, the owner's and a cell's chunks
+// leave the page working without them.
 
 /** What the host holds of the reads: the last result, the last failure, and whether rows were kept through an offline re-read. */
 interface TmSearchHeld {
@@ -276,11 +279,6 @@ const NO_IDS: ReadonlySet<TmId> = new Set();
 /** No rows on screen. */
 const NOTHING_SHOWN: TmSearchShown = { form: null, rows: [], matches: [], context: NO_IDS, set: null };
 
-/** The tree model's module, once a page of this tab loaded it: a return to a tree's page reaches it at once. */
-let treeModule: typeof import('./tm-search-tree-model') | null = null;
-
-/** The tree grid's component, which loads beside the tree model's module. */
-let treeGridType: Type<ɵTmSearchTreeGrid> | null = null;
 
 /** The return's module, once a page of this tab loaded it: a return reaches it at once, since only it writes snapshots. */
 let returnModule: typeof import('./tm-search-return') | null = null;
@@ -294,6 +292,27 @@ let returnModule: typeof import('./tm-search-return') | null = null;
 function argsChunk(): Promise<typeof import('./tm-search-args')> {
   return import('./tm-search-args');
 }
+
+/**
+ * The tree's chunks (the model's and the tree grid's), once loaded, and
+ * their loader, beside the filter panels' loader, which a test may replace
+ * to fail a load. Internal.
+ */
+export const ɵtmSearchChunks: {
+  /** The tree model's module, once a page of this tab loaded it: a return to a tree's page reaches it at once. */
+  model: typeof import('./tm-search-tree-model') | null;
+  /** The tree grid's component, which loads beside the tree model's module. */
+  grid: Type<ɵTmSearchTreeGrid> | null;
+  /** Loads the tree model's chunk and the tree grid's, and resolves their exports. */
+  tree: () => Promise<[typeof import('./tm-search-tree-model'), typeof import('./tm-search-tree-grid')]>;
+  /** Loads the filter panels' chunk and resolves its component. */
+  filters: () => Promise<Type<ɵTmSearchFilterPanelsApi>>;
+} = {
+  model: null,
+  grid: null,
+  tree: () => Promise.all([import('./tm-search-tree-model'), import('./tm-search-tree-grid')]),
+  filters: () => import('./tm-search-filters').then((chunk) => chunk.ɵTmSearchFilterPanels),
+};
 
 /**
  * The owner's module and its loader, which a test may replace to fail the
@@ -467,16 +486,20 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
  * What a deferred block of the search page renders when its chunk did not
  * load: nothing of its own, since a toolbar's slot has no room for a view.
  * It reports the failure and hands it to the page, whose results region
- * shows the chunk's error view. Internal.
+ * shows the chunk's error view; hidden, for a block the page works without,
+ * it only reports it. Internal.
  */
 @Component({ selector: 'tm-search-chunk-failed', changeDetection: ChangeDetectionStrategy.OnPush, template: '' })
 class TmSearchChunkFailed {
-  /** Reports the block's failure and hands it to the page. */
+  /** Reports the block's failure and, unless hidden, hands it to the page. */
   constructor() {
-    // Angular gives an @error block no error object, so the failure is worded as a module's failure reads.
-    const error = new Error('Loading chunk failed: a deferred block of the search page did not load.');
+    // Angular gives an @error block no error object, so the failure is worded as a module's failure reads, in the
+    // fewest words the shared rule knows it by.
+    const error = Error('Loading chunk');
     inject(TmTelemetry).error(error, { area: 'tm.search' });
-    inject(TmSearchHost).ɵchunkFailed(error);
+    if (!(inject(ElementRef).nativeElement as HTMLElement).hidden) {
+      inject(TmSearchHost).ɵchunkFailed(error);
+    }
   }
 }
 
@@ -671,7 +694,8 @@ class TmSearchChunkFailed {
           @defer (on immediate) {
             <tm-search-transfer [page]="bulkPage" />
           } @error {
-            <span hidden></span>
+            <!-- Reported, and hidden, which hides the stand-in: the page works without Export and Import. -->
+            <tm-search-chunk-failed hidden />
           }
           <span class="tm-search-transfer-standin" inert [attr.data-transfer]="transfer()">
             <button tmButton><tm-icon [svg]="glyphs.export" /><span class="tm-search-transfer-label">{{ text.export() }}</span></button>
@@ -725,7 +749,8 @@ class TmSearchChunkFailed {
           @defer (when !firstLoad()) {
             <tm-search-bulk [page]="bulkPage" />
           } @error {
-            <!-- No bar: the page keeps its leading group, and rows can still be checked and cleared in the results. -->
+            <!-- Reported, with no bar: the page keeps its leading group, and rows can still be checked and cleared in the results. -->
+            <tm-search-chunk-failed hidden />
           }
         </span>
       }
@@ -1559,7 +1584,7 @@ export class TmSearchHost implements OnInit {
 
   /** The tree grid's component, which has loaded whenever the rows show as a tree; `null` before. */
   protected get treeGridComponent(): Type<ɵTmSearchTreeGrid> | null {
-    return treeGridType;
+    return ɵtmSearchChunks.grid;
   }
 
   /** The tiles view, while the page shows it and its chunk has landed. */
@@ -2609,9 +2634,11 @@ export class TmSearchHost implements OnInit {
    * Hands the page a chunk of its own that did not load, which its caller
    * has reported: the first such failure asks the worker whether an update
    * explains it, and the results region then shows client-outdated (Reload)
-   * or offline (Try again) in the rows' place (spec 0024 §4.4). Later
-   * failures add nothing: the view already stands for the page. Internal: the
-   * page's deferred blocks hand their failures here.
+   * or offline (Try again) in the rows' place; a picker's page shows offline
+   * alone, since a Reload would take the page beneath the picker with it. A
+   * later failure keeps the view; when it is a module's, it becomes the
+   * failure Try again acts on, since only a new document recovers a module.
+   * Internal: the page's deferred blocks hand their failures here.
    *
    * @param error - What the load rejected with.
    * @param again - What loads the chunk again in place, when Try again may.
@@ -2623,7 +2650,11 @@ export class TmSearchHost implements OnInit {
       void this.#injector
         .get(ɵTM_API_UPDATES)
         .check()
-        .then((update) => this.chunk.set(update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline'));
+        .then((update) => this.chunk.set(this.mode !== 'picker' && (update === 'ready' || update === 'failed') ? 'client-outdated' : 'offline'));
+    } else if (!ɵtmRetryInPlace(this.#injector, error, false)) {
+      // With no reload, the shared rule only answers whether a load may run again in place, which it may not after a
+      // module's failure: that failure is the one Try again acts on, since only a new document recovers it.
+      this.#chunkFailure = { error };
     }
   }
 
@@ -2632,14 +2663,19 @@ export class TmSearchHost implements OnInit {
    * that failed to load, loads the document again, or keeps the view and
    * says the app is offline while the browser is; after any other failure,
    * clears the view and loads again in place, or with the next press for a
-   * part a press loads.
+   * part a press loads. A picker's page never loads the document again,
+   * since the page beneath the picker may hold a draft: after a module's
+   * failure it keeps the view and says so.
    */
   protected retryChunk(): void {
     const failure = this.#chunkFailure!;
-    if (ɵtmRetryInPlace(this.#injector, failure.error)) {
+    const picker = this.mode === 'picker';
+    if (ɵtmRetryInPlace(this.#injector, failure.error, !picker)) {
       this.#chunkFailure = null;
       this.chunk.set(null);
       failure.again?.();
+    } else if (picker) {
+      this.#speak(this.#l10n.ɵtext('tm.search.offline')());
     }
   }
 
@@ -2818,7 +2854,7 @@ export class TmSearchHost implements OnInit {
    * @param run - What the press does with the panels.
    */
   #withPanels(run: (panels: ɵTmSearchFilterPanelsApi) => void): void {
-    this.#attach(this.#panels, () => import('./tm-search-filters').then((chunk) => chunk.ɵTmSearchFilterPanels), this.#filtersPage, run);
+    this.#attach(this.#panels, ɵtmSearchChunks.filters, this.#filtersPage, run);
   }
 
   /**
@@ -2836,9 +2872,10 @@ export class TmSearchHost implements OnInit {
    * when it is attached, else once its chunk lands, which the first press
    * loads. While it loads, only the last press is answered, so a double
    * click opens a panel once rather than opening and closing it. A failed
-   * load or attach is reported and shows the chunk's error view; after a
-   * failure that was no module's, its Try again leaves the next press to
-   * load the part again. A page left while the chunk loads attaches nothing.
+   * load or attach is reported; a failed load also shows the chunk's error
+   * view, and after a failure that was no module's its Try again leaves the
+   * next press to load the part again. A page left while the chunk loads
+   * attaches nothing.
    *
    * @param attached - The part's holder.
    * @param load - Loads the part's component.
@@ -2860,27 +2897,31 @@ export class TmSearchHost implements OnInit {
     // The app is not stable while the chunk loads, so a test or a server render waits for the part.
     const loaded = this.#pendingTasks.add();
     void load()
-      .then((type) => {
-        if (this.#destroyRef.destroyed) {
-          return;
-        }
-        const ref = this.panelsSlot().createComponent(type);
-        try {
-          ref.setInput('page', page);
-          // The part's queries resolve before the first press reaches it.
-          ref.changeDetectorRef.detectChanges();
-        } catch (error) {
-          ref.destroy();
+      .then(
+        (type) => {
+          if (this.#destroyRef.destroyed) {
+            return;
+          }
+          const ref = this.panelsSlot().createComponent(type);
+          try {
+            ref.setInput('page', page);
+            // The part's queries resolve before the first press reaches it.
+            ref.changeDetectorRef.detectChanges();
+          } catch (error) {
+            ref.destroy();
+            throw error;
+          }
+          attached.instance.set(ref.instance);
+          attached.pending?.(ref.instance);
+        },
+        // A failed import shows the chunk's view, and leaves no part: a press after its Try again loads the chunk again.
+        (error: unknown) => {
+          this.ɵchunkFailed(error);
           throw error;
-        }
-        attached.instance.set(ref.instance);
-        attached.pending?.(ref.instance);
-      })
-      // A failed import or attach leaves no part, so a press after the view's Try again loads the chunk again.
-      .catch((error: unknown) => {
-        this.#telemetry.error(error, { area: 'tm.search' });
-        this.ɵchunkFailed(error);
-      })
+        },
+      )
+      // Reported, whether the import failed or the part's first render or the press did; only the import shows the view.
+      .catch((error: unknown) => this.#telemetry.error(error, { area: 'tm.search' }))
       .finally(() => {
         attached.pending = null;
         loaded();
@@ -3299,7 +3340,7 @@ export class TmSearchHost implements OnInit {
    * @returns The model, or `null` while its chunk has not loaded.
    */
   #treeNow(): ɵTmSearchTreeModel | null {
-    const module = treeModule;
+    const module = ɵtmSearchChunks.model;
     let tree = untracked(this.#tree);
     if (tree === null && module !== null) {
       tree = runInInjectionContext(this.#injector, () => new module.ɵTmSearchTreeModel(this as unknown as ɵTmSearchTreeHost));
@@ -3320,10 +3361,10 @@ export class TmSearchHost implements OnInit {
    */
   async #treeReady(): Promise<unknown> {
     try {
-      if (treeModule === null) {
-        const [model, grid] = await Promise.all([import('./tm-search-tree-model'), import('./tm-search-tree-grid')]);
-        treeGridType = grid.ɵTmSearchTreeGrid;
-        treeModule = model;
+      if (ɵtmSearchChunks.model === null) {
+        const [model, grid] = await ɵtmSearchChunks.tree();
+        ɵtmSearchChunks.grid = grid.ɵTmSearchTreeGrid;
+        ɵtmSearchChunks.model = model;
       }
     } catch (error: unknown) {
       this.ɵchunkFailed(error, () => this.#refresh());
@@ -3349,7 +3390,8 @@ export class TmSearchHost implements OnInit {
     }
     // The memory's service ships with the tree's code, which makes it. Before that code loads in this tab, the
     // stored expansion is the whole of it: no change of this tab's can be waiting to be written.
-    return treeModule === null ? ɵtmStoredExpansion(this.#injector, this.from) : treeModule.ɵtmSearchExpanded(this.#injector, this.from);
+    const module = ɵtmSearchChunks.model;
+    return module === null ? ɵtmStoredExpansion(this.#injector, this.from) : module.ɵtmSearchExpanded(this.#injector, this.from);
   }
 
   // ---------------------------------------------------------------------------

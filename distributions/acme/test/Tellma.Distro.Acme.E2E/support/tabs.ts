@@ -730,14 +730,15 @@ async function windowOf(browser: Browser, page: Page): Promise<string> {
       .finally(() => root.detach());
     return `window ${windowId} (${bounds.windowState ?? 'unknown'})`;
   } catch (error) {
-    return `window unknown (${error instanceof Error ? error.message.split('\n')[0] : String(error)})`;
+    return `window id unknown (${error instanceof Error ? error.message.split('\n')[0] : String(error)})`;
   }
 }
 
 /**
  * What a browser of real tabs looks like now, for a failed wait on a tab's
- * visibility: a verdict on the first line (the tabs in more than one window,
- * more than one tab visible in one, or one window with one visible tab),
+ * visibility: a verdict on the first line (a window id that could not be
+ * read, the tabs in more than one window, more than one tab visible in one,
+ * or one window with one visible tab),
  * then a line a tab with its window, its visibility and focus, and its
  * visibility record. On the Windows runner a tab brought to the front has
  * sometimes left another visible, as if each tab had a window of its own;
@@ -768,14 +769,23 @@ export async function tabsShape(
       return { name, place, ...state };
     }),
   );
-  const windows = new Set(lines.map((line) => line.place.replace(/ \(.*\)$/u, '')));
+  // Windows are counted over the ids that could be read: a tab whose id is unknown makes no window of its own.
+  const unknown = lines.filter((line) => line.place.startsWith('window id unknown'));
+  const windows = new Set(
+    lines
+      .filter((line) => !unknown.includes(line))
+      .map((line) => line.place.replace(/ \(.*\)$/u, '')),
+  );
   const visible = lines.filter((line) => line.visibility === 'visible').map((line) => line.name);
   const verdict =
-    windows.size > 1
-      ? `The tabs are in ${windows.size} windows; visible: ${visible.join(', ') || 'none'}`
-      : visible.length > 1
-        ? `The tabs share one window, but ${visible.length} are visible: ${visible.join(', ')}`
-        : `The tabs share one window, and ${visible[0] ?? 'none'} alone is visible`;
+    unknown.length > 0
+      ? `Window id unknown for ${unknown.map((line) => line.name).join(', ')} (${unknown[0]!.place.slice(19, -1)}); ` +
+        `${windows.size} window(s) among the others; visible: ${visible.join(', ') || 'none'}`
+      : windows.size > 1
+        ? `The tabs are in ${windows.size} windows; visible: ${visible.join(', ') || 'none'}`
+        : visible.length > 1
+          ? `The tabs share one window, but ${visible.length} are visible: ${visible.join(', ')}`
+          : `The tabs share one window, and ${visible[0] ?? 'none'} alone is visible`;
   return [
     verdict,
     ...lines.map(

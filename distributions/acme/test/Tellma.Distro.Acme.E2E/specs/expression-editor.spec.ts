@@ -57,8 +57,13 @@ async function filtersEditor(page: Page): Promise<ExpressionEditorParts> {
 interface FiltersProbeWindow {
   /** One line an event, oldest first. */
   tmFiltersProbe?: string[];
-  /** Each line's frame and time, for the verdict. */
-  tmFiltersEvents?: { readonly frame: number; readonly at: number; readonly line: string }[];
+  /** Each line's frame and time, and an answer's own end time, for the verdict. */
+  tmFiltersEvents?: {
+    readonly frame: number;
+    readonly at: number;
+    readonly line: string;
+    readonly end?: number;
+  }[];
 }
 
 /**
@@ -80,7 +85,7 @@ async function recordFiltersEditor(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const record = window as FiltersProbeWindow;
     const probe: string[] = [];
-    const events: { frame: number; at: number; line: string }[] = [];
+    const events: { frame: number; at: number; line: string; end?: number }[] = [];
     record.tmFiltersProbe = probe;
     record.tmFiltersEvents = events;
     // --- The frame count: one more each animation frame, so a line says which render it saw ---
@@ -90,9 +95,10 @@ async function recordFiltersEditor(page: Page): Promise<void> {
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-    const push = (line: string): void => {
+    // An answer's line carries its own end time, which the observer may deliver later.
+    const push = (line: string, end?: number): void => {
       const at = performance.now();
-      events.push({ frame, at, line });
+      events.push({ frame, at, line, end });
       probe.push(`f${frame} ${at.toFixed(0)}ms ${line}`);
       // The record keeps its last 300 lines; the first failure is seldom earlier.
       if (probe.length > 300) {
@@ -172,9 +178,8 @@ async function recordFiltersEditor(page: Page): Promise<void> {
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) {
         if (entry.name.includes('/api/')) {
-          push(
-            `answered ${new URL(entry.name).pathname} at ${(entry.startTime + entry.duration).toFixed(0)}ms`,
-          );
+          const end = entry.startTime + entry.duration;
+          push(`answered ${new URL(entry.name).pathname} at ${end.toFixed(0)}ms`, end);
         }
       }
     }).observe({ type: 'resource', buffered: true });
@@ -243,19 +248,25 @@ async function filtersEditorRecord(page: Page): Promise<string> {
         verdict = 'The probe did not run in this document';
       } else if (!events.some((event) => event.line.startsWith('editor entered'))) {
         verdict = 'The editor never entered this document';
-      } else if (left < 0 || editor !== null) {
+      } else if (left < 0) {
         verdict = `The editor did not leave this document (${now.slice(5)})`;
       } else {
         const at = events[left]!;
+        // The search's own query, not the editor's queryex/discover, timed from its answer's end.
         const answer = events.findLast(
-          (event, index) => index < left && event.line.includes('/query'),
+          (event, index) => index < left && /\/query at /u.test(event.line),
+        );
+        // An editor that entered again since is a re-render, not a close.
+        const back = events.find(
+          (event, index) => index > left && event.line.startsWith('editor entered'),
         );
         const before = events
           .slice(0, left)
           .filter((event) => event.frame >= at.frame - 3 && !event.line.startsWith('editor'))
           .map((event) => event.line);
         verdict =
-          `The editor left at f${at.frame}, ${answer === undefined ? 'with no query answered' : `${(at.at - answer.at).toFixed(0)} ms after the query answered`}` +
+          `The editor left at f${at.frame}${back === undefined ? '' : ` and entered again at f${back.frame}`}, ` +
+          `${answer === undefined ? 'with no query answered' : `${(at.at - (answer.end ?? answer.at)).toFixed(0)} ms after the query answered`}` +
           `; just before: ${before.length === 0 ? 'nothing recorded' : before.slice(-4).join(' | ')}`;
       }
       return [
@@ -341,20 +352,27 @@ test.describe('expression editor', () => {
 
   // Quarantined: the Filters editor's textarea, once shown, was gone for the click, in chromium-ar.
   // Its cause is unproven, so a failure reports what the page recorded around the editor.
-  test('names the first problem, counts the rest, and selects each from the list and with F8 @quarantine', async ({
-    page,
-    lang,
-  }) => {
-    await recordFiltersEditor(page);
-    try {
-      await problemsFlow(page, lang);
-    } catch (error) {
-      const record = await filtersEditorRecord(page);
-      await test.info().attach('filters-editor', { body: record, contentType: 'text/plain' });
-      // The verdict leads, so the nightly quarantine summary's one-line excerpt holds it.
-      const failure = error instanceof Error ? error.message : String(error);
-      throw new Error(`${record}\n${failure}`, { cause: error });
-    }
+  test.describe('the problems flow', () => {
+    // Each action gives up well within the test's own timeout, so a hung click fails in the flow,
+    // whose catch still reads the record from the open page, rather than in the timeout, which
+    // closes the page first.
+    test.use({ actionTimeout: 20_000 });
+
+    test('names the first problem, counts the rest, and selects each from the list and with F8 @quarantine', async ({
+      page,
+      lang,
+    }) => {
+      await recordFiltersEditor(page);
+      try {
+        await problemsFlow(page, lang);
+      } catch (error) {
+        const record = await filtersEditorRecord(page);
+        await test.info().attach('filters-editor', { body: record, contentType: 'text/plain' });
+        // The verdict leads, so the nightly quarantine summary's one-line excerpt holds it.
+        const failure = error instanceof Error ? error.message : String(error);
+        throw new Error(`${record}\n${failure}`, { cause: error });
+      }
+    });
   });
 
   test('a field dragged from the path tree drops at the caret, and one undo takes it back @cross-engine', async ({

@@ -6,7 +6,7 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { Location } from '@angular/common';
 import type { SpyLocation } from '@angular/common/testing';
-import { Component, computed, signal, type Provider, type WritableSignal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, signal, type Provider, type Type, type WritableSignal } from '@angular/core';
 import { TestKey } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
@@ -34,6 +34,8 @@ import { tmEntityDocs, tmEntityRig, type TmEntityRig, type TmEntityRigOptions } 
 import { tmSettle, tmSettleUntil, tmWaitUntil } from '../../src/routes/tm-app.testing.util';
 import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import { TmSearchCell } from './tm-search-cell';
+import type { ɵTmSearchFilterPanelsApi } from './tm-search-filters-host';
+import { ɵtmSearchChunks } from './tm-search-host';
 import { ɵTM_SEARCH_ERROR_VIEWS } from './tm-search-state';
 import { ɵTM_SEARCH_BULK_STRINGS_EN } from './tm-search-bulk-strings';
 import { ɵTM_SEARCH_COLUMNS_STRINGS_EN } from './tm-search-columns-strings';
@@ -55,7 +57,9 @@ import { TM_TEST_CUSTOMERS, tmSearchTestHash, tmSearchTestReturnLoads } from './
 // Create, Refresh, the page's context and its page actions, the tiles and
 // the view toggle, the page state a return restores from, the tabs in their
 // three forms, the column filters, the Filters popup, the error view of a
-// control whose code did not load, and the strings' Arabic. The page opens
+// control whose code did not load (a module's failure kept over another's,
+// and Filters' own load, whose fault past the load shows no view), and the
+// strings' Arabic. The page opens
 // at `xl` unless a spec names a width, which it can change as a resize
 // would.
 
@@ -157,6 +161,41 @@ function breakpoints(width: WritableSignal<TmBreakpoint>): Partial<TmBreakpoints
 
 /** The providers of a page a spec renders without {@link open}: wide, at `xl`, where the grid shows. */
 const WIDE: readonly Provider[] = [{ provide: TmBreakpoints, useValue: breakpoints(signal<TmBreakpoint>('xl')) }];
+
+/** Filter panels whose first render faults, past their code's load. */
+@Component({ selector: 'tm-test-faulty-panels', changeDetection: ChangeDetectionStrategy.OnPush, template: '' })
+class TmTestFaultyPanels {
+  /** Faults. */
+  constructor() {
+    throw new Error('The panels faulted.');
+  }
+}
+
+/**
+ * Fails the Filters popup's code's next loads until the test ends.
+ *
+ * @param errors - What each next load rejects with; a later load loads.
+ */
+function failFiltersLoads(...errors: Error[]): void {
+  const panels = ɵtmSearchChunks.filters;
+  ɵtmSearchChunks.filters = (): Promise<Type<ɵTmSearchFilterPanelsApi>> => {
+    const error = errors.shift();
+    return error === undefined ? panels() : Promise.reject(error);
+  };
+  onTestFinished(() => {
+    ɵtmSearchChunks.filters = panels;
+  });
+}
+
+/**
+ * How many failures the page reported.
+ *
+ * @param rig - The rig.
+ * @returns The count.
+ */
+function reported(rig: TmEntityRig): number {
+  return rig.telemetry.recent().filter((item) => item.name === 'tm.error.captured' && item.props['area'] === 'tm.search').length;
+}
 
 /** What a spec opens the page with. */
 interface TmOpenOptions extends TmEntityRigOptions {
@@ -2360,8 +2399,7 @@ describe('TmSearchHost', () => {
       rig.api.respond('customers/query', answer(customers(3)));
       await rig.router.navigateByUrl('/17/customers');
       await tmSettleUntil(() => rowTexts().length === 3, 'the rows show');
-      const reported = (): number => rig.telemetry.recent().filter((item) => item.name === 'tm.error.captured' && item.props['area'] === 'tm.search').length;
-      const before = reported();
+      const before = reported(rig);
 
       // --- The tabs' segmented control, the page's first deferred block, does not load ---
       const blocks = await rig.router.fixture.getDeferBlocks();
@@ -2381,8 +2419,33 @@ describe('TmSearchHost', () => {
       }
       await tmSettle();
       expect(checks).toBe(1);
-      expect(reported() - before).toBeGreaterThanOrEqual(2);
+      expect(reported(rig) - before).toBeGreaterThanOrEqual(2);
       expect(host()!.querySelectorAll('.tm-search-host__region tm-route-error')).toHaveLength(1);
+    });
+
+    it("loads the document again from the view's Try again once a module failed after a failure that was no module's", async () => {
+      const browser = new TmFakeSessionHost();
+      failFiltersLoads(new Error('The panels could not be made.'));
+      const rig = await tmEntityRig({
+        access: { isSystem: true },
+        customer: DECLARED,
+        deferBlocks: DeferBlockBehavior.Manual,
+        providers: [...WIDE, tmFakeSessionHostProvider(browser)],
+      });
+      rig.api.respond('customers/query', answer(customers(3)));
+      await rig.router.navigateByUrl('/17/customers');
+      await tmSettleUntil(() => rowTexts().length === 3, 'the rows show');
+
+      // --- First Filters' code fails, as no module does; then a control's module does not load ---
+      host()!.querySelector<HTMLButtonElement>('[data-tm-filters]')!.click();
+      await tmSettleUntil(() => host()!.querySelector('.tm-search-host__region tm-route-error') !== null, 'the error view shows');
+      await (await rig.router.fixture.getDeferBlocks())[0]!.render(DeferBlockState.Error);
+      await tmSettle();
+
+      // --- Try again acts on the module's failure: the document loads again ---
+      host()!.querySelector<HTMLButtonElement>('.tm-search-host__region tm-route-error button')!.click();
+      await tmSettle();
+      expect(browser.reloads).toBe(1);
     });
   });
 
@@ -2602,6 +2665,38 @@ describe('TmSearchHost', () => {
       await resettle();
       expect(address()).toBe('/17/customers');
       expect(reads(api).at(-1)!['filters']).toBeUndefined();
+    });
+
+    it("shows the chunk's error view when its code does not load, whose Try again leaves the next press to load it", async () => {
+      failFiltersLoads(new Error('The panels could not be made.'));
+      const { rig } = await open('/17/customers');
+      const before = reported(rig);
+      const button = host()!.querySelector<HTMLButtonElement>('[data-tm-filters]')!;
+      button.click();
+      await tmSettleUntil(() => host()!.querySelector('.tm-search-host__region tm-route-error') !== null, 'the error view shows');
+      expect(document.querySelector('tm-search-filters-form')).toBeNull();
+      expect(reported(rig) - before).toBe(1);
+
+      host()!.querySelector<HTMLButtonElement>('.tm-search-host__region tm-route-error button')!.click();
+      await tmSettleUntil(() => rowTexts().length === 3, 'Try again shows the rows');
+      expect(host()!.querySelector('.tm-search-host__region tm-route-error')).toBeNull();
+      button.click();
+      await tmSettleUntil(() => document.querySelector('tm-search-filters-form') !== null, 'the next press opens the popup');
+    });
+
+    it("reports a fault of its first render, past its code's load, with no error view", async () => {
+      const panels = ɵtmSearchChunks.filters;
+      ɵtmSearchChunks.filters = () => Promise.resolve(TmTestFaultyPanels as never);
+      onTestFinished(() => {
+        ɵtmSearchChunks.filters = panels;
+      });
+      const { rig } = await open('/17/customers');
+      const before = reported(rig);
+      host()!.querySelector<HTMLButtonElement>('[data-tm-filters]')!.click();
+      await tmSettleUntil(() => reported(rig) > before, 'the fault is reported');
+      await tmSettle();
+      expect(host()!.querySelector('.tm-search-host__region tm-route-error')).toBeNull();
+      expect(rowTexts()).toHaveLength(3);
     });
 
     it('opens once on a double click that comes before its code lands', async () => {
