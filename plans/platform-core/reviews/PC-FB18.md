@@ -683,3 +683,58 @@ Checks:
 - E2E lint (prettier) and typecheck: pass.
 - The quarantined test alone (`warm-launch.spec.ts:386` once the comment moved it), chromium-ar,
   `--retries 0 --workers 1`: 1 passed.
+
+### CI fixes 3 (route.fetch resets, D-544)
+
+CI 50015918163 on 378a3686 failed one test, then passed it on retry. The test was acme-client
+ubuntu shard 3, chromium-ar, layout-shift.spec.ts:177, "with the worker blocked › the view toggle
+replaces its stand-in with zero shift (icons only)".
+
+What failed:
+- `holdChunks`'s route (support/acme.ts:501) called `route.fetch()` for
+  `GET /chunk-YVSKZRY7.js`, which failed with "socket hang up" before any answer.
+- That is Node's ECONNRESET from Playwright's own HTTP client.
+- The chunk never reached the page, so the customers heading never showed.
+
+This is the third sighting of the reset. Per the ruling, the harness retries it, and the test is
+not quarantined.
+
+**Playwright 1.61.1 (installed):**
+- `Route.fetch` takes `maxRetries`. Its documentation: "Currently only `ECONNRESET` error is
+  retried. Does not retry based on HTTP response codes … Defaults to `0`".
+- `_sendRequestWithRetries` in `lib/coreBundle.js` rethrows any error whose code is not
+  `ECONNRESET`. It waits 250 ms before the one retry.
+
+**The change:** `maxRetries: 1` on every `route.fetch` in the Acme e2e harness that fetches an
+idempotent GET, each with a one-line comment naming the cause.
+- `support/acme.ts` `holdChunks`: `**/*.js`.
+- `support/attention.ts` `serveNewerVersion`: `/ngsw.json`.
+- `specs/chunk-retry.spec.ts`: the chunk route.
+- `specs/launch.spec.ts`: `/bff/user`.
+- `specs/support.spec.ts`: `/api/distribution-info`.
+- `specs/tenant-shell.spec.ts` `reportServerBuild`: it routes every server path, writes included.
+  So it retries only when the request's method is GET; any other method gets `maxRetries: 0`, as
+  before.
+
+These calls are left unchanged, since they fetch POSTs:
+- `support/shell.ts` (`client/sync`);
+- `support/transfer.ts`, twice (`inspect-import`, `imports/get`);
+- `specs/details-reload.spec.ts` (the save);
+- `specs/display-name-bidi.spec.ts` (`sales-invoices/query`);
+- `specs/pivot-geometry.spec.ts` (`reports/run`);
+- `specs/search-axe.spec.ts` (`customers/query`).
+
+The client workspace's own e2e harness has no `route.fetch`. tenant-shell:168 stays quarantined.
+
+Checks:
+- Acme E2E lint (prettier) and typecheck: pass.
+- layout-shift.spec and tenant-shell.spec, chromium + chromium-ar, `--retries 0`:
+  - Parallel: 27 passed, 2 skipped by design (:288), 1 failed.
+  - The failure was layout-shift :228 (chromium-ar), "the support dialog moves nothing…": the
+    session menu never opened.
+  - Its page watch shows the localhost service-worker stall. The worker started at 4.28 s, and 13
+    lazy-chunk GETs sent from 4.8 to 5.3 s by the page itself (not through any route of the
+    harness) sat unanswered for 5.6 s.
+  - That test has no `route.fetch`, so the change cannot touch it.
+  - Serial (`--workers 1`): 28 passed, 2 skipped by design, 0 failed. tenant-shell:168, still
+    tagged `@quarantine`, ran and passed in both runs.

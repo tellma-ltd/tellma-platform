@@ -290,7 +290,8 @@ export async function serveNewerVersion(
         await route.continue();
         return;
       }
-      const response = await route.fetch();
+      // Playwright's own HTTP client can see a reset before any answer; a GET has no side effects, so retry it once.
+      const response = await route.fetch({ maxRetries: 1 });
       const manifest = (await response.json()) as { appData?: Record<string, unknown> };
       await route.fulfill({
         response,

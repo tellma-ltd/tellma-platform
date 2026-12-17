@@ -42,7 +42,10 @@ async function reportServerBuild(page: Page, build: 'newer' | 'older'): Promise<
   await page.context().route(
     (url) => tmIsServerPath(url.pathname) && !url.pathname.includes('/hub'),
     async (route) => {
-      const response = await route.fetch();
+      // Playwright's own HTTP client can see a reset before any answer; only a GET, free of side effects, retries once.
+      const response = await route.fetch({
+        maxRetries: route.request().method() === 'GET' ? 1 : 0,
+      });
       await route.fulfill({
         response,
         headers: { ...response.headers(), 'tellma-build': reported },
