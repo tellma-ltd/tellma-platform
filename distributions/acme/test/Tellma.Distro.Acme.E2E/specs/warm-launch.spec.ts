@@ -489,10 +489,11 @@ test.describe('warm launch, report pages', () => {
     { name: 'the reports page', kind: 'list' },
   ] as const) {
     for (const step of ['skeleton', 'shift'] as const) {
-      // The reports page's no-shift test is quarantined: on the Linux runner, a chunk fetched through
-      // the fresh service worker sometimes fails to load (a ChunkLoadError), and every request of the
-      // page then stalls unanswered until the test times out.
-      const quarantine = report.kind === 'list' && step === 'shift' ? ' @quarantine' : '';
+      // The reports page's tests, its skeleton and its no-shift alike, are quarantined: on the Linux
+      // runner, a chunk the fresh service worker answers sometimes fails with net::ERR_ABORTED before
+      // any answer begins (a Chromium service-worker bug), and the page then stalls until the test
+      // times out.
+      const quarantine = report.kind === 'list' ? ' @quarantine' : '';
       // The coded page's no-shift test also runs in Firefox and WebKit: its action bar's swap from
       // stand-in to buttons rests on each engine's own style invalidation. Only Chromium reports
       // layout shifts, so the title row, the action bar's slot and its first button are also
@@ -501,7 +502,7 @@ test.describe('warm launch, report pages', () => {
       const engines = report.kind === 'coded' && step === 'shift' ? ' @cross-engine' : '';
       const title =
         step === 'skeleton'
-          ? `${report.name} shows its chrome and skeleton within a second with every server request held`
+          ? `${report.name} shows its chrome and skeleton within a second with every server request held${quarantine}`
           : `${report.name} draws its output in place of its skeleton with no shift${quarantine}${engines}`;
       test(title, async ({ page, browserName }) => {
         const shiftsReported = browserName === 'chromium';

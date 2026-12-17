@@ -362,3 +362,33 @@ only).
 - After the change, `search-geometry.spec.ts` on chromium and chromium-ar, `--repeat-each 3
   --retries 0`: 78 passed, including the 390 case 3 times on each project.
 - Acme E2E lint (prettier) and typecheck, client lint and typecheck: pass.
+
+### CI fixes 2 (CI 50136815393 on 9f6cf23f)
+
+The search-geometry fix held, and shard 3 passed every test but one. That one was a flaky the
+batch did not cause: [chromium-ar] `warm-launch.spec.ts` "the reports page shows its chrome and
+skeleton within a second with every server request held". It timed out at 60 s and passed on
+the retry.
+- What the page watch shows: on a worker-answered `/1/reports` document, two chunks failed with
+  net::ERR_ABORTED at 5.1 s, before any answer had begun.
+- This is the PC-F141 family: the Chromium service-worker bug D-547 records, which has no fix on
+  our side and is blocked on Ahmad. D-011 rules out a retry, a reload or an added wait.
+
+**Fix (test only).** `warm-launch.spec.ts` quarantines the reports page's skeleton step as its
+shift step already was.
+- The `quarantine` condition is now `report.kind === 'list'`, and the skeleton title carries it.
+- The comment now covers both steps. It names only the symptom (a worker-answered chunk fails
+  with net::ERR_ABORTED on the Linux runner) and the cause (a Chromium service-worker bug).
+- The stored and coded reports' skeleton steps are unchanged.
+
+**Tests.**
+- `--list` on chromium-ar, before and after, with line numbers ignored: exactly one title
+  differs, the reports page's skeleton test, which now ends in `@quarantine`. Same 20 tests.
+- Acme E2E lint and typecheck: pass.
+- `warm-launch.spec.ts` on chromium, `--grep-invert @quarantine --retries 0`, 14 tests:
+  - First run, default workers: 10 passed, 4 failed. All four failures missed a one-second
+    budget, at 1.05-1.31 s medians (search page, centers, customer details, the stored pivot's
+    skeleton). Locally the multiplier is 1, where CI's is 2, and parallel workers on this machine
+    use up the margin. No failure involved the quarantined test or the change.
+  - With `--workers 1`: 14 passed. The two expected-failure tests (the stored pivot's title row
+    and the studio's title row) failed as expected.
