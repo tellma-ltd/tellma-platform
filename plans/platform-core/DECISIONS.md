@@ -386,6 +386,15 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-548 — Nightly triage lapsed; resumed 2026-12-17 (2026-12-17)
+
+PROCESS §5.3 asks for the latest platform-core nightly-tier run to be read at least daily, with each new failure turned into a PC-Fnn row. The ledger records no triage after nightly 47336613525 (2026-12-04). The platform-core nightlies of 2026-12-15 (49656533706), 2026-12-16 (49809305905) and 2026-12-17 (50011905516) were all red and were never read. That is my lapse.
+
+How I apply it:
+- A read-only triage agent reads 50011905516 in full, and the two earlier runs for failures that 50011905516 does not show. It classifies every failure against the existing fix and Flaky rows. I add a PC-Fnn row for each new one, prioritised by tier.
+- The fix batches (D-517) take the new rows like any other.
+- From now on, I read the platform-core nightly on every wake, at least daily, and record the run id I triaged in the ledger snapshot message.
+
 ## D-547 — PC-F141 attempt 2: the stall is a Chromium bug; blocked on D-477 (2) (2026-12-17)
 
 PC-F141's second attempt (D-546) returned blocked, as D-546 directs when the proof shows no trigger of ours. Evidence is under "## Attempt 2" in reviews/PC-F141.md on pc/PC-F141 (9557efa6).
