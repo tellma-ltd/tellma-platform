@@ -327,7 +327,11 @@ describe("another user's Preferences dialog", () => {
     const load = vi.spyOn(TmUserPreferencesDialog.prototype, 'ɵsettings').mockRejectedValue(lost);
     try {
       void TestBed.inject(TmEntityActions).dialog('core.User', PREFERENCES, [7]);
-      await settleCold(() => document.querySelector('tm-user-preferences-dialog tm-route-error') !== null, 'the section says why');
+      // The view's text, not just its element: the element can render a frame before its text.
+      await settleCold(
+        () => document.querySelector('tm-user-preferences-dialog tm-route-error')?.textContent?.includes("You're offline") === true,
+        'the section says why',
+      );
       expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
       expect(modal().querySelector('tm-route-error')?.textContent).toContain("You're offline");
     } finally {

@@ -559,3 +559,46 @@ when they break.** The ruling names all four kinds. Only the shared functions ar
 - R1-7: wired. The Notifications section's import goes through `ɵsettings()` and `ɵtmChunkFailure`, with a spec that asserts `reload(lost, 'lazy')` and the offline view.
 - R1-8: fixed. The dashboard page's context reports `dirty: details.dirty()`, with an editor test (false, then true after a tile's Delete in edit mode). Deviation 5 is corrected.
 - R1-9: fixed. The test awaits `TmEntities.load()` before its first navigation, so the replaced feature's first `import()` settles outside the timed wait. It passed in three parallel five-file runs.
+
+## Integrate
+
+Merged origin/platform-core cab40ec0, which carries PC-FB27 (9451c248) and PC-FB26 (c78b0a3b), into
+pc/PC-FB25 as f2a58a8d.
+
+- Conflicts: none.
+  - The search and details changes leave the recovery's lazy sites as they were: the search host,
+    the search state and the details controller still pass `false` in a picker and `'lazy'`
+    otherwise.
+  - The route hosts are untouched by either batch.
+  - The core package.json keeps `.` at 58.45 beside PC-FB26's report-studio and studio-checks
+    levels.
+- One test fix: the user-preferences dialog's recovery test failed once in the touched-suite run.
+  Its wait saw the route-error element a frame before the element's text. The test now waits for
+  the offline text itself.
+- Measured on the merged tree with an Acme Release build:
+
+  | Budget | Measured | Level |
+  | --- | --- | --- |
+  | initialJs | 245.14 (251,020 B) | warn 245.5: not crossed, 372 B left |
+  | corePrimaryFirstFrame | 56.86 | 56.9 |
+  | searchRoute | 120.92 | 121 |
+  | detailsRoute | 92.43 | 93 |
+  | bootScript | 3.46 | 3.55 |
+
+  size:check: `.` 58.42 against 58.45, report-studio 12.38 against 12.5, core-ui page-header 1.37
+  against 1.39. No level was changed.
+- Checks on the merged tree:
+  - client lint, typecheck, typecheck:emitted;
+  - lint:test, 614/614;
+  - `pnpm run build`; api:check, with no report changes, so nothing to approve; size:check;
+  - Acme Release build; Acme E2E lint and typecheck;
+  - unit, core, 19 touched and merged spec files: 549/552 at first. The three failures were two
+    4-second settle waits under load (settings page, dashboard page) and the dialog test above.
+    Those 3 files then passed 77/77 twice, the second time with the fix;
+  - unit, core-ui button, icon, icon-registry and page-header: 69/69; core-ui:test-csp, 4/4.
+- E2E on chromium and chromium-ar, `--workers 1`, container SQL, `--retries 0`:
+  - recovery-reload at `--repeat-each 2`: 4/4;
+  - search-feedback, page-state-return, search-geometry and warm-launch at `--repeat-each 1`:
+    100/100. The four studio title-row tests passed as their pinned `test.fail`s, and the
+    `@quarantine` tests in warm-launch passed too.
+
