@@ -434,7 +434,9 @@ export function tmSearchBadgeTone(tones: TmBadgeTones, value: unknown): TmBadgeT
 
 /**
  * The paths a tree reads beside the columns: the parent, the subtree's size
- * and, on an activatable tree, the active subtree's size.
+ * and, on an activatable tree, the active subtree's size and the active
+ * flag, which tells a browse tree's inactive rows kept for the active rows
+ * under them.
  *
  * @param descriptor - The entity's descriptor.
  * @returns The paths; none for an entity that is not a tree.
@@ -443,7 +445,7 @@ export function tmSearchTreeKeys(descriptor: TmEntityDescriptor): readonly strin
   if (!tmSearchIsTree(descriptor)) {
     return [];
   }
-  return ['ParentId', 'SubtreeCount', ...(tmSearchIsActivatable(descriptor) ? ['ActiveSubtreeCount'] : [])];
+  return ['ParentId', 'SubtreeCount', ...(tmSearchIsActivatable(descriptor) ? ['ActiveSubtreeCount', 'IsActive'] : [])];
 }
 
 /**

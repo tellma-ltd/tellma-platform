@@ -233,10 +233,15 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
           </span>
         }
         <!-- The layout's title extras, after the badges, each in a box of its own. -->
-        @for (extra of titleExtras(); track extra) {
+        @for (extra of controller.record()?.titleExtras() ?? []; track extra) {
           <span tmPageTitleExtra class="tm-details__badge"><ng-container [ngTemplateOutlet]="extra" /></span>
         }
 
+        <!-- The layout's header end leads the title row's end slot, its own elements the slot's items, so while it draws
+             nothing it takes no gap; the slot packs toward the row's end, so its arrival moves nothing drawn. -->
+        @if (controller.record()?.headerEnd(); as end) {
+          <ng-container ngProjectAs="[tmPageHeaderEnd]" [ngTemplateOutlet]="end" />
+        }
         <!-- The compact header (spec 0031 §5.4): the page's action bar ends the title row, and the hatch's band
              wraps below it; each block has one root, which the header projects by its selector. -->
         @if (compact()) {
@@ -420,8 +425,10 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       background: transparent;
     }
 
-    .tm-details__title-skeleton {
-      display: inline-block;
+    /* The title's placeholder sits on the title's line, so the h1 keeps one full line's height until the title lands. It
+       outweighs the skeleton's own line display, which would make the h1 as short as its bar. */
+    h1 .tm-details__title-skeleton {
+      display: inline-flex;
       vertical-align: middle;
     }
 
@@ -703,8 +710,6 @@ export class TmDetailsFrame implements OnInit {
     return names.flatMap((name) => actions.filter((action) => action.name === name));
   });
 
-  /** The layout's title extras, which follow the badges. */
-  protected readonly titleExtras = computed(() => this.controller.record()?.titleExtras() ?? []);
 
   /** The band, which scrolls the record's cards. */
   protected readonly band = viewChild<ElementRef<HTMLElement>>('band');

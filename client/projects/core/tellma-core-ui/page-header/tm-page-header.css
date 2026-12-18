@@ -146,10 +146,12 @@
   margin-inline-start: auto;
 }
 
-/* Row 1's end slot takes the row's free space while still packing its items
-   against the end, so an item that grows (a search field on a phone) fills
-   the row after the title; items that do not grow sit where they did. */
-.tm-page-header__title-row > .tm-page-header__end {
+/* Row 1's end slot keeps its content's width, pinned to the row's end, so
+   its box never moves with the title's width. Only while it holds an item
+   meant to grow (`tmPageHeaderEnd="grow"`, a search field on a phone) does
+   it take the row's free space, packing its items against the end still, so
+   that item fills the row after the title. */
+.tm-page-header__title-row > .tm-page-header__end:has(> [tmPageHeaderEnd='grow']) {
   flex: 1 0 auto;
 }
 

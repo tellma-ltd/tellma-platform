@@ -11,8 +11,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  createEnvironmentInjector,
   DestroyRef,
   effect,
+  EnvironmentInjector,
   inject,
   Injector,
   input,
@@ -23,18 +25,21 @@ import {
   viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { TmTelemetry, TmUrls } from '@tellma/core';
+import { TmEntities, TmLaunchCache, TmPageActions, TmPermissions, TmTelemetry, TmUrls } from '@tellma/core';
+import { TmDetailsHeaderEnd } from '@tellma/core/details';
 import { type TmPathNode, TmPathPicker } from '@tellma/core/path-picker';
 import { TmBreakpoints } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmConfirm } from '@tellma/core-ui/confirm';
-import { TmIcon, type TmIconSource } from '@tellma/core-ui/icon';
+import { TmIcon, TmIconRegistry, type TmIconSource } from '@tellma/core-ui/icon';
 import { TmMenu, type TmMenuItem } from '@tellma/core-ui/menu';
 import { TmSegment, TmSegmented } from '@tellma/core-ui/segmented';
 import { TmOption, TmSelect } from '@tellma/core-ui/select';
 import { TmSplitter, TmSplitterPane } from '@tellma/core-ui/splitter';
 import PanelLeftClose from 'lucide/dist/esm/icons/panel-left-close.mjs';
 import PanelLeftOpen from 'lucide/dist/esm/icons/panel-left-open.mjs';
+import RefreshCw from 'lucide/dist/esm/icons/refresh-cw.mjs';
+import Share2 from 'lucide/dist/esm/icons/share-2.mjs';
 
 import { ɵTmReportStudioHandoff } from './tm-report-studio-handoff';
 import { TmStudioChecks } from './tm-studio-checks';
@@ -51,13 +56,21 @@ import type { ɵTmStudioTarget } from './tm-studio-model';
 // the other. The studio writes the host's working copy on every change, so
 // Save, Cancel, the draft and the leave guard are the host's; on the edit
 // page it re-enters edit mode on entry and after each save and cancel.
-// The checks, in a chunk of their own, validate the definition as it
-// changes, run the preview, register the page context with its Preview and
-// Share actions, and draw the problems badge in the top row.
+// The studio registers its Preview and Share actions itself, so they reach
+// the header's action bar with the record. The checks, in a chunk of their
+// own, validate the definition as it changes, run the preview (Preview's
+// run is theirs once they load), register the page context, and draw the
+// problems badge, which leads the title row's end slot.
 
 // Spec 0034 §12.2: the panel's default width.
 /** The splitter's panel width by default, at `xl` and below. */
 const PANEL = { xl: 560, below: 500 } as const;
+
+/** The glyphs the studio's page actions draw that the app may not have registered. */
+const ICONS = { 'refresh-cw': RefreshCw, 'share-2': Share2 };
+
+/** The operations the stored reports' Share stands for. */
+type TmShareOperation = 'action:share' | 'action:publish';
 
 /** The next id suffix of a studio's headings. */
 let nextId = 0;
@@ -87,6 +100,7 @@ let nextId = 0;
     NgTemplateOutlet,
     RouterLink,
     TmButton,
+    TmDetailsHeaderEnd,
     TmIcon,
     TmMenu,
     TmOption,
@@ -105,8 +119,8 @@ let nextId = 0;
   host: { class: 'tm-report-studio' },
   template: `
     <!-- The top row: below md, the Definition / Preview toggle; a standard report's notice, with Save a copy when the user may
-    create; the problems badge while the definition has problems. -->
-    @if (!wide() || state.readOnly() || (state.checks()?.problems() ?? []).length > 0) {
+    create. -->
+    @if (!wide() || state.readOnly()) {
       <div class="tm-report-studio__top">
         @if (!wide()) {
           <tm-segmented size="sm" [ariaLabel]="text('view')" [value]="state.view()" (valueChange)="state.view.set($event ?? 'definition')">
@@ -125,9 +139,18 @@ let nextId = 0;
             }
           </p>
         }
-        <ng-container [ngTemplateOutlet]="state.checks()?.badge() ?? null" />
       </div>
     }
+
+    <!-- The problems badge, at every width, leads the title row's end slot while the definition has problems: the slot
+    packs toward the row's end, so its arrival with the checks moves nothing drawn. -->
+    <ng-template tmDetailsHeaderEnd>
+      @if (state.checks(); as checks) {
+        @if (checks.problems().length > 0) {
+          <ng-container [ngTemplateOutlet]="checks.badge() ?? null" />
+        }
+      }
+    </ng-template>
 
     <!-- The checks: the validation, the preview's runs, the page context and its actions; the badge is their template.
     They load once the browser is idle, so opening the studio does not wait for them. -->
@@ -508,6 +531,8 @@ export class TmReportStudio {
     const destroyRef = inject(DestroyRef);
     destroyRef.onDestroy(() => this.#leave());
 
+    this.#registerActions();
+
     // --- The checks load on the browser's idle callback after the first render, else on the next task ---
     afterNextRender(() => {
       const ready = (): void => this.idle.set(true);
@@ -519,6 +544,119 @@ export class TmReportStudio {
         destroyRef.onDestroy(() => clearTimeout(id));
       }
     });
+  }
+
+  // Spec 0034 §12.9: the Preview and Share actions, which arrive with the record.
+  /** Registers Preview, in both modes, and Share, on the edit page of a ready report the user may share or publish. */
+  #registerActions(): void {
+    const state = this.state;
+    const details = state.details;
+    const actions = inject(TmPageActions);
+    const done = { outcome: 'done' } as const;
+
+    // --- The glyphs the actions draw that the app has not registered ---
+    const registry = inject(TmIconRegistry);
+    const missing = Object.entries(ICONS).filter(([name]) => registry.get(name) === undefined);
+    if (missing.length > 0) {
+      registry.register(Object.fromEntries(missing));
+    }
+
+    // --- Preview: the checks' timed run once they load, the preview's own refresh before ---
+    actions.register({
+      id: 'studio.preview',
+      labelKey: 'tm.studio.preview',
+      icon: 'refresh-cw',
+      group: 'primary',
+      order: 30,
+      enabled: computed(() => state.root() !== ''),
+      invoke: () => {
+        const checks = untracked(state.checks);
+        if (checks === undefined) {
+          state.refresh();
+        } else {
+          checks.run();
+        }
+        return Promise.resolve(done);
+      },
+    });
+
+    // --- Share, while the report's record and the user's grants leave share or publish open ---
+    const granted = this.#granted();
+    const operation = (): TmShareOperation => (granted('action:share') ? 'action:share' : 'action:publish');
+    const permissions = inject(TmPermissions);
+    const reason = computed(() => permissions.disabledReason('core.Report', operation())());
+    const shown = computed(() => !state.creating() && details.status() === 'ready' && (granted('action:share') || granted('action:publish')));
+    const injector = inject(Injector);
+    const parent = inject(EnvironmentInjector);
+    let scope: EnvironmentInjector | null = null;
+    effect(() => {
+      const on = shown();
+      untracked(() => {
+        if (on && scope === null) {
+          // A scope of its own, whose end removes the registration.
+          scope = createEnvironmentInjector([], parent);
+          actions.register(
+            {
+              id: 'studio.share',
+              labelKey: 'tm.studio.share',
+              icon: 'share-2',
+              group: 'primary',
+              order: 40,
+              enabled: computed(() => reason() === null),
+              disabledReason: reason,
+              invoke: async () => {
+                const id = details.id();
+                if (id === null) {
+                  return done;
+                }
+                const { TmEntityActions } = await import('@tellma/core/entity');
+                const outcome = await injector.get(TmEntityActions).dialog('core.Report', 'share', [id]);
+                // The dialog's last run changed the grants: the record's extras are read again.
+                if (outcome !== null && outcome.kind === 'entities') {
+                  details.refresh({ quiet: true });
+                }
+                return done;
+              },
+            },
+            scope.get(DestroyRef),
+          );
+        } else if (!on && scope !== null) {
+          scope.destroy();
+          scope = null;
+        }
+      });
+    });
+    inject(DestroyRef).onDestroy(() => scope?.destroy());
+  }
+
+  /**
+   * Whether the user holds what an operation of the stored reports needs,
+   * on this record: the record has not refused it, and the user's grants
+   * allow it, or would but for a read-only or frozen tenant, whose refusal
+   * Share shows as its reason.
+   *
+   * @returns The test, by operation.
+   */
+  #granted(): (operation: TmShareOperation) => boolean {
+    const details = this.state.details;
+    const permissions = inject(TmPermissions);
+    const launch = inject(TmLaunchCache);
+    const entities = inject(TmEntities);
+    return (operation) => {
+      if (details.refused()[operation] !== undefined) {
+        return false;
+      }
+      if (permissions.allows('core.Report', operation)()) {
+        return true;
+      }
+      // Refused: by the tenant's state alone when the user holds the grant itself.
+      const tenant = launch.docs.tenant()?.state;
+      if (tenant !== 'ReadOnly' && tenant !== 'Frozen') {
+        return false;
+      }
+      const permission = entities.get('core.Report').actions.find((action) => `action:${action.name}` === operation)?.action;
+      return permission !== undefined && (permission === null || permissions.can('core.Report', permission)());
+    };
   }
 
   /**

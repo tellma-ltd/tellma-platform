@@ -10,8 +10,10 @@ import type { TmId, TmJson, TmPlanRow, TmQueryRowSet, TmQueryRowSetColumn } from
 // browse tree keeps (a root, or a row whose parent it keeps), which rows may
 // load children on expand, which loaded rows a collapse takes out of the
 // remembered expansion, the order a tree shows its rows in, and a search
-// tree's rows with its context rows. The host owns the reads and the
-// expansion's memory; these decide.
+// tree's rows with its context rows; a browse tree's context rows, read
+// without inactive rows, are the inactive rows kept for the active rows
+// under them. The host owns the reads and the expansion's memory; these
+// decide.
 
 /** The key of the property that holds a row's parent's id. */
 const PARENT = 'ParentId';
@@ -72,11 +74,29 @@ export function tmSearchPrune(rows: readonly TmPlanRow[]): TmPlanRow[] {
 }
 
 /**
+ * Whether an activatable tree's row is inactive. A row read without its
+ * active flag counts as active.
+ *
+ * @param row - The row.
+ * @returns Whether it is.
+ *
+ * @example
+ * ```ts
+ * tmSearchInactive(row); // true for IsActive false
+ * ```
+ */
+export function tmSearchInactive(row: TmPlanRow): boolean {
+  return row.get('IsActive') === false;
+}
+
+/**
  * Whether a browse tree's row may have children not loaded yet, so it shows
  * an expander before any child is present: its subtree counts more than
  * itself (a leaf counts 1), counting active rows only while inactive rows
  * are excluded from an activatable tree, and its children were not loaded
- * already. A loaded parent that got no children back is a leaf.
+ * already. A loaded parent that got no children back is a leaf. The active
+ * count holds the row itself only while it is active, so an inactive row
+ * that the read keeps for the active rows under it counts them alone.
  *
  * @param row - The row.
  * @param loaded - The ids whose children were loaded.
@@ -89,7 +109,8 @@ export function tmSearchPrune(rows: readonly TmPlanRow[]): TmPlanRow[] {
  * ```
  */
 export function tmSearchHasChildren(row: TmPlanRow, loaded: ReadonlySet<TmId>, activeOnly: boolean): boolean {
-  return !loaded.has(row.id) && Number(row.get(activeOnly ? 'ActiveSubtreeCount' : 'SubtreeCount') ?? 0) > 1;
+  const own = activeOnly && tmSearchInactive(row) ? 0 : 1;
+  return !loaded.has(row.id) && Number(row.get(activeOnly ? 'ActiveSubtreeCount' : 'SubtreeCount') ?? 0) > own;
 }
 
 /**

@@ -12,6 +12,9 @@ const preset: Linter.Config[];
 export default preset;
 
 // @public
+export const TM_LUCIDE_INDEX_MESSAGE: string;
+
+// @public
 export const TM_RESTRICT_PLUS_OPERANDS: Linter.RuleEntry;
 
 // @public

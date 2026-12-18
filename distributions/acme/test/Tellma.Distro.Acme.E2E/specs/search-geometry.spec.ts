@@ -30,9 +30,13 @@ import {
 // its count at the slot's start and its controls one gap apart), while the
 // user types and the read runs, and through a result of another
 // total, a filter and an empty result, the pager's width and what it
-// moves aside (a known gap with a flow of its own, as is Clear below sm);
-// with the scrollbars shown, which headless Chromium hides unless told not
-// to. And the tabs take the one form each width fixes:
+// moves aside (a known gap with a flow of its own); with the scrollbars
+// shown, which headless Chromium hides unless told not to. Below sm,
+// Refresh, the view toggle and a tree's Tree/List toggle fold into the
+// leading group's More, so the trailing group is the pager alone, and a
+// selection takes the whole row: the pager leaves while rows are selected
+// and comes back on Clear, which takes a tap. And the tabs take the one
+// form each width fixes:
 // in the Filters popup below sm, a menu button at sm and md, a segmented
 // control from lg; a switch of tab moves nothing. Export's and Import's
 // stand-in, which holds their place until their code lands, has their
@@ -97,16 +101,19 @@ async function openAt(page: Page, url: string, segment: string, width: number): 
   await settleRead(page, segment, () => page.goto(url));
   await expect(gridRows(page).or(tiles(page)).first()).toBeVisible();
   await expect(page.locator('tm-pager .tm-pager__fraction')).toBeVisible();
-  await expect(viewToggle(page)).toBeVisible({ timeout: VIEW_TOGGLE_MS });
+  // Below sm the toggle is folded into More, whose code loads with the first rows.
+  await expect(
+    width < 576 ? page.locator('tm-search-host [data-tm-more]') : viewToggle(page),
+  ).toBeVisible({ timeout: VIEW_TOGGLE_MS });
   await page.evaluate(() => document.fonts.ready);
 }
 
 /**
  * The boxes of rows 1 and 2 less what the pager's reservation per total
  * moves when a total of another digit count shows: the pager's inline
- * position and width, Refresh's inline position beside it and, below sm,
- * where row 2's group sits at the inline start, the view toggle's. A pin of
- * its own holds those (a known gap).
+ * position and width and Refresh's inline position beside it. A pin of
+ * its own holds those (a known gap). Below sm Refresh and the view toggle
+ * are folded into More, so they have no box.
  *
  * @param boxes - The boxes.
  * @param width - The viewport's width.
@@ -122,9 +129,88 @@ function steady(
     pager: pager === null ? null : { y: pager.y, height: pager.height },
     refresh:
       refresh === null ? null : { y: refresh.y, width: refresh.width, height: refresh.height },
-    view:
-      view === null || width >= 576 ? view : { y: view.y, width: view.width, height: view.height },
+    view,
   };
+}
+
+/** Row 2's layout below sm: what its trailing group holds, what it clips, and how far its two groups overlap. */
+interface RowTwo {
+  /** The trailing group's drawn items, by element name. */
+  readonly end: readonly string[];
+  /** The drawn items of either group that pass the row's box, by element name. */
+  readonly clipped: readonly string[];
+  /** How far, in pixels, the leading group's drawn items overlap the trailing group's along the row. */
+  readonly overlap: number;
+}
+
+/**
+ * Row 2's layout: its trailing group's drawn items, the drawn items of
+ * either group the row clips, and how far the groups overlap along it.
+ *
+ * @param page - The page.
+ * @returns The layout.
+ */
+function rowTwo(page: Page): Promise<RowTwo> {
+  return page.evaluate(() => {
+    const row = document
+      .querySelector('tm-search-host .tm-page-header__toolbar')!
+      .getBoundingClientRect();
+    /** A group's drawn items. */
+    const drawn = (group: string): Element[] =>
+      [
+        ...(document
+          .querySelector(`tm-search-host .tm-page-header__toolbar > ${group}`)
+          ?.querySelectorAll(':scope > *') ?? []),
+      ].filter((item) => item.getBoundingClientRect().width > 0);
+    const start = drawn('.tm-page-header__toolbar-start');
+    const end = drawn('.tm-page-header__end');
+    /** The span along the row a set of items covers. */
+    const span = (items: Element[]): [number, number] =>
+      items.length === 0
+        ? [0, 0]
+        : [
+            Math.min(...items.map((item) => item.getBoundingClientRect().left)),
+            Math.max(...items.map((item) => item.getBoundingClientRect().right)),
+          ];
+    const [a, b] = [span(start), span(end)];
+    return {
+      end: end.map((item) => item.localName),
+      clipped: [...start, ...end]
+        .filter((item) => {
+          const box = item.getBoundingClientRect();
+          return box.left < row.left - 0.5 || box.right > row.right + 0.5;
+        })
+        .map((item) => item.localName),
+      overlap: Math.max(0, Math.round(Math.min(a[1], b[1]) - Math.max(a[0], b[0]))),
+    };
+  });
+}
+
+/**
+ * Selects the first row if none is, then taps the selection bar's Clear at
+ * its centre, as a user would: Clear is what is drawn there, the tap clears
+ * the selection, and the page stays.
+ *
+ * @param page - The page, its grid's rows shown.
+ */
+async function tapClear(page: Page): Promise<void> {
+  const count = page.locator('tm-search-host [data-tm-selection-count]');
+  if ((await count.count()) === 0) {
+    await gridRows(page).first().locator('[data-tm-checkcell] [role="checkbox"]').click();
+  }
+  const address = page.url();
+  const clear = page.locator('tm-search-host [data-tm-selection-clear]');
+  await expect(clear).toBeVisible();
+  const box = (await clear.boundingBox())!;
+  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const drawn = await page.evaluate(
+    ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('[data-tm-selection-clear]')),
+    centre,
+  );
+  expect(drawn, 'Clear is drawn at its centre').toBe(true);
+  await page.mouse.click(centre.x, centre.y);
+  await expect(count).toHaveCount(0);
+  expect(page.url(), 'the page stays').toBe(address);
 }
 
 test.describe('search geometry', () => {
@@ -140,12 +226,15 @@ test.describe('search geometry', () => {
       await openAt(page, '/1/customers?view=grid', 'customers', width);
       const base = await controlBoxes(page);
       expect(base.title, 'the title shows').not.toBeNull();
-      expect(base.refresh, 'Refresh shows').not.toBeNull();
+      // Below sm Refresh is folded into More.
+      expect(base.refresh === null, 'Refresh folds below sm').toBe(width < 576);
 
-      // --- A selection: the bar takes the leading group's place alone ---
+      // --- A selection: the bar takes the leading group's place alone, and below sm the pager's too ---
       await gridRows(page).first().locator('[data-tm-checkcell] [role="checkbox"]').click();
       await expect(page.locator('tm-search-host [data-tm-selection-count]')).toBeVisible();
-      expect(await controlBoxes(page), 'while a row is selected').toEqual(base);
+      expect(await controlBoxes(page), 'while a row is selected').toEqual(
+        width < 576 ? { ...base, pager: null } : base,
+      );
       // The bar starts at the slot's start, its controls one gap apart. Below sm More's menu, whose element
       // stays in the slot while the selection empties it, takes no place there.
       const place = await selectionBarPlace(page);
@@ -155,9 +244,10 @@ test.describe('search geometry', () => {
         start: 0,
         spaces: [place.gap, place.gap],
       });
-      // The row's checkbox clears it: below sm the pager lies over the bar's Clear (its own flow, below).
+      // The row's checkbox clears it, and below sm the pager comes back in its place.
       await gridRows(page).first().locator('[data-tm-checkcell] [role="checkbox"]').click();
       await expect(page.locator('tm-search-host [data-tm-selection-count]')).toHaveCount(0);
+      expect(await controlBoxes(page), 'once the selection clears').toEqual(base);
 
       // --- Typing, with the read held: the progress bar overlays the region ---
       const hold = await holdReads(page);
@@ -229,50 +319,70 @@ test.describe('search geometry', () => {
   }
 
   // The selection bar swaps the leading group alone (spec 0030 §3.2), so its
-  // Clear takes a tap and the page stays. Below sm it is a known gap, pinned
-  // as it stands so that its fix shows: the pager lies over the bar's Clear,
-  // so what is drawn at Clear's centre is the pager: its Next, or the space
-  // between its buttons, as the fonts' widths place the bar. From sm the flow
-  // taps there, as a user would, and the selection clears.
-  for (const width of [1440, 390] as const) {
-    test(`the selection bar's Clear takes a tap, and the page stays (${width})`, async ({
-      page,
-      cast,
-    }) => {
-      await signInAs(page, cast.user);
-      // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
-      await warmUp(page, '/1');
-      await openAt(page, '/1/customers?view=grid', 'customers', width);
-      const address = page.url();
+  // Clear takes a tap and the page stays. From sm the flow taps there, as a
+  // user would, and the selection clears.
+  test("the selection bar's Clear takes a tap, and the page stays (1440)", async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.user);
+    // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
+    await warmUp(page, '/1');
+    await openAt(page, '/1/customers?view=grid', 'customers', 1440);
+    await tapClear(page);
+  });
 
-      await gridRows(page).first().locator('[data-tm-checkcell] [role="checkbox"]').click();
-      const clear = page.locator('tm-search-host [data-tm-selection-clear]');
-      await expect(clear).toBeVisible();
-      const box = (await clear.boundingBox())!;
-      const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  // Row 2 below sm (spec 0030 §3.2): idle, the leading group holds More, into
+  // which Refresh, the view toggle and a tree's Tree/List toggle fold, and the
+  // trailing group is the pager alone, the two apart on one line; with rows
+  // selected, the selection bar in its full form (the count, the labelled
+  // Actions and Clear) takes the whole row, the pager gone, and Clear takes a
+  // tap, which brings the pager back. A paged list and a browse tree, at a
+  // small phone's width, a common phone's and the widest below sm.
+  for (const { name, url, segment, toggles } of [
+    { name: 'a paged list', url: '/1/customers?view=grid', segment: 'customers', toggles: 2 },
+    { name: 'a browse tree', url: '/1/centers?view=grid', segment: 'centers', toggles: 4 },
+  ] as const) {
+    for (const width of [360, 390, 575] as const) {
+      test(`below sm, row 2 holds More and the pager, and a selection takes the whole row (${name}, ${width})`, async ({
+        page,
+        cast,
+      }) => {
+        await signInAs(page, cast.user);
+        // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
+        await warmUp(page, '/1');
+        await openAt(page, url, segment, width);
 
-      // --- What is drawn at Clear's centre: the pager below sm (the known gap), Clear from sm ---
-      const drawn = await page.evaluate(({ x, y }) => {
-        const element = document.elementFromPoint(x, y);
-        return {
-          pager: Boolean(element?.closest('tm-pager')),
-          clear: Boolean(element?.closest('[data-tm-selection-clear]')),
-        };
-      }, centre);
-      if (width < 576) {
-        expect(drawn, 'known gap: the pager lies over Clear').toEqual({
-          pager: true,
-          clear: false,
-        });
-        return;
-      }
-      expect(drawn, 'Clear is drawn at its centre').toEqual({ pager: false, clear: true });
+        // --- Idle: the trailing group is the pager alone, apart from the leading group, all within the row ---
+        const idle = await rowTwo(page);
+        expect(idle.end, 'the trailing group').toEqual(['tm-pager']);
+        expect(idle.clipped, 'the items the row clips').toEqual([]);
+        expect(idle.overlap, "the leading group's overlap with the pager").toBe(0);
+        expect(await controlBoxes(page)).toEqual(
+          expect.objectContaining({ refresh: null, view: null }),
+        );
 
-      // --- The tap clears the selection, and the page stays ---
-      await page.mouse.click(centre.x, centre.y);
-      await expect(page.locator('tm-search-host [data-tm-selection-count]')).toHaveCount(0);
-      expect(page.url(), 'the page stays').toBe(address);
-    });
+        // --- More holds Refresh and the folded toggles' choices ---
+        await page.locator('tm-search-host [data-tm-more]').click();
+        await expect(page.getByRole('menuitemradio')).toHaveCount(toggles);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+
+        // --- Selected: the bar alone, in its full form, within the row ---
+        await gridRows(page).first().locator('[data-tm-checkcell] [role="checkbox"]').click();
+        await expect(page.locator('tm-search-host [data-tm-selection-count]')).toBeVisible();
+        await expect(page.locator('tm-search-host tm-pager')).toHaveCount(0);
+        const selected = await rowTwo(page);
+        expect(selected.end, 'the trailing group while rows are selected').toEqual([]);
+        expect(selected.clipped, 'the items the row clips while rows are selected').toEqual([]);
+        await expect(page.locator('tm-search-host [data-tm-selection-actions]')).toHaveText(/\S/);
+
+        // --- Clear takes a tap, the page stays, and the pager comes back where it was ---
+        await tapClear(page);
+        await expect(page.locator('tm-search-host tm-pager')).toBeVisible();
+        expect(await rowTwo(page), 'once the selection clears').toEqual(idle);
+      });
+    }
   }
 
   // The Columns button heads a sticky row-end column (spec 0030 §3.2, §18):

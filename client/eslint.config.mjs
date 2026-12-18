@@ -8,7 +8,7 @@ import { defineConfig } from 'eslint/config';
 import eslint from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import angular from 'angular-eslint';
-import { TM_RESTRICT_PLUS_OPERANDS, tmEslintPlugin } from '@tellma/core-tools/eslint';
+import { TM_LUCIDE_INDEX_MESSAGE, TM_RESTRICT_PLUS_OPERANDS, tmEslintPlugin } from '@tellma/core-tools/eslint';
 
 import tmPrefixExports from './tools/eslint/tm-prefix-exports.mjs';
 import noStateBindingsOnFormField from './tools/eslint/no-state-bindings-on-form-field.mjs';
@@ -81,14 +81,12 @@ const SIGNALR_RESTRICTION = {
  * first frame loads that imports it makes every icon reachable from the first
  * frame, and the app's bundler then moves each icon a lazy chunk draws into a
  * chunk the first frame loads. Every block that sets no-restricted-imports
- * names it, as it does SIGNALR_RESTRICTION.
+ * names it, as it does SIGNALR_RESTRICTION. Its message is the distribution
+ * preset's own, so a distribution and the platform read the same advice.
  */
 const LUCIDE_INDEX_RESTRICTION = {
   name: 'lucide',
-  message:
-    "Import each icon from its own module: `import Check from 'lucide/dist/esm/icons/check.mjs'`, " +
-    'with `/// <reference types="@tellma/core-tools/lucide-icons" />` at the top of the file. ' +
-    "The index reaches every icon, so the first frame would carry the icons lazy chunks draw.",
+  message: TM_LUCIDE_INDEX_MESSAGE,
 };
 
 // The foundation entry points' posture (icon, keys and kbd): no icon data,

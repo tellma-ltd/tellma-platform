@@ -73,6 +73,21 @@ namespace Tellma.Core.Tests.Crud.Query
         }
 
         [Fact]
+        public async Task An_activatable_trees_rows_by_parent_keep_the_inactive_rows_that_hold_an_active_row_while_a_query_reads_active_rows_alone()
+        {
+            _rig.Grant((QueryModel.Nodes, AccessActions.Read, null));
+            _ = _rig.Script.OnRows(static _ => QueryRig.Page());
+
+            string byParent = QueryRig.Render(Spec(await ParentRowsAsync(new ParentIdsRequest(null, "Id", null, null))).Filter);
+            string everyRow = QueryRig.Render(Spec(await ParentRowsAsync(new ParentIdsRequest(null, "Id", null, null, IncludeInactive: true))).Filter);
+            string query = QueryRig.Render(Spec(await RowsAsync(QueryModel.Nodes, new QueryRequest { Select = "Id" })).Filter);
+
+            Assert.Equal($"and(ParentId = null | or({QueryPlanner.ActiveOnly} | {QueryPlanner.HoldsActive}))", byParent);
+            Assert.Equal("and(ParentId = null)", everyRow);
+            Assert.Equal($"and({QueryPlanner.ActiveOnly})", query);
+        }
+
+        [Fact]
         public async Task An_empty_conjunct_is_dropped_and_a_query_with_none_has_no_filter()
         {
             _rig.Grant((QueryModel.Accounts, AccessActions.Read, null), (QueryModel.Tickets, AccessActions.Read, null));
@@ -820,6 +835,18 @@ namespace Tellma.Core.Tests.Crud.Query
             _ = await Operation(scope).RunAsync(Surface(resource), request, null, Token);
             ScriptedBatch batch = Assert.Single(_rig.Script.Batches.Skip(before));
             Assert.Equal(BatchPurpose.Read, batch.Purpose);
+            return Assert.Single(batch.Of(ScriptedKind.Rows));
+        }
+
+        /// <summary>Runs one read of the node tree by parent in a scope of its own and returns its one row read.</summary>
+        /// <param name="request">The request.</param>
+        /// <returns>The row read the batch held.</returns>
+        private async Task<ScriptedStatement> ParentRowsAsync(ParentIdsRequest request)
+        {
+            int before = _rig.Script.Batches.Count;
+            await using AsyncServiceScope scope = _rig.Scope();
+            _ = await Operation(scope).RunParentIdsAsync<int>(Surface(QueryModel.Nodes), typeof(QmNode), request, Token);
+            ScriptedBatch batch = Assert.Single(_rig.Script.Batches.Skip(before));
             return Assert.Single(batch.Of(ScriptedKind.Rows));
         }
 

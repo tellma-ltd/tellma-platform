@@ -131,6 +131,43 @@ namespace Tellma.Core.Testing.Crud
         }
 
         /// <summary>
+        ///     An activatable tree stack's read by parent, without inactive rows, still returns the
+        ///     inactive rows that hold an active row, so each active row comes with its ancestors; an
+        ///     inactive row that holds none stays out until inactive rows are asked for.
+        /// </summary>
+        /// <returns>A task that completes when the case ran.</returns>
+        [Fact]
+        public async Task An_activatable_tree_stack_reads_the_inactive_ancestors_of_its_active_rows_by_parent()
+        {
+            Assert.SkipUnless(Stack.Capabilities.Contains(Activatable) && Stack.Capabilities.Contains(Tree), $"The stack {Stack.Resource} is not an activatable tree.");
+            Assert.SkipUnless(Serves(StackOperations.Query), $"The stack {Stack.Resource} serves no query.");
+            Assert.SkipUnless(ServesActivation(), $"The stack {Stack.Resource} serves no save, so it has no activation actions.");
+
+            // --- A parent with two inactive children: one holds an active grandchild, the other holds none ---
+            TEntity parent = await CreateNewAsync();
+            TEntity holder = await CreateAsync(NewChildOf(parent, NextOrdinal()));
+            TEntity grandchild = await CreateAsync(NewChildOf(holder, NextOrdinal()));
+            TEntity leaf = await CreateAsync(NewChildOf(parent, NextOrdinal()));
+            _ = await AsWriterAsync(service => service.ExecuteActionAsync(DeactivateAction, [holder.Id, leaf.Id], null, new ActionOptions(), Token));
+
+            // --- Active rows alone: the inactive child that holds the active grandchild comes, the other does not ---
+            ParentIdsRequest branch = ByParents([parent.Id, holder.Id]);
+            List<TKey> active = Keys(await AsWriterAsync(service => service.Pipeline.GetByParentIdsAsync(branch, Token)));
+            Assert.True(active.Contains(holder.Id), $"{Stack.Resource}: the read by parent dropped an inactive row that holds an active row.");
+            Assert.True(active.Contains(grandchild.Id), $"{Stack.Resource}: the read by parent dropped an active row under an inactive parent.");
+            Assert.False(active.Contains(leaf.Id), $"{Stack.Resource}: the read by parent returned an inactive row that holds no active row.");
+
+            // --- Every row once inactive rows are asked for ---
+            List<TKey> every = Keys(await AsWriterAsync(service => service.Pipeline.GetByParentIdsAsync(branch with { IncludeInactive = true }, Token)));
+            Assert.True(every.Contains(leaf.Id), $"{Stack.Resource}: a read by parent asked for inactive rows did not return an inactive row.");
+
+            // --- Once the grandchild is inactive too, its parent holds no active row and leaves the read with it ---
+            _ = await AsWriterAsync(service => service.ExecuteActionAsync(DeactivateAction, [grandchild.Id], null, new ActionOptions(), Token));
+            List<TKey> none = Keys(await AsWriterAsync(service => service.Pipeline.GetByParentIdsAsync(branch, Token)));
+            Assert.False(none.Contains(holder.Id) || none.Contains(grandchild.Id), $"{Stack.Resource}: the read by parent kept an inactive branch that holds no active row.");
+        }
+
+        /// <summary>
         ///     A cacheable stack's stored row reaches its list, and the list is served from the cache at
         ///     no round trip, or at two on every read beyond the list's row limit.
         /// </summary>

@@ -26,6 +26,13 @@ namespace Tellma.Core.Crud.Query
         /// <summary>The active-only conjunct of an activatable surface.</summary>
         public const string ActiveOnly = "IsActive = true";
 
+        /// <summary>
+        ///     The second branch of an activatable tree's conjunct when a read keeps the ancestors of its
+        ///     active rows: a row whose active subtree, which counts the row itself only while it is
+        ///     active, holds any active row.
+        /// </summary>
+        public const string HoldsActive = "ActiveSubtreeCount > 0";
+
         /// <summary>Composes and compiles a query.</summary>
         /// <param name="surface">The surface it runs on.</param>
         /// <param name="shape">The admitted request.</param>
@@ -71,9 +78,11 @@ namespace Tellma.Core.Crud.Query
                 origins.Add(new Conjunct(ConjunctKind.Platform, -1));
             }
 
+            // Spec 0030 §16.2: an activatable tree's read by parent keeps the inactive rows that hold an
+            // active one, so a browse tree never drops a branch whose ancestor was deactivated.
             if (surface.IsActivatable && !shape.IncludeInactive)
             {
-                conjuncts.Add(FilterTree.Leaf(ActiveOnly));
+                conjuncts.Add(shape.KeepsActiveAncestors ? FilterTree.Or([FilterTree.Leaf(ActiveOnly), FilterTree.Leaf(HoldsActive)]) : FilterTree.Leaf(ActiveOnly));
                 origins.Add(new Conjunct(ConjunctKind.Platform, -1));
             }
 

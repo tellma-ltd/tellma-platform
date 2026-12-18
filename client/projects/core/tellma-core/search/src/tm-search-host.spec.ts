@@ -2024,6 +2024,46 @@ describe('TmSearchHost', () => {
     });
   });
 
+  describe('the toolbar below sm', () => {
+    it('folds Refresh and the view toggle into More, so the pager ends the row alone', async () => {
+      const { api, page } = await open('/17/customers', { width: 'xs', customer: DECLARED });
+      await tmSettleUntil(() => host()?.querySelector('[data-tm-more]') != null, 'More loads');
+      expect(await page.hasRefreshButton()).toBe(false);
+      expect(host()!.querySelector('tm-segmented[data-tm-view], .tm-search-host__separator')).toBeNull();
+      const end = host()!.querySelector('.tm-page-header__toolbar > .tm-page-header__end')!;
+      expect([...end.children].map((child) => child.localName)).toEqual(['tm-pager']);
+
+      // The folded items follow the menu's own: Refresh, then the views with the one shown checked.
+      const menu = await page.openMore();
+      expect((await menu.getItemLabels()).slice(-3)).toEqual(['Refresh', 'Grid', 'Tiles']);
+      expect(await menu.isChecked('Tiles')).toBe(true);
+      expect(await menu.isChecked('Grid')).toBe(false);
+      const before = reads(api).length;
+      await menu.clickItem('Refresh');
+      await tmSettleUntil(() => reads(api).length > before, 'Refresh reads again');
+
+      // A view picked from More shows as the toggle's would, with no request.
+      await resettle();
+      const after = reads(api).length;
+      await page.setView('Grid');
+      await resettle();
+      expect(await page.getView()).toBe('Grid');
+      expect(await page.getGrid()).not.toBeNull();
+      expect(reads(api)).toHaveLength(after);
+    });
+
+    it('shows them on the row again from sm up', async () => {
+      const { page, width } = await open('/17/customers', { width: 'xs', customer: DECLARED });
+      await tmSettleUntil(() => host()?.querySelector('[data-tm-more]') != null, 'More loads');
+      width.set('sm');
+      await resettle();
+      expect(await page.hasRefreshButton()).toBe(true);
+      expect(host()!.querySelector('tm-segmented[data-tm-view]')).not.toBeNull();
+      // More held nothing else, so it hides.
+      expect(await page.hasMore()).toBe(false);
+    });
+  });
+
   describe('the tiles', () => {
     /** Waits until the tiles' chunk has loaded and the tiles show. */
     async function tilesShow(): Promise<void> {

@@ -27,8 +27,10 @@ package, built with `tsc -b` into `dist/`, and nothing in it ships to the browse
 | `tm/telemetry-names` | A literal name passed to `TmTelemetry`'s `event` or `timing` that is not `<scope>.<area>.<event>` in at most 64 characters, or a `tm.` name outside the platform's areas; a literal `source` in the context passed to `TmTelemetry.error` other than `api`, `render` or `global`; a literal page action id (in an object literal with `id`, `labelKey` and `invoke`, or passed to `TmPageActions.invoke`) that is not two to five lowercase parts. With type information the receivers are known by type, else by name |
 
 The preset also enables typescript-eslint's `restrict-plus-operands` at its strictest, so a decimal's
-text is never added to a number, and takes the distribution's slug as the component and directive
-selector prefix: by default, the `prefix` of the one application in the nearest `angular.json`.
+text is never added to a number; ESLint's `no-restricted-imports` against the `lucide` index and the
+`@lucide/*` packages, whose message (`TM_LUCIDE_INDEX_MESSAGE`, the platform workspace's own) names the
+per-icon form (below); and takes the distribution's slug as the component and directive selector
+prefix: by default, the `prefix` of the one application in the nearest `angular.json`.
 
 ```js
 // eslint.config.mjs
@@ -143,7 +145,13 @@ import HandCoins from 'lucide/dist/esm/icons/hand-coins.mjs';
 
 Each module's default export is the icon's data, the value the index exports under the icon's
 name, so it registers (`provideTellmaIcons`, a feature's `icons`) and draws (`<tm-icon [svg]>`) as
-it is. The declaration resolves `lucide` from the project that references it.
+it is. The declaration resolves `lucide` from the project that references it. The ESLint preset
+refuses an import of the index or of an `@lucide/*` package.
+
+Lucide declares no `exports` map, so the per-icon paths are not its public API, and a later release
+could move them. The platform's published packages therefore depend on one exact `lucide` version,
+the one their per-icon imports were checked against, and a distribution resolves that version
+through them.
 
 ## The `tellma-client` commands
 

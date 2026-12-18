@@ -19,14 +19,14 @@ import {
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import type { TmJson, TmJsonObject } from '@tellma/core';
 
-import { injectTmDetailsRecord, tmDevMode } from './tm-details-record';
+import { injectTmDetailsRecord } from './tm-details-record';
 
 // The record's extras in a layout (spec 0031 §6, §5.1): a structural
 // directive renders its template with an extra's value once the record has
 // it (three skeleton lines while the record loads with nothing held,
 // nothing when the read returned none), a title extra joins the header's
-// badges, and a page hatch's header band wraps below the compact header's
-// title row (spec 0031 §5.4). Every extra the descriptor lists arrives with
+// badges, a header end leads the title row's end slot, and a page hatch's
+// header band wraps below the compact header's title row (spec 0031 §5.4). Every extra the descriptor lists arrives with
 // each read.
 
 /** The context of a `*tmDetailsExtra` template. */
@@ -88,7 +88,8 @@ export class TmDetailsExtra implements OnInit {
   /** Refuses an extra the entity does not declare. */
   ngOnInit(): void {
     const name = this.tmDetailsExtra();
-    if (!this.#record.descriptor.extras.includes(name) && tmDevMode()) {
+    // ngDevMode itself rather than tmDevMode(), so the production build drops the check and its message.
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && !this.#record.descriptor.extras.includes(name)) {
       throw new Error(`The extra '${name}' is not one ${this.#record.descriptor.name} declares: name one of its extras.`);
     }
   }
@@ -141,6 +142,29 @@ export class TmDetailsTitleExtra {
   /** Registers the template with the record, whose header renders it. */
   constructor() {
     injectTmDetailsRecord().registerTitleExtra(inject<TemplateRef<unknown>>(TemplateRef), inject(DestroyRef));
+  }
+}
+
+/**
+ * Renders its template first in the header's title row's end slot, before
+ * the page's actions, which keep their places as it arrives: the end slot
+ * packs toward the row's end. For a layout's own status or control that
+ * belongs with the actions, such as a count of problems. A page renders
+ * one; a second takes the first's place. The template's own elements are
+ * the slot's items.
+ *
+ * @example
+ * ```html
+ * <ng-template tmDetailsHeaderEnd><tm-badge tone="error">{{ problems() }}</tm-badge></ng-template>
+ * ```
+ */
+@Directive({ selector: 'ng-template[tmDetailsHeaderEnd]' })
+export class TmDetailsHeaderEnd {
+  /** Sets the template as the record's header end, which the header renders, until the directive is destroyed. */
+  constructor() {
+    const end = injectTmDetailsRecord().headerEnd;
+    end.set(inject<TemplateRef<unknown>>(TemplateRef));
+    inject(DestroyRef).onDestroy(() => end.set(null));
   }
 }
 

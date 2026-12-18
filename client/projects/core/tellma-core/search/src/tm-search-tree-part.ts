@@ -52,9 +52,9 @@ export type ɵTmSearchTreePartName = 'toggle' | 'notice' | 'legend';
         }
       }
       @case ('legend') {
-        <!-- What a search tree's grey rows are. -->
-        @if (tree.legend()) {
-          <p class="tm-search-tree-part__note" data-tm-tree-legend>{{ text.contextLegend() }}</p>
+        <!-- What a tree's grey rows are: a search tree's ancestors of matches, a browse tree's inactive rows. -->
+        @if (tree.legend(); as form) {
+          <p class="tm-search-tree-part__note" data-tm-tree-legend>{{ form === 'search' ? text.contextLegend() : text.inactiveLegend() }}</p>
         }
       }
     }
@@ -91,6 +91,7 @@ export class ɵTmSearchTreePart {
       list: l10n.ɵtext('tm.searchTree.list'),
       treeTooLarge: l10n.ɵtext('tm.searchTree.treeTooLarge'),
       contextLegend: l10n.ɵtext('tm.searchTree.contextLegend'),
+      inactiveLegend: l10n.ɵtext('tm.searchTree.inactiveLegend'),
     };
   })();
 

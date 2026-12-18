@@ -145,6 +145,8 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     treeTooLarge: 'هذه الشجرة أكبر من أن تُعرض دفعة واحدة، لذا تُعرض قائمةً.',
     ancestorOfMatch: '(أصل لنتيجة مطابقة)',
     contextLegend: 'الصفوف الرمادية أصول للنتائج المطابقة.',
+    inactive: '(غير نشط)',
+    inactiveLegend: 'الصفوف الرمادية غير نشطة، وتظهر لأجل الصفوف النشطة تحتها.',
   },
   // Excel export and import: the Export and Import controls, the import
   // dialog with its check step, and the import result view, which the

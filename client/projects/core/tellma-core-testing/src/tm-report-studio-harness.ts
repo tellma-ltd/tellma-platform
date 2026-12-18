@@ -21,8 +21,9 @@ import { TmReportHostHarness } from './tm-report-host-harness';
 // A harness for @tellma/core/report-studio's studio: the panel's two
 // columns and their rails, the Root select and the fields, the definition's
 // type, sections and term lists, the open item's editor with its Labels
-// table, the "Add to" menu, the parameter cards, the problems badge with
-// its list and the sections' counts, Share in the page's action bar, and
+// table, the "Add to" menu, the parameter cards, the problems badge in the
+// page header's title row with its list and the sections' counts, Share in
+// the page's action bar, and
 // the preview's toolbar, Auto-preview switch, out-of-date strip and host.
 // The term lists are keyed by their data-list attribute, which names the
 // block's member: columns, rows, pivotColumns, measures, dimensions,
@@ -168,8 +169,8 @@ export class TmReportStudioHarness extends ComponentHarness {
   readonly #share = this.documentRootLocatorFactory().locatorForOptional(
     new HarnessPredicate(TmButtonHarness, { selector: '[data-tm-action="studio.share"]' }),
   );
-  /** The problems badge. */
-  readonly #problems = this.locatorForOptional('.tm-studio-checks__badge');
+  /** The problems badge, which the page header's title row holds, outside the studio. */
+  readonly #problems = this.documentRootLocatorFactory().locatorForOptional('.tm-page-header__title-row .tm-studio-checks__badge');
   /** The preview's out-of-date strip. */
   readonly #stale = this.locatorForOptional('.tm-studio-preview__stale');
   /** The preview's Auto-preview switch. */

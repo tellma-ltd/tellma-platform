@@ -435,7 +435,9 @@ export type ControlBox = {
  * the tabs, the search field and the Filters button in row 1; Refresh, the
  * pager and the view toggle in the trailing group of row 2. The leading
  * group is left out: the selection bar takes its place while rows are
- * selected.
+ * selected. Below sm, Refresh and the view toggle fold into the leading
+ * group's More, and the pager leaves while rows are selected, so their
+ * boxes are `null` then.
  */
 const FIXED_CONTROLS = {
   title: 'tm-search-host h1',

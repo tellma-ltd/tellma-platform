@@ -405,7 +405,6 @@ on 2026-12-04, the ones a tester can see first.
 |---|---|
 | PC-F123 | The centers search page as a user who can read no root center (`centers@localhost`): the tree stays busy and empty. Use `/1/centers?list=1` instead. |
 | PC-F151 | In Firefox and Safari, setting a customer's picture fails ("This type of file isn't accepted." in Safari; no preview after Replace in Firefox). Chrome and Edge work. |
-| PC-F133 | In a narrow window (below the small breakpoint), the selection bar's Clear sits under the pager's Next, and clicks go to Next. |
 | PC-F128 | Saving a record with a required name cleared (for example a center's) fails with a generic server error instead of a "required" message. |
 | PC-F130 | After a page part fails to load (for example offline), **Try again** never recovers on job details, the notification pages, the settings page, a details page's layout and a picker's search page; reload the page instead. |
 | PC-F136 | The generic error page can show a raw message pattern (`{reason, select, …}`) instead of its text. |
@@ -420,7 +419,7 @@ on 2026-12-04, the ones a tester can see first.
 | PC-F131 | Many notices at once are slow; Acme refuses to assign more than 100 records in one go. |
 | PC-F132 | An assignment change can go unannounced after a save whose outcome was proven late; not visible until assignments show (section 7.1). |
 | PC-F162 | Support requests (server side only for now) are listed by id, not strictly newest first. |
-| PC-F90, PC-F104, PC-F108, PC-F116, PC-F122, PC-F127, PC-F137, PC-F138, PC-F142, PC-F144, PC-F152 to PC-F156, PC-F158 to PC-F161 | Test, CI or build hygiene, and one deferred migration step; nothing visible. |
+| PC-F90, PC-F104, PC-F116, PC-F122, PC-F127, PC-F137, PC-F138, PC-F142, PC-F144, PC-F152 to PC-F156, PC-F158 to PC-F161 | Test, CI or build hygiene, and one deferred migration step; nothing visible. |
 
 ### 7.3 Known flaky tests
 

@@ -71,6 +71,13 @@ namespace Tellma.Core.Crud.Query
         /// <summary>Whether inactive rows are included.</summary>
         public bool IncludeInactive { get; private init; }
 
+        /// <summary>
+        ///     While inactive rows are excluded, whether the activatable conjunct still keeps an inactive
+        ///     row that holds an active descendant, as an activatable tree's read by parent does, so
+        ///     every active row it reads comes with its ancestors and no branch is dropped.
+        /// </summary>
+        public bool KeepsActiveAncestors { get; private init; }
+
         /// <summary>Whether the select is an aggregation.</summary>
         public bool Aggregate { get; private init; }
 
@@ -88,10 +95,14 @@ namespace Tellma.Core.Crud.Query
         /// <param name="request">The request.</param>
         /// <param name="surface">The tree surface it runs on.</param>
         /// <param name="platformFilters">The platform's conjuncts that pick the rows, such as the roots-only leaf.</param>
+        /// <param name="activeSubtrees">
+        ///     Whether the tree counts each row's active subtree, so a read of active rows alone also
+        ///     keeps the inactive rows that hold one.
+        /// </param>
         /// <returns>The shape.</returns>
         /// <exception cref="BadRequestException">Two arguments whose names differ only in case.</exception>
         /// <exception cref="InvalidQueryException">A named filter the surface does not declare.</exception>
-        public static QueryShape AdmitParentIds(ParentIdsRequest request, QuerySurface surface, IReadOnlyList<FilterTree> platformFilters)
+        public static QueryShape AdmitParentIds(ParentIdsRequest request, QuerySurface surface, IReadOnlyList<FilterTree> platformFilters, bool activeSubtrees)
         {
             ArgumentNullException.ThrowIfNull(request);
             ArgumentNullException.ThrowIfNull(surface);
@@ -119,6 +130,7 @@ namespace Tellma.Core.Crud.Query
                 Take = surface.Limits.MaxTake == int.MaxValue ? int.MaxValue : surface.Limits.MaxTake + 1,
                 Arguments = ByName(request.Arguments),
                 IncludeInactive = request.IncludeInactive,
+                KeepsActiveAncestors = activeSubtrees,
                 PlatformFilters = [.. platformFilters],
             };
         }

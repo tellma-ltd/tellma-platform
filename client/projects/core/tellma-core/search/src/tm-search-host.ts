@@ -37,7 +37,6 @@ import { ActivatedRoute, NavigationEnd, NavigationStart, Router, RouterLink, typ
 import CircleAlert from 'lucide/dist/esm/icons/circle-alert.mjs';
 import Columns3 from 'lucide/dist/esm/icons/columns-3.mjs';
 import Download from 'lucide/dist/esm/icons/download.mjs';
-import Ellipsis from 'lucide/dist/esm/icons/ellipsis.mjs';
 import ExternalLink from 'lucide/dist/esm/icons/external-link.mjs';
 import Funnel from 'lucide/dist/esm/icons/funnel.mjs';
 import Inbox from 'lucide/dist/esm/icons/inbox.mjs';
@@ -112,7 +111,7 @@ import {
 } from '@tellma/core-ui/grid';
 import { TmIcon, TmIconRegistry } from '@tellma/core-ui/icon';
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
-import { TmMenu, TmMenuTrigger, type TmMenuItem } from '@tellma/core-ui/menu';
+import type { TmMenuItem } from '@tellma/core-ui/menu';
 import { TmPageHeader } from '@tellma/core-ui/page-header';
 import { TmPager } from '@tellma/core-ui/pager';
 import { TmProgressBar } from '@tellma/core-ui/progress';
@@ -122,6 +121,7 @@ import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import { tmSearchCanonical, tmSearchQuiet, tmSearchText, tmSearchUrl } from './tm-search-canonical';
 import { tmSearchApply, tmSearchResize, tmSearchSetColumns, tmSearchUpdate, type TmSearchTransition } from './tm-search-change';
 import { ɵTmSearchBulk } from './tm-search-bulk-bar';
+import { ɵTmSearchMore, type ɵTmSearchMorePage } from './tm-search-more';
 import type { ɵTmSearchBulkPage } from './tm-search-bulk-host';
 import type { ɵTmSearchColumnEditorApi, ɵTmSearchColumnsPage } from './tm-search-columns-host';
 import { ɵTM_SEARCH_CONTEXT } from './tm-search-context';
@@ -532,8 +532,6 @@ class TmSearchChunkFailed {
     TmGridLoadingDef,
     TmGridRowEndHeaderDef,
     TmIcon,
-    TmMenu,
-    TmMenuTrigger,
     TmPageHeader,
     TmPager,
     TmProgressBar,
@@ -547,6 +545,7 @@ class TmSearchChunkFailed {
     ɵTmRouteError,
     ɵTmSearchBulk,
     ɵTmSearchDrillRow,
+    ɵTmSearchMore,
     ɵTmSearchTabsMenu,
     ɵTmSearchTiles,
     ɵTmSearchTransfer,
@@ -620,9 +619,9 @@ class TmSearchChunkFailed {
         </span>
       }
 
-      <!-- The search field, from the first frame, so the header never shifts. -->
+      <!-- The search field, from the first frame, so the header never shifts; it grows to fill a phone's row. -->
       <tm-search-page-field
-        tmPageHeaderEnd
+        tmPageHeaderEnd="grow"
         [driver]="driver"
         [(text)]="fieldText"
         [maxLength]="maxLength()"
@@ -725,16 +724,12 @@ class TmSearchChunkFailed {
         </span>
       }
 
-      <!-- More: the menu page actions; in the narrowest form, every declared one. The menu's code
-           loads the first time there are any, so a page with none never downloads it. -->
+      <!-- More: the menu page actions; in the narrowest form, every declared one, and below sm the trailing group's
+           Refresh and toggles, folded. The menu's code loads the first time it holds anything, so a page whose menu
+           stays empty never downloads it. -->
       <span tmPageToolbar class="tm-search-host__more">
-        @defer (when menuActions().length > 0) {
-          @if (menuActions().length > 0) {
-            <button tmButton type="button" variant="ghost" data-tm-more [tmMenuTriggerFor]="more" [attr.aria-label]="text.moreActions()">
-              <tm-icon [svg]="glyphs.more" />
-            </button>
-          }
-          <tm-menu #more [items]="menuActions()" [aria-label]="text.moreActions()" />
+        @defer (when menuActions().length > 0 || folded()) {
+          <tm-search-more [page]="morePage" />
         } @error {
           <tm-search-chunk-failed />
         }
@@ -759,8 +754,10 @@ class TmSearchChunkFailed {
            skeleton shows: the pager's status takes its width only once the total is known, so the end slot
            would widen and move. The empty slot draws no box, and the pair arrives with the first answer in
            its final geometry. Each block has one root element, which the header projects by its selector. A
-           picker has no Refresh. -->
-      @if (!firstLoad() && mode !== 'picker') {
+           picker has no Refresh. Below sm (spec 0030 §3.2), Refresh and the toggles fold into More, so the
+           trailing group is the pager alone, and while rows are selected the pager leaves too: the selection
+           bar takes the whole row, and the pager returns on Clear. -->
+      @if (!firstLoad() && mode !== 'picker' && !compact()) {
         <button
           tmButton
           tmPageToolbarEnd
@@ -774,7 +771,7 @@ class TmSearchChunkFailed {
           <tm-icon [svg]="glyphs.refresh" />
         </button>
       }
-      @if (!firstLoad()) {
+      @if (!firstLoad() && !(compact() && selecting())) {
         <tm-pager
           tmPageToolbarEnd
           mode="range"
@@ -792,16 +789,16 @@ class TmSearchChunkFailed {
       }
       <!-- A separator, then the tree entity's Tree/List toggle and the view toggle, with the pager; a declared results
            component has no views, and a picker no Tree/List toggle. -->
-      @if (!firstLoad() && !hatched()) {
+      @if (!firstLoad() && !hatched() && !folding()) {
         <span tmPageToolbarEnd class="tm-search-host__separator" aria-hidden="true"></span>
       }
-      @if (!firstLoad() && !hatched() && mode !== 'picker' && treeModel(); as tree) {
+      @if (!firstLoad() && !hatched() && mode !== 'picker' && !compact() && treeModel(); as tree) {
         <!-- The toggle ships with the tree's model, which a tree entity's first read waits for, so it shows with the rows. -->
         <span tmPageToolbarEnd class="tm-search-host__deferred">
           <ng-container *ngComponentOutlet="tree.part; inputs: { part: 'toggle', model: tree }" />
         </span>
       }
-      @if (!firstLoad() && !hatched()) {
+      @if (!firstLoad() && !hatched() && !folding()) {
         <span tmPageToolbarEnd class="tm-search-host__deferred" [attr.data-size]="viewSize()">
           @defer (on immediate) {
             <tm-segmented data-tm-view labels="xl" [ariaLabel]="text.view()" [value]="view()" (valueChange)="setView($event)">
@@ -1047,7 +1044,7 @@ class TmSearchChunkFailed {
       }
     </div>
 
-    <!-- Under the rows, a search tree's legend: what its grey rows are. -->
+    <!-- Under the rows, a tree's legend: what its grey rows are. -->
     @if (treeModel(); as tree) {
       <ng-container *ngComponentOutlet="tree.part; inputs: { part: 'legend', model: tree }" />
     }
@@ -1716,6 +1713,12 @@ export class TmSearchHost implements OnInit {
   /** Whether the toolbar takes its narrowest form, below `sm`. */
   protected readonly compact = computed(() => !this.#breakpoints.atLeast('sm')());
 
+  /** Whether Refresh and the toggles fold into More, outside a picker below `sm`, so the trailing group is the pager alone. */
+  protected readonly folding = computed(() => this.compact() && this.mode !== 'picker');
+
+  /** Whether More holds them now: folding, once the first answer is in, while no rows are selected. */
+  protected readonly folded = computed(() => this.folding() && !this.firstLoad() && !this.selecting());
+
   /** The skeleton rows of a first load. */
   protected readonly skeletonRows = Array.from({ length: SKELETON_ROWS }, (_, index) => index);
 
@@ -2004,6 +2007,15 @@ export class TmSearchHost implements OnInit {
     ];
   });
 
+  /** What the More menu reads: its own items, the fold, and the toggles' view and tree, which a hatch's page has none of. */
+  protected readonly morePage: ɵTmSearchMorePage = {
+    actions: this.menuActions,
+    folded: this.folded,
+    view: computed(() => (this.hatched() ? null : this.view())),
+    tree: computed(() => (this.hatched() ? null : this.treeModel())),
+    setView: (view) => this.setView(view),
+  };
+
   /**
    * Which of Export and Import show, from `sm` up while no rows are
    * selected, by the operation they rest on: `import` when the entity
@@ -2030,15 +2042,14 @@ export class TmSearchHost implements OnInit {
     import: Upload,
     columns: Columns3,
     funnel: Funnel,
-    more: Ellipsis,
     newTab: { node: ExternalLink, mirrorInRtl: true },
     link: Link,
   };
 
   /** The field's, the toolbar's, the grid's and the row menu's labels, each its key's under `tm.search`. */
   protected readonly text = Object.fromEntries(
-    ['refresh', 'more', 'moreActions', 'export', 'import', 'chooseColumns', 'loading', 'openInNewTab', 'copyLink', 'tabs', 'view', 'viewGrid', 'viewTiles', 'filters'].map((key) => [key, this.#l10n.ɵtext(`tm.search.${key}`)]),
-  ) as Readonly<Record<'refresh' | 'more' | 'moreActions' | 'export' | 'import' | 'chooseColumns' | 'loading' | 'openInNewTab' | 'copyLink' | 'tabs' | 'view' | 'viewGrid' | 'viewTiles' | 'filters', Signal<string>>>;
+    ['refresh', 'export', 'import', 'chooseColumns', 'loading', 'openInNewTab', 'copyLink', 'tabs', 'view', 'viewGrid', 'viewTiles', 'filters'].map((key) => [key, this.#l10n.ɵtext(`tm.search.${key}`)]),
+  ) as Readonly<Record<'refresh' | 'export' | 'import' | 'chooseColumns' | 'loading' | 'openInNewTab' | 'copyLink' | 'tabs' | 'view' | 'viewGrid' | 'viewTiles' | 'filters', Signal<string>>>;
 
   /** The page actions, for the host's own controls. */
   readonly #actions = inject(TmPageActions);
