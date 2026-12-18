@@ -21,6 +21,7 @@ Tellma.Distro.Acme.E2E/
 ├── scripts/host-port.mjs    # the host's port: the worktree's pinned one, or one the OS assigns
 ├── host/acme-e2e-host.mjs   # SQL Server, migrate, provision, client build, the web host
 ├── host/containers.mjs      # which SQL Server containers a starting run may remove, and its tests
+├── host/container-reaper.mjs # removes the run's container once the host is gone, however it ended, and its tests
 ├── host/stale-databases.mjs # what the host says when the Migrator refuses a kept database, and its tests
 ├── support/acme.ts          # the fixture (the CSP and page watches), the casts and texts, shared page probes
 ├── support/attention.ts     # the bell, the tray, their panels, toasts and banners; served summaries, verbs and hub events
@@ -34,6 +35,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 ├── support/tabs.ts          # the flows over several tabs: hub watches, dropped events, the hub lock, syncs, tab controls, real tabs
 ├── support/tenant-state.ts  # the state tests' tenant, and its state set through the Migrator as an operator would
+├── support/tenant-languages.ts # the languages tests' tenants, one per project, whose content languages their flows alone change
 ├── support/reports.ts       # the report pages' and the studio's texts, parts, saves, drags, menus, runs and telemetry
 ├── support/dashboards.ts    # the dashboard pages' texts, parts and editor; saved dashboards; tile runs held, failed and recorded
 ├── smoke/                   # the smoke's flow and the tenant it provisions
@@ -151,7 +153,19 @@ pull-request tier as a job that does not gate the merge.
    labels `tellma-e2e=<DB_SUFFIX>`, `tellma-e2e.pid` (its host's process id) and
    `tellma-e2e.started`. A starting run removes only the stale ones: those whose host process is gone (a killed run's)
    and those older than twelve hours. A concurrent run's container stays (`host/containers.mjs`,
-   tested by `run test`).
+   tested by `run test`). A run removes its own container when it ends, also when it fails or is
+   interrupted: the host removes it when it stops cleanly, and a **reaper** removes it however
+   the host ended (`host/container-reaper.mjs`, tested by `run test`). On Windows Playwright stops
+   the host by ending its process tree (`taskkill /T /F`), which runs none of the host's
+   cleanups, and a crashed runner or a closed terminal ends it the same way anywhere. So the host
+   starts the reaper detached, outside its process tree and process group, and holds a loopback
+   connection to it; once the host is gone the connection closes and the reaper runs
+   `docker rm -f` on the container's id (never its name, which the next run on the same port
+   reuses), stopping it after two minutes if the daemon does not answer. The host keeps
+   listening for the reaper for its whole life, so a reaper that connects late, on a loaded
+   machine, still finds the host alive rather than removing a live run's container. A
+   `docker run` that printed no container id gets no reaper. It logs to
+   `.artifacts/host/reaper.log`.
 2. **Client build.** `tellma-client build` of `Tellma.Distro.Acme.Client`, about five minutes cold.
    `TELLMA_E2E_WEBROOT` names an app already built instead (CI passes the published `wwwroot`); a
    relative path is taken from the folder the suite was started in.
@@ -164,10 +178,14 @@ pull-request tier as a job that does not gate the merge.
    pairs separated by semicolons (ids from 3, past the seed's), goes through the Migrator's
    `provision --tenant <id> --name <name> --category Live`, administered by the seed's
    administrator with Acme's development data, or by the administrator a pair names as
-   `<id>=<name>|<email>|<subject>` (`--admin-email`, `--admin-subject`); a rerun on kept databases
-   finds it provisioned and changes nothing. The browser suite's configuration adds the state
+   `<id>=<name>|<email>|<subject>` (`--admin-email`, `--admin-subject`), and with the content
+   languages `<id>=<name>|<email>|<subject>|<languages>` names, comma-separated, such as `ar`, in
+   place of Acme's first language (a seed entry under the tenant's id, in that provision run's
+   settings alone); a rerun on kept databases finds it provisioned and changes nothing. The browser suite's configuration adds the state
    tests' tenant, 9, "Acme State", administered by `state@localhost`, whom Acme's development data
-   makes its only individual, so no other principal's picker or pages list it. With
+   makes its only individual, so no other principal's picker or pages list it, and the languages
+   tests' tenants, 10, "Acme Languages", in English, and 11, "Acme Languages (Arabic)", in Arabic,
+   administered in the same way by `languages@localhost` and `languages-ar@localhost`. With
    `TELLMA_E2E_CONTROL_PLANE` set, which the browser suite's configuration alone sets, the host
    then writes the Migrator's settings to that file (`.artifacts/control-plane.json`) and removes it
    when it stops: `setTenantState` in `support/tenant-state.ts` runs the Migrator's `set-state` on
@@ -376,6 +394,15 @@ the development host on `ACME_WEB` or with another worktree.
   `@perf` twin also holds the change to 15 s. `dropHubEvents` drops chosen events from the hub's
   frames before the page hears them, so a flow sees what the leader's polls alone keep current. These flows run in the
   English project alone: no language changes the election, the hub, the bus or the store.
+- The flows that change a tenant's content languages (`specs/tenant-languages.spec.ts`: adding a
+  language, whose name field appears once the save lands, and the drift of a role's filter that
+  names a language the tenant has since removed) sign in as `languages@localhost` on tenant 10 in
+  the English project and as `languages-ar@localhost`, whose account reads Arabic, on tenant 11 in
+  the Arabic one, a tenant whose first language is Arabic, so no other flow's name fields change
+  shape under them, the two projects never change one tenant's languages at once, and each
+  project's pages read in its own language throughout. They run one at a time in each project, and each
+  first brings its tenant back to the languages it starts from, so a rerun on kept databases finds
+  what it expects.
 - The attention flows (spec 0028) take their parts from `support/attention.ts`: the bell's and the
   tray's buttons, counters and panels, the toasts and the banner row, the texts they match in both
   languages, and a newer version of the app the worker finds (`serveNewerVersion`). A flow that

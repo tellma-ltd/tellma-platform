@@ -9,7 +9,7 @@
     "smoke": "node scripts/smoke.mjs",
     "dev-server": "node scripts/dev-server.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test host/containers.test.mjs host/stale-databases.test.mjs",
+    "test": "node --test host/containers.test.mjs host/container-reaper.test.mjs host/stale-databases.test.mjs",
     "lint": "prettier --config ../../../../client/.prettierrc --check \"*.ts\" \"host/**/*.mjs\" \"scripts/**/*.mjs\" \"smoke/**/*.ts\" \"dev-server/**/*.ts\" \"specs/**/*.ts\" \"support/**/*.ts\"",
     "format": "prettier --config ../../../../client/.prettierrc --write \"*.ts\" \"host/**/*.mjs\" \"scripts/**/*.mjs\" \"smoke/**/*.ts\" \"dev-server/**/*.ts\" \"specs/**/*.ts\" \"support/**/*.ts\""
   },

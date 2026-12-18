@@ -315,7 +315,6 @@ test.describe('settings', () => {
     await expect(field).toContainText(words.notSet);
   });
 
-  // Adding a language reshapes every name field of the tenant, and the run's
-  // two tenants are shared by flows that type into those fields in parallel.
-  test.fixme('adds a content language, whose name field then appears (waits for a development tenant of its own, or a nightly project with one worker)', () => {});
+  // Adding a content language reshapes every name field of the tenant, so it
+  // runs in the languages tests' tenant (tenant-languages.spec.ts).
 });

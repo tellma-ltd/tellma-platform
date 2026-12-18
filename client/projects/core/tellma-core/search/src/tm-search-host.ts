@@ -80,7 +80,7 @@ import {
   type TmSelectPlan,
   type TmTenantUrls,
   type TmVisibleData,
-  ɵTM_API_UPDATES,
+  ɵtmChunkFailure,
   ɵTM_ROUTE_ERROR_VIEWS,
   type ɵTmRouteDataInternal,
   ɵTmRouteError,
@@ -2657,11 +2657,9 @@ export class TmSearchHost implements OnInit {
   ɵchunkFailed(error: unknown, again?: () => void): void {
     if (this.#chunkFailure === null) {
       this.#chunkFailure = { error, again };
-      // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
-      void this.#injector
-        .get(ɵTM_API_UPDATES)
-        .check()
-        .then((update) => this.chunk.set(this.mode !== 'picker' && (update === 'ready' || update === 'failed') ? 'client-outdated' : 'offline'));
+      // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated; else the
+      // recovery reload, a workaround for a Chromium bug (@tellma/core's boot/tm-script-recovery.ts).
+      void ɵtmChunkFailure(this.#injector, error, this.mode !== 'picker' && 'lazy').then((kind) => this.chunk.set(kind));
     } else if (!ɵtmRetryInPlace(this.#injector, error, false)) {
       // With no reload, the shared rule only answers whether a load may run again in place, which it may not after a
       // module's failure: that failure is the one Try again acts on, since only a new document recovers it.

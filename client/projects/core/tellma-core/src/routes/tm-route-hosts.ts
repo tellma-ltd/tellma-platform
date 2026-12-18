@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Type } from '@angular/core';
+import { InjectionToken, type Type } from '@angular/core';
 
 import type { TmLazyComponent } from '../declarations/tm-declaration-types';
 
@@ -91,6 +91,34 @@ export function tmShellRoute(name: keyof TmShellComponents): () => Type<unknown>
   // activates within the click's task, so its first frame shows the route
   // (spec 0024 §4.4); a promise would wait a task, and miss that frame.
   return () => loaded[name] ?? tmShellComponent(name)();
+}
+
+// Spec 0024 §4.4: a route whose page's code is in memory creates its page in the route's first frame.
+/**
+ * The component each lazy loader settled with, by loader, in one app: what
+ * a route needs to create its page with no wait. Internal: the route host
+ * reads it, and loads through {@link tmResolveComponent} as the route
+ * preload does.
+ */
+export const TM_SETTLED_COMPONENTS = new InjectionToken<WeakMap<TmLazyComponent, Type<unknown>>>('TM_SETTLED_COMPONENTS', {
+  providedIn: 'root',
+  factory: () => new WeakMap(),
+});
+
+/**
+ * Loads a lazy component, and keeps it once it has settled, so a later
+ * route creates its page in the render it starts in.
+ *
+ * @param load - The lazy component.
+ * @param settled - The app's settled components, which keep it.
+ * @returns The component.
+ */
+export function tmResolveComponent(load: TmLazyComponent, settled: WeakMap<TmLazyComponent, Type<unknown>>): Promise<Type<unknown>> {
+  return load().then((loaded) => {
+    const component = typeof loaded === 'function' ? loaded : loaded.default;
+    settled.set(load, component);
+    return component;
+  });
 }
 
 /** What `@tellma/core/search` holds for the route table. */

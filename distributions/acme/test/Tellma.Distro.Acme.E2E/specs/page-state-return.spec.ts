@@ -16,11 +16,11 @@ import { gridRows, readsBeforeBarrier, recordEntityReads, settleSearch } from '.
 // them in the page's first frame: the first frame that paints the search page
 // paints its rows, with no frame of skeleton rows or of an empty grid. Before
 // it, each frame paints the details page, while the router has yet to act on
-// the history step, or the route host's skeleton (spec 0024 §4.4), never an
-// empty content area; and the skeleton shows for two frames at most, the
-// return's own and the one the page's module resolves in. Those frames are a
-// timing gate parallel workers cannot hold, so their check runs in the
-// nightly tier's performance gates.
+// the history step, never the route host's skeleton or an empty content
+// area: the page's code, its launch documents and its language are in
+// memory, so the route host creates it in the render the return starts
+// (spec 0024 §4.4). Those frames are a timing gate parallel workers cannot
+// hold, so their check runs in the nightly tier's performance gates.
 
 /** What a frame after the return painted, in the content area. */
 type ReturnPaint = 'details' | 'skeleton' | 'page' | 'rows' | 'empty';
@@ -33,13 +33,6 @@ interface ReturnWindow {
 
 /** The frames after the return the probe watches before it gives up. */
 const WATCHED_FRAMES = 10;
-
-/**
- * The latest frame, counted from the route host's first, that may first
- * paint the search page: the skeleton's frame, the frame the page's module
- * resolves in, then the page.
- */
-const PAGE_FRAME = 3;
 
 /**
  * Opens the customers' search page with its rows, then the first row's
@@ -153,16 +146,9 @@ test.describe('page state return', () => {
     expect(first, `the frames after the return: ${paints.join(', ')}`).toBeGreaterThanOrEqual(0);
     expect(paints[first], "the rows show in the page's first frame").toBe('rows');
 
-    // --- Before it, the details page, then the route host's skeleton, never an empty area ---
-    const before = paints.slice(0, first);
-    const details = before.filter((paint) => paint === 'details').length;
-    expect(before, 'the frames before the page').toEqual([
-      ...Array<ReturnPaint>(details).fill('details'),
-      ...Array<ReturnPaint>(first - details).fill('skeleton'),
-    ]);
-    expect(
-      first - details + 1,
-      "the page's first frame, from the route host's first",
-    ).toBeLessThanOrEqual(PAGE_FRAME);
+    // --- Before it, the details page alone: no skeleton, never an empty area ---
+    expect(paints.slice(0, first), 'the frames before the page').toEqual(
+      Array<ReturnPaint>(first).fill('details'),
+    );
   });
 });

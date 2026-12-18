@@ -12,7 +12,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { By, Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import type { RouterTestingHarness } from '@angular/router/testing';
-import { TmApiError, type TmBlobDescriptor, type TmJsonObject, TmPageActions } from '@tellma/core';
+import { TmApiError, type TmBlobDescriptor, type TmJsonObject, TmPageActions, ɵTmChunkRecovery } from '@tellma/core';
 import { TmDetailsPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmCardHarness, TmConfirmHarness } from '@tellma/core-ui-testing';
 import { page as browser } from 'vitest/browser';
@@ -844,12 +844,17 @@ describe('the details host', () => {
     expect(await page.getTitle()).toBe(nameOf(5));
   });
 
-  it("loads the document again on Try again after the layout's module failed to load, importing and reading nothing more, and not on a background refresh", async () => {
+  it("hands the layout's lost module to the recovery reload, then loads the document again on Try again, importing and reading nothing more, and not on a background refresh", async () => {
     const browserPage = new TmFakeSessionHost();
     await start(undefined, undefined, [tmFakeSessionHostProvider(browserPage)]);
-    tmLoadTestPage.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    // The test providers' recovery declines; the spy records what it was asked.
+    const reload = vi.spyOn(TestBed.inject(ɵTmChunkRecovery), 'reload');
+    const lost = new TypeError('Failed to fetch dynamically imported module');
+    tmLoadTestPage.mockImplementation(() => Promise.reject(lost));
     await open('/17/customers/5');
     await errorState('the error state renders');
+    await tmSettleUntil(() => reload.mock.calls.length > 0, 'the recovery is asked');
+    expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
     const loads = tmLoadTestPage.mock.calls.length;
     const read = reads().length;
 

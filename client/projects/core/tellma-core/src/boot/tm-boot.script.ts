@@ -5,6 +5,7 @@
 
 import type { TmStorageLike } from '../state/tm-storage-json';
 import { tmBoot } from './tm-boot';
+import { tmRecoverStartScripts } from './tm-script-recovery';
 import type { TmBootCaches, TmBootConfig, TmBootResult } from './tm-boot-types';
 
 // The entry of the generated boot script (spec 0024 §4.2). The platform's
@@ -13,7 +14,10 @@ import type { TmBootCaches, TmBootConfig, TmBootResult } from './tm-boot-types';
 // replaces that declaration's value with its boot configuration and serves
 // the result as `tm-boot.js`, the first script of `index.html`. This file
 // only reads the real globals, each guarded, since a browser may refuse
-// storage or lack an API altogether, and hands them to `tmBoot`.
+// storage or lack an API altogether, and hands them to `tmBoot`. It then
+// listens for the main bundle's loss, which reloads once (the recovery
+// reload, see tm-script-recovery.ts); it listens whatever the boot decided,
+// since a reload while the boot page shows draws the same page again.
 
 /** The boot configuration the distribution's build writes; `null` in the unrendered template. */
 declare const TM_BOOT: TmBootConfig | null;
@@ -34,6 +38,7 @@ if (TM_BOOT) {
   const win = window as TmBootWindow;
   const nav = navigator as Navigator & { locks?: unknown };
   const indexedDB = guarded(() => win.indexedDB);
+  const sessionStorage = guarded<TmStorageLike>(() => win.sessionStorage);
   win.__tmBoot = tmBoot({
     config: TM_BOOT,
     document,
@@ -45,10 +50,12 @@ if (TM_BOOT) {
     prefersDark: !!guarded(() => win.matchMedia('(prefers-color-scheme: dark)').matches),
     features: { locks: nav.locks, broadcastChannel: win.BroadcastChannel, indexedDB },
     localStorage: guarded<TmStorageLike>(() => win.localStorage),
-    sessionStorage: guarded<TmStorageLike>(() => win.sessionStorage),
+    sessionStorage,
     indexedDB,
     caches: guarded<TmBootCaches>(() => win.caches),
     now: () => Date.now(),
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   }).result;
+  // The main bundle's loss: a workaround for a Chromium bug (tm-script-recovery.ts).
+  tmRecoverStartScripts(win, sessionStorage);
 }

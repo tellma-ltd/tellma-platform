@@ -13,12 +13,16 @@ import {
 import { bootstrapApplication } from '@angular/platform-browser';
 
 import type { TmBootResult } from '../boot/tm-boot-types';
+import { tmRecoverLostScript, type TmRecoveryHost } from '../boot/tm-script-recovery';
+import type { TmStorageLike } from '../state/tm-storage-json';
 import { TmApp } from './tm-app';
 
 // The app's start (spec 0024 §2.2, §4.3). The boot script decides before
 // Angular whether the app runs: it may leave for sign-in or show the boot
 // page instead. Only on its `run` does the app start, zoneless, with the
-// distribution's providers.
+// distribution's providers. With no boot result at all, a production build
+// lost tm-boot.js, and reloads once (the recovery reload, a workaround for a
+// Chromium bug: boot/tm-script-recovery.ts).
 
 /**
  * Starts the Tellma app in the `tm-app` element: zoneless, with the
@@ -38,12 +42,40 @@ import { TmApp } from './tm-app';
 export function bootstrapTellma(appConfig: ApplicationConfig): Promise<ApplicationRef> {
   const boot = (globalThis as { readonly __tmBoot?: TmBootResult }).__tmBoot;
   if (boot?.state !== 'run') {
-    if (boot === undefined && isDevMode()) {
-      console.error('The Tellma app did not start: no boot script ran. index.html must load tm-boot.js before the app.');
+    if (boot === undefined) {
+      tmMissingBoot(isDevMode(), window, tmSessionStorage());
     }
     return new Promise(() => undefined);
   }
   return bootstrapApplication(TmApp, {
     providers: [provideZonelessChangeDetection(), provideBrowserGlobalErrorListeners(), ...appConfig.providers],
   });
+}
+
+/**
+ * Answers a start with no boot result. In development, index.html lacks
+ * tm-boot.js, and the console says so. In production, tm-boot.js was lost,
+ * and the document reloads once when the recovery allows. Internal:
+ * `bootstrapTellma` calls it; a test passes the mode and the browser.
+ *
+ * @param dev - Whether the app runs in development mode.
+ * @param host - The browser.
+ * @param storage - The tab's session storage, or `null` when the browser refuses it.
+ */
+export function tmMissingBoot(dev: boolean, host: TmRecoveryHost, storage: TmStorageLike | null): void {
+  if (dev) {
+    console.error('The Tellma app did not start: no boot script ran. index.html must load tm-boot.js before the app.');
+  } else {
+    // tm-boot.js was lost: the recovery reload, a workaround for a Chromium bug (boot/tm-script-recovery.ts).
+    tmRecoverLostScript(host, storage, 'boot');
+  }
+}
+
+/** The tab's session storage, or `null` when the browser refuses it. */
+function tmSessionStorage(): Storage | null {
+  try {
+    return sessionStorage;
+  } catch {
+    return null;
+  }
 }

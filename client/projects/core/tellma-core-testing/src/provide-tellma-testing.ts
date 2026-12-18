@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { inject, makeEnvironmentProviders, type EnvironmentProviders } from '@angular/core';
-import { TmApi, TmTelemetry, ɵTmClientMetadataStore } from '@tellma/core';
+import { TmApi, TmTelemetry, ɵTmChunkRecovery, ɵTmClientMetadataStore } from '@tellma/core';
 import { TM_BLOB_FETCHER, type TmBlobFetcher } from '@tellma/core-ui/blob-fetcher';
 
 import { tmMemoryStorageProviders } from './provide-tellma-state-testing';
@@ -21,7 +21,9 @@ import { tmTestMetadata } from './tm-test-metadata';
  * client metadata is {@link tmTestMetadata}'s, loaded from the start, and
  * the client store runs in memory and `TmClientCache` sweeps stores kept in
  * memory (a `TmFakeClientCache`), so no test touches the browser's
- * IndexedDB, CacheStorage or web storage.
+ * IndexedDB, CacheStorage or web storage. Nor does a chunk that fails to
+ * load ever reload the test's page: the one-time recovery reload declines,
+ * and reports nothing.
  *
  * @example
  * ```ts
@@ -53,5 +55,7 @@ export function provideTellmaTesting(): EnvironmentProviders {
       },
     },
     ...tmMemoryStorageProviders(),
+    // The recovery reload of a lost chunk declines, so the view the failure shows stays.
+    { provide: ɵTmChunkRecovery, useValue: { reload: () => false, ɵlanded: () => undefined } },
   ]);
 }

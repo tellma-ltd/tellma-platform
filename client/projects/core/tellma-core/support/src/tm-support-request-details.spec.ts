@@ -8,7 +8,7 @@ import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, Injector, input, type Provider, type Type } from '@angular/core';
 import { type ComponentFixture, DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { type TmJsonObject, TmUrls, ɵTM_API_UPDATES, type ɵTmApiUpdateCheck } from '@tellma/core';
+import { type TmJsonObject, TmUrls, ɵTM_API_UPDATES, type ɵTmApiUpdateCheck, ɵTmChunkRecovery } from '@tellma/core';
 import { tmFakeDetails } from '@tellma/core-testing';
 import { TmFilePreview } from '@tellma/core-ui/file-preview';
 import { TM_SUPPORT_STRINGS_AR } from '@tellma/locale-ar/support-strings';
@@ -412,12 +412,14 @@ describe('the support request details page', () => {
      * Starts the app with the shell's block in the test's hand, and the worker's update check answering as given.
      *
      * @param update - What the update check answers.
+     * @param more - More providers, such as a recovery in the test's hand.
      */
-    async function startShell(update: ɵTmApiUpdateCheck): Promise<void> {
+    async function startShell(update: ɵTmApiUpdateCheck, ...more: Provider[]): Promise<void> {
       browser = new TmFakeSessionHost();
       await start('en', DeferBlockBehavior.Manual, [
         { provide: ɵTM_API_UPDATES, useValue: { check: () => Promise.resolve(update) } },
         tmFakeSessionHostProvider(browser),
+        ...more,
       ]);
     }
 
@@ -451,6 +453,16 @@ describe('the support request details page', () => {
       button(fixture, 'Try again')!.click();
       await tmSettle();
       expect(browser.reloads).toBe(1);
+    });
+
+    it("hands its lost chunk to the recovery reload as a page's chunk, and shows offline when it declines", async () => {
+      // A recovery that declines, recording what it was asked.
+      const reload = vi.fn(() => false);
+      await startShell('none', { provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } });
+      const fixture = await failed();
+
+      expect(reload).toHaveBeenCalledExactlyOnceWith(expect.any(Error), 'lazy');
+      expect(host(fixture).querySelector('tm-route-error')!.textContent).toContain("You're offline");
     });
 
     it('keeps the offline view on Try again while the browser is offline, and says the app is offline', async () => {

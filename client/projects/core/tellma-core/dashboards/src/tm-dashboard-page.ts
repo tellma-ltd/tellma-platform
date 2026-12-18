@@ -1002,6 +1002,8 @@ export class TmDashboardPage {
         return {
           dashboard: this.id(),
           mode: this.details.mode(),
+          // Unsaved edits, as the details host's own context says them: a reload, such as the recovery's, waits for them.
+          dirty: this.details.dirty(),
           present: this.presenting(),
           parameters: this.args() as TmJsonObject,
           widgets: (surface?.tiles() ?? []).map((tile) => ({

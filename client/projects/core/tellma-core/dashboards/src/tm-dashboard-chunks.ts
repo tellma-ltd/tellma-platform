@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { inject, Injectable, Injector } from '@angular/core';
-import { ɵTM_API_UPDATES, type ɵTmRouteErrorKind, ɵtmRetryInPlace, TmTelemetry } from '@tellma/core';
+import { ɵtmChunkFailure, type ɵTmRouteErrorKind, ɵtmRetryInPlace, TmTelemetry } from '@tellma/core';
 import type * as TmReportsEntry from '@tellma/core/reports';
 
 // The code a dashboard loads beyond its own chunk: the report entry point,
@@ -33,7 +33,6 @@ export interface ɵTmDashboardChunkFailure {
 @Injectable({ providedIn: 'root' })
 export class ɵTmDashboardChunks {
   readonly #telemetry = inject(TmTelemetry);
-  readonly #updates = inject(ɵTM_API_UPDATES);
   /** The page's injector, whose document Try again reloads after a module that failed. */
   readonly #injector = inject(Injector);
 
@@ -45,7 +44,8 @@ export class ɵTmDashboardChunks {
   reports = (): Promise<typeof TmReportsEntry> => import('@tellma/core/reports');
 
   /**
-   * Reports a failed load, and asks the worker whether an update explains it.
+   * Reports a failed load, and asks the worker whether an update explains it;
+   * with none, the document may reload once, and the promise then never settles.
    *
    * @param error - What the load rejected with.
    * @param where - Where it failed, as its telemetry names it, such as `tm-dashboard-page`.
@@ -53,9 +53,9 @@ export class ɵTmDashboardChunks {
    */
   async failure(error: unknown, where: string): Promise<ɵTmDashboardChunkFailure> {
     this.#telemetry.error(error, { where });
-    // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
-    const update = await this.#updates.check();
-    return { kind: update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline', error };
+    // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated; else the
+    // recovery reload, a workaround for a Chromium bug (@tellma/core's boot/tm-script-recovery.ts).
+    return { kind: await ɵtmChunkFailure(this.#injector, error), error };
   }
 
   /**

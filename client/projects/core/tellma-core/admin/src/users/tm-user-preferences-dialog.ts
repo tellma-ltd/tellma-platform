@@ -12,6 +12,7 @@ import {
   DestroyRef,
   effect,
   inject,
+  Injector,
   signal,
   untracked,
   viewChild,
@@ -19,7 +20,7 @@ import {
 } from '@angular/core';
 import {
   TmApi,
-  ɵTM_API_UPDATES,
+  ɵtmChunkFailure,
   ɵTM_ROUTE_ERROR_VIEWS,
   ɵTmRouteError,
   type ɵTmRouteErrorKind,
@@ -221,7 +222,8 @@ export class TmUserPreferencesDialog {
   readonly #names = inject(TmDisplayNames);
   readonly #permissions = inject(TmPermissions);
   readonly #telemetry = inject(TmTelemetry);
-  readonly #updates = inject(ɵTM_API_UPDATES);
+  /** The dialog's injector, whose document a lost chunk may reload. */
+  readonly #injector = inject(Injector);
   readonly #ref = inject(TmModalRef);
 
   /** The action dialog's context. */
@@ -371,8 +373,8 @@ export class TmUserPreferencesDialog {
     }
     this.#loading = true;
     this.failure.set(null);
-    import('@tellma/core/attention-pages').then(
-      (m: { readonly TmNotificationSettings: TmNotificationSettingsType }) => {
+    this.ɵsettings().then(
+      (m) => {
         this.#loading = false;
         if (this.#ended) {
           return;
@@ -384,15 +386,25 @@ export class TmUserPreferencesDialog {
       },
       (error: unknown) => {
         this.#telemetry.error(error, { where: 'tm-user-preferences-dialog' });
-        // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
-        void this.#updates.check().then((update) => {
+        // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated; else the
+        // recovery reload, a workaround for a Chromium bug (@tellma/core's boot/tm-script-recovery.ts).
+        void ɵtmChunkFailure(this.#injector, error).then((kind) => {
           this.#loading = false;
           if (!this.#ended) {
-            this.failure.set(update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline');
+            this.failure.set(kind);
           }
         });
       },
     );
+  }
+
+  /**
+   * Loads the Notifications section's entry point. Internal: a test stands in for the network.
+   *
+   * @returns The entry point.
+   */
+  ɵsettings(): Promise<{ readonly TmNotificationSettings: TmNotificationSettingsType }> {
+    return import('@tellma/core/attention-pages');
   }
 
   /** Sends the value wanted, unless a save is in flight, which it then follows; a write is never aborted, so one in flight lands after Close. */

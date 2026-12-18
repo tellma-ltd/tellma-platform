@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { DestroyRef, inject, Injector, type Signal, signal } from '@angular/core';
-import { ɵTM_API_UPDATES, type ɵTmRouteErrorKind, ɵtmRetryInPlace, TmTelemetry } from '@tellma/core';
+import { ɵtmChunkFailure, type ɵTmRouteErrorKind, ɵtmRetryInPlace, TmTelemetry } from '@tellma/core';
 
 // How the attention pages' thin shells load their bodies' chunks (the
 // Notifications section of My settings, the notification open route and the
@@ -25,9 +25,6 @@ import { ɵTM_API_UPDATES, type ɵTmRouteErrorKind, ɵtmRetryInPlace, TmTelemetr
 export class TmChunkLoad {
   /** The app's telemetry, which hears of a chunk that failed to load. */
   readonly #telemetry = inject(TmTelemetry);
-
-  /** The worker's update check, which tells an outdated client from an offline one. */
-  readonly #updates = inject(ɵTM_API_UPDATES);
 
   /** The shell's injector, whose document Try again reloads after a module that failed. */
   readonly #injector = inject(Injector);
@@ -88,11 +85,12 @@ export class TmChunkLoad {
       (error: unknown) => {
         this.#error = error;
         this.#telemetry.error(error, { where: this.#where });
-        // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
-        void this.#updates.check().then((update) => {
+        // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated; else the
+        // recovery reload, a workaround for a Chromium bug (@tellma/core's boot/tm-script-recovery.ts).
+        void ɵtmChunkFailure(this.#injector, error).then((kind) => {
           this.#loading = false;
           if (!this.#ended) {
-            this.#failure.set(update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline');
+            this.#failure.set(kind);
           }
         });
       },

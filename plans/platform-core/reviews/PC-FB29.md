@@ -364,3 +364,24 @@ app's first server call, or record this gap with deviation 2.
 - **R1-5 fixed.** The pin's comment in both workflows now says that 24.24.0 is a security release whose fixes, among them Node's own TLS and HTTPS client, CI forgoes. It explains why CI's exposure is small: its Node processes talk to localhost servers, and pnpm's registry fetches are checked against the lockfile's integrity hashes. It gives the lift condition: a 24.x release with the check fixed (nodejs/node#68144; 22.24.0 and 26.15.0 have it too). The watch row is the orchestrator's.
 - **R1-6 fixed.** The check now also loads `/signed-out`, which needs no session or server request, in Chromium. It fails on an uncaught error, on a console module error (missing export, failed fetch or resolution of a module), and on a script request that failed or was answered with 400 or above, before it requires the page to render. The job installs Chromium through `install-browsers.sh` and its timeout rises to 40 minutes. Proof: a deliberate `import { tmNotAnExport } from '@microsoft/signalr'` in the app's `main.ts` passed the text walk and failed the new test, with "SyntaxError: The requested module '…/vite/deps/@microsoft_signalr.js' does not provide an export named 'tmNotAnExport'". With the file restored, both tests pass (52 s for the whole check, the server's start included).
 - **Seen, not fixed (pre-existing).** The same WebKit test also failed locally in 2 of 7 runs with this fix and in 1 of 5 at a1c82b5e, before any hold. The first warm-up visit to the report page lands on the identity sign-in (`/bff/login?returnUrl=/1/reports/acme-credit-exposure`), right after `/1` loaded signed in. This is a separate WebKit session loss, outside PC-F259's wait; it is reported for a LEDGER row.
+
+## Integrate
+
+Merged origin/platform-core at c25b1ad7 (PC-FB25 65c30f72 and PC-FB28 a0fc711c) into the fix1 head
+8e6cd076, as the train leader with no follower. There was one conflict: the E2E package's
+`package.json` scripts. The merge keeps both sides: `dev-server/**/*.ts` stays in `lint` and
+`format`, and `test` gains PC-FB28's `host/container-reaper.test.mjs`. Everything else merged
+cleanly. platform-core adds no `maxRetries` call site and no `setup-node` step, so every
+workflow's Node still reads `NODE_VERSION`. The new and changed specs fit `openTab`'s widened
+parameter as they are.
+
+Checks on the merged tree (Windows, local; E2E `--workers 1 --retries 0`):
+
+- Client: lint, typecheck, library build, api:check, size:check (gate OK). Core unit roles files
+  (permission editors, securables, role details) 3 files, 39 of 39.
+- Acme client Release build: initialJs 245.13 KB gzip (warn 245.5, error 260).
+- Acme E2E: lint, typecheck, host tests 16 of 16; workflows parse as YAML.
+- admin-keyboard:281 on chromium and chromium-ar, `--repeat-each 3`: 6 of 6. warm-launch's report
+  pages on chromium, quarantine left out: 4 of 4. multi-tab-polling, tenant-shell:168 and
+  tenant-languages (2 tests) on chromium: 4 of 4. No `socket hang up` in any log.
+- The nightly tier on pc/PC-FB29 is the orchestrator's dispatch, not repeated here.

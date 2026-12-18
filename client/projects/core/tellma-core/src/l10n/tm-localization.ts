@@ -559,18 +559,25 @@ export class TmLocalization {
    * documents. Internal: the startup sequence awaits it before the first
    * render, so a cached calendar or language never flashes another first. A
    * load that fails leaves the boot language or `gc` in place. An app torn
-   * down before its launch documents arrived loads nothing.
+   * down before its launch documents arrived loads nothing. When both are in
+   * memory already it returns `null`, so the route host can create a page in
+   * the render it starts in.
    *
-   * @returns A promise that settles once both loads have.
+   * @returns A promise that settles once both loads have, or `null` when nothing is left to load or the app was torn down.
    */
-  ɵready(): Promise<void> {
+  ɵready(): Promise<void> | null {
+    // A torn-down app reads none of its signals: their sources reach its destroyed injector.
     if (this.#destroyed) {
-      return Promise.resolve();
+      return null;
     }
-    return Promise.all([
-      this.#loadLanguage(this.#wantedLanguage()).catch(() => undefined),
-      this.#loadCalendar(this.#wantedCalendar()).catch(() => undefined),
-    ]).then(() => undefined);
+    const language = this.#wantedLanguage();
+    const calendar = this.#wantedCalendar();
+    if (this.#loadedLanguages().has(language) && this.#loadedCalendars().has(calendar)) {
+      return null;
+    }
+    return Promise.all([this.#loadLanguage(language).catch(() => undefined), this.#loadCalendar(calendar).catch(() => undefined)]).then(
+      () => undefined,
+    );
   }
 
   /**
