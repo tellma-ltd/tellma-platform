@@ -386,6 +386,11 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-551 — Spec amendments wait for one edit round at the end (Ahmad, 2026-12-17)
+
+- **Ruling (Ahmad, in chat):** record the spec edits separately; one major edit round at the end makes all spec deviations, D-549's included, once implementation is complete. No agent edits docs/ in the meantime (PROCESS §4 item 4 stands).
+- **How applied:** a new register, plans/platform-core/SPEC-AMENDMENTS.md, seeded with D-549's sixteen amendments. From now on, when a checkpoint or fix batch lands with an accepted deviation from a spec's text, I add a row to the register in that landing's snapshot. Deviations accepted before 2026-12-17 (DECISIONS "Spec amendments, for Ahmad" / "For Ahmad" items and the review files' Deviations sections) are swept into the register by a read-only agent once implementation is complete, before the edit round. D-549's "asked Ahmad" line is answered by this.
+
 ## D-550 — The pivot scroll test follows the specs' long-task rule (Ahmad, 2026-12-17)
 
 - **Context:** PC-F244 (a): client pivot.spec.ts:288 @perf held the wheel-to-second-frame median under 50 ms. PC-FB24 measured a 57 ms local median, of which about 47 ms is the harness (a wheel that scrolls nothing), so the bound had no margin; the runner's own floor is unknown.
