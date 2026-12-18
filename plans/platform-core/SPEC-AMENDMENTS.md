@@ -29,4 +29,5 @@ register before the edit round.
 | 0035 §11.4 | The held tile's shape gains `readonly stale?: boolean` | D-524 (6) | PC-F209 (done) |
 | 0024 §4.4 | Describe the recovery reload (replacing `offline` at once for a lost first-party script), its guards (one per tab per window, update check first, no unsaved changes inside a page), its telemetry and its temporary nature (a Chromium bug workaround) | D-477 (2), D-514 | PC-F141 (done) |
 | 0024 §4.2 | The boot script's cap is 3.15 KB, not 3 KB, while the recovery reload's guards live in it; it returns to 3 KB when the workaround is removed (PC-F249) | D-556 | PC-F141 (done) |
+| 0032 §14 | The language-drift flow filters on Name2, not Name3: Acme has two languages, so the drift example names the secondary language's column | D-554 | PC-F169 (done) |
 | 0024 §6 | The app shell's CSP: `frame-ancestors 'none'` becomes `frame-ancestors 'self'` and `font-src 'self'` becomes `font-src 'self' data:`, so the app's own `blob:` frames (the email body, the PDF preview) load in every engine; the identity server keeps `frame-ancestors 'none'` and `X-Frame-Options: DENY` | D-496 | PC-F172 (done) |
