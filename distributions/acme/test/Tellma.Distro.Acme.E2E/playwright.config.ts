@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { defineConfig, devices } from '@playwright/test';
 
+import { LANGUAGES_TENANT_PROVISION } from './support/tenant-languages';
 import { STATE_TENANT_PROVISION } from './support/tenant-state';
 
 /** This package's directory, which every path below is relative to. */
@@ -33,12 +34,15 @@ process.env['TELLMA_E2E_ORIGIN'] = origin;
 process.env['TELLMA_E2E_MAIL_DROP'] = join(packageDir, '.artifacts', 'host', 'mail');
 process.env['TELLMA_E2E_STATE_DIR'] = join(packageDir, '.artifacts', 'state');
 
-// --- The state tests' tenant and the control plane its flows change its state through ---
-// Every worker loads this file again with the variables already set, so the tenant is added once.
+// --- The state tests' and the languages tests' tenants, and the control plane the state flows change their tenant's state through ---
+// Every worker loads this file again with the variables already set, so each tenant is added once.
 const provisions = (process.env['TELLMA_E2E_PROVISION'] ?? '').split(';').filter(Boolean);
-if (!provisions.includes(STATE_TENANT_PROVISION)) {
-  process.env['TELLMA_E2E_PROVISION'] = [...provisions, STATE_TENANT_PROVISION].join(';');
+for (const tenant of [STATE_TENANT_PROVISION, LANGUAGES_TENANT_PROVISION]) {
+  if (!provisions.includes(tenant)) {
+    provisions.push(tenant);
+  }
 }
+process.env['TELLMA_E2E_PROVISION'] = provisions.join(';');
 process.env['TELLMA_E2E_CONTROL_PLANE'] = join(packageDir, '.artifacts', 'control-plane.json');
 
 export default defineConfig({

@@ -125,9 +125,7 @@ test.describe('roles', () => {
     );
   });
 
-  // Drift needs a role whose Name3 filter was saved while the tenant had a
-  // third language, which is then removed: adding and removing a language
-  // reshapes every name field of a tenant, and the run's two tenants are
-  // shared by flows that type into those fields in parallel.
-  test.fixme('marks the drift of a filter saved under a language the tenant has since removed (waits for a development tenant of its own, or a nightly project with one worker)', () => {});
+  // A filter's drift under a language the tenant has since removed runs in
+  // the languages tests' tenant, with the flows that change its languages
+  // (tenant-languages.spec.ts).
 });

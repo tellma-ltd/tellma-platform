@@ -1,0 +1,187 @@
+# PC-FB28: Owned fixmes and fixtures: the 412 page reads, an isolated development tenant, confirmable import warnings, pivot scroll frames, the e2e SQL container
+
+## Implementer notes
+
+PC-FB28 is a fix batch of five items (D-517), worked in the brief's order: PC-F254, PC-F166,
+PC-F170, PC-F169 and PC-F251. It has no CHECKPOINTS.md entry; it is scoped by the LEDGER rows and
+the brief. One item was dropped (PC-F170, below). No EF model changed, so no migration was
+regenerated (nothing for the D-552 train).
+
+### PC-F254: the e2e host's SQL Server container outlives a run on Windows
+
+**Root cause.** Playwright 1.61 stops a `webServer` on Windows without a signal:
+`attemptToGracefullyClose` throws "Graceful shutdown is not supported on Windows", and the fallback
+`killProcess` runs `taskkill /pid <shell pid> /T /F`. That ends the host's whole process tree at
+once, so none of the host's handlers (`SIGTERM`, `exit`) runs, and its `docker rm -f` cleanup never
+happens. On Linux Playwright sends `SIGTERM` to the process group and the existing handler runs; a
+Ctrl+C on either system races the same way when the console kills the tree first.
+
+**Fix** (`distributions/acme/test/Tellma.Distro.Acme.E2E/host/`):
+- `container-reaper.mjs` (new): a watcher the host starts once the container runs. It is spawned
+  `detached` with `stdio: 'ignore'` and `unref`ed, through a short-lived launcher process, so it is
+  outside the host's process tree (Windows) and process group (Linux): `taskkill /T` and a group
+  signal do not reach it. It holds a loopback TCP connection to the host and, when that
+  connection closes for any reason (normal exit, signal, `taskkill /F`, crash), removes the
+  container by id with `docker rm -f`. Its log is `.artifacts/host/reaper.log`.
+- `acme-e2e-host.mjs`: removes the container by id rather than by name, starts the reaper
+  (`startReaper`) after `docker run`, and keeps its own cleanups on `SIGINT`, `SIGTERM`, `SIGHUP` and
+  Windows' `SIGBREAK` (exit codes 128 + n); a reaper that does not connect within 15 s is logged
+  and the run goes on, with the old cleanups only.
+- The pure decisions are unit-tested in `container-reaper.test.mjs` (6 tests, added to `run test`):
+  the argument parsing (valid orders, and refusals of a bad mode, port, container or log), the
+  removal command (forced, by id), and `watchHost` settling `closed` when the host closes the
+  connection, `refused` when nothing listens, and `closed` when a stand-in host process is killed
+  with `SIGKILL` (the `taskkill /F` case: no handler of the host runs).
+
+**Shown on a real run** (Windows, `TELLMA_E2E_SQL=container`, the updates-network run below):
+`docker ps -a --filter label=tellma-e2e=pc4` listed nothing before and nothing 5 s after the run
+ended; the reaper's log reads "watching the host on port 52151 for container 97f0c294…" at the start
+and "the host is gone (closed); docker rm -f exited 0: 97f0c294…" at the end. The two later runs
+ended the same way. A scratch probe (not committed) also killed a stand-in host with
+`taskkill /pid <shell> /T /F`: the reaper survived the tree kill and acted.
+
+### PC-F166: the three 412 page-read flows
+
+Written against the delivered surface, in `specs/updates-network.spec.ts` (the three fixmes are
+gone; no fixme is left in the file). Each refuses the customers' search page's read
+(`POST /1/api/web/customers/query`) with `412 client-outdated` and a `Tellma-Build` header, until
+the flow releases it:
+1. **Newer server build** (`999.0.0+0000000`): the read is refused once and never retried; the
+   page shows "{Acme} was updated" with Reload; the deployment is published with the refusal, so
+   Reload gets the new version and reloads into it (the worker reports it is on the latest), and
+   the released read shows the rows.
+2. **Older server build** (`0.0.1+0000000`): the first refusal shows nothing; the read is tried
+   once more at least 29 s later (the client waits 30 s); the second refusal shows "{Acme} is being
+   updated" with Try again and is not retried on its own; Try again after the release shows the
+   rows. The test takes 120 s.
+3. **Blocked download**: `/ngsw.json` aborts, so the update cannot download. The first Reload
+   shows "Couldn't download the update…" and keeps Reload enabled with no Reload anyway; the
+   second adds Reload anyway, which is a plain reload, after which the released read shows the
+   rows.
+
+**Deviation (test title):** the old fixme's title for the older build said the page "reloads into
+the server build". Spec 0024 §5.6 says an older server's refusal is retried once after 30 s and
+then shown inline with Try again; the test follows the spec and is titled after it.
+
+### PC-F170: dropped
+
+An Acme stack whose import raises a confirmable warning is product work, not a fixture:
+- No Acme validator raises a confirmation today. One needs a domain rule that warns rather than
+  refuses (which rule, and its words in English and Arabic, are Ahmad's call), a confirmation key
+  declared by the feature, its strings, and server tests for the rule and the job's
+  `PendingConfirmation` path.
+- The flows need the warning in a **later chunk** of a background import, so the e2e host must run
+  with a small `Tellma:Excel:ImportChunkRows`, or the flows must import more than 10,000 rows; both
+  move other import flows' behaviour or cost.
+- That is much larger than a fix item, and it needs a decision, so per D-517 it is left for its own
+  row. `attention-jobs.spec.ts`'s fixme (CONFIRMABLE_IMPORT) is unchanged.
+
+### PC-F169: the languages tests' tenant, the add-a-language and drift flows
+
+**What was built: an isolated development tenant**, not a single-worker nightly project. It is the
+smaller change: the state tests' tenant (9) already shows the pattern end to end (a provisioned
+tenant with its own administrator, whom the sample data makes its only individual), so a second
+one reuses all of it, and the flows stay in the pull-request tier. A nightly project with one
+worker would still share tenants 1 and 2 with every other flow at night, and its language changes
+would reach other projects' flows running at the same time.
+- `AcmeDevelopmentPrincipals`: `LanguagesTenantId = 10` and `LanguagesTester`
+  (`languages@localhost`, subject `…028`), added to `Individuals`; the development identity seed
+  (`Tellma.Distro.Acme.Web/appsettings.Development.json`) lists it.
+- `AcmeSampleDataStep`: tenant 10 holds the languages tester alone (`Administrator`), as tenant 9
+  holds the state tester.
+- `SampleDataTests` (integration): the state tenant's test now shares a helper with a new one,
+  `The_languages_tests_tenant_holds_its_administrator_and_no_other_individual`; the seed tenants'
+  test also asserts the languages tester is not their user.
+- E2E: `support/tenant-languages.ts` (the tenant and its provision line), `playwright.config.ts`
+  adds it to `TELLMA_E2E_PROVISION` beside the state tenant, `ACME_PRINCIPALS.languages`.
+- `specs/tenant-languages.spec.ts`, serial, English project only:
+  1. **Adds a content language, whose name field then appears**: from the General settings, Arabic
+     in the empty second position asks nothing and shows no Name2 field; after the save (stepped
+     up with the administrator's passkey) the Name2 field appears and is editable.
+  2. **Marks the drift of a filter saved under a language the tenant has since removed**: with
+     Arabic as the second language, a new role gets a customers Read permission filtered by
+     `Name2 = 'E2E'` (checked live: no problems) and saves; Arabic is removed after its
+     confirmation ("Change languages"); the role's permissions grid then shows "1 permission isn't
+     in effect. Fix or remove it." and keeps the filter.
+  Each flow first brings the tenant back to the languages it starts from, so a rerun on kept
+  LocalDB databases finds what it expects.
+- The fixmes at `roles.spec.ts` and `settings.spec.ts` are replaced by a comment naming the new
+  file.
+
+**Deviations:**
+- **Name2, not Name3.** Spec 0032 §14 words the drift fixture as a role whose `Name3` filter was
+  saved while the tenant had three languages. Acme offers two languages (`en-GB`, `ar-SA`), so no
+  Acme tenant can have a third: the first run failed with no French option. The flow drifts the
+  language-gated twin of the tenant's last language, `Name2`, which is the same mechanism (spec
+  0014 §9's `FilterInvalid` on a language-gated twin). Offering a third language in Acme is a
+  distribution change, for Ahmad if §14's exact fixture matters.
+- **English project only.** Both projects would change the one tenant's languages at once; a
+  second tenant and principal for the Arabic project would double the fixture. The flows skip in
+  chromium-ar with the reason.
+
+### PC-F251: the pivot's scroll frames: not reached, quarantine kept
+
+`pivot.spec.ts:310` (the brief's :288; the test moved) keeps `@quarantine`, and its Flaky row's
+status is unchanged. No product code changed for this item: the one change tried was measured,
+showed no gain, and was reverted.
+
+**Measured, production build (CI=1), chromium, `--repeat-each 10 --retries 0 --workers 1`.** Other
+slots' Acme e2e runs (their SQL containers were up) shared this machine throughout, so these
+numbers are noisier and higher than PC-FB24's (8 of 10 passed there):
+
+| Build | Runs passed | Long tasks over 50 ms per run | Range |
+| --- | --- | --- | --- |
+| Before (HEAD) | 0 of 10 | 23, 4, 6, 4, 2, 31, 31, 1, 25, 28 (155) | 51 to 200 ms, one of 698 |
+| After the change below | 0 of 10 | 38, 33, 41, 18, 29, 31, 47, 6, 52, 36 (331) | 51 to 113 ms |
+
+**What was tried.** The frame's script work is change detection creating the window's newly
+rendered cells. The change cut each value cell's views from four to three (one `@if`/`@else if`
+block per cell kind instead of nested blocks) and set each cell's precomputed classes as its
+`className` instead of through the class-map binding (which splits, diffs and adds each class).
+The DOM was identical. Under this load it showed no measurable gain (the after-run was worse, which
+is the load moving, not the change), so it was reverted rather than shipped unproven.
+
+**Why it is not reachable in a fix item.** Per frame, a wheel step of a screen replaces nearly the
+whole rendered window (about 13 of 21 rows, 18 columns each), so the frame creates and lays out a
+few hundred cells. The only large lever is to stop creating them: recycle row and cell views across
+scrolls (track by window position, not by member). That changes which DOM node holds the focused
+cell as rows move (a moved node loses focus in Chromium), so it reworks the pivot's focus and
+roving-tabindex model, beyond a fix item. Recommended: a row of its own for view recycling with
+the focus kept on a stable node, measured on an idle machine or the CI runner. A trace-based
+measurement on an otherwise idle machine is also needed before any number here is trusted.
+
+### Checks run locally
+
+All on Windows. Every Acme e2e ran with `TELLMA_E2E_SQL=container` (LocalDB is stuck on this
+machine), so no LocalDB database was created or dropped.
+- E2E package: `run lint` clean (changed lines only were formatted; the two new files whole),
+  `run typecheck` clean, `run test` 14 tests pass (6 new reaper tests, 5 container sweep, 3 stale
+  databases).
+- Acme e2e, run 1: `updates-network.spec.ts -g 412`, chromium and chromium-ar, `--repeat-each 3
+  --retries 0`: the 412 flows failed 18 of 18 on one locator (the state's title is a paragraph, not
+  a heading); fixed. The banner flow passed 6 of 6. `docker ps` before and after: no pc4 container.
+- Acme e2e, run 2: the same plus `tenant-languages.spec.ts`: all 18 runs of the three 412 flows
+  passed, and the banner flow 6 of 6. The languages flows failed: Acme offers no third language,
+  and two repeats of a serial file ran in parallel workers on the one tenant; fixed (Name2, below
+  and above). No pc4 container after.
+- Acme e2e, run 3: `tenant-languages.spec.ts`, `roles.spec.ts`, `settings.spec.ts`, chromium and
+  chromium-ar, `--repeat-each 3 --retries 0 --workers 1`: 30 passed, 18 skipped (the languages flows
+  and the invoicing keys in chromium-ar, by design), 0 failed. No pc4 container after.
+- Client pivot, CI=1 production build, chromium, `pivot.spec.ts:310 --repeat-each 10 --retries 0
+  --workers 1`: before 0 of 10, after 0 of 10 (table above); the change was reverted, so no client
+  file is in the commit and no client gate (lint, typecheck, api, unit, size) applies.
+- .NET: `dotnet build` of `Tellma.Distro.Acme.IntegrationTests` (with `Tellma.Distro.Acme`):
+  Build succeeded. `dotnet format --verify-no-changes` on `Tellma.Distro.Acme` and
+  `Tellma.Distro.Acme.IntegrationTests`: clean. `Tellma.Distro.Acme.Web.Tests`, PR filter,
+  `AcmeSampleDataTests`: 10 passed (it pins the development principals against the identity
+  seed). `Tellma.Distro.Acme.IntegrationTests`, integration filter, `SampleDataTests`: 16 passed.
+  Whole solution `dotnet build Tellma.slnx`: Build succeeded, no warnings.
+
+### What reviewers should examine hardest
+
+- The reaper's lifetime on both systems: it must outlive the host's tree and group, never remove a
+  container of another run (it removes the one id it was given), and never linger (it exits once
+  it acts, and when nothing listens on its port).
+- The older-build 412 flow's timing assertion (≥ 29 s between the two refusals) on a slow runner.
+- The languages flows' reset at their start on kept databases, and that no other flow signs in as
+  `languages@localhost` or opens tenant 10.

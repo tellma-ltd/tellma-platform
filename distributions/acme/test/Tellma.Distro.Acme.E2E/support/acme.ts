@@ -84,6 +84,8 @@ export const ACME_PRINCIPALS = {
   farahAr: 'farah-ar@localhost',
   /** The administrator of the state tests' tenant (9) alone, whom only the flows that change its state sign in as. */
   state: 'state@localhost',
+  /** The administrator of the languages tests' tenant (10) alone, whom only the flows that change its content languages sign in as. */
+  languages: 'languages@localhost',
 } as const;
 
 /** The seeded tenants. */

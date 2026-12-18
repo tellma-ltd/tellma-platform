@@ -45,7 +45,9 @@
  * migrated before a migration was rewritten is one the migrator refuses: the
  * host then stops with the names of this run's databases to drop, and drops
  * none itself. A container is fresh every run, and so are the states. The host exits when Playwright
- * stops it, and takes the web host and the container with it.
+ * stops it, and takes the web host and the container with it. On Windows Playwright ends the host's
+ * process tree without a signal, so no cleanup of the host's runs then: a detached reaper removes the
+ * container once the host is gone, however it ended (host/container-reaper.mjs).
  *
  * Usage: node host/acme-e2e-host.mjs   (Playwright's webServer runs it)
  */
@@ -59,10 +61,12 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { REAPER_HOST, removal } from './container-reaper.mjs';
 import {
   CONTAINER_FORMAT,
   CONTAINER_LABEL,
@@ -143,8 +147,15 @@ if (!/^[a-z][a-z0-9]*$/.test(deployment)) {
 }
 const provisions = parseProvisions(process.env['TELLMA_E2E_PROVISION'] ?? '');
 
+// --- The stops the host sees: Linux's signals, and on Windows Ctrl+C, Ctrl+Break and a closed console ---
+// Playwright's own stop on Windows (`taskkill /T /F`) is none of these: no handler runs then, and the
+// container's reaper (host/container-reaper.mjs) removes it instead.
 process.on('SIGINT', () => stop(130));
 process.on('SIGTERM', () => stop(143));
+process.on('SIGHUP', () => stop(129));
+if (windows) {
+  process.on('SIGBREAK', () => stop(149));
+}
 process.on('exit', () => runCleanups());
 
 try {
@@ -381,7 +392,12 @@ async function bringUpSql() {
         `Docker could not start SQL Server: ${started.stderr || started.error?.message}. Start Docker, or set TELLMA_E2E_SQL to a connection string.`,
       );
     }
-    cleanups.push(() => spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' }));
+    // `docker run -d` prints the new container's id last (an image pull's progress may come first).
+    // Both removals name it by that id, never by its name, which the next run on the same port reuses.
+    const id = started.stdout.trim().split(/\r?\n/).at(-1)?.trim() ?? name;
+    const [docker, removeArgs] = removal(id);
+    cleanups.push(() => spawnSync(docker, removeArgs, { stdio: 'ignore', windowsHide: true }));
+    await startReaper(id);
     await waitForContainer(name, password);
     const mapped = /:(\d+)\s*$/m.exec(
       spawnSync('docker', ['port', name, '1433/tcp'], { encoding: 'utf8' }).stdout ?? '',
@@ -496,6 +512,57 @@ async function waitForContainer(name, password) {
     // A probe that failed returns at once; the next one waits for the server's own start-up.
     await new Promise((settle) => setTimeout(settle, 1000));
   }
+}
+
+/**
+ * Starts the container's reaper, which removes the container once this host
+ * is gone, however it ends (host/container-reaper.mjs): the host listens on
+ * a loopback port, the reaper's launcher starts the detached watcher and
+ * exits, and the watcher's connection is held open for the host's life. The
+ * listener closes once the watcher is connected; the connection stays.
+ *
+ * A reaper that does not connect leaves the container to the host's own
+ * cleanups and to the next run's sweep, so the host says so and carries on.
+ *
+ * @param {string} container The container's id.
+ */
+async function startReaper(container) {
+  const server = createServer();
+  const connected = new Promise((settle) => {
+    const timer = setTimeout(() => settle(null), 15_000);
+    server.once('connection', (socket) => {
+      clearTimeout(timer);
+      settle(socket);
+    });
+  });
+  await new Promise((settle, reject) => {
+    server.once('error', reject);
+    server.listen(0, REAPER_HOST, () => settle(undefined));
+  });
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  spawnSync(
+    process.execPath,
+    [
+      join(dirname(fileURLToPath(import.meta.url)), 'container-reaper.mjs'),
+      'launch',
+      String(port),
+      container,
+      join(artifacts, 'reaper.log'),
+    ],
+    { stdio: 'ignore', windowsHide: true },
+  );
+  const socket = await connected;
+  server.close();
+  if (!socket) {
+    log(
+      `the container's reaper did not connect: the container is removed only when the host stops cleanly, or by the next run`,
+    );
+    return;
+  }
+  // The watcher never writes, and an error here means it went, which changes nothing for the host.
+  socket.on('error', () => {});
+  log(`the container's reaper is watching (its log: ${join(artifacts, 'reaper.log')})`);
 }
 
 /**

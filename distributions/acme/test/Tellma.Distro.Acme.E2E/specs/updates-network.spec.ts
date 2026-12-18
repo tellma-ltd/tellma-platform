@@ -12,24 +12,133 @@ import {
   warmUp,
 } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import type { Locator, Page, Route } from '@playwright/test';
+
+import { type AcmeLanguage, expect, test } from '../support/acme';
 import {
   ATTENTION_TEXT,
   OFFLINE_BANNER_MS,
   bannerBar,
   hubEvents,
   serveNewerVersion,
+  workerVersions,
 } from '../support/attention';
+import { gridRows } from '../support/search';
 
 // The updates and network flows (spec 0024 §13). The hung request is the
-// foundation's own. The update banner shows when the worker finds a newer
+// foundation's own. A page's own read refused with 412 is judged from the
+// server's build at once (spec 0024 §5.6): by a newer server, the page
+// offers Reload, which gets the new version and reloads into it, and says
+// when the download fails, offering Reload anyway from the second failure;
+// by an older one, the read is tried once more 30 s later, then the page
+// offers Try again. The update banner shows when the worker finds a newer
 // version, also in an old tab whose only calls are background syncs, once
 // a sync is refused as outdated by a newer server; the offline banner
-// shows while the device is offline (spec 0028 §9). The 412 flows of a
-// page's own read wait for a page read to answer with 412.
+// shows while the device is offline (spec 0028 §9).
 
 /** The build a newer server reports: above every released version. */
 const NEWER_BUILD = '999.0.0+0000000';
+
+/** The build an older server reports, as during a slot swap: below every released version. */
+const OLDER_BUILD = '0.0.1+0000000';
+
+/** The page's words for a read refused as outdated, in a project's language. */
+interface OutdatedText {
+  /** The state's title when the server is newer, in a paragraph of its own. */
+  readonly updated: RegExp;
+  /** The state's title when the server is older. */
+  readonly beingUpdated: RegExp;
+  /** The newer server's action. */
+  readonly reload: string;
+  /** The action a second failed download adds. */
+  readonly reloadAnyway: string;
+  /** What a failed download says. */
+  readonly updateFailed: RegExp;
+  /** The older server's action. */
+  readonly tryAgain: RegExp;
+}
+
+/** The words in each language, as the platform's strings word them; an Arabic imperative takes either gender's form. */
+const OUTDATED_TEXT: Readonly<Record<AcmeLanguage, OutdatedText>> = {
+  en: {
+    updated: /^\S.* was updated$/,
+    beingUpdated: /^\S.* is being updated$/,
+    reload: 'Reload',
+    reloadAnyway: 'Reload anyway',
+    updateFailed: /Couldn't download the update\./,
+    tryAgain: /^Try again$/,
+  },
+  ar: {
+    updated: /^تم تحديث \S/,
+    beingUpdated: /^جارٍ تحديث \S/,
+    reload: 'إعادة التحميل',
+    reloadAnyway: 'إعادة التحميل على أي حال',
+    updateFailed: /تعذّر تنزيل التحديث\./,
+    tryAgain: /^(?:حاول|حاولي) مرة أخرى$/,
+  },
+};
+
+/**
+ * The search page's inline error state.
+ *
+ * @param page - The page.
+ * @returns Its locator.
+ */
+function errorState(page: Page): Locator {
+  return page.locator('tm-search-host tm-error-state');
+}
+
+/** The refusals {@link refuseReads} serves, and their release. */
+interface RefusedReads {
+  /** How many reads were refused so far. */
+  readonly count: number;
+  /** When each was refused, in epoch milliseconds. */
+  readonly times: readonly number[];
+  /** Lets every later read through to the server. */
+  release(): Promise<void>;
+}
+
+/**
+ * Refuses the customers' search reads of the live tenant with `412
+ * client-outdated`, as a server of another build refuses an old contract,
+ * until released.
+ *
+ * @param page - The page, whose context's reads are refused.
+ * @param build - The build the refusal reports in `Tellma-Build`.
+ * @param onRefuse - Runs at each refusal, before it is answered.
+ * @returns The refusals so far, and their release.
+ */
+async function refuseReads(
+  page: Page,
+  build: string,
+  onRefuse: () => void = () => undefined,
+): Promise<RefusedReads> {
+  const times: number[] = [];
+  const matches = (url: URL): boolean => url.pathname === '/1/api/web/customers/query';
+  const handler = async (route: Route): Promise<void> => {
+    if (route.request().method() !== 'POST') {
+      await route.fallback();
+      return;
+    }
+    onRefuse();
+    times.push(Date.now());
+    await route.fulfill(
+      tmProblemResponse({
+        status: 412,
+        code: 'client-outdated',
+        headers: { 'Tellma-Build': build },
+      }),
+    );
+  };
+  await page.context().route(matches, handler);
+  return {
+    get count() {
+      return times.length;
+    },
+    times,
+    release: () => page.context().unroute(matches, handler),
+  };
+}
 
 test.describe('updates and network', () => {
   test.beforeEach(async ({ page, cast }) => {
@@ -53,29 +162,111 @@ test.describe('updates and network', () => {
     await hold.release();
   });
 
-  // --- Pending: the 412 flows of a page's own read (spec 0024 §5.6, spec 0026 §7), whose pages and dialogs exist; no item owns their flows yet ---
-  const outdatedRead = {
-    annotation: {
-      type: 'fixme',
-      description:
-        "Waits for the flows of a page's own read refused as outdated, and the dialogs it opens.",
-    },
-  };
-  test.fixme(
-    'a page read answered 412 with a newer server build offers the update',
-    outdatedRead,
-    async () => {},
-  );
-  test.fixme(
-    'a page read answered 412 with an older server build reloads into the server build',
-    outdatedRead,
-    async () => {},
-  );
-  test.fixme(
-    'a 412 whose update download is blocked shows the download failure, then Reload anyway',
-    outdatedRead,
-    async () => {},
-  );
+  // --- A page's own read refused as outdated (spec 0024 §5.6, §11): the customers' search page's read ---
+  test('a page read answered 412 by a newer server build shows Reload, which reloads into the new version', async ({
+    page,
+    lang,
+    text,
+  }) => {
+    const words = OUTDATED_TEXT[lang];
+    await page.goto('/1');
+    await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
+    // The deployment is published with the refusal: the worker's earlier checks find nothing newer.
+    const deployment = await serveNewerVersion(page.context(), false);
+    const refused = await refuseReads(page, NEWER_BUILD, () => deployment.publish());
+
+    // --- The read is refused at once, and the page offers Reload ---
+    await page.goto('/1/customers?view=grid');
+    const state = errorState(page);
+    await expect(state.getByText(words.updated)).toBeVisible();
+    expect(refused.count, 'one refused read, never retried').toBe(1);
+    const reload = state.getByRole('button', { name: words.reload, exact: true });
+    await expect(reload).toBeVisible();
+
+    // --- Reload gets the new version, then reloads into it; the new server answers the read ---
+    await refused.release();
+    const reloaded = page.waitForEvent('load');
+    await reload.click();
+    await reloaded;
+    await expect(gridRows(page).first()).toBeVisible();
+    await expect(errorState(page)).toHaveCount(0);
+    await expect.poll(async () => (await workerVersions(page)).onLatest).toBe(true);
+    await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
+  test('a page read answered 412 by an older server build is read again once after 30 s, then shows Try again', async ({
+    page,
+    lang,
+    text,
+  }) => {
+    // The one retry waits 30 s.
+    test.setTimeout(120_000);
+    const words = OUTDATED_TEXT[lang];
+    await page.goto('/1');
+    await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
+    const refused = await refuseReads(page, OLDER_BUILD);
+
+    // --- The first refusal shows nothing yet: the read is tried again once, 30 s later ---
+    await page.goto('/1/customers?view=grid');
+    await expect.poll(() => refused.count).toBe(1);
+    await expect(errorState(page)).toHaveCount(0);
+    await expect.poll(() => refused.count, { message: 'the one retry', timeout: 45_000 }).toBe(2);
+    expect(refused.times[1]! - refused.times[0]!).toBeGreaterThanOrEqual(29_000);
+
+    // --- The second refusal is shown, and never retried on its own ---
+    const state = errorState(page);
+    await expect(state.getByText(words.beingUpdated)).toBeVisible();
+    const retry = state.getByRole('button', { name: words.tryAgain });
+    await expect(retry).toBeVisible();
+    expect(refused.count).toBe(2);
+
+    // --- The instance is updated: Try again reads the page ---
+    await refused.release();
+    await retry.click();
+    await expect(gridRows(page).first()).toBeVisible();
+    await expect(errorState(page)).toHaveCount(0);
+    await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
+  test('a 412 whose update download is blocked says so, then offers Reload anyway, which reloads', async ({
+    page,
+    lang,
+    text,
+  }) => {
+    const words = OUTDATED_TEXT[lang];
+    await page.goto('/1');
+    await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
+    // The update's download fails: the worker cannot read its manifest.
+    await page.context().route(
+      (url) => url.pathname === '/ngsw.json',
+      (route) => route.abort('internetdisconnected'),
+    );
+    const refused = await refuseReads(page, NEWER_BUILD);
+
+    await page.goto('/1/customers?view=grid');
+    const state = errorState(page);
+    await expect(state.getByText(words.updated)).toBeVisible();
+    const reload = state.getByRole('button', { name: words.reload, exact: true });
+    const anyway = state.getByRole('button', { name: words.reloadAnyway });
+    await expect(anyway).toHaveCount(0);
+
+    // --- The first failed download says so and keeps Reload; the second adds Reload anyway ---
+    await reload.click();
+    await expect(state).toContainText(words.updateFailed);
+    await expect(reload).toBeEnabled();
+    await expect(anyway).toHaveCount(0);
+    await reload.click();
+    await expect(anyway).toBeVisible();
+
+    // --- Reload anyway is a plain reload; the server now answers the read ---
+    await refused.release();
+    const reloaded = page.waitForEvent('load');
+    await anyway.click();
+    await reloaded;
+    await expect(gridRows(page).first()).toBeVisible();
+    await expect(errorState(page)).toHaveCount(0);
+    await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+  });
 
   test('the update banner shows when the worker finds a new version, and its dismiss closes it', async ({
     page,
