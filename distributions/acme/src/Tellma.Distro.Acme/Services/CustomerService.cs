@@ -13,9 +13,13 @@ namespace Tellma.Distro.Acme.Services
     // Spec 0018 §1.4: set-credit-limit is the reference action with arguments. It writes through
     // ActionContext.Update (spec 0015 §11.2), so the update runs under the caller's read filter and
     // the action grant's filter, all or nothing, with stamping.
+    // A credit limit above HighCreditLimit is a warning, not an error: a save or an import that sets
+    // one waits until the caller confirms it, and a background import pauses on it as spec 0032 §11
+    // describes. The threshold sits well above every sample customer's limit, so the development
+    // data never raises it.
     /// <summary>
     ///     The customers' stack service: the standard operations, the <c>set-credit-limit</c> action,
-    ///     and the rule that no credit limit is negative.
+    ///     the rule that no credit limit is negative, and the warning on an unusually high one.
     /// </summary>
     /// <param name="factory">The pipeline factory the scope resolves.</param>
     public sealed class CustomerService(IEntityPipelineFactory factory) : EntityService<Customer>(factory)
@@ -23,8 +27,17 @@ namespace Tellma.Distro.Acme.Services
         /// <summary>The action's name, its route under the stack's segment.</summary>
         public const string SetCreditLimitAction = "set-credit-limit";
 
+        /// <summary>
+        ///     The credit limit above which a customer saved new, or with its limit changed, raises
+        ///     <see cref="AcmeConfirmations.HighCreditLimit" />.
+        /// </summary>
+        public const decimal HighCreditLimit = 10_000_000m;
+
         /// <summary>The root property the arguments' errors are reported under.</summary>
         private const string ArgumentsProperty = "Arguments";
+
+        /// <summary>The argument the warning's message renders the threshold from.</summary>
+        private const string ThresholdArgument = "threshold";
 
         /// <summary>
         ///     Sets the credit limit of the target customers, in each customer's own currency. Requires
@@ -46,9 +59,13 @@ namespace Tellma.Distro.Acme.Services
             return Task.CompletedTask;
         }
 
-        /// <summary>Validates a save: no customer's credit limit is negative.</summary>
+        /// <summary>
+        ///     Validates a save: no customer's credit limit is negative, and a customer saved new, or
+        ///     with its limit changed, above <see cref="HighCreditLimit" /> asks the caller to confirm
+        ///     <see cref="AcmeConfirmations.HighCreditLimit" />.
+        /// </summary>
         /// <param name="context">The save's context.</param>
-        /// <returns>A task that completes when the rule ran.</returns>
+        /// <returns>A task that completes when the rules ran.</returns>
         protected override async Task ValidateAsync(SaveContext<Customer> context)
         {
             ArgumentNullException.ThrowIfNull(context);
@@ -59,6 +76,26 @@ namespace Tellma.Distro.Acme.Services
                 {
                     context.Errors.Add(index, static customer => customer.CreditLimit, AcmeValidationCodes.NegativeCreditLimit);
                 }
+            }
+
+            // --- The high limits this save sets: the before images load with the round, so an unchanged one is spared ---
+            await context.Loader.LoadAsync().ConfigureAwait(false);
+            List<long> high = [];
+            for (int index = 0; index < context.Entities.Count; index++)
+            {
+                Customer customer = context.Entities[index];
+                if (customer.CreditLimit > HighCreditLimit && (context.IsNew(index) || context.Changed(index, static row => row.CreditLimit)))
+                {
+                    high.Add(customer.Id);
+                }
+            }
+
+            if (high.Count > 0)
+            {
+                context.Host.Confirmations.Require(
+                    AcmeConfirmations.HighCreditLimit,
+                    high,
+                    new Dictionary<string, object?>(StringComparer.Ordinal) { [ThresholdArgument] = HighCreditLimit });
             }
         }
 

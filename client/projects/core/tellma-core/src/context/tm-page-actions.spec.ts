@@ -429,6 +429,32 @@ describe('TmPageActions', () => {
       expect(input.saved).toBe(1);
     });
 
+    it('shows a placeholder until an action of its id registers, which takes its place until it ends', async () => {
+      const { actions, contexts } = rig();
+      page();
+      const listed = (): string[] => contexts.current()!.actions().map((action) => `${action.id}${action.placeholder === true ? ' (held)' : ''}`);
+      actions.register(tmTestInput('acme.a.save', { group: 'primary', order: 10 }), tmLifetime().get(DestroyRef));
+      actions.register(
+        tmTestInput('acme.a.preview', { group: 'primary', order: 30, placeholder: true, enabled: signal(false) }),
+        tmLifetime().get(DestroyRef),
+      );
+      actions.register(tmTestInput('acme.a.share', { group: 'primary', order: 40 }), tmLifetime().get(DestroyRef));
+      expect(listed()).toEqual(['acme.a.save', 'acme.a.preview (held)', 'acme.a.share']);
+      expect(await actions.invoke('acme.a.preview', {}, 'user')).toEqual({ outcome: 'refused', reason: 'disabled' });
+
+      // --- The action's own registration takes the place, and is the one invoked ---
+      const own = tmLifetime();
+      const invoke = vi.fn(() => Promise.resolve<TmActionResult>({ outcome: 'done' }));
+      actions.register(tmTestInput('acme.a.preview', { group: 'primary', order: 30, invoke }), own.get(DestroyRef));
+      expect(listed()).toEqual(['acme.a.save', 'acme.a.preview', 'acme.a.share']);
+      expect(await actions.invoke('acme.a.preview', {}, 'user')).toEqual({ outcome: 'done' });
+      expect(invoke).toHaveBeenCalledTimes(1);
+
+      // --- Once it ends, the placeholder holds the place again ---
+      own.destroy();
+      expect(listed()).toEqual(['acme.a.save', 'acme.a.preview (held)', 'acme.a.share']);
+    });
+
     it('throws in development for a malformed id or a shortcut on an action that requires arguments, and registers them in production', () => {
       const { actions } = rig();
       const lifetime = tmLifetime().get(DestroyRef);

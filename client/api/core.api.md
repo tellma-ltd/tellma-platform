@@ -684,6 +684,7 @@ export type TmDeclarationPatch = TmCodedReportDeclaration | TmEntityDeclaration 
 // @public
 export interface TmDetailsDeclaration<N extends string> {
     readonly create?: TmLazyComponent;
+    readonly createActions?: readonly TmDetailsLayoutAction[];
     readonly createdUrl?: (entity: TmEntityType<N>, urls: TmTenantUrls) => string;
     readonly edit?: 'page';
     readonly header?: 'compact' | 'standard';
@@ -703,6 +704,14 @@ export interface TmDetailsDraft {
     readonly uploads?: readonly TmBlobDescriptor[];
     readonly v: 1;
     readonly withheld?: true;
+}
+
+// @public
+export interface TmDetailsLayoutAction {
+    readonly icon?: string;
+    readonly id: string;
+    readonly labelKey: string;
+    readonly order?: number;
 }
 
 // @public
@@ -1638,6 +1647,7 @@ export interface TmPageAction {
     readonly labelKey: string;
     readonly order?: number;
     readonly params?: TmJsonSchema;
+    readonly placeholder?: boolean;
     readonly pressed?: Signal<boolean>;
     readonly shortcut?: TmKeys;
 }

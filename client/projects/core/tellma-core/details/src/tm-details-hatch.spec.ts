@@ -49,11 +49,13 @@ import { TmPageActionBar } from './tm-page-action-bar';
 // lands at each width and its offline fallback, from the start or after
 // it drew, a refused icon-only
 // button's name, Save and Cancel only in edit mode and Refresh only in view
-// mode, focus after them, and Mod+S held from the browser in view mode); a
+// mode, a create layout's own actions held beside them, disabled, until its
+// code registers them, focus after them, and Mod+S held from the browser in
+// view mode); a
 // hatch that edits on its own route (no Edit, no edit mode, its drafts left
 // alone, its own Edit leading the compact menu, focus on the title after a
 // create saves) beside a source page over the same entity on another route
-// that still edits; a hatch that owns Refresh, whose action is the toolbar's Refresh,
+// that still edits, and whose Cancel goes to the page it names; a hatch that owns Refresh, whose action is the toolbar's Refresh,
 // never a promoted button, and the compact bar's; an aside a hatch cannot
 // render; and the action bar on a page outside the details host, its
 // trigger's place kept when it has no menu actions.
@@ -157,6 +159,32 @@ class TmTestReportHatch {
   }
 }
 
+/** A create layout that registers its own primary action, Preview, whose place its declaration asks the host to hold. */
+@Component({
+  selector: 'tm-test-create-hatch',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<p class="tm-test-create">New</p>`,
+})
+class TmTestCreateHatch {
+  /** How many times its own Preview ran. */
+  static previewed = 0;
+
+  /** Registers its Preview, enabled. */
+  constructor() {
+    inject(TmPageActions).register({
+      id: 'report.preview',
+      labelKey: 'tm.testHatch.preview',
+      icon: 'refresh-cw',
+      group: 'primary',
+      order: 30,
+      invoke: () => {
+        TmTestCreateHatch.previewed++;
+        return Promise.resolve({ outcome: 'done' });
+      },
+    });
+  }
+}
+
 /** A layout for the source page on another route: it only shows the record. */
 @Component({
   selector: 'tm-test-studio-layout',
@@ -200,12 +228,12 @@ class TmTestStudioPage {
 /** The header the studio's hatch page asks for; a test that sets it puts it back. */
 const hatchHeader = signal<'standard' | 'compact'>('standard');
 
-/** A studio's page that renders its layout as a hatch, with a crumb back to the customer's own page. */
+/** A studio's page that renders its layout as a hatch, with a crumb back to the customer's own page, where Cancel goes too. */
 @Component({
   selector: 'tm-test-studio-hatch-page',
   imports: [TmDetailsPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<tm-details-page [source]="source" [layout]="layout" hatch [header]="header()" [crumb]="crumb()" />`,
+  template: `<tm-details-page [source]="source" [layout]="layout" hatch [header]="header()" [crumb]="crumb()" [cancelUrl]="crumb().url" />`,
 })
 class TmTestStudioHatchPage {
   /** The header the page asks for. */
@@ -376,7 +404,7 @@ describe("the details page's hatch", () => {
       ],
     });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => customer((call.body as { readonly id: number }).id, !inactive));
-    TestBed.inject(TmLocalization).ɵregisterStrings('testHatch', { edit: 'Edit report', export: 'Export', print: 'Print', refresh: 'Refresh', share: 'Share' });
+    TestBed.inject(TmLocalization).ɵregisterStrings('testHatch', { edit: 'Edit report', export: 'Export', preview: 'Preview', print: 'Print', refresh: 'Refresh', share: 'Share' });
   }
 
   /**
@@ -468,6 +496,7 @@ describe("the details page's hatch", () => {
   beforeEach(async () => {
     TmTestReportHatch.latest = null;
     TmTestStudioLayout.latest = null;
+    TmTestCreateHatch.previewed = 0;
     setup.refresh = false;
     setup.extra = false;
     setup.band = true;
@@ -724,6 +753,71 @@ describe("the details page's hatch", () => {
       await tmSettleUntil(() => TmTestReportHatch.latest!.details.mode() === 'view' && document.activeElement === more(), 'focus moves after Save');
     });
 
+    it("holds the create layout's own actions with Save and Cancel, disabled, until its code registers them", async () => {
+      let load!: (layout: typeof TmTestCreateHatch) => void;
+      const create = vi.fn(() => new Promise<typeof TmTestCreateHatch>((resolve) => (load = resolve)));
+      await start({ header: 'compact', create, createActions: [{ id: 'report.preview', labelKey: 'tm.testHatch.preview', icon: 'refresh-cw', order: 30 }] });
+      await TestBed.inject(Router).navigateByUrl('/17/customers/new');
+      await tmSettleUntil(() => create.mock.calls.length > 0, 'the create layout loads');
+      const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmDetailsPageHarness);
+      const actionBar = await bar(page);
+      const preview = async (): Promise<[string | null, boolean]> => {
+        const button = (await actionBar.getButton('report.preview'))!;
+        return [await button.getText(), await button.isDisabled()];
+      };
+
+      // --- Before the layout's code: Preview's place is held, disabled, beside Save and Cancel ---
+      expect(await actionBar.getButtonIds()).toEqual(['details.save', 'details.cancel', 'report.preview']);
+      expect(await preview()).toEqual(['Preview', true]);
+      expect(await invoke('report.preview')).toEqual({ outcome: 'refused', reason: 'disabled' });
+
+      // --- The layout's own Preview takes the place, and runs ---
+      load(TmTestCreateHatch);
+      await tmSettleUntil(() => document.querySelector('.tm-test-create') !== null, 'the create layout renders');
+      expect(await actionBar.getButtonIds()).toEqual(['details.save', 'details.cancel', 'report.preview']);
+      expect(await preview()).toEqual(['Preview', false]);
+      expect(await invoke('report.preview')).toEqual({ outcome: 'done' });
+      expect(TmTestCreateHatch.previewed).toBe(1);
+    });
+
+    it("keeps a held action in More below sm, which stays disabled until the create layout's own takes its place", async () => {
+      await browser.viewport(500, 900);
+      let load!: (layout: typeof TmTestCreateHatch) => void;
+      const create = vi.fn(() => new Promise<typeof TmTestCreateHatch>((resolve) => (load = resolve)));
+      await start({ header: 'compact', create, createActions: [{ id: 'report.preview', labelKey: 'tm.testHatch.preview', icon: 'refresh-cw', order: 30 }] });
+      await TestBed.inject(Router).navigateByUrl('/17/customers/new');
+      await tmSettleUntil(() => create.mock.calls.length > 0, 'the create layout loads');
+      const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmDetailsPageHarness);
+      await bar(page);
+      await tmSettleUntil(() => document.querySelector('[data-tm-action="report.preview"]') === null, 'the bar measures below sm');
+      const more = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>('tm-page-action-bar-view .tm-page-action-bar__more')!;
+
+      // --- Before the layout's code: Save and Cancel stay in the bar; More holds only the held Preview, so it waits disabled ---
+      let actionBar = (await page.getActionBar())!;
+      expect(await actionBar.getButtonIds()).toEqual(['details.save', 'details.cancel']);
+      expect(more().disabled).toBe(true);
+      expect(current()!.actions().filter((action) => action.id === 'report.preview').map((action) => [action.placeholder, action.enabled()])).toEqual([[true, false]]);
+
+      // --- The layout's own Preview takes the held item's place in More, which opens on it ---
+      load(TmTestCreateHatch);
+      await tmSettleUntil(() => document.querySelector('.tm-test-create') !== null && !more().disabled, 'the create layout renders');
+      actionBar = (await page.getActionBar())!;
+      expect(await actionBar.getButtonIds()).toEqual(['details.save', 'details.cancel']);
+      const menu = await actionBar.openMenu();
+      const items = await Promise.all((await menu.getItems()).map(async (item): Promise<[string, boolean]> => [await item.getText(), await item.isDisabled()]));
+      expect(items.filter(([label]) => label === 'Preview')).toEqual([['Preview', false]]);
+    });
+
+    it("holds no place for the create layout's actions on a stored record", async () => {
+      await start({ header: 'compact', createActions: [{ id: 'report.preview', labelKey: 'tm.testHatch.preview', order: 30 }] });
+      const page = await open('/17/customers/5');
+      const actionBar = await bar(page);
+      await invoke('details.edit');
+      await tmSettle();
+      expect(await actionBar.getButtonIds()).toEqual(['details.save', 'details.cancel']);
+      expect(current()!.actions().some((action) => action.id === 'report.preview')).toBe(false);
+    });
+
     it("keeps Mod+S from the browser's save dialog in view mode", async () => {
       await start({ header: 'compact' });
       const page = await open('/17/customers/5');
@@ -932,6 +1026,20 @@ describe("the details page's hatch", () => {
       TmTestStudioLayout.latest!.details.edit({ quiet: true });
       await tmSettle();
       expect([TmTestStudioLayout.latest!.details.mode(), await page.getStatus(), document.activeElement]).toEqual(['edit', status, before]);
+    });
+
+    it("sends a source page's Cancel to the page it names, where the record shows in view mode", async () => {
+      await start({ edit: 'page' });
+      await TestBed.inject(Router).navigateByUrl('/17/customer-hatch/5');
+      await tmSettleUntil(() => TmTestStudioLayout.latest?.details.status() === 'ready', 'the studio lands');
+      const studio = TmTestStudioLayout.latest!;
+      studio.details.edit({ quiet: true });
+      await tmSettle();
+      expect(studio.details.mode()).toBe('edit');
+
+      expect(await invoke('details.cancel')).toEqual({ outcome: 'done' });
+      await tmSettleUntil(() => TestBed.inject(Router).url === '/17/customers/5', "the customer's own page opens");
+      await tmSettleUntil(() => TmTestReportHatch.latest?.details.mode() === 'view', "the customer's page shows it");
     });
 
     it('still enters edit mode in a source page over the same entity on another route', async () => {

@@ -32,7 +32,7 @@ describe('the budget levels', () => {
     expect(problems).toEqual([]);
     expect(levels.get('initialJs')).toEqual({ warn: 230, error: 260 });
     expect(levels.get('workerShell')).toEqual({ warn: 1536, error: null });
-    expect(levels.get('corePrimaryFirstFrame')).toEqual({ warn: null, error: 56.9 });
+    expect(levels.get('corePrimaryFirstFrame')).toEqual({ warn: null, error: 56 });
     expect(levels.get('bootScript')).toEqual({ warn: null, error: 3.55 });
     expect(tmBootScriptBudget(1)).toBe(3.15);
     expect(tmBootScriptBudget(3)).toBe(3.95);
@@ -487,13 +487,13 @@ describe('the budget figures', () => {
     expect(tmBudgetProblems([figure('initialJs', 261)], levels, 'acme').map((problem) => problem.code)).toEqual(['budget-exceeded']);
   });
 
-  it("fail the @tellma/core primary over 56.9 KB, and pass it at 56.9 KB or under", () => {
+  it("fail the @tellma/core primary over 56 KB, and pass it at 56 KB or under", () => {
     const { levels } = tmReadBudgetLevels(undefined, 1, 'acme');
     const primary = (bytes: number): TmBudgetFigure => ({ name: 'corePrimaryFirstFrame', gzip: bytes, brotli: bytes, files: 2 });
-    expect(tmBudgetProblems([primary(56.9 * 1024 + 1)], levels, 'acme')).toEqual([
-      { code: 'budget-exceeded', severity: 'error', key: 'budget:corePrimaryFirstFrame', feature: 'acme', message: "56.90 KB gzip is over the budget's error level of 56.9 KB." },
+    expect(tmBudgetProblems([primary(56 * 1024 + 1)], levels, 'acme')).toEqual([
+      { code: 'budget-exceeded', severity: 'error', key: 'budget:corePrimaryFirstFrame', feature: 'acme', message: "56.00 KB gzip is over the budget's error level of 56 KB." },
     ]);
-    expect(tmBudgetProblems([primary(56.9 * 1024)], levels, 'acme')).toEqual([]);
+    expect(tmBudgetProblems([primary(56 * 1024)], levels, 'acme')).toEqual([]);
     expect(tmBudgetProblems([primary(37 * 1024)], levels, 'acme')).toEqual([]);
     // A distribution's noted raise moves the line.
     const raised = tmReadBudgetLevels({ corePrimaryFirstFrame: { error: 57, note: 'A share grew.' } }, 1, 'acme').levels;

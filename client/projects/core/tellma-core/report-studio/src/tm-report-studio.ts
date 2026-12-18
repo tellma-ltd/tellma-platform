@@ -55,9 +55,13 @@ import type { ɵTmStudioTarget } from './tm-studio-model';
 // a splitter parts it from the preview. Below `md` a toggle shows one or
 // the other. The studio writes the host's working copy on every change, so
 // Save, Cancel, the draft and the leave guard are the host's; on the edit
-// page it re-enters edit mode on entry and after each save and cancel.
-// The studio registers its Preview and Share actions itself, so they reach
-// the header's action bar with the record. The checks, in a chunk of their
+// page it re-enters edit mode on entry and after each save, while Cancel
+// goes back to the report's page. The studio registers its Preview and
+// Share actions itself, before the record lands, so they reach the
+// header's action bar with Save and Cancel, Share disabled until the record
+// and the user's grants on it are known; in create mode the host holds Preview's place from its first
+// frame, as the stored reports' declaration asks, and the studio's own
+// Preview takes it over once its code arrives. The checks, in a chunk of their
 // own, validate the definition as it changes, run the preview (Preview's
 // run is theirs once they load), register the page context, and draw the
 // problems badge, which leads the title row's end slot.
@@ -546,8 +550,12 @@ export class TmReportStudio {
     });
   }
 
-  // Spec 0034 §12.9: the Preview and Share actions, which arrive with the record.
-  /** Registers Preview, in both modes, and Share, on the edit page of a ready report the user may share or publish. */
+  // Spec 0034 §12.9: the Preview and Share actions, which register with the studio, before the record lands.
+  /**
+   * Registers Preview, in both modes, and Share, on the edit page: disabled
+   * until the record and the entity model have loaded, then enabled when the
+   * user may share or publish the report, and gone when not.
+   */
   #registerActions(): void {
     const state = this.state;
     const details = state.details;
@@ -581,11 +589,17 @@ export class TmReportStudio {
     });
 
     // --- Share, while the report's record and the user's grants leave share or publish open ---
+    // Whether they do is known once the record is ready and the entity model, which names the
+    // actions' grants, has loaded. Until then Share shows with Preview, disabled, so its arrival
+    // moves nothing in the title row; it goes only when the answer is no.
     const granted = this.#granted();
     const operation = (): TmShareOperation => (granted('action:share') ? 'action:share' : 'action:publish');
     const permissions = inject(TmPermissions);
     const reason = computed(() => permissions.disabledReason('core.Report', operation())());
-    const shown = computed(() => !state.creating() && details.status() === 'ready' && (granted('action:share') || granted('action:publish')));
+    const entities = inject(TmEntities);
+    const known = computed(() => details.status() === 'ready' && entities.ɵmodel() !== null);
+    const open = computed(() => granted('action:share') || granted('action:publish'));
+    const shown = computed(() => !state.creating() && (!known() || open()));
     const injector = inject(Injector);
     const parent = inject(EnvironmentInjector);
     let scope: EnvironmentInjector | null = null;
@@ -602,8 +616,8 @@ export class TmReportStudio {
               icon: 'share-2',
               group: 'primary',
               order: 40,
-              enabled: computed(() => reason() === null),
-              disabledReason: reason,
+              enabled: computed(() => known() && open() && reason() === null),
+              disabledReason: computed(() => (known() ? reason() : null)),
               invoke: async () => {
                 const id = details.id();
                 if (id === null) {

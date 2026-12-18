@@ -339,7 +339,9 @@ export class TmPageRegistry {
     const scoped = this.#actions()
       .filter((held) => (held.scope === null ? entry === current : held.scope === scope))
       .map((held) => held.action);
-    return [...context.actions(), ...replaced, ...scoped].sort(byPlace);
+    const all = [...context.actions(), ...replaced, ...scoped];
+    // A placeholder gives way to the action that registers under its id, which takes its place.
+    return all.filter((action) => !action.placeholder || !all.some((other) => other.id === action.id && !other.placeholder)).sort(byPlace);
   }
 
   /** The action with the id in the top context, then the lower dialogs', then the routed page's, with the context that offers it. */

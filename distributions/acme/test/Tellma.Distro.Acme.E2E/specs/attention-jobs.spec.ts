@@ -17,7 +17,8 @@ import { TRANSFER_TEXT, startBackgroundExport } from '../support/transfer';
 // tenant's flows. A sample export or import ends within moments of its
 // start, so the flows that must act on a job while it still runs are
 // pending, as are those that read one notice's read state, which need an
-// inbox of their own.
+// inbox of their own. An import that pauses on a warning, whose notice opens
+// its Import page, is import-confirmation.spec.ts's, in a tenant of its own.
 
 /**
  * The reason a pending flow gives: the surface whose arrival turns it on.
@@ -41,10 +42,6 @@ const LONG_JOB =
  * state needs an inbox no other flow's exports reach.
  */
 const OWN_INBOX = "a principal of the flow's own, whose inbox no other flow's export notices reach";
-
-/** An Acme entity whose background import raises a confirmable warning in a later chunk. */
-const CONFIRMABLE_IMPORT =
-  'an Acme stack whose import raises a confirmable warning in a later chunk';
 
 test.describe('the bell, its jobs and its notifications', () => {
   // --- Pending: an export started from a search page (spec 0019 §5, spec 0030 §13) ---
@@ -104,11 +101,6 @@ test.describe('the bell, its jobs and its notifications', () => {
   test.fixme(
     'an import stopped from the bell asks first, and its Import page shows the stopped outcome',
     waitsFor(LONG_JOB),
-    async () => {},
-  );
-  test.fixme(
-    'an import paused on a warning in its second chunk opens its Import page from the notice, where Confirm finishes it, and another one is stopped there',
-    waitsFor(CONFIRMABLE_IMPORT),
     async () => {},
   );
   // --- Notices in the user's own inbox, which the user's own exports are the first to raise (spec 0019 §7) ---

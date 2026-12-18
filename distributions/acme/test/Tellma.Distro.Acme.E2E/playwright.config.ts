@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { defineConfig, devices } from '@playwright/test';
 
+import { IMPORTS_TENANT_PROVISIONS } from './support/tenant-imports';
 import { LANGUAGES_TENANT_PROVISIONS } from './support/tenant-languages';
 import { STATE_TENANT_PROVISION } from './support/tenant-state';
 
@@ -34,10 +35,14 @@ process.env['TELLMA_E2E_ORIGIN'] = origin;
 process.env['TELLMA_E2E_MAIL_DROP'] = join(packageDir, '.artifacts', 'host', 'mail');
 process.env['TELLMA_E2E_STATE_DIR'] = join(packageDir, '.artifacts', 'state');
 
-// --- The state tests' and the languages tests' tenants, and the control plane the state flows change their tenant's state through ---
+// --- The state tests', the languages tests' and the imports tests' tenants, and the control plane the state flows change their tenant's state through ---
 // Every worker loads this file again with the variables already set, so each tenant is added once.
 const provisions = (process.env['TELLMA_E2E_PROVISION'] ?? '').split(';').filter(Boolean);
-for (const tenant of [STATE_TENANT_PROVISION, ...LANGUAGES_TENANT_PROVISIONS]) {
+for (const tenant of [
+  STATE_TENANT_PROVISION,
+  ...LANGUAGES_TENANT_PROVISIONS,
+  ...IMPORTS_TENANT_PROVISIONS,
+]) {
   if (!provisions.includes(tenant)) {
     provisions.push(tenant);
   }

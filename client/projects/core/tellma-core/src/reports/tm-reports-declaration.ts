@@ -56,6 +56,8 @@ export const tmReports: TmEntityDeclaration = tmEntity('core.Report', {
     page: () => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then((module) => module.TmReportPage),
     // Create mode is the studio, with `?root=` and `?clone=` as its inputs (spec 0034 §12.1).
     create: () => (import('@tellma/core/report-studio' as string) as Promise<TmReportStudioModule>).then((module) => module.TmReportStudio),
+    // The studio's Preview shows with Save and Cancel, disabled until the studio's code takes it over.
+    createActions: [{ id: 'studio.preview', labelKey: 'tm.studio.preview', icon: 'refresh-cw', order: 30 }],
     // Edit opens the studio; Refresh is the page's own report.refresh; one header row and a band (spec 0034 §10).
     edit: 'page',
     refresh: 'page',

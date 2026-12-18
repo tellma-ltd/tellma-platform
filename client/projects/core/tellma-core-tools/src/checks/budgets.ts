@@ -351,7 +351,11 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // recovery through its injector rather than a field of its own; the scope
   // check reads the navigator once (56.87 before these). The level is that
   // measure rounded up to the next 0.05 KB, within the same 1.25 x 55 KB.
-  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 56.9 },
+  // Lowered from 56.9 KB to 56 KB by the product owner's ruling of
+  // 2026-12-18, once the stock entity declarations' lazy parts had brought
+  // the measure down: a local Release build of Acme measured 55.68. The
+  // level is that measure rounded up to the next 0.5 KB.
+  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 56 },
   { name: 'codedReports', label: "The Core chunk's codedReports section", warn: null, error: 16 },
   { name: 'bootScript', label: 'tm-boot.js', warn: null, error: 3 },
 ]);

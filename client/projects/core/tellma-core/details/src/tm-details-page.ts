@@ -27,7 +27,8 @@ import type { TmDetailsSource } from './tm-details-source';
 // It has the host's lifecycle, header and band, but no New, pager or clone:
 // it is not an entity's routed page. It draws a crumb only when the page
 // gives one, and its layout may fill the band as a page hatch does, as the
-// report studio's edit page has both (spec 0034 §12.1). Its header may be
+// report studio's edit page has both (spec 0034 §12.1); a page that edits a
+// record apart from the record's own page sends Cancel back there. Its header may be
 // the compact one (spec 0031 §5.4), which a routed page takes from its
 // declaration.
 
@@ -38,7 +39,7 @@ import type { TmDetailsSource } from './tm-details-source';
  * @example
  * ```html
  * <tm-details-page [source]="source" [layout]="layout" />
- * <tm-details-page [source]="source" [layout]="studio" hatch header="compact" [crumb]="{ url: reportUrl }" />
+ * <tm-details-page [source]="source" [layout]="studio" hatch header="compact" [crumb]="{ url: reportsUrl, label: reports }" [cancelUrl]="reportUrl" />
  * ```
  */
 @Component({
@@ -78,6 +79,13 @@ export class TmDetailsPage {
   /** What the page says when a create's save lands on it, such as "Report saved."; the host's "Saved" when omitted. */
   readonly savedAnnouncement: InputSignal<string | null> = input<string | null>(null);
 
+  /**
+   * Where Cancel leads once it has discarded an edit, such as the record's
+   * own page that the edit opened from; the page stays, in view mode, when
+   * omitted.
+   */
+  readonly cancelUrl: InputSignal<string | null> = input<string | null>(null);
+
   /** Sets the page up over its inputs. */
   constructor() {
     inject<TmDetailsController<TmJsonObject>>(TmDetailsController).ɵsetup({
@@ -88,6 +96,7 @@ export class TmDetailsPage {
       hatch: this.hatch,
       header: this.header,
       crumb: this.crumb,
+      cancelUrl: this.cancelUrl,
       saved: this.savedAnnouncement,
     });
   }

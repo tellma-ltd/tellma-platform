@@ -327,6 +327,13 @@
   <data name="Acme_Settings_InvoicePaddingOutOfRange" xml:space="preserve">
     <value>An invoice number shows between 1 and 12 digits.</value>
   </data>
+  <!-- Confirmations: each under its key as it is, which a save's warning renders from, and with each dot as an underscore, which an import's warnings render from as every code's message does -->
+  <data name="Acme.Customers.HighCreditLimit" xml:space="preserve">
+    <value>The credit limit is above {threshold, number}, which is unusually high. Confirm that it’s correct.</value>
+  </data>
+  <data name="Acme_Customers_HighCreditLimit" xml:space="preserve">
+    <value>The credit limit is above {threshold, number}, which is unusually high. Confirm that it’s correct.</value>
+  </data>
   <!-- The notice an invoice's assignee receives by email, and its category in the notification settings -->
   <data name="NotificationCategory_sales" xml:space="preserve">
     <value>Sales</value>

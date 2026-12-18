@@ -41,6 +41,20 @@ namespace Tellma.Distro.Acme.Development
         /// </summary>
         public const int LanguagesArabicTenantId = 11;
 
+        /// <summary>
+        ///     The tenant that holds <see cref="ImportsTester" /> and no other individual: the browser
+        ///     suite's host provisions it, with the imports tester as its first administrator, for the
+        ///     flows that import a workbook of more than ten thousand customers, whose rows no other
+        ///     flow's principal may see.
+        /// </summary>
+        public const int ImportsTenantId = 12;
+
+        /// <summary>
+        ///     The Arabic end-to-end flows' counterpart of <see cref="ImportsTenantId" />, which holds
+        ///     <see cref="ImportsTesterArabic" /> and no other individual.
+        /// </summary>
+        public const int ImportsArabicTenantId = 13;
+
         /// <summary>The name of the service account every development tenant holds, a member of the <c>Sales</c> role without credentials.</summary>
         public const string ServiceAccountName = "Acme Integration";
 
@@ -197,6 +211,22 @@ namespace Tellma.Distro.Acme.Development
             "languages-ar@localhost", "00000000-0000-0000-0000-000000000029", "Arabic Languages Tester", "مختبر اللغات بالعربية");
 
         /// <summary>
+        ///     An administrator of <see cref="ImportsTenantId" /> and of no other tenant, whom only the
+        ///     end-to-end flows that import more customers than one chunk holds sign in as, so no other
+        ///     flow's tenant picker or pages see the tenant or its rows.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal ImportsTester = new(
+            "imports@localhost", "00000000-0000-0000-0000-000000000030", "Imports Tester", "مختبر الاستيراد");
+
+        /// <summary>
+        ///     An administrator of <see cref="ImportsArabicTenantId" /> and of no other tenant, whom only
+        ///     the Arabic end-to-end flows that import more customers than one chunk holds sign in as;
+        ///     the end-to-end setup sets its account to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal ImportsTesterArabic = new(
+            "imports-ar@localhost", "00000000-0000-0000-0000-000000000031", "Arabic Imports Tester", "مختبر الاستيراد بالعربية");
+
+        /// <summary>
         ///     A member of the <c>InvoiceApprovers</c> role in every development tenant whom only the
         ///     English end-to-end flows of the assignments sign in as: the user who hands an invoice on,
         ///     so the toasts and badges those flows read move for their own hand-offs alone.
@@ -230,7 +260,7 @@ namespace Tellma.Distro.Acme.Development
         [
             SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, TabsTester, SessionEnglish, SessionArabic,
             StewardEnglish, StewardArabic, AuditorEnglish, AuditorArabic, AssignerEnglish, AssigneeEnglish, AssignerArabic, AssigneeArabic,
-            ExpiringEnglish, ExpiringArabic, AccessTester, StateTester, LanguagesTester, LanguagesTesterArabic,
+            ExpiringEnglish, ExpiringArabic, AccessTester, StateTester, LanguagesTester, LanguagesTesterArabic, ImportsTester, ImportsTesterArabic,
         ];
     }
 

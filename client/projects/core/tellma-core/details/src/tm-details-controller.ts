@@ -29,6 +29,7 @@ import {
   TmApiError,
   type TmDetailsDeclaration,
   type TmDetailsDraft,
+  type TmDetailsLayoutAction,
   TmDisplayNames,
   type TmDisplayNameParts,
   type TmEntityDescriptor,
@@ -98,6 +99,12 @@ export interface TmDetailsSetup<T> {
   readonly header?: Signal<'standard' | 'compact'>;
   /** A source page's crumb, which the routed page draws from its entity's list; absent or `null` for none. */
   readonly crumb?: Signal<TmDetailsCrumb | null>;
+  /**
+   * Where a source page's Cancel of an edit leads once it has discarded the
+   * changes, such as the record's own page that the edit opened from;
+   * absent or `null` to stay, back in view mode.
+   */
+  readonly cancelUrl?: Signal<string | null>;
   /** What a create's save says as it lands on a source page, in place of "Saved"; absent or `null` for that. */
   readonly saved?: Signal<string | null>;
   /** The entity picker's Create or Edit page the host runs in a modal; absent on a page. */
@@ -320,13 +327,27 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /**
    * The page hatch's shape: whether the layout is a hatch; whether it edits
    * on its own route (`edit: 'page'`), so the page has no in-place edit mode;
-   * whether it owns Refresh (`refresh: 'page'`); and whether the header is
-   * the compact one. Internal: the frame and the record's actions read it.
+   * whether it owns Refresh (`refresh: 'page'`); whether the header is the
+   * compact one; and the toolbar actions the create layout registers itself,
+   * whose places the host holds. Internal: the frame and the record's
+   * actions read it.
    */
-  readonly ɵpage: Signal<{ readonly hatch: boolean; readonly edit: boolean; readonly refresh: boolean; readonly compact: boolean }> = computed(() => {
+  readonly ɵpage: Signal<{
+    readonly hatch: boolean;
+    readonly edit: boolean;
+    readonly refresh: boolean;
+    readonly compact: boolean;
+    readonly createActions: readonly TmDetailsLayoutAction[];
+  }> = computed(() => {
     const setup = this.#setupOf();
     const declared = setup.declaration?.() ?? null;
-    return { hatch: setup.hatch?.() ?? false, edit: declared?.edit === 'page', refresh: declared?.refresh === 'page', compact: (declared?.header ?? setup.header?.()) === 'compact' };
+    return {
+      hatch: setup.hatch?.() ?? false,
+      edit: declared?.edit === 'page',
+      refresh: declared?.refresh === 'page',
+      compact: (declared?.header ?? setup.header?.()) === 'compact',
+      createActions: declared?.createActions ?? [],
+    };
   });
 
   /** A source page's own crumb, or `null` for none. Internal: the frame draws it. */
@@ -1055,9 +1076,10 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /**
    * Leaves edit mode: asks first when there are changes, then aborts the
    * edit's uploads and drops their staged files, resets the working copy to
-   * the base, clears the draft and focuses Edit. In create mode it leaves
-   * the page instead: Back, else the search page. A picker page leaves its
-   * modal in either mode. While Save runs, it refuses.
+   * the base, clears the draft and focuses Edit; a source page with a
+   * Cancel URL goes there instead. In create mode it leaves the page
+   * instead: Back, else the search page. A picker page leaves its modal in
+   * either mode. While Save runs, it refuses.
    *
    * @returns `false` when the user kept editing, or Save is running.
    */
@@ -1094,6 +1116,15 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     record.form().reset();
     if (record.mode() === 'create') {
       await this.#leave(record);
+      return true;
+    }
+    // A page that edits apart from its record's own page, as a studio does, goes back to that page; the record
+    // is clean now, so nothing asks. Should the navigation not happen, the record stays here in view mode.
+    const leave = untracked(() => this.#setupOf().cancelUrl?.() ?? null);
+    if (leave !== null && (await this.#navigate(leave, { replaceUrl: true }))) {
+      return true;
+    }
+    if (this.#destroyed || this.#record() !== record) {
       return true;
     }
     record.base.set(null);

@@ -206,6 +206,7 @@ export {
   type TmColumnInput,
   type TmCustomFilterDeclaration,
   type TmDetailsDeclaration,
+  type TmDetailsLayoutAction,
   type TmEntityActionDeclaration,
   type TmEntityDeclaration,
   type TmEntityDeclarationInput,

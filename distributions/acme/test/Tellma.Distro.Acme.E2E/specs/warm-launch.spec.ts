@@ -864,9 +864,11 @@ test.describe('warm launch, the report studio', () => {
     });
   }
 
-  // The title row: the title replaces a placeholder of another width, the actions register with
-  // the studio before its record lands, and a new report's problems badge arrives first in the
-  // row's end slot as its checks land; the slot keeps its place at the row's end throughout.
+  // The title row: the title replaces a placeholder of another width, the edit studio's crumb is
+  // the reports page's, known before the record lands, the actions register with the studio
+  // before its record lands, a new report's Preview holds its place beside Save and Cancel until
+  // the studio's code takes it over, and a new report's problems badge arrives first in the row's
+  // end slot as its checks land; the slot keeps its place at the row's end throughout.
   for (const studio of ['edit', 'create'] as const) {
     const title =
       studio === 'edit'
@@ -875,24 +877,6 @@ test.describe('warm launch, the report studio', () => {
     test(title, async ({ page }) => {
       const moves = sourcesWhere(await warmStudio(page, studio), inHeader);
 
-      // --- Two known sources, pinned so their fix shows ---
-      // The edit studio's crumb label is the report's title, which lands with the record: the
-      // back link widens and moves the title beside it. In either studio, Preview registers with
-      // the action bar after Save and Cancel are drawn, and moves them toward the row's start
-      // (seen in the create studio every run, and once in the edit studio). Any other source in
-      // the title row fails as usual, before the pin applies.
-      const known = studio === 'edit' ? [crumbLanding, lateAction] : [lateAction];
-      const unknown = sourcesWhere(moves, (source) => !known.some((isKnown) => isKnown(source)));
-      expect(
-        unknown.map((shift) => shift.value),
-        `${page.url()}: ${describeShifts(unknown)}`,
-      ).toEqual([]);
-      test.fail(
-        true,
-        studio === 'edit'
-          ? "The crumb's label is the report's title, which lands with the record and moves the title."
-          : 'Preview registers after Save and Cancel are drawn, and moves them.',
-      );
       expect(
         moves.map((shift) => shift.value),
         `${page.url()}: ${describeShifts(moves)}`,
@@ -900,32 +884,6 @@ test.describe('warm launch, the report studio', () => {
     });
   }
 });
-
-/**
- * Whether a shift's source is the title row's crumb or the title beside it,
- * which move as the crumb's label lands with the record.
- *
- * @param source - The source.
- * @returns Whether it is the crumb or the title.
- */
-function crumbLanding(source: AcmeShift['sources'][number]): boolean {
-  return /^(?:span\.tm-page-header__back|h1[#.][\w#.-]*?\.tm-details__title)(?![\w-]) < /.test(
-    source.node,
-  );
-}
-
-/**
- * Whether a shift's source is an action the title row's end slot already
- * drew, which an action registering after it moves.
- *
- * @param source - The source.
- * @returns Whether it is a drawn action in the end slot.
- */
-function lateAction(source: AcmeShift['sources'][number]): boolean {
-  return /^button[\w.-]*?\.tm-page-action-bar__button(?![\w-]) < .* < span\.tm-page-header__end$/.test(
-    source.node,
-  );
-}
 
 /**
  * Whether a shift's source is in the page header's title row: its title, its

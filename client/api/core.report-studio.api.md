@@ -59,6 +59,7 @@ export class TmReportStudioPage {
     constructor();
     protected readonly crumb: Signal<TmDetailsCrumb>;
     readonly id: InputSignal<string>;
+    protected readonly reportUrl: Signal<string>;
     protected readonly saved: Signal<string>;
     protected readonly source: TmDetailsSource<TmJsonObject>;
     protected readonly studio: typeof TmReportStudio;

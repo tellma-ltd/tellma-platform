@@ -253,9 +253,12 @@ save lands on `/{t}/reports/{id}/studio`, the edit page, with the snapshot remem
 landing reads nothing and runs nothing and the host says "Report saved." in place of its "Saved",
 and the studio carries the create's workspace over, keyed by tenant and id: the panel's width, the
 collapsed columns, each report type's terms, the open item and the shown preview. The edit page is
-a `tm-details-page` with the studio as its hatch, the compact header, a crumb back to the report's own page and a
-draft under `TmDrafts.key(t, 'core.Report/studio', id)`, apart from the report page's. It enters
-edit mode quietly whenever the user may edit the report, and again after Save and after Cancel; a
+a `tm-details-page` with the studio as its hatch, the compact header, the reports page's crumb
+("Reports", known before the record lands) and a draft under
+`TmDrafts.key(t, 'core.Report/studio', id)`, apart from the report page's. It enters edit mode
+quietly whenever the user may edit the report, and again after Save; Cancel discards the edit and
+goes back to the report's own page (`tm-details-page`'s `cancelUrl`), as leaving an edit does on
+any details page; a
 report the user may not edit shows read-only, its panel inert, with a "Save a copy" link to the
 create hatch with `?clone=` when the user may create a report.
 
@@ -311,7 +314,10 @@ result keeps the overlay it had. Whenever the preview is stale and no run is pen
 "Preview is out of date". The
 checks also register the `studio` page context, the `studio.preview` action in both modes, the
 `studio.share` action on the edit page (in the header's action bar, which opens the share dialog
-while the user's grants and the record leave share or publish open), and General's controls and
+while the user's grants and the record leave share or publish open; the studio registers it with
+Preview before the record lands, disabled until the record and the entity model have loaded, so it
+moves nothing as they arrive, and removes it then if the user may neither share nor publish the
+report), and General's controls and
 `DefinitionJson` as the details host's fields, so a save's error focuses its control. Each run of
 the preview records a `tm.studio.preview` timing with its kind, in lower case as every report event
 spells it, and its outcome.
@@ -1149,6 +1155,13 @@ once answered; then runs it while `running` holds its id. A throw becomes `faile
 not a `TmApiError` is reported to telemetry. Each found action's invocation emits the sampled
 `tm.action.invoked`. Development throws for a malformed id, a destructive action without
 `confirm`, and a shortcut on an action whose `params` require members.
+
+An action registered with `placeholder: true` only holds the place of one that registers later
+under its id in the same context, such as an action of a layout whose code is still loading: the
+context publishes it until that action arrives, which then takes its place, so the views do not
+move. A details declaration's `createActions` asks the details host for such placeholders: each
+shows with Save and Cancel in create mode, disabled, until the create layout registers its own,
+as the stored reports' declaration does for the studio's Preview.
 
 `tmSerializePageContext(context, { includeData })`, in `@tellma/core/page-snapshot`, reads a
 context once into plain JSON for the support dump and a future assistant. Nothing on the first

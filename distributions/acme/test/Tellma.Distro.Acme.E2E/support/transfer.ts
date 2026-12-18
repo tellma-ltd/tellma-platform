@@ -21,6 +21,8 @@ export interface TransferText {
   readonly exportForImport: string;
   /** The import dialog's mode that updates the rows the file names. */
   readonly update: string;
+  /** The import dialog's mode that updates the rows the file names and adds the rest. */
+  readonly upsert: string;
   /** The toast of a job that started in the background. */
   readonly started: string;
   /** That toast's action, which opens the job's page. */
@@ -39,6 +41,7 @@ export const TRANSFER_TEXT: Readonly<Record<AcmeLanguage, TransferText>> = {
     exportGrid: 'Export grid',
     exportForImport: 'Export for import',
     update: 'Update existing rows',
+    upsert: 'Add and update',
     started: 'Started in the background.',
     track: 'Track',
     succeeded: 'Succeeded',
@@ -49,6 +52,7 @@ export const TRANSFER_TEXT: Readonly<Record<AcmeLanguage, TransferText>> = {
     exportGrid: 'تصدير الجدول',
     exportForImport: 'تصدير للاستيراد',
     update: 'تحديث الصفوف الموجودة',
+    upsert: 'إضافة وتحديث',
     started: 'بدأ التنفيذ في الخلفية.',
     track: 'متابعة',
     succeeded: 'نجحت',
@@ -303,7 +307,7 @@ export async function landWhileRunning(
  * @param response - The start's response.
  * @returns The started job.
  */
-async function accepted(response: Response): Promise<StartedJob> {
+export async function accepted(response: Response): Promise<StartedJob> {
   expect(response.status(), 'the background start').toBe(202);
   // The wire leaves null members out, so an export's row id is absent rather than null.
   const body = (await response.json()) as { jobId?: unknown; resourceId?: unknown };

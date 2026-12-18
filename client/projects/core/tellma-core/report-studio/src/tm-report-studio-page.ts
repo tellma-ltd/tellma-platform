@@ -12,15 +12,19 @@ import { TmReportStudio } from './tm-report-studio';
 import { ɵtmStudioStrings } from './tm-report-studio-strings';
 
 // The studio's edit page (spec 0034 §12.1): the details host over the
-// stored report, with the studio filling the body as a page hatch does
-// and a crumb back to the report's own page. Its draft lives under a key
-// apart from the report page's, so a studio edit never resumes on the
-// report page. A create's first save lands here with its snapshot
-// remembered, so the page reads nothing, and says "Report saved." in the
-// host's place (spec 0034 §12.9); the studio takes the create's workspace
-// from the handoff. Its header is the compact one, as create mode's is, so
-// the studio's primary actions (Preview, Share) show in the action bar in
-// edit mode too (spec 0034 §13).
+// stored report, with the studio filling the body as a page hatch does.
+// Its crumb is the reports page's, "Reports", known before the record
+// lands, so the title row does not move when the report's title arrives;
+// Cancel goes back to the report's own page, as leaving an edit on any
+// details page returns to the record (amending spec 0034 §12.1 and §12.9,
+// whose crumb was the report's title and whose Cancel stayed in the
+// studio). Its draft lives under a key apart from the report page's, so a
+// studio edit never resumes on the report page. A create's first save
+// lands here with its snapshot remembered, so the page reads nothing, and
+// says "Report saved." in the host's place (spec 0034 §12.9); the studio
+// takes the create's workspace from the handoff. Its header is the compact
+// one, as create mode's is, so the studio's primary actions (Preview,
+// Share) show in the action bar in edit mode too (spec 0034 §13).
 
 /**
  * The studio's edit page at `/{t}/reports/{id}/studio`: a stored report in
@@ -35,7 +39,15 @@ import { ɵtmStudioStrings } from './tm-report-studio-strings';
   selector: 'tm-report-studio-page',
   imports: [TmDetailsPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<tm-details-page [source]="source" [layout]="studio" hatch header="compact" [crumb]="crumb()" [savedAnnouncement]="saved()" />`,
+  template: `<tm-details-page
+    [source]="source"
+    [layout]="studio"
+    hatch
+    header="compact"
+    [crumb]="crumb()"
+    [cancelUrl]="reportUrl()"
+    [savedAnnouncement]="saved()"
+  />`,
   styles: `
     /* The page fills the shell's body region. */
     :host {
@@ -59,8 +71,14 @@ export class TmReportStudioPage {
   /** What a create's save says as it lands here. */
   protected readonly saved: Signal<string> = ɵtmStudioStrings(inject(Injector)).ɵtext('tm.studio.saved');
 
-  /** The crumb: the report's title, linking to its own page. */
-  protected readonly crumb: Signal<TmDetailsCrumb> = computed(() => ({ url: this.#urls.details('core.Report', this.#id()) }));
+  /** The crumb: "Reports", linking to the reports page. */
+  protected readonly crumb: Signal<TmDetailsCrumb> = computed(() => ({ url: this.#urls.search('core.Report'), label: this.#reports() }));
+
+  /** The report's own page, where Cancel goes back to. */
+  protected readonly reportUrl: Signal<string> = computed(() => this.#urls.details('core.Report', this.#id()));
+
+  /** The stored reports' plural label, which the reports page is titled by. */
+  readonly #reports: Signal<string> = inject(TmEntities).label('core.Report', true);
 
   /** The report's id as a number. */
   readonly #id = computed(() => Number(this.id()));

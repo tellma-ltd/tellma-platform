@@ -41,9 +41,10 @@ dotnet run --project distributions/acme/src/Tellma.Distro.Acme.Web
    `sales@localhost`, `centers@localhost`, `editor@localhost`, `pins-en@localhost`,
    `pins-ar@localhost`, `tabs@localhost`, `access@localhost` and the second administrator `admin-ar@localhost` (with
    `sandbox@localhost` in tenant 2 alone), who sign in with an email code like the administrator.
-   The development identity server also seeds `state@localhost`, `languages@localhost` and
-   `languages-ar@localhost`, the only individuals of the browser suite's state tests' tenant 9 and
-   languages tests' tenants 10 and 11, which no seed provisions.
+   The development identity server also seeds `state@localhost`, `languages@localhost`,
+   `languages-ar@localhost`, `imports@localhost` and `imports-ar@localhost`, the only individuals of
+   the browser suite's state tests' tenant 9, languages tests' tenants 10 and 11 and imports tests'
+   tenants 12 and 13, which no seed provisions.
 2. The web host serves `/api/distribution-info`, `/health/live`, `/health/ready` and the BFF
    (`/bff/login`, `/bff/user`, `/bff/logout`), with the identity engine in process under `/id`. Its
    launch profile turns on the SPA proxy, which starts the client's dev server (`pnpm start` in

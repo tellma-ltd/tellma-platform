@@ -38,8 +38,8 @@ import { tmEndInset, tmGapOf } from '../../src/routes/tm-layout.testing.util';
 // a switch, a create's save landing on the edit studio with no read and no
 // run, its layout and open item kept and "Report saved." said once, a
 // dimension's auto-expand and tree saved off and read back, a chart's
-// save, the edit page in edit mode after Save and after Cancel with an
-// editor kept open through a title edit and through a save the server
+// save, the edit page under the reports page's crumb, in edit mode after
+// Save, its Cancel back on the report's page, with an editor kept open through a title edit and through a save the server
 // normalizes, its Share and its gate with a tenant's reason, its draft under
 // the studio's own key, and a standard report's read-only notice, with no
 // copy offered to a user who may not create. The panel's glyphs mirror in
@@ -972,12 +972,12 @@ describe('the report studio', () => {
       });
     });
 
-    it('opens the edit page in edit mode, and returns to it after Save and after Cancel', async () => {
+    it("opens the edit page in edit mode under the reports page's crumb, returns to it after Save, and Cancel goes back to the report's page", async () => {
       await start();
       rig.api.respond('reports/save', () => read({ title: 'Saved' }));
       const harness = await open('/17/reports/5/studio');
       const details = await page();
-      expect([await details.getMode(), await details.getCrumb(), await details.getCrumbHref()]).toEqual(['edit', 'Credit by customer', '/17/reports/5']);
+      expect([await details.getMode(), await details.getCrumb(), await details.getCrumbHref()]).toEqual(['edit', 'Reports', '/17/reports']);
       expect(await harness.getTermTexts('columns')).toEqual(['Name', 'sum(CreditLimit)']);
 
       await harness.removeTerm('columns', 0);
@@ -989,9 +989,8 @@ describe('the report studio', () => {
       await harness.removeTerm('columns', 0);
       await cancel();
       await (await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmConfirmHarness)).choose('Discard changes');
-      await tmSettle();
-      expect(await details.getMode()).toBe('edit');
-      expect(await harness.getTermTexts('columns')).toEqual(['Name', 'sum(CreditLimit)']);
+      await tmSettleUntil(() => TestBed.inject(Router).url === '/17/reports/5', "the report's page opens");
+      expect(calls('reports/save')).toHaveLength(1);
     });
 
     it("keeps an item's editor open while the author types in General", async () => {
@@ -1040,6 +1039,28 @@ describe('the report studio', () => {
         expect(await (await harness.getShare())!.getDisabledReason()).toContain(reason);
       });
     }
+
+    it('shows Share with Preview before the record lands, disabled until it is ready', async () => {
+      await start();
+      // The record's read waits, so the studio starts with no record.
+      const reads: ((value: TmJsonObject) => void)[] = [];
+      rig.api.respond('reports/get', () => new Promise<TmJsonObject>((resolve) => reads.push(resolve)));
+      await TestBed.inject(Router).navigateByUrl('/17/reports/5/studio');
+      await tmSettleUntil(() => document.querySelector('[data-tm-action="studio.share"]') !== null && reads.length > 0, 'Share shows');
+      const disabled = (): boolean => {
+        const share = document.querySelector('[data-tm-action="studio.share"]')!;
+        return share.matches(':disabled') || share.getAttribute('aria-disabled') === 'true';
+      };
+      const order = (): (string | null)[] =>
+        [...document.querySelectorAll('.tm-page-header__end [data-tm-action]')].map((action) => action.getAttribute('data-tm-action'));
+      expect(order()).toEqual(expect.arrayContaining(['studio.preview', 'studio.share']));
+      expect(disabled()).toBe(true);
+
+      // The record lands: Share stays after Preview, now enabled, with Save and Cancel before them.
+      reads[0]!(read());
+      await tmSettleUntil(() => !disabled(), 'Share is enabled');
+      expect(order().filter((id) => id !== 'details.refresh')).toEqual(['details.save', 'details.cancel', 'studio.preview', 'studio.share']);
+    });
 
     it("opens the share dialog from the edit page's Share, once in the page's action bar, which the record's refusals hide", async () => {
       await start();

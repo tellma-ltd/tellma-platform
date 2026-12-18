@@ -53,6 +53,13 @@ export interface TmPageAction {
   readonly group: 'primary' | 'menu';
   /** Its place within its group; default 100. */
   readonly order?: number;
+  /**
+   * Whether it only holds the place of an action that registers later under
+   * its id in the same context, such as one in a layout whose code is still
+   * loading: it shows until then, and that action takes its place, so the
+   * views do not move when it arrives. Absent on an action of its own.
+   */
+  readonly placeholder?: boolean;
   /** Whether it may run now; permissions included. */
   readonly enabled: Signal<boolean>;
   /** Whether running it destroys something, so it asks for `confirm` first. */

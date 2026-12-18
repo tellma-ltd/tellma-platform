@@ -69,8 +69,9 @@ export const TM_STRINGS_EN = {
   attention: {
     banners: { offline: 'Connection lost. Reconnecting…' },
   },
-  // The report studio's edit page's title; the studio's own strings load with it.
-  studio: { title: 'Report studio' },
+  // The report studio's edit page's title, and Preview, which a new report's toolbar shows before the
+  // studio loads; the studio's own strings load with it.
+  studio: { title: 'Report studio', preview: 'Preview' },
   // Copy diagnostics: the shortcut's row in the keyboard shortcuts dialog and the copy's two toasts.
   diagnostics: {
     copy: 'Copy diagnostics',

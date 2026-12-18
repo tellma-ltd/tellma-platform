@@ -237,6 +237,26 @@ export type TmColumnInput<N extends string> =
 export type TmOrderInput<N extends string> = TmPath<N> | `${TmPath<N>}:desc`;
 
 /**
+ * A toolbar action a details layout registers itself, as its host holds the
+ * action's place before the layout's code has loaded.
+ *
+ * @example
+ * ```ts
+ * const preview: TmDetailsLayoutAction = { id: 'studio.preview', labelKey: 'tm.studio.preview', icon: 'refresh-cw', order: 30 };
+ * ```
+ */
+export interface TmDetailsLayoutAction {
+  /** The id the layout registers the action under. */
+  readonly id: string;
+  /** The string key of its label. */
+  readonly labelKey: string;
+  /** A registered icon name. */
+  readonly icon?: string;
+  /** Its place among the toolbar's actions; default 100. */
+  readonly order?: number;
+}
+
+/**
  * An entity's details page, beyond the lazy layout alone.
  *
  * @example
@@ -249,6 +269,13 @@ export interface TmDetailsDeclaration<N extends string> {
   readonly page: TmLazyComponent;
   /** A separate layout for create mode. */
   readonly create?: TmLazyComponent;
+  /**
+   * The toolbar actions the `create` layout registers itself. The host shows
+   * each one with Save and Cancel, disabled, until the layout registers an
+   * action of the same id, which takes its place, so the toolbar does not
+   * move when the layout's code arrives.
+   */
+  readonly createActions?: readonly TmDetailsLayoutAction[];
   /** `page`: the page is its own editor. */
   readonly edit?: 'page';
   /** `page`: the page registers its own refresh action. */

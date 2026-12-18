@@ -21,7 +21,8 @@ namespace Tellma.Distro.Acme
     ///     Acme's own feature, named <c>acme</c>: the feature its client app's declarations belong to.
     ///     It contributes the currencies, customers and sales invoices with their actions and the
     ///     invoices' related-documents extra, the credit exposure report, the sales-by-center standard
-    ///     report, Acme's settings, the notice an invoice's assignee receives, and the development
+    ///     report, Acme's settings, the notice an invoice's assignee receives, the warning on a
+    ///     customer's unusually high credit limit, and the development
     ///     tenants' sample data, which replaces GL's default center tree with Acme's own.
     /// </summary>
     /// <remarks>
@@ -52,7 +53,7 @@ namespace Tellma.Distro.Acme
         {
             ArgumentNullException.ThrowIfNull(contribution);
 
-            // --- The stacks, the invoices' extra, the coded reports, the settings and the assignee's notice ---
+            // --- The stacks, the invoices' extra, the coded reports, the settings, the assignee's notice and the customers' warning ---
             // The reports' service registers acme.CreditExposureReport × Read through its action.
             _ = contribution
                 .Entity<Currency>()
@@ -61,7 +62,8 @@ namespace Tellma.Distro.Acme
                 .DetailsContributor<SalesInvoice, RelatedDocumentsContributor>()
                 .ApiService<AcmeReports>()
                 .SettingKeys(typeof(AcmeSettings))
-                .NotificationType(AcmeNotifications.InvoiceAssigned);
+                .NotificationType(AcmeNotifications.InvoiceAssigned)
+                .Confirmation(AcmeConfirmations.HighCreditLimit);
 
             // --- The standard reports: each a step of its own, after the sample data creates their roles ---
             _ = contribution.ReportSeed(AcmeReportSeeds.SalesByCenter);

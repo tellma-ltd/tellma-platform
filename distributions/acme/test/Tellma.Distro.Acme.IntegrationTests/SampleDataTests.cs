@@ -11,6 +11,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Assignments;
@@ -40,9 +41,10 @@ namespace Tellma.Distro.Acme.IntegrationTests
     /// <summary>
     ///     Acme's development data as <c>migrate</c> writes it from a fresh checkout, and the
     ///     feature's actions and related-documents extra over it: the counts in both seed tenants,
-    ///     the principals bound and signing in, none of it outside Development, the set-credit-limit,
-    ///     close, assign and post actions, the invoices' related documents, read by the platform
-    ///     and by members of filtered and denied invoice reads, and the credit exposure report, run
+    ///     the principals bound and signing in, none of it outside Development, the warning on a
+    ///     customer's unusually high credit limit, the set-credit-limit, close, assign and post
+    ///     actions, the invoices' related documents, read by the platform and by members of
+    ///     filtered and denied invoice reads, and the credit exposure report, run
     ///     by members with and without its grant and the reads beneath it, and exported by its key,
     ///     synchronously and in the background; a stored report of every kind exported both ways; and
     ///     the standard sales-by-center report, shared with the sales role and run by its member.
@@ -218,8 +220,16 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     Assert.Equal(0, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [core].[Users] WHERE [Email] = N'{AcmeDevelopmentPrincipals.SandboxOnly.Email}';"));
                 }
 
-                // The state tests' and the languages tests' administrators are users of their own tenants alone.
-                foreach (AcmeDevelopmentPrincipal own in new[] { AcmeDevelopmentPrincipals.StateTester, AcmeDevelopmentPrincipals.LanguagesTester, AcmeDevelopmentPrincipals.LanguagesTesterArabic })
+                // The state tests', the languages tests' and the imports tests' administrators are users of their own tenants alone.
+                AcmeDevelopmentPrincipal[] owners =
+                [
+                    AcmeDevelopmentPrincipals.StateTester,
+                    AcmeDevelopmentPrincipals.LanguagesTester,
+                    AcmeDevelopmentPrincipals.LanguagesTesterArabic,
+                    AcmeDevelopmentPrincipals.ImportsTester,
+                    AcmeDevelopmentPrincipals.ImportsTesterArabic,
+                ];
+                foreach (AcmeDevelopmentPrincipal own in owners)
                 {
                     Assert.Equal(0, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [core].[Users] WHERE [Email] = N'{own.Email}';"));
                 }
@@ -472,6 +482,35 @@ namespace Tellma.Distro.Acme.IntegrationTests
         }
 
         /// <summary>
+        ///     The imports tests' tenant, provisioned with the imports tester as its first
+        ///     administrator, holds the sample data but no other individual, so no other principal's
+        ///     sign-in lists it.
+        /// </summary>
+        /// <returns>A task that completes when the tenant is checked.</returns>
+        [Fact]
+        public Task The_imports_tests_tenant_holds_its_administrator_and_no_other_individual()
+        {
+            return TenantOfItsOwnAsync(
+                "acme_sample_imports", AcmeDevelopmentPrincipals.ImportsTenantId, "Acme Imports", AcmeDevelopmentPrincipals.ImportsTester);
+        }
+
+        /// <summary>
+        ///     The Arabic imports tests' tenant, provisioned with the Arabic imports tester as its first
+        ///     administrator, holds the sample data but no other individual, so no other principal's
+        ///     sign-in lists it.
+        /// </summary>
+        /// <returns>A task that completes when the tenant is checked.</returns>
+        [Fact]
+        public Task The_arabic_imports_tests_tenant_holds_its_administrator_and_no_other_individual()
+        {
+            return TenantOfItsOwnAsync(
+                "acme_sample_imports_ar",
+                AcmeDevelopmentPrincipals.ImportsArabicTenantId,
+                "Acme Imports (Arabic)",
+                AcmeDevelopmentPrincipals.ImportsTesterArabic);
+        }
+
+        /// <summary>
         ///     Provisions a tenant with a tester as its first administrator, and checks that it holds
         ///     the sample data, the tester alone of the individuals the sample data binds, and that the
         ///     catalog lists it for the tester's sign-in alone.
@@ -606,6 +645,74 @@ namespace Tellma.Distro.Acme.IntegrationTests
             int[] open = [.. await IdsAsync(invoices, "SerialNumber", 20)];
             EntitiesResult<SalesInvoice> closed = await invoices.ExecuteActionAsync(SalesInvoiceService.CloseAction, open, null, new ActionOptions(ReturnEntities: true), Token);
             Assert.True(Assert.Single(closed.Entities).IsClosed);
+        }
+
+        /// <summary>
+        ///     A customer saved new, or with its credit limit raised, above the high-limit threshold
+        ///     waits for the caller to confirm the warning, whose message names the threshold, and
+        ///     writes nothing meanwhile; confirmed, it saves; saved again with that limit unchanged, or
+        ///     lowered back, it asks nothing. No sample customer comes near the threshold.
+        /// </summary>
+        /// <returns>A task that completes when the warning is checked.</returns>
+        [Fact]
+        public async Task A_credit_limit_set_above_the_threshold_waits_for_its_confirmation()
+        {
+            AcmeHost host = development.Host;
+            using OidcFlowClient flow = host.CreateFlowClient();
+            await AcmeSignIn.SignInAsync(flow);
+            string db = development.Acme.TenantConnectionString(Sandbox);
+            decimal high = CustomerService.HighCreditLimit + 0.5m;
+
+            // --- A new customer above the threshold: a 409 naming the warning and its threshold; nothing written ---
+            JsonObject created = new() { ["code"] = "C-HIGH", ["name"] = "High limit", ["customerType"] = nameof(CustomerType.Retail), ["creditLimit"] = high };
+            using (HttpResponseMessage waits = await SaveCustomerAsync(flow.Browser, created, confirm: null))
+            {
+                string body = await waits.Content.ReadAsStringAsync(Token);
+                Assert.True(waits.StatusCode == HttpStatusCode.Conflict, $"{(int)waits.StatusCode} {body}\n{host.Warnings}");
+                using var problem = JsonDocument.Parse(body);
+                Assert.Equal("confirmation-required", problem.RootElement.GetProperty("code").GetString());
+                Assert.Equal("The credit limit is above 10,000,000, which is unusually high. Confirm that it’s correct.", problem.RootElement.GetProperty("detail").GetString());
+                Assert.Contains(AcmeConfirmations.HighCreditLimit, body, StringComparison.Ordinal);
+            }
+
+            Assert.Equal(0, await ScalarAsync<int>(db, "SELECT COUNT(*) FROM [acme].[Customers] WHERE [Code] = N'C-HIGH';"));
+
+            // --- A sample customer, as its page reads it ---
+            int id = await ScalarAsync<int>(db, "SELECT [Id] FROM [acme].[Customers] WHERE [Code] = N'C-003';");
+            JsonObject customer = await ReadCustomerAsync(flow.Browser, id);
+            JsonNode original = customer["creditLimit"]!.DeepClone();
+            Assert.True(Number(JsonSerializer.SerializeToElement(original)) <= CustomerService.HighCreditLimit);
+
+            // --- Its limit raised above the threshold: waits, then saves once confirmed ---
+            customer["creditLimit"] = high;
+            using (HttpResponseMessage waits = await SaveCustomerAsync(flow.Browser, customer, confirm: null))
+            {
+                Assert.Equal(HttpStatusCode.Conflict, waits.StatusCode);
+            }
+
+            using (HttpResponseMessage saved = await SaveCustomerAsync(flow.Browser, customer, AcmeConfirmations.HighCreditLimit))
+            {
+                Assert.True(saved.IsSuccessStatusCode, $"{(int)saved.StatusCode} {await saved.Content.ReadAsStringAsync(Token)}");
+            }
+
+            Assert.Equal(high, await ScalarAsync<decimal>(db, "SELECT [CreditLimit] FROM [acme].[Customers] WHERE [Code] = N'C-003';"));
+
+            // --- Saved again with the high limit unchanged, then lowered back: neither asks ---
+            customer = await ReadCustomerAsync(flow.Browser, id);
+            using (HttpResponseMessage unchanged = await SaveCustomerAsync(flow.Browser, customer, confirm: null))
+            {
+                Assert.True(unchanged.IsSuccessStatusCode, $"{(int)unchanged.StatusCode} {await unchanged.Content.ReadAsStringAsync(Token)}");
+            }
+
+            customer = await ReadCustomerAsync(flow.Browser, id);
+            customer["creditLimit"] = original;
+            using (HttpResponseMessage lowered = await SaveCustomerAsync(flow.Browser, customer, confirm: null))
+            {
+                Assert.True(lowered.IsSuccessStatusCode, $"{(int)lowered.StatusCode} {await lowered.Content.ReadAsStringAsync(Token)}");
+            }
+
+            // --- The sample data stays clear of the threshold, so no seeded save or import raises the warning ---
+            Assert.True(await ScalarAsync<decimal>(development.Acme.TenantConnectionString(Live), "SELECT MAX([CreditLimit]) FROM [acme].[Customers];") <= CustomerService.HighCreditLimit);
         }
 
         /// <summary>
@@ -1376,6 +1483,49 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     ? cell.InlineString?.InnerText ?? cell.CellValue?.Text ?? string.Empty
                     : string.Empty),
             ];
+        }
+
+        /// <summary>Saves one customer through the sandbox's web API, as its page does.</summary>
+        /// <param name="browser">The signed-in browser.</param>
+        /// <param name="customer">The customer, in details shape.</param>
+        /// <param name="confirm">The warning the save confirms; null for none.</param>
+        /// <returns>The response.</returns>
+        private static Task<HttpResponseMessage> SaveCustomerAsync(HttpClient browser, JsonObject customer, string? confirm)
+        {
+            return PostWebAsync(browser, "customers/save", new JsonObject { ["entities"] = new JsonArray(customer.DeepClone()), ["returnEntities"] = false }, confirm);
+        }
+
+        /// <summary>Reads one sandbox customer through the web API, as its page does, with its current stamp.</summary>
+        /// <param name="browser">The signed-in browser.</param>
+        /// <param name="id">The customer's id.</param>
+        /// <returns>The customer, in details shape.</returns>
+        private static async Task<JsonObject> ReadCustomerAsync(HttpClient browser, int id)
+        {
+            using HttpResponseMessage read = await PostWebAsync(browser, "customers/get-by-ids", new JsonObject { ["ids"] = new JsonArray(id) }, confirm: null);
+            Assert.True(read.StatusCode == HttpStatusCode.OK, await read.Content.ReadAsStringAsync(Token));
+            JsonNode? answer = await read.Content.ReadFromJsonAsync<JsonNode>(Token);
+            return answer?["entities"]?[0]?.AsObject() ?? throw new InvalidOperationException($"The read answered no customer: {answer}");
+        }
+
+        /// <summary>Posts a JSON body to the sandbox's web API, with the client header and any confirmation.</summary>
+        /// <param name="browser">The signed-in browser.</param>
+        /// <param name="route">The route after <c>api/web/</c>.</param>
+        /// <param name="body">The body.</param>
+        /// <param name="confirm">The warning the request confirms, sent as its confirmation header; null for none.</param>
+        /// <returns>The response.</returns>
+        private static async Task<HttpResponseMessage> PostWebAsync(HttpClient browser, string route, JsonObject body, string? confirm)
+        {
+            using HttpRequestMessage request = new(HttpMethod.Post, new Uri($"/{Sandbox}/api/web/{route}", UriKind.Relative))
+            {
+                Content = JsonContent.Create(body),
+            };
+            _ = request.Headers.TryAddWithoutValidation(TellmaAuthentication.CsrfHeaderName, ClientHeaderValue);
+            if (confirm is not null)
+            {
+                _ = request.Headers.TryAddWithoutValidation(TellmaHeaders.Confirm, confirm);
+            }
+
+            return await browser.SendAsync(request, Token);
         }
 
         /// <summary>A member's own scope of a tenant, as a background job of theirs runs.</summary>

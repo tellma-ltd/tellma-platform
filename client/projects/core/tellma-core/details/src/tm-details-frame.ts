@@ -11,9 +11,11 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  createEnvironmentInjector,
   DestroyRef,
   effect,
   ElementRef,
+  EnvironmentInjector,
   inject,
   Injector,
   type OnInit,
@@ -36,6 +38,7 @@ import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import { TmTooltip } from '@tellma/core-ui/tooltip';
 import {
   type TmApiError,
+  type TmDetailsLayoutAction,
   TmDisplayName,
   TmEntities,
   type TmEntityActionDeclaration,
@@ -962,6 +965,8 @@ export class TmDetailsFrame implements OnInit {
         enabled: computed(() => editing() && !controller.busy()),
         invoke: async () => ((await controller.cancel()) ? { outcome: 'done' } : { outcome: 'cancelled' }),
       });
+      // A create hatch's own toolbar actions show with Save and Cancel, not when its code arrives (spec 0034 §12.9).
+      this.#holdCreateActions(page.createActions);
     }
     // Spec 0031 §3.7: a hatch that owns Refresh registers its own in its place.
     if (!page.refresh) {
@@ -978,6 +983,43 @@ export class TmDetailsFrame implements OnInit {
         },
       });
     }
+  }
+
+  /**
+   * Holds the places of the toolbar actions the create layout registers
+   * itself while the record is new: each shows with Save and Cancel,
+   * disabled, and gives way to the layout's own once its code has loaded,
+   * so the toolbar does not move as it arrives.
+   *
+   * @param held - The create layout's actions, as the hatch declares them.
+   */
+  #holdCreateActions(held: readonly TmDetailsLayoutAction[]): void {
+    if (held.length === 0) {
+      return;
+    }
+    // A scope of its own, whose end removes the placeholders once the record is no longer new.
+    let scope: EnvironmentInjector | null = null;
+    effect(
+      () => {
+        const creating = this.mode() === 'create';
+        untracked(() => {
+          if (creating && scope === null) {
+            scope = createEnvironmentInjector([], this.#injector.get(EnvironmentInjector));
+            for (const action of held) {
+              this.#actions.register(
+                { ...action, group: 'primary', placeholder: true, enabled: signal(false), invoke: () => Promise.resolve({ outcome: 'cancelled' }) },
+                scope.get(DestroyRef),
+              );
+            }
+          } else if (!creating && scope !== null) {
+            scope.destroy();
+            scope = null;
+          }
+        });
+      },
+      { injector: this.#injector },
+    );
+    this.#destroyRef.onDestroy(() => scope?.destroy());
   }
 
   /**

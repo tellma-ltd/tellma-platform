@@ -36,6 +36,8 @@ Tellma.Distro.Acme.E2E/
 ├── support/tabs.ts          # the flows over several tabs: hub watches, dropped events, the hub lock, syncs, tab controls, real tabs
 ├── support/tenant-state.ts  # the state tests' tenant, and its state set through the Migrator as an operator would
 ├── support/tenant-languages.ts # the languages tests' tenants, one per project, whose content languages their flows alone change
+├── support/tenant-imports.ts # the imports tests' tenants, one per project, which alone hold their flows' ten thousand customers
+├── support/workbook.ts      # writes a one-sheet workbook of plain cells, as the import flows' large files are
 ├── support/reports.ts       # the report pages' and the studio's texts, parts, saves, drags, menus, runs and telemetry
 ├── support/dashboards.ts    # the dashboard pages' texts, parts and editor; saved dashboards; tile runs held, failed and recorded
 ├── smoke/                   # the smoke's flow and the tenant it provisions
@@ -185,7 +187,9 @@ pull-request tier as a job that does not gate the merge.
    tests' tenant, 9, "Acme State", administered by `state@localhost`, whom Acme's development data
    makes its only individual, so no other principal's picker or pages list it, and the languages
    tests' tenants, 10, "Acme Languages", in English, and 11, "Acme Languages (Arabic)", in Arabic,
-   administered in the same way by `languages@localhost` and `languages-ar@localhost`. With
+   administered in the same way by `languages@localhost` and `languages-ar@localhost`, and the
+   imports tests' tenants, 12, "Acme Imports", in English, and 13, "Acme Imports (Arabic)", in
+   Arabic, administered by `imports@localhost` and `imports-ar@localhost`. With
    `TELLMA_E2E_CONTROL_PLANE` set, which the browser suite's configuration alone sets, the host
    then writes the Migrator's settings to that file (`.artifacts/control-plane.json`) and removes it
    when it stops: `setTenantState` in `support/tenant-state.ts` runs the Migrator's `set-state` on
@@ -329,6 +333,16 @@ the development host on `ACME_WEB` or with another worktree.
   limit, or the inspection's plan as needing the background. A sample job ends within moments, so
   a flow that watches a page follow one answers the page's first read with the job still running
   (`landWhileRunning`); every later read is the server's.
+- The flows of an import paused on a warning (`specs/import-confirmation.spec.ts`) import a
+  workbook they write themselves (`writeWorkbook` in `support/workbook.ts`) of one more customer
+  than a background import's chunk holds, as Add and update: the server sends a file that large to
+  the background itself, the first chunk saves ten thousand customers, and the last row's credit
+  limit, above Acme's high-limit threshold and new on every run, makes the second chunk wait for
+  its confirmation. They sign in as `imports@localhost` on tenant 12 in the English project and
+  as `imports-ar@localhost` on tenant 13 in the Arabic one, so no other flow sees those customers;
+  each flow imports customers of its own codes, the same on every run, and the two run one after
+  the other, so one's notice never toasts on the other's page. Each takes about a minute or more,
+  most of it the first chunk's save.
 - Wait on observable state (a heading, the boot result, the store, a held request), never on the
   clock. `warmUp` waits for the service worker's shell cache and the stored launch documents.
 - The service worker on the host's `localhost` scope prefetches the whole app before it answers
