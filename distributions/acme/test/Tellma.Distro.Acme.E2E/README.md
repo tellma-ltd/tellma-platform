@@ -362,9 +362,10 @@ the development host on `ACME_WEB` or with another worktree.
   and the context's cookies, storage, service worker and its caches are gone, since a Playwright
   context keeps them in that process alone. The app answers as it should when its session goes:
   the next page's boot leaves for the sign-in, or the page shows the session-ended dialog. That is
-  a fault of the browser, so the flow fails rather than retries, and the page watch's report names
-  it under "The browser:" and lists the context's cookies by name, so the report shows the loss
-  rather than sending its reader after the session. A browser with a persistent profile, as a
+  a fault of the browser, so the flow fails rather than retries. The page watch's report lists the
+  context's cookies by name and records the error under "The browser:"; it calls the session lost
+  with the network process only when the session cookie is gone too, since WebKit raises the same
+  error for faults that lose nothing. A browser with a persistent profile, as a
   user's Safari has, keeps its cookies and its worker on disk.
 - A flow that moves the browser's time zone does it per tab, with the DevTools protocol's
   `Emulation.setTimezoneOverride`, and brings the tab into view, as the device-zone flows do. A

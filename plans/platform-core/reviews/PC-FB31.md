@@ -11,7 +11,10 @@ HUMAN-TESTING.md.
 ### PC-F262: `acme-e2e-windows` ran out of its 75 minutes (sharded at the cause)
 
 **Where the time goes.** Measured from the log of nightly 50301970049, which was cancelled at test 935
-of 990 with no failures:
+of 990. That run was not free of failures: `nightly.spec.ts:117` (@perf) failed both attempts,
+`search-feedback.spec.ts:120` (@perf) failed in chromium and chromium-ar, and
+`details-axe.spec.ts:148` failed once, then passed on retry. None of the three bears on the time
+limit; they are handed back to the ledger (see Deviations).
 
 - 958 result lines add up to 130.9 min of test time: chromium 84.5, chromium-ar 46.4.
 - The longest files are hidden-leader-soak (15.2 min), multi-tab (7.6), multi-tab-polling (5.3)
@@ -176,6 +179,10 @@ passed 14 of 14 on chromium and chromium-ar, the new cookies assertion included.
   outcome is the diagnosis plus the report's naming of it. The browser fault itself stays as it
   is. It is local to Playwright's WebKit on Windows, which CI does not run (the nightly runs WebKit
   on Linux).
+- PC-F262 fixes the time limit only. The three other failures of nightly 50301970049's Windows job
+  (`nightly.spec.ts:117` @perf, both attempts; `search-feedback.spec.ts:120` @perf, both
+  languages; `details-axe.spec.ts:148`, failed once then passed on retry) are out of this batch's
+  scope and are handed back to the ledger, each to a row of its own.
 
 ### Open risks
 
@@ -211,3 +218,131 @@ passed 14 of 14 on chromium and chromium-ar, the new cookies assertion included.
 - **`tmBrowserNotes`' wording.** It must not over-claim. The note says the error is "as it fails
   the loads in flight when it loses its network process". A lone internal error from WebKit's third
   source (a load with no source origin) would read the same.
+
+## Review 1
+
+Scope: commit 83961fda, read against the PC-F262 and PC-F261 rows, D-011, D-517, D-548, D-553,
+D-559, D-560, PROCESS §5.3, PLAN §6-§7, spec 0024 §4.2, §8.6 and §14, and the implementer's
+scratchpad evidence (PC-FB31-fail1, PC-FB31-lists, PC-FB31-simulate.py, fb29-nightly/win-full.log).
+No builds or tests were run (D-424). The dispatch 50331708972 on 83961fda was still running at
+review time; its job list already shows the three legs named `acme-e2e-windows (shard N/3)`.
+
+What was checked and holds:
+
+- **PC-F262, the matrix and every `if:`.** The job-level `if:` names no matrix value, so it is
+  evaluated before expansion; `name:` may use the matrix. The smoke's `matrix.shard == 3` compares
+  a number with a number. `if: failure()` on the upload is unaffected by the smoke being skipped on
+  legs 1 and 2. No job `needs:` this one, and nothing outside plans/ names the job or its old
+  artifact (`git grep` over the tree; CONTRIBUTING.md and the E2E README never named the job).
+- **No test lost or doubled.** The three `--list --shard=N/3` lists (331, 331, 330) are disjoint,
+  and their union equals the unsharded list of 992, with no `@quarantine` test in it. Each leg has
+  its own runner, so LocalDB, the port (`hostPort`, OS-assigned) and the certificate trust cannot
+  collide, and each leg runs its own `globalSetup` on its own database.
+- **The global timeout cannot cut a shard's report.** Playwright's global timeout covers the
+  webServer start (as ci.yml's Linux shards already rely on) and the run then tears down and writes
+  the HTML report; the 5 minutes between 45 and the step's 50 cover that. Worst case per leg:
+  setup about 6.2 (13:09:41 to 13:15:52 in win-full.log) + 50 + 15 (smoke, leg 3) = 71 < 75.
+- **The estimates.** Re-running PC-FB31-simulate.py over the lists and win-full.log reproduces
+  31.3 / 19.7 / 17.3 min, and the log gives setup 6.2 min and host start 1.8 min (to "Running 990
+  tests"), so 39 / 27.5 / 26.5 stand. Note: the fallback log PC-FB31-logs/win-50257306911.log is a
+  tab-prefixed `gh run view --log` export that the script's regex never matches, so every duration
+  came from win-full.log alone. That is the conservative choice: per test, that run was a median
+  1.24x slower than 50257306911 (p10 1.0, p90 1.55, 800 tests in common).
+- **Is a separate soak job better now?** Not yet. Shard 1's 33 min (tests plus host start) sit
+  12 min under its 45. The soak (912 s) and the polling flow (318 s) are fixed wall-clock waits
+  that do not grow on a slow runner; scaling only the other 42 min of shard 1's test time, the
+  shard reaches 45 min at about 1.5x the speed of the already slow FB29 run, about 1.85x the speed
+  of 50257306911. Count-based sharding keeps shard 1 at a third of the tests, so suite growth
+  spreads over the three legs. A fourth setup (about 8 min of runner time) to save 7 min on one
+  leg is not worth it today; the implementer's trigger (shard 1 over about 40 min) is the right
+  watch.
+- **PC-F261, the evidence.** It excludes the product and the test's sign-in:
+  - The host log shows the browser's HTTP/2 connection 0HNQT2SQ9JIBH, opened at the sign-in's
+    `/bff/login` (07:18:11.798), reset at 07:18:58.716. Between the last answered request
+    (07:18:58.627, hub negotiate) and the reset, the host got no request at all. The new document's
+    navigation came from the worker's cache. No `/bff/logout`, no 401 and no response that could
+    carry a clearing Set-Cookie reached the browser after the cookie-bearing requests at
+    trace 45.06 s.
+  - The identity and session cookies are HttpOnly, so no app code can delete them. The app's only
+    deletions are of the profile cookie, on the expiry and sign-out paths
+    (`tm-session-flows.ts:380`, `:601`, `:680`, `tm-session-paths.ts:160`), each after the session
+    had already ended. PC-FB29's failures went on to the identity engine's Login page, so the
+    HttpOnly identity cookie was gone too. JavaScript cannot do that.
+  - The worker's whole asset set was fetched again from 07:19:04 on the new connection. Cache
+    Storage was lost along with the registration, and the app clears Cache Storage only on
+    sign-out. No client code calls `unregister()`. `ngsw-worker.js` reached the host once per
+    repeat (at each sign-in) and once more only at the failure.
+  - The test and its support code never touch cookies, storage state or registrations.
+- **Should the flow be scoped on Windows WebKit?** No. CI never runs WebKit on Windows. A `skip`
+  would hide real regressions of the flow on that engine, and `test.fail` would be wrong 40 times
+  in 43. D-011 and PROCESS §5.3's quarantine are for tests that flake in CI, and this one does
+  not. With the README paragraph and the new note, a local failure explains itself.
+- **No secret in the report.** `tmCookieNames` takes only `name`. The `within` failure line is
+  the first line of the error's message, which names no cookie values. The E2E assertion's regex
+  matches the sorted order (`_` sorts before `t`), and `\b...session\b` rejects a chunk name such as
+  `...sessionC1`, while the base cookie still matches.
+- **Rules.** TSDoc is on `tmCookieNames`, `WEBKIT_INTERNAL_ERROR` and `tmBrowserNotes`. No PC ids
+  or plans/ paths appear in code, docs, test names or the README paragraph. Neither helper is
+  re-exported from the entry point. The core-testing unit run counted 12 files, which matches the
+  package's 12 spec files, so the new unit tests ran.
+
+### Findings
+
+**R1-1 (minor): PC-F262's other Windows failures are neither handled nor handed back, and the
+notes say the run had none.** `plans/platform-core/reviews/PC-FB31.md:13-14` says 50301970049
+"was cancelled at test 935 of 990 with no failures". win-full.log shows otherwise:
+- `nightly.spec.ts:117` (@perf) failed both attempts (lines 1372, 1465);
+- `search-feedback.spec.ts:120` (@perf) failed in chromium and chromium-ar (lines 1575, 2054);
+- `details-axe.spec.ts:148` failed, then passed on retry (lines 1140-1141).
+
+The LEDGER row lists these under "Also seen". The batch does not mention them, in the notes or
+under Deviations. Scenario: PC-F262 is marked done when this batch lands, and these failures lose
+their only ledger entry, contrary to D-548, which wants every nightly failure tracked. Fix:
+correct the sentence, and add a Deviations line saying the three are out of this batch's scope
+and need rows of their own. The orchestrator can then open them.
+
+**R1-2 (minor): the browser note states a conclusion that its trigger alone cannot support.**
+`client/projects/core/tellma-core-testing/e2e/tm-page-report.ts:116-118` fires on any single
+load failed with "WebKit encountered an internal error". It then asserts that the context's
+cookies, storage and registrations "go with it", and that a later sign-in page or session-ended
+dialog is "not the cause". The first such load in both the FB31 trace and the unit fixture is
+the departing document's keepalive `POST /api/client-telemetry`. That is exactly the kind of
+load that WebKit's other two sources (no source origin, or an IPC send that fails without
+losing the process) could also fail. Scenario: a real product regression ends the session in
+WebKit while one stray keepalive fails this way. The report's first section then tells the
+reader the browser did it, and sends them away from the fault. The implementer flagged this risk
+but left the wording definitive. Fix: make the note conditional on evidence the report already
+has. Either word it as "WebKit raises this when it loses its network process; if the cookies line
+also lacks the session's cookies, a sign-in page or session-ended dialog after it is the app
+answering that loss", or pass the cookie names into `tmBrowserNotes` and only claim the loss when
+`none` was read (or say "cookies still present" otherwise). Add a unit test for the branch that
+does not claim the loss.
+
+**R1-3 (minor): the "without its value" test cannot fail on a leaked value.**
+`client/projects/core/tellma-core-testing/e2e/tm-page-report.spec.ts:303-312` titles itself
+"names each cookie once, sorted and without its value". Its inputs carry no `value`, though, so
+an implementation that printed `name=value` from the Playwright `Cookie` objects that
+`tm-page-watch.ts:257` passes in would still pass the test. The brief makes that very property the
+point of the change. Fix: pass objects with a `value` (for example
+`{ name: '__Host-tellma.session', value: 'secret-1' }`, cast or typed as Playwright's `Cookie`),
+and assert that the output contains no `secret-` and no `=`.
+
+### Responses
+
+- **R1-1: fixed in fix1.** The implementer notes no longer say the run had no failures. They name
+  the three failures, and a Deviations line hands them back to the ledger, each to a row of its own.
+- **R1-2: fixed in fix1.** `tmBrowserNotes(events, cookies)` now takes the names of the context's
+  cookies (`null` when the report could not read them), and `TmPageReportInput` carries them.
+  - The note claims the lost session only when the cookies were read and hold no
+    `__Host-tellma.session`. It then reads: "If the test had signed in, a sign-in page or a
+    session-ended dialog after it is the app answering the loss of its session, not the cause."
+  - Otherwise it records the error, says WebKit raises it "when it loses its network process, and
+    for other faults too", and adds either "The context's cookies still hold the session cookie."
+    or "The report could not read the context's cookies.". It draws no conclusion.
+  - New unit test "records WebKit's internal error without a verdict when the session's cookie is
+    still there or the cookies were not read", for both branches. The loss test now passes
+    cookies with no session.
+  - The E2E README paragraph says when the report calls the session lost.
+- **R1-3: fixed in fix1.** The cookie-name test passes cookies with values (`secret-profile`,
+  `secret-session`, `secret-profile-2`), typed as name-and-value objects. It asserts that the
+  output contains neither `secret-` nor `=`.

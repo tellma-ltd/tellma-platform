@@ -256,6 +256,8 @@ export function tmWatchPage(page: Page): TmPageWatch {
       // browser lost shows as missing names.
       const cookies = await within(() => context.cookies());
       const cookiesLine = `cookies: ${typeof cookies === 'string' ? cookies : tmCookieNames(cookies)}`;
+      // The names alone go to the report's note on the browser, which reads the session from them.
+      const cookieNames = typeof cookies === 'string' ? null : cookies.map((cookie) => cookie.name);
 
       // --- A page that is closed or has left the app: nothing of its own is left to read ---
       // The suite reports before a hook leaves the page; a report that comes too late says why it
@@ -279,6 +281,7 @@ export function tmWatchPage(page: Page): TmPageWatch {
           document: current,
           pending: waiting,
           events: [...events],
+          cookies: cookieNames,
         });
       }
 
@@ -378,6 +381,7 @@ export function tmWatchPage(page: Page): TmPageWatch {
         document: current,
         pending: waiting,
         events: [...events],
+        cookies: cookieNames,
       });
     },
   };
