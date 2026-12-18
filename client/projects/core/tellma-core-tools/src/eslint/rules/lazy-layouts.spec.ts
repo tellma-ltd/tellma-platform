@@ -28,6 +28,9 @@ describe('tm/lazy-layouts', () => {
             dialog: () => import('./customer-dialog'),
           });`,
         },
+        // An entity's lazy part: a module's default export, or one export of a module of parts.
+        { code: "tmEntity('acme.Customer', { section: 'sales', lazy: () => import('./customer.lazy') });" },
+        { code: "tmEntity('acme.Invoice', { lazy: () => import('./acme.lazy').then((parts) => parts.invoices) });" },
         { code: "tmPage('credit-review', { component: () => import('./credit-review'), titleKey: 'Acme_CreditReview' });" },
         {
           code: `tmFeature({
@@ -118,6 +121,14 @@ describe('tm/lazy-layouts', () => {
         {
           code: "tmFeature({ key: 'acme', appBar: [{ id: 'acme-approvals', panel: ApprovalsPanel }] });",
           errors: [{ messageId: 'notLazy', data: { member: 'panel' } }],
+        },
+        {
+          code: "import { customerPart } from './customer.lazy'; tmEntity('acme.Customer', { lazy: () => Promise.resolve(customerPart) });",
+          errors: [{ messageId: 'notLazy', data: { member: 'lazy' } }],
+        },
+        {
+          code: "tmFeature({ key: 'acme', overrides: [tmEntity('gl.Center', { lazy: centerPart })] });",
+          errors: [{ messageId: 'notLazy', data: { member: 'lazy' } }],
         },
         {
           code: "tmFeature({ key: 'acme', home: Home });",

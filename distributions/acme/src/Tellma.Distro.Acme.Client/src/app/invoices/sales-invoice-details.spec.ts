@@ -25,6 +25,7 @@ import {
 import { TmCardHarness, TmTabGroupHarness } from '@tellma/core-ui-testing';
 
 import { acmeFeature } from '../acme.feature';
+import { acmeSalesInvoicesPart } from '../acme.parts';
 import SalesInvoiceDetails from './sales-invoice-details';
 
 // Acme's own sales invoice layout, rendered over a fake details context and
@@ -339,12 +340,12 @@ describe("Acme's sales invoice details layout", () => {
     vi.restoreAllMocks();
   });
 
-  it('is declared to load with the first invoice’s page, with Close on its toolbar', async () => {
+  it('is declared to load with the first invoice’s page, with Close on its toolbar in its lazy part', async () => {
     const invoice = acmeFeature.entities?.find((entity) => entity.name === 'acme.SalesInvoice');
     const load = invoice?.['details'] as (() => Promise<{ readonly default: unknown }>) | undefined;
 
     expect((await load!()).default).toBe(SalesInvoiceDetails);
-    expect(invoice?.['actions']).toEqual([{ name: 'close', button: true, icon: 'circle-check' }]);
+    expect(acmeSalesInvoicesPart['actions']).toEqual([{ name: 'close', button: true, icon: 'circle-check' }]);
   });
 
   it('renders the header fields in view mode, then the tabs card and the collapsed audit card', async () => {

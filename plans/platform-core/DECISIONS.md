@@ -386,6 +386,11 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-561 — PC-FB31 integrates without local e2e while PC-FB32 measures; a self-reported read-only stash command (2026-12-18)
+
+- PC-FB32 measures pivot scroll frames, which needs a quiet machine (D-554). So PC-FB31's fix1 and integrate run no local e2e and no full unit suites: only the touched unit spec, lint, typecheck, the Acme E2E typecheck and a YAML parse. PC-FB31 changes only the Windows nightly job's layout and the e2e page report, which its integrate CI and its nightly dispatch 50331708972 exercise.
+- PC-FB31's fix1 implementer reported that one typecheck command ended with `git stash list >/dev/null 2>&1 || true`, added by mistake. It was read-only, printed nothing and changed nothing, and no command was denied, but D-444 forbids any stash command. Recorded as a rule break, as D-556 did; no other action.
+
 ## D-560 — PC-FB29 lands on its dispatch despite the Windows job's time limit (2026-12-18)
 
 - PC-FB29's integrate CI 50307993382 passed, including the new acme-dev-server job. Its nightly dispatch 50301970049 (on fix1 8e6cd076) passed every Linux job; acme-e2e-windows was cancelled at its 75 min limit at test 935 of 990, with no failure among the 885 that passed.

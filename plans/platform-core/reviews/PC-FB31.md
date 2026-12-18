@@ -346,3 +346,25 @@ and assert that the output contains no `secret-` and no `=`.
 - **R1-3: fixed in fix1.** The cookie-name test passes cookies with values (`secret-profile`,
   `secret-session`, `secret-profile-2`), typed as name-and-value objects. It asserts that the
   output contains neither `secret-` nor `=`.
+
+## Integrate
+
+The train leader, with no follower. This merges origin/platform-core at c5156861 into the fix1 head
+59c4d54d. That brings in PC-FB30 fa1a5a34: the lazy entity declarations, the Linux visual
+baselines and the `@visual` skip off Linux. The merge had no conflicts. platform-core touches none
+of this batch's files: `nightly-tier.yml`, the page watch and its report, `page-watch.spec.ts`, the
+E2E README and HUMAN-TESTING.md.
+
+Checks on the merged tree (Windows, local). No e2e and no full suite was run, because another
+slot's timing measurement needed a quiet machine:
+
+- Client: lint and typecheck pass. `tm-page-report.spec.ts` alone passes, 23 of 23.
+- Acme E2E: lint and typecheck pass.
+- `nightly-tier.yml` parses as YAML. `acme-e2e-windows` keeps its name
+  `acme-e2e-windows (shard ${{ matrix.shard }}/3)`, its matrix `[1, 2, 3]` with fail-fast off,
+  and its 75-minute limit.
+- `git merge-tree` against origin/platform-core is clean.
+- The nightly tier on pc/PC-FB31 is the orchestrator's dispatch, not repeated here.
+
+The checks above ran on a merge with 5a41b098. Its successor c5156861 changes only LEDGER.md and
+DECISIONS.md, so they stand for this merge.

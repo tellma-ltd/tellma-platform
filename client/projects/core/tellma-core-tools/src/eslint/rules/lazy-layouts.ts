@@ -10,11 +10,14 @@ import { tmCreateRule, tmStaticName, tmStaticString } from '../rule-helpers.js';
 // tm/lazy-layouts (spec 0024 §2.1). Declarations are eager: they load with
 // the app, so a layout a declaration references statically would ship in the
 // first bundle of every user. Each layout member is therefore an inline
-// `() => import('…')`, which the build turns into a chunk of its own.
+// `() => import('…')`, which the build turns into a chunk of its own. So is
+// an entity declaration's `lazy` part (spec 0029 §3), whose members would
+// otherwise ship with the app too.
 
 /**
  * The declaration members that hold a layout. `panel` is an app-bar slot's
- * panel, which the shell loads the same way.
+ * panel, which the shell loads the same way, and `lazy` an entity
+ * declaration's lazy part, which loads with the entity metadata.
  */
 const LAYOUT_MEMBERS: ReadonlySet<string> = new Set([
   'details',
@@ -27,6 +30,7 @@ const LAYOUT_MEMBERS: ReadonlySet<string> = new Set([
   'home',
   'settingsEditor',
   'panel',
+  'lazy',
 ]);
 
 /** The declaration functions whose arguments the rule reads. */
@@ -118,7 +122,8 @@ function isPlatformDialogLoader(node: TSESTree.Node): boolean {
  * `tm/lazy-layouts`: in the arguments of a declaration function (`tmEntity`,
  * `tmPage`, `tmFeature`, `tmWidget`, `tmOverride`, `tmCodedReport`), every
  * layout member (`details`, `page`, `create`, `search`, `component`,
- * `display`, `dialog`, `home`, `settingsEditor`, `panel`) must be
+ * `display`, `dialog`, `home`, `settingsEditor`, `panel`), and an entity's
+ * `lazy` part, must be
  * `() => import('…')`, its specifier a literal, even when cast. An entity's `details` may instead be an object whose
  * own layout members (`page`, `create`) are checked; `icons` and `providers`
  * are not entered. A `dialog` may also call the platform's
@@ -129,12 +134,12 @@ export const tmLazyLayouts = tmCreateRule({
   meta: {
     type: 'problem',
     docs: {
-      description: "Requires every layout member of a declaration to be an inline () => import('…').",
+      description: "Requires every layout member of a declaration, and an entity's lazy part, to be an inline () => import('…').",
     },
     schema: [],
     messages: {
       notLazy:
-        "'{{member}}' must be () => import('…') with a literal path, so the layout loads in a chunk of its own instead of with the app.",
+        "'{{member}}' must be () => import('…') with a literal path, so what it loads comes in a chunk of its own instead of with the app.",
     },
   },
   defaultOptions: [],

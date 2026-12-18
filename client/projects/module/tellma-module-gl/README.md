@@ -12,7 +12,7 @@ provideTellma({ metadata: tellmaMetadata, languages: [tmEnglish(), tmArabic()], 
 
 | Entry point | Holds | Loads |
 |---|---|---|
-| `@tellma/module-gl` | `tmGlFeature()`, the feature: the launcher's Financials section (`Gl_Nav_Financials`, ordered first), which stays empty, and is dropped, until a distribution's pages and reports fill it; the centers; and the `network` and `scale` icons they draw. `tmGlCenters`, the centers' declaration: the entry under Administration at order 30, the search page's columns (Code, Name, Center type, Active) ordered by code, the picker's description (code and type) and the details layout | with the app's first frame |
+| `@tellma/module-gl` | `tmGlFeature()`, the feature: the launcher's Financials section (`Gl_Nav_Financials`, ordered first), which stays empty, and is dropped, until a distribution's pages and reports fill it; the centers; and the `network` and `scale` icons they draw. `tmGlCenters`, the centers' declaration: the entry under Administration at order 30 and the details layout; its lazy part, the search page's columns (Code, Name, Center type, Active) ordered by code and the picker's description (code and type), loads with the entity metadata in a chunk of its own | with the app's first frame |
 | `@tellma/module-gl/centers` | `TmGlCenterDetails`, the Centers page's layout (a card of the stock fields, then the audit card), and `TmGlCenterFields`, the stock fields as a field group: the name, the code with its hint (`Gl_Center_CodeHint`), the type and the parent, whose picker offers grouping centers (`Abstract` or `BusinessUnit`) only | with the first center's page |
 
 The centers' search page opens as a tree, since the metadata gives the entity a parent, and

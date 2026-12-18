@@ -13,8 +13,10 @@ import { tmEntity, type TmEntityDeclaration } from '../entity/tm-entity-declarat
 // distribution accepts support requests, for every member, since each one
 // reads the requests they sent; the stack has no save, so neither page
 // offers Create or Edit, and `submit`, an API call of its own that the
-// support dialog makes, is listed as left out on purpose. The details
-// layout is @tellma/core/support's, which the loader reaches through an
+// support dialog makes, is listed as left out on purpose. The grid's
+// columns and the actions are the declaration's lazy part, in
+// tm-support-requests-part.ts, which loads with the entity metadata. The
+// details layout is @tellma/core/support's, which the loader reaches through an
 // inline import(), cast so that the package build does not follow it: the
 // primary names the entry point by a string, so none of its code joins the
 // primary's bundle.
@@ -37,10 +39,7 @@ export const tmSupportRequests: TmEntityDeclaration = tmEntity('core.SupportRequ
   icon: 'life-buoy',
   // Shown only while the distribution accepts support requests (spec 0027 §3.1).
   visibleWhen: ({ distribution }) => distribution.support.enabled,
-  // Newest first, by the stack's own default order (spec 0026 §12.3).
-  columns: ['Id', 'CreatedAt', 'CreatedBy', 'Message', 'RouteTemplate', 'Screenshot'],
-  // The support dialog sends a request through submit, an API call of its own that no page offers;
-  // listing it says so, as the actions' development warning asks (spec 0031 §10.4).
-  actions: [{ name: 'submit' }],
   details: () => (import('@tellma/core/support' as string) as Promise<TmSupportRequestParts>).then((m) => m.TmSupportRequestDetails),
+  // The grid's columns and the actions, which load with the entity metadata.
+  lazy: () => import('../declarations/tm-core-entity-parts').then((parts) => parts.tmSupportRequestsPart),
 });

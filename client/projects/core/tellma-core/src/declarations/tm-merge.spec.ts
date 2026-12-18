@@ -7,7 +7,7 @@ import { tmTestMetadata } from '@tellma/core-testing';
 
 import { tmCodedReport } from '../reports/tm-coded-report';
 import { tmWidget } from '../dashboards/tm-widget';
-import { tmEntity } from '../entity/tm-entity-declaration';
+import { tmEntity, type TmEntityDeclaration } from '../entity/tm-entity-declaration';
 import type { TmNavEntry, TmNavSection } from '../nav/tm-nav-declarations';
 import type { TmShellSlot } from '../nav/tm-shell-slot';
 import { tmFeature, type TmFeatureDefinition } from './tm-feature';
@@ -250,6 +250,101 @@ describe('ɵtmMergeAppDeclarations', () => {
         'not-a-declaration',
       ]);
       expect(result.declarations.sections.map((s) => s.id)).toEqual(['financials', 'sales']);
+    });
+  });
+
+  describe('lazy parts', () => {
+    /**
+     * The whole declaration a merged entity's `lazy` loads.
+     *
+     * @param result - The merge.
+     * @param name - The entity's name.
+     * @returns The whole declaration.
+     */
+    function whole(result: ɵTmMergeResult, name: string): Promise<TmEntityDeclaration> {
+      return (result.declarations.entities.get(name)!['lazy'] as () => Promise<TmEntityDeclaration>)();
+    }
+
+    it('keeps the eager members as the merged declaration, and loads the lazy ones into the whole declaration', async () => {
+      const part = tmEntity('gl.Center', { columns: ['Code', 'Name'], orderBy: 'Code' });
+      const result = merge({
+        key: 'gl',
+        sections: [section('financials')],
+        entities: [tmEntity('gl.Center', { section: 'financials', order: 10, lazy: () => Promise.resolve({ default: part }) })],
+      });
+
+      expect(result.problems).toEqual([]);
+      expect(result.declarations.entities.get('gl.Center')).toEqual(
+        expect.objectContaining({ name: 'gl.Center', section: 'financials', order: 10, lazy: expect.any(Function) }),
+      );
+      expect(result.declarations.entities.get('gl.Center')?.['columns']).toBeUndefined();
+      expect(await whole(result, 'gl.Center')).toEqual({ name: 'gl.Center', section: 'financials', order: 10, columns: ['Code', 'Name'], orderBy: 'Code' });
+      expect(Object.isFrozen(await whole(result, 'gl.Center'))).toBe(true);
+    });
+
+    it('folds the parts in feature order, each eager part before its lazy one, so a later override wins however it is written', async () => {
+      const result = merge(
+        {
+          key: 'gl',
+          sections: [section('financials')],
+          entities: [
+            tmEntity('gl.Center', {
+              section: 'financials',
+              icon: 'network',
+              lazy: () => Promise.resolve(tmEntity('gl.Center', { columns: ['Code'], orderBy: 'Code', icon: 'scale' })),
+            }),
+          ],
+        },
+        {
+          key: 'acme',
+          overrides: [
+            tmEntity('gl.Center', { orderBy: 'Name', lazy: () => Promise.resolve(tmEntity('gl.Center', { columns: ['Code', 'Manager'] })) }),
+          ],
+        },
+        { key: 'beta', overrides: [tmEntity('gl.Center', { columns: ['Name'] })] },
+      );
+
+      expect(result.problems).toEqual([]);
+      // The gl part's lazy icon replaces its own eager one; acme's eager order and beta's eager columns replace the lazy ones before them.
+      expect(await whole(result, 'gl.Center')).toEqual({ name: 'gl.Center', section: 'financials', icon: 'scale', columns: ['Name'], orderBy: 'Name' });
+      expect(result.entityParts.get('gl.Center')?.map(([feature]) => feature)).toEqual(['gl', 'acme', 'beta']);
+    });
+
+    it("gives an entity an override's lazy part, though its declaration has none", async () => {
+      const result = merge(
+        { key: 'gl', sections: [section('financials')], entities: [tmEntity('gl.Center', { section: 'financials', columns: ['Code'] })] },
+        { key: 'acme', overrides: [tmEntity('gl.Center', { lazy: () => Promise.resolve(tmEntity('gl.Center', { orderBy: 'Code' })) })] },
+      );
+
+      expect(await whole(result, 'gl.Center')).toEqual({ name: 'gl.Center', section: 'financials', columns: ['Code'], orderBy: 'Code' });
+    });
+
+    it('leaves an entity no part of which is lazy as it was, with no lazy member', () => {
+      const result = merge({ key: 'gl', sections: [section('financials')], entities: [tmEntity('gl.Center', { section: 'financials' })] });
+
+      expect(result.declarations.entities.get('gl.Center')).toEqual({ name: 'gl.Center', section: 'financials' });
+    });
+
+    it('adds nothing for a part that loads no object, such as null or a string', async () => {
+      for (const value of [null, 'x']) {
+        const result = merge({
+          key: 'gl',
+          sections: [section('financials')],
+          entities: [tmEntity('gl.Center', { section: 'financials', lazy: (() => Promise.resolve(value)) as never })],
+        });
+
+        expect(await whole(result, 'gl.Center')).toEqual({ name: 'gl.Center', section: 'financials' });
+      }
+    });
+
+    it('fails the whole load when one part fails to load', async () => {
+      const result = merge({
+        key: 'gl',
+        sections: [section('financials')],
+        entities: [tmEntity('gl.Center', { section: 'financials', lazy: () => Promise.reject(new Error('offline')) })],
+      });
+
+      await expect(whole(result, 'gl.Center')).rejects.toThrow('offline');
     });
   });
 

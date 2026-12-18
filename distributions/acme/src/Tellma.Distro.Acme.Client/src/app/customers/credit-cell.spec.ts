@@ -19,6 +19,7 @@ import { TmFormats, tmSelectPlan } from '@tellma/core/entity';
 import { provideTellmaStateTesting, provideTellmaTesting, tmTestEntities, tmTestMetadata } from '@tellma/core-testing';
 
 import { acmeFeature } from '../acme.feature';
+import { acmeCustomersPart } from '../acme.parts';
 import CreditCell from './credit-cell';
 
 // The customers' credit-limit cell, rendered as the search page renders a
@@ -130,8 +131,8 @@ describe("Acme's credit-limit cell", () => {
     expect(past.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('100');
   });
 
-  it("is the cell the customers' declaration loads for the credit limit's column", async () => {
-    const declared = acmeFeature.entities?.find((entity) => entity.name === 'acme.Customer')?.['columns'] as readonly TmColumnInput<string>[];
+  it("is the cell the customers' lazy part loads for the credit limit's column", async () => {
+    const declared = acmeCustomersPart['columns'] as readonly TmColumnInput<string>[];
     const credit = declared.find((entry) => typeof entry === 'object' && 'path' in entry && entry.path === 'CreditLimit');
     const load = typeof credit === 'object' && 'display' in credit ? credit.display : undefined;
 

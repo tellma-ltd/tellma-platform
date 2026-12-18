@@ -8,6 +8,8 @@ import {
   type TmAppDeclarations,
   type TmClientMetadata,
   type TmEntitiesChunk,
+  type TmEntityDeclaration,
+  ɵtmLazyDeclaration,
   ɵtmMergeAppDeclarations,
   type ɵTmMergeResult,
 } from '@tellma/core';
@@ -21,7 +23,11 @@ import { tmCheckEntityDeclaration, TmPathResolver } from './tm-entity-checks';
 // problems, and adds the rules that need the rest of the metadata: languages,
 // calendars, string packs, paths, sections, coded reports, settings tabs,
 // widget types, entity declarations and label fallbacks. It reads the config
-// as plain data and never calls a lazy member.
+// as plain data and calls no lazy member but the entity declarations' `lazy`
+// parts (spec 0029 §3), whose members it checks like the eager ones. A
+// caller at an app's startup can skip those parts, so the check fetches none
+// of the chunks the first frame leaves out (the startup check of 0024 §3.6 is
+// not built yet).
 
 /** The calendars the platform ships an entry point for. */
 const PLATFORM_CALENDARS: ReadonlySet<string> = new Set(['gc', 'uq', 'et']);
@@ -40,6 +46,25 @@ const NEW_SEGMENT = 'new';
 
 /** The client string scopes a server string key may not start with. */
 const CLIENT_STRING_SCOPES = ['tm.', 'tmUi.'] as const;
+
+/**
+ * The members of an entity declaration that the launcher and the routes
+ * read before the lazy parts load, so a lazy part may not set them; a lazy
+ * part has no `lazy` of its own.
+ */
+const EAGER_ENTITY_MEMBERS: ReadonlySet<string> = new Set(['section', 'order', 'icon', 'synonymsKey', 'visibleWhen', 'details', 'search', 'lazy']);
+
+/** How {@link tmCheckAppConfig} runs. */
+export interface TmCheckAppConfigOptions {
+  /**
+   * Whether to leave the entity declarations' `lazy` parts unloaded: no
+   * part's chunk is fetched, and only the eager members are checked. A check
+   * that runs while an app starts sets it, so that it fetches none of the
+   * chunks the app's first frame leaves out. By default every part is loaded
+   * and checked, as the build does.
+   */
+  readonly skipLazyParts?: boolean;
+}
 
 /** What every check reads, gathered once. */
 interface CheckContext {
@@ -330,18 +355,111 @@ function checkServerKeys(context: CheckContext): void {
 // Entities and labels
 // -----------------------------------------------------------------------------
 
+/** One entity's whole merged declaration, lazy parts included, with the feature that last set each member. */
+interface WholeEntity {
+  /** The whole declaration. */
+  readonly declaration: TmEntityDeclaration;
+  /** The feature that last set each member, by the member's name. */
+  readonly origins: ReadonlyMap<string, string>;
+}
+
 /**
- * Checks every merged entity declaration against the Entities chunk.
+ * The members of a loaded lazy part that may join its declaration, after
+ * the part's problems are reported: a part that is no declaration of the
+ * same entity joins nothing, and an eager member it sets is left out.
+ *
+ * @param context - The check's context.
+ * @param name - The entity's name.
+ * @param feature - The feature whose part it is.
+ * @param loaded - What the part's `lazy` resolved to.
+ * @returns The members that join, by name.
+ */
+function lazyMembers(context: CheckContext, name: string, feature: string, loaded: unknown): Readonly<Record<string, unknown>> {
+  const key = `entity:${name}`;
+  const value = ɵtmLazyDeclaration(loaded);
+  // A part must load a declaration: an object (`null` and primitives are not) with a string `name`.
+  const part = typeof value === 'object' && value !== null ? (value as Readonly<Record<string, unknown>>) : undefined;
+  if (part === undefined || typeof part['name'] !== 'string') {
+    context.report('invalid-lazy-declaration', key, feature, { reason: 'not-a-declaration' });
+    return {};
+  }
+  if (part['name'] !== name) {
+    context.report('invalid-lazy-declaration', key, feature, { reason: 'other-entity', entity: part['name'] });
+    return {};
+  }
+  const members: Record<string, unknown> = {};
+  for (const [member, value] of Object.entries(part)) {
+    if (member === 'name' || value === undefined) {
+      continue;
+    }
+    if (EAGER_ENTITY_MEMBERS.has(member)) {
+      context.report('invalid-lazy-declaration', key, feature, { reason: 'eager-member', member });
+    } else {
+      members[member] = value;
+    }
+  }
+  return members;
+}
+
+/**
+ * Loads every entity's lazy parts, as the app loads them, and folds each
+ * entity's parts in feature order into its whole declaration: each part's
+ * eager members, then its lazy ones. A part that fails to load, or loads
+ * no declaration of its entity, is reported and joins nothing.
+ *
+ * @param context - The check's context.
+ * @param skipLazyParts - Whether to leave the lazy parts unloaded and fold the eager members only.
+ * @returns The whole declarations, by the entity's name.
+ */
+async function loadWholeEntities(context: CheckContext, skipLazyParts: boolean): Promise<ReadonlyMap<string, WholeEntity>> {
+  const whole = new Map<string, WholeEntity>();
+  for (const [name, parts] of context.merge.entityParts) {
+    // --- The entity's parts load at once (a `lazy` that is no function rejects); their problems are reported in feature order ---
+    // When the lazy parts are skipped, none is called: each settles as a part without `lazy` would.
+    const loaded = await Promise.allSettled(
+      parts.map(async ([, part]) => (skipLazyParts ? undefined : (part['lazy'] as (() => Promise<unknown>) | undefined)?.())),
+    );
+
+    // --- The parts folded in feature order, each member's origin its last setter ---
+    const members: Record<string, unknown> = {};
+    const origins = new Map<string, string>();
+    parts.forEach(([feature, part], index) => {
+      const outcome = loaded[index]!;
+      let lazy: Readonly<Record<string, unknown>> = {};
+      if (outcome.status === 'rejected') {
+        const error = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
+        context.report('invalid-lazy-declaration', `entity:${name}`, feature, { reason: 'load-failed', error });
+      } else if (!skipLazyParts && part['lazy'] !== undefined) {
+        lazy = lazyMembers(context, name, feature, outcome.value);
+      }
+      for (const source of [part as Readonly<Record<string, unknown>>, lazy]) {
+        for (const [member, value] of Object.entries(source)) {
+          if (member !== 'name' && member !== 'lazy' && value !== undefined) {
+            members[member] = value;
+            origins.set(member, feature);
+          }
+        }
+      }
+    });
+    whole.set(name, { declaration: Object.freeze({ ...members, name }), origins });
+  }
+  return whole;
+}
+
+/**
+ * Checks every merged entity declaration against the Entities chunk, whole:
+ * its lazy members are checked like its eager ones.
  *
  * @param context - The check's context.
  * @param entities - The Entities chunk.
+ * @param whole - The whole declarations, by the entity's name.
  */
-function checkEntities(context: CheckContext, entities: TmEntitiesChunk): void {
+function checkEntities(context: CheckContext, entities: TmEntitiesChunk, whole: ReadonlyMap<string, WholeEntity>): void {
   const resolver = new TmPathResolver(entities);
-  for (const declaration of context.declarations.entities.values()) {
+  for (const { declaration, origins } of whole.values()) {
     const key = `entity:${declaration.name}`;
     for (const finding of tmCheckEntityDeclaration(declaration, resolver)) {
-      context.report(finding.code, key, context.merge.origin(key, finding.member) ?? '', finding.facts);
+      context.report(finding.code, key, origins.get(finding.member) ?? '', finding.facts);
     }
   }
 }
@@ -401,7 +519,9 @@ function checkLabels(context: CheckContext, entities: TmEntitiesChunk): void {
  * Checks an app's configuration against the client metadata: the merge rule,
  * the page paths, the server facts every declaration names, the entity
  * declarations and the label fallbacks. It reads the config as plain data:
- * no lazy member is called and nothing is instantiated, so it runs in Node.
+ * nothing is instantiated, and no lazy member is called but the entity
+ * declarations' `lazy` parts, which load as the app loads them (unless
+ * `options.skipLazyParts` leaves them unloaded); so it runs in Node.
  *
  * Every problem but `label-missing` is an error; `label-missing` is a
  * warning that prints and passes.
@@ -411,20 +531,22 @@ function checkLabels(context: CheckContext, entities: TmEntitiesChunk): void {
  * @param entities - The Entities chunk.
  * @param strings - The loaded string packs by language, when the caller has
  * them; their keys are checked against the client string scopes.
+ * @param options - How the check runs; by default it loads and checks every lazy part.
  * @returns Every problem, merge problems first; empty when the config is sound.
  *
  * @example
  * ```ts
- * const problems = tmCheckAppConfig(config, core, entities);
+ * const problems = await tmCheckAppConfig(config, core, entities);
  * const errors = problems.filter((problem) => problem.severity === 'error');
  * ```
  */
-export function tmCheckAppConfig(
+export async function tmCheckAppConfig(
   config: TmAppConfig,
   metadata: TmClientMetadata,
   entities: TmEntitiesChunk,
   strings: Readonly<Record<string, Readonly<Record<string, string>>>> = {},
-): readonly TmConfigProblem[] {
+  options: TmCheckAppConfigOptions = {},
+): Promise<readonly TmConfigProblem[]> {
   const problems: TmConfigProblem[] = [];
   const merge = ɵtmMergeAppDeclarations(config.features, metadata);
   const context: CheckContext = {
@@ -444,7 +566,7 @@ export function tmCheckAppConfig(
   checkSections(context);
   checkReportSources(context);
   checkServerKeys(context);
-  checkEntities(context, entities);
+  checkEntities(context, entities, await loadWholeEntities(context, options.skipLazyParts === true));
   checkLabels(context, entities);
   return Object.freeze(problems);
 }

@@ -336,6 +336,7 @@ export type {
 
 // The merge rule, shared with the config check; not for app code.
 export {
+  ɵtmLazyDeclaration,
   ɵtmMergeAppDeclarations,
   type ɵTmMergeProblem,
   type ɵTmMergeProblemCode,

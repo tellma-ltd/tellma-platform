@@ -31,6 +31,13 @@ import type { TmPageDeclaration } from './tm-page';
 // runtime keeps only the merged declarations; the config check (the
 // `@tellma/core/config-check` entry point) words the problems and adds the
 // rules that need more than the merge knows.
+//
+// An entity declaration may keep the members the first frame does not need
+// in a `lazy` part (spec 0029 §3). The merge merges the eager members as
+// it merges any member, and keeps each entity's parts in feature order: the
+// merged declaration's `lazy` then loads every part's lazy members and folds
+// the parts in that order, each part's eager members before its lazy ones,
+// so a later feature's eager member still replaces an earlier lazy one.
 
 /** The codes of the problems the merge itself finds. */
 export type ɵTmMergeProblemCode =
@@ -68,6 +75,11 @@ export interface ɵTmMergeResult {
   readonly declaredSections: ReadonlySet<string>;
   /** The keys of feature-patched coded reports the server declares, each with its patching features in order. */
   readonly reportPatchers: ReadonlyMap<string, readonly string[]>;
+  /**
+   * Each merged entity's parts in feature order, each with its feature:
+   * the declaration, then every override of it, as the features wrote them.
+   */
+  readonly entityParts: ReadonlyMap<string, readonly (readonly [feature: string, part: TmEntityDeclaration])[]>;
   /**
    * The feature behind a declaration or one of its members.
    *
@@ -139,6 +151,47 @@ function setMembers(value: object): string[] {
 }
 
 /**
+ * The declaration a `lazy` part loaded: the value itself, or a module's
+ * default export. A value that is no object (`null`, `undefined` or a
+ * primitive) is answered as it is, so the caller can report it.
+ *
+ * @param loaded - What the part's `lazy` resolved to.
+ * @returns The declaration of the lazy members, or the value itself when it is no object.
+ */
+export function ɵtmLazyDeclaration(loaded: unknown): unknown {
+  // Only an object can carry a `default` export: `in` throws on `null` and on primitives.
+  return typeof loaded === 'object' && loaded !== null && 'default' in loaded ? (loaded as { readonly default: unknown }).default : loaded;
+}
+
+/**
+ * The loader of an entity's whole merged declaration: it loads every
+ * part's lazy members at once, then applies the parts in feature order,
+ * each part's eager members and then its lazy ones, so a member a later
+ * part sets replaces an earlier one however each was written.
+ *
+ * @param parts - The entity's parts in feature order: its declaration, then its overrides.
+ * @returns The loader, which resolves to the whole declaration without `lazy`.
+ */
+function wholeDeclaration(parts: readonly TmEntityDeclaration[]): () => Promise<TmEntityDeclaration> {
+  return async () => {
+    const loaded = await Promise.all(parts.map((part) => (part['lazy'] as (() => Promise<unknown>) | undefined)?.()));
+    const whole: Record<string, unknown> = {};
+    parts.forEach((part, index) => {
+      for (const source of [part, ɵtmLazyDeclaration(loaded[index])]) {
+        // A part without `lazy` loads `undefined`; one that loads no object adds nothing (the config check reports it).
+        if (typeof source === 'object' && source !== null) {
+          for (const member of setMembers(source)) {
+            whole[member] = (source as Readonly<Record<string, unknown>>)[member];
+          }
+        }
+      }
+    });
+    delete whole['lazy'];
+    return Object.freeze({ ...whole, name: parts[0]!.name });
+  };
+}
+
+/**
  * Whether a page path has a `:name` parameter.
  *
  * @param path - The page's path.
@@ -158,6 +211,8 @@ class Merge {
   readonly #features: string[] = [];
   /** The known entities' declarations, by name. */
   readonly #entities = new Map<string, TmEntityDeclaration>();
+  /** Each known entity's parts in feature order, each with its feature, by name. */
+  readonly #entityParts = new Map<string, (readonly [feature: string, part: TmEntityDeclaration])[]>();
   /** The widget type declarations, by key. */
   readonly #widgets = new Map<string, TmWidgetTypeDeclaration>();
   /** The client-kind declarations, by kind and key. */
@@ -357,6 +412,7 @@ class Merge {
       return;
     }
     this.#entities.set(entity.name, entity);
+    this.#entityParts.set(entity.name, [[feature, entity]]);
     this.#declared(key, feature, entity);
     // An entity the launcher can open derives an entry under its name.
     if (summary.segment !== null && summary.operations.includes('query')) {
@@ -484,6 +540,7 @@ class Merge {
     }
     const applied = setMembers(patch).filter((member) => member !== 'name');
     this.#entities.set(patch.name, this.#apply(earlier, patch, applied));
+    this.#entityParts.get(patch.name)?.push([feature, patch]);
     this.#patched(key, feature, applied);
   }
 
@@ -606,6 +663,7 @@ class Merge {
       problems: Object.freeze([...this.#problems]),
       declaredSections: new Set(this.#client.section.keys()),
       reportPatchers: new Map([...this.#reportPatchers].map(([key, patchers]) => [key, Object.freeze([...patchers])])),
+      entityParts: new Map([...this.#entityParts].map(([name, parts]) => [name, Object.freeze([...parts])])),
       origin: (key: string, member?: string) => origins.get(member === undefined ? key : `${key}#${member}`),
     });
   }
@@ -645,8 +703,16 @@ class Merge {
       }
     }
 
+    // --- An entity with a lazy part anywhere loads its whole declaration through one `lazy` ---
+    const entities = new Map(this.#entities);
+    for (const [name, parts] of this.#entityParts) {
+      if (parts.some(([, part]) => part['lazy'] !== undefined)) {
+        entities.set(name, Object.freeze({ ...entities.get(name)!, lazy: wholeDeclaration(parts.map(([, part]) => part)) }));
+      }
+    }
+
     return Object.freeze({
-      entities: new Map(this.#entities),
+      entities,
       pages: Object.freeze(pages),
       reports: Object.freeze(reports),
       widgets: Object.freeze([...this.#widgets.values()]),

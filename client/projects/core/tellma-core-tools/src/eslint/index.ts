@@ -48,7 +48,7 @@ const manifest = createRequire(import.meta.url)('../../package.json') as {
  * - `core-import-boundary`: imports of `@tellma/core` follow its entry-point graph.
  * - `no-raw-http`: no `fetch`, `XMLHttpRequest` or `HttpClient`; requests go through `TmApi`.
  * - `no-web-storage`: no direct use of the browser's storage.
- * - `lazy-layouts`: every layout member of a declaration is `() => import('…')`.
+ * - `lazy-layouts`: every layout member of a declaration, and an entity's `lazy` part, is `() => import('…')`.
  * - `literal-declaration-keys`: every declaration key is a string literal.
  * - `no-decimal-operators`: no `+`, `+=`, `<`, `<=`, `>` or `>=` on a `TmDecimal` (type-aware).
  * - `telemetry-names`: literal telemetry names and page action ids follow their grammars.

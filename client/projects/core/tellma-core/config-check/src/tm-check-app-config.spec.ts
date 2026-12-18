@@ -91,12 +91,12 @@ function lines(problems: readonly TmConfigProblem[]): string[] {
 // theirs declared, so a spec sees only the warnings its own configuration and patches cause.
 
 /** Checks a configuration against (patched) test metadata. */
-function check(
+async function check(
   appConfig: TmAppConfig,
   metadata: Partial<TmClientMetadata> = {},
   entities: Partial<TmEntitiesChunk> = {},
   strings: Readonly<Record<string, Readonly<Record<string, string>>>> = {},
-): readonly TmConfigProblem[] {
+): Promise<readonly TmConfigProblem[]> {
   return tmCheckAppConfig(appConfig, tmTestMetadata(metadata), tmTestEntitiesChunk(entities), strings);
 }
 
@@ -106,12 +106,12 @@ function slot(id: string): TmShellSlot {
 }
 
 describe('tmCheckAppConfig', () => {
-  it('finds nothing wrong with a sound configuration', () => {
-    expect(check(config())).toEqual([]);
+  it('finds nothing wrong with a sound configuration', async () => {
+    expect(await check(config())).toEqual([]);
   });
 
-  it('never calls a lazy member of the configuration, in declarations or in overrides', () => {
-    // Every function the config holds is a spy; the check must call none.
+  it('never calls a lazy member of the configuration, in declarations or in overrides, but an entity\'s lazy part', async () => {
+    // Every function the config holds is a spy, and no entity has a lazy part; the check must call none.
     const spies: { readonly mock: { readonly calls: readonly unknown[] } }[] = [];
     const lazySpy = (): TmLazyComponent => {
       const spy = vi.fn(() => Promise.resolve(class {}));
@@ -207,7 +207,7 @@ describe('tmCheckAppConfig', () => {
       calendars: [{ code: 'hj', load: rejectSpy() }],
       features: [glFeature, acmeFeature, zeta].map(tmFeature),
     };
-    const problems = tmCheckAppConfig(
+    const problems = await tmCheckAppConfig(
       appConfig,
       tmTestMetadata({ calendars: ['gc', 'hj'], features: [...tmTestMetadata().features, { key: 'zeta', version: '1' }] }),
       tmTestEntitiesChunk(),
@@ -219,8 +219,8 @@ describe('tmCheckAppConfig', () => {
   });
 
   describe('the merge rule', () => {
-    it('reports duplicate-key', () => {
-      const result = check(config([gl, { ...acme, sections: [...(acme.sections ?? []), ...(gl.sections ?? [])] }]));
+    it('reports duplicate-key', async () => {
+      const result = await check(config([gl, { ...acme, sections: [...(acme.sections ?? []), ...(gl.sections ?? [])] }]));
       expect(lines(result)).toEqual(['duplicate-key section:financials acme']);
       expect(result[0]?.message).toBe(
         "'section:financials' is declared more than once; a later feature changes an earlier declaration only through overrides and hide.",
@@ -228,20 +228,20 @@ describe('tmCheckAppConfig', () => {
       expect(result[0]?.severity).toBe('error');
     });
 
-    it('reports dangling-override', () => {
-      const result = check(config([gl, { ...acme, overrides: [tmOverride('section:nowhere', { order: 1 })] }]));
+    it('reports dangling-override', async () => {
+      const result = await check(config([gl, { ...acme, overrides: [tmOverride('section:nowhere', { order: 1 })] }]));
       expect(lines(result)).toEqual(['dangling-override section:nowhere acme']);
       expect(result[0]?.message).toBe("The override of 'section:nowhere' names no declaration of an earlier feature.");
     });
 
-    it('reports dangling-hide', () => {
-      const result = check(config([gl, { ...acme, hide: ['page:nowhere'] }]));
+    it('reports dangling-hide', async () => {
+      const result = await check(config([gl, { ...acme, hide: ['page:nowhere'] }]));
       expect(lines(result)).toEqual(['dangling-hide page:nowhere acme']);
       expect(result[0]?.message).toBe("hide names 'page:nowhere', which no earlier feature declares.");
     });
 
-    it('reports unknown-section on entities, pages, coded reports and entries', () => {
-      const result = check(
+    it('reports unknown-section on entities, pages, coded reports and entries', async () => {
+      const result = await check(
         config([
           gl,
           {
@@ -260,14 +260,14 @@ describe('tmCheckAppConfig', () => {
       expect(result[0]?.message).toBe("'entity:acme.Customer' names the section 'sales', which no feature declares.");
     });
 
-    it('accepts a section a later feature hid', () => {
-      expect(check(config([gl, acme, { key: 'acme2', hide: ['section:sales'] }]), {
+    it('accepts a section a later feature hid', async () => {
+      expect(await check(config([gl, acme, { key: 'acme2', hide: ['section:sales'] }]), {
         features: [...tmTestMetadata().features, { key: 'acme2', version: '1.0.0' }],
       })).toEqual([]);
     });
 
-    it('reports app-bar-overflow and app-bar-reserved-id', () => {
-      const result = check(config([gl, { ...acme, appBar: [slot('one'), slot('help'), slot('two'), slot('three'), slot('four')] }]));
+    it('reports app-bar-overflow and app-bar-reserved-id', async () => {
+      const result = await check(config([gl, { ...acme, appBar: [slot('one'), slot('help'), slot('two'), slot('three'), slot('four')] }]));
       expect(lines(result)).toEqual(['app-bar-reserved-id appBar:help acme', 'app-bar-overflow appBar:four acme']);
       expect(result.map((problem) => problem.message)).toEqual([
         "'appBar:help' takes an id the platform reserves for its own app-bar slot, so it is dropped.",
@@ -275,8 +275,8 @@ describe('tmCheckAppConfig', () => {
       ]);
     });
 
-    it('reports unknown-entity', () => {
-      const result = check(config([gl, { ...acme, entities: [...(acme.entities ?? []), tmEntity('acme.Ghost')] }]));
+    it('reports unknown-entity', async () => {
+      const result = await check(config([gl, { ...acme, entities: [...(acme.entities ?? []), tmEntity('acme.Ghost')] }]));
       expect(lines(result)).toEqual(['unknown-entity entity:acme.Ghost acme']);
       expect(result[0]?.message).toBe("The metadata has no entity 'acme.Ghost'.");
     });
@@ -284,63 +284,63 @@ describe('tmCheckAppConfig', () => {
 
   describe('page paths', () => {
     /** The problems of one page path declared by `acme`. */
-    function pathProblems(path: string, section?: string): string[] {
+    async function pathProblems(path: string, section?: string): Promise<string[]> {
       const page = tmPage(path, { component: lazy, titleKey: 'T', ...(section === undefined ? {} : { section }) });
-      return check(config([gl, { ...acme, pages: [page] }])).map((problem) => `${problem.code}:${String(problem.message)}`);
+      return (await check(config([gl, { ...acme, pages: [page] }]))).map((problem) => `${problem.code}:${String(problem.message)}`);
     }
 
-    it('accepts kebab-case literals and camelCase parameters after a literal first segment', () => {
+    it('accepts kebab-case literals and camelCase parameters after a literal first segment', async () => {
       // `customers` is acme.Customer's own segment; `reports` would be core.Report's, which acme may not take.
       for (const path of ['credit-review', 'customers/:id/studio', 'a1/b-2/:itemId', 'x']) {
-        expect(pathProblems(path)).toEqual([]);
+        expect(await pathProblems(path)).toEqual([]);
       }
     });
 
-    it('reports invalid-path for every break of the grammar', () => {
-      expect(pathProblems('Credit-Review')).toEqual([
+    it('reports invalid-path for every break of the grammar', async () => {
+      expect(await pathProblems('Credit-Review')).toEqual([
         "invalid-path:The segment 'Credit-Review' of 'page:Credit-Review' is neither a kebab-case literal nor a camelCase ':name' parameter.",
       ]);
-      expect(pathProblems('credit--review')[0]).toMatch(/^invalid-path:/);
-      expect(pathProblems('credit-review-')[0]).toMatch(/^invalid-path:/);
-      expect(pathProblems('1credit')[0]).toMatch(/^invalid-path:/);
-      expect(pathProblems('credit/:Id')[0]).toMatch(/^invalid-path:/);
-      expect(pathProblems('credit/:item-id')[0]).toMatch(/^invalid-path:/);
-      expect(pathProblems(':id/credit')).toEqual([
+      expect((await pathProblems('credit--review'))[0]).toMatch(/^invalid-path:/);
+      expect((await pathProblems('credit-review-'))[0]).toMatch(/^invalid-path:/);
+      expect((await pathProblems('1credit'))[0]).toMatch(/^invalid-path:/);
+      expect((await pathProblems('credit/:Id'))[0]).toMatch(/^invalid-path:/);
+      expect((await pathProblems('credit/:item-id'))[0]).toMatch(/^invalid-path:/);
+      expect(await pathProblems(':id/credit')).toEqual([
         "invalid-path:The path of 'page::id/credit' starts with the parameter ':id'; its first segment must be a literal.",
       ]);
-      expect(pathProblems('credit//review')).toEqual(["invalid-path:The path of 'page:credit//review' has an empty segment."]);
-      expect(pathProblems('/credit')[0]).toMatch(/has an empty segment/);
-      expect(pathProblems('credit/new')).toEqual([
+      expect(await pathProblems('credit//review')).toEqual(["invalid-path:The path of 'page:credit//review' has an empty segment."]);
+      expect((await pathProblems('/credit'))[0]).toMatch(/has an empty segment/);
+      expect(await pathProblems('credit/new')).toEqual([
         "invalid-path:The path of 'page:credit/new' has the segment 'new', which the platform reserves for create pages.",
       ]);
-      expect(pathProblems('credit/:id/:id')).toEqual(["invalid-path:The path of 'page:credit/:id/:id' names the parameter ':id' twice."]);
-      expect(pathProblems('credit/:id', 'sales')).toEqual([
+      expect(await pathProblems('credit/:id/:id')).toEqual(["invalid-path:The path of 'page:credit/:id/:id' names the parameter ':id' twice."]);
+      expect(await pathProblems('credit/:id', 'sales')).toEqual([
         "invalid-path:'page:credit/:id' has a parameter and a section; a page with a parameter has no launcher entry, so it takes no section.",
       ]);
     });
 
-    it('reports reserved-path for a routing word, new, and another feature\'s entity segment', () => {
+    it('reports reserved-path for a routing word, new, and another feature\'s entity segment', async () => {
       for (const word of ['settings', 'me', 'list', 'tenants', 'signed-out', 'api', 'hub', 'blobs', 'health', 'new']) {
-        expect(pathProblems(`${word}/x`)).toEqual([`reserved-path:'page:${word}/x' starts with '${word}', a word the platform's routes reserve.`]);
+        expect(await pathProblems(`${word}/x`)).toEqual([`reserved-path:'page:${word}/x' starts with '${word}', a word the platform's routes reserve.`]);
       }
       // `centers` is the segment of gl.Center, which gl declares, not acme.
-      expect(pathProblems('centers/map')).toEqual([
+      expect(await pathProblems('centers/map')).toEqual([
         "reserved-path:'page:centers/map' starts with 'centers', the route segment of the entity 'gl.Center', which the feature 'gl' declares.",
       ]);
       // `roles` is core.Role's segment, which the core feature declares.
-      expect(pathProblems('roles/matrix')).toEqual([
+      expect(await pathProblems('roles/matrix')).toEqual([
         "reserved-path:'page:roles/matrix' starts with 'roles', the route segment of the entity 'core.Role', which the feature 'core' declares.",
       ]);
       // `reports` is core.Report's segment, which the core feature declares.
-      expect(pathProblems('reports/board')).toEqual([
+      expect(await pathProblems('reports/board')).toEqual([
         "reserved-path:'page:reports/board' starts with 'reports', the route segment of the entity 'core.Report', which the feature 'core' declares.",
       ]);
       // `permissions` is core.Permission's; no feature declares it, and the entity's routes exist regardless.
-      expect(pathProblems('permissions/board')).toEqual([
+      expect(await pathProblems('permissions/board')).toEqual([
         "reserved-path:'page:permissions/board' starts with 'permissions', the route segment of the entity 'core.Permission', whose routes exist whether or not a feature declares it.",
       ]);
       // `customers` is acme.Customer's, which acme itself declares.
-      expect(pathProblems('customers/map')).toEqual([]);
+      expect(await pathProblems('customers/map')).toEqual([]);
     });
   });
 
@@ -364,15 +364,15 @@ describe('tmCheckAppConfig', () => {
       return { codedReports: [base, added] };
     }
 
-    it('reports invalid-report-key on a patched key only', () => {
-      const result = check(config([gl, { ...acme, reports: [tmCodedReport('acme_Aging', { order: 1 })] }]), withReport('acme_Aging', 'GET /x'));
+    it('reports invalid-report-key on a patched key only', async () => {
+      const result = await check(config([gl, { ...acme, reports: [tmCodedReport('acme_Aging', { order: 1 })] }]), withReport('acme_Aging', 'GET /x'));
       expect(lines(result)).toEqual(['invalid-report-key report:acme_Aging acme']);
       expect(result[0]?.message).toBe("The coded report key 'acme_Aging' is not kebab-case with at least one hyphen.");
-      expect(check(config(), withReport('acme_Aging', 'GET /x'))).toEqual([]);
+      expect(await check(config(), withReport('acme_Aging', 'GET /x'))).toEqual([]);
     });
 
-    it('reports reserved-path on a patched key that takes a routing word or another feature\'s entity segment', () => {
-      expect(lines(check(config([gl, { ...acme, reports: [tmCodedReport('signed-out', {})] }]), withReport('signed-out', 'GET /x')))).toEqual([
+    it('reports reserved-path on a patched key that takes a routing word or another feature\'s entity segment', async () => {
+      expect(lines(await check(config([gl, { ...acme, reports: [tmCodedReport('signed-out', {})] }]), withReport('signed-out', 'GET /x')))).toEqual([
         'reserved-path report:signed-out acme',
       ]);
       const metadata: Partial<TmClientMetadata> = {
@@ -380,22 +380,22 @@ describe('tmCheckAppConfig', () => {
         entities: [...tmTestMetadata().entities, { ...(tmTestMetadata().entities[0] as TmClientMetadata['entities'][number]), name: 'gl.CreditNote', segment: 'credit-notes' }],
       };
       const glWithNotes = { ...gl, entities: [...(gl.entities ?? []), tmEntity('gl.CreditNote')] };
-      const notes = check(config([glWithNotes, { ...acme, reports: [tmCodedReport('credit-notes', {})] }]), metadata);
+      const notes = await check(config([glWithNotes, { ...acme, reports: [tmCodedReport('credit-notes', {})] }]), metadata);
       expect(lines(notes)).toEqual(['reserved-path report:credit-notes acme']);
       expect(notes[0]?.message).toBe(
         "'report:credit-notes' starts with 'credit-notes', the route segment of the entity 'gl.CreditNote', which the feature 'gl' declares.",
       );
     });
 
-    it('reports coded-report-not-registered', () => {
-      const result = check(config([gl, { ...acme, reports: [tmCodedReport('acme-ghost', {})] }]));
+    it('reports coded-report-not-registered', async () => {
+      const result = await check(config([gl, { ...acme, reports: [tmCodedReport('acme-ghost', {})] }]));
       expect(lines(result)).toEqual(['coded-report-not-registered report:acme-ghost acme']);
       expect(result[0]?.message).toBe("No coded report the server declares has the key 'acme-ghost'.");
     });
 
-    it('reports coded-report-redeclared for each member the server owns', () => {
+    it('reports coded-report-redeclared for each member the server owns', async () => {
       const patch = tmCodedReport('acme-credit-exposure', { titleKey: 'Mine', route: 'GET /mine', parameters: [] } as never);
-      const result = check(config([gl, { ...acme, overrides: [patch] }]));
+      const result = await check(config([gl, { ...acme, overrides: [patch] }]));
       expect(lines(result)).toEqual([
         'coded-report-redeclared report:acme-credit-exposure acme',
         'coded-report-redeclared report:acme-credit-exposure acme',
@@ -428,107 +428,161 @@ describe('tmCheckAppConfig', () => {
       }
     });
 
-    it('reports coded-report-source for a route with run, and a hatch with neither or both', () => {
+    it('reports coded-report-source for a route with run, and a hatch with neither or both', async () => {
       const run = (): Promise<TmReportResult> => Promise.reject(new Error('Not run in this check.'));
-      expect(lines(check(config([gl, { ...acme, reports: [tmCodedReport('acme-credit-exposure', { run })] }])))).toEqual([
+      expect(lines(await check(config([gl, { ...acme, reports: [tmCodedReport('acme-credit-exposure', { run })] }])))).toEqual([
         'coded-report-source report:acme-credit-exposure acme',
       ]);
 
       const hatch = withReport('acme-aging');
-      expect(lines(check(config(), hatch))).toEqual(['coded-report-source report:acme-aging acme']);
-      expect(check(config(), hatch)[0]?.message).toBe("'report:acme-aging' has no server route, so a patch must give it 'run' or 'component'.");
+      expect(lines(await check(config(), hatch))).toEqual(['coded-report-source report:acme-aging acme']);
+      expect((await check(config(), hatch))[0]?.message).toBe("'report:acme-aging' has no server route, so a patch must give it 'run' or 'component'.");
       const both = config([gl, acme, { key: 'zeta', reports: [tmCodedReport('acme-aging', { run, component: lazy })] }]);
       const zeta = { features: [...tmTestMetadata().features, { key: 'zeta', version: '1' }], ...hatch };
-      expect(lines(check(both, zeta))).toEqual(['coded-report-source report:acme-aging zeta']);
-      expect(check(config([gl, { ...acme, reports: [tmCodedReport('acme-aging', { component: lazy })] }]), hatch)).toEqual([]);
-      expect(check(config([gl, { ...acme, reports: [tmCodedReport('acme-aging', { run })] }]), hatch)).toEqual([]);
+      expect(lines(await check(both, zeta))).toEqual(['coded-report-source report:acme-aging zeta']);
+      expect(await check(config([gl, { ...acme, reports: [tmCodedReport('acme-aging', { component: lazy })] }]), hatch)).toEqual([]);
+      expect(await check(config([gl, { ...acme, reports: [tmCodedReport('acme-aging', { run })] }]), hatch)).toEqual([]);
     });
   });
 
   describe('server facts', () => {
-    it('reports feature-not-composed, and never for core', () => {
-      const result = check(config([gl, acme, { key: 'zeta' }]));
+    it('reports feature-not-composed, and never for core', async () => {
+      const result = await check(config([gl, acme, { key: 'zeta' }]));
       expect(lines(result)).toEqual(['feature-not-composed feature:zeta zeta']);
       expect(result[0]?.message).toBe("The server composes no feature 'zeta'.");
 
       // The metadata below lists no `core`. A feature an app lists under that key
       // is a repeat of the implicit feature, never an uncomposed one.
       const withoutCore = { features: tmTestMetadata().features.filter((feature) => feature.key !== 'core') };
-      expect(check(config(), withoutCore)).toEqual([]);
-      expect(lines(check(config([{ key: 'core' }, gl, acme]), withoutCore))).toEqual(['duplicate-key feature:core core']);
+      expect(await check(config(), withoutCore)).toEqual([]);
+      expect(lines(await check(config([{ key: 'core' }, gl, acme]), withoutCore))).toEqual(['duplicate-key feature:core core']);
     });
 
-    it('reports language-missing, language-not-offered and default-language-mismatch', () => {
-      expect(lines(check(config(undefined, { languages: [language('en')] })))).toEqual(['language-missing language:ar acme']);
-      expect(lines(check(config(undefined, { languages: [language('en'), language('ar'), language('fr')] })))).toEqual([
+    it('reports language-missing, language-not-offered and default-language-mismatch', async () => {
+      expect(lines(await check(config(undefined, { languages: [language('en')] })))).toEqual(['language-missing language:ar acme']);
+      expect(lines(await check(config(undefined, { languages: [language('en'), language('ar'), language('fr')] })))).toEqual([
         'language-not-offered language:fr acme',
       ]);
-      const mismatch = check(config(undefined, { languages: [language('ar'), language('en')] }));
+      const mismatch = await check(config(undefined, { languages: [language('ar'), language('en')] }));
       expect(lines(mismatch)).toEqual(['default-language-mismatch language:ar acme']);
       expect(mismatch[0]?.message).toBe("The app's first language is 'ar', but the server's default is 'en'.");
-      expect(lines(check(config(undefined, { languages: [language('en'), language('ar'), language('en')] })))).toEqual([
+      expect(lines(await check(config(undefined, { languages: [language('en'), language('ar'), language('en')] })))).toEqual([
         'duplicate-key language:en acme',
       ]);
     });
 
-    it('reports calendar-missing unless the platform or the app defines the calendar', () => {
+    it('reports calendar-missing unless the platform or the app defines the calendar', async () => {
       const metadata = { calendars: ['gc', 'uq', 'et', 'hj'] };
-      expect(lines(check(config(), metadata))).toEqual(['calendar-missing calendar:hj acme']);
+      expect(lines(await check(config(), metadata))).toEqual(['calendar-missing calendar:hj acme']);
       const calendars = [{ code: 'hj', load: () => Promise.reject(new Error('unused')) }];
-      expect(check(config(undefined, { calendars }), metadata)).toEqual([]);
+      expect(await check(config(undefined, { calendars }), metadata)).toEqual([]);
     });
 
-    it('reports string-key-collision for keys in the client scopes', () => {
-      const result = check(config(), {}, {}, { en: { 'tm.nav.home': 'x', 'tmUi.ok': 'y', tmx: 'z', Acme_Customer: 'c' } });
+    it('reports string-key-collision for keys in the client scopes', async () => {
+      const result = await check(config(), {}, {}, { en: { 'tm.nav.home': 'x', 'tmUi.ok': 'y', tmx: 'z', Acme_Customer: 'c' } });
       expect(lines(result)).toEqual(['string-key-collision string:tm.nav.home acme', 'string-key-collision string:tmUi.ok acme']);
       expect(result[0]?.message).toBe("The en string pack has the key 'tm.nav.home', which collides with the client string scopes 'tm' and 'tmUi'.");
     });
 
-    it('reports unknown-setting-category', () => {
-      const result = check(config([gl, { ...acme, settingsTabs: [{ category: 'general', component: lazy }, { category: 'acme', component: lazy }] }]));
+    it('reports unknown-setting-category', async () => {
+      const result = await check(config([gl, { ...acme, settingsTabs: [{ category: 'general', component: lazy }, { category: 'acme', component: lazy }] }]));
       expect(lines(result)).toEqual(['unknown-setting-category settingsTab:acme acme']);
     });
 
-    it('reports widget-missing and widget-not-registered', () => {
-      expect(lines(check(config([gl, { ...acme, widgets: [] }])))).toEqual(['widget-missing widget:acme.cash-position acme']);
+    it('reports widget-missing and widget-not-registered', async () => {
+      expect(lines(await check(config([gl, { ...acme, widgets: [] }])))).toEqual(['widget-missing widget:acme.cash-position acme']);
       const extra = tmWidget('gl.trial-balance', { labelKey: 'W', icon: 'w', component: lazy, defaultSize: { w: 1, h: 1 }, minSize: { w: 1, h: 1 } });
-      expect(lines(check(config([{ ...gl, widgets: [extra] }, acme])))).toEqual(['widget-not-registered widget:gl.trial-balance gl']);
+      expect(lines(await check(config([{ ...gl, widgets: [extra] }, acme])))).toEqual(['widget-not-registered widget:gl.trial-balance gl']);
     });
   });
 
   describe('entity declarations', () => {
     /** The problems of one extra entity declaration by `acme`, merged as an override of acme.Customer. */
-    function customer(members: Readonly<Record<string, unknown>>): string[] {
-      return lines(check(config([gl, acme, { key: 'acme2', overrides: [tmEntity('acme.Customer', members)] }]), {
+    async function customer(members: Readonly<Record<string, unknown>>): Promise<string[]> {
+      return lines(await check(config([gl, acme, { key: 'acme2', overrides: [tmEntity('acme.Customer', members)] }]), {
         features: [...tmTestMetadata().features, { key: 'acme2', version: '1' }],
       }));
     }
 
-    it('reports unknown-path in columns, orderBy, tile, badges and picker paths, against the feature that set them', () => {
-      expect(customer({ columns: ['Nope', { path: 'Center.Nope' }, { path: 'Name', select: ['Center.Manager.Nope'] }] })).toEqual([
+    it('reports unknown-path in columns, orderBy, tile, badges and picker paths, against the feature that set them', async () => {
+      expect(await customer({ columns: ['Nope', { path: 'Center.Nope' }, { path: 'Name', select: ['Center.Manager.Nope'] }] })).toEqual([
         'unknown-path entity:acme.Customer acme2',
         'unknown-path entity:acme.Customer acme2',
         'unknown-path entity:acme.Customer acme2',
       ]);
-      expect(customer({ orderBy: 'Nope:desc' })).toEqual(['unknown-path entity:acme.Customer acme2']);
-      expect(customer({ tile: { image: 'Nope', badge: 'Center.Manager' } })).toEqual(['unknown-path entity:acme.Customer acme2']);
-      expect(customer({ tile: { component: lazy } })).toEqual([]);
-      expect(customer({ badges: { Nope: { A: 'success' }, name: {} } })).toEqual(['unknown-path entity:acme.Customer acme2']);
-      expect(customer({ picker: { description: ['Code', 'Nope'], orderBy: 'Center.Nope' } })).toEqual([
+      expect(await customer({ orderBy: 'Nope:desc' })).toEqual(['unknown-path entity:acme.Customer acme2']);
+      expect(await customer({ tile: { image: 'Nope', badge: 'Center.Manager' } })).toEqual(['unknown-path entity:acme.Customer acme2']);
+      expect(await customer({ tile: { component: lazy } })).toEqual([]);
+      expect(await customer({ badges: { Nope: { A: 'success' }, name: {} } })).toEqual(['unknown-path entity:acme.Customer acme2']);
+      expect(await customer({ picker: { description: ['Code', 'Nope'], orderBy: 'Center.Nope' } })).toEqual([
         'unknown-path entity:acme.Customer acme2',
         'unknown-path entity:acme.Customer acme2',
       ]);
-      expect(customer({ columns: ['name', 'center.manager.EMAIL', 'Center'] })).toEqual([]);
-      const [problem] = check(config([gl, { ...acme, entities: [tmEntity('acme.Customer', { section: 'sales', orderBy: 'Center.Nope' })] }]));
+      expect(await customer({ columns: ['name', 'center.manager.EMAIL', 'Center'] })).toEqual([]);
+      const [problem] = await check(config([gl, { ...acme, entities: [tmEntity('acme.Customer', { section: 'sales', orderBy: 'Center.Nope' })] }]));
       expect(problem?.message).toBe("The orderBy path 'Center.Nope' of 'entity:acme.Customer' does not resolve.");
     });
 
-    it('reports unknown-action', () => {
-      expect(customer({ actions: [{ name: 'set-credit-limit' }, { name: 'archive' }] })).toEqual(['unknown-action entity:acme.Customer acme2']);
+    it('checks the members of a lazy part like the eager ones, against the feature whose part set them', async () => {
+      const part = tmEntity('acme.Customer', { columns: ['Nope'], orderBy: 'Name', picker: { description: ['Nope'] } });
+      const lazyCustomer = tmEntity('acme.Customer', { section: 'sales', details: lazy, lazy: () => Promise.resolve({ default: part }) });
+      const split = config([gl, { ...acme, entities: [lazyCustomer] }, { key: 'acme2', overrides: [tmEntity('acme.Customer', { columns: ['Code'] })] }]);
+      // acme2's eager columns replace acme's lazy ones, which come earlier in feature order; the picker's path stays acme's.
+      expect(lines(await check(split, { features: [...tmTestMetadata().features, { key: 'acme2', version: '1' }] }))).toEqual([
+        'unknown-path entity:acme.Customer acme',
+      ]);
+      // A lazy part of an override joins after the overridden declaration's own.
+      expect(await customer({ lazy: () => Promise.resolve(tmEntity('acme.Customer', { orderBy: 'Nope' })) })).toEqual([
+        'unknown-path entity:acme.Customer acme2',
+      ]);
     });
 
-    it('reports operation-missing and entity-not-routable', () => {
-      const blob = check(config([gl, { ...acme, entities: [...(acme.entities ?? []), tmEntity('core.Blob', { details: lazy, columns: ['Id'], section: 'sales' })] }]));
+    it('leaves the lazy parts unloaded and unchecked when asked to skip them, and still checks the eager members', async () => {
+      const loader = vi.fn(() => Promise.resolve(tmEntity('acme.Customer', { columns: ['Nope'] })));
+      const lazyCustomer = tmEntity('acme.Customer', { section: 'sales', details: lazy, orderBy: 'Center.Nope', lazy: loader });
+      const problems = await tmCheckAppConfig(config([gl, { ...acme, entities: [lazyCustomer] }]), tmTestMetadata(), tmTestEntitiesChunk(), {}, {
+        skipLazyParts: true,
+      });
+      expect(problems.map((problem) => `${problem.code} ${problem.key}: ${problem.message}`)).toEqual([
+        "unknown-path entity:acme.Customer: The orderBy path 'Center.Nope' of 'entity:acme.Customer' does not resolve.",
+      ]);
+      expect(loader).not.toHaveBeenCalled();
+    });
+
+    it('reports invalid-lazy-declaration for a lazy part that fails to load, is no declaration, names another entity or sets an eager member', async () => {
+      const problems = async (loader: () => Promise<unknown>): Promise<string[]> =>
+        (await check(config([gl, acme, { key: 'acme2', overrides: [tmEntity('acme.Customer', { lazy: loader as never })] }]), {
+          features: [...tmTestMetadata().features, { key: 'acme2', version: '1' }],
+        })).map((problem) => `${problem.code} ${problem.feature}: ${problem.message}`);
+      expect(await problems(() => Promise.reject(new Error('offline')))).toEqual([
+        "invalid-lazy-declaration acme2: The lazy part of 'entity:acme.Customer' failed to load: offline",
+      ]);
+      expect(await problems(() => Promise.resolve({ columns: ['Code'] }))).toEqual([
+        "invalid-lazy-declaration acme2: The lazy part of 'entity:acme.Customer' is not a tmEntity value, nor a module whose default export is one.",
+      ]);
+      // A part that loads no object at all (null or a primitive) is reported the same way, not thrown.
+      for (const value of [null, 'x', 7]) {
+        expect(await problems(() => Promise.resolve(value))).toEqual([
+          "invalid-lazy-declaration acme2: The lazy part of 'entity:acme.Customer' is not a tmEntity value, nor a module whose default export is one.",
+        ]);
+      }
+      expect(await problems(() => Promise.resolve(tmEntity('gl.Center', { columns: ['Nope'] })))).toEqual([
+        "invalid-lazy-declaration acme2: The lazy part of 'entity:acme.Customer' declares 'gl.Center'; it must declare the same entity.",
+      ]);
+      // The eager members are left out of the whole declaration; the others still join.
+      expect(await problems(() => Promise.resolve(tmEntity('acme.Customer', { section: 'nowhere', search: lazy, columns: ['Nope'] })))).toEqual([
+        "invalid-lazy-declaration acme2: The lazy part of 'entity:acme.Customer' sets 'section', which the launcher or the routes read before it loads; set it in the declaration itself.",
+        "invalid-lazy-declaration acme2: The lazy part of 'entity:acme.Customer' sets 'search', which the launcher or the routes read before it loads; set it in the declaration itself.",
+        "unknown-path acme2: The columns path 'Nope' of 'entity:acme.Customer' does not resolve.",
+      ]);
+    });
+
+    it('reports unknown-action', async () => {
+      expect(await customer({ actions: [{ name: 'set-credit-limit' }, { name: 'archive' }] })).toEqual(['unknown-action entity:acme.Customer acme2']);
+    });
+
+    it('reports operation-missing and entity-not-routable', async () => {
+      const blob = await check(config([gl, { ...acme, entities: [...(acme.entities ?? []), tmEntity('core.Blob', { details: lazy, columns: ['Id'], section: 'sales' })] }]));
       expect(blob.map((problem) => problem.message)).toEqual([
         "'entity:core.Blob' sets 'details', which needs the 'details' operation the entity lacks.",
         "'entity:core.Blob' sets 'columns', which needs the 'query' operation the entity lacks.",
@@ -543,7 +597,7 @@ describe('tmCheckAppConfig', () => {
       const reportMetadata = tmTestEntitiesChunk().entities.map((entity) =>
         entity.name === 'core.Report' ? { ...entity, operations: ['details' as const] } : entity,
       );
-      const noQuery = check(
+      const noQuery = await check(
         config([gl, acme]),
         { entities: reports },
         { entities: reportMetadata },
@@ -558,7 +612,7 @@ describe('tmCheckAppConfig', () => {
   });
 
   describe('labels', () => {
-    it('warns label-missing once per label key, and passes', () => {
+    it('warns label-missing once per label key, and passes', async () => {
       const [first] = tmTestEntitiesChunk().entities;
       if (first === undefined) {
         throw new Error('The test metadata lacks entities.');
@@ -571,13 +625,13 @@ describe('tmCheckAppConfig', () => {
           ? { ...entity, labelFallback: 'Customer', properties: entity.properties.map((p) => (p.name === 'Code' ? { ...p, labelFallback: 'Code' } : p)) }
           : entity,
       );
-      const result = check(config(), { entities: summaries }, { entities });
+      const result = await check(config(), { entities: summaries }, { entities });
       expect(lines(result)).toEqual(['label-missing label:acme_Customer acme', 'label-missing label:acme_Customer_Code acme']);
       expect(result.map((problem) => problem.severity)).toEqual(['warning', 'warning']);
       expect(result[0]?.message).toBe("No string resource declares 'acme_Customer', so the emit wrote the fallback 'Customer'.");
     });
 
-    it('warns label-missing for a platform label a spec patches in', () => {
+    it('warns label-missing for a platform label a spec patches in', async () => {
       const summaries = tmTestMetadata().entities.map((summary) => (summary.name === 'core.User' ? { ...summary, labelFallback: 'Person' } : summary));
       const entities = tmTestEntitiesChunk().entities.map((entity) => {
         const [code] = entity.properties.filter((property) => property.name === 'Code');
@@ -585,12 +639,12 @@ describe('tmCheckAppConfig', () => {
           ? { ...entity, properties: [...entity.properties, { ...code, name: 'Rank', json: 'rank', labelKey: 'Core_Role_Rank', labelFallback: 'Rank' }] }
           : entity;
       });
-      const result = check(config(), { entities: summaries }, { entities });
+      const result = await check(config(), { entities: summaries }, { entities });
       expect(lines(result)).toEqual(['label-missing label:Core_User core', 'label-missing label:Core_Role_Rank core']);
       expect(result[0]?.message).toBe("No string resource declares 'Core_User', so the emit wrote the fallback 'Person'.");
     });
 
-    it('warns label-missing for every kind of label the emit writes a fallback for', () => {
+    it('warns label-missing for every kind of label the emit writes a fallback for', async () => {
       const metadata = tmTestMetadata();
       const customer = tmTestEntitiesChunk().entities.find((entity) => entity.name === 'acme.Customer');
       const [action] = customer?.actions ?? [];
@@ -629,7 +683,7 @@ describe('tmCheckAppConfig', () => {
           },
         ],
       };
-      const result = check(
+      const result = await check(
         config(),
         {
           securables: [{ ...securable, resourceLabelFallback: 'Customers', actionLabelFallback: 'Read', featureLabelFallback: 'Acme' }],

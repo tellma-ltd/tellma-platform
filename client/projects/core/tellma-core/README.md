@@ -712,8 +712,11 @@ export const acmeFeature = tmFeature({
 `tmCheckAppConfig` (in `@tellma/core/config-check`) merges the same features against the emitted
 Core and Entities chunks and returns every problem: duplicate and dangling keys, page paths outside
 the grammar or on a reserved word, declarations naming what the server lacks, and label
-fallbacks, which are warnings. It reads declarations as data and never calls a lazy member, so it
-runs in Node; `tmAppConfigOf` takes the config back out of an `ApplicationConfig`.
+fallbacks, which are warnings. It reads declarations as data and calls no lazy member but the
+entities' `lazy` parts, which it loads and checks like the eager members, so it runs in Node and
+returns a promise. A caller at an app's startup passes `{ skipLazyParts: true }` to leave the parts
+unloaded and check the eager members only. `tmAppConfigOf` takes the config back out of an
+`ApplicationConfig`.
 
 ## Bootstrap, routes and URLs
 

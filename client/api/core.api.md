@@ -928,6 +928,9 @@ export interface TmEntityDeclarationInput<N extends string = string> {
     readonly filters?: readonly TmCustomFilterDeclaration[];
     readonly helpKey?: string;
     readonly icon?: string;
+    readonly lazy?: () => Promise<TmEntityDeclaration | {
+        readonly default: TmEntityDeclaration;
+    }>;
     readonly order?: number;
     readonly orderBy?: TmOrderInput<N>;
     readonly pageActions?: readonly TmSearchPageActionDeclaration[];
