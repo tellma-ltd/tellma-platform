@@ -386,6 +386,13 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-557 — PC-FB26 integrates after fix2 with centers:34 unresolved (2026-12-18)
+
+- Fix2 ff181bcb pinned the two studio title-row sources (D-555) in both projects; each pin first checks every shift comes from a known source. Of fix1's 48 local e2e failures, 11 were the pinned sources, 31 passed alone (load only, PC-F253: warm-launch 268, 314, 331, 360, 507, 799 ar, 943 ar; report-geometry 131, 175, 200; dashboard-geometry 238), and 6 were centers.spec.ts:34.
+- centers:34 "opens as a tree of the sample centers" fails alone 4/4 with this batch's server change and passes with platform-core's query files: the tree appears about 5.6 s after navigation against 4.97 s, over the test's 5 s; the root read took 244 ms against 98 ms. Cause not found.
+- Ruling: impl, fix1 and fix2 were the three implementer rounds; there is no fourth (PROCESS §4.4). PC-FB26 integrates as follower behind PC-FB27, and the CI run decides. If CI shows centers:34 red, it is root-caused as a CI fix (§4.3), starting from the get-by-parent-ids read: since ActiveSubtreeCount counts the row itself when active, `IsActive OR ActiveSubtreeCount > 0` equals `ActiveSubtreeCount > 0`, and the OR may defeat an index. The 5 s bound is not loosened.
+- Process slip: fix2 ran two e2e tests from the main checkout (a backgrounded `cd`). No tracked file changed; it wrote ignored files under the Acme E2E .artifacts folder and left one container, which it removed. The integrate message tells it to start every command with its own `cd` and never background one.
+
 ## D-556 — PC-FB25 impl: the boot script cap and the implementer's rule breaks (2026-12-17)
 
 - PC-FB25 impl 6da78c24 built all five items (the guarded recovery reload, the synchronous route host, PC-F165, PC-F223 re-checks, PC-F174). The recovery e2e passed 10/10 and failed 4/4 on an uncommitted revert. Nothing was lifted from quarantine.
