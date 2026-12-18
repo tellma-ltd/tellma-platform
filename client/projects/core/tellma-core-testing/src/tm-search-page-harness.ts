@@ -86,6 +86,9 @@ export class TmSearchPageHarness extends ComponentHarness {
   /** More as a menu trigger, which opens and closes its menu. */
   readonly #moreTrigger = this.locatorForOptional(new HarnessPredicate(TmMenuTriggerHarness, { selector: '[data-tm-more]' }));
 
+  /** More's trigger while the toolbar's own controls are folded into its menu. */
+  readonly #foldedTrigger = this.locatorForOptional('[data-tm-more][data-tm-folded]');
+
   /** A tree entity's parts, which render while the page has a tree's model. */
   readonly #treePart = this.locatorForOptional('tm-search-tree-part');
 
@@ -416,11 +419,19 @@ export class TmSearchPageHarness extends ComponentHarness {
       : { href: null, label, disabledReason: await create.getDisabledReason() };
   }
 
-  /** Clicks Refresh, which reads the query again: the button, or below `sm` its item under More. */
+  /**
+   * Clicks Refresh, which reads the query again: the button, or below `sm`
+   * once the first answer is in and no row is selected, its item under
+   * More. Fails when neither shows.
+   */
   async refresh(): Promise<void> {
     const refresh = await this.#refreshButton();
     if (refresh !== null) {
       return refresh.click();
+    }
+    // Only a folded toolbar holds Refresh under More: unfolded, More's items are the page's own actions.
+    if ((await this.#foldedTrigger()) === null) {
+      throw new Error('The search page shows no Refresh.');
     }
     // Folded, Refresh is More's last item outside a group: the toggles' groups follow it.
     const menu = await this.openMore();

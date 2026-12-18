@@ -148,10 +148,9 @@ export class TmDetailsTitleExtra {
 /**
  * Renders its template first in the header's title row's end slot, before
  * the page's actions, which keep their places as it arrives: the end slot
- * packs toward the row's end. For a layout's own status or control that
- * belongs with the actions, such as a count of problems. A page renders
- * one; a second takes the first's place. The template's own elements are
- * the slot's items.
+ * packs toward the row's end. Internal: the report studio's seam for its
+ * count of problems. A page renders one; a second takes the first's place.
+ * The template's own elements are the slot's items.
  *
  * @example
  * ```html
@@ -159,12 +158,19 @@ export class TmDetailsTitleExtra {
  * ```
  */
 @Directive({ selector: 'ng-template[tmDetailsHeaderEnd]' })
-export class TmDetailsHeaderEnd {
+export class ɵTmDetailsHeaderEnd {
   /** Sets the template as the record's header end, which the header renders, until the directive is destroyed. */
   constructor() {
     const end = injectTmDetailsRecord().headerEnd;
-    end.set(inject<TemplateRef<unknown>>(TemplateRef));
-    inject(DestroyRef).onDestroy(() => end.set(null));
+    const template = inject<TemplateRef<unknown>>(TemplateRef);
+    end.set(template);
+    // Only its own template is cleared: a second directive that took its
+    // place keeps the slot when the first is destroyed after it.
+    inject(DestroyRef).onDestroy(() => {
+      if (untracked(end) === template) {
+        end.set(null);
+      }
+    });
   }
 }
 

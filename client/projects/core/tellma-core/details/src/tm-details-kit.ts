@@ -8,7 +8,7 @@ import { TmChildGrid } from './tm-child-grid';
 import { TmDetailsAside } from './tm-details-aside';
 import { TmDetailsAudit } from './tm-details-audit';
 import { TmDetailsCard, TmDetailsCardSection } from './tm-details-card';
-import { TmDetailsExtra, TmDetailsHeaderBand, TmDetailsHeaderEnd, TmDetailsTitleExtra } from './tm-details-extra';
+import { TmDetailsExtra, TmDetailsHeaderBand, TmDetailsTitleExtra } from './tm-details-extra';
 import { TmDetailsTab, TmDetailsTabContent, TmDetailsTabs } from './tm-details-tabs';
 import { TmField, TmFieldEdit, TmFieldView } from './tm-field';
 import { TmFieldGroup } from './tm-field-group';
@@ -47,6 +47,5 @@ export const TmDetailsKit = [
   TmDetailsAudit,
   TmDetailsExtra,
   TmDetailsTitleExtra,
-  TmDetailsHeaderEnd,
   TmDetailsHeaderBand,
 ] as const;

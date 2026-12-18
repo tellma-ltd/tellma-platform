@@ -155,6 +155,29 @@
   flex: 1 0 auto;
 }
 
+/* An item arriving in row 1's end slot after the first frame (a badge, or
+   an action registered as the record lands) widens the slot toward the
+   row's start, while every item already drawn keeps its place. The slot
+   runs in the direction opposite the page's, so its own start, the corner
+   the browser's layout-shift tracking follows, is the edge pinned to the
+   row's end, and the widening moves nothing the page counts as drawn. Its
+   items take the page's direction back, run in reverse to keep their
+   order, and the slot's push to the row's end is its own inline end. */
+.tm-page-header__title-row > .tm-page-header__end {
+  flex-direction: row-reverse;
+  margin-inline: 0 auto;
+  direction: rtl;
+}
+
+.tm-page-header__title-row > .tm-page-header__end:dir(rtl),
+.tm-page-header__title-row > .tm-page-header__end > :dir(ltr) {
+  direction: ltr;
+}
+
+.tm-page-header__title-row > .tm-page-header__end > :dir(rtl) {
+  direction: rtl;
+}
+
 .tm-page-header__extra:empty,
 .tm-page-header__end:empty {
   display: none;

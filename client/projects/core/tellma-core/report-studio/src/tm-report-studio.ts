@@ -26,7 +26,7 @@ import {
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { TmEntities, TmLaunchCache, TmPageActions, TmPermissions, TmTelemetry, TmUrls } from '@tellma/core';
-import { TmDetailsHeaderEnd } from '@tellma/core/details';
+import { ɵTmDetailsHeaderEnd } from '@tellma/core/details';
 import { type TmPathNode, TmPathPicker } from '@tellma/core/path-picker';
 import { TmBreakpoints } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
@@ -100,7 +100,7 @@ let nextId = 0;
     NgTemplateOutlet,
     RouterLink,
     TmButton,
-    TmDetailsHeaderEnd,
+    ɵTmDetailsHeaderEnd,
     TmIcon,
     TmMenu,
     TmOption,

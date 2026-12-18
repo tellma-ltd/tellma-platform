@@ -226,13 +226,6 @@ export class TmDetailsHeaderBand {
 }
 
 // @public
-export class TmDetailsHeaderEnd {
-    constructor();
-    static ɵdir: i0.ɵɵDirectiveDeclaration<TmDetailsHeaderEnd, "ng-template[tmDetailsHeaderEnd]", never, {}, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsHeaderEnd, never>;
-}
-
-// @public
 export class TmDetailsHost {
     constructor();
     readonly child: InputSignal<string | undefined>;
@@ -244,7 +237,7 @@ export class TmDetailsHost {
 }
 
 // @public
-export const TmDetailsKit: readonly [typeof TmDetailsCard, typeof TmDetailsCardSection, typeof TmField, typeof TmFieldEdit, typeof TmFieldView, typeof TmFieldGroup, typeof TmChildGrid, typeof TmChildFiles, typeof TmDetailsTabs, typeof TmDetailsTab, typeof TmDetailsTabContent, typeof TmDetailsAside, typeof TmDetailsAudit, typeof TmDetailsExtra, typeof TmDetailsTitleExtra, typeof TmDetailsHeaderEnd, typeof TmDetailsHeaderBand];
+export const TmDetailsKit: readonly [typeof TmDetailsCard, typeof TmDetailsCardSection, typeof TmField, typeof TmFieldEdit, typeof TmFieldView, typeof TmFieldGroup, typeof TmChildGrid, typeof TmChildFiles, typeof TmDetailsTabs, typeof TmDetailsTab, typeof TmDetailsTabContent, typeof TmDetailsAside, typeof TmDetailsAudit, typeof TmDetailsExtra, typeof TmDetailsTitleExtra, typeof TmDetailsHeaderBand];
 
 // @public
 export type TmDetailsMode = 'create' | 'edit' | 'view';

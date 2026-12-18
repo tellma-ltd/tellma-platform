@@ -53,7 +53,7 @@ export { TmDetailsTab, TmDetailsTabContent, TmDetailsTabs } from './src/tm-detai
 export { TM_DETAILS_SCOPE as ɵTM_DETAILS_SCOPE, type TmDetailsScope as ɵTmDetailsScope } from './src/tm-details-scope';
 export { TmDetailsAside, ɵTmDetailsAsideContent } from './src/tm-details-aside';
 export { TmDetailsAudit } from './src/tm-details-audit';
-export { TmDetailsExtra, type TmDetailsExtraContext, TmDetailsHeaderBand, TmDetailsHeaderEnd, TmDetailsTitleExtra } from './src/tm-details-extra';
+export { TmDetailsExtra, type TmDetailsExtraContext, TmDetailsHeaderBand, ɵTmDetailsHeaderEnd, TmDetailsTitleExtra } from './src/tm-details-extra';
 
 // --- Validation ---
 export {

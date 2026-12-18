@@ -374,7 +374,7 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /** The layout's title extras, which the frame renders after the badges, in registration order. */
   readonly titleExtras = signal<readonly TemplateRef<unknown>[]>([]);
 
-  /** The layout's header end, which the frame renders first in the title row's end slot; `null` for none. The kit's `tmDetailsHeaderEnd` sets it. */
+  /** The layout's header end, which the frame renders first in the title row's end slot; `null` for none. The internal `tmDetailsHeaderEnd` sets it. */
   readonly headerEnd = signal<TemplateRef<unknown> | null>(null);
 
   /** A page hatch's header band, which the frame renders below the compact header's title row; `null` for none. */

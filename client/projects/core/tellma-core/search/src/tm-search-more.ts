@@ -66,8 +66,17 @@ export interface ɵTmSearchMorePage {
     }
   `,
   template: `
+    <!-- The trigger is marked while the toolbar's own controls are folded into its menu, which a test harness reads. -->
     @if (items().length > 0) {
-      <button tmButton type="button" variant="ghost" data-tm-more [tmMenuTriggerFor]="more" [attr.aria-label]="label()">
+      <button
+        tmButton
+        type="button"
+        variant="ghost"
+        data-tm-more
+        [attr.data-tm-folded]="page().folded() ? '' : null"
+        [tmMenuTriggerFor]="more"
+        [attr.aria-label]="label()"
+      >
         <tm-icon [svg]="glyph" />
       </button>
     }

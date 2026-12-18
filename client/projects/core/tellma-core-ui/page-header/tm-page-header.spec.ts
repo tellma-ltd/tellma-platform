@@ -14,7 +14,7 @@ import { TmPageHeader } from './tm-page-header';
 @Component({
   imports: [TmPageHeader],
   template: `
-    <div [style.width.px]="width()">
+    <div [style.width.px]="width()" [attr.dir]="dir()">
       <tm-page-header>
         @if (back()) {
           <a tmPageBack href="/centers">Centers</a>
@@ -39,6 +39,7 @@ import { TmPageHeader } from './tm-page-header';
 })
 class Host {
   readonly width = signal(900);
+  readonly dir = signal<'ltr' | 'rtl'>('ltr');
   readonly back = signal(true);
   readonly title = signal('Jeddah sales');
   readonly grow = signal(false);
@@ -231,6 +232,37 @@ describe('tm-page-header', () => {
     expect(end().left).toBe(before.left);
     expect(end().width).toBe(before.width);
   });
+
+  for (const dir of ['ltr', 'rtl'] as const) {
+    it(`runs the title row's end slot against the page's direction (${dir}), so an arriving item leaves its start where it was, its items in order at the row's end`, async () => {
+      const { fixture, host, root } = await setup((page) => {
+        page.dir.set(dir);
+        page.showFirstEnd.set(false);
+      });
+      const slot = root.querySelector<HTMLElement>('.tm-page-header__title-row > .tm-page-header__end')!;
+      const row = root.querySelector('.tm-page-header__title-row')!.getBoundingClientRect();
+      // The slot's own start: its right edge while it runs right to left, else its left.
+      const start = (): number => (getComputedStyle(slot).direction === 'rtl' ? slot.getBoundingClientRect().right : slot.getBoundingClientRect().left);
+      expect(getComputedStyle(slot).direction).toBe(dir === 'ltr' ? 'rtl' : 'ltr');
+      const before = start();
+      expect(before).toBeCloseTo(dir === 'ltr' ? row.right : row.left, 0);
+
+      host.showFirstEnd.set(true);
+      await fixture.whenStable();
+      expect(start()).toBe(before);
+      // The items read in the page's direction, in their order, the last against the row's end.
+      const first = root.querySelector<HTMLElement>('.first-end')!;
+      const last = root.querySelector<HTMLElement>('.last-end')!;
+      expect(getComputedStyle(first).direction).toBe(dir);
+      if (dir === 'ltr') {
+        expect(first.getBoundingClientRect().right).toBeLessThan(last.getBoundingClientRect().left);
+        expect(last.getBoundingClientRect().right).toBeCloseTo(row.right, 0);
+      } else {
+        expect(first.getBoundingClientRect().left).toBeGreaterThan(last.getBoundingClientRect().right);
+        expect(last.getBoundingClientRect().left).toBeCloseTo(row.left, 0);
+      }
+    });
+  }
 
   it('lets the end slot take the free room while it holds an item meant to grow, which fills the room the title leaves', async () => {
     const { fixture, host, root } = await setup();

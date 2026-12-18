@@ -7,7 +7,7 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { Location } from '@angular/common';
 import type { SpyLocation } from '@angular/common/testing';
 import { ChangeDetectionStrategy, Component, computed, signal, type Provider, type Type, type WritableSignal } from '@angular/core';
-import { TestKey } from '@angular/cdk/testing';
+import { manualChangeDetection, TestKey } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -2050,6 +2050,43 @@ describe('TmSearchHost', () => {
       expect(await page.getView()).toBe('Grid');
       expect(await page.getGrid()).not.toBeNull();
       expect(reads(api)).toHaveLength(after);
+    });
+
+    it("refreshes through More's folded item from the page's harness", async () => {
+      const { api, page } = await open('/17/customers', { width: 'xs', customer: DECLARED });
+      await tmSettleUntil(() => host()?.querySelector('[data-tm-more][data-tm-folded]') != null, 'More loads folded');
+      const before = reads(api).length;
+      await page.refresh();
+      await tmSettleUntil(() => reads(api).length > before, 'Refresh reads again');
+    });
+
+    it("refuses to refresh while nothing is folded: before the first answer, More holds only the page's own actions", async () => {
+      // The first read is held until the test lets it answer.
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const width = signal<TmBreakpoint>('xs');
+      const rig = await tmEntityRig({ access: { isSystem: true }, customer: DECLARED, providers: [{ provide: TmBreakpoints, useValue: breakpoints(width) }] });
+      const respond = answer(customers(3));
+      rig.api.respond('customers/query', async (call: TmFakeApiCall) => {
+        await held;
+        return respond(call);
+      });
+      await rig.router.navigateByUrl('/17/customers');
+      await tmSettleUntil(() => host()?.querySelector('[data-tm-more]') != null, "More loads with the page's own actions");
+      // The held read keeps the page from settling, so the harness reads it as it stands.
+      await manualChangeDetection(async () => {
+        const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSearchPageHarness);
+        expect(await page.hasRefreshButton()).toBe(false);
+        const before = rig.api.calls().length;
+
+        await expect(page.refresh()).rejects.toThrow('The search page shows no Refresh.');
+        // No item of the page's own ran in its place.
+        expect(rig.api.calls()).toHaveLength(before);
+      });
+      release();
+      await tmSettleUntil(settled, 'the first answer lands');
     });
 
     it('shows them on the row again from sm up', async () => {

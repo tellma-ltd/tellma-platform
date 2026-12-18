@@ -425,9 +425,10 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       background: transparent;
     }
 
-    /* The title's placeholder sits on the title's line, so the h1 keeps one full line's height until the title lands. It
-       outweighs the skeleton's own line display, which would make the h1 as short as its bar. */
-    h1 .tm-details__title-skeleton {
+    /* The title's placeholder sits on the title's line, so the h1 keeps one full line's height until the title lands. Its
+       selector outweighs the skeleton's own encapsulated line display (its shape attribute and its host attribute), which
+       would make the h1 as short as its bar. */
+    h1 .tm-details__title-skeleton[data-shape] {
       display: inline-flex;
       vertical-align: middle;
     }

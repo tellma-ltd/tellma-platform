@@ -644,7 +644,9 @@ function moreInset(page: Page): Promise<number> {
     if (more === undefined) {
       throw new Error("The action bar's view draws no More actions trigger.");
     }
-    return getComputedStyle(slot).direction === 'rtl'
+    // The row's direction is the page's: the slot itself runs against it, so that its start is
+    // the edge pinned to the row's end.
+    return getComputedStyle(slot.parentElement!).direction === 'rtl'
       ? more.left - box.left
       : box.right - more.right;
   }, CODED_HEADER_BOXES[1]);
