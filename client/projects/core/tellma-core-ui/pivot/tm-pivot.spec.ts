@@ -475,17 +475,28 @@ describe('tm-pivot', () => {
   });
 
   describe('windowing', () => {
-    it('renders the rows the viewport shows, gaps standing in for the rest', async () => {
-      const { pivot, element } = await setup((h) =>
+    it('renders a window of the rows the viewport shows, of a fixed length, gaps standing in for the rest', async () => {
+      const { fixture, pivot, element, scroller } = await setup((h) =>
         h.model.set(cube({ rows: flat(1000, 'Row'), columns: flat(3, 'Column') }).model),
       );
+      // 420px − two 30px header rows leaves twelve rows; one more for the part
+      // rows at the edges, and four of overscan each side, wherever it starts.
+      const length = 12 + 1 + 2 * 4;
       const labels = await pivot.getRowLabels();
-      // 420px − two 30px header rows leaves twelve rows; four more of overscan.
       expect(labels[0]).toBe('Row 1');
-      expect(labels.length).toBeGreaterThanOrEqual(12);
-      expect(labels.length).toBeLessThanOrEqual(12 + 4 + 1);
+      expect(labels).toHaveLength(length);
       const gap = element.querySelector<HTMLElement>('tbody .tm-pivot__gap')!;
-      expect(gap.getBoundingClientRect().height).toBe((1000 - labels.length) * 30);
+      expect(gap.getBoundingClientRect().height).toBe((1000 - length) * 30);
+      for (const top of [15, 400 * 30 + 7, 1000 * 30]) {
+        scrollTo(scroller, { top });
+        await settle(fixture);
+        // The active row (the first, by default) rides along once scrolled away.
+        const rendered = await pivot.getRowLabels();
+        expect(rendered.filter((label) => label !== 'Row 1')).toHaveLength(
+          top === 15 ? length - 1 : length,
+        );
+      }
+      expect((await pivot.getRowLabels()).at(-1)).toBe('Row 1000');
     });
 
     it('keeps the active row rendered when it scrolls away', async () => {
@@ -519,6 +530,195 @@ describe('tm-pivot', () => {
       const texts = renderedTexts(element);
       expect(texts).toContain('1/36/0');
       expect(texts).not.toContain('1/1/0');
+    });
+  });
+
+  describe('element reuse', () => {
+    /** The rendered body rows' elements, in order. */
+    function rowElements(element: HTMLElement): HTMLElement[] {
+      return [...element.querySelectorAll<HTMLElement>('tbody tr[role="row"]')];
+    }
+
+    /**
+     * Checks that every rendered body row shows its own row of a flat cube
+     * with one header row and one attribute: its index, label and look, and
+     * each value cell its own text and place.
+     */
+    function expectTrue(element: HTMLElement): void {
+      for (const row of rowElements(element)) {
+        const logical = Number(row.getAttribute('aria-rowindex')) - 1;
+        const id = logical;
+        expect(row.getAttribute('aria-posinset')).toBe(String(id));
+        const header = row.querySelector<HTMLElement>('[role="rowheader"]')!;
+        expect(header.dataset['r']).toBe(String(logical));
+        expect(header.textContent!.trim()).toBe(`Row ${id}`);
+        for (const cell of row.querySelectorAll<HTMLElement>('td.tm-pivot__value')) {
+          const column = Number(cell.dataset['c']);
+          expect(cell.dataset['r']).toBe(String(logical));
+          expect(cell.getAttribute('aria-colindex')).toBe(String(column + 1));
+          expect(cell.textContent!.trim()).toBe(`${id}/${column - 1}/0`);
+        }
+      }
+    }
+
+    it('re-binds the row elements a scroll takes out to the rows it brings in, each true to its row', async () => {
+      const { fixture, element, scroller } = await setup((h) =>
+        h.model.set(
+          cube({ rows: flat(1000, 'Row'), columns: flat(3, 'Column'), columnLevelLabels: [] })
+            .model,
+        ),
+      );
+      // Away from the top, the active row (the first, by default) rides along on an element of its own.
+      scrollTo(scroller, { top: 100 * 30 });
+      await settle(fixture);
+      const first = new Set(rowElements(element));
+      // A screen at a time both ways, a part row, and jumps to the far end and back.
+      for (const top of [113 * 30, 126 * 30 + 11, 113 * 30, 600 * 30, 1000 * 30, 50 * 30]) {
+        scrollTo(scroller, { top });
+        await settle(fixture);
+        const rows = rowElements(element);
+        expect(rows).toHaveLength(first.size);
+        expect(rows.every((row) => first.has(row))).toBe(true);
+        expectTrue(element);
+      }
+    });
+
+    it('re-binds the cells and one-column headers of the columns a sideways scroll takes out', async () => {
+      const { fixture, element, scroller } = await setup((h) =>
+        h.model.set(
+          cube({ rows: flat(5, 'Row'), columns: flat(300, 'Column'), columnLevelLabels: [] }).model,
+        ),
+      );
+      const cells = (): HTMLElement[] => [
+        ...element.querySelectorAll<HTMLElement>('td.tm-pivot__value'),
+      ];
+      const headers = (): HTMLElement[] => [
+        ...element.querySelectorAll<HTMLElement>(
+          'th[role="columnheader"][data-c]:not([data-c="0"]):not([data-c="1"])',
+        ),
+      ];
+      const firstCells = new Set(cells());
+      const firstHeaders = new Set(headers());
+      for (const left of [10 * 112, 25 * 112 + 37, 150 * 112, 300 * 112, 0]) {
+        scrollTo(scroller, { left });
+        await settle(fixture);
+        expect(cells()).toHaveLength(firstCells.size);
+        expect(cells().every((cell) => firstCells.has(cell))).toBe(true);
+        expect(headers().every((header) => firstHeaders.has(header))).toBe(true);
+        expectTrue(element);
+        for (const header of headers()) {
+          expect(header.textContent!.trim()).toBe(`Column ${Number(header.dataset['c']) - 1}`);
+        }
+      }
+    });
+
+    /** Renders a tall, wide cube scrolled to row 500, with focus on the value cell at row 505, column 4. */
+    async function focusedCube() {
+      const fixtureSet = await setup((h) =>
+        h.model.set(
+          cube({ rows: flat(1000, 'Row'), columns: flat(300, 'Column'), columnLevelLabels: [] })
+            .model,
+        ),
+      );
+      scrollTo(fixtureSet.scroller, { top: 500 * 30 });
+      await settle(fixtureSet.fixture);
+      const focused = cellAt(fixtureSet.element, 505, 4);
+      focused.focus();
+      await settle(fixtureSet.fixture);
+      const blurs = vi.fn();
+      focused.addEventListener('focusout', blurs);
+      return { ...fixtureSet, focused, blurs };
+    }
+
+    /** Checks that focus is on the same element, still the active cell at row 505, column 4. */
+    function expectFocusKept(element: HTMLElement, focused: HTMLElement): void {
+      expect(document.activeElement).toBe(focused);
+      expect(focused.dataset['r']).toBe('505');
+      expect(focused.dataset['c']).toBe('4');
+      expect(focused.textContent!.trim()).toBe('505/3/0');
+      expect(focused.tabIndex).toBe(0);
+      expect(element.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+    }
+
+    it('never moves the focused element while scrolls of a screen re-bind every other element', async () => {
+      const { fixture, element, scroller, focused, blurs } = await focusedCube();
+      // A screen at a time down past it, back over it and up past it, then sideways past its column and back.
+      const steps = [
+        ...[513, 526, 539, 552, 539, 526, 513, 500, 487, 474, 461, 474, 487].map((row) => ({
+          top: row * 30,
+        })),
+        ...[8, 16, 24, 32, 24, 16, 8, 0].map((column) => ({ left: column * 112 })),
+      ];
+      for (const offsets of steps) {
+        scrollTo(scroller, offsets);
+        await settle(fixture);
+        expectFocusKept(element, focused);
+      }
+      expect(blurs).not.toHaveBeenCalled();
+    });
+
+    it('gives focus back to the active cell when a jump across it moves its element', async () => {
+      const { fixture, element, scroller, focused } = await focusedCube();
+      // Jumps that carry the window from one side of it to the other, both ways and sideways too.
+      for (const offsets of [
+        { top: 0 },
+        { top: 900 * 30 },
+        { top: 10 * 30, left: 150 * 112 },
+        { top: 700 * 30, left: 0 },
+      ]) {
+        scrollTo(scroller, offsets);
+        await settle(fixture);
+        expectFocusKept(element, focused);
+      }
+    });
+
+    it('moves focus to another element when the active cell moves to a row a render brings in', async () => {
+      const { fixture, element, pivot, scroller } = await setup((h) =>
+        h.model.set(
+          cube({ rows: flat(1000, 'Row'), columns: flat(3, 'Column'), columnLevelLabels: [] })
+            .model,
+        ),
+      );
+      await pivot.press('ArrowDown');
+      const before = document.activeElement as HTMLElement;
+      expect(before.dataset['r']).toBe('2');
+      // Scrolled away, the active row rides outside the window.
+      scrollTo(scroller, { top: 500 * 30 });
+      await settle(fixture);
+      expect(document.activeElement).toBe(before);
+      const focusins = vi.fn();
+      element.addEventListener('focusin', focusins);
+      // Row 3 comes in as row 2 leaves: row 2's element, which held focus, is not re-bound to it in place.
+      await pivot.press('ArrowDown');
+      await settle(fixture);
+      const after = document.activeElement as HTMLElement;
+      expect(after).not.toBe(before);
+      expect(before.isConnected).toBe(false);
+      expect(after.dataset['r']).toBe('3');
+      expect(after.textContent!.trim()).toBe('Row 3');
+      expect(focusins).toHaveBeenCalled();
+    });
+
+    it('drops the tooltip and description of a cell whose element a scroll re-binds to another cell', async () => {
+      const { fixture, element, scroller } = await setup((h) =>
+        h.model.set(
+          cube({
+            rows: flat(1000, 'Row'),
+            columns: flat(3, 'Column'),
+            columnLevelLabels: [],
+            activatable: (_, column) => column !== 2,
+          }).model,
+        ),
+      );
+      const cell = cellAt(element, 3, 3);
+      expect(cell.classList).toContain('tm-pivot__value--refused');
+      cell.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+      expect(cell.getAttribute('aria-describedby')).not.toBeNull();
+      scrollTo(scroller, { top: 300 * 30 });
+      await settle(fixture);
+      expect(cell.isConnected).toBe(true);
+      expect(cell.dataset['r']).not.toBe('3');
+      expect(cell.getAttribute('aria-describedby')).toBeNull();
     });
   });
 

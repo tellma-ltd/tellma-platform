@@ -5,7 +5,13 @@
 
 import type { TmPivotMember } from '../tm-pivot-types';
 import { ɵtmPivotAxis, ɵtmPivotColumns } from './pivot-layout';
-import { ɵtmPivotHeaderPieces, ɵtmPivotPlace, ɵtmPivotSegments } from './pivot-window';
+import {
+  ɵtmPivotHeaderPieces,
+  ɵtmPivotPlace,
+  ɵtmPivotSegmentKeys,
+  ɵtmPivotSegments,
+  ɵtmPivotSpan,
+} from './pivot-window';
 
 /** A segment list as a compact string: `3` for an item, `[3,7)` for a gap. */
 function show(segments: ReturnType<typeof ɵtmPivotSegments>): string {
@@ -33,6 +39,62 @@ describe('ɵtmPivotSegments', () => {
   });
 });
 
+describe('ɵtmPivotSpan', () => {
+  it('keeps its length from its start', () => {
+    expect(ɵtmPivotSpan(3, 5, 100)).toEqual({ start: 3, end: 8 });
+    expect(ɵtmPivotSpan(0, 5, 100)).toEqual({ start: 0, end: 5 });
+  });
+
+  it('reaches back at the axis’ end, so it keeps its length', () => {
+    expect(ɵtmPivotSpan(97, 5, 100)).toEqual({ start: 95, end: 100 });
+    expect(ɵtmPivotSpan(120, 5, 100)).toEqual({ start: 95, end: 100 });
+  });
+
+  it('holds the whole axis when the axis is shorter', () => {
+    expect(ɵtmPivotSpan(2, 5, 3)).toEqual({ start: 0, end: 3 });
+    expect(ɵtmPivotSpan(0, 5, 0)).toEqual({ start: 0, end: 0 });
+  });
+});
+
+describe('ɵtmPivotSegmentKeys', () => {
+  /** Item `i` holds lane `100 + i`. */
+  const lane = (index: number): number => 100 + index;
+
+  it('keys an item by its lane and a gap by its place', () => {
+    expect(ɵtmPivotSegmentKeys(ɵtmPivotSegments(3, 5, 10, null), 'r', lane)).toEqual([
+      'gl',
+      'r103',
+      'r104',
+      'gt',
+    ]);
+    expect(ɵtmPivotSegmentKeys(ɵtmPivotSegments(5, 7, 10, 1), 'c', lane)).toEqual([
+      'gl',
+      'c101',
+      'gm',
+      'c105',
+      'c106',
+      'gt',
+    ]);
+  });
+
+  it('keys the gap between the outlier and the window as between, wherever it starts', () => {
+    // The outlier first on the axis: no gap before it, so the next gap is the one between.
+    expect(ɵtmPivotSegmentKeys(ɵtmPivotSegments(5, 7, 10, 0), 'r', lane)).toEqual([
+      'r100',
+      'gm',
+      'r105',
+      'r106',
+      'gt',
+    ]);
+    expect(ɵtmPivotSegmentKeys(ɵtmPivotSegments(0, 2, 10, 9), 'r', lane)).toEqual([
+      'r100',
+      'r101',
+      'gm',
+      'r109',
+    ]);
+  });
+});
+
 describe('ɵtmPivotPlace', () => {
   const segments = ɵtmPivotSegments(4, 6, 10, 1);
 
@@ -57,7 +119,7 @@ describe('ɵtmPivotHeaderPieces', () => {
 
   it('places every header over a full window', () => {
     const pieces = ɵtmPivotHeaderPieces(columns, ɵtmPivotSegments(0, columns.dataCount, columns.dataCount, null));
-    expect(pieces[0].map((piece) => (piece.kind === 'cell' ? piece.cell.key : piece.key))).toEqual([
+    expect(pieces[0].map((piece) => (piece.kind === 'cell' ? piece.cell.key : '_'))).toEqual([
       'g1',
       's1',
       'g2',
@@ -65,7 +127,7 @@ describe('ɵtmPivotHeaderPieces', () => {
       't',
     ]);
     // The second row holds the children; the subtotals and the total span down into it.
-    expect(pieces[1].map((piece) => (piece.kind === 'cell' ? piece.cell.key : piece.key))).toEqual([
+    expect(pieces[1].map((piece) => (piece.kind === 'cell' ? piece.cell.key : '_'))).toEqual([
       'm11',
       'm12',
       'm13',

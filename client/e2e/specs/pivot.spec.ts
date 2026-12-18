@@ -299,15 +299,12 @@ test.describe('the large cube', () => {
   // §16, spec 0023 §12's tiles row). Each step is also timed, from a page evaluation before the
   // wheel to the second animation frame after it, and recorded with the harness's own floor for
   // the triage only: that time holds two protocol round trips and up to two frame intervals
-  // besides the scroll's own work, so it bounds nothing.
+  // besides the scroll's own work, so it bounds nothing. The long tasks seen are recorded too,
+  // so a run that passes still says how close it came.
   //
-  // Quarantined: on a local Windows run against the production build, 2 runs of 10 saw long
-  // tasks, one of 51 ms in one run and six of 52 to 74 ms in the other. A trace puts such a task in
-  // one frame after a wheel: the framework's change detection in an animation-frame callback
-  // (about 20 to 27 ms under tracing), then the style, layout, paint and pre-paint of the cube's
-  // newly rendered window. That is the product's own work, so the limit stays at 50 ms and the
-  // test stays quarantined until the frame is cheaper.
-  test('@perf @nightly @quarantine scrolling the large cube runs no long task over 50 ms', async ({
+  // A wheel step's frame is the pivot re-binding the row and cell elements of the rows and
+  // columns it brings in (it creates none), then the style, layout and paint of what they show.
+  test('@perf @nightly scrolling the large cube runs no long task over 50 ms', async ({
     page,
     browserName,
   }) => {
@@ -335,7 +332,7 @@ test.describe('the large cube', () => {
       times.sort((a, b) => a - b);
       test.info().annotations.push({
         type,
-        description: times.map((time) => time.toFixed(1)).join(', '),
+        description: times.length === 0 ? 'none' : times.map((time) => time.toFixed(1)).join(', '),
       });
     };
 
@@ -377,6 +374,10 @@ test.describe('the large cube', () => {
       return probe.tmLongTasks.filter((task) => task.start >= probe.tmScrollStart);
     });
     record('scroll steps, for information (ms, sorted)', steps);
+    record(
+      'long tasks while scrolling (ms, sorted)',
+      longTasks.map((task) => task.duration),
+    );
 
     // Section: the harness's own floor on this machine, recorded and not asserted: the same timing
     // with no input, and with a wheel over a corner of the page the pivot does not scroll. It runs

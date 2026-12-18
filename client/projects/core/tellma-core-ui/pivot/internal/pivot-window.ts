@@ -14,6 +14,42 @@ export type ɵTmPivotSegment =
   | { readonly kind: 'gap'; readonly from: number; readonly to: number };
 
 /**
+ * A window of a fixed length over an axis of `count` items, from `start`
+ * where it can: at the axis' end it reaches back so it keeps its length.
+ * A window whose length changed from one render to the next would create
+ * or destroy a row or column element where a re-bind does.
+ */
+export function ɵtmPivotSpan(
+  start: number,
+  length: number,
+  count: number,
+): { readonly start: number; readonly end: number } {
+  const from = Math.max(0, Math.min(start, count - length));
+  return { start: from, end: Math.min(count, from + length) };
+}
+
+/**
+ * Each segment's track key: an item's is its lane under `prefix`, so a
+ * row or column keeps its element while it stays rendered; a gap's is its
+ * place, `gl` before every item, `gt` after every item and `gm` between
+ * two (there is at most one: between the outlier and the window), so a
+ * gap never takes another gap's element because its offsets moved.
+ */
+export function ɵtmPivotSegmentKeys(
+  segments: readonly ɵTmPivotSegment[],
+  prefix: string,
+  laneOf: (index: number) => number,
+): readonly string[] {
+  const last = segments.length - 1;
+  return segments.map((segment, position) => {
+    if (segment.kind === 'item') {
+      return `${prefix}${laneOf(segment.index)}`;
+    }
+    return position === 0 ? 'gl' : position === last ? 'gt' : 'gm';
+  });
+}
+
+/**
  * The rendered stretches of an axis of `count` items: the window
  * `[start, end)`, plus one outlier kept rendered outside it (the active
  * row or column, so focus never lands on a removed element), with a gap
@@ -95,7 +131,7 @@ export type ɵTmPivotHeaderPiece =
       readonly cell: ɵTmPivotHeaderCell;
       readonly placement: ɵTmPivotPlacement;
     }
-  | { readonly kind: 'spacer'; readonly key: string; readonly placement: ɵTmPivotPlacement };
+  | { readonly kind: 'spacer'; readonly placement: ɵTmPivotPlacement };
 
 /**
  * The header rows' data-side pieces, row by row: the cells that start on
@@ -138,7 +174,7 @@ export function ɵtmPivotHeaderPieces(
       while (position < segments.length && occupied[position] === 0) {
         position++;
       }
-      pieces.push({ kind: 'spacer', key: `x${row}.${from}`, placement: { first: from, span: position - from } });
+      pieces.push({ kind: 'spacer', placement: { first: from, span: position - from } });
     }
     while (next < starting.length) {
       pieces.push(starting[next++]);
