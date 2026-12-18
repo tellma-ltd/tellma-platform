@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-560 — PC-FB29 lands on its dispatch despite the Windows job's time limit (2026-12-18)
+
+- PC-FB29's integrate CI 50307993382 passed, including the new acme-dev-server job. Its nightly dispatch 50301970049 (on fix1 8e6cd076) passed every Linux job; acme-e2e-windows was cancelled at its 75 min limit at test 935 of 990, with no failure among the 885 that passed.
+- Every test the batch touched ran and passed in the dispatch: admin-keyboard:281 (chromium and chromium-ar, both OSes), multi-tab-polling:89 and hidden-leader-soak:45 on Windows, tenant-shell:168, attention-assignments:122 and the multi-tab specs on Windows (no socket hang up in any log), the warm-launch report tests across engines on Linux. So D-553's condition holds and PC-FB29 lands (4923b68c, a fast-forward).
+- The Windows job's length is not this batch's regression (the soak has run there since PC-FB20; 50257306911 took 59.8 min) but it is now over the limit: PC-F262 owns it, and the next platform-core nightly is read for it.
+
 ## D-559 — PC-FB30 carries two items; PC-F251 waits for a quiet machine (2026-12-18)
 
 - After PC-FB25 landed (65c30f72), the open fix rows not in a batch are: watched rows waiting on a sighting (PC-F158, F203, F246, F252, F253, F255, F257), rows gated on a release or a date (PC-F90, F104, F248, F249), PC-F223 (lift after two clean nightlies), rows for Ahmad (PC-F170, F256), PC-F251 (a batch of its own, measured on an idle machine, D-554), and PC-F168 and PC-F188.
