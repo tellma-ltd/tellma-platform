@@ -45,7 +45,7 @@ interface TellmaCore {
 /** The members of @tellma/core/config-check this process calls. */
 interface TellmaConfigCheck {
   /** Checks the Tellma configuration against the emitted metadata and string packs. */
-  readonly tmCheckAppConfig: (config: unknown, metadata: unknown, entities: unknown, strings: unknown) => readonly unknown[];
+  readonly tmCheckAppConfig: (config: unknown, metadata: unknown, entities: unknown, strings: unknown) => Promise<readonly unknown[]>;
 }
 
 /** Reads and parses a JSON file. */
@@ -79,7 +79,7 @@ try {
     } else {
       // --- The check, with the string packs for the key-collision rule ---
       const strings = Object.fromEntries(Object.entries(request.strings).map(([code, file]) => [code, readJson(file)]));
-      answer({ problems: check.tmCheckAppConfig(config, readJson(request.core), readJson(request.entities), strings) });
+      answer({ problems: await check.tmCheckAppConfig(config, readJson(request.core), readJson(request.entities), strings) });
     }
   }
 } catch (error) {

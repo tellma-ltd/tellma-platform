@@ -5,11 +5,14 @@
 
 import { TestBed } from '@angular/core/testing';
 
+import { tmFeature } from '../declarations/tm-feature';
+import { tmEntity } from './tm-entity-declaration';
 import { tmEntityDocs, tmEntityRig } from './tm-entity.testing.util';
 
 // The entity registry over the server's recorded model: descriptors gated by
 // the tenant's languages and labelled in the user's, named enums, and paths
-// read against the model, before and after the Entities chunk loads.
+// read against the model, and the declarations' lazy parts, before and
+// after the Entities chunk loads.
 
 describe('TmEntities', () => {
   afterEach(() => TestBed.resetTestingModule());
@@ -136,6 +139,22 @@ describe('TmEntities', () => {
       await entities.load();
       expect(entities.loaded()).toBe(true);
       expect(entities.get('acme.Customer').property('Code')?.type).toBe('string');
+    });
+
+    it('give the eager declaration before the load, and the whole one, lazy parts included, after it', async () => {
+      const lazyPart = tmEntity('acme.Customer', { orderBy: 'Code', columns: ['Code'] });
+      const { entities } = await tmEntityRig({
+        load: false,
+        features: [tmFeature({ key: 'beta', overrides: [tmEntity('acme.Customer', { icon: 'users', lazy: () => Promise.resolve({ default: lazyPart }) })] })],
+      });
+
+      expect(entities.declaration('acme.Customer')?.['icon']).toBe('users');
+      expect(entities.declaration('acme.Customer')?.['orderBy']).toBeUndefined();
+
+      await entities.load();
+      expect(entities.declaration('ACME.customer')).toEqual(expect.objectContaining({ icon: 'users', orderBy: 'Code', columns: ['Code'] }));
+      expect(entities.declaration('acme.Customer')?.['lazy']).toBeUndefined();
+      expect(entities.get('acme.Customer').declaration['orderBy']).toBe('Code');
     });
 
     it('keep no model when the app ends while the chunk loads', async () => {

@@ -20,7 +20,10 @@ import { creditExposureReport } from './reports/credit-exposure.report';
  * Acme's manager among their columns and in their layout; the Invoicing
  * settings tab's own body, with the next invoice number; and the launcher's
  * bucket of matching sales invoices; and the credit exposure report, a
- * coded report the server declares, placed in the Sales section.
+ * coded report the server declares, placed in the Sales section. What no
+ * first frame reads (the search pages' columns, tiles, filters and tabs,
+ * the actions and the form's rules) is each entity's lazy part, in
+ * acme.parts.ts, which loads with the entity metadata.
  */
 export const acmeFeature = tmFeature({
   key: 'acme',
@@ -33,44 +36,18 @@ export const acmeFeature = tmFeature({
       section: 'sales',
       order: 10,
       synonymsKey: 'Acme_Customer_Plural_Synonyms',
-      // --- The search page: an enum, a cacheable navigation and a decimal drawn by its own cell, which loads with the page ---
-      columns: [
-        'Code',
-        'Name',
-        'CustomerType',
-        'Currency',
-        { path: 'CreditLimit', display: () => import('./customers/credit-cell') },
-        'IsActive',
-      ],
-      orderBy: 'Code',
-      tile: { image: 'Image', title: 'Name', subtitle: 'Code', badge: 'IsActive' },
-      // The Filters popup's credit band (x.credit=none|high) and its created-by-me switch (x.mine=1).
-      filters: [
-        {
-          key: 'credit',
-          labelKey: 'Acme_Customer_Credit',
-          options: [
-            { value: 'none', labelKey: 'Acme_Customer_Credit_None', queryex: 'CreditLimit = 0' },
-            { value: 'high', labelKey: 'Acme_Customer_Credit_High', queryex: 'CreditLimit >= 500000' },
-          ],
-        },
-        { key: 'mine', labelKey: 'Acme_Customer_CreatedByMe', queryex: 'CreatedById = me()' },
-      ],
-      // --- The layout and the form's own rules load with the first customer's page, each in a chunk of its own ---
+      // --- The layout loads with the first customer's page, in a chunk of its own ---
       details: () => import('./customers/customer-details'),
-      validate: () => import('./customers/customer-rules'),
+      // --- The search page's columns, tiles and filters, and the form's own rules, load with the entity metadata ---
+      lazy: () => import('./acme.parts').then((parts) => parts.acmeCustomersPart),
     }),
-    // The search page's tabs: every invoice, the default, which the URL omits; then the open ones (tab=open).
     tmEntity('acme.SalesInvoice', {
       section: 'sales',
       order: 20,
-      tabs: [
-        { key: 'all', labelKey: 'Acme_SalesInvoice_TabAll' },
-        { key: 'open', labelKey: 'Acme_SalesInvoice_TabOpen', queryex: 'IsClosed = false' },
-      ],
-      // --- The layout loads with the first invoice's page; Close shows on its toolbar ---
+      // --- The layout loads with the first invoice's page ---
       details: () => import('./invoices/sales-invoice-details'),
-      actions: [{ name: 'close', button: true, icon: 'circle-check' }],
+      // --- The search page's tabs and the Close action load with the entity metadata ---
+      lazy: () => import('./acme.parts').then((parts) => parts.acmeSalesInvoicesPart),
     }),
   ],
   pages: [
@@ -81,11 +58,11 @@ export const acmeFeature = tmFeature({
       section: 'financials',
     }),
   ],
-  // --- The GL module's centers, patched: Acme's manager among the columns, and its own layout, which loads with the page ---
+  // --- The GL module's centers, patched: its own layout, which loads with the page, and Acme's manager among the columns ---
   overrides: [
     tmEntity('gl.Center', {
-      columns: ['Code', 'Name', 'CenterType', 'Manager', 'IsActive'],
       details: () => import('./centers/my-center-details'),
+      lazy: () => import('./acme.parts').then((parts) => parts.acmeCentersPart),
     }),
   ],
   // --- The coded reports' launcher placements: the credit exposure report under Sales ---

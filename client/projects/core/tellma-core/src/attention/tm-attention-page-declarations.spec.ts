@@ -9,14 +9,15 @@ import { TmFakeApi, tmTestMetadata } from '@tellma/core-testing';
 import { TmApi } from '../api/tm-api';
 import { TM_CORE_FEATURE } from '../declarations/tm-core-feature';
 import { ɵtmMergeAppDeclarations } from '../declarations/tm-merge';
-import type { TmSearchPageActionDeclaration } from '../entity/tm-entity-declaration';
+import type { TmEntityDeclaration, TmSearchPageActionDeclaration } from '../entity/tm-entity-declaration';
 import { tmAssignments } from './tm-assignments-page-declaration';
+import { tmAssignmentsPart, tmJobsPart, tmNotificationsPart } from './tm-attention-entity-parts';
 import { tmJobs, tmNotificationOpen, tmNotifications } from './tm-attention-page-declarations';
 
 // The core feature's attention pages as the merge sees them: Jobs under
 // Administration, Notifications search-only with its open route and the inbox
-// verbs' writes, the job actions' rules, and Assignments held back until the
-// server composes its entity.
+// verbs' writes, the job actions' rules, and Assignments; all but the
+// launcher places and the layouts in the declarations' lazy parts.
 
 /** An entity's declared member. */
 function member(entity: object, name: string): unknown {
@@ -24,12 +25,14 @@ function member(entity: object, name: string): unknown {
 }
 
 describe("the core feature's attention pages", () => {
-  it('merge with the platform metadata with no problem', () => {
+  it('merge with the platform metadata with no problem, each lazy part loading into its whole declaration', async () => {
     const result = ɵtmMergeAppDeclarations([], tmTestMetadata());
+    const whole = (name: string): Promise<TmEntityDeclaration> => (result.declarations.entities.get(name)!['lazy'] as () => Promise<TmEntityDeclaration>)();
 
     expect(result.problems).toEqual([]);
-    expect(result.declarations.entities.get('core.Notification')).toBe(tmNotifications);
-    expect(result.declarations.entities.get('core.Job')).toBe(tmJobs);
+    expect(await whole('core.Notification')).toEqual({ ...tmNotificationsPart });
+    expect(await whole('core.Job')).toEqual({ ...tmJobs, ...tmJobsPart, lazy: undefined });
+    expect(await whole('core.Assignment')).toEqual({ ...tmAssignmentsPart });
     expect(result.declarations.pages.map((page) => page.path)).toContain('notifications/:id/open');
   });
 
@@ -41,22 +44,22 @@ describe("the core feature's attention pages", () => {
   });
 
   it("give the Notifications page its Unread tab, its inbox verbs and its rows' open route", () => {
-    expect(member(tmNotifications, 'tabs')).toEqual([
+    expect(member(tmNotificationsPart, 'tabs')).toEqual([
       { key: 'all', labelKey: 'Core_Notification_Tab_All' },
       { key: 'unread', labelKey: 'Core_Notification_Tab_Unread', queryex: 'ReadAt is null' },
     ]);
-    const actions = member(tmNotifications, 'pageActions') as readonly Readonly<Record<string, unknown>>[];
+    const actions = member(tmNotificationsPart, 'pageActions') as readonly Readonly<Record<string, unknown>>[];
     expect(actions.map((action) => [action['id'], action['icon'] ?? null, action['selection'] ?? false, action['destructive'] ?? false])).toEqual([
       ['attention.notifications.read-all', 'check-check', false, false],
       ['attention.notifications.clear-read', null, false, true],
       ['attention.notifications.read', 'check', true, false],
       ['attention.notifications.clear', null, true, true],
     ]);
-    expect(member(tmNotifications, 'rowLink')).toBeTypeOf('function');
+    expect(member(tmNotificationsPart, 'rowLink')).toBeTypeOf('function');
   });
 
   it("show the Notifications page's rendered text in a column that neither sorts nor filters", () => {
-    const columns = member(tmNotifications, 'columns') as readonly (string | Readonly<Record<string, unknown>>)[];
+    const columns = member(tmNotificationsPart, 'columns') as readonly (string | Readonly<Record<string, unknown>>)[];
     const type = columns.find((column) => typeof column === 'object' && column['path'] === 'Type') as Readonly<Record<string, unknown>>;
     expect(type['display']).toBeTypeOf('function');
     expect(type['queryable']).toBe(false);
@@ -68,7 +71,7 @@ describe("the core feature's attention pages", () => {
     for (const route of ['inbox/read-all', 'inbox/clear-read', 'inbox/read', 'inbox/clear']) {
       api.respond(route, {});
     }
-    const actions = member(tmNotifications, 'pageActions') as readonly TmSearchPageActionDeclaration[];
+    const actions = member(tmNotificationsPart, 'pageActions') as readonly TmSearchPageActionDeclaration[];
     const refresh = vi.fn();
     const search = { refresh } as unknown as Parameters<TmSearchPageActionDeclaration['run']>[0];
 
@@ -87,7 +90,7 @@ describe("the core feature's attention pages", () => {
   });
 
   it('let Stop always confirm, Resume show for a held job alone, and the layout own Confirm', () => {
-    const actions = member(tmJobs, 'actions') as readonly Readonly<Record<string, unknown>>[];
+    const actions = member(tmJobsPart, 'actions') as readonly Readonly<Record<string, unknown>>[];
     const byName = new Map(actions.map((action) => [String(action['name']), action]));
     const resume = byName.get('resume')?.['visible'] as (job: object) => boolean;
     const confirm = byName.get('confirm')?.['visible'] as (job: object) => boolean;
@@ -100,14 +103,14 @@ describe("the core feature's attention pages", () => {
   });
 
   it('declare the inbox and the jobs volatile, so a return to either page reads it again', () => {
-    expect(member(tmNotifications, 'volatile')).toBe(true);
-    expect(member(tmJobs, 'volatile')).toBe(true);
+    expect(member(tmNotificationsPart, 'volatile')).toBe(true);
+    expect(member(tmJobsPart, 'volatile')).toBe(true);
   });
 
   it('join the Assignments page to the core feature with its tabs, leaving the tray actions out of pages', () => {
     expect(TM_CORE_FEATURE.entities).toContain(tmAssignments);
-    expect(member(tmAssignments, 'actions')).toEqual([{ name: 'summary' }, { name: 'seen' }]);
-    expect(member(tmAssignments, 'tabs')).toEqual([
+    expect(member(tmAssignmentsPart, 'actions')).toEqual([{ name: 'summary' }, { name: 'seen' }]);
+    expect(member(tmAssignmentsPart, 'tabs')).toEqual([
       { key: 'to-me', labelKey: 'Core_Assignment_Tab_ToMe', queryex: "AssigneeId = me() and State = 'Open'" },
       { key: 'by-me', labelKey: 'Core_Assignment_Tab_ByMe', queryex: "AssignedById = me() and AssigneeId != me() and State = 'Open'" },
       { key: 'all', labelKey: 'Core_Assignment_Tab_All' },

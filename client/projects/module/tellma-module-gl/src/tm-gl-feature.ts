@@ -12,15 +12,18 @@ import Scale from 'lucide/dist/esm/icons/scale.mjs';
 // The GL pack's eager declarations (spec 0032 §6): the centers, under the
 // launcher's Administration section, and the Financials section, which
 // stays empty, and is dropped, until a distribution fills it. The layout
-// loads with the first center's page; the search page opens as a tree,
-// since the metadata gives the entity a parent, with Delete with
-// descendants beside Delete.
+// loads with the first center's page; the search page's columns and order
+// and the picker's description are the centers' lazy part, in
+// tm-gl-center-part.ts, which loads with the entity metadata. The search
+// page opens as a tree, since the metadata gives the entity a parent, with
+// Delete with descendants beside Delete.
 
 /**
- * The centers' declaration: the launcher's entry under Administration, the
- * search page's columns and order, the details layout, which loads with the
- * first center's page, and the picker's description. A distribution's
- * override patches it member by member.
+ * The centers' declaration: the launcher's entry under Administration and
+ * the details layout, which loads with the first center's page; the search
+ * page's columns and order and the picker's description load with the
+ * entity metadata, as its lazy part. A distribution's override patches it
+ * member by member, its eager members over the lazy part's.
  *
  * @example
  * ```ts
@@ -34,10 +37,8 @@ export const tmGlCenters: TmEntityDeclaration = tmEntity('gl.Center', {
   section: 'administration',
   order: 30,
   icon: 'network',
-  columns: ['Code', 'Name', 'CenterType', 'IsActive'],
-  orderBy: 'Code',
   details: () => import('@tellma/module-gl/centers').then((m) => m.TmGlCenterDetails),
-  picker: { description: ['Code', 'CenterType'] },
+  lazy: () => import('./tm-gl-center-part'),
 });
 
 /**

@@ -8,6 +8,7 @@ import { tmGlCenters } from '@tellma/module-gl';
 
 import { appConfig } from './app.config';
 import { acmeFeature } from './app/acme.feature';
+import { acmeCentersPart, acmeCustomersPart, acmeSalesInvoicesPart } from './app/acme.parts';
 
 // The app configuration as the build's config check reads it back out of
 // the providers.
@@ -36,6 +37,14 @@ describe('Acme app configuration', () => {
 
     expect(typeof load).toBe('function');
     expect(typeof (await load!()).default).toBe('function');
+  });
+
+  it('keeps what the first frame never reads in lazy parts, which load in one chunk', async () => {
+    const declarations = [...(acmeFeature.entities ?? []), ...(acmeFeature.overrides ?? [])] as readonly Readonly<Record<string, unknown>>[];
+    const parts = await Promise.all(declarations.map((declaration) => (declaration['lazy'] as () => Promise<unknown>)()));
+
+    expect(parts).toEqual([acmeCustomersPart, acmeSalesInvoicesPart, acmeCentersPart]);
+    expect(declarations.map((declaration) => declaration['columns'] ?? declaration['tabs'])).toEqual([undefined, undefined, undefined]);
   });
 
   it("composes the GL module's feature, whose centers sit under Administration in the launcher", () => {

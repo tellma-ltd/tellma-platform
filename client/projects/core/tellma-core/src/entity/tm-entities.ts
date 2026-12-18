@@ -22,7 +22,10 @@ import type { TmEntityModel } from './tm-entity-model';
 // the merged declarations at once, and, after one load of the Entities
 // chunk, the descriptors gated by the tenant's shape. The model over the
 // Entities chunk is a lazy chunk the load brings with it, so this file holds
-// only the summary members and the doors into the model.
+// only the summary members and the doors into the model. The same load
+// brings the declarations' lazy parts (spec 0029 §3), so every page reads
+// whole declarations, while the launcher and the routes read the eager
+// members before it.
 
 /** The shapes a tenant's languages give: one to three content languages. */
 type TmShape = 1 | 2 | 3;
@@ -61,6 +64,9 @@ export class TmEntities {
 
   /** The model over the loaded Entities chunk. */
   readonly #model = signal<TmEntityModel | null>(null);
+
+  /** The whole merged declarations, lazy parts included, by name, once the load settled. */
+  readonly #whole = signal<ReadonlyMap<string, TmEntityDeclaration> | null>(null);
 
   /** The descriptors of the summary alone, by name and shape, which a production app reads before the load settles. */
   readonly #bare = new Map<string, TmEntityDescriptor>();
@@ -105,14 +111,17 @@ export class TmEntities {
   }
 
   /**
-   * An entity's merged declaration, from `TM_APP_DECLARATIONS`.
+   * An entity's merged declaration, from `TM_APP_DECLARATIONS`: the whole
+   * declaration once {@link TmEntities.load} settled, lazy parts included;
+   * before, the eager members the launcher and the routes read. Read inside
+   * a `computed`, it follows the load.
    *
    * @param name - The entity's name, in any case.
    * @returns The declaration, or `undefined` when no feature declares the entity.
    */
   declaration(name: string): TmEntityDeclaration | undefined {
     const summary = this.summary(name);
-    return summary && this.#injector.get(TM_APP_DECLARATIONS, null)?.entities.get(summary.name);
+    return summary && (this.#whole() ?? this.#injector.get(TM_APP_DECLARATIONS, null)?.entities)?.get(summary.name);
   }
 
   /**
@@ -142,9 +151,10 @@ export class TmEntities {
   }
 
   /**
-   * Loads the Entities chunk and the model over it, once; later calls share
-   * the first load, and a failed load is tried again on the next call. A
-   * warm app reads both from the worker's cache.
+   * Loads the Entities chunk, the model over it and the declarations' lazy
+   * parts, once; later calls share the first load, and a failed load is
+   * tried again on the next call. A warm app reads them all from the
+   * worker's cache.
    *
    * @returns A promise that resolves once the chunk is loaded.
    */
@@ -154,12 +164,15 @@ export class TmEntities {
     this.#load ??= Promise.all([
       loaders ? loaders.entities() : Promise.resolve({ entities: [], enums: [] }),
       import('./tm-entity-model'),
+      this.#loadWhole(),
     ]).then(
-      ([chunk, { TmEntityModel: Model }]) => {
+      ([chunk, { TmEntityModel: Model }, whole]) => {
         // A load that lands after the app's end keeps no model: the app's injector then throws.
         if (this.#app.destroyed) {
           return;
         }
+        // Before the model, whose descriptors read the whole declarations.
+        this.#whole.set(new Map(whole.map((declaration) => [declaration.name, declaration])));
         const launch = this.#injector.get(TmLaunchCache);
         this.#model.set(
           new Model(chunk, {
@@ -177,6 +190,18 @@ export class TmEntities {
       },
     );
     return this.#load;
+  }
+
+  /**
+   * Loads the whole merged declarations: each one with a `lazy` part loads
+   * it, since a merged declaration's `lazy` resolves to the whole
+   * declaration; the others are whole already.
+   *
+   * @returns The whole declarations, in feature order.
+   */
+  #loadWhole(): Promise<TmEntityDeclaration[]> {
+    const declared = this.#injector.get(TM_APP_DECLARATIONS, null)?.entities.values() ?? [];
+    return Promise.all([...declared].map((declaration) => (declaration['lazy'] as (() => Promise<TmEntityDeclaration>) | undefined)?.() ?? declaration));
   }
 
   /**

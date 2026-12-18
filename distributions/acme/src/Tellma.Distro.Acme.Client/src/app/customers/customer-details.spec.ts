@@ -28,6 +28,7 @@ import {
 import { TmCardHarness } from '@tellma/core-ui-testing';
 
 import { acmeFeature } from '../acme.feature';
+import { acmeCustomersPart } from '../acme.parts';
 import CustomerDetails from './customer-details';
 import customerRules from './customer-rules';
 
@@ -183,8 +184,7 @@ describe("Acme's customer details layout", () => {
   }
 
   it("declares its rules to load with the layout, as the page applies them", async () => {
-    const customer = acmeFeature.entities?.find((entity) => entity.name === 'acme.Customer');
-    const load = customer?.['validate'] as (() => Promise<{ readonly default: unknown }>) | undefined;
+    const load = acmeCustomersPart['validate'] as (() => Promise<{ readonly default: unknown }>) | undefined;
 
     expect((await load!()).default).toBe(customerRules);
   });

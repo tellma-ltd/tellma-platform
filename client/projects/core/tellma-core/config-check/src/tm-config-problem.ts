@@ -36,6 +36,7 @@ export type TmConfigProblemCode =
   | 'unknown-action'
   | 'operation-missing'
   | 'entity-not-routable'
+  | 'invalid-lazy-declaration'
   | 'label-missing';
 
 /** One problem of an app's configuration against the client metadata. */
@@ -186,6 +187,18 @@ const MESSAGES: { readonly [C in TmConfigProblemCode]: (key: string, facts: TmPr
     facts['reason'] === 'no-segment'
       ? `'${key}' sets a section, but the entity has no route segment.`
       : `'${key}' sets a section, but the entity has no 'query' operation.`,
+  'invalid-lazy-declaration': (key, facts) => {
+    switch (facts['reason']) {
+      case 'load-failed':
+        return `The lazy part of '${key}' failed to load: ${fact(facts, 'error')}`;
+      case 'not-a-declaration':
+        return `The lazy part of '${key}' is not a tmEntity value, nor a module whose default export is one.`;
+      case 'other-entity':
+        return `The lazy part of '${key}' declares '${fact(facts, 'entity')}'; it must declare the same entity.`;
+      default:
+        return `The lazy part of '${key}' sets '${fact(facts, 'member')}', which the launcher or the routes read before it loads; set it in the declaration itself.`;
+    }
+  },
   'label-missing': (key, facts) =>
     `No string resource declares '${idOf(key)}', so the emit wrote the fallback '${fact(facts, 'fallback')}'.`,
 };

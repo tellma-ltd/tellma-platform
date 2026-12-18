@@ -3,13 +3,15 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { TmEntityDeclaration } from '@tellma/core';
 import { TmGlCenterDetails } from '@tellma/module-gl/centers';
 
 import { tmGlCenters, tmGlFeature } from './tm-gl-feature';
 
 // The GL pack's declarations as data: the feature under the server
-// feature's name, its Financials section and icons, and the centers'
-// entry, columns, order, picker and layout, which loads on demand.
+// feature's name, its Financials section and icons, the centers' entry and
+// layout, which loads on demand, and its lazy part's columns, order and
+// picker.
 
 describe('tmGlFeature', () => {
   it("declares the Financials section first in the launcher, under the GL module's own string", () => {
@@ -28,13 +30,19 @@ describe('tmGlFeature', () => {
 });
 
 describe('tmGlCenters', () => {
-  it('places the entry under Administration, with its columns, order and picker description', () => {
+  it('places the entry under Administration, and keeps its columns, order and picker description for its lazy part', () => {
     expect(tmGlCenters.name).toBe('gl.Center');
-    expect(tmGlCenters).toEqual(
+    expect(tmGlCenters).toEqual(expect.objectContaining({ section: 'administration', order: 30, icon: 'network' }));
+    expect(tmGlCenters['columns']).toBeUndefined();
+  });
+
+  it('loads its columns, order and picker description in its lazy part', async () => {
+    const load = tmGlCenters['lazy'] as () => Promise<{ readonly default: TmEntityDeclaration }>;
+    const part = (await load()).default;
+
+    expect(part.name).toBe('gl.Center');
+    expect(part).toEqual(
       expect.objectContaining({
-        section: 'administration',
-        order: 30,
-        icon: 'network',
         columns: ['Code', 'Name', 'CenterType', 'IsActive'],
         orderBy: 'Code',
         picker: { description: ['Code', 'CenterType'] },

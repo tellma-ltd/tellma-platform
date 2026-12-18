@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { TestBed } from '@angular/core/testing';
-import { TM_APP_DECLARATIONS, type TmSearchQuery, type TmSearchSnapshot } from '@tellma/core';
+import { TmEntities, type TmSearchQuery, type TmSearchSnapshot } from '@tellma/core';
 import type { TmFakeTelemetry } from '@tellma/core-testing';
 
 import { tmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
@@ -271,8 +271,8 @@ describe('search state resolution', () => {
 
     it("drops an order and a filter on the Notifications page's rendered text, which neither sorts nor filters", async () => {
       const { telemetry } = await tmEntityRig(SYSTEM);
-      // The core feature's own declaration, as the app merged it.
-      const declared = TestBed.inject(TM_APP_DECLARATIONS).entities.get('core.Notification');
+      // The core feature's own declaration, as the app merged it, its lazy part loaded.
+      const declared = TestBed.inject(TmEntities).declaration('core.Notification');
       const setting = tmSearchTestSetting('core.Notification', declared as unknown as TmSearchDeclaration);
       const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/notifications?f.Type=eq:Job&order=Type:desc'));
       expect(resolved.state.query).toEqual({});

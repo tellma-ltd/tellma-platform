@@ -20,7 +20,9 @@ import type { TmCheckedOrder, TmCheckedPath, TmEntityType, TmPath } from './tm-e
 // that the metadata cannot know, such as its launcher entry, its grids'
 // default columns, its details layout and its hatches. The merge rule treats
 // it as one unit keyed by the entity's name. Every type here is type-only:
-// `tmEntity` itself is the only code. The search page's own declaration
+// `tmEntity` itself is the only code. A declaration may keep what the first
+// frame does not need in a `lazy` part, which the entity registry loads with
+// the entity metadata. The search page's own declaration
 // types (spec 0030 §2.3-§2.5) are exported from here too, because a
 // declaration names them before the search entry point loads.
 
@@ -461,11 +463,35 @@ export interface TmEntityDeclarationInput<N extends string = string> {
   readonly volatile?: boolean;
   /** Reserved: the string key of the entity's help. */
   readonly helpKey?: string;
+  /**
+   * Loads the members the app's first frame does not need, so they stay out
+   * of its first load: a `tmEntity` value of the same entity, or a module
+   * whose default export is one. Its members join the declaration's, and
+   * every page of every entity sees them once the entity metadata has
+   * loaded; the build's config check loads them too. The launcher and route
+   * members (`section`, `order`, `icon`, `synonymsKey`, `visibleWhen`,
+   * `details` and `search`) stay in the declaration itself, since the
+   * launcher and the routes read them before anything loads.
+   *
+   * @example
+   * ```ts
+   * // customer.lazy.ts
+   * export default tmEntity('acme.Customer', { columns: ['Code', 'Name'], validate: () => import('./customer-rules') });
+   * // acme.feature.ts
+   * tmEntity('acme.Customer', { section: 'sales', details: () => import('./customer-details'), lazy: () => import('./customer.lazy') });
+   * ```
+   *
+   * @returns The declaration of the lazy members, or a module whose default export it is.
+   */
+  readonly lazy?: () => Promise<TmEntityDeclaration | { readonly default: TmEntityDeclaration }>;
 }
 
 /**
  * One entity's declaration: its name, and the members a feature set. It is
- * frozen, and the merge rule patches it member by member.
+ * frozen, and the merge rule patches it member by member. In the app's
+ * merged declarations, an entity that any feature gave a `lazy` part holds
+ * the eager members, and its `lazy` loads the whole merged declaration:
+ * every feature's members, lazy ones included, in feature order.
  */
 export interface TmEntityDeclaration {
   /** The entity's name, such as `acme.Customer`. */
@@ -518,6 +544,8 @@ type TmCheckedDeclaration<N extends string, D> = {
  * entity; listed in a later feature's `overrides`, it patches the earlier
  * declaration member by member, `picker` and `actions` whole. The name
  * types the declaration's paths and rows, so it takes no type argument.
+ * Members the first frame does not need may move into a `lazy` part,
+ * itself a `tmEntity` value, which loads with the entity metadata.
  *
  * @param name - The entity's name, as the metadata spells it: `acme.Customer`.
  * @param declaration - The members to set; once the emitted declarations register the entity, each literal path it names is checked, segment by segment.

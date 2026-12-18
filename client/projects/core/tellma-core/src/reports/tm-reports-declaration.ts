@@ -7,19 +7,18 @@ import type { Type } from '@angular/core';
 
 import { tmPage, type TmPageDeclaration } from '../declarations/tm-page';
 import { tmEntity, type TmEntityDeclaration } from '../entity/tm-entity-declaration';
-import { tmShareDialog, tmTransferDialog } from '../sharing/tm-sharing-dialogs';
 
 // The stored reports' declaration in the implicit core feature (spec 0034
-// §2.3). It carries the launcher placement, the reports page's columns and
-// tabs, its results region and the report page (the details page's hatch,
-// with the compact header, its own Edit and Refresh, and a create landing
-// in the studio), the studio as create mode's hatch, Clone as "Save as", and
-// the stock actions with the sharing dialogs; beside it, the studio's edit
-// page. A feature's tmEntity member has no lazy form, so every member here
-// weighs on the first frame: the pages, the studio and the dialogs load
-// through specifiers the compiler does not follow, since
-// @tellma/core/reports, @tellma/core/report-studio and @tellma/core/sharing
-// import this entry point.
+// §2.3). It carries the launcher placement, the results region and the
+// report page (the details page's hatch, with the compact header, its own
+// Edit and Refresh, and a create landing in the studio) and the studio as
+// create mode's hatch; beside it, the studio's edit page. The reports
+// page's columns and tabs, Clone as "Save as" and the stock actions with
+// the sharing dialogs are its lazy part, in tm-reports-part.ts, which loads
+// with the entity metadata, so the first frame carries none of them. The
+// pages, the studio and the dialogs load through specifiers the compiler
+// does not follow, since @tellma/core/reports, @tellma/core/report-studio
+// and @tellma/core/sharing import this entry point.
 
 /** What `@tellma/core/reports` holds for the declaration. */
 interface TmReportsModule {
@@ -51,14 +50,6 @@ export const tmReports: TmEntityDeclaration = tmEntity('core.Report', {
   order: 10,
   icon: 'chart-column',
   synonymsKey: 'Core_Report_Synonyms',
-  columns: ['Title', 'Kind', 'Root', 'Owner', 'ModifiedAt'],
-  orderBy: 'Title',
-  tabs: [
-    { key: 'all', labelKey: 'Core_Report_Tab_All' },
-    { key: 'mine', labelKey: 'Core_Report_Tab_Mine', queryex: 'OwnerId = me()' },
-    // The reports shared with the viewer, by the stack's named query (spec 0033 §5.5).
-    { key: 'shared', labelKey: 'Core_Report_Tab_Shared', named: 'shared-with-me' },
-  ],
   // The results region: the fixed columns, the kinds' icons and the launcher line (spec 0034 §11).
   search: () => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then((module) => module.TmReportsPage),
   details: {
@@ -72,14 +63,8 @@ export const tmReports: TmEntityDeclaration = tmEntity('core.Report', {
     // A create stays in the studio (spec 0034 §12.1).
     createdUrl: (report, urls) => urls.page(`reports/${String(report['id'])}/studio`),
   },
-  // Clone is "Save as": the copy keeps no code and remembers its source.
-  clone: (copy, source) => ({ ...copy, code: null, basedOnId: source['id'] }),
-  actions: [
-    // The report page's Share opens it; the share dialog also covers publishing.
-    { name: 'share', visible: () => false, bulk: false, dialog: tmShareDialog() },
-    { name: 'publish', visible: () => false, bulk: false },
-    { name: 'transfer', dialog: tmTransferDialog() },
-  ],
+  // The columns, the tabs, Clone and the actions, which load with the entity metadata.
+  lazy: () => import('../declarations/tm-core-entity-parts').then((parts) => parts.tmReportsPart),
 });
 
 /**
