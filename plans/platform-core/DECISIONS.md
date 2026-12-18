@@ -386,6 +386,13 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-562 — Ahmad rules on PC-F170, PC-F256 and the size levels after PC-FB30 (2026-12-18)
+
+- **PC-F170 (D-554).** The confirmable import warning: a customer's credit limit above a threshold ("unusually high, confirm?"). The orchestrator's batch chooses the English and Arabic wording. A large sample import that triggers the warning in a later chunk is acceptable; if the test becomes very slow compared to other e2e tests, it moves to the nightly tier.
+- **PC-F256 (D-555).** (a) In the report studio's edit mode the crumb says "Reports" and links back to the list of reports; to return to the report's details the user clicks Cancel rather than the crumb, the same experience as editing from other details pages (for example a user's details). (b) Register Preview with Save and Cancel, disabled until the studio is ready. The two pins in warm-launch.spec are then lifted.
+- **Size levels after PC-FB30.** Lower them, rounding the measured figure up to the next 0.5 KB: Acme initialJs warn 245.5 -> 244 (243.70), corePrimaryFirstFrame 56.9 -> 56 (55.60), @tellma/core 58.45 -> 57.5 (57.10), with the core cap line no higher than its ceiling. Owned by PC-F266.
+- All three go to PC-FB33. The spec text for F256 (0034's studio title row) goes to SPEC-AMENDMENTS.md at landing.
+
 ## D-561 — PC-FB31 integrates without local e2e while PC-FB32 measures; a self-reported read-only stash command (2026-12-18)
 
 - PC-FB32 measures pivot scroll frames, which needs a quiet machine (D-554). So PC-FB31's fix1 and integrate run no local e2e and no full unit suites: only the touched unit spec, lint, typecheck, the Acme E2E typecheck and a YAML parse. PC-FB31 changes only the Windows nightly job's layout and the e2e page report, which its integrate CI and its nightly dispatch 50331708972 exercise.
