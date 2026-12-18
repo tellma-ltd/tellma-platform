@@ -36,3 +36,6 @@ export {
   type TmTreeNode as ɵTmTreeNode,
   type TmTreeStructure as ɵTmTreeStructure,
 } from './tm-grid-tree-flatten';
+// Element reuse for windowed lists (the data grid's rows, the pivot's rows
+// and columns); not public API.
+export { tmAssignSlots as ɵtmAssignSlots } from './tm-grid-slots';

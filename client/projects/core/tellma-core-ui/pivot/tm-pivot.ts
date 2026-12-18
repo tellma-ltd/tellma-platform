@@ -7,6 +7,7 @@
 
 import { AriaDescriber, LiveAnnouncer } from '@angular/cdk/a11y';
 import {
+  afterEveryRender,
   afterNextRender,
   afterRenderEffect,
   booleanAttribute,
@@ -32,7 +33,7 @@ import ChevronDown from 'lucide/dist/esm/icons/chevron-down.mjs';
 import ChevronRight from 'lucide/dist/esm/icons/chevron-right.mjs';
 
 import { TM_FORM_FIELD_DEFAULTS, TM_UI_TRANSLATE, ɵtmRegisterUiStrings, type TmControlSize } from '@tellma/core-ui';
-import { tmComputeAxisWindow, type TmAxisWindow } from '@tellma/core-ui/grid-engine';
+import { tmComputeAxisWindow, ɵtmAssignSlots } from '@tellma/core-ui/grid-engine';
 import { TmIcon } from '@tellma/core-ui/icon';
 import { tmIsApplePlatform, tmKeysMatch } from '@tellma/core-ui/keys';
 import { ɵTmTooltipController } from '@tellma/core-ui/tooltip';
@@ -67,7 +68,13 @@ import {
   type ɵTmPivotWidthInput,
   type ɵTmPivotWidthPlan,
 } from './internal/pivot-widths';
-import { ɵtmPivotHeaderPieces, ɵtmPivotSegments } from './internal/pivot-window';
+import {
+  ɵtmPivotHeaderPieces,
+  ɵtmPivotSegmentKeys,
+  ɵtmPivotSegments,
+  ɵtmPivotSpan,
+  type ɵTmPivotSegment,
+} from './internal/pivot-window';
 import { TM_PIVOT_STRINGS_EN } from './tm-pivot-strings';
 import type {
   TmPivotAxis,
@@ -105,7 +112,7 @@ interface LabelView {
 
 /** One rendered column header (or corner) cell, or a spacer over unrendered columns. */
 interface HeadView {
-  /** The cell's track key. */
+  /** The cell's track key: its column's lane for a header over one data column, else what it stands for. */
   readonly key: string;
   /** Whether it is a spacer standing in for unrendered columns. */
   readonly spacer: boolean;
@@ -141,7 +148,7 @@ interface HeadView {
 
 /** One rendered cell of a body row after its row header: an attribute, a value, or a spacer. */
 interface CellView {
-  /** The cell's track key. */
+  /** The cell's track key: a value cell's column lane, a spacer's place, or an attribute's index. */
   readonly key: string;
   /** What the cell holds. */
   readonly kind: 'attribute' | 'value' | 'spacer';
@@ -159,7 +166,7 @@ interface CellView {
 interface RowView {
   /** Tells a row from a gap. */
   readonly kind: 'row';
-  /** The row's track key. */
+  /** The row's track key: its lane, which a scroll hands on to a row it brings in. */
   readonly key: string;
   /** The logical row. */
   readonly row: number;
@@ -185,7 +192,7 @@ interface RowView {
 interface GapView {
   /** Tells a gap from a row. */
   readonly kind: 'gap';
-  /** The gap's track key. */
+  /** The gap's track key: its place, before, between or after the rendered rows. */
   readonly key: string;
   /** The rows' full height, px. */
   readonly height: number;
@@ -195,7 +202,7 @@ interface GapView {
 
 /** One `<col>`: the leading columns, then a data column or a gap per segment. */
 interface ColView {
-  /** The column's track key. */
+  /** The column's track key: a data column's lane, or a gap's place. */
   readonly key: string;
   /** Its width, px. */
   readonly width: number;
@@ -227,15 +234,84 @@ interface Drag {
 interface CellTooltip {
   /** The cell it is attached to. */
   readonly element: HTMLElement;
+  /** The cell's logical row as it was attached (`data-r`): a re-bound element shows another. */
+  readonly row: string | undefined;
+  /** The cell's logical column as it was attached (`data-c`). */
+  readonly column: string | undefined;
+  /** The model it was attached under: a new result may re-bind its element to another member's cell at the same place. */
+  readonly model: TmPivotModel;
   /** The text it shows. */
   readonly text: string;
   /** Its controller. */
   readonly controller: ɵTmTooltipController;
 }
 
-/** Two axis windows render the same items. */
-function sameWindow(a: TmAxisWindow, b: TmAxisWindow): boolean {
-  return a.start === b.start && a.end === b.end && a.totalSize === b.totalSize;
+/** A window over an axis: the items `[start, end)`. */
+interface Span {
+  /** The first rendered item. */
+  readonly start: number;
+  /** One past the last rendered item. */
+  readonly end: number;
+}
+
+/** Two windows render the same items. */
+function sameSpan(a: Span, b: Span): boolean {
+  return a.start === b.start && a.end === b.end;
+}
+
+/**
+ * An axis as rendered: its segments and each segment's track key, which
+ * for an item names the lane its elements are tracked by.
+ */
+interface Rendered {
+  /** The rendered items and the gaps between them. */
+  readonly segments: readonly ɵTmPivotSegment[];
+  /** Each segment's track key, by position. */
+  readonly keys: readonly string[];
+}
+
+/**
+ * An axis's lanes from the last render. A lane is what an item's elements
+ * are tracked by: an item keeps its lane while it stays rendered, and an
+ * item a scroll brings in takes the lane, and so the elements, of one that
+ * left.
+ */
+interface Lanes<K> {
+  /** Each rendered item's lane, by identity, in render order. */
+  lanes: ReadonlyMap<K, number>;
+  /** The active item's identity in the last render, whose lane no entering item takes. */
+  retired: K | null;
+}
+
+/**
+ * Gives an axis's rendered items their lanes, keeping the lanes of the
+ * items still rendered, and notes the active item for the next render.
+ * @param state - The axis's lanes from the last render; updated.
+ * @param segments - The axis's rendered items and gaps.
+ * @param identity - An item's identity, by index, which outlives a new result.
+ * @param active - The active item's index, out of range when no item on this axis is active.
+ * @param count - The axis's item count.
+ * @param prefix - The prefix of the items' track keys.
+ * @returns The axis as rendered.
+ */
+function laneAxis<K>(
+  state: Lanes<K>,
+  segments: readonly ɵTmPivotSegment[],
+  identity: (index: number) => K,
+  active: number,
+  count: number,
+  prefix: string,
+): Rendered {
+  const ids = segments.flatMap((segment) =>
+    segment.kind === 'item' ? [identity(segment.index)] : [],
+  );
+  const lanes = ɵtmAssignSlots(ids, state.lanes, state.retired);
+  state.lanes = lanes;
+  state.retired = active >= 0 && active < count ? identity(active) : null;
+  return {
+    segments,
+    keys: ɵtmPivotSegmentKeys(segments, prefix, (index) => lanes.get(identity(index))!),
+  };
 }
 
 /** Reads a px length custom property, or the fallback. */
@@ -584,6 +660,17 @@ export class TmPivot {
   /** Set while the fits could not be measured because the pivot was not rendered (inside `display: none`). */
   private unmeasured = false;
 
+  /** The body rows' lanes from the last render, by member id. */
+  private readonly rowLanes: Lanes<number> = { lanes: new Map(), retired: null };
+  /** The data columns' lanes from the last render, by column key. */
+  private readonly columnLanes: Lanes<string> = { lanes: new Map(), retired: null };
+  /**
+   * Set by a render that began with focus in the pivot, until
+   * that render ends: if the render dropped focus to the body (Chromium
+   * blurs an element a list moves), the active cell takes it back.
+   */
+  private focusHeld = false;
+
   // ---- structure ----
 
   /** The row density in force. */
@@ -721,49 +808,71 @@ export class TmPivot {
 
   // ---- windows ----
 
-  /** The body rows the viewport shows, with overscan. */
+  /**
+   * The body rows the viewport shows, with overscan, as a window of a fixed
+   * length: as many rows as the viewport can show, one more for the part
+   * rows at its edges, and the overscan each side, whatever the offset's
+   * alignment. So a scroll re-binds row elements and never creates one.
+   */
   private readonly rowWindow = computed(
     () => {
       const height = this.rowHeight();
-      return tmComputeAxisWindow({
+      const viewportSize = Math.max(0, this.viewport().height - this.columns().headerRows * height);
+      const count = this.rows().length;
+      const window = tmComputeAxisWindow({
         scrollOffset: this.scroll().top,
-        viewportSize: Math.max(0, this.viewport().height - this.columns().headerRows * height),
+        viewportSize,
         itemSize: height,
-        itemCount: this.rows().length,
+        itemCount: count,
         overscan: OVERSCAN_ROWS,
       });
+      return ɵtmPivotSpan(
+        window.start,
+        Math.ceil(viewportSize / height) + 1 + 2 * OVERSCAN_ROWS,
+        count,
+      );
     },
-    { equal: sameWindow },
+    { equal: sameSpan },
   );
 
-  /** The data columns the viewport shows (every one up to the threshold), as a window over data columns. */
+  /**
+   * The data columns the viewport shows (every one up to the threshold), as
+   * a window over data columns. Past the threshold it windows whole column
+   * groups, as many as the room beside the sticky block can show, one more
+   * for the part groups at its edges, and the overscan each side, so a
+   * sideways scroll re-binds cell elements and never creates one.
+   */
   private readonly columnWindow = computed(
     () => {
       const columns = this.columns();
       if (columns.dataCount <= COLUMN_WINDOW_THRESHOLD) {
-        return { start: 0, end: columns.dataCount, leadOffset: 0, totalSize: columns.dataCount };
+        return { start: 0, end: columns.dataCount };
       }
       // Window whole column groups: a group's width is the same everywhere.
       const plan = this.plan();
       const measures = columns.measureCount;
+      const width = Math.max(1, plan.slotWidth);
+      const overscan = Math.max(1, Math.ceil(OVERSCAN_COLUMNS / measures));
       const left = this.scroll().left;
       const from = Math.max(0, left + plan.stickyWidth - plan.corner);
       const to = left + this.viewport().width - plan.corner;
       const groups = tmComputeAxisWindow({
         scrollOffset: from,
         viewportSize: Math.max(0, to - from),
-        itemSize: Math.max(1, plan.slotWidth),
+        itemSize: width,
         itemCount: columns.slots.length,
-        overscan: Math.max(1, Math.ceil(OVERSCAN_COLUMNS / measures)),
+        overscan,
       });
-      return {
-        start: groups.start * measures,
-        end: groups.end * measures,
-        leadOffset: 0,
-        totalSize: columns.dataCount,
-      };
+      // The room beside the sticky block, the most the data ever shows.
+      const room = Math.max(0, this.viewport().width - plan.stickyWidth);
+      const span = ɵtmPivotSpan(
+        groups.start,
+        Math.ceil(room / width) + 1 + 2 * overscan,
+        columns.slots.length,
+      );
+      return { start: span.start * measures, end: span.end * measures };
     },
-    { equal: sameWindow },
+    { equal: sameSpan },
   );
 
   /** The rendered body rows: the window, the active row kept rendered, and gaps. */
@@ -778,6 +887,56 @@ export class TmPivot {
     const window = this.columnWindow();
     const active = this.active().column - this.lead();
     return ɵtmPivotSegments(window.start, window.end, this.columns().dataCount, active >= 0 ? active : null);
+  });
+
+  /**
+   * The rendered body rows' track keys. Row elements are reused by lane: a
+   * scroll re-binds the elements of the rows that left to the rows that
+   * enter instead of destroying and creating them, which was most of a
+   * scroll frame's cost. The active row is always rendered, so it keeps
+   * its lane and its element; the last render's active row keeps its lane
+   * out of reuse, so a move to a row that is just coming in lands on
+   * another element and the browser reports the focus change. Read only by
+   * the template: each evaluation is a render.
+   */
+  private readonly renderedRows = computed<Rendered>(() => {
+    // Reuse keeps a scroll frame under the 50 ms long-task limit (spec 0004 §16).
+    const rows = this.rows();
+    const members = this.rowAxis().members;
+    this.focusHeld ||= this.host.contains(document.activeElement);
+    return laneAxis(
+      this.rowLanes,
+      this.rowSegments(),
+      (index) => members[rows[index].index].id,
+      this.active().row - this.columns().headerRows,
+      rows.length,
+      'r',
+    );
+  });
+
+  /**
+   * The rendered data columns' track keys, by the same rule as the rows':
+   * a sideways scroll re-binds the `<col>`, the value cells in every row and
+   * the one-column headers of the columns that left to the columns that
+   * enter. A column is known by its member, subtotal or not, and its
+   * measure. Read only by the template: each evaluation is a render.
+   */
+  private readonly renderedColumns = computed<Rendered>(() => {
+    const columns = this.columns();
+    const members = this.columnAxis().members;
+    const measures = columns.measureCount;
+    this.focusHeld ||= this.host.contains(document.activeElement);
+    return laneAxis(
+      this.columnLanes,
+      this.columnSegments(),
+      (index) => {
+        const slot = columns.slots[Math.floor(index / measures)];
+        return `${slot.kind === 'subtotal' ? 's' : 'm'}${members[slot.index].id}.${index % measures}`;
+      },
+      this.active().column - this.lead(),
+      columns.dataCount,
+      'c',
+    );
   });
 
   // ---- rendering ----
@@ -795,15 +954,18 @@ export class TmPivot {
   /** The `<col>` elements: the leading columns, then one per rendered data segment. */
   protected readonly cols = computed<readonly ColView[]>(() => {
     const plan = this.plan();
+    const { segments, keys } = this.renderedColumns();
     const cols: ColView[] = [{ key: 'r', width: plan.rowHeader }];
     plan.attributes.forEach((width, index) => cols.push({ key: `a${index}`, width }));
-    for (const segment of this.columnSegments()) {
-      cols.push(
-        segment.kind === 'item'
-          ? { key: `d${segment.index}`, width: plan.measures[segment.index % plan.measures.length] }
-          : { key: `g${segment.from}`, width: this.dataX(segment.to) - this.dataX(segment.from) },
-      );
-    }
+    segments.forEach((segment, position) =>
+      cols.push({
+        key: keys[position],
+        width:
+          segment.kind === 'item'
+            ? plan.measures[segment.index % plan.measures.length]
+            : this.dataX(segment.to) - this.dataX(segment.from),
+      }),
+    );
     return cols;
   });
 
@@ -812,7 +974,7 @@ export class TmPivot {
     const model = this.model();
     const columns = this.columns();
     const plan = this.plan();
-    const segments = this.columnSegments();
+    const { segments, keys } = this.renderedColumns();
     const height = this.rowHeight();
     const lead = this.lead();
     const pieces = ɵtmPivotHeaderPieces(columns, segments);
@@ -827,7 +989,7 @@ export class TmPivot {
       const bottom = row === columns.headerRows - 1;
       const level = row < columns.levelRows ? (model.columnLevelLabels[row] ?? '') : '';
       cells.push({
-        ...this.headBase(`c${row}`, row, 0, top),
+        ...this.headBase('k', row, 0, top),
         classes:
           this.leadClasses('tm-pivot__corner tm-pivot__corner--row', 0, plan) +
           (bottom ? ' tm-pivot__corner--bottom' : ''),
@@ -851,11 +1013,15 @@ export class TmPivot {
           }),
         );
       }
-      // Section: the column headers over the rendered data columns.
+      // Section: the column headers over the rendered data columns. A
+      // header over one data column is tracked by that column's lane, so a
+      // sideways scroll re-binds it as it does the column's cells; one over
+      // several keeps its member's key, and a spacer takes the key of the
+      // segment it starts on.
       for (const piece of pieces[row]) {
         if (piece.kind === 'spacer') {
           cells.push({
-            ...this.headBase(piece.key, row, -1, top),
+            ...this.headBase(`x${keys[piece.placement.first]}`, row, -1, top),
             spacer: true,
             classes: 'tm-pivot__spacer',
             colSpan: piece.placement.span > 1 ? piece.placement.span : null,
@@ -863,8 +1029,9 @@ export class TmPivot {
           continue;
         }
         const cell = piece.cell;
+        const key = cell.end - cell.start === 1 ? keys[piece.placement.first] : cell.key;
         cells.push({
-          ...this.headBase(cell.key, cell.row, lead + cell.start, top),
+          ...this.headBase(key, cell.row, lead + cell.start, top),
           classes: this.headerClasses(cell),
           colSpan: piece.placement.span > 1 ? piece.placement.span : null,
           rowSpan: cell.rowSpan > 1 ? cell.rowSpan : null,
@@ -893,25 +1060,26 @@ export class TmPivot {
     const lead = this.lead();
     const headerRows = columns.headerRows;
     const measures = columns.measureCount;
-    const segments = this.columnSegments();
+    const { segments: columnSegments, keys: columnKeys } = this.renderedColumns();
+    const { segments: rowSegments, keys: rowKeys } = this.renderedRows();
     const leadOffsets = this.leadOffsets();
     const drills = this.activatable();
     const direct = this.directText();
-    const tableColumns = lead + segments.length;
+    const tableColumns = lead + columnSegments.length;
     // The texts of cells that stay rendered are reused; a new model starts over.
     const cache = this.textCacheModel === model ? this.textCache : new Map<number, string | null>();
     const texts = new Map<number, string | null>();
     const stride = columnAxis.members.length * measures;
     const views: (RowView | GapView)[] = [];
-    for (const segment of this.rowSegments()) {
+    rowSegments.forEach((segment, rowPosition) => {
       if (segment.kind === 'gap') {
         views.push({
           kind: 'gap',
-          key: `g${segment.from}`,
+          key: rowKeys[rowPosition],
           height: (segment.to - segment.from) * height,
           colSpan: tableColumns,
         });
-        continue;
+        return;
       }
       const row = rows[segment.index];
       const member = rowAxis.members[row.index];
@@ -931,13 +1099,22 @@ export class TmPivot {
         }),
       );
       // Section: the value cells, each in the stronger look of its row and
-      // column, with its text read once while it stays rendered.
-      for (const column of segments) {
+      // column, with its text read once while it stays rendered, and tracked
+      // by its column's lane.
+      columnSegments.forEach((column, columnPosition) => {
         if (column.kind === 'gap') {
           // The grand total's rule runs across the spacers too.
-          const classes = row.style === 'total' ? 'tm-pivot__spacer tm-pivot__rule-block' : 'tm-pivot__spacer';
-          cells.push({ key: `g${column.from}`, kind: 'spacer', classes, column: -1, text: null, start: null });
-          continue;
+          const classes =
+            row.style === 'total' ? 'tm-pivot__spacer tm-pivot__rule-block' : 'tm-pivot__spacer';
+          cells.push({
+            key: columnKeys[columnPosition],
+            kind: 'spacer',
+            classes,
+            column: -1,
+            text: null,
+            start: null,
+          });
+          return;
         }
         const slot = columns.slots[Math.floor(column.index / measures)];
         const measure = column.index % measures;
@@ -963,11 +1140,18 @@ export class TmPivot {
         if (slot.style === 'total' && measure === 0) {
           classes += ' tm-pivot__rule-inline';
         }
-        cells.push({ key: `d${column.index}`, kind: 'value', classes, column: lead + column.index, text, start: null });
-      }
+        cells.push({
+          key: columnKeys[columnPosition],
+          kind: 'value',
+          classes,
+          column: lead + column.index,
+          text,
+          start: null,
+        });
+      });
       views.push({
         kind: 'row',
-        key: `r${member.id}`,
+        key: rowKeys[rowPosition],
         row: logicalRow,
         level: row.level,
         posInSet: row.posInSet,
@@ -985,7 +1169,7 @@ export class TmPivot {
         },
         cells,
       });
-    }
+    });
     this.textCache = texts;
     this.textCacheModel = model;
     return views;
@@ -1065,6 +1249,35 @@ export class TmPivot {
       fonts.addEventListener('loadingdone', remeasure);
       destroyRef.onDestroy(() => fonts.removeEventListener('loadingdone', remeasure));
     }
+
+    // Section: after every render, what a render may have left behind. A
+    // render that moved the focused cell's element (a window that jumps
+    // across the active row moves it) leaves focus on the body; the active
+    // cell takes it back. A cell tooltip whose element now shows another
+    // cell, or that was attached under another model (a new result may
+    // re-bind its element to another member's cell at the same place), is
+    // dropped, with its description.
+    afterEveryRender({
+      write: () => {
+        if (this.focusHeld) {
+          this.focusHeld = false;
+          const focused = document.activeElement;
+          if (focused === null || focused === document.body) {
+            this.activeElement()?.focus({ preventScroll: true });
+          }
+        }
+        const tooltip = this.tooltip;
+        if (
+          tooltip !== null &&
+          (!tooltip.element.isConnected ||
+            tooltip.model !== this.model() ||
+            tooltip.element.dataset['r'] !== tooltip.row ||
+            tooltip.element.dataset['c'] !== tooltip.column)
+        ) {
+          this.dropTooltip();
+        }
+      },
+    });
 
     destroyRef.onDestroy(() => this.dropTooltip());
   }
@@ -1624,7 +1837,14 @@ export class TmPivot {
     }
     const controller = new ɵTmTooltipController(element, () => this.viewContainer, this.describer);
     controller.setText(text, refusal === null ? [] : [refusal]);
-    this.tooltip = { element, text, controller };
+    this.tooltip = {
+      element,
+      row: element.dataset['r'],
+      column: element.dataset['c'],
+      model: untracked(this.model),
+      text,
+      controller,
+    };
     if (pointer !== null && pointer.pointerType !== 'touch') {
       element.dispatchEvent(new PointerEvent('pointerenter', { pointerType: pointer.pointerType }));
     }

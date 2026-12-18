@@ -54,6 +54,7 @@ import type {
 import {
   TmGridEngine,
   tmComputeAxisWindow,
+  ɵtmAssignSlots,
   type TmGridColumnType,
   type TmGridEditSession,
   type TmGridEngineColumn,
@@ -119,7 +120,6 @@ import {
   type TmGridIntent,
 } from './grid-keymap';
 import { ɵTM_GRID_HEADER_ACTIVITY, type ɵTmGridHeaderActivity } from './header-activity';
-import { ɵtmGridAssignRowSlots } from './row-slots';
 
 /**
  * Angular's development-mode flag. A production build defines it `false`,
@@ -4629,7 +4629,7 @@ export class ɵTmGridCore<T>
     // rows that left to the rows that enter instead of destroying and
     // creating them, which is most of a scroll frame's cost (spec 0004 §16).
     // The last render's active row keeps its slot out of reuse.
-    const slots = ɵtmGridAssignRowSlots([...keys.values()], this.rowSlots, this.slotActiveKey);
+    const slots = ɵtmAssignSlots([...keys.values()], this.rowSlots, this.slotActiveKey);
     this.rowSlots = slots;
     this.slotActiveKey = active === null ? null : (keys.get(active.row) ?? null);
     for (const [viewIndex, rowKey] of keys) {
