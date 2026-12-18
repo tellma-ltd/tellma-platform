@@ -287,6 +287,15 @@ Windows:
 pnpm run smoke
 ```
 
+The development server's check serves the Acme client as a developer does (`pnpm start`, the
+unbuilt app), with no web host or database behind it, and reads the app's page and every script
+file of its build, so a package the development server cannot resolve fails it. CI runs it on
+Linux as a non-blocking job, `acme-dev-server`, which `all-checks-passed` does not wait for:
+
+```bash
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/dev-server.mjs
+```
+
 ### Nightly tier
 
 `nightly-tier.yml` runs each night on the `platform-core` branch, and can be started by hand with

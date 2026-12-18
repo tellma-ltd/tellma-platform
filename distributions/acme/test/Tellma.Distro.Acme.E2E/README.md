@@ -14,8 +14,10 @@ It is a pnpm workspace package (`tellma-distro-acme-e2e`), not a .NET project: t
 Tellma.Distro.Acme.E2E/
 ├── playwright.config.ts     # Chromium in English and in Arabic, Firefox and WebKit for @cross-engine; webServer starts the e2e host
 ├── playwright.smoke.config.ts  # the smoke: one Chromium flow on the e2e host, over databases of its own
+├── playwright.dev-server.config.ts  # the development server's check: the app served unbuilt, its script files read
 ├── scripts/e2e.mjs          # picks the host's port and runs Playwright
 ├── scripts/smoke.mjs        # checks the machine, installs Chromium if missing, and runs the smoke
+├── scripts/dev-server.mjs   # picks the development server's port and runs its check
 ├── scripts/host-port.mjs    # the host's port: the worktree's pinned one, or one the OS assigns
 ├── host/acme-e2e-host.mjs   # SQL Server, migrate, provision, client build, the web host
 ├── host/containers.mjs      # which SQL Server containers a starting run may remove, and its tests
@@ -35,6 +37,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/reports.ts       # the report pages' and the studio's texts, parts, saves, drags, menus, runs and telemetry
 ├── support/dashboards.ts    # the dashboard pages' texts, parts and editor; saved dashboards; tile runs held, failed and recorded
 ├── smoke/                   # the smoke's flow and the tenant it provisions
+├── dev-server/              # the development server's check
 └── specs/                   # the flows
 ```
 
@@ -46,6 +49,10 @@ Install Chromium once, then run the pull-request tier, the two Chromium projects
 pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install chromium
 node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@nightly|@perf|@quarantine"
 ```
+
+Run it on Node.js 24.23.0 or another release without 24.24.0's keep-alive check: under 24.24.0,
+Playwright's own HTTP client sometimes fails a fresh request with "socket hang up" (the workflows'
+`NODE_VERSION` says why).
 
 The nightly tier runs the tagged gates in Chromium, then the `@cross-engine` flows in Firefox and
 WebKit, whose projects select those flows themselves:
@@ -109,6 +116,22 @@ through to `playwright test`. The output goes to `.artifacts/smoke/`: the host's
 (`host/host.log`), its mail drop and blob root, the kept sign-in, and the report, which keeps a
 failed run's trace. CI runs the smoke on Linux in the pull-request tier and on Windows in the
 nightly tier, each after the browser suite.
+
+## The development server's check
+
+```bash
+pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run dev-server
+```
+
+The browser suite and the smoke serve the built app; a developer serves it unbuilt, with the
+development server (`pnpm start` in the Acme client), which resolves the packages the app imports
+its own way, so a package that a build resolves can still break every page there. The check
+(`playwright.dev-server.config.ts`) starts the development server as `pnpm start` does, with no web
+host or database behind it, loads the app's page and reads every script file of its build, lazy
+ones included: any error answer, or a package import the server left unresolved, fails it. The port
+is `ACME_CLIENT_CHECK` from `.dev-ports.local`, else one the OS assigns; arguments pass through to
+`playwright test`, and the report goes to `.artifacts/dev-server/`. CI runs it on Linux in the
+pull-request tier as a job that does not gate the merge.
 
 ## The e2e host
 

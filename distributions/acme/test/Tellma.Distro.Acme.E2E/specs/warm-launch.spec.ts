@@ -212,22 +212,31 @@ function headersShownAt(page: Page): Promise<number> {
  * When a report page's title row and its output's skeleton first showed,
  * measured in the page from the document's start. A stored report's title
  * is its record's, which the page reads: until then the row holds its
- * placeholder.
+ * placeholder. Where the hold cannot reach the requests the page's service
+ * worker carries, the run is answered at once, and its output may draw
+ * before any frame shows the skeleton: then a drawn output counts too.
  *
  * @param page - The page, navigating to a report page.
+ * @param outputMayLead - Whether the output may draw before the skeleton shows.
  * @returns The time, in milliseconds.
  */
-function reportShownAt(page: Page): Promise<number> {
+function reportShownAt(page: Page, outputMayLead = false): Promise<number> {
   return page
     .waitForFunction(
-      () => {
+      (outputMayLead) => {
         const visible = (selector: string): boolean =>
           document.querySelector(selector)?.checkVisibility() ?? false;
-        return visible('main h1') && visible('main tm-report-host .tm-report-host__skeleton')
-          ? performance.now()
-          : null;
+        // The output's place: its skeleton, or, where the run may be answered at once, its drawn
+        // output or state, which the host marks with its settled status.
+        const placed =
+          visible('main tm-report-host .tm-report-host__skeleton') ||
+          (outputMayLead &&
+            visible(
+              'main tm-report-host:is([data-status="ready"], [data-status="waiting"], [data-status="error"])',
+            ));
+        return visible('main h1') && placed ? performance.now() : null;
       },
-      null,
+      outputMayLead,
       { polling: 'raf' },
     )
     .then((handle) => handle.jsonValue() as Promise<number>);
@@ -506,7 +515,7 @@ test.describe('warm launch, report pages', () => {
           : `${report.name} draws its output in place of its skeleton with no shift${quarantine}${engines}`;
       test(title, async ({ page, browserName }) => {
         const shiftsReported = browserName === 'chromium';
-        await warmReportPage(page, report.kind, step, shiftsReported);
+        await warmReportPage(page, report.kind, step, shiftsReported, browserName === 'chromium');
         if (step === 'skeleton') {
           return;
         }
@@ -557,7 +566,7 @@ test.describe('warm launch, report pages', () => {
     page,
   }) => {
     await page.setViewportSize(TABS_MENU_VIEWPORT);
-    await warmReportPage(page, 'list', 'shift', true);
+    await warmReportPage(page, 'list', 'shift', true, true);
     await expect(page.locator('main tm-search-tabs-menu [data-tm-tabs]')).toBeVisible();
     const shifts = await settledShifts(page);
     expect(
@@ -675,12 +684,14 @@ function rectOf(rect: string): { x: number; y: number; width: number; height: nu
  * @param kind - Which page: the stored pivot's, the coded report's or the reports page.
  * @param step - Which step.
  * @param shiftsReported - Whether the engine reports layout shifts, which are then recorded.
+ * @param workerRouted - Whether the engine routes the service worker's requests, so the hold holds them.
  */
 async function warmReportPage(
   page: Page,
   kind: 'stored' | 'coded' | 'list',
   step: 'skeleton' | 'shift',
   shiftsReported: boolean,
+  workerRouted: boolean,
 ): Promise<void> {
   // --- The page once, so the device remembers it ---
   const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
@@ -714,7 +725,13 @@ async function warmReportPage(
   const samples = step === 'skeleton' ? ACME_TIMING_SAMPLES : 1;
   for (let sample = 0; sample < samples; sample++) {
     await page.goto(path, { waitUntil: 'commit' });
-    shown.push(await (kind === 'list' ? anyHeadersShownAt(page) : reportShownAt(page)));
+    // Playwright routes the requests a service worker carries in Chromium alone (the worker
+    // controls these warm pages), so in Firefox and WebKit the hold misses the run, which may then
+    // draw its output before any frame shows the skeleton. The skeleton's step runs in Chromium
+    // alone; the shift's step waits for either, and its no-shift checks stay as strict.
+    shown.push(
+      await (kind === 'list' ? anyHeadersShownAt(page) : reportShownAt(page, !workerRouted)),
+    );
   }
   // Every sample goes in the test's annotations, passed or failed, so each run's report holds them.
   test.info().annotations.push({

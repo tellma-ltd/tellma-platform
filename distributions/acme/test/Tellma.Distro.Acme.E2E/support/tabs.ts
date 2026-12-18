@@ -99,19 +99,20 @@ export interface WatchedTab {
 
 /**
  * Opens a tab of a context at a URL, watching its hub connections from its
- * first document on, and waits until the app runs in it.
+ * first document on, and waits until the app runs in it. In a browser of
+ * real tabs, the tab opens in the first tab's window ({@link RealTabs.newTab}).
  *
- * @param context - The context, signed in.
+ * @param context - The context, signed in, or the browser of real tabs whose context it is.
  * @param url - Where the tab opens: a path, or a whole URL in a context with no base URL.
  * @param tenantId - The tenant whose hub the watch counts, 1 when omitted.
  * @returns The tab.
  */
 export async function openTab(
-  context: BrowserContext,
+  context: BrowserContext | RealTabs,
   url: string,
   tenantId = 1,
 ): Promise<WatchedTab> {
-  const page = await context.newPage();
+  const page = await ('newTab' in context ? context.newTab() : context.newPage());
   const hub = watchHub(page, tenantId);
   await page.goto(url);
   await expect.poll(async () => (await tmPolledBootFacts(page)).state).toBe('run');
@@ -566,10 +567,19 @@ export async function leaderAcquired(page: Page): Promise<readonly string[]> {
 export interface RealTabs {
   /** The browser. */
   readonly browser: Browser;
-  /** Its one context; its pages open as tabs of one window, the newest in front. */
+  /** Its one context, whose first page is the window's first tab. */
   readonly context: BrowserContext;
   /** The context's policy watch. */
   readonly csp: TmCspWatch;
+  /**
+   * Opens a blank tab in the first tab's window, in front, as a user's new
+   * tab opens: it hides the tab that was in front. The context's own
+   * `newPage` is not for this browser: it may open its page in a window of
+   * its own, where it hides no other tab.
+   *
+   * @returns The tab.
+   */
+  newTab(): Promise<Page>;
   /** Closes the browser and removes its profile. */
   close(): Promise<void>;
 }
@@ -586,10 +596,11 @@ const LAUNCH_TIMEOUT_MS = 30_000;
  * the DevTools protocol without Playwright's defaults. Its one context's
  * pages are tabs of one window: only the tab in front is visible
  * (`bringToFront` brings one there), and a hidden tab's timers throttle as
- * Chromium throttles them, intensively after five minutes. The context has no
- * base URL and its API requests do not ignore the host's certificate (the
- * browser itself does), so a flow navigates by whole URLs and makes its
- * calls from the page. Each document records its visibility changes, which
+ * Chromium throttles them, intensively after five minutes. A flow opens its
+ * further tabs with {@link RealTabs.newTab}, never the context's `newPage`.
+ * The context has no base URL and its API requests do not ignore the host's
+ * certificate (the browser itself does), so a flow navigates by whole URLs
+ * and makes its calls from the page. Each document records its visibility changes, which
  * {@link tabsShape} reports.
  *
  * @returns The browser, which the flow closes when it ends.
@@ -658,10 +669,33 @@ export async function launchRealTabs(): Promise<RealTabs> {
     const context = browser.contexts()[0]!;
     const csp = await tmCspWatch(context);
     await recordVisibility(context);
+    // The window's first tab, which the browser opened at its start.
+    const first = context.pages()[0] ?? (await context.newPage());
     return {
       browser,
       context,
       csp,
+      newTab: async () => {
+        // A page opened through the DevTools protocol goes to whichever window the browser takes
+        // for its profile's last used: on the Windows runner that has sometimes been a new window,
+        // where both tabs stay visible. A tab a page opens goes to that page's own window, so the
+        // first tab opens each further one (without an opener, as a user's new tab has none).
+        const [page] = await Promise.all([
+          context.waitForEvent('page'),
+          first.evaluate(() => void window.open('about:blank', '_blank', 'noopener')),
+        ]);
+        // The two windows by id, the window's state aside; a window id that cannot be read checks nothing.
+        const [own, theirs] = (
+          await Promise.all([windowOf(browser, first), windowOf(browser, page)])
+        ).map((place) => /^window (\d+)/u.exec(place)?.[1]);
+        if (own !== undefined && theirs !== undefined && own !== theirs) {
+          throw new Error(
+            `The new tab opened in window ${theirs}, not in the first tab's window ${own}.`,
+          );
+        }
+        await page.bringToFront();
+        return page;
+      },
       close: async () => {
         await browser.close().catch(() => undefined);
         await end();
@@ -740,9 +774,7 @@ async function windowOf(browser: Browser, page: Page): Promise<string> {
  * read, the tabs in more than one window, more than one tab visible in one,
  * or one window with one visible tab),
  * then a line a tab with its window, its visibility and focus, and its
- * visibility record. On the Windows runner a tab brought to the front has
- * sometimes left another visible, as if each tab had a window of its own;
- * the verdict says which shape a failure had.
+ * visibility record. The verdict says which shape a failure had.
  *
  * @param tabs - The browser of real tabs.
  * @param named - The flow's tabs, by the names the report gives them.

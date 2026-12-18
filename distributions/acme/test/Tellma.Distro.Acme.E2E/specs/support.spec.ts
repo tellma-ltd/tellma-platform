@@ -252,8 +252,7 @@ test.describe('support', () => {
       cast,
     }) => {
       await page.context().route('**/api/distribution-info', async (route) => {
-        // Playwright's own HTTP client can see a reset before any answer; a GET has no side effects, so retry it once.
-        const response = await route.fetch({ maxRetries: 1 });
+        const response = await route.fetch();
         const json = (await response.json()) as { telemetry: Record<string, unknown> };
         await route.fulfill({
           response,

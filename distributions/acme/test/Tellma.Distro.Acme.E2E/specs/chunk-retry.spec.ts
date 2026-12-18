@@ -121,8 +121,7 @@ test.describe('a chunk that fails to load', () => {
     // --- The chunk that holds the bar's deferred view fails; every other chunk loads ---
     const failed: string[] = [];
     await page.route(CHUNK, async (route) => {
-      // Playwright's own HTTP client can see a reset before any answer; a GET has no side effects, so retry it once.
-      const response = await route.fetch({ maxRetries: 1 });
+      const response = await route.fetch();
       if ((await response.text()).includes(BAR_VIEW)) {
         failed.push(route.request().url());
         return route.abort('internetdisconnected');

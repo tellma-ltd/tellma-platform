@@ -69,6 +69,15 @@ concurrency:
   group: nightly-tier-${{ github.ref }}
   cancel-in-progress: false
 
+# The Node.js release every job installs. Node 24.24.0 fails a fresh HTTPS request with "socket
+# hang up" when the server's first TLS bytes arrive before the request takes its socket: its new
+# check for stale data on a reused keep-alive socket reads them as stale (nodejs/node#68144).
+# Playwright's own HTTP client (APIRequestContext and route.fetch) hands its new sockets over at
+# connect, mid handshake, so the E2E suites' requests failed this way on both OSes. Hold 24.23.0
+# until a 24.x release fixes the check.
+env:
+  NODE_VERSION: 24.23.0
+
 jobs:
   # The dotnet nightly tier on Linux, every kind of test: integration tests bring up Linux SQL
   # Server containers, which Windows runners cannot host. The Chromium install serves the identity
@@ -225,7 +234,7 @@ jobs:
           global-json-file: global.json
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
       - run: dotnet restore Tellma.slnx
       - name: Build
         id: build
@@ -277,7 +286,7 @@ jobs:
           global-json-file: global.json
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
       # As in integration-windows: the tool is located rather than assumed, and its folder added
       # to the PATH of the later steps.
       - name: Start LocalDB
@@ -372,7 +381,7 @@ jobs:
       - uses: pnpm/action-setup@v6 # version from the root package.json packageManager
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # As in client-e2e: survives an apt-mirror outage as long as every engine still launches.
@@ -441,7 +450,7 @@ jobs:
       - uses: pnpm/action-setup@v6 # version from the root package.json packageManager
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # As in integration-windows: the tool is located rather than assumed, and the instance created
@@ -584,7 +593,7 @@ jobs:
       - uses: pnpm/action-setup@v6 # version from the root package.json packageManager
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       # The one pnpm workspace is rooted at the repository root.
       - run: pnpm install --frozen-lockfile
@@ -652,7 +661,7 @@ jobs:
       - uses: pnpm/action-setup@v6 # version from the root package.json packageManager
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       # The one pnpm workspace is rooted at the repository root.
       - run: pnpm install --frozen-lockfile
@@ -706,7 +715,7 @@ jobs:
       - uses: pnpm/action-setup@v6 # version from the root package.json packageManager
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # Every engine, as in the cross-engine job: a quarantined @cross-engine flow also runs in the
