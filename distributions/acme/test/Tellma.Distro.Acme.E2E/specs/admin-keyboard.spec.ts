@@ -183,8 +183,9 @@ async function pickByKeyboard(page: Page, label: string): Promise<void> {
     await page.keyboard.type(label);
   } else {
     // A select's list: step down it to the option, since a label in another script types as text input, not keys.
-    // The list sorts by label, and a feature's labels can arrive after it opens, which re-sorts it: the
-    // stepping waits until the option shows its label, so the order it walks is the final one.
+    // The list sorts by label, and labels can arrive after it opens: the stepping waits until the option
+    // shows its own, which the match reads. A re-sort under the walk keeps the highlight on its option,
+    // so the walk goes on from there.
     await expect(page.getByRole('option', { name: match }).first()).toBeVisible();
     // The box names the active option a render after the key moved it, so each step waits for the new
     // name before it reads: a read in between finds the option before, and a match read there would let

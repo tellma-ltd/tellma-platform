@@ -3,16 +3,17 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type APIRequestContext, expect, test } from '@playwright/test';
+import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
 
 // The development server's check: the Acme client served as a developer
 // serves it (`pnpm start`, the unbuilt app on the development server), its
-// page loaded and every script file of its build read, lazy ones included.
-// The server rewrites each package a file imports to a file it serves from
-// its dependency cache, and answers an error instead when it cannot resolve
-// one, which shows the error overlay on every page. A production build
-// resolves packages its own way, so only serving the app this way finds such
-// a break.
+// signed-out page loaded in the browser and every script file of its build
+// read, lazy ones included. The server rewrites each package a file imports
+// to a file it serves from its dependency cache, and answers an error instead
+// when it cannot resolve one, which shows the error overlay on every page; a
+// package it serves may also lack an export the app imports, which only the
+// browser's evaluation of the modules finds. A production build resolves
+// packages its own way, so only serving the app this way finds such a break.
 
 /** The most script files the walk reads before it stops as runaway. */
 const MOST_FILES = 5_000;
@@ -26,6 +27,13 @@ const AT_ONCE = 16;
  * since a package's comments can show imports that it never makes.
  */
 const OPAQUE = /^\/@vite\/|\/\.?vite\/deps(?:_temp_[^/]*)?\//u;
+
+/** The console's words for a module the browser could not fetch, link or evaluate. */
+const MODULE_ERROR =
+  /does not provide an export named|Failed to fetch dynamically imported module|Failed to resolve module specifier|Importing a module script failed|error loading dynamically imported module/u;
+
+/** The signed-out page's heading and its button, in English, the browser's language here. */
+const SIGNED_OUT = { heading: 'You signed out', button: 'Sign in' } as const;
 
 /** A script file that did not load, and why. */
 interface Unloaded {
@@ -120,6 +128,65 @@ async function walk(
   expect(seen.size, 'the walk ended before it ran away').toBeLessThanOrEqual(MOST_FILES);
   return { unloaded, read: seen.size };
 }
+
+/**
+ * Watches a page for the ways a script fails in the browser: an uncaught
+ * error, a module the console reports it could not fetch, link or evaluate,
+ * and a script request that failed or was answered with an error.
+ *
+ * @param page - The page, before it loads anything.
+ * @returns The failures seen so far, each described in a line.
+ */
+function scriptFailures(page: Page): readonly string[] {
+  const failures: string[] = [];
+  const pathOf = (url: string): string => {
+    const { pathname, search } = new URL(url);
+    return pathname + search;
+  };
+  page.on('pageerror', (error) => failures.push(`uncaught: ${error.name}: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() === 'error' && MODULE_ERROR.test(message.text())) {
+      failures.push(`console: ${message.text()}`);
+    }
+  });
+  page.on('requestfailed', (request) => {
+    if (request.resourceType() === 'script') {
+      failures.push(`${pathOf(request.url())}: ${request.failure()?.errorText ?? 'failed'}`);
+    }
+  });
+  page.on('response', (response) => {
+    if (response.request().resourceType() === 'script' && response.status() >= 400) {
+      failures.push(`${pathOf(response.url())}: ${response.status()}`);
+    }
+  });
+  return failures;
+}
+
+test('the app runs in the browser: its signed-out page renders, every script evaluated', async ({
+  page,
+}) => {
+  const failures = scriptFailures(page);
+
+  // --- The signed-out page: it needs no session and makes no server request, so it renders with no
+  // web host behind the server, after the main bundle and the page's own chunks have evaluated ---
+  await page.goto('/signed-out');
+  const rendered = await page
+    .getByRole('heading', { level: 1, name: SIGNED_OUT.heading })
+    .waitFor({ timeout: 60_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  if (rendered) {
+    // The scripts the page loads after it renders, such as the ones it fetches at idle.
+    await page.waitForLoadState('networkidle');
+  }
+
+  // --- The scripts that failed come first, by name: a page that never renders is their symptom ---
+  expect(failures, 'the scripts that failed in the browser').toEqual([]);
+  expect(rendered, 'the signed-out page rendered').toBe(true);
+  await expect(page.getByRole('button', { name: SIGNED_OUT.button })).toBeVisible();
+});
 
 test('the development server serves the app, and every script file of its build loads', async ({
   request,

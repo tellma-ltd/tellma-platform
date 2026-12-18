@@ -6,10 +6,11 @@
 /**
  * The development server's check, in one command: it serves the Acme client
  * as a developer does (`pnpm start`: the emit, then `ng serve` over HTTPS)
- * and runs `playwright.dev-server.config.ts`, which loads the app's page and
- * reads every script file of its build, lazy ones included, so a package the
- * development server cannot resolve fails the check, as it would show the
- * error overlay on every page. No web host or database runs behind it.
+ * and runs `playwright.dev-server.config.ts`, which loads the app's
+ * signed-out page in Chromium and reads every script file of its build, lazy
+ * ones included, so a package the development server cannot resolve, or
+ * serves without an export the app imports, fails the check, as it would
+ * break every page. No web host or database runs behind it.
  *
  * The server's port is ACME_CLIENT_CHECK from the worktree's .dev-ports.local,
  * else one the OS assigns, so the check never collides with a development
@@ -32,7 +33,7 @@ const playwrightCli = require.resolve('@playwright/test/cli', { paths: [packageD
 const port = await hostPort('ACME_CLIENT_CHECK');
 const env = { ...process.env, ACME_DEV_SERVER_PORT: String(port) };
 console.log(
-  `[dev-server] serving the Acme client on https://localhost:${port} (the emit and the first compile first), then reading its page and script files`,
+  `[dev-server] serving the Acme client on https://localhost:${port} (the emit and the first compile first), then loading its page and reading its script files`,
 );
 const child = spawn(
   process.execPath,

@@ -66,6 +66,8 @@ export interface TmPermissionChoice {
 
 /** A run of choices under a heading; an empty heading draws the run with none. */
 export interface TmPermissionChoiceGroup {
+  /** What names the group across a change of its label or place, such as a feature's key; unique among the groups. */
+  readonly key: string;
   /** The heading, such as a feature's label; empty for none. */
   readonly label: string;
   /** The choices. */
@@ -141,7 +143,8 @@ export interface TmPermissionChoiceGroup {
       (opened)="open.set(true)"
       (closed)="open.set(false)"
     >
-      @for (group of groups(); track $index) {
+      <!-- Each group by its key: a late label re-sorts the groups, and the open panel's choices must move, not be made again, or the highlight falls back to the first choice -->
+      @for (group of groups(); track group.key) {
         @if (group.label === '') {
           <!-- A run with no heading, such as the wildcard's -->
           @for (choice of group.choices; track choice.value) {

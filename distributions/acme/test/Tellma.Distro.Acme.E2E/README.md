@@ -14,7 +14,7 @@ It is a pnpm workspace package (`tellma-distro-acme-e2e`), not a .NET project: t
 Tellma.Distro.Acme.E2E/
 ├── playwright.config.ts     # Chromium in English and in Arabic, Firefox and WebKit for @cross-engine; webServer starts the e2e host
 ├── playwright.smoke.config.ts  # the smoke: one Chromium flow on the e2e host, over databases of its own
-├── playwright.dev-server.config.ts  # the development server's check: the app served unbuilt, its script files read
+├── playwright.dev-server.config.ts  # the development server's check: the app served unbuilt, loaded, its script files read
 ├── scripts/e2e.mjs          # picks the host's port and runs Playwright
 ├── scripts/smoke.mjs        # checks the machine, installs Chromium if missing, and runs the smoke
 ├── scripts/dev-server.mjs   # picks the development server's port and runs its check
@@ -127,8 +127,11 @@ The browser suite and the smoke serve the built app; a developer serves it unbui
 development server (`pnpm start` in the Acme client), which resolves the packages the app imports
 its own way, so a package that a build resolves can still break every page there. The check
 (`playwright.dev-server.config.ts`) starts the development server as `pnpm start` does, with no web
-host or database behind it, loads the app's page and reads every script file of its build, lazy
-ones included: any error answer, or a package import the server left unresolved, fails it. The port
+host or database behind it. It loads the signed-out page in Chromium, which needs no session or
+server, and fails on any script that does not load or evaluate there, such as a served package that
+lacks an export the app imports; then it reads every script file of the build, lazy ones included:
+any error answer, or a package import the server left unresolved, fails it. It uses the Chromium the
+browser suite installs. The port
 is `ACME_CLIENT_CHECK` from `.dev-ports.local`, else one the OS assigns; arguments pass through to
 `playwright test`, and the report goes to `.artifacts/dev-server/`. CI runs it on Linux in the
 pull-request tier as a job that does not gate the merge.

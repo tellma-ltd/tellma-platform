@@ -73,8 +73,12 @@ concurrency:
 # hang up" when the server's first TLS bytes arrive before the request takes its socket: its new
 # check for stale data on a reused keep-alive socket reads them as stale (nodejs/node#68144).
 # Playwright's own HTTP client (APIRequestContext and route.fetch) hands its new sockets over at
-# connect, mid handshake, so the E2E suites' requests failed this way on both OSes. Hold 24.23.0
-# until a 24.x release fixes the check.
+# connect, mid handshake, so the E2E suites' requests failed this way on both OSes. 24.23.0 is the
+# release before it. The pin forgoes 24.24.0's security fixes (a security release: among them,
+# fixes to Node's own TLS and HTTPS client), which CI can spare: its Node processes talk to the
+# servers the jobs start on localhost, and the one remote fetch, pnpm's from the registry, is
+# checked against the lockfile's integrity hashes. Lift the pin once a 24.x release fixes the check
+# (nodejs/node#68144; 22.24.0 and 26.15.0 have it too).
 env:
   NODE_VERSION: 24.23.0
 

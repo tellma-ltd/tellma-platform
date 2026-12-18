@@ -552,6 +552,7 @@ export class TmRolePermissions {
   protected readonly resourceGroups = computed<readonly TmPermissionChoiceGroup[]>(() => {
     const publicRole = this.#public();
     return this.#securables.groups().map((group) => ({
+      key: group.feature,
       label: group.label,
       choices: group.resources.map((resource) => ({
         value: resource.value,
@@ -791,7 +792,7 @@ export class TmRolePermissions {
     let groups = cache.get(key);
     if (groups === undefined) {
       const choices = this.#securables.actions(resource).map((action) => ({ ...action, description: '', disabled: false }));
-      groups = [{ label: '', choices }];
+      groups = [{ key: '', label: '', choices }];
       cache.set(key, groups);
     }
     return groups;
