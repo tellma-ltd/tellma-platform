@@ -34,16 +34,32 @@ import { tmParseJsonObject, tmReadItem, tmWriteItem, type TmStorageLike } from '
 // bundle can only hear the other's loss. When every first-party script is
 // lost, nothing runs to recover: the page stays blank until the user reloads.
 //
+// The scope. Only a page a service worker controls, while the browser is
+// online: the bug loses only a script the worker answers, and a page with
+// no worker, or a server out of reach, keeps what it showed before. In the
+// app, the worker's update check runs first and decides: a newer version
+// still shows client-outdated, and only its `none` (a controlling worker
+// that reached the server and found no newer version) may reload; its
+// `disabled` (no worker) and `unreachable` show the offline view. The boot
+// side has no update check, so it reads the controlling worker and the
+// browser's online state itself.
+//
 // The guards. At most one automatic reload per tab within 30 s, kept in
 // session storage, so it never loops: a loss inside the window shows what
 // the app showed before (the offline view with Try again, a chunk-error
-// view, or the page the boot script drew). In the app, the worker's update check runs first,
-// so a newer version still shows client-outdated, and no reload runs while
-// the browser is offline, while a write is in flight, or while the page or
-// a dialog over it holds unsaved changes; those show the chunk-error view,
-// whose Try again reloads on the user's press. Each reload is reported once,
-// by the next document the app runs in, as `tm.sw.recovery-reload` with
-// the lost file's kind and whether the reloaded document loaded.
+// view, or the page the boot script drew). In the app no reload runs while
+// a write is in flight, or while the page or a dialog over it holds unsaved
+// changes, as its context's state or form says; those show the chunk-error
+// view, whose Try again reloads on the user's press.
+//
+// The report. Each reload is reported once, as `tm.sw.recovery-reload` with
+// the lost file's kind and whether the reloaded document loaded: it did
+// when that document shows its page (the route host's first rendered page,
+// or, on a route without one, its first landed navigation) before it loses
+// a chunk. A later document reports a reload whose own document never got
+// that far as not loaded. For a chunk inside a page, `loaded` says the page
+// showed again, not that the chunk did: the lazy sites share no point where
+// their content shows.
 //
 // When to remove it: 12 months after Chrome 161 reaches the stable channel,
 // and only if the telemetry then shows the reload firing for a negligible
@@ -72,12 +88,18 @@ export interface TmRecoveryMark {
   readonly sent?: boolean;
 }
 
-/** The window the boot script hears the start scripts' errors on, and reloads. */
-export interface TmRecoveryWindow {
-  /** Listens for the error events of the document's elements, in the capture phase. */
-  addEventListener(type: 'error', listener: (event: Event) => void, capture: true): void;
+/** The browser, as far as the boot side of the recovery reads it. */
+export interface TmRecoveryHost {
   /** The address bar, which reloads the document. */
   readonly location: { reload(): void };
+  /** Whether the browser is online, and the service worker that controls the page, if any. */
+  readonly navigator: { readonly onLine: boolean; readonly serviceWorker?: { readonly controller: unknown } };
+}
+
+/** The window the boot script hears the start scripts' errors on, and reloads. */
+export interface TmRecoveryWindow extends TmRecoveryHost {
+  /** Listens for the error events of the document's elements, in the capture phase. */
+  addEventListener(type: 'error', listener: (event: Event) => void, capture: true): void;
 }
 
 /**
@@ -110,11 +132,30 @@ export function tmRecoveryAllowed(storage: TmStorageLike | null, kind: TmLostScr
 }
 
 /**
+ * Reloads the document once, after a script the boot side lost, when the
+ * loss may be the bug's and the guard allows: the browser is online, a
+ * service worker controls the page, and no other reload ran in this tab
+ * within the window.
+ *
+ * @param host - The browser.
+ * @param storage - The tab's session storage, or `null` when the browser refuses it.
+ * @param kind - The kind of script that was lost.
+ */
+export function tmRecoverLostScript(host: TmRecoveryHost, storage: TmStorageLike | null, kind: TmLostScript): void {
+  const nav = host.navigator;
+  // No optional chaining: the boot script targets older engines.
+  if (nav.onLine && nav.serviceWorker && nav.serviceWorker.controller && tmRecoveryAllowed(storage, kind, Date.now())) {
+    host.location.reload();
+  }
+}
+
+/**
  * Hears the loss of the main bundle, or a module it imports, while the
  * document starts: the error event of one of `index.html`'s module scripts,
  * which the CSP admits only from the app's own origin. It reloads once when
- * the guard allows (see the workaround above); otherwise the document stays
- * as it is without the workaround, on the page the boot script drew.
+ * the scope and the guard allow (see the workaround above); otherwise the
+ * document stays as it is without the workaround, on the page the boot
+ * script drew.
  *
  * @param win - The window.
  * @param storage - The tab's session storage, or `null` when the browser refuses it.
@@ -124,8 +165,8 @@ export function tmRecoverStartScripts(win: TmRecoveryWindow, storage: TmStorageL
     'error',
     (event) => {
       // Only a module script's element has the type "module"; a window's error event has none.
-      if ((event.target as { type?: unknown }).type === 'module' && tmRecoveryAllowed(storage, 'main', Date.now())) {
-        win.location.reload();
+      if ((event.target as { type?: unknown }).type === 'module') {
+        tmRecoverLostScript(win, storage, 'main');
       }
     },
     true,

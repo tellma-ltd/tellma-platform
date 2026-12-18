@@ -138,6 +138,8 @@ describe('the route host', () => {
     // Both entities' search pages share the test page's code.
     const search = { search: tmLoadTestPage };
     rig = await tmAppRig({ features: [tmFeature({ key: 'acme', entities: [tmEntity('gl.Center', search), tmEntity('acme.Customer', search)] })] });
+    // The Entities chunk an entity route waits for, loaded first with no deadline: its first import is the slow part under load.
+    await TestBed.inject(TmEntities).load();
     const harness = await tmNavigate('/17/centers');
     const page = (): TmTestPage | undefined => harness.fixture.debugElement.query(By.directive(TmTestPage))?.componentInstance as TmTestPage | undefined;
     await tmSettleUntil(() => page() !== undefined, 'the first page shows');
@@ -164,6 +166,61 @@ describe('the route host', () => {
     expect(tmReadRecoveryMark(page.sessionStorage)?.kind).toBe('route');
     expect(harness.fixture.debugElement.query(By.directive(TmRouteError))).toBeNull();
     expect(hostElement(harness).querySelector('tm-page-skeleton')).not.toBeNull();
+  });
+
+  describe("the report of a recovery reload that started this document", () => {
+    /**
+     * Starts the app over the real recovery, in a tab whose document before
+     * this one reloaded for a lost route chunk a moment before this one started.
+     *
+     * @returns The faked page.
+     */
+    async function reloaded(): Promise<TmFakeSessionHost> {
+      const page = new TmFakeSessionHost();
+      page.sessionStorage.setItem('tm.recovery', JSON.stringify({ at: performance.timeOrigin - 100, kind: 'route' }));
+      rig = await tmAppRig({
+        update: 'none',
+        providers: [
+          { provide: TM_SESSION_HOST, useValue: page },
+          // The real recovery, in place of the test providers' one that declines.
+          { provide: TmChunkRecovery, useClass: TmChunkRecovery },
+        ],
+      });
+      return page;
+    }
+
+    /** The reports sent, by their properties. */
+    function reports(): unknown[] {
+      return rig.telemetry
+        .recent()
+        .filter((item) => item.name === 'tm.sw.recovery-reload')
+        .map((item) => item.props);
+    }
+
+    it('says it loaded once the page has rendered, not when the navigation lands', async () => {
+      await reloaded();
+      const page = deferred<Type<unknown>>();
+      tmLoadTestPage.mockImplementationOnce(() => page.promise);
+      const harness = await tmNavigate('/17/credit-review');
+      await tmSettle();
+      // The navigation has landed; the page's chunk has not.
+      expect(hostElement(harness).querySelector('tm-page-skeleton')).not.toBeNull();
+      expect(reports()).toEqual([]);
+
+      page.resolve(TmTestPage);
+      await tmSettleUntil(() => hostElement(harness).querySelector('tm-test-page') !== null, 'the page shows');
+      await tmSettle();
+      expect(reports()).toEqual([{ kind: 'route', loaded: true }]);
+    });
+
+    it("says it did not load when the reloaded document loses the page's chunk again", async () => {
+      await reloaded();
+      tmLoadTestPage.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+      await tmNavigate('/17/credit-review');
+      await tmSettleUntil(() => reports().length > 0, 'the reload is reported');
+      await tmSettle();
+      expect(reports()).toEqual([{ kind: 'route', loaded: false }]);
+    });
   });
 
   it('renders a warm entry while every call to the server is still unanswered', async () => {

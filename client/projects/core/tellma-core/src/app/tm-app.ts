@@ -8,6 +8,7 @@ import { ChangeDetectionStrategy, Component, inject, Injectable, Injector, signa
 import { NavigationEnd, type NavigationError, Router, RouterOutlet } from '@angular/router';
 
 import { TM_ROUTE_ERROR_VIEWS, TmRouteError, type TmRouteErrorKind } from '../routes/tm-route-error';
+import { TmRouteHost } from '../routes/tm-route-host';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { tmIsChunkError } from './tm-chunk-error';
 import { tmChunkFailure, TmChunkRecovery } from './tm-chunk-recovery';
@@ -24,8 +25,10 @@ import { tmChunkFailure, TmChunkRecovery } from './tm-chunk-recovery';
 // With no newer version to blame, the failure, on the document's first
 // navigation or a later one, first reloads the document once: the recovery
 // reload, a workaround for a Chromium bug (boot/tm-script-recovery.ts).
-// Each navigation that lands also lets the recovery report a reload that
-// started this document.
+// A navigation that lands on a route without a route host also lets the
+// recovery report a reload that started this document; a route host does
+// so itself, once its page has rendered, since its page's chunk loads only
+// after the navigation has landed.
 
 /** The failure of the last navigation, when a chunk did not load. */
 @Injectable({ providedIn: 'root' })
@@ -44,13 +47,23 @@ export class TmNavigationFailure {
   /** The view to show, or `null` while navigations succeed. */
   readonly view = this.#view.asReadonly();
 
-  /** Starts following the router: a landed navigation clears the view, and reports a recovery reload that started this document. */
+  /**
+   * Starts following the router: a landed navigation clears the view, and on
+   * a route without a route host reports a recovery reload that started
+   * this document.
+   */
   constructor() {
     const recovery = this.#injector.get(TmChunkRecovery);
     this.#router.events.subscribe((event) => {
       if (event instanceof NavigationEnd) {
         this.#view.set(null);
-        recovery.ɵlanded();
+        let leaf = this.#router.routerState.snapshot.root;
+        while (leaf.firstChild) {
+          leaf = leaf.firstChild;
+        }
+        if (leaf.component !== TmRouteHost) {
+          recovery.ɵlanded();
+        }
       }
     });
   }

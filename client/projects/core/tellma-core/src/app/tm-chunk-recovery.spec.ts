@@ -93,6 +93,35 @@ describe('the recovery reload of a chunk that failed to load', () => {
     expect(tmReadRecoveryMark(host.sessionStorage)).toEqual({ at: expect.any(Number), kind: 'route' });
   });
 
+  it.each<TmApiUpdateCheck>(['disabled', 'unreachable'])(
+    'shows offline, with no reload, when the worker answers %s: no worker answers the page, or the server is out of reach',
+    async (update) => {
+      const host = rig(update);
+      expect(await tmChunkFailure(injector(), LOST, 'route')).toBe('offline');
+      expect(host.reloads).toBe(0);
+      expect(tmReadRecoveryMark(host.sessionStorage)).toBeNull();
+    },
+  );
+
+  it('reports nothing for a reload this document starts: two failures before its first page, the first reloading', async () => {
+    const host = rig('none');
+    void tmChunkFailure(injector(), LOST, 'route');
+    await settles(Promise.resolve());
+    expect(await tmChunkFailure(injector(), LOST, 'lazy')).toBe('offline');
+    TestBed.inject(TmChunkRecovery).ɵlanded();
+    expect(host.reloads).toBe(1);
+    expect(TestBed.inject(TmFakeTelemetry).recent()).toEqual([]);
+    expect(tmReadRecoveryMark(host.sessionStorage)).toEqual({ at: expect.any(Number), kind: 'route' });
+  });
+
+  it("never reports a mark from this document's own time, as one it started", () => {
+    const host = rig('none');
+    host.sessionStorage.setItem(TM_RECOVERY_KEY, JSON.stringify({ at: Date.now(), kind: 'route' }));
+    TestBed.inject(TmChunkRecovery).ɵlanded();
+    expect(TestBed.inject(TmFakeTelemetry).recent()).toEqual([]);
+    expect(tmReadRecoveryMark(host.sessionStorage)?.sent).toBeUndefined();
+  });
+
   it('shows offline for a failure that is no module, and on a page in a picker, with no reload', async () => {
     const host = rig('none');
     expect(await tmChunkFailure(injector(), new TypeError('Failed to fetch'), 'lazy')).toBe('offline');
@@ -160,16 +189,10 @@ describe('the recovery reload of a chunk that failed to load', () => {
     expect(host.reloads).toBe(0);
   });
 
-  it('keeps the view, with no reload, while the browser is offline', async () => {
-    const host = rig('none');
-    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    expect(await tmChunkFailure(injector(), LOST, 'route')).toBe('offline');
-    expect(host.reloads).toBe(0);
-  });
-
   it('reports a reload once, as the document it started lands, and only then', () => {
     const host = rig('none');
-    host.sessionStorage.setItem(TM_RECOVERY_KEY, JSON.stringify({ at: performance.timeOrigin, kind: 'main' }));
+    // The document before this one reloaded a moment before this one started.
+    host.sessionStorage.setItem(TM_RECOVERY_KEY, JSON.stringify({ at: performance.timeOrigin - 100, kind: 'main' }));
     const recovery = TestBed.inject(TmChunkRecovery);
     recovery.ɵlanded();
     recovery.ɵlanded();

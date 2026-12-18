@@ -18,9 +18,10 @@ import { tmIsChunkError } from './tm-chunk-error';
 // The app's side of the recovery reload, a temporary workaround for a
 // Chromium bug: what it is, its guards and when to remove it are explained
 // once, in boot/tm-script-recovery.ts. Here a route's or a page's chunk that
-// failed to load reloads the document once, after the worker's update check
-// and only while nothing a reload would lose is at stake; and the next
-// document the app runs in reports the reload, with whether it loaded.
+// failed to load reloads the document once, when the worker's update check
+// found no newer version, and only while nothing a reload would lose is at
+// stake; and the next document reports the reload once it shows its page,
+// or loses a chunk first.
 
 /** How soon after a recovery reload's mark a document must have started to be that reload's own. */
 const RELOADED_MS = 5_000;
@@ -45,8 +46,10 @@ export class TmChunkRecovery {
 
   /**
    * Reports the tab's last recovery reload, once, as this document's first
-   * navigation lands: it loaded when this is the document the reload
-   * started. Internal: the root's navigation failure calls it.
+   * page shows: it loaded when this is the document the reload started.
+   * Internal: the route host calls it once its page has rendered, and the
+   * root's navigation failure as a navigation to a route without a host
+   * lands.
    */
   ɵlanded(): void {
     this.#report((mark) => performance.timeOrigin - mark.at < RELOADED_MS);
@@ -54,18 +57,22 @@ export class TmChunkRecovery {
 
   /**
    * Loads the document again after a chunk failed to load, when the guards
-   * allow: the failure is a module's, the browser is online, no write is in
-   * flight, neither the page nor a dialog over it holds unsaved changes, and
-   * no recovery reload ran in this tab within the window.
+   * allow: the failure is a module's, no write is in flight, neither the page
+   * nor a dialog over it holds unsaved changes, and no recovery reload ran in
+   * this tab within the window. The caller passes a kind only when a
+   * controlling worker has just reached the server, so the browser is online. Either way, a
+   * reload that started this document and has not been reported is reported
+   * as not loaded.
    *
    * @param error - What the load rejected with.
-   * @param kind - Whose chunk it was: a route's or a page's.
+   * @param kind - Whose chunk it was, a route's or a page's; `false` where
+   *   the document must not reload, as when no worker controls the page.
    * @returns Whether the document is reloading.
    */
-  reload(error: unknown, kind: TmLostScript): boolean {
-    // A failure before this document landed means the reload that started it did not land.
+  reload(error: unknown, kind: TmLostScript | false): boolean {
+    // A failure before this document showed its page means the reload that started it did not land.
     this.#report(() => false);
-    if (!tmIsChunkError(error) || !navigator.onLine || this.#unsaved() || !tmRecoveryAllowed(this.#host.sessionStorage, kind, Date.now())) {
+    if (!kind || !tmIsChunkError(error) || this.#unsaved() || !tmRecoveryAllowed(this.#host.sessionStorage, kind, Date.now())) {
       return false;
     }
     this.#host.location.reload();
@@ -94,7 +101,8 @@ export class TmChunkRecovery {
       this.#reported = true;
       const storage = this.#host.sessionStorage;
       const mark = tmReadRecoveryMark(storage);
-      if (mark && !mark.sent) {
+      // Only a reload that started before this document: one this document starts is the next one's to report.
+      if (mark && !mark.sent && mark.at < performance.timeOrigin) {
         this.#telemetry.event('tm.sw.recovery-reload', { kind: mark.kind, loaded: loaded(mark) });
         tmWriteItem(storage, TM_RECOVERY_KEY, { ...mark, sent: true });
       }
@@ -103,12 +111,12 @@ export class TmChunkRecovery {
 }
 
 /**
- * What a route's or a page's chunk that failed to load shows (spec 0024
- * §4.4): the worker's update check runs first, and a newer version shows
- * `client-outdated`; otherwise a module's failure reloads the document once
- * when the recovery's guards allow (a workaround for a Chromium bug,
+ * What a route's or a page's chunk that failed to load shows: the worker's
+ * update check runs first, and a newer version shows `client-outdated`.
+ * When the worker found none, a module's failure reloads the document once
+ * if the recovery's guards allow (a workaround for a Chromium bug,
  * explained in boot/tm-script-recovery.ts), and the promise then never
- * settles; else `offline`.
+ * settles; else, as with no worker or no server in reach, `offline`.
  *
  * @param injector - An injector of the app.
  * @param error - What the load rejected with.
@@ -117,6 +125,7 @@ export class TmChunkRecovery {
  * @returns The view to show.
  */
 export async function tmChunkFailure(injector: Injector, error: unknown, kind: 'route' | 'lazy' | false = 'lazy'): Promise<TmRouteErrorKind> {
+  // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
   if (!kind) {
     return 'offline';
   }
@@ -124,5 +133,7 @@ export async function tmChunkFailure(injector: Injector, error: unknown, kind: '
   if (update === 'ready' || update === 'failed') {
     return 'client-outdated';
   }
-  return injector.get(TmChunkRecovery).reload(error, kind) ? NEVER : 'offline';
+  // The bug loses only a script the worker answers: `disabled` (no worker) and `unreachable` keep the offline view.
+  // `none` means the controlling worker has just reached the server, so the browser is online.
+  return injector.get(TmChunkRecovery).reload(error, update === 'none' && kind) ? NEVER : 'offline';
 }

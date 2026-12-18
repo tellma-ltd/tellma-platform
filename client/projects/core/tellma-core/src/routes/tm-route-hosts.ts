@@ -93,11 +93,12 @@ export function tmShellRoute(name: keyof TmShellComponents): () => Type<unknown>
   return () => loaded[name] ?? tmShellComponent(name)();
 }
 
+// Spec 0024 §4.4: a route whose page's code is in memory creates its page in the route's first frame.
 /**
  * The component each lazy loader settled with, by loader, in one app: what
- * a route needs to create its page with no wait (spec 0024 §4.4). Internal:
- * the route host reads it, and loads through {@link tmResolveComponent} as
- * the route preload does.
+ * a route needs to create its page with no wait. Internal: the route host
+ * reads it, and loads through {@link tmResolveComponent} as the route
+ * preload does.
  */
 export const TM_SETTLED_COMPONENTS = new InjectionToken<WeakMap<TmLazyComponent, Type<unknown>>>('TM_SETTLED_COMPONENTS', {
   providedIn: 'root',

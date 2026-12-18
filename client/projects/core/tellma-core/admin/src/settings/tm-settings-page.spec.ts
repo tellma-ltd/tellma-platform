@@ -22,6 +22,7 @@ import {
   TmPageContexts,
   type TmTenantSettingsForClient,
   tmFeature,
+  ɵTmChunkRecovery,
 } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
 import { type TmFakeApiCall, type TmSettingFieldHarness, TmSettingsPageHarness, tmTestMetadata } from '@tellma/core-testing';
@@ -899,12 +900,17 @@ describe('the settings page', () => {
     expect([load.mock.calls.length, browserPage.reloads]).toEqual([2, 0]);
   });
 
-  it("loads the document again on Try again after the entities' model module failed to load, loading nothing more in place", async () => {
+  it("hands the entities' lost model module to the recovery reload, then loads the document again on Try again, loading nothing more in place", async () => {
     const browserPage = new TmFakeSessionHost();
     await start(grants(['General']), { load: false, providers: [tmFakeSessionHostProvider(browserPage)] });
-    const load = vi.spyOn(TestBed.inject(TmEntities), 'load').mockRejectedValue(new TypeError('Failed to fetch dynamically imported module'));
+    // The test providers' recovery declines; the spy records what it was asked.
+    const reload = vi.spyOn(TestBed.inject(ɵTmChunkRecovery), 'reload');
+    const lost = new TypeError('Failed to fetch dynamically imported module');
+    const load = vi.spyOn(TestBed.inject(TmEntities), 'load').mockRejectedValue(lost);
     await rig.router.navigateByUrl('/17/settings');
     await tmSettleUntil(() => document.querySelector('tm-settings-page tm-route-error button') !== null, 'the offline view shows');
+    await tmSettleUntil(() => reload.mock.calls.length > 0, 'the recovery is asked');
+    expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
     const calls = load.mock.calls.length;
 
     document.querySelector<HTMLButtonElement>('tm-settings-page tm-route-error button')!.click();

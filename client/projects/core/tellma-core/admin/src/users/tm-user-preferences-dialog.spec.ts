@@ -8,7 +8,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { TmApiError, type TmJsonObject, TmPermissions, TmUrls } from '@tellma/core';
+import { TmApiError, type TmJsonObject, TmPermissions, TmUrls, ɵTmChunkRecovery } from '@tellma/core';
 import { TmEntityActions, type TmEntityActionOutcome } from '@tellma/core/entity';
 import { TmNotificationSettingsHarness, tmWarmTenant } from '@tellma/core-testing';
 import { TmModalHarness, TmSwitchHarness } from '@tellma/core-ui-testing';
@@ -316,5 +316,22 @@ describe("another user's Preferences dialog", () => {
     const sw = await pinnedBar();
     expect(await sw.isDisabled()).toBe(true);
     expect(modal().querySelector('.tm-user-preferences-dialog__hidden')?.textContent?.trim()).not.toBe('');
+  });
+
+  it("hands the Notifications section's lost code to the recovery reload as a page's chunk, and shows offline when it declines", async () => {
+    // A recovery that declines, recording what it was asked.
+    const reload = vi.fn(() => false);
+    await start({ providers: [{ provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } }] });
+    const { TmUserPreferencesDialog } = await import('./tm-user-preferences-dialog');
+    const lost = new TypeError('Failed to fetch dynamically imported module: https://acme.example/chunk-ABC.js');
+    const load = vi.spyOn(TmUserPreferencesDialog.prototype, 'ɵsettings').mockRejectedValue(lost);
+    try {
+      void TestBed.inject(TmEntityActions).dialog('core.User', PREFERENCES, [7]);
+      await settleCold(() => document.querySelector('tm-user-preferences-dialog tm-route-error') !== null, 'the section says why');
+      expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
+      expect(modal().querySelector('tm-route-error')?.textContent).toContain("You're offline");
+    } finally {
+      load.mockRestore();
+    }
   });
 });

@@ -11,7 +11,9 @@ import { provideTellmaStateTesting, provideTellmaTesting, TmFakeApi, tmWarmTenan
 import type { TmBootResult, TmBootState } from '../boot/tm-boot-types';
 import { TM_T17, TM_T17_DOCS, tmLoadTestPage, tmRouteTestConfig, TmTestPage } from '../routes/tm-app.testing.util';
 import { TmClientStore } from '../state/store/tm-client-store';
-import { bootstrapTellma } from './bootstrap-tellma';
+import { tmReadRecoveryMark } from '../boot/tm-script-recovery';
+import { TmFakeStorage } from '../state/tm-storage.testing.util';
+import { bootstrapTellma, tmMissingBoot } from './bootstrap-tellma';
 import { provideTellma } from './provide-tellma';
 
 /** The window, with the boot script's result. */
@@ -58,6 +60,33 @@ describe('bootstrapTellma', () => {
     void bootstrapTellma({ providers: [] }).then(started, started);
     await settle();
     expect(started).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/no boot script ran/));
+  });
+
+  it('reloads the document once in production when no boot script ran, as tm-boot.js was lost, online under a service worker', () => {
+    const storage = new TmFakeStorage();
+    const browser = { reloads: 0, location: { reload: () => void browser.reloads++ }, navigator: { onLine: true, serviceWorker: { controller: {} } } };
+    tmMissingBoot(false, browser, storage);
+    expect(browser.reloads).toBe(1);
+    expect(tmReadRecoveryMark(storage)?.kind).toBe('boot');
+
+    // The reloaded document finds no boot result again: the mark holds it to one reload.
+    tmMissingBoot(false, browser, storage);
+    expect(browser.reloads).toBe(1);
+  });
+
+  it('never reloads in production when no boot script ran offline, or with no service worker controlling the page, nor in development', () => {
+    const storage = new TmFakeStorage();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const browser = (onLine: boolean, controller: unknown) => ({ location: { reload: vi.fn() }, navigator: { onLine, serviceWorker: { controller } } });
+    const offline = browser(false, {});
+    const uncontrolled = browser(true, null);
+    const development = browser(true, {});
+    tmMissingBoot(false, offline, storage);
+    tmMissingBoot(false, uncontrolled, storage);
+    tmMissingBoot(true, development, storage);
+    expect([offline, uncontrolled, development].map((each) => each.location.reload.mock.calls.length)).toEqual([0, 0, 0]);
+    expect(tmReadRecoveryMark(storage)).toBeNull();
     expect(error).toHaveBeenCalledWith(expect.stringMatching(/no boot script ran/));
   });
 

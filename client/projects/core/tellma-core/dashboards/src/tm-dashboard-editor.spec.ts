@@ -1096,6 +1096,15 @@ describe('the dashboard editor', () => {
     expect(document.querySelector('tm-dashboard-grid [data-tile="w41"]')?.textContent).toContain('Acme');
   });
 
+  it('says in the page context that an edited dashboard holds unsaved changes, so a reload waits for its Save', async () => {
+    await edit();
+    expect(TestBed.inject(TmPageContextHarness).top()!.state).toMatchObject({ mode: 'edit', dirty: false });
+
+    await (await (await canvas()).getTile({ key: 'w42' })).pressKey('Delete');
+    await tmSettle();
+    expect(TestBed.inject(TmPageContextHarness).top()!.state).toMatchObject({ mode: 'edit', dirty: true });
+  });
+
   it('unbinds the tiles that name a removed parameter, and refuses the removal when a required parameter would have no source', async () => {
     // Sales by center binds its Client to the dashboard's Customer by name; Client is optional.
     rig.api.respond('dashboards/get', () => readBound([CUSTOMER], [{ key: 'Client', type: 'Numeric' }], { Client: { parameter: 'Customer' } }));

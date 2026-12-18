@@ -114,16 +114,35 @@ function browser(options: { path?: string; cookie?: string; supported?: boolean;
     removeItem: (key: string) => void items.delete(key),
   };
   const replaced: string[] = [];
+  const reloads = { count: 0 };
+  // The window's error listeners, in the capture phase: the script hears the main bundle's loss on them.
+  const errorListeners: ((event: { target: unknown }) => void)[] = [];
   const window: Record<string, unknown> = {
     document,
-    location: { pathname: options.path ?? '/17', search: '', hash: '', replace: (url: string) => replaced.push(url) },
+    location: {
+      pathname: options.path ?? '/17',
+      search: '',
+      hash: '',
+      replace: (url: string) => replaced.push(url),
+      reload: () => void reloads.count++,
+    },
     history: { state: null, replaceState: () => undefined },
-    navigator: { cookieEnabled: true, languages: ['en-US'], locks: options.supported === false ? undefined : {} },
+    // Online, with a service worker controlling the page.
+    navigator: {
+      cookieEnabled: true,
+      languages: ['en-US'],
+      locks: options.supported === false ? undefined : {},
+      onLine: true,
+      serviceWorker: { controller: {} },
+    },
     localStorage: storage,
     sessionStorage: storage,
     BroadcastChannel: options.supported === false ? undefined : function BroadcastChannel() {},
-    // The window's error events, which the script hears the main bundle's loss on.
-    addEventListener: () => undefined,
+    addEventListener: (type: string, listener: (event: { target: unknown }) => void, capture?: boolean) => {
+      if (type === 'error' && capture === true) {
+        errorListeners.push(listener);
+      }
+    },
     indexedDB: options.supported === false ? undefined : {},
     // The web APIs a fresh script context lacks; the language built-ins it has.
     setTimeout,
@@ -131,7 +150,7 @@ function browser(options: { path?: string; cookie?: string; supported?: boolean;
     TextDecoder,
   };
   window['window'] = window;
-  return { window, document, host, items, replaced, documentListeners };
+  return { window, document, host, items, replaced, documentListeners, reloads, errorListeners };
 }
 
 /** Runs a script as a classic script over the faked globals. */
@@ -166,6 +185,24 @@ describe('the boot script template', () => {
   it('counts the English fallback as the base, not as a further table: Arabic only', () => {
     expect(budget(ARABIC)).toBe(3.55 * 1024);
     expect(gzipped(tmRenderBootScript(template, ARABIC))).toBeLessThanOrEqual(budget(ARABIC));
+  });
+
+  it("reloads the document once when the main bundle's module script fails to load, and not again inside the window", () => {
+    const value = Buffer.from(JSON.stringify({ v: 2, sub: '0b4f', sh: 'x', locale: 'en' })).toString('base64url');
+    const fake = browser({ cookie: `tellma.profile=${value}` });
+    run(tmRenderBootScript(template, ENGLISH), fake.window);
+    expect(fake.errorListeners).toHaveLength(1);
+
+    // An image's error, then the module script's.
+    fake.errorListeners.forEach((listener) => listener({ target: { localName: 'img' } }));
+    expect(fake.reloads.count).toBe(0);
+    fake.errorListeners.forEach((listener) => listener({ target: { localName: 'script', type: 'module' } }));
+    expect(fake.reloads.count).toBe(1);
+    expect(JSON.parse(fake.items.get('tm.recovery')!)).toEqual({ at: expect.any(Number), kind: 'main' });
+
+    // The reloaded document loses it again: the mark holds it to one reload.
+    fake.errorListeners.forEach((listener) => listener({ target: { localName: 'script', type: 'module' } }));
+    expect(fake.reloads.count).toBe(1);
   });
 
   it('does nothing unrendered', () => {

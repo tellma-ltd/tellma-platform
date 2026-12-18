@@ -6,6 +6,7 @@
 import { TmFakeStorage } from '../state/tm-storage.testing.util';
 import {
   tmReadRecoveryMark,
+  tmRecoverLostScript,
   tmRecoverStartScripts,
   tmRecoveryAllowed,
   TM_RECOVERY_KEY,
@@ -13,7 +14,7 @@ import {
   type TmRecoveryWindow,
 } from './tm-script-recovery';
 
-/** A window that records its error listeners and its reloads, and a document whose state a test sets. */
+/** A window that records its error listeners and its reloads, online with a service worker controlling the page unless a test says otherwise. */
 class FakeWindow implements TmRecoveryWindow {
   /** The error listeners, in the capture phase. */
   readonly listeners: ((event: Event) => void)[] = [];
@@ -23,6 +24,9 @@ class FakeWindow implements TmRecoveryWindow {
 
   /** The address bar. */
   readonly location = { reload: (): void => void this.reloads++ };
+
+  /** Whether the browser is online, and the page's service worker. */
+  readonly navigator: { onLine: boolean; serviceWorker?: { controller: unknown } } = { onLine: true, serviceWorker: { controller: {} } };
 
   /** Records a listener. */
   addEventListener(_type: 'error', listener: (event: Event) => void): void {
@@ -99,6 +103,20 @@ describe("the boot script's recovery of the main bundle", () => {
     expect(again.reloads).toBe(0);
   });
 
+  it.each<[string, (win: FakeWindow) => void]>([
+    ['offline', (win) => (win.navigator.onLine = false)],
+    ['with no service worker controlling the page', (win) => (win.navigator.serviceWorker = { controller: null })],
+    ['in a browser with no service workers', (win) => delete win.navigator.serviceWorker],
+  ])('leaves the document as it is when the main bundle is lost %s, writing no mark', (_case, set) => {
+    const storage = new TmFakeStorage();
+    const win = new FakeWindow();
+    set(win);
+    tmRecoverStartScripts(win, storage);
+    win.fail(MODULE);
+    expect(win.reloads).toBe(0);
+    expect(tmReadRecoveryMark(storage)).toBeNull();
+  });
+
   it('ignores errors that are not a module script failing to load', () => {
     const storage = new TmFakeStorage();
     const win = new FakeWindow();
@@ -109,6 +127,29 @@ describe("the boot script's recovery of the main bundle", () => {
     win.fail({ localName: 'img' });
     win.fail({ localName: 'script', type: '' });
     expect(win.reloads).toBe(0);
+    expect(tmReadRecoveryMark(storage)).toBeNull();
+  });
+});
+
+describe('the recovery of a script the boot side lost', () => {
+  it('reloads once, online under a service worker, with a mark of its kind', () => {
+    const storage = new TmFakeStorage();
+    const win = new FakeWindow();
+    tmRecoverLostScript(win, storage, 'boot');
+    tmRecoverLostScript(win, storage, 'boot');
+    expect(win.reloads).toBe(1);
+    expect(tmReadRecoveryMark(storage)?.kind).toBe('boot');
+  });
+
+  it('never reloads offline, or with no service worker controlling the page', () => {
+    const storage = new TmFakeStorage();
+    const offline = new FakeWindow();
+    offline.navigator.onLine = false;
+    tmRecoverLostScript(offline, storage, 'boot');
+    const uncontrolled = new FakeWindow();
+    uncontrolled.navigator.serviceWorker = { controller: null };
+    tmRecoverLostScript(uncontrolled, storage, 'boot');
+    expect([offline.reloads, uncontrolled.reloads]).toEqual([0, 0]);
     expect(tmReadRecoveryMark(storage)).toBeNull();
   });
 });

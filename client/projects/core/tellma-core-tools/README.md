@@ -251,10 +251,12 @@ declaration joining the core feature: 55.58 on a local Release build of Acme; th
 coded reports' route and the stored reports' declaration with the sharing dialogs' loaders: 56.06
 on a local Release build of Acme; then to 56.6 for the users' declared state badges: 56.53 on a
 local Release build of Acme; then to 56.8 for the recovery reload of a lost script and the route
-host's synchronous path: 56.76 on a local Release build of Acme), `codedReports` (16) and
+host's synchronous path: 56.76 on a local Release build of Acme; then to 56.9 for that reload's
+review, which scoped it to a page a worker controls and moved its report to the reloaded page:
+56.85 on a local Release build of Acme), `codedReports` (16) and
 `bootScript` (3.15 KB for the script with English, raised from 3 for the boot script's half of the
-recovery reload, against the 3 KB spec 0024 sets, pending the product owner's ruling; plus 0.4 KB
-per further string table).
+recovery reload, an interim level against the 3 KB spec 0024 sets that returns to 3 KB when the
+recovery reload is removed; plus 0.4 KB per further string table).
 
 A route's figure is what its first visit loads before it renders, beyond the initial set: the
 static imports of the chunk its host loads with `import()` (`@tellma/core/search` or

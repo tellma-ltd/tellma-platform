@@ -339,7 +339,19 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // attention-pages, dashboards and support entry points each measured
   // 0.02 to 0.05 KB smaller). Measured 56.76 on the final tree. The level is
   // that measure rounded up to the next 0.05 KB, within the same 1.25 x 55 KB.
-  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 56.8 },
+  // Raised from 56.8 KB to 56.9 KB by the recovery reload's review: it is
+  // scoped to a page a service worker controls (the boot side reads the
+  // controlling worker and the browser's online state), it reports whether
+  // the reloaded document loaded once that document's page has rendered
+  // rather than when its navigation lands, and it counts only a reload that
+  // started before the document. A local Release build of Acme measured 56.85
+  // against 56.76 before (+0.09 KB). Savings taken: the app's reload no longer
+  // reads the browser's online state, as the worker's answer that it found no
+  // newer version proves the server in reach; the route host reaches the
+  // recovery through its injector rather than a field of its own; the scope
+  // check reads the navigator once (56.87 before these). The level is that
+  // measure rounded up to the next 0.05 KB, within the same 1.25 x 55 KB.
+  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 56.9 },
   { name: 'codedReports', label: "The Core chunk's codedReports section", warn: null, error: 16 },
   { name: 'bootScript', label: 'tm-boot.js', warn: null, error: 3 },
 ]);
@@ -353,17 +365,19 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
 export function tmBootScriptBudget(tables: number): number {
   // Raised from 3 KB to 3.15 KB for the boot script's half of the recovery
   // reload (a workaround for a Chromium bug, spec 0024 §4.4): it hears the
-  // main bundle's loss and reloads once. A deviation against the 3 KB spec
-  // 0024 §4.2 sets, pending the product owner's ruling: the script with the
-  // platform's English strings measured 3,184 bytes (3.11 KB) against about
-  // 3,065 before (+0.12 KB), and a local Release build of Acme, with two
-  // tables, 3.42 against 3.30. Savings taken: the listener reads one property
-  // of the event's target, the guard parses the mark with no optional
-  // chaining (which the boot script's target down-levels) and no separate
-  // validity check, and a refused reload leaves the page as it is rather
-  // than drawing the boot page. The level is that measure rounded up to the
-  // next 0.05 KB; the sum is rounded to hundredths, so a level reads as it
-  // is written.
+  // main bundle's loss and reloads once, online under a service worker. An
+  // interim level against the 3 KB spec 0024 §4.2 sets, which holds until
+  // the workaround is removed; the base then returns to 3 KB. The script
+  // with the platform's English strings measured 3,224 bytes (3.15 KB)
+  // against about 3,065 before (+0.16 KB). Savings taken: the listener reads
+  // one property of the event's target, the guard parses the mark with no
+  // optional chaining (which the boot script's target down-levels) and no
+  // separate validity check, a refused reload leaves the page as it is
+  // rather than drawing the boot page, and the scope check reads the
+  // navigator once. A pass over the rest of the script found no saving
+  // without a change of behaviour: its re-expressions tried each gzipped no
+  // smaller. The sum is rounded to hundredths, so a level reads as it is
+  // written.
   return Math.round((3.15 + 0.4 * Math.max(0, tables - 1)) * 100) / 100;
 }
 

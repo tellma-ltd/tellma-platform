@@ -12,15 +12,16 @@ import { provideTellmaTesting, TmFakeTelemetry } from '@tellma/core-testing';
 import { TM_API_UPDATES, type TmApiUpdateCheck } from '../api/tm-api-seams';
 import { TM_RECOVERY_KEY, TM_RECOVERY_WINDOW_MS, tmReadRecoveryMark } from '../boot/tm-script-recovery';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
+import { TmRouteHost } from '../routes/tm-route-host';
 import { TmFakeSessionHost } from '../session/tm-session.testing.util';
 import { TmNavigationFailure } from './tm-app';
 import { TmChunkRecovery } from './tm-chunk-recovery';
 
 // A navigation that failed: a chunk that did not load asks the worker for an
-// update and shows its view; with no newer version, the document reloads
-// once per tab within a window (the recovery reload, a workaround for a
-// Chromium bug), first navigation or later; a failure inside the window
-// shows offline. Try again loads the failed address as a new document, since
+// update and shows its view; when the worker found no newer version, the
+// document reloads once per tab within a window (the recovery reload, a
+// workaround for a Chromium bug), first navigation or later; a failure
+// inside the window, or with no worker or server to ask, shows offline. Try again loads the failed address as a new document, since
 // Chromium today keeps a module that failed to load as failed until its
 // document goes.
 
@@ -53,7 +54,8 @@ function setUp(
     providers: [
       provideZonelessChangeDetection(),
       provideTellmaTesting(),
-      provideRouter([]),
+      // A route the route host shows, whose page reports a recovery reload itself, and any other.
+      provideRouter([{ path: 'hosted', component: TmRouteHost }]),
       provideLocationMocks(),
       { provide: TmChunkRecovery, useClass: TmChunkRecovery },
       { provide: TM_API_UPDATES, useValue: { check: () => Promise.resolve(update) } },
@@ -87,16 +89,21 @@ describe('TmNavigationFailure', () => {
     expect(page.reloads).toBe(0);
   });
 
-  it.each<TmApiUpdateCheck>(['none', 'unreachable', 'disabled'])(
-    'reloads once a document whose navigation lost a chunk with no newer version (%s)',
-    async (update) => {
-      const { failures, page } = setUp(update);
-      failures.ɵfailed(failure(chunkError()));
-      await vi.waitFor(() => expect(page.reloads).toBe(1));
-      expect(failures.view()).toBeNull();
-      expect(tmReadRecoveryMark(page.sessionStorage)?.kind).toBe('route');
-    },
-  );
+  it('reloads once a document whose navigation lost a chunk when the worker found no newer version', async () => {
+    const { failures, page } = setUp('none');
+    failures.ɵfailed(failure(chunkError()));
+    await vi.waitFor(() => expect(page.reloads).toBe(1));
+    expect(failures.view()).toBeNull();
+    expect(tmReadRecoveryMark(page.sessionStorage)?.kind).toBe('route');
+  });
+
+  it.each<TmApiUpdateCheck>(['disabled', 'unreachable'])('shows offline, with no reload, when the worker answers %s: no worker, or no server in reach', async (update) => {
+    const { failures, page } = setUp(update);
+    failures.ɵfailed(failure(chunkError()));
+    await vi.waitFor(() => expect(failures.view()).toBe('offline'));
+    expect(page.reloads).toBe(0);
+    expect(tmReadRecoveryMark(page.sessionStorage)).toBeNull();
+  });
 
   it('reloads once on a navigation after the first landed, too', async () => {
     const { failures, page } = setUp('none');
@@ -112,14 +119,24 @@ describe('TmNavigationFailure', () => {
     expect(page.reloads).toBe(0);
   });
 
-  it('reports the reload once its document lands, by its first navigation', async () => {
-    setUp('none', recovered(0));
+  it('reports the reload once its document lands on a route without a route host, by its first navigation; a route host reports it itself', async () => {
+    const page = new TmFakeSessionHost();
+    // The document before this one reloaded a moment before this one started.
+    page.sessionStorage.setItem(TM_RECOVERY_KEY, JSON.stringify({ at: performance.timeOrigin - 100, kind: 'route' }));
+    setUp('none', page);
+    const reported = (): unknown[] =>
+      TestBed.inject(TmFakeTelemetry)
+        .recent()
+        .filter((item) => item.name === 'tm.sw.recovery-reload')
+        .map((item) => item.props);
+
+    // A route host's page has yet to load its chunk when the navigation lands.
+    await TestBed.inject(Router).navigateByUrl('/hosted');
+    expect(reported()).toEqual([]);
+
     await TestBed.inject(Router).navigateByUrl('/');
     await TestBed.inject(Router).navigateByUrl('/');
-    const items = TestBed.inject(TmFakeTelemetry)
-      .recent()
-      .filter((item) => item.name === 'tm.sw.recovery-reload');
-    expect(items.map((item) => item.props)).toEqual([{ kind: 'route', loaded: expect.any(Boolean) }]);
+    expect(reported()).toEqual([{ kind: 'route', loaded: true }]);
   });
 
   it('leaves any other error to the error handler', async () => {

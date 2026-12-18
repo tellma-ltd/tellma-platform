@@ -175,7 +175,8 @@ async function openPanel(
         ),
     );
     expect(await open(), 'the panel is still open').toBe(true);
-    await expect(shown).toBeVisible({ timeout: 0 });
+    // One check, no wait: a panel gone by now throws at once, so toPass presses again.
+    expect(await shown.isVisible(), "the panel's content still shows").toBe(true);
   }).toPass({ timeout: 2 * PANEL_CONTENT_TIMEOUT });
 }
 

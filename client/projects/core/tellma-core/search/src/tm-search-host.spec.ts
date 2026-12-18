@@ -21,6 +21,7 @@ import {
   type TmJsonObject,
   type TmQueryRowSet,
   ɵTM_API_UPDATES,
+  ɵTmChunkRecovery,
 } from '@tellma/core';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 import { TmFakeApi, TmFakeDiscover, TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
@@ -937,16 +938,24 @@ describe('TmSearchHost', () => {
       expect(reads(api)).toHaveLength(2);
     });
 
-    it("load the document again from their line's Try again once the error views' module failed to load, or keep the line while the browser is offline", async () => {
+    it("hand the error views' lost module to the recovery reload, then load the document again from their line's Try again, or keep the line while the browser is offline", async () => {
       const browser = new TmFakeSessionHost();
       const failed = new TypeError('Failed to fetch dynamically imported module: /chunk-errors.js');
+      // A recovery that declines, recording what it was asked.
+      const reload = vi.fn(() => false);
       const { api } = await open('/17/customers', {
-        providers: [{ provide: ɵTM_SEARCH_ERROR_VIEWS, useValue: () => Promise.reject(failed) }, tmFakeSessionHostProvider(browser)],
+        providers: [
+          { provide: ɵTM_SEARCH_ERROR_VIEWS, useValue: () => Promise.reject(failed) },
+          tmFakeSessionHostProvider(browser),
+          { provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } },
+        ],
         respond: () => {
           throw new TmApiError({ kind: 'server', status: 500, code: 'server', traceId: 'trace-9' });
         },
       });
       await tmSettleUntil(() => host()?.querySelector('.tm-search-state__failed') != null, 'the fallback line shows');
+      await tmSettleUntil(() => reload.mock.calls.length > 0, 'the recovery is asked');
+      expect(reload).toHaveBeenCalledExactlyOnceWith(failed, 'lazy');
       const said = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
       const button = (): HTMLElement => host()!.querySelector<HTMLElement>('.tm-search-state__failed button')!;
 
@@ -2682,13 +2691,17 @@ describe('TmSearchHost', () => {
       expect(reads(api).at(-1)!['filters']).toBeUndefined();
     });
 
-    it("shows the chunk's error view when its code does not load, whose Try again leaves the next press to load it", async () => {
-      failFiltersLoads(new Error('The panels could not be made.'));
-      const { rig } = await open('/17/customers');
+    it("shows the chunk's error view when its code does not load, once the recovery reload declined it as a page's chunk, whose Try again leaves the next press to load it", async () => {
+      const lost = new Error('The panels could not be made.');
+      failFiltersLoads(lost);
+      // A recovery that declines, recording what it was asked.
+      const reload = vi.fn(() => false);
+      const { rig } = await open('/17/customers', { providers: [{ provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } }] });
       const before = reported(rig);
       const button = host()!.querySelector<HTMLButtonElement>('[data-tm-filters]')!;
       button.click();
       await tmSettleUntil(() => host()!.querySelector('.tm-search-host__region tm-route-error') !== null, 'the error view shows');
+      expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
       expect(document.querySelector('tm-search-filters-form')).toBeNull();
       expect(reported(rig) - before).toBe(1);
 

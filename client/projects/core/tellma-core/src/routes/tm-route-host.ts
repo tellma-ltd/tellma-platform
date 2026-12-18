@@ -26,7 +26,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, type ActivatedRouteSnapshot, NavigationEnd, Router } from '@angular/router';
 
 import { tmRetryInPlace } from '../app/tm-chunk-error';
-import { tmChunkFailure } from '../app/tm-chunk-recovery';
+import { tmChunkFailure, TmChunkRecovery } from '../app/tm-chunk-recovery';
 import type { TmRouteData, TmRouteSkeleton } from '../app/tm-route-data';
 import { TM_BOOT_RESULT } from '../boot/tm-boot-result';
 import type { TmContextError } from '../context/tm-page-context';
@@ -434,7 +434,8 @@ export class TmRouteHost {
   }
 
   /**
-   * Shows the loaded page, and times the launch once it has rendered.
+   * Shows the loaded page, and once it has rendered times the launch and
+   * lets the recovery report a reload that started this document.
    *
    * @param component - The page's component.
    * @param started - When the load started, by `performance.now()`.
@@ -446,11 +447,12 @@ export class TmRouteHost {
     // The page's own timing reads where its route started and whether the entry was cold.
     this.#timer.ɵpage = { at: started, cold };
     this.#state.set({ view: 'page', component });
-    // The launch is timed once the page has rendered.
+    // The launch is timed once the page has rendered, and a recovery reload that started this document has landed.
     const routeKind = this.data().kind;
     this.#rendered(release, () => {
       painted();
       this.#timer.rendered(routeKind, cold);
+      this.#injector.get(TmChunkRecovery).ɵlanded();
     });
   }
 
