@@ -58,7 +58,8 @@ In Development only, `migrate` writes into each seed tenant, through the stacks 
   suite's state tests' tenant, holds the state tester `state@localhost` (`Administrator`) as its
   only individual instead, so no other principal's sign-in lists it, and a tenant provisioned as
   10, the languages tests' tenant, likewise holds the languages tester `languages@localhost`
-  (`Administrator`) alone;
+  (`Administrator`) alone, and one provisioned as 11, its Arabic counterpart, holds
+  `languages-ar@localhost` alone;
 - two users for the administration pages: `new-user@example.com`, neither invited nor joined, a
   member of `Sales` from a month after the run and of `CustomerEditors` for the month before it,
   whose window ends 90 s after the run (a save refuses one that has ended); and

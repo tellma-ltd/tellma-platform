@@ -219,8 +219,10 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 }
 
                 // The state tests' and the languages tests' administrators are users of their own tenants alone.
-                Assert.Equal(0, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [core].[Users] WHERE [Email] = N'{AcmeDevelopmentPrincipals.StateTester.Email}';"));
-                Assert.Equal(0, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [core].[Users] WHERE [Email] = N'{AcmeDevelopmentPrincipals.LanguagesTester.Email}';"));
+                foreach (AcmeDevelopmentPrincipal own in new[] { AcmeDevelopmentPrincipals.StateTester, AcmeDevelopmentPrincipals.LanguagesTester, AcmeDevelopmentPrincipals.LanguagesTesterArabic })
+                {
+                    Assert.Equal(0, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [core].[Users] WHERE [Email] = N'{own.Email}';"));
+                }
 
                 foreach (AcmeDevelopmentPrincipal principal in individuals)
                 {
@@ -451,6 +453,22 @@ namespace Tellma.Distro.Acme.IntegrationTests
         {
             return TenantOfItsOwnAsync(
                 "acme_sample_languages", AcmeDevelopmentPrincipals.LanguagesTenantId, "Acme Languages", AcmeDevelopmentPrincipals.LanguagesTester);
+        }
+
+        /// <summary>
+        ///     The Arabic languages tests' tenant, provisioned with the Arabic languages tester as its
+        ///     first administrator, holds the sample data but no other individual, so no other
+        ///     principal's sign-in lists it.
+        /// </summary>
+        /// <returns>A task that completes when the tenant is checked.</returns>
+        [Fact]
+        public Task The_arabic_languages_tests_tenant_holds_its_administrator_and_no_other_individual()
+        {
+            return TenantOfItsOwnAsync(
+                "acme_sample_languages_ar",
+                AcmeDevelopmentPrincipals.LanguagesArabicTenantId,
+                "Acme Languages (Arabic)",
+                AcmeDevelopmentPrincipals.LanguagesTesterArabic);
         }
 
         /// <summary>

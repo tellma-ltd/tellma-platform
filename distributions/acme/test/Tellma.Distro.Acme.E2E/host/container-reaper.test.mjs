@@ -8,12 +8,20 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { describe, it } from 'node:test';
 
-import { parseReaperArgs, removal, REAPER_HOST, watchHost } from './container-reaper.mjs';
+import {
+  containerId,
+  listenForReaper,
+  parseReaperArgs,
+  removal,
+  REAPER_HOST,
+  watchHost,
+} from './container-reaper.mjs';
 
-// The container reaper's decisions: it takes only a well-formed order, it
-// removes the container by its id, and it waits exactly as long as the host
-// holds its connection, settling however the host ends, a killed process
-// included.
+// The container reaper's decisions: it takes only a well-formed order and a
+// full container id, it removes the container by its id, it waits exactly as
+// long as the host holds its connection, settling however the host ends, a
+// killed process included, and a watcher that connects after the host
+// stopped waiting for it still finds the host alive.
 
 /** A container id as `docker run -d` prints it. */
 const ID = 'f3c1a9e0b2d44c55a6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d';
@@ -69,6 +77,29 @@ describe('the e2e container reaper', () => {
 
   it('removes the container by its id, forced', () => {
     assert.deepEqual(removal(ID), ['docker', ['rm', '-f', ID]]);
+  });
+
+  it('takes the id docker run printed last, and nothing that is not a full id', () => {
+    const pulled = `Unable to find image locally\nlatest: Pulling from mssql/server\n${ID}\n`;
+    assert.equal(containerId(pulled), ID);
+    assert.equal(containerId(`${ID}\r\n`), ID);
+    // An empty output, or a last line that is a notice, has no id: the host then removes by name.
+    assert.equal(containerId(''), null);
+    assert.equal(containerId('\n'), null);
+    assert.equal(containerId('WARNING: the platform does not match\n'), null);
+    assert.equal(containerId(ID.slice(0, 12)), null);
+  });
+
+  it("keeps listening for a watcher that connects after the host stopped waiting, which then waits for the host's end", async () => {
+    const listener = await listenForReaper(50);
+    // The host's wait ends with no watcher, as on a loaded machine.
+    assert.equal(await listener.connected, null);
+
+    // The late watcher connects: it finds the host alive and waits, rather than removing the container.
+    const gone = watchHost(listener.port);
+    assert.equal(await pending(gone), true);
+    listener.close();
+    assert.equal(await gone, 'closed');
   });
 
   it('waits while the host holds the connection, and settles once the host closes it', async () => {

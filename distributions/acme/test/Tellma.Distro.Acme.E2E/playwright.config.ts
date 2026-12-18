@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { defineConfig, devices } from '@playwright/test';
 
-import { LANGUAGES_TENANT_PROVISION } from './support/tenant-languages';
+import { LANGUAGES_TENANT_PROVISIONS } from './support/tenant-languages';
 import { STATE_TENANT_PROVISION } from './support/tenant-state';
 
 /** This package's directory, which every path below is relative to. */
@@ -37,7 +37,7 @@ process.env['TELLMA_E2E_STATE_DIR'] = join(packageDir, '.artifacts', 'state');
 // --- The state tests' and the languages tests' tenants, and the control plane the state flows change their tenant's state through ---
 // Every worker loads this file again with the variables already set, so each tenant is added once.
 const provisions = (process.env['TELLMA_E2E_PROVISION'] ?? '').split(';').filter(Boolean);
-for (const tenant of [STATE_TENANT_PROVISION, LANGUAGES_TENANT_PROVISION]) {
+for (const tenant of [STATE_TENANT_PROVISION, ...LANGUAGES_TENANT_PROVISIONS]) {
   if (!provisions.includes(tenant)) {
     provisions.push(tenant);
   }

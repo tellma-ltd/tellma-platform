@@ -23,7 +23,7 @@ import {
   serveNewerVersion,
   workerVersions,
 } from '../support/attention';
-import { gridRows } from '../support/search';
+import { gridRows, isRead, region } from '../support/search';
 
 // The updates and network flows (spec 0024 §13). The hung request is the
 // foundation's own. A page's own read refused with 412 is judged from the
@@ -88,12 +88,21 @@ function errorState(page: Page): Locator {
   return page.locator('tm-search-host tm-error-state');
 }
 
+/**
+ * Waits in real time, on the runner's own clock, which the page's installed
+ * clock does not move: the time a read the page's timers set off takes to
+ * reach the flow's route.
+ *
+ * @param ms - How long, in milliseconds.
+ */
+async function realWait(ms: number): Promise<void> {
+  await new Promise((settle) => setTimeout(settle, ms));
+}
+
 /** The refusals {@link refuseReads} serves, and their release. */
 interface RefusedReads {
   /** How many reads were refused so far. */
   readonly count: number;
-  /** When each was refused, in epoch milliseconds. */
-  readonly times: readonly number[];
   /** Lets every later read through to the server. */
   release(): Promise<void>;
 }
@@ -113,7 +122,7 @@ async function refuseReads(
   build: string,
   onRefuse: () => void = () => undefined,
 ): Promise<RefusedReads> {
-  const times: number[] = [];
+  let count = 0;
   const matches = (url: URL): boolean => url.pathname === '/1/api/web/customers/query';
   const handler = async (route: Route): Promise<void> => {
     if (route.request().method() !== 'POST') {
@@ -121,7 +130,7 @@ async function refuseReads(
       return;
     }
     onRefuse();
-    times.push(Date.now());
+    count += 1;
     await route.fulfill(
       tmProblemResponse({
         status: 412,
@@ -133,9 +142,8 @@ async function refuseReads(
   await page.context().route(matches, handler);
   return {
     get count() {
-      return times.length;
+      return count;
     },
-    times,
     release: () => page.context().unroute(matches, handler),
   };
 }
@@ -199,26 +207,41 @@ test.describe('updates and network', () => {
     lang,
     text,
   }) => {
-    // The one retry waits 30 s.
-    test.setTimeout(120_000);
     const words = OUTDATED_TEXT[lang];
+    // The page's timers run on a clock the flow moves, so the retry's 30 s pass at once.
+    await page.clock.install();
     await page.goto('/1');
     await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
     const refused = await refuseReads(page, OLDER_BUILD);
 
-    // --- The first refusal shows nothing yet: the read is tried again once, 30 s later ---
+    // --- The first refusal reaches the page, which keeps loading and shows nothing ---
+    const first = page.waitForResponse(
+      (response) => isRead(new URL(response.url()), 'customers') && response.status() === 412,
+    );
     await page.goto('/1/customers?view=grid');
-    await expect.poll(() => refused.count).toBe(1);
-    await expect(errorState(page)).toHaveCount(0);
-    await expect.poll(() => refused.count, { message: 'the one retry', timeout: 45_000 }).toBe(2);
-    expect(refused.times[1]! - refused.times[0]!).toBeGreaterThanOrEqual(29_000);
+    await first;
+    await expect(region(page)).toHaveAttribute('aria-busy', 'true');
 
-    // --- The second refusal is shown, and never retried on its own ---
+    // --- Short of the 30 s, still the one read, still loading, and no error shown ---
+    await page.clock.fastForward(28_000);
+    await realWait(1_000);
+    expect(refused.count, 'reads before the retry is due').toBe(1);
+    await expect(errorState(page)).toHaveCount(0);
+    await expect(region(page)).toHaveAttribute('aria-busy', 'true');
+
+    // --- Past the 30 s, the one retry; its refusal is shown ---
+    await page.clock.fastForward(3_000);
+    await expect.poll(() => refused.count, { message: 'the one retry' }).toBe(2);
     const state = errorState(page);
     await expect(state.getByText(words.beingUpdated)).toBeVisible();
     const retry = state.getByRole('button', { name: words.tryAgain });
     await expect(retry).toBeVisible();
-    expect(refused.count).toBe(2);
+
+    // --- Never retried on its own: a minute later, still two reads, and the state stays ---
+    await page.clock.fastForward(60_000);
+    await realWait(1_000);
+    expect(refused.count, 'reads a minute after the state showed').toBe(2);
+    await expect(state.getByText(words.beingUpdated)).toBeVisible();
 
     // --- The instance is updated: Try again reads the page ---
     await refused.release();

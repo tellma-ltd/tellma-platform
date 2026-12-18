@@ -33,7 +33,10 @@
  *   TELLMA_E2E_PROVISION       live tenants to provision after the migration,
  *                              as `<id>=<name>` pairs separated by semicolons;
  *                              `<id>=<name>|<email>|<subject>` names the
- *                              tenant's first administrator (Development only)
+ *                              tenant's first administrator (Development only),
+ *                              and a further `|<languages>`, such as `|ar`,
+ *                              the tenant's content languages, comma-separated,
+ *                              in place of the distribution's first language
  *   TELLMA_E2E_CONTROL_PLANE   a file the host writes the Migrator's settings
  *                              to, so the suite's own helpers can change a
  *                              tenant's state as an operator would; unset, no
@@ -61,12 +64,11 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { REAPER_HOST, removal } from './container-reaper.mjs';
+import { containerId, listenForReaper, removal } from './container-reaper.mjs';
 import {
   CONTAINER_FORMAT,
   CONTAINER_LABEL,
@@ -196,7 +198,11 @@ try {
       `the blobs are kept in ${blobRoot}: the output folder's path is too long for the blob store on Windows`,
     );
   }
-  const migrator = (/** @type {string[]} */ build, /** @type {string[]} */ command) =>
+  const migrator = (
+    /** @type {string[]} */ build,
+    /** @type {string[]} */ command,
+    /** @type {Record<string, string>} */ extra = {},
+  ) =>
     run(
       'dotnet',
       [
@@ -210,7 +216,7 @@ try {
         '--',
         ...command,
       ],
-      settings,
+      { ...settings, ...extra },
       command[0],
       (output) => staleDatabases(output, sql, [1, 2, ...provisions.map((tenant) => tenant.id)]),
     );
@@ -237,6 +243,7 @@ try {
         'Live',
         ...administrator,
       ],
+      seedLanguages(tenant),
     );
   }
 
@@ -394,10 +401,17 @@ async function bringUpSql() {
     }
     // `docker run -d` prints the new container's id last (an image pull's progress may come first).
     // Both removals name it by that id, never by its name, which the next run on the same port reuses.
-    const id = started.stdout.trim().split(/\r?\n/).at(-1)?.trim() ?? name;
-    const [docker, removeArgs] = removal(id);
+    // Output with no id leaves the host's own removal, by name, and no reaper, which takes ids only.
+    const id = containerId(started.stdout ?? '');
+    const [docker, removeArgs] = removal(id ?? name);
     cleanups.push(() => spawnSync(docker, removeArgs, { stdio: 'ignore', windowsHide: true }));
-    await startReaper(id);
+    if (id) {
+      await startReaper(id);
+    } else {
+      log(
+        `docker run printed no container id, so no reaper watches ${name}: it is removed when the host stops cleanly, or by the next run`,
+      );
+    }
     await waitForContainer(name, password);
     const mapped = /:(\d+)\s*$/m.exec(
       spawnSync('docker', ['port', name, '1433/tcp'], { encoding: 'utf8' }).stdout ?? '',
@@ -519,49 +533,43 @@ async function waitForContainer(name, password) {
  * is gone, however it ends (host/container-reaper.mjs): the host listens on
  * a loopback port, the reaper's launcher starts the detached watcher and
  * exits, and the watcher's connection is held open for the host's life. The
- * listener closes once the watcher is connected; the connection stays.
+ * listener also stays open for the host's life, so a watcher that connects
+ * after the host stopped waiting for it still watches, and never reads a
+ * closed port as a host that is gone.
  *
- * A reaper that does not connect leaves the container to the host's own
- * cleanups and to the next run's sweep, so the host says so and carries on.
+ * A launcher that fails, or a watcher not connected within 15 s, leaves the
+ * container to the host's own cleanups and to the next run's sweep until it
+ * connects, so the host says so and carries on.
  *
  * @param {string} container The container's id.
  */
 async function startReaper(container) {
-  const server = createServer();
-  const connected = new Promise((settle) => {
-    const timer = setTimeout(() => settle(null), 15_000);
-    server.once('connection', (socket) => {
-      clearTimeout(timer);
-      settle(socket);
-    });
-  });
-  await new Promise((settle, reject) => {
-    server.once('error', reject);
-    server.listen(0, REAPER_HOST, () => settle(undefined));
-  });
-  const address = server.address();
-  const port = typeof address === 'object' && address ? address.port : 0;
-  spawnSync(
+  // The listener stays open for the host's life, so a watcher that starts late still finds it.
+  const listener = await listenForReaper(15_000);
+  const launched = spawnSync(
     process.execPath,
     [
       join(dirname(fileURLToPath(import.meta.url)), 'container-reaper.mjs'),
       'launch',
-      String(port),
+      String(listener.port),
       container,
       join(artifacts, 'reaper.log'),
     ],
     { stdio: 'ignore', windowsHide: true },
   );
-  const socket = await connected;
-  server.close();
-  if (!socket) {
+  if (launched.status !== 0) {
+    listener.close();
     log(
-      `the container's reaper did not connect: the container is removed only when the host stops cleanly, or by the next run`,
+      `the container's reaper could not start (exit ${launched.status ?? launched.error?.message}): the container is removed only when the host stops cleanly, or by the next run`,
     );
     return;
   }
-  // The watcher never writes, and an error here means it went, which changes nothing for the host.
-  socket.on('error', () => {});
+  if (!(await listener.connected)) {
+    log(
+      `the container's reaper has not connected yet: until it does, the container is removed only when the host stops cleanly, or by the next run`,
+    );
+    return;
+  }
   log(`the container's reaper is watching (its log: ${join(artifacts, 'reaper.log')})`);
 }
 
@@ -584,11 +592,35 @@ function buildClient() {
 }
 
 /**
+ * The settings that give a provisioned tenant its own content languages: a seed entry under the
+ * tenant's id, which the provisioning's settings step reads the tenant's languages from. Only the
+ * tenant's own provision run carries it, so the migration never sees it, and a rerun on a kept
+ * database leaves the tenant's settings as they are.
+ *
+ * @param {{ id: number, name: string, languages?: string[] }} tenant The tenant.
+ * @returns {Record<string, string>} The settings, none for a tenant that names no languages.
+ */
+function seedLanguages(tenant) {
+  if (!tenant.languages) {
+    return {};
+  }
+  // The entry's key is the tenant's id, past the configured seed tenants' own indexes.
+  const entry = `Tellma__Seed__Tenants__${tenant.id}`;
+  return Object.fromEntries([
+    [`${entry}__Id`, String(tenant.id)],
+    [`${entry}__Name`, tenant.name],
+    [`${entry}__Category`, 'Live'],
+    ...tenant.languages.map((language, index) => [`${entry}__Languages__${index}`, language]),
+  ]);
+}
+
+/**
  * The live tenants TELLMA_E2E_PROVISION names, failing the host when it is malformed.
  *
  * @param {string} text `<id>=<name>` pairs separated by semicolons, each optionally followed by
- *   `|<email>|<subject>`, its first administrator; or nothing.
- * @returns {{ id: number, name: string, admin?: { email: string, subject: string } }[]} The tenants, in the order given.
+ *   `|<email>|<subject>`, its first administrator, and then by `|<languages>`, its content
+ *   languages, comma-separated; or nothing.
+ * @returns {{ id: number, name: string, admin?: { email: string, subject: string }, languages?: string[] }[]} The tenants, in the order given.
  */
 function parseProvisions(text) {
   return text
@@ -596,18 +628,23 @@ function parseProvisions(text) {
     .map((pair) => pair.trim())
     .filter((pair) => pair.length > 0)
     .map((pair) => {
-      const match = /^(\d{1,3})\s*=\s*([^|]*\S)\s*(?:\|\s*([^|\s]+)\s*\|\s*([^|\s]+)\s*)?$/.exec(
-        pair,
-      );
+      const match =
+        /^(\d{1,3})\s*=\s*([^|]*\S)\s*(?:\|\s*([^|\s]+)\s*\|\s*([^|\s]+)\s*(?:\|\s*([a-z]{2,3}(?:-[A-Za-z0-9]+)*(?:,[a-z]{2,3}(?:-[A-Za-z0-9]+)*)*)\s*)?)?$/.exec(
+          pair,
+        );
       const id = match ? Number(match[1]) : 0;
       // The migrator takes a requested id in 1-999; 1 and 2 are the seed's tenants.
       if (!match || id < 3) {
         fail(
-          `TELLMA_E2E_PROVISION holds '${pair}'; each pair is <id>=<name>, or <id>=<name>|<email>|<subject>, with an id from 3 to 999.`,
+          `TELLMA_E2E_PROVISION holds '${pair}'; each pair is <id>=<name>, <id>=<name>|<email>|<subject> or <id>=<name>|<email>|<subject>|<languages>, with an id from 3 to 999 and languages such as en,ar.`,
         );
       }
       const name = match[2].trim();
-      return match[3] ? { id, name, admin: { email: match[3], subject: match[4] } } : { id, name };
+      if (!match[3]) {
+        return { id, name };
+      }
+      const admin = { email: match[3], subject: match[4] };
+      return match[5] ? { id, name, admin, languages: match[5].split(',') } : { id, name, admin };
     });
 }
 

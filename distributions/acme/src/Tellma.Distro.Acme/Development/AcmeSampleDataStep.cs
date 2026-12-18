@@ -553,7 +553,7 @@ namespace Tellma.Distro.Acme.Development
                 individuals.Add((AcmeDevelopmentPrincipals.SandboxOnly, sales));
             }
 
-            // The state tests' tenant and the languages tests' tenant each hold their own administrator
+            // The state tests' tenant and the languages tests' tenants each hold their own administrator
             // alone, so no other principal lists them.
             if (tenantId == AcmeDevelopmentPrincipals.StateTenantId)
             {
@@ -562,6 +562,10 @@ namespace Tellma.Distro.Acme.Development
             else if (tenantId == AcmeDevelopmentPrincipals.LanguagesTenantId)
             {
                 individuals = [(AcmeDevelopmentPrincipals.LanguagesTester, WellKnownIds.AdministratorRoleId)];
+            }
+            else if (tenantId == AcmeDevelopmentPrincipals.LanguagesArabicTenantId)
+            {
+                individuals = [(AcmeDevelopmentPrincipals.LanguagesTesterArabic, WellKnownIds.AdministratorRoleId)];
             }
 
             Dictionary<string, int> stored = await FindAsync(service, nameof(User.Email), [.. individuals.Select(static individual => individual.Principal.Email)]).ConfigureAwait(false);
