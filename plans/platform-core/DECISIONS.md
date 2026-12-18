@@ -386,6 +386,13 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-554 — PC-FB28 carries three items; PC-F170 goes to Ahmad, PC-F251 gets a batch of its own (2026-12-17)
+
+- PC-FB28 impl 74a3b6e8 built PC-F254 (a container reaper outside the host's process tree, since Playwright on Windows ends the host with `taskkill /T /F`), PC-F166 (the three 412 page-read flows, now passing tests) and PC-F169 (an isolated development tenant 10 with its own principal, and the add-a-language and drift flows).
+- PC-F170 dropped: no Acme validator raises a confirmable import warning. For Ahmad: which Acme domain rule should raise one, with its English and Arabic wording. The fixme in attention-jobs.spec.ts stays until then.
+- PC-F251 attempted and reverted: cheaper cells gave no gain (0/10 before and after on a loaded machine). Reusing row and cell DOM across scrolls needs the pivot's focus handling reworked; that is a batch of its own, measured on an idle machine. The pivot test stays quarantined.
+- The batch goes on with three items rather than waiting to refill to five: D-552's "five when five are ready" governs starting a batch, not refilling one mid-flight.
+
 ## D-553 — PC-FB27's nightly-only fixes are proven by one nightly dispatch on its branch (2026-12-17)
 
 - PC-FB27 R1 found 0 blocking, 1 major and 3 minor. R1-1: the new cross-engine PDF preview test accepts a download as well as a render, and was never shown to fail with the old `frame-ancestors 'none'`. R1-3: the Firefox/WebKit expectations and the PC-F242/PC-F243 fixes are proven on Windows only.
