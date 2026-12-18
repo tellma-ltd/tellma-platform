@@ -27,7 +27,7 @@ import {
 import { TmCard } from '@tellma/core-ui/card';
 import { TmLocalization } from '@tellma/core';
 
-import { injectTmDetailsRecord, tmDevMode } from './tm-details-record';
+import { injectTmDetailsRecord } from './tm-details-record';
 import { TM_DETAILS_SCOPE, TmDetailsScope } from './tm-details-scope';
 
 // A card of the details band (spec 0031 §6.1), on the component library's
@@ -225,7 +225,8 @@ export class TmDetailsCard implements OnInit {
   /** Takes the remembered or the initial state, and registers a scrollable body. */
   ngOnInit(): void {
     const id = this.id();
-    if (id === undefined && (this.collapsible() || this.scrollable() !== undefined) && tmDevMode()) {
+    // ngDevMode itself rather than tmDevMode(), so the production build drops the check and its message.
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && id === undefined && (this.collapsible() || this.scrollable() !== undefined)) {
       throw new Error('A collapsible or scrollable tm-details-card needs an id, under which the page remembers its state.');
     }
     if (this.collapsible()) {

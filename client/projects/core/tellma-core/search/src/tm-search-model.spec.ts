@@ -124,7 +124,7 @@ describe('search model', () => {
 
     it('read a tree’s parent and subtree sizes', () => {
       const entities = TestBed.inject(TmEntities);
-      expect(tmSearchTreeKeys(entities.get('gl.Center'))).toEqual(['ParentId', 'SubtreeCount', 'ActiveSubtreeCount']);
+      expect(tmSearchTreeKeys(entities.get('gl.Center'))).toEqual(['ParentId', 'SubtreeCount', 'ActiveSubtreeCount', 'IsActive']);
       expect(tmSearchTreeKeys(entities.get('acme.Customer'))).toEqual([]);
     });
   });

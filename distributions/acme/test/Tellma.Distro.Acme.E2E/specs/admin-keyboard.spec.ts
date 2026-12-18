@@ -395,6 +395,10 @@ test.describe('the admin pages from the keyboard', () => {
         name: keys.issueCredentials,
         exact: true,
       });
+      // The dialog arrives in a chunk of its own and reads the account before
+      // its Issue credentials button can take the focus: disabled until then,
+      // Tab passes it by, so the presses start once the dialog is ready.
+      await expect(confirmIssue).toBeEnabled();
       await pressUntil(page, 'Tab', focused(confirmIssue), 6);
       await page.keyboard.press('Enter');
 

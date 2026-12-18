@@ -6,6 +6,7 @@
 import { computed, DestroyRef, effect, inject, linkedSignal, signal, untracked, type Injector, type Signal, type Type } from '@angular/core';
 import { TmApi, TmApiError, TmDisplayNames, TmLocalization, TmTelemetry, type TmEntityDescriptor, type TmId, type TmJson, type TmPlanRow, type TmQueryRowSet } from '@tellma/core';
 import { TmTreeExpansion, type TmPageStateKey } from '@tellma/core/memory';
+import type { TmMenuGroup } from '@tellma/core-ui/menu';
 
 import { tmSearchUpdate, type TmSearchHistory, type TmSearchTransition } from './tm-search-change';
 import type { TmSearchShown, ɵTmSearchTreeView } from './tm-search-grid-page';
@@ -17,6 +18,7 @@ import {
   tmSearchDescendants,
   tmSearchHasChildren,
   tmSearchIdsBucket,
+  tmSearchInactive,
   tmSearchParentOf,
   tmSearchParents,
   tmSearchPrune,
@@ -93,6 +95,19 @@ const NO_IDS: ReadonlySet<TmId> = new Set();
 const NOTHING_SHOWN: TmSearchShown = { form: null, rows: [], matches: [], context: NO_IDS, set: null };
 
 /**
+ * A browse tree's rows with its context rows: read without inactive rows,
+ * the inactive rows the read kept because they hold an active row.
+ *
+ * @param rows - The kept rows.
+ * @param activeOnly - Whether the read left inactive rows out.
+ * @returns The rows, and the context rows' ids.
+ */
+function browse(rows: readonly TmPlanRow[], activeOnly: boolean): { readonly rows: readonly TmPlanRow[]; readonly context: ReadonlySet<TmId> } {
+  const context = activeOnly ? rows.filter(tmSearchInactive) : [];
+  return { rows, context: context.length === 0 ? NO_IDS : new Set(context.map((row) => row.id)) };
+}
+
+/**
  * A search page's remembered expansion, with this tab's changes not yet
  * written, read once. Internal to the search page, which reads it so once
  * the tree's code has loaded.
@@ -119,6 +134,7 @@ export class ɵTmSearchTreeModel {
   readonly #host: ɵTmSearchTreeHost;
   readonly #api = inject(TmApi);
   readonly #names = inject(TmDisplayNames);
+  readonly #l10n = inject(TmLocalization);
   readonly #telemetry = inject(TmTelemetry);
   readonly #trees = inject(TmTreeExpansion);
 
@@ -159,9 +175,10 @@ export class ɵTmSearchTreeModel {
 
   /**
    * A tree's rows: a browse tree's roots and loaded children, each kept only
-   * under a kept parent; a search tree's matches, then their ancestors that
-   * did not match as context rows. Their wire cells line up with them for
-   * the tiles.
+   * under a kept parent, read without inactive rows but for the inactive
+   * ones that hold an active row, which are its context rows; a search
+   * tree's matches, then their ancestors that did not match as context rows.
+   * Their wire cells line up with them for the tiles.
    */
   readonly shown: Signal<TmSearchShown> = computed<TmSearchShown>(() => {
     const result = this.#result();
@@ -183,7 +200,7 @@ export class ɵTmSearchTreeModel {
     }
     // --- The tree's rows ---
     const matches = form === 'search' ? rowsOf(result.set) : null;
-    const tree = matches === null ? { rows: tmSearchPrune(all), context: NO_IDS } : tmSearchTreeRows(matches, result.ancestors === null ? [] : rowsOf(result.ancestors));
+    const tree = matches === null ? browse(tmSearchPrune(all), this.#activeOnly()) : tmSearchTreeRows(matches, result.ancestors === null ? [] : rowsOf(result.ancestors));
     const set = { columns: result.set.columns, rows: tree.rows.map((row) => cells.get(row)!) };
     return { form, rows: tree.rows, matches: matches ?? tree.rows, context: tree.context, set };
   });
@@ -223,11 +240,13 @@ export class ɵTmSearchTreeModel {
   /** The expanded rows' ids. */
   readonly expanded: Signal<ReadonlySet<TmId>> = this.#expanded.asReadonly();
 
+  /** Whether the held result is an activatable tree's read without its inactive rows, so only active rows count. */
+  readonly #activeOnly = computed(() => tmSearchIsActivatable(this.#host.descriptor()) && this.#result()?.key.request.body['includeInactive'] !== true);
+
   /** Which browse rows may load children on expand: by their subtree counts, until their children are loaded. */
   readonly #hasChildren = computed(() => {
-    const result = this.#result();
     const loaded = this.#appended().loaded;
-    const activeOnly = tmSearchIsActivatable(this.#host.descriptor()) && result?.key.request.body['includeInactive'] !== true;
+    const activeOnly = this.#activeOnly();
     return (row: TmPlanRow): boolean => tmSearchHasChildren(row, loaded, activeOnly);
   });
 
@@ -251,6 +270,7 @@ export class ɵTmSearchTreeModel {
       expanded: this.expanded,
       expand: (ids) => this.#expand(ids as ReadonlySet<TmId>),
       context: (row) => context.has(row.id),
+      hasContext: context.size > 0,
     };
   });
 
@@ -260,11 +280,32 @@ export class ɵTmSearchTreeModel {
   /** Whether the notice of a tree too large to load at once shows: while the list it fell back to does. */
   readonly notice: Signal<boolean> = computed(() => this.#fallback() && this.#host.state().query.list === true);
 
-  /** Whether a search tree's legend shows: while context rows do. */
-  readonly legend: Signal<boolean> = computed(() => this.shown().context.size > 0);
+  /** Which legend shows under the rows, while context rows do: a search tree's for its ancestors, a browse tree's for its inactive rows. */
+  readonly legend: Signal<'browse' | 'search' | null> = computed(() => (this.shown().context.size > 0 ? this.shown().form : null));
 
   /** The Tree/List toggle's value. */
   readonly listChoice: Signal<'tree' | 'list'> = computed(() => (tmSearchEffective(this.#host.setting(), this.#host.state().query).tree ? 'tree' : 'list'));
+
+  /** The Tree/List choice as a group of the More menu, where the toggle folds below `sm`: the choice shown checked. */
+  readonly choice: Signal<TmMenuGroup> = computed(() => {
+    const list = this.listChoice() === 'list';
+    const text = (key: string): string => this.#l10n.ɵtext(`tm.searchTree.${key}`)();
+    return {
+      group: true,
+      label: text('treeOrList'),
+      items: [false, true].map((value) => ({
+        id: value ? 'search.list' : 'search.tree',
+        label: text(value ? 'list' : 'tree'),
+        role: 'radio' as const,
+        checked: value === list,
+        action: () => {
+          if (value !== list) {
+            this.setList(value);
+          }
+        },
+      })),
+    };
+  });
 
   /** The component the page renders the tree's parts with: the Tree/List toggle, the too-large notice and the legend. */
   readonly part: Type<unknown> = ɵTmSearchTreePart;
@@ -277,7 +318,7 @@ export class ɵTmSearchTreeModel {
   constructor(host: ɵTmSearchTreeHost) {
     this.#host = host;
     // The tree's own strings ship with its chunk.
-    inject(TmLocalization).ɵregisterStrings('searchTree', ɵTM_SEARCH_TREE_STRINGS_EN);
+    this.#l10n.ɵregisterStrings('searchTree', ɵTM_SEARCH_TREE_STRINGS_EN);
 
     // --- A tree too large to load at once shows as a list this visit, says so, and writes no preference (spec 0030
     // §16.2) ---

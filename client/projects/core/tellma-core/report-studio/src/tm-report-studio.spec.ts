@@ -147,9 +147,9 @@ describe('the report studio', () => {
   async function open(url: string): Promise<TmReportStudioHarness> {
     await TestBed.inject(Router).navigateByUrl(url);
     await tmSettleUntil(() => document.querySelector('tm-studio-definition tm-segmented') !== null, 'the definition loads');
-    // The checks load once the browser is idle; they register the page's Preview and Share.
+    // The checks load once the browser is idle; they wire Preview's run.
     await tmSettleUntil(() => document.querySelector('tm-studio-checks') !== null, 'the checks load');
-    // The header's action bar holds Save in create mode, and the checks' Preview in both.
+    // The header's action bar holds Save in create mode, and the studio's Preview in both.
     await tmSettleUntil(() => document.querySelector('[data-tm-action="studio.preview"]') !== null, 'the action bar loads');
     await tmSettle();
     return studio();
@@ -344,6 +344,39 @@ describe('the report studio', () => {
       await harness.addField('Name', 'Columns');
       await tmSettle();
       expect(await (await page()).getBadges()).toContain('Unsaved changes');
+    });
+
+    it("draws the problems badge first in the title row's end slot, packed before the actions, with no top row from md", async () => {
+      await start();
+      await open('/17/reports/new?root=acme.Customer');
+      // The new report's empty definition has a problem.
+      await tmSettleUntil(() => document.querySelector('.tm-studio-checks__badge') !== null, 'the check answers');
+
+      const end = document.querySelector('.tm-page-header__title-row > .tm-page-header__end')!;
+      const badge = end.querySelector('.tm-studio-checks__badge')!;
+      const save = end.querySelector('[data-tm-action="details.save"]')!;
+      expect(badge).not.toBeNull();
+      // The badge leads the slot, before every action.
+      expect(badge.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(document.querySelector('tm-report-studio .tm-studio-checks__badge, .tm-report-studio__top')).toBeNull();
+    });
+
+    it('shows Preview and Share with the record before the checks load, and Preview then runs the report', async () => {
+      // The browser never idles, so the checks never load.
+      const idle = vi.spyOn(window, 'requestIdleCallback').mockImplementation(() => 0);
+      try {
+        await start();
+        await TestBed.inject(Router).navigateByUrl('/17/reports/5/studio');
+        await tmSettleUntil(() => document.querySelector('[data-tm-action="studio.share"]') !== null, 'Share shows');
+        expect(document.querySelector('[data-tm-action="studio.preview"]')).not.toBeNull();
+        expect(document.querySelector('tm-studio-checks')).toBeNull();
+
+        const runs = calls('reports/run').length;
+        await press('studio.preview');
+        await tmSettleUntil(() => calls('reports/run').length > runs, 'Preview runs the report');
+      } finally {
+        idle.mockRestore();
+      }
     });
 
     it("preselects the query's root when the address gains it in place, and asks before a new one clears the terms", async () => {

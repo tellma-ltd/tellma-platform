@@ -83,6 +83,19 @@ export const TM_RESTRICT_PLUS_OPERANDS: Linter.RuleEntry = [
   },
 ];
 
+/**
+ * Why an import of the `lucide` index (or of an `@lucide/*` package) is
+ * refused, naming the per-icon form to use instead. The index re-exports
+ * every icon, so once a module the first frame loads imports it, every icon
+ * is reachable from the first frame, and the app's bundler moves each icon a
+ * lazy chunk draws into a chunk the first frame loads. The platform's own
+ * workspace rule gives the same message.
+ */
+export const TM_LUCIDE_INDEX_MESSAGE: string =
+  "Import each icon from its own module: `import Check from 'lucide/dist/esm/icons/check.mjs'`, " +
+  'with `/// <reference types="@tellma/core-tools/lucide-icons" />` at the top of the file. ' +
+  'The index reaches every icon, so the first frame would carry the icons lazy chunks draw.';
+
 // The preset a distribution re-exports.
 
 /** The options of {@link tmEslintConfig}. */
@@ -128,8 +141,10 @@ function findAngularJson(folder: string): { readonly folder: string; readonly pr
 /**
  * The ESLint configuration of a Tellma distribution: ESLint's, typescript-eslint's
  * and angular-eslint's recommended rules, the `tm` rules, strict
- * `restrict-plus-operands`, and the distribution's slug as selector prefix.
- * Type-aware rules read each file's nearest `tsconfig.json`.
+ * `restrict-plus-operands`, no import of the `lucide` index or of an
+ * `@lucide/*` package ({@link TM_LUCIDE_INDEX_MESSAGE}), and the
+ * distribution's slug as selector prefix. Type-aware rules read each file's
+ * nearest `tsconfig.json`.
  *
  * @param options - Overrides of the prefix and the type-aware root.
  */
@@ -162,6 +177,14 @@ export function tmEslintConfig(options: TmEslintOptions = {}): Linter.Config[] {
         'tm/no-decimal-operators': 'error',
         'tm/telemetry-names': 'error',
         '@typescript-eslint/restrict-plus-operands': TM_RESTRICT_PLUS_OPERANDS,
+        // Icons one module each: the index, and Lucide's framework packages, reach every icon.
+        'no-restricted-imports': [
+          'error',
+          {
+            paths: [{ name: 'lucide', message: TM_LUCIDE_INDEX_MESSAGE }],
+            patterns: [{ group: ['@lucide/*'], message: TM_LUCIDE_INDEX_MESSAGE }],
+          },
+        ],
         '@angular-eslint/component-selector': [
           'error',
           prefix === undefined

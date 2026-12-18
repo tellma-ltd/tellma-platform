@@ -9,7 +9,7 @@
     "@tellma/core-ui": "^0.1.0"
   },
   "dependencies": {
-    "lucide": "^1.66.0",
+    "lucide": "1.66.0",
     "tslib": "^2.3.0"
   },
   "sideEffects": false,

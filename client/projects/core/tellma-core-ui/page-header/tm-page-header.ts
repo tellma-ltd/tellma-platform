@@ -30,7 +30,11 @@ import { TmIcon } from '@tellma/core-ui/icon';
  *   while empty.
  *
  * The end slots pack toward the inline end, so hiding a slot's first item
- * moves nothing after it. The padding is 12×14 px, or 10 px while the
+ * moves nothing after it, and adding one before the others moves none of
+ * them. The title row's end slot keeps its content's width at the row's
+ * end, so the title's width never moves it; an item meant to fill the room
+ * the title leaves, such as a search field on a phone, is marked
+ * `tmPageHeaderEnd="grow"`, and the slot then takes the row's free space. The padding is 12×14 px, or 10 px while the
  * header is narrower than the `sm` breakpoint (576 px). A page whose header
  * holds small controls alone sets `--tm-page-header-row-size` to their
  * height (`--field-height-sm`), so each row is no taller than they are.

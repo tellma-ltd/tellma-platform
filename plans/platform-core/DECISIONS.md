@@ -386,6 +386,52 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-558 — Nightly triage of 50257306911 (2026-12-18)
+
+- Nightly 50257306911 on platform-core 7c29bdf9 (the first carrying PC-FB24): every .NET, integration-windows and client job green. acme-e2e-windows: 2 failed, 5 flaky, 901 passed in 59.8 min (against 12 failed and a cascade of multi-tab failures in 49809305905), so PC-F241's language-leak fix holds.
+- Failures already owned: admin-keyboard.spec.ts:337 on Windows chromium and chromium-ar (PC-F243) and Firefox users.spec.ts:151 @cross-engine (PC-F242), both fixed in PC-FB27, not yet landed. acme-e2e-quarantine failures are non-blocking (search-axe :276, warm-launch :434, keyboard-only :125 ar).
+- New: PC-F258 (admin-keyboard.spec.ts:274, a recurring keyboard-pick flake on both OSes) and PC-F259 (warm-launch.spec.ts:507 on Linux WebKit, from the pc/PC-FB27 dispatch: a test wait that cannot end once output is drawn first).
+- Watch rows: PC-F247 closed with no fix (passed after the leak fix); PC-F224 carries the first Windows sightings with the probe (flaky only); PC-F246, PC-F203 and PC-F158 had no sighting. The Windows job used 59.8 of its 75 min.
+
+## D-557 — PC-FB26 integrates after fix2 with centers:34 unresolved (2026-12-18)
+
+- Fix2 ff181bcb pinned the two studio title-row sources (D-555) in both projects; each pin first checks every shift comes from a known source. Of fix1's 48 local e2e failures, 11 were the pinned sources, 31 passed alone (load only, PC-F253: warm-launch 268, 314, 331, 360, 507, 799 ar, 943 ar; report-geometry 131, 175, 200; dashboard-geometry 238), and 6 were centers.spec.ts:34.
+- centers:34 "opens as a tree of the sample centers" fails alone 4/4 with this batch's server change and passes with platform-core's query files: the tree appears about 5.6 s after navigation against 4.97 s, over the test's 5 s; the root read took 244 ms against 98 ms. Cause not found.
+- Ruling: impl, fix1 and fix2 were the three implementer rounds; there is no fourth (PROCESS §4.4). PC-FB26 integrates as follower behind PC-FB27, and the CI run decides. If CI shows centers:34 red, it is root-caused as a CI fix (§4.3), starting from the get-by-parent-ids read: since ActiveSubtreeCount counts the row itself when active, `IsActive OR ActiveSubtreeCount > 0` equals `ActiveSubtreeCount > 0`, and the OR may defeat an index. The 5 s bound is not loosened.
+- Process slip: fix2 ran two e2e tests from the main checkout (a backgrounded `cd`). No tracked file changed; it wrote ignored files under the Acme E2E .artifacts folder and left one container, which it removed. The integrate message tells it to start every command with its own `cd` and never background one.
+
+## D-556 — PC-FB25 impl: the boot script cap and the implementer's rule breaks (2026-12-17)
+
+- PC-FB25 impl 6da78c24 built all five items (the guarded recovery reload, the synchronous route host, PC-F165, PC-F223 re-checks, PC-F174). The recovery e2e passed 10/10 and failed 4/4 on an uncommitted revert. Nothing was lifted from quarantine.
+- The main-bundle loss check (required by Ahmad's D-477 (2) ruling's coverage) puts the English-only boot script at 3,184 bytes, over spec 0024 §4.2's 3 KB cap. The implementer raised the boot base level to 3.15 KB. I keep it, pending R1's check of the savings pass; SPEC-AMENDMENTS.md gets a 0024 §4.2 row at landing, for Ahmad's edit round (D-551). If Ahmad prefers, the alternative is to drop that check (about 0.12 KB) and leave a lost main bundle uncovered.
+- The implementer self-reported three breaks of its brief: one `npx --no-install tsc` (before a context compaction; `pnpm exec` after), one `rm -rf` of a git-ignored vitest screenshot folder its own failing test had just written, and one `git apply -R` / reapply to build a HEAD baseline, checked byte-for-byte afterwards. None was a denied command, none touched another slot, and no stash was used; no notification (PROCESS §9 does not cover it). R1 checks the commit for stray hunks. Later briefs keep the rules as they are.
+
+## D-555 — PC-FB26's two residual studio title-row shifts go to Ahmad; the batch lands with them pinned (2026-12-17)
+
+- PC-FB26 fix1 96b68a3f fixed R1-1's end-slot box: the slot now runs against the page's direction, so a late item widens it from the edge layout-shift tracking does not follow. The details title placeholder now keeps the h1 one line tall. The dashboard header, the stored pivot and the coded report's More inset pass in en and ar.
+- Two sources remain, both outside the slot:
+  - Edit studio: the crumb label is the report's title, which lands with the record and moves the h1 (shift 0.0014).
+  - Create studio: Preview (order 30) registers after Save and Cancel are drawn and moves them about 100 px (shift 0.0006). Putting it before Save would push Save into More below sm.
+- Ruling: these are new facts beyond D-524's premise, so they are Ahmad's. PC-FB26 does not wait: fix2 pins exactly those cases with `test.fail()` that names the source, and lands. Fix row PC-F256 holds the two questions for Ahmad:
+  - Edit studio crumb: a label known before the record (for example the reports list's name), a constant label, or an excused shift (like a title long enough to wrap row 1).
+  - Create studio Preview: register it with Save and Cancel before the studio chunk lands (disabled until ready), place it first, or excuse the shift.
+- page-header budget raised 1.34 to 1.39 (measured 1.37) under D-031; the integrate reviewer checks it. /details measures 29.25 of Ahmad's 29.5.
+- Fix1's e2e runs under four slots' load had many timing and cold-start failures (53 before, 48 after); fix2 sorts them by whether they reproduce alone. Load-only ones go to PC-F253.
+
+## D-554 — PC-FB28 carries three items; PC-F170 goes to Ahmad, PC-F251 gets a batch of its own (2026-12-17)
+
+- PC-FB28 impl 74a3b6e8 built PC-F254 (a container reaper outside the host's process tree, since Playwright on Windows ends the host with `taskkill /T /F`), PC-F166 (the three 412 page-read flows, now passing tests) and PC-F169 (an isolated development tenant 10 with its own principal, and the add-a-language and drift flows).
+- PC-F170 dropped: no Acme validator raises a confirmable import warning. For Ahmad: which Acme domain rule should raise one, with its English and Arabic wording. The fixme in attention-jobs.spec.ts stays until then.
+- PC-F251 attempted and reverted: cheaper cells gave no gain (0/10 before and after on a loaded machine). Reusing row and cell DOM across scrolls needs the pivot's focus handling reworked; that is a batch of its own, measured on an idle machine. The pivot test stays quarantined.
+- The batch goes on with three items rather than waiting to refill to five: D-552's "five when five are ready" governs starting a batch, not refilling one mid-flight.
+
+## D-553 — PC-FB27's nightly-only fixes are proven by one nightly dispatch on its branch (2026-12-17)
+
+- PC-FB27 R1 found 0 blocking, 1 major and 3 minor. R1-1: the new cross-engine PDF preview test accepts a download as well as a render, and was never shown to fail with the old `frame-ancestors 'none'`. R1-3: the Firefox/WebKit expectations and the PC-F242/PC-F243 fixes are proven on Windows only.
+- Ruling: fix1 proves R1-1 locally against the old policy on all three engines and makes each engine's accepted outcome explicit. After fix1 pushes, I dispatch the nightly tier once on pc/PC-FB27 (D-300 allows a manual dispatch on a pc branch). It runs alongside the integrate CI, so it adds no serial step unless it finishes later.
+- Landing needs the integrate CI green and, in that dispatch, the tests the batch touched green on Linux (outgoing-emails, details-files, users.spec.ts:148, admin-keyboard.spec.ts:337 on Windows). Other reds in the dispatch are triaged as a nightly (D-548), not held against PC-FB27.
+- R1-4: the Linux Firefox reload hang loses its only reproducer; watch row PC-F255 keeps it, with the trace saved before the artifact expires.
+
 ## D-552 — Early integration: the next batch integrates while the current one is in CI (Ahmad, 2026-12-17)
 
 - **Context:** over PC-FB15..FB23 (16-17 December) batches spent 4.5-11.5 h held in the serial release queue (D-087). A clean release took about 1 h (merge and local checks 30-40 min, CI 23-31 min); each red CI added 45-60 min, and 13 reds took about 11 of the 23 h. About half the reds were flakes or provider outages.

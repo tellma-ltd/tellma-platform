@@ -459,6 +459,24 @@ describe("the search page's selection bar and bulk actions", () => {
       expect(await page.getSelectionText()).toBe('1 selected');
     });
 
+    it('takes the whole toolbar row below sm: the pager leaves while rows are selected and comes back on Clear', async () => {
+      const { page } = await open({ width: 'xs' });
+      await page.setView('Grid');
+      await tmSettleUntil(() => host().querySelector('tm-grid') !== null, 'the grid shows');
+      expect(host().querySelector('tm-pager')).not.toBeNull();
+
+      await select(page, 0);
+      // Nothing is left at the row's end: Refresh and the toggles are folded, and the pager has left.
+      expect(host().querySelector('tm-pager')).toBeNull();
+      expect(host().querySelector('[data-tm-refresh], tm-segmented[data-tm-view]')).toBeNull();
+      expect(await page.hasMore()).toBe(false);
+
+      await page.clearSelection();
+      await tmSettle();
+      expect(host().querySelector('tm-pager')).not.toBeNull();
+      expect(await page.hasMore()).toBe(true);
+    });
+
     it('keeps one selection across pages and acts on every selected row', async () => {
       const { api, page } = await open({ rows: customers(60) });
       api.respond('customers/deactivate', null);

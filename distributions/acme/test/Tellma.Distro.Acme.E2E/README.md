@@ -198,8 +198,10 @@ the development host on `ACME_WEB` or with another worktree.
 - Import `test` and `expect` from `support/acme.ts`. Every context, the test's own and each one
   `newContext()` opens, runs under a watch of the content security policy, and a test fails on any
   `securitypolicyviolation` but those of the policy the outgoing email page's body frame carries in
-  its own document, which refuses every remote load by design; the app's policy in that frame, and
-  in any other `blob:` frame, still counts. The test's own page runs under `tmWatchPage`: a failed test prints,
+  its own document, which refuses every remote load by design, and Firefox's second report of such
+  a load against the app's policy, which the frame inherits; the app's policy refusing there what
+  the frame's own admits, and any violation in another `blob:` frame, still counts. The test's own
+  page runs under `tmWatchPage`: a failed test prints,
   with its error, what the page and the service worker did (navigations, loads, errors, failed and
   unanswered requests, the current document's apart from those an earlier document left behind,
   the app's telemetry) and what the page, the store and the worker held at the end, so a failure on

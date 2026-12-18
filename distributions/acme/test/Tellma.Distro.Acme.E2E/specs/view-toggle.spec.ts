@@ -23,20 +23,27 @@ import { closeHeld, holdPreferenceWrites } from '../support/shell';
 // tiles' paths, so a toggle re-renders the rows the page holds and sends no
 // request, and the highlight, the selection and the page carry over. The
 // width picks the view: tiles below md, the grid from md; either toggles to
-// the other. The toggle writes the user's view preference, which the flows
-// hold, so the user's stored view never changes.
+// the other. Below sm the toggle folds into the toolbar's More menu, where
+// the views are a group of radio items in the toggle's order. The toggle
+// writes the user's view preference, which the flows hold, so the user's
+// stored view never changes.
 
 /**
- * Toggles the view with a click on the toggle's segment.
+ * Toggles the view with a click on the toggle's segment, or below sm on its
+ * item in the More menu.
  *
  * @param page - The page.
  * @param view - The view the click picks.
+ * @param folded - Whether the toggle is folded into More, below sm.
  */
-async function toggleTo(page: Page, view: 'grid' | 'tiles'): Promise<void> {
-  await viewToggle(page)
-    .getByRole('radio')
-    .nth(view === 'grid' ? 0 : 1)
-    .click();
+async function toggleTo(page: Page, view: 'grid' | 'tiles', folded = false): Promise<void> {
+  const index = view === 'grid' ? 0 : 1;
+  if (folded) {
+    await page.locator('tm-search-host [data-tm-more]').click();
+    await page.getByRole('menuitemradio').nth(index).click();
+    return;
+  }
+  await viewToggle(page).getByRole('radio').nth(index).click();
 }
 
 test.describe('view toggle', () => {
@@ -110,11 +117,15 @@ test.describe('view toggle', () => {
       await settleRead(page, 'customers', () => page.goto('/1/customers'));
       await expect(shown(first).first()).toBeVisible();
       await expect(shown(other)).toHaveCount(0);
-      await expect(viewToggle(page)).toBeVisible({ timeout: VIEW_TOGGLE_MS });
+      // Below sm the toggle is folded into More, which shows once the first rows land.
+      const folded = width < 576;
+      await expect(
+        folded ? page.locator('tm-search-host [data-tm-more]') : viewToggle(page),
+      ).toBeVisible({ timeout: VIEW_TOGGLE_MS });
 
       // --- The other view, from the toggle, over the rows the page holds ---
       const requests = recordEntityReads(page);
-      await toggleTo(page, other);
+      await toggleTo(page, other, folded);
       await expect(page).toHaveURL(`/1/customers?view=${other}`);
       await expect(shown(other).first()).toBeVisible();
       await expect(shown(other).first()).toContainText('C-001');

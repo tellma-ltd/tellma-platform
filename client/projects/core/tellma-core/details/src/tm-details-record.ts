@@ -374,6 +374,9 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /** The layout's title extras, which the frame renders after the badges, in registration order. */
   readonly titleExtras = signal<readonly TemplateRef<unknown>[]>([]);
 
+  /** The layout's header end, which the frame renders first in the title row's end slot; `null` for none. The internal `tmDetailsHeaderEnd` sets it. */
+  readonly headerEnd = signal<TemplateRef<unknown> | null>(null);
+
   /** A page hatch's header band, which the frame renders below the compact header's title row; `null` for none. */
   readonly headerBand = signal<TemplateRef<unknown> | null>(null);
 
@@ -647,15 +650,16 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
    * @throws Error in development, when the layout already has an aside, or is a page hatch, which has no aside column.
    */
   registerAside(aside: TmDetailsAsideRef, destroyRef: DestroyRef): void {
-    // A page hatch replaces the card columns, the aside's included (spec 0031 §3.7).
+    // A page hatch replaces the card columns, the aside's included (spec 0031 §3.7). The guards below read ngDevMode
+    // itself rather than tmDevMode(), so the production build drops their messages with the branches.
     if (this.#hatch) {
-      if (tmDevMode()) {
+      if (typeof ngDevMode !== 'undefined' && ngDevMode) {
         throw new Error('A page hatch renders no tm-details-aside: lay the aside out in the hatch itself.');
       }
       return;
     }
     if (untracked(this.aside) !== null) {
-      if (tmDevMode()) {
+      if (typeof ngDevMode !== 'undefined' && ngDevMode) {
         throw new Error('A details layout renders one tm-details-aside: merge the second one into the first.');
       }
       return;
@@ -684,7 +688,7 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
    */
   registerHeaderBand(template: TemplateRef<unknown>, destroyRef: DestroyRef): void {
     if (untracked(this.headerBand) !== null) {
-      if (tmDevMode()) {
+      if (typeof ngDevMode !== 'undefined' && ngDevMode) {
         throw new Error('A details page renders one tmDetailsHeaderBand: merge the second one into the first.');
       }
       return;
@@ -703,7 +707,7 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
    */
   registerTabs(id: string, tabs: TmDetailsTabsRef, destroyRef: DestroyRef): void {
     if (untracked(this.tabs).has(id)) {
-      if (tmDevMode()) {
+      if (typeof ngDevMode !== 'undefined' && ngDevMode) {
         throw new Error(`Two tm-details-tabs in one details layout have the id '${id}': give each its own id.`);
       }
       return;

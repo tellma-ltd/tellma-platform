@@ -371,10 +371,8 @@ test.describe('the dashboard geometry', () => {
       }))
       .filter((shift) => shift.sources.length > 0);
 
-    // The title row draws an 8 px placeholder in a wider box than the title that replaces it,
-    // so the title and the row's end move as the record lands. A known gap, pinned as it stands
-    // so its fix shows.
-    test.fail(true, "The dashboard's title row moves as its record lands.");
+    // The title row is held with the rest: the title replaces a placeholder of another width,
+    // and the row's end slot keeps its place at the row's end.
     expect(
       departures.map((shift) => shift.value),
       describeShifts(departures),

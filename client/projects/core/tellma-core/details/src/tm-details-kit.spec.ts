@@ -15,6 +15,7 @@ import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 
 import { tmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { ɵTmDetailsHeaderEnd } from './tm-details-extra';
 import { TmDetailsKit } from './tm-details-kit';
 import { TM_DETAILS_RECORD, type TmDetailsRecordState } from './tm-details-record';
 import { ɵtmFieldEditorLoader } from './tm-field';
@@ -280,6 +281,35 @@ class TmTestExtraLayout {
    */
   protected text(rows: unknown): string {
     return JSON.stringify(rows);
+  }
+}
+
+/** Two header ends, each shown while its flag is on: the second takes the first's place. */
+@Component({
+  selector: 'tm-test-header-end-layout',
+  imports: [ɵTmDetailsHeaderEnd],
+  template: `
+    @if (first()) {
+      <ng-template tmDetailsHeaderEnd><span class="tm-test-end">First</span></ng-template>
+    }
+    @if (second()) {
+      <ng-template tmDetailsHeaderEnd><span class="tm-test-end">Second</span></ng-template>
+    }
+  `,
+})
+class TmTestHeaderEndLayout {
+  /** The latest instance. */
+  static latest: TmTestHeaderEndLayout | null = null;
+
+  /** Whether the first header end shows. */
+  readonly first = signal(true);
+
+  /** Whether the second header end shows. */
+  readonly second = signal(false);
+
+  /** Keeps the instance for the test. */
+  constructor() {
+    TmTestHeaderEndLayout.latest = this;
   }
 }
 
@@ -737,6 +767,45 @@ describe("the details page's layout kit", () => {
       rendered.details.land({ entity: CUSTOMER, extras: { permissions: { columns: [{ name: 'id' }], rows: [[7]] } } });
       await tmSettle();
       expect(shown(rendered)).toBe('[{"id":7}]');
+    });
+  });
+
+  describe('the header end', () => {
+    /**
+     * The text of the header end's template, rendered on its own.
+     *
+     * @param rendered - The rendering.
+     * @returns The template's text, or `null` while the record holds none.
+     */
+    function end(rendered: TmTestRendered): string | null {
+      const template = rendered.record.headerEnd();
+      if (template === null) {
+        return null;
+      }
+      const view = template.createEmbeddedView({});
+      view.detectChanges();
+      const text = view.rootNodes.map((node: Node) => node.textContent ?? '').join('');
+      view.destroy();
+      return text;
+    }
+
+    it("keeps a replacing template when the replaced one is destroyed after it, and clears only once its own goes", async () => {
+      const rendered = await render(TmTestHeaderEndLayout);
+      const layout = TmTestHeaderEndLayout.latest!;
+      expect(end(rendered)).toBe('First');
+
+      // The second takes the first's place; the first's end leaves the second in place.
+      layout.second.set(true);
+      await tmSettle();
+      expect(end(rendered)).toBe('Second');
+      layout.first.set(false);
+      await tmSettle();
+      expect(end(rendered)).toBe('Second');
+
+      // The slot's own template going clears it.
+      layout.second.set(false);
+      await tmSettle();
+      expect(end(rendered)).toBeNull();
     });
   });
 

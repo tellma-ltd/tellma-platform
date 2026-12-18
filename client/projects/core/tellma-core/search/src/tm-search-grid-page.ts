@@ -58,7 +58,7 @@ export interface TmSearchShown {
   readonly rows: readonly TmPlanRow[];
   /** The rows the query matched: the rows but a search tree's context rows. */
   readonly matches: readonly TmPlanRow[];
-  /** A search tree's context rows' ids. */
+  /** A tree's context rows' ids: a search tree's ancestors of its matches, a browse tree's inactive rows kept for the active rows under them. */
   readonly context: ReadonlySet<TmId>;
   /** The rows' wire cells, aligned with them, which the tiles name the rows by. */
   readonly set: TmQueryRowSet | null;
@@ -211,8 +211,8 @@ export interface ɵTmSearchGridPage {
 /**
  * A tree's binding, which the tree grid and the tree of tiles share: who
  * each row's parent is, which rows load their children on expand, the
- * expansion both ways, and the context rows of a search tree. Internal to
- * the search page.
+ * expansion both ways, and the tree's context rows. Internal to the search
+ * page.
  */
 export interface ɵTmSearchTreeView {
   /** The tree's form: roots first with children on expand, or the matches inside their ancestors. */
@@ -237,10 +237,13 @@ export interface ɵTmSearchTreeView {
    */
   readonly expand: (ids: ReadonlySet<TmRowId>) => void;
   /**
-   * Whether a row is a context row: an ancestor of a search tree's matches that did not match itself.
+   * Whether a row is a context row: an ancestor of a search tree's matches that did not match itself, or a
+   * browse tree's inactive row read only because it holds an active row.
    *
    * @param row - The row.
    * @returns Whether it is.
    */
   readonly context: (row: TmPlanRow) => boolean;
+  /** Whether any row is a context row, so the views mark them and the legend shows. */
+  readonly hasContext: boolean;
 }

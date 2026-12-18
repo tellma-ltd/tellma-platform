@@ -30165,7 +30165,7 @@
           },
           "includeInactive": {
             "type": "boolean",
-            "description": "On an activatable tree: whether inactive rows are included.",
+            "description": "On an activatable tree: whether every inactive row is included. Without it, an inactive row\ncomes only when it holds an active row, as the ancestor that keeps that row's branch whole.",
             "default": false
           },
           "includeRoots": {

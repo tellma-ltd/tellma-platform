@@ -34,8 +34,10 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
 // columns, cells, headers and states over the page's own members, which the
 // page hands it as its input, with the tree's binding: each row's parent,
 // the rows that load their children on expand and the batched load, the
-// expansion both ways, and a search tree's context rows, muted and named as
-// such in their display-name cell. It loads in a chunk of its own beside a
+// expansion both ways, and the tree's context rows (a search tree's
+// ancestors of its matches, a browse tree's inactive rows kept for the
+// active rows under them), muted and named as such in their display-name
+// cell. It loads in a chunk of its own beside a
 // tree entity's first read, so a page that only ever shows a list never
 // downloads it, nor the tree grid's code.
 
@@ -142,7 +144,7 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
             }
 
             @switch (column.cell) {
-              <!-- The display name: the row's link; a context row says it is an ancestor of a match, hidden. -->
+              <!-- The display name: the row's link; a context row says what it is, hidden. -->
               @case ('link') {
                 <ng-template tmGridDisplay let-row="row">
                   @if (search.targetOf(row); as target) {
@@ -151,7 +153,7 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
                     {{ search.cellText(column.plan, row) }}
                   }
                   @if (isContext(row)) {
-                    <span class="tm-search-tree-grid__hidden">{{ ancestorText() }}</span>
+                    <span class="tm-search-tree-grid__hidden">{{ contextText() }}</span>
                   }
                 </ng-template>
               }
@@ -333,20 +335,26 @@ export class ɵTmSearchTreeGrid {
   /** The header buttons' glyphs. */
   protected readonly glyphs = { funnel: Funnel, columns: Columns3 };
 
-  /** What a context row's display-name cell says, hidden. */
-  protected readonly ancestorText = inject(TmLocalization).ɵtext('tm.searchTree.ancestorOfMatch');
+  /** What a search tree's context row's display-name cell says, hidden. */
+  readonly #ancestorText = inject(TmLocalization).ɵtext('tm.searchTree.ancestorOfMatch');
+
+  /** What a browse tree's context row's display-name cell says, hidden. */
+  readonly #inactiveText = inject(TmLocalization).ɵtext('tm.searchTree.inactive');
+
+  /** What a context row's display-name cell says, hidden: an ancestor of a match, or an inactive row. */
+  protected readonly contextText = computed(() => (this.page().treeView()?.form === 'search' ? this.#ancestorText() : this.#inactiveText()));
 
   /** The Columns button's name. */
   protected readonly chooseColumns = inject(TmLocalization).ɵtext('tm.search.chooseColumns');
 
-  /** The rows' classes: a search tree's context rows are muted; a browse tree has none. */
+  /** The rows' classes: a tree's context rows are muted. */
   protected readonly rowClass = computed(() => {
     const tree = this.page().treeView();
-    return tree?.form === 'search' ? (row: TmPlanRow): string | null => (tree.context(row) ? 'tm-grid__row--muted' : null) : undefined;
+    return tree?.hasContext === true ? (row: TmPlanRow): string | null => (tree.context(row) ? 'tm-grid__row--muted' : null) : undefined;
   });
 
   /**
-   * Whether a row is a search tree's context row.
+   * Whether a row is a tree's context row.
    *
    * @param row - The row, as the grid passes it.
    * @returns Whether it is.

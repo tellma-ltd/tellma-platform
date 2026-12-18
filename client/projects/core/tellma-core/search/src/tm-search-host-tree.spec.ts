@@ -30,7 +30,9 @@ import { tmSearchTestReturnLoads } from './tm-search.testing.util';
 // when a write made it stale and is forgotten when that read is refused,
 // the header over skeleton rows while a tree's first load brings its code,
 // the list a tree too large to load shows instead, an expand whose read
-// fails, a tree's code that does not load, a search tree with its context rows, the row opened from the page
+// fails, a tree's code that does not load, an active-only browse tree's
+// inactive rows kept for the active rows under them, a search tree with its
+// context rows, the row opened from the page
 // highlighted on Back, the tree of tiles a narrow page shows, and Delete with
 // descendants over the selection.
 
@@ -551,6 +553,39 @@ describe('tm-search-host, a tree entity', () => {
     });
   });
 
+  describe("an active-only browse tree's inactive rows", () => {
+    // West (1) inactive, kept by the server for its active children; its active subtree counts them alone.
+    const INACTIVE_WEST: readonly TmCenterRow[] = [{ ...CENTERS[0]!, IsActive: false, ActiveSubtreeCount: 2 }, ...CENTERS.slice(1)];
+
+    it('shows an inactive row kept for the active rows under it muted, named as inactive, with its children on expand', async () => {
+      const { api, page } = await openCenters('/17/centers', { parents: byParents(INACTIVE_WEST) });
+      expect(parentReads(api)[0]).toEqual(expect.objectContaining({ includeInactive: false, select: expect.stringContaining('IsActive') }));
+      expect(await page.getContextRowIndexes()).toEqual([0]);
+      expect(await page.getLegend()).toBe(ɵTM_SEARCH_TREE_STRINGS_EN.inactiveLegend);
+      const context = host()!.querySelector('tm-tree-grid [role="row"].tm-grid__row--muted');
+      expect(context?.textContent).toContain(ɵTM_SEARCH_TREE_STRINGS_EN.inactive);
+      expect(context?.textContent).not.toContain(ɵTM_SEARCH_TREE_STRINGS_EN.ancestorOfMatch);
+      // The row still loads the active children it holds; the expander, since a press on a row's cell opens the row.
+      await (await page.getTreeGrid())!.clickExpander(0);
+      await treeShows(4, 'West shows its children');
+      expect(await page.getContextRowIndexes()).toEqual([0]);
+    });
+
+    it('marks nothing once inactive rows are asked for', async () => {
+      const { api, page } = await openCenters('/17/centers?inactive=1', { parents: byParents(INACTIVE_WEST) });
+      expect(parentReads(api)[0]).toEqual(expect.objectContaining({ includeInactive: true }));
+      expect(await page.getContextRowIndexes()).toEqual([]);
+      expect(await page.getLegend()).toBeNull();
+    });
+
+    it('marks the tile of an inactive row kept for the active rows under it muted and says in words what it is', async () => {
+      await openCenters('/17/centers', { parents: byParents(INACTIVE_WEST), width: 'xs', shows: 'tiles' });
+      expect(tiles().map((tile) => tile.classList.contains('tm-tiles__item--context'))).toEqual([true, false]);
+      expect(tiles()[0]!.textContent).toContain(ɵTM_SEARCH_TREE_STRINGS_EN.inactive);
+      expect(tiles()[1]!.textContent).not.toContain(ɵTM_SEARCH_TREE_STRINGS_EN.inactive);
+    });
+  });
+
   describe('the search tree', () => {
     it('shows the matches inside their ancestors, which are muted and named as such', async () => {
       const { api, page } = await openCenters('/17/centers?q=jed');
@@ -577,6 +612,18 @@ describe('tm-search-host, a tree entity', () => {
       await tmSettleUntil(() => settled() && tiles().length === 5, 'both roots show their children');
       expect(parentReads(api)).toHaveLength(2);
       expect(parentReads(api)[1]).toEqual(expect.objectContaining({ parentIds: [1, 2], includeRoots: false }));
+    });
+
+    it('folds the Tree/List toggle into More below sm, after Refresh and the views', async () => {
+      const { api, page } = await openCenters('/17/centers', { width: 'xs', shows: 'tiles' });
+      await tmSettleUntil(() => host()?.querySelector('[data-tm-more]') != null, 'More loads');
+      expect(host()!.querySelector('tm-segmented[data-tm-list]')).toBeNull();
+      const menu = await page.openMore();
+      expect((await menu.getItemLabels()).slice(-5)).toEqual(['Refresh', 'Grid', 'Tiles', 'Tree', 'List']);
+      expect(await menu.isChecked('Tree')).toBe(true);
+      await menu.clickItem('List');
+      await tmSettleUntil(() => settled() && queries(api).length > 0, 'the list reads its first page');
+      expect(await page.getList()).toBe('List');
     });
 
     it("marks a search tree's context tiles muted and says in words what they are", async () => {

@@ -103,6 +103,8 @@ export class TmSearchHost implements OnInit {
     protected readonly filtersOpen: Signal<boolean>;
     protected readonly firstLoad: Signal<boolean>;
     protected focusMoved(event: FocusEvent): void;
+    protected readonly folded: Signal<boolean>;
+    protected readonly folding: Signal<boolean>;
     protected followed(event: MouseEvent): void;
     protected readonly glyphs: {
         refresh: lucide.IconNode;
@@ -111,7 +113,6 @@ export class TmSearchHost implements OnInit {
         import: lucide.IconNode;
         columns: lucide.IconNode;
         funnel: lucide.IconNode;
-        more: lucide.IconNode;
         newTab: {
             node: lucide.IconNode;
             mirrorInRtl: boolean;
@@ -138,6 +139,7 @@ export class TmSearchHost implements OnInit {
     protected readonly maxLength: Signal<number | null>;
     protected readonly menuActions: Signal<readonly TmMenuItem[]>;
     protected readonly mode: TmSearchMode;
+    protected readonly morePage: ɵTmSearchMorePage;
     ngOnInit(): void;
     protected openColumnFilter(key: string, event: MouseEvent): void;
     protected openColumns(event: MouseEvent): void;
@@ -185,7 +187,7 @@ export class TmSearchHost implements OnInit {
     protected readonly tabsForm: Signal<"menu" | "popup" | "segmented" | null>;
     protected readonly targetFn: Signal<(row: TmPlanRow) => TmSearchTarget | null>;
     protected targetOf(row: unknown): UrlTree | null;
-    protected readonly text: Readonly<Record<"chooseColumns" | "copyLink" | "export" | "filters" | "import" | "loading" | "more" | "moreActions" | "openInNewTab" | "refresh" | "tabs" | "view" | "viewGrid" | "viewTiles", Signal<string>>>;
+    protected readonly text: Readonly<Record<"chooseColumns" | "copyLink" | "export" | "filters" | "import" | "loading" | "openInNewTab" | "refresh" | "tabs" | "view" | "viewGrid" | "viewTiles", Signal<string>>>;
     protected readonly title: Signal<string>;
     protected titleId: string;
     protected readonly total: Signal<number | null>;

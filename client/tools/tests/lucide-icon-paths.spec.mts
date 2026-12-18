@@ -14,7 +14,9 @@ import { describe, expect, it } from 'vitest';
  * path under that prefix type-checks, so a misspelt icon name or a module a
  * `lucide` release no longer ships would surface only when something bundles
  * the file. This node-side guard reads every icon import in the workspace's
- * packages and checks it against the installed `lucide` instead.
+ * packages and checks it against the installed `lucide` instead, and checks
+ * that every published package pins `lucide` to the version it was checked
+ * against.
  */
 
 // Section: the installed lucide and its index's re-export table.
@@ -69,6 +71,55 @@ describe('the per-icon lucide imports', () => {
       expect(name, `${file} imports '${specifier}', which is not lucide/dist/esm/icons/<name>.mjs`).toBeDefined();
       expect(existsSync(join(lucideDir, 'dist', 'esm', 'icons', `${name}.mjs`)), `${file}: '${specifier}' does not exist`).toBe(true);
       expect(indexed.has(name!), `${file}: '${specifier}' is not an icon the lucide index exports`).toBe(true);
+    }
+  });
+});
+
+// Section: the published packages' lucide dependency. The per-icon paths are not lucide's public
+// API (it declares no exports map), so a later 1.x could move them: each published package that
+// depends on lucide names the exact version the workspace builds and tests against, the catalog's,
+// and a bump changes both together.
+const catalogVersion = /^\s+lucide:\s*(\S+)\s*$/m.exec(
+  readFileSync(join(clientDir, '..', 'pnpm-workspace.yaml'), 'utf8'),
+)?.[1];
+
+/** Every package manifest under a folder, skipping installed and built output. */
+function manifests(folder: string): string[] {
+  const files: string[] = [];
+  for (const name of readdirSync(folder)) {
+    if (name === 'node_modules' || name === 'dist') {
+      continue;
+    }
+    const path = join(folder, name);
+    if (statSync(path).isDirectory()) {
+      files.push(...manifests(path));
+    } else if (name === 'package.json') {
+      files.push(path);
+    }
+  }
+  return files;
+}
+
+describe("the published packages' lucide dependency", () => {
+  const pinned = manifests(join(clientDir, 'projects')).flatMap((file) => {
+    const manifest = JSON.parse(readFileSync(file, 'utf8')) as {
+      readonly dependencies?: Readonly<Record<string, string>>;
+      readonly peerDependencies?: Readonly<Record<string, string>>;
+    };
+    const version = manifest.dependencies?.['lucide'] ?? manifest.peerDependencies?.['lucide'];
+    return version === undefined ? [] : [{ file: relative(clientDir, file).split('\\').join('/'), version }];
+  });
+
+  it('is found, with the catalog version, so the check below looks at something', () => {
+    expect(catalogVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pinned.map((entry) => entry.file)).toEqual(
+      expect.arrayContaining(['projects/core/tellma-core/package.json', 'projects/core/tellma-core-ui/package.json']),
+    );
+  });
+
+  it("names the catalog's exact version in every package that depends on it", () => {
+    for (const { file, version } of pinned) {
+      expect(version, `${file} names lucide ${version}, not the catalog's exact ${catalogVersion}`).toBe(catalogVersion);
     }
   });
 });

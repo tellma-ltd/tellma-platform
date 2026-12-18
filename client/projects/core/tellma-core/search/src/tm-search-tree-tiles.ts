@@ -18,11 +18,12 @@ import type { ɵTmSearchTiles } from './tm-search-tiles';
 // view's rows, layout, selection and states over the tree's parents, its
 // batched loads of children and its expansion. It loads in a chunk of its
 // own the first time the tiles show a tree, so flat tiles never download it
-// or the tiles' tree. A search tree's context rows are drawn muted and say
-// in words that they are an ancestor of a match, so colour is not the only
-// cue (spec 0030 §19).
+// or the tiles' tree. A tree's context rows are drawn muted and say in
+// words what they are, so colour is not the only cue (spec 0030 §19): a
+// search tree's are ancestors of a match, a browse tree's are inactive rows
+// kept for the active rows under them.
 
-/** The class that draws a search tree's context row muted. */
+/** The class that draws a tree's context row muted. */
 const CONTEXT_CLASS = 'tm-tiles__item--context';
 
 /**
@@ -65,7 +66,7 @@ const CONTEXT_CLASS = 'tm-tiles__item--context';
         <ng-template tmTileContent let-row let-id="rowId">
           <ng-container *ngComponentOutlet="component; inputs: { value: id, row }" />
           @if (isContext(row)) {
-            <span class="tm-search-tree-tiles__context">{{ ancestorText() }}</span>
+            <span class="tm-search-tree-tiles__context">{{ contextText() }}</span>
           }
         </ng-template>
       }
@@ -114,16 +115,22 @@ export class ɵTmSearchTreeTiles {
   readonly tiles: Signal<TmTiles<TmPlanRow> | undefined> = viewChild<TmTiles<TmPlanRow>>(TmTiles);
 
   /** The words a search tree's context row carries. */
-  protected readonly ancestorText: Signal<string> = inject(TmLocalization).ɵtext('tm.searchTree.ancestorOfMatch');
+  readonly #ancestorText: Signal<string> = inject(TmLocalization).ɵtext('tm.searchTree.ancestorOfMatch');
+
+  /** The words a browse tree's context row carries. */
+  readonly #inactiveText: Signal<string> = inject(TmLocalization).ɵtext('tm.searchTree.inactive');
+
+  /** The words a context row carries: an ancestor of a match, or an inactive row. */
+  protected readonly contextText: Signal<string> = computed(() => (this.tree().form === 'search' ? this.#ancestorText() : this.#inactiveText()));
 
   /**
-   * The tiles view's layout; for a search tree, a context row's bottom-start
-   * corner adds the words that say it is an ancestor of a match.
+   * The tiles view's layout; while the tree has context rows, a context
+   * row's bottom-start corner adds the words that say what it is.
    */
   protected readonly layout = computed<TmTileLayout<TmPlanRow>>(() => {
     const layout = this.view().layout();
     const tree = this.tree();
-    if (tree.form !== 'search') {
+    if (!tree.hasContext) {
       return layout;
     }
     return {
@@ -135,26 +142,25 @@ export class ɵTmSearchTreeTiles {
         }
         // The row's own subtitle stays, followed by the words.
         const words = typeof own === 'string' ? own : (own?.text ?? '');
-        return words === '' ? this.ancestorText() : `${words} ${this.ancestorText()}`;
+        return words === '' ? this.contextText() : `${words} ${this.contextText()}`;
       },
     };
   });
 
-  /** A search tree's context rows are drawn muted; a browse tree's rows have no class of their own. */
+  /** A tree's context rows are drawn muted. */
   protected readonly rowClass = computed(() => {
     const tree = this.tree();
-    return tree.form === 'search' ? (row: TmPlanRow): string | null => (tree.context(row) ? CONTEXT_CLASS : null) : undefined;
+    return tree.hasContext ? (row: TmPlanRow): string | null => (tree.context(row) ? CONTEXT_CLASS : null) : undefined;
   });
 
   /**
-   * Whether a row is a search tree's context row.
+   * Whether a row is a tree's context row.
    *
    * @param row - The row, as the tiles pass it.
    * @returns Whether it is.
    */
   protected isContext(row: unknown): boolean {
-    const tree = this.tree();
-    return tree.form === 'search' && tree.context(row as TmPlanRow);
+    return this.tree().context(row as TmPlanRow);
   }
 
   /**
