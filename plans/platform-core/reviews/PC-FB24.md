@@ -507,6 +507,13 @@ That is harmless today, because `apt_source_files` independently refuses any fil
 
 ### Responses
 
+- R1-1: fixed in df79ce5d.
+- R1-2: fixed in df79ce5d.
+- R1-3: fixed in df79ce5d.
+- R1-4: fixed in df79ce5d.
+- R1-5: fixed in df79ce5d (run locally; results in fix 1).
+- Also noted (`is_ubuntu_source`): fixed in df79ce5d.
+
 All five findings and the "also noted" item are fixed in fix 1, below. R1-3 took the reviewer's
 second option: `tmBootFacts` throws again, and a new `tmPolledBootFacts` carries the "not yet"
 answer for polls.
@@ -668,3 +675,70 @@ dashboard-geometry, device-zone, keyboard-errors, type-to-search, session.
 
 **Environment**: every Acme run used `TELLMA_E2E_SQL=container` (a fresh SQL Server container per
 run) and the slot's built Acme client. No database was dropped.
+
+## Integrate
+
+### What merged
+
+- origin/platform-core at 83eee5e7, into pc/PC-FB24 at df79ce5d (fix 1). No conflict.
+- The incoming commits touch plans/ only: DECISIONS.md, LEDGER.md, README.md and a new
+  SPEC-AMENDMENTS.md. So the merged tree's code is the same as fix 1's, byte for byte. No
+  lockfile, golden or migration was involved.
+
+### Checks on the merged tree (local, Windows)
+
+- Acme E2E lint (prettier check) and typecheck: pass.
+- Client `pnpm run lint`, `typecheck` and `typecheck:emitted`: pass.
+- `pnpm run api:check`, after rebuilding core-testing so the check reads the current d.ts: pass,
+  no drift.
+- `pnpm exec ng test core-testing`: 12 files, 83 tests, pass.
+- The language pin ("a page that ends in the middle of its locale write", all three moments),
+  chromium and chromium-ar `--repeat-each 5 --retries 0`: 30 of 30.
+- The touched Acme specs, chromium and chromium-ar `--repeat-each 3 --retries 0 --workers 1
+  --grep-invert "@quarantine|@nightly"` (so `@perf` cases ran): entity-language-switch,
+  report-geometry, dashboard-geometry, device-zone, keyboard-errors, type-to-search, session,
+  page-watch, view-toggle, shell-feedback and report-keyboard.
+  - 306 tests: 279 passed, 21 skipped (in the specs themselves), 6 failed.
+  - The passes include dashboard-geometry's header case, a declared `test.fail()`, which failed
+    as expected 6 of 6.
+  - The run took 1.3 h, about 15 s a test, against about 6 s a test for fix 1's run of the same
+    specs. Another slot's Acme e2e was running on the machine meanwhile (its SQL container was up
+    alongside this slot's).
+
+### The six failures
+
+Each one is a page's first load or re-render that did not finish inside its wait. None failed in a
+path this batch changed: the release, the restore and the boot-fact polls had not run, or had
+passed, when each one stopped.
+
+| Case | Project | Where it stopped | Evidence |
+| --- | --- | --- | --- |
+| report-geometry "a language switch keeps the boxes…" | chromium | opening the report, before the switch: no `tm-report-host` in 15 s | main empty; the page loaded at 7.5 s and nothing came after |
+| report-keyboard "the page exports and shares from Enter" | chromium | test timeout (60 s) | the home's `tm.entity.metadata-loaded` took 39.7 s, for a static file |
+| report-geometry "the first load draws its skeleton…" | chromium-ar | opening the report: no skeleton in 15 s | the header drew; the report host never did |
+| entity-language-switch "the customers grid re-renders…" | chromium-ar | `settleSearch`, before the switch: results busy 15 s | the grid stayed `aria-busy` |
+| entity-language-switch "a customer's details title re-renders…" | chromium-ar | the same `settleSearch`, the next test | the same |
+| shell-feedback "the overlays, the dialogs…" `@perf` | chromium-ar | `warmUp`: "the service worker cached its shell group" missed 60 s | that poll is unchanged by this batch |
+
+Reruns:
+- The six cases, chromium and chromium-ar ×3: 35 of 36 passed.
+  - The one failure: entity-language-switch "the customers grid re-renders…", chromium-ar. The
+    switch's re-render had not set `lang="en"` within 15 s; the banner and main were empty
+    mid-re-render.
+- Those two entity-language-switch cases, chromium and chromium-ar ×5: 20 of 20 passed.
+
+Candidate fix rows:
+1. On a loaded Windows host, Acme e2e first loads and re-renders sometimes stall past their 15 s
+   and 60 s waits: the service worker's shell cache, a static metadata file (39.7 s), a search's
+   first results, a report host, the language re-render. 7 stalls in 342 runs here, while
+   another slot's e2e ran. Whether the cause is host contention alone or the app's handling of a
+   slow first load is open.
+2. On this Windows machine the Acme e2e host leaves its SQL Server container running when a run
+   ends (twice here). Only the next run's stale sweep removes it, and meanwhile it holds memory.
+
+### Housekeeping
+
+- No database was dropped.
+- Two of this slot's own leftover SQL containers (label `tellma-e2e=pc4`, their runs finished)
+  were removed with `docker rm -f`: `tellma-e2e-acme-64462` and `tellma-e2e-acme-57541`. The
+  other slot's container was left alone.

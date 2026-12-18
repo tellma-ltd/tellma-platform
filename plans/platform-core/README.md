@@ -12,6 +12,8 @@ Working folder for the autonomous implementation of specs 0010–0035 on the `pl
   where to file findings.
 - [LEDGER.md](LEDGER.md) and [DECISIONS.md](DECISIONS.md) hold the live state. `reviews/` holds
   one file per checkpoint.
+- [SPEC-AMENDMENTS.md](SPEC-AMENDMENTS.md) lists the spec edits the run owes `docs/specs/`, for one
+  edit round once implementation is complete.
 - `tools/check_deps.py` validates the gating graph and lists ready checkpoints.
   `tools/usage_window.py` meters cost units from session transcripts. Both run with `python -I`
   on Windows and Linux.

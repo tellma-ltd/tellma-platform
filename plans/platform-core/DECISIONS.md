@@ -386,6 +386,61 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-552 — Early integration: the next batch integrates while the current one is in CI (Ahmad, 2026-12-17)
+
+- **Context:** over PC-FB15..FB23 (16-17 December) batches spent 4.5-11.5 h held in the serial release queue (D-087). A clean release took about 1 h (merge and local checks 30-40 min, CI 23-31 min); each red CI added 45-60 min, and 13 reds took about 11 of the 23 h. About half the reds were flakes or provider outages.
+- **Ruling (Ahmad, in chat):** yes, start the next batch's integration while the current batch is in CI. This amends D-087's one-integration-at-a-time rule.
+- **How applied (the train holds two at most: a leader in CI and one follower):**
+  1. Once the leader's integrate commit is pushed and its CI is running, the next held batch (the follower) integrates: it merges origin/platform-core, then the leader's pushed pc branch head, runs the targeted local checks on the merged tree, and commits "PC-FBnn: integrate (after PC-FBmm)". Its CI starts on push.
+  2. The follower lands only after the leader has landed, and only on a green CI whose head contains the leader's landed head (`git merge-base --is-ancestor`). The usual land checks stay: the non-plans diff against origin/platform-core is empty after the merge, and platform-core is an ancestor.
+  3. If the leader lands unchanged, the follower's green CI counts, and it lands next.
+  4. If the leader takes CI-fix commits, the follower merges the leader's new head and needs a fresh CI. Failures in the follower's run that are absent from the leader's run are the follower's own, and its agent starts on them at once. A failure seen in both runs belongs to the leader.
+  5. If the leader is parked or reset instead of landing, the follower reverts the leader's merge with `git revert -m 1` (never a rewrite: the branch is published) and integrates again on origin/platform-core.
+  6. Exclusive resources and the serialized migrations (PROCESS §5.1) are unchanged: two batches that change the same EF model never ride one train.
+- **Also applied, no ruling needed:**
+  - Batches carry five items whenever five are ready, since a CI gate's cost does not depend on the item count.
+  - I start the CI-fix diagnosis when the first job fails, not when the whole run ends.
+  - New row PC-F250 splits the two CI jobs that set every run's length (`client` 26 min, `integration` 23 min, against 16-18 min for the Acme shards).
+
+## D-551 — Spec amendments wait for one edit round at the end (Ahmad, 2026-12-17)
+
+- **Ruling (Ahmad, in chat):** record the spec edits separately; one major edit round at the end makes all spec deviations, D-549's included, once implementation is complete. No agent edits docs/ in the meantime (PROCESS §4 item 4 stands).
+- **How applied:** a new register, plans/platform-core/SPEC-AMENDMENTS.md, seeded with D-549's sixteen amendments. From now on, when a checkpoint or fix batch lands with an accepted deviation from a spec's text, I add a row to the register in that landing's snapshot. Deviations accepted before 2026-12-17 (DECISIONS "Spec amendments, for Ahmad" / "For Ahmad" items and the review files' Deviations sections) are swept into the register by a read-only agent once implementation is complete, before the edit round. D-549's "asked Ahmad" line is answered by this.
+
+## D-550 — The pivot scroll test follows the specs' long-task rule (Ahmad, 2026-12-17)
+
+- **Context:** PC-F244 (a): client pivot.spec.ts:288 @perf held the wheel-to-second-frame median under 50 ms. PC-FB24 measured a 57 ms local median, of which about 47 ms is the harness (a wheel that scrolls nothing), so the bound had no margin; the runner's own floor is unknown.
+- **Ruling (Ahmad, in chat):** option 1. The test applies the specs' own rule: no long task over 50 ms while scrolling (spec 0004 §16, spec 0023), measured with a `longtask` PerformanceObserver; the median and 0.95-quantile bounds go. No CI multiplier on the 50 ms limit. The quarantine lifts once it passes 10 of 10 locally on the production build; a real long task over 50 ms is a product finding, not a reason to loosen the limit.
+- **How applied:** folded into PC-FB24 fix1.
+
+## D-549 — Ahmad's rulings of 2026-12-17 on the blocked items
+
+- **Source:** Ahmad's file `ahmad-rulings-2026-12-17.md` (tellma-testing-temp/.tmp), given in chat. It rules on D-353 (PC-F108), D-530 (PC-F184 accepted; PC-F133), D-537 (PC-F135), D-482 (PC-F164), D-496 (PC-F172), D-518 and D-524 (PC-F197, PC-F217), and D-477 (2) with D-514 (PC-F141). Each is recorded as an addendum to the decision it answers, and the LEDGER rows it unblocks go back to todo for the next fix batches.
+- **New rows:** PC-F248, the Playwright bump to the first release bundling Chromium 161.0.8213.0 or later (then rerun PC-F141 attempt 2's standalone repro); PC-F249, removing the recovery-reload workaround 12 months after Chrome 161 reaches stable, accepted only if telemetry shows a negligible share (date to be filled in from chromiumdash).
+- **Spec amendments the rulings name, for Ahmad (agents never edit docs/, PROCESS §4 item 4):**
+  - 0023 §3.1: the per-icon lucide example with the `/// <reference types="@tellma/core-tools/lucide-icons" />` line;
+  - 0024 §2.1: the distribution lucide import rule;
+  - 0027 §9.4: the launcher order (label/title before synonym-only within each class);
+  - 0030 §3.1, §3.2 (the xs column and the reserved-space rule), §12.2, §16.1: the narrow search toolbar;
+  - 0030 §16.2 and 0015 get-by-parent-ids / activatable conjunct: inactive ancestors as context rows;
+  - 0035 §18: the parameter band as the one shift exception; 0034 §15 and 0035 §18: the long-title wrap excuse;
+  - 0023 §7.2: the end slot grows only with a growing item;
+  - 0034 §12.2 (and §12.7 if it places the badge): the problems badge in the title row's end slot;
+  - 0024 §10.2: the `ngsw-bypass` request header and the keepalive exception;
+  - 0035 §11.4: `readonly stale?: boolean` on the held tile;
+  - 0024 §4.4: the recovery reload, its guards and its temporary nature.
+  Asked Ahmad whether to make these edits on platform-core or leave them to him. Until he answers, code follows the rulings and each implementer states the gap under Deviations.
+- **Next batches:** the unblocked rows join the remaining todo rows in the next fix batches of five (D-517), PC-F141's workaround first.
+
+## D-548 — Nightly triage lapsed; resumed 2026-12-17 (2026-12-17)
+
+PROCESS §5.3 asks for the latest platform-core nightly-tier run to be read at least daily, with each new failure turned into a PC-Fnn row. The ledger records no triage after nightly 47336613525 (2026-12-04). The platform-core nightlies of 2026-12-15 (49656533706), 2026-12-16 (49809305905) and 2026-12-17 (50011905516) were all red and were never read. That is my lapse.
+
+How I apply it:
+- A read-only triage agent reads 50011905516 in full, and the two earlier runs for failures that 50011905516 does not show. It classifies every failure against the existing fix and Flaky rows. I add a PC-Fnn row for each new one, prioritised by tier.
+- The fix batches (D-517) take the new rows like any other.
+- From now on, I read the platform-core nightly on every wake, at least daily, and record the run id I triaged in the ledger snapshot message.
+
 ## D-547 — PC-F141 attempt 2: the stall is a Chromium bug; blocked on D-477 (2) (2026-12-17)
 
 PC-F141's second attempt (D-546) returned blocked, as D-546 directs when the proof shows no trigger of ours. Evidence is under "## Attempt 2" in reviews/PC-F141.md on pc/PC-F141 (9557efa6).
@@ -536,6 +591,7 @@ PC-F135 asks that pressing Enter on a highlighted search row show the details pa
 **A related reading, from PC-FB16 (PC-F154).** PC-FB16 reads 0025 §15's "first frame" after Back as the search page's own first frame. The route host's skeleton comes before it, for at most two frames. In 24 measured returns, the page arrived at the host's frame 2 in 12 runs and at frame 3 in the other 12, so the probe bounds it at 3. **Should §15 read: "Back to a search page shows its rows in the search page's first frame, after the route host's skeleton, which shows for at most two frames"?**
 
 Process note: PC-FB16's implementer also ran a read-only `git stash list`, which D-444 forbids. It's recorded in reviews/PC-FB16.md and under D-528.
+- Addendum (Ahmad's rulings of 2026-12-17 (D-549)): (1) yes: PC-F135 builds the synchronous route-host path (the page created in its skeleton's render when the host, the Entities chunk and the language are in memory), and `corePrimaryFirstFrame` rises by the measured cost rounded up to the next 0.05 KB per D-031, with a budgetNotes entry. (2) No record preload; 0024 §9.4 stands. (3) Specs 0030 §7 and 0025 §15 stay as written; PC-FB16's §15 wording is not adopted. (4) The search-feedback Enter probe asserts the details chrome in Enter's first frame and loses its test.fail/@quarantine; PC-F154's return probe asserts rows in the first frame (PAGE_FRAME = 3 removed). If the synchronous path cannot reach frame 1, PC-F135 stops and reports rather than loosening a probe.
 
 ## D-536 — PC-FB15: session checks on cookie use, and the state-tests tenant (2026-12-16)
 
@@ -601,6 +657,7 @@ With PC-B12, every batch review (PC-B01…PC-B12) is done, and so is Tier 3. Rem
   - show only the page number, without first and last, below sm.
 
   **Which layout should the search toolbar use below sm?** PC-F133 waits on this.
+- Addendum (Ahmad's rulings of 2026-12-17 (D-549)): (1) PC-FB10's launcher ranking is accepted as built (label/title matches before synonym-only matches within each class, the pin/recent side effect included); 0027 §9.4's "Order" is amended and it leaves the deviations list. (2) Below `sm` only: idle, Refresh, the view toggle and Tree/List fold into the leading group's More menu and the trailing group is the pager alone; with rows selected, the full selection bar takes the whole of row 2, the pager leaves with the leading group and returns on Clear. Accepted: below sm a selection lives on one page, and view/Tree-List/refresh are unavailable while rows are selected. The `search` skeleton draws the new row 2 below sm. Spec 0030 §3.1, §3.2, §12.2, §16.1 are amended (Ahmad's list in D-549). PC-F133 replaces PC-170's test.fail pin in search-geometry.spec with the new geometry at 360/390/575, en and ar, idle and selected, for a paged list and a browse tree.
 
 ## D-529 — PC-FB09 deviations (questions for Ahmad)
 
@@ -766,6 +823,7 @@ Addendum (PC-FB05 R1, 0/0/7, Fable): all seven deviations are judged justified, 
 Addendum (PC-FB04 R1): spec 0034 §15 has a no-shift rule that the title row's move breaks; it's the same gap as PC-F197 and D-518. PC-F186's `ngsw-bypass` header also isn't in 0024 §10.2's header table. **Question for Ahmad:** amend that table (docs/ is his).
 
 Addendum (PC-FB06 Review 1, 2026-12-15): the report studio has the same title-row shift (PC-F217), so the same ruling should cover both. The studio's Preview and Share actions also arrived late with the checks chunk; PC-FB06 fix 1 tried registering them early, but Preview alone took @tellma/core/report-studio to 11.66 KB against its 11.5 KB ceiling, so it reverted that. **Question for Ahmad:** raise that ceiling so both actions register with the studio, or order Preview and Share before Save and Cancel so they arrive without moving them? The reviewer also asks whether spec 0035 §11.4's held-tile shape should gain a `stale?` member, as PC-F209 now keeps the mark. Spec 0034 §12.2 doesn't forbid reserving the problems row at md and up, so that is open to Ahmad too.
+- Addendum (Ahmad's rulings of 2026-12-17 (D-549)): fix, do not excuse. Row 1's end slot is `flex: none` and pinned to the row's end unless it holds an item meant to grow (the search field). The title placeholder keeps the h1 one full line tall. Excused only: a title long enough to wrap row 1 at a narrow width. Lift the title-row pins in warm-launch.spec (stored report, studio) and dashboard-geometry.spec. The studio registers `studio.preview` and `studio.share` from `TmReportStudio` in its own lazy chunk, and `@tellma/core/report-studio` rises from 11.5 KB by the measured cost per D-031 with a budgetNotes entry. The studio's problems badge moves to the title row's end slot at every width, placed so its arrival moves nothing and cannot wrap row 1, and the `withoutProblemsRow` exclusion goes. Spec amendments (0023 §7.2, 0034 §12.2/§12.7/§15, 0035 §18, 0024 §10.2 ngsw-bypass header, 0035 §11.4 `stale?`) go to Ahmad's list in D-549. Unblocks PC-F217 and, with D-518, PC-F197.
 
 ## D-523 — PC-B10 (reports batch review): rulings for Ahmad
 
@@ -829,6 +887,7 @@ Addendum (Review 1, fix1 874f3277): Review 1 showed the frame-link refusal is sp
   - The full journeys, feedback, scheduler and hang flows run at 1280 px only. Accepted: repeating whole journeys per width would add CI time without new layout coverage.
 - **Header arrival shift (R2-5):** spec 0035 §12.3 allows the header band (parameter bar) to appear when `dashboards/get` lands. §18's UI rules ask for zero layout shift. PC-205 follows §12.3 and excludes the allowed band shift from its zero-shift assertion, pinning only what §12.3 doesn't allow (PC-F197).
 - **For Ahmad:** does §18's zero-layout-shift rule override §12.3? If it does, the header band needs a reserved placeholder before `get` lands. PC-F197 then covers the whole 85 px shift.
+- Addendum (Ahmad's rulings of 2026-12-17 (D-549)): the dashboard's parameter band arriving with `dashboards/get` is excused; spec 0035 §18 names it as the one exception (Ahmad's list in D-549). No band is reserved. The title row is ruled under D-524. Unblocks PC-F197.
 
 ## D-517 — Remaining fix items run in batches of five (Ahmad's ruling, 2026-12-10)
 
@@ -882,6 +941,7 @@ Addendum (Review 1, fix1 874f3277): Review 1 showed the frame-link refusal is sp
   - A second failure shows the offline view as before, so it can't loop. Later navigations are unchanged.
   - Verified with 50/50 local runs. Core primary is 57.95 of 58.
 - **For Ahmad:** this departs from spec 0024 §4.4, which shows `offline` at once. Amend §4.4 to allow one automatic reload on a first-navigation chunk failure, or rule otherwise. It also bears on PC-F130 (chunk-failure Try again cannot recover in place).
+- Addendum (Ahmad's rulings of 2026-12-17 (D-549)): the first-navigation reload is approved and folds into the D-477 (2) recovery-reload workaround (its guards, telemetry and removal date apply).
 
 ## D-513 — Dashboard editor over 1.25 × spec (PC-204): interim ceilings
 
@@ -1087,6 +1147,7 @@ Ruling: PC-215 lands with the Trusted Types fix and skips only the frame-documen
   - A. Widen the SpaHosting CSP to `frame-ancestors 'self'` and `font-src 'self' data:`. This is my recommendation. Same-origin framing keeps the clickjacking protection against other origins, and `data:` fonts carry no network reach.
   - B. Move the frame to `srcdoc`. This needs Trusted HTML through a `createHTML` on the `tellma` policy, still needs the `font-src` change, and redoes the re-show and history design.
   - C. Serve the email document from the server with its own headers. This is a spec 0032 redesign.
+- Addendum (Ahmad's rulings of 2026-12-17 (D-549)): option A. SpaHosting's CSP gets `frame-ancestors 'self'` (was 'none') and `font-src 'self' data:`; the identity server's `frame-ancestors 'none'` and `X-Frame-Options: DENY` stay. PC-F172 also pins the CSP string in a test, moves the PDF preview frame off the bypassed `[src]` binding to setting `iframe.src` (as PC-215 did for the email frame), unskips the outgoing-emails frame steps in Firefox and WebKit, adds a WebKit PDF-preview step (with PC-F200's same-frame link case if it depends on this), and updates ARCHITECTURE.md's CSP text. Options B and C are not adopted; 0032 §10 is unchanged. Unblocks PC-F172.
 
 ## D-495: PC-184 integrates ahead of PC-215; PC-215 takes a narrow fix3 (2026-12-09)
 
@@ -1263,6 +1324,7 @@ Question for Ahmad (J3-SR-TREE-01, PC-F164): deactivating a grouping center hide
 - (b) the Active-only tree read also returns inactive ancestors of active rows, shown as muted context rows. This changes spec 0030 §16.2.
 
 It does not block the gate. The gap is listed in HUMAN-TESTING.md's known issues once the ruling is known.
+- Addendum (Ahmad's rulings of 2026-12-17 (D-549)): option (b), on the principle that a browse tree never silently drops rows. The Active-only browse tree also returns the inactive ancestors of active rows as muted context rows (accessible "Inactive" description); a context row stays a real row (opens, can be reactivated, children moved) and pickers do not offer it. One possible read is `IsActive OR ActiveSubtreeCount > 0`; the implementer confirms the semantics. Spec 0030 §16.2 and spec 0015's get-by-parent-ids / activatable-conjunct text are amended (Ahmad's list in D-549); option (a) is not adopted and 0018 §5.4 is unchanged. HUMAN-TESTING.md's known-issues entry for the gap, if any, is removed once built. Unblocks PC-F164.
 
 ### D-481 (orchestrator, 2026-12-04): PC-F141 parks on Ahmad's D-477 question (2)
 
@@ -1319,6 +1381,7 @@ Questions for Ahmad: (1) may PC-F141 read Chromium/Blink's public loading source
 Addendum (Ahmad, 2026-12-04): question (1) answered in chat, "Yes, allow it": PC-F141 may read Chromium/Blink's public loading source via WebFetch; `gh api` stays forbidden. Question (2), the boot-recovery reload, is still open.
 
 Addendum (2026-12-04, after two matrix probes): every catch (12 page-watch reports) is the first document the service worker answers, 1.5-2.6 s after it activates and claims the page; 50-75 ms later that document's earliest scripts (tm-boot.js, main, preloaded chunks) fail one by one as the parser reaches each element, and no later worker-answered document ever stalled. A slow worker alone does not cause it, and NGSW shows no cancel path. The run-time suite context reproduces it (4 catches in 6 jobs); a tight loop barely does (1 in 6,000). One corrected probe dispatch follows to pin the Blink cancel. A harness fix was proposed: warmUp makes the first worker-answered navigation itself and retries if scripts are lost. It is not built, because it hides a real product exposure: a user's first worker-answered document can lose its scripts on Linux Chromium. It joins question (2) for Ahmad: should the product recover (a guarded one-time reload), may the e2e harness absorb it (warm-up retry), both, or neither?
+- Addendum (Ahmad's rulings of 2026-12-17 (D-549)), question (2): the product gets a guarded recovery reload as a temporary workaround for the Chromium bug (issue 587018903, fixed by bba627ef in 161.0.8213.0). It covers route chunks on the first and later navigations, lazy chunks inside a page, and the boot script and main bundle as far as one can detect the other's loss. Guards: one automatic reload per tab per ~30 s window kept in sessionStorage; the update check runs first; inside a page only with no unsaved changes a reload would lose. One telemetry event per reload (e.g. `tm.chunk.recovery-reload`, file kind, outcome). One code comment cites the bug, the fix commit and the removal date (12 months after Chrome 161 reaches stable, if telemetry then shows a negligible share), with no PC/D ids. Spec 0024 §4.4 is amended (Ahmad's list in D-549). Quarantines in the PC-F141 family are lifted one Flaky row at a time after ten passing nightly-quarantine runs each; D-474's narrowed line-stop rule ends when they are lifted; PC-F223 is re-checked against the workaround first. Not adopted: the worker-side re-wrapped Response, a harness-only retry. Follow-up rows: the Playwright bump to a Chromium 161.0.8213.0+ bundle (then rerun attempt 2's repro), and a dated removal row. Unblocks PC-F141.
 
 ### D-476 (orchestrator, 2026-12-04): a .NET stopgap quarantine uses the Nightly trait
 
@@ -2341,6 +2404,7 @@ The PC-F86 lazy-delay harness adds wrapper bytes that put searchRoute at 110.06.
 - R1-3 is fixed: the two doc examples name the icon's own module.
 - R1-1 is deferred to a new fix item, PC-F108. The guard for distributions depends on Ahmad's answers on spec 0023 §3.1's example and the spec 0024 §2.1 preset rule list.
 - After fix1, PC-F91 is held and joins the end of the release queue.
+- Addendum (Ahmad's rulings of 2026-12-17 (D-549)): option (a). The distribution ESLint preset `@tellma/core-tools/eslint` refuses `lucide`'s index and `@lucide/*`, with the workspace rule's message naming the per-icon form; there is no `tellma-client build` output check. lucide is pinned exactly (`"lucide": "1.66.0"`, matching the catalog) in every published package that depends on it, and the README/docs that state a range are updated. Spec amendments (0023 §3.1 per-icon example, 0024 §2.1 rule list) go to Ahmad's list in D-549. Unblocks PC-F108.
 
 ### D-352 (orchestrator, 2026-11-26): PC-126 integrates again with an end-slot fix
 
