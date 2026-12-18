@@ -88,9 +88,8 @@ function onePollApart(
 test.describe('realtime off', () => {
   test('the leader polls every 60 s while one of its tabs is visible, and never while none is @nightly', async () => {
     test.setTimeout(12 * 60_000);
-    // On the Windows runner a real tab brought to the front has sometimes left the other tab
-    // visible too, as if each had a window of its own: a failed wait on a tab's visibility reports
-    // each tab's window and visibility record first, and a run notes the tabs' shape as it ends.
+    // A failed wait on a tab's visibility reports each tab's window and visibility record first,
+    // and a run notes the tabs' shape as it ends.
     const origin = tmE2eHost().origin;
     const tabs = await launchRealTabs();
     // The flow's tabs, by name, as they open.
@@ -109,7 +108,7 @@ test.describe('realtime off', () => {
       // tags a hidden tab's answer reports.
       await signInAs(leader, ACME_PRINCIPALS.tabs);
       await warmUp(leader, `${origin}/1`);
-      const follower = await openTab(context, `${origin}/1`);
+      const follower = await openTab(tabs, `${origin}/1`);
       named['follower'] = follower.page;
       await expect.poll(async () => (await hubLock(follower.page, TENANT)).waiting).toBe(1);
 
@@ -128,7 +127,7 @@ test.describe('realtime off', () => {
       expect(since(shown).every((sync) => sync.page === leader)).toBe(true);
 
       // --- Another tab in front: no tab of the tenant is visible, and nothing polls ---
-      const blank = await context.newPage();
+      const blank = await tabs.newTab();
       named['blank'] = blank;
       await expectVisibility(tabs, leader, 'hidden', named);
       await expectVisibility(tabs, follower.page, 'hidden', named);

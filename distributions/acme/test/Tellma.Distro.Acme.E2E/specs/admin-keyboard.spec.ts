@@ -172,25 +172,32 @@ async function pickByKeyboard(page: Page, label: string): Promise<void> {
   const box = page.locator(':focus');
   await expect(box).toHaveAttribute('role', 'combobox');
   const match = new RegExp(`^${label}`, 'u');
-  const active = (): Promise<string> =>
+  // The active option, by the box's active descendant: its id and its text.
+  const active = (): Promise<{ id: string; text: string }> =>
     box.evaluate((element) => {
-      const id = element.getAttribute('aria-activedescendant');
-      return id === null ? '' : (document.getElementById(id)?.textContent?.trim() ?? '');
+      const id = element.getAttribute('aria-activedescendant') ?? '';
+      return { id, text: document.getElementById(id)?.textContent?.trim() ?? '' };
     });
   if (await box.evaluate((element) => element instanceof HTMLInputElement)) {
     // A search picker's box: it filters on the typed label after a pause.
     await page.keyboard.type(label);
-    await expect.poll(active).toMatch(match);
   } else {
     // A select's list: step down it to the option, since a label in another script types as text input, not keys.
-    // The list sorts by label, and a feature's labels can arrive after it opens, which re-sorts it: the
-    // stepping waits until the option shows its label, so the order it walks is the final one.
+    // The list sorts by label, and labels can arrive after it opens: the stepping waits until the option
+    // shows its own, which the match reads. A re-sort under the walk keeps the highlight on its option,
+    // so the walk goes on from there.
     await expect(page.getByRole('option', { name: match }).first()).toBeVisible();
-    for (let step = 0; step < 40 && !match.test(await active()); step++) {
+    // The box names the active option a render after the key moved it, so each step waits for the new
+    // name before it reads: a read in between finds the option before, and a match read there would let
+    // Enter pick the one after it.
+    let now = await active();
+    for (let step = 0; step < 40 && !match.test(now.text); step++) {
+      const before = now.id;
       await page.keyboard.press('ArrowDown');
+      await expect.poll(async () => (now = await active()).id).not.toBe(before);
     }
   }
-  expect(await active()).toMatch(match);
+  await expect.poll(async () => (await active()).text).toMatch(match);
   await page.keyboard.press('Enter');
 }
 

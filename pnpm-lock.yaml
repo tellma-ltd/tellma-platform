@@ -385,6 +385,9 @@ importers:
       '@microsoft/signalr':
         specifier: 'catalog:'
         version: 10.0.11
+      echarts:
+        specifier: 'catalog:'
+        version: 6.1.0
       lucide:
         specifier: 'catalog:'
         version: 1.66.0

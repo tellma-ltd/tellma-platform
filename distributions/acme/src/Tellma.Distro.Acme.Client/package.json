@@ -40,6 +40,7 @@
     "@internationalized/date": "catalog:",
     "@jsverse/transloco": "catalog:",
     "@microsoft/signalr": "catalog:",
+    "echarts": "catalog:",
     "lucide": "catalog:",
     "rxjs": "catalog:",
     "tslib": "catalog:"

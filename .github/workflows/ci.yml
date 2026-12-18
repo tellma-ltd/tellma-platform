@@ -28,6 +28,19 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: false
 
+# The Node.js release every job installs. Node 24.24.0 fails a fresh HTTPS request with "socket
+# hang up" when the server's first TLS bytes arrive before the request takes its socket: its new
+# check for stale data on a reused keep-alive socket reads them as stale (nodejs/node#68144).
+# Playwright's own HTTP client (APIRequestContext and route.fetch) hands its new sockets over at
+# connect, mid handshake, so the E2E suites' requests failed this way on both OSes. 24.23.0 is the
+# release before it. The pin forgoes 24.24.0's security fixes (a security release: among them,
+# fixes to Node's own TLS and HTTPS client), which CI can spare: its Node processes talk to the
+# servers the jobs start on localhost, and the one remote fetch, pnpm's from the registry, is
+# checked against the lockfile's integrity hashes. Lift the pin once a 24.x release fixes the check
+# (nodejs/node#68144; 22.24.0 and 26.15.0 have it too).
+env:
+  NODE_VERSION: 24.23.0
+
 # This file is the PR tier. Every job below excludes the nightly tier: dotnet tests carrying
 # [Trait("Category", "Nightly")] or [Trait("Category", "Quarantine")], and Playwright tests tagged @nightly, @perf, @quarantine or @visual (the
 # showcase's pixel baselines), plus the Firefox and WebKit runs of @cross-engine tests. Those run in nightly-tier.yml. CONTRIBUTING.md lists the
@@ -274,7 +287,7 @@ jobs:
       - uses: pnpm/action-setup@v6 # version from the root package.json packageManager
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run lint
@@ -300,7 +313,7 @@ jobs:
       - uses: pnpm/action-setup@v6 # version from the root package.json packageManager
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The script survives an apt-mirror outage as long as Chromium still launches (see
@@ -334,7 +347,7 @@ jobs:
       - uses: pnpm/action-setup@v6 # version from the root package.json packageManager
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The script survives an apt-mirror outage as long as Chromium still launches (see
@@ -374,7 +387,7 @@ jobs:
       - uses: pnpm/action-setup@v6 # version from the root package.json packageManager
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The unit suites run in real Chromium (vitest browser mode).
@@ -427,7 +440,7 @@ jobs:
       - uses: pnpm/action-setup@v6 # version from the root package.json packageManager
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The app's unit tests run in real Chromium (vitest browser mode); on Linux the script also
@@ -523,6 +536,59 @@ jobs:
           # The report's folder is hidden, which the action skips unless told otherwise.
           include-hidden-files: true
 
+  # The Acme client on the development server, as a developer serves it (`pnpm start`, the
+  # unbuilt app; never the Release build the jobs above check): the check loads the app's page in
+  # Chromium, failing on any script that does not load or evaluate, and reads every script file of
+  # its build, lazy ones included, so a package the development server cannot resolve or serve as
+  # the app imports it, which a production build still handles, fails here rather than in a
+  # developer's first run. No web host or database runs behind it. It is non-blocking,
+  # as the nightly tier's quarantine jobs are: `continue-on-error` keeps its failure out of the
+  # run's verdict, and all-checks-passed leaves it out of its needs. Its own conclusion stays
+  # honest, so a failure still shows as a red job on the run and the pull request, with an error
+  # annotation and its report uploaded.
+  acme-dev-server:
+    if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
+    continue-on-error: true
+    timeout-minutes: 40
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: pnpm/action-setup@v6 # version from the root package.json packageManager
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The check loads the page in Chromium; the script also installs the OS packages Chromium
+      # needs, surviving an apt-mirror outage (see identity-e2e). The CLI is the package's bin shim.
+      - name: Install Chromium
+        timeout-minutes: 15
+        run: bash eng/playwright-browsers/install-browsers.sh chromium -- distributions/acme/test/Tellma.Distro.Acme.E2E/node_modules/.bin/playwright
+      # The development server answers with the ASP.NET Core development certificate, which serve
+      # exports; the runner has none until this creates it.
+      - run: dotnet dev-certs https
+      # The emit builds the Migrator, then the first compile takes a few minutes. The global timeout
+      # (20 minutes, the server's start included) ends a run below the step's limit with its report
+      # written for the upload below.
+      - name: Acme development server
+        timeout-minutes: 22
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/dev-server.mjs --global-timeout 1200000
+      - name: Upload the development server's report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acme-dev-server-report
+          path: distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts/dev-server
+          if-no-files-found: ignore
+          include-hidden-files: true
+      # The job's failure leaves the run green, so it says so where the run's page shows it.
+      - name: Flag the failure
+        if: failure()
+        run: echo "::error title=Acme development server::The Acme client failed on the development server. The check does not gate the merge; its report is the acme-dev-server-report artifact."
+
   # PR merge gate: the single status check required by branch protection. It fails if any job
   # below did not succeed, without making any individual job a required check (which would couple
   # branch protection to job names / the OS matrix). It skips with the others on a `pc/**` push
@@ -531,6 +597,7 @@ jobs:
     if: "${{ !cancelled() && !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
     # Include every required job in this list — a job missing here is NOT gated.
     # Branch protection must require THIS job only.
+    # acme-dev-server is left out on purpose: it is non-blocking (continue-on-error).
     needs: [build-test, format, integration, design-e2e, client, client-unit, client-e2e, client-windows, identity-e2e, acme-client]
     timeout-minutes: 5
     runs-on: ubuntu-latest

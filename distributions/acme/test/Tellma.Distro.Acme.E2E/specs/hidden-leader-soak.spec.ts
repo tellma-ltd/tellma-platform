@@ -46,9 +46,8 @@ test.describe('the hidden-leader soak', () => {
     cast,
   }, testInfo) => {
     test.setTimeout(SOAK_MS + 10 * 60_000);
-    // On the Windows runner a real tab brought to the front has sometimes left the other tab
-    // visible too, as if each had a window of its own: a failed wait on a tab's visibility reports
-    // each tab's window and visibility record first, and a run notes the tabs' shape as it ends.
+    // A failed wait on a tab's visibility reports each tab's window and visibility record first,
+    // and a run notes the tabs' shape as it ends.
     const origin = tmE2eHost().origin;
     const tabs = await launchRealTabs();
     // The flow's tabs, by name, as they open.
@@ -82,7 +81,7 @@ test.describe('the hidden-leader soak', () => {
       });
 
       // --- A follower opens in front, which hides the leader ---
-      const follower = await openTab(context, `${origin}/1`);
+      const follower = await openTab(tabs, `${origin}/1`);
       named['follower'] = follower.page;
       await expectVisibility(tabs, leader, 'hidden', named);
       await expect.poll(async () => (await hubLock(follower.page, TENANT)).waiting).toBe(1);
