@@ -452,3 +452,67 @@ page of its own" comments are now true as written.
   `core-ui:test-csp` 4 passed.
 - ESLint and `node --check` on `scripts/test.mjs`: clean. The flag check passes for all seven
   `test-csp` targets, and fails with the flag removed or turned off by a configuration.
+
+## Integrate (CI fixes 2)
+
+The integrate CI on fff47c50 was green (run 50248950476). The nightly dispatch on 44844e07 (run
+50242183857) failed two WebKit tests on Linux.
+
+**1. details-files.spec.ts:228, the PDF test (mine).** The Linux WebKit row ("shown", with
+`document.contentType` `application/pdf`) was a guess, and it was wrong. The cross-engine
+artifact's trace and page watch, both attempts, show what Linux WebKit does:
+- The frame requests the `blob:` URL and gets 200 `application/pdf`.
+- The load then fails with "Frame load interrupted".
+- The frame stays at `about:blank`: the only frames are the page and an `about:blank` child, and
+  the screencast shows an empty viewer.
+- There is no download event and no console message.
+
+This is not a refusal by the app's policy. Measured locally on Windows WebKit, with temporary
+diagnostics (not committed):
+- Under `'none'`, the load ends "Load request cancelled", WebKit commits an empty document at the
+  `blob:` URL, and it logs "Refused to load … frame-ancestors".
+- Under `'self'`, the load ends "Frame load interrupted", the frame stays `about:blank`, and the
+  PDF goes to a download.
+
+"Frame load interrupted" is WebKit's policy decision on a response it has already admitted to the
+frame. Linux WebKit makes that same decision, so the frame passed the policy check there too. It
+just has no viewer and, unlike Windows, starts no download. No product change.
+
+The test now names both facts per engine and system (`pdfOutcome`):
+- **WebKit, every system:** the frame's load must end "Frame load interrupted".
+- **Downloads:** Windows WebKit, Chromium and Firefox must download exactly the frame's URL;
+  Linux WebKit must download nothing.
+- **Every engine:** after a 2 s settle, no frame may hold a document at the PDF's URL, and there
+  is no `frame-ancestors` refusal.
+
+Under `'none'`, WebKit fails on three counts: the load's reason, the committed document and the
+refusal. The Linux behaviour under `'none'` is not measured; it rests on the same WebCore path
+measured on Windows. **The gap from fix 1, restated:** no engine in the suite shows a framed PDF
+on any system. WebKit guards the policy through the load's outcome, and Chromium and Firefox
+download before any policy applies.
+
+**2. warm-launch.spec.ts:507, the credit exposure report's no-shift test (classified: not this
+batch).** Both attempts timed out at 3 min in `reportShownAt`'s `requestAnimationFrame` wait for
+the `h1` and the report skeleton, during the visit with the network held.
+- **What the page did:** it had already drawn the output ("No data for these parameters, 0 rows,
+  Updated 7:24/7:27"), so the skeleton never showed and the wait could not end.
+- **The hub error at about 35 s is a cancelled request:** "Failed to complete negotiation …
+  Load failed", with "access control checks", came from the negotiate POST, the summaries and a
+  chunk being cancelled ("Load request cancelled") as the test navigated from `/1` to `/1` and on
+  to the report. Later negotiates in the trace answered 200, with websocket 101.
+- **No CSP involvement:** the trace has no "Refused to …" console message, and no violation
+  reached the watch.
+- **Why none of this batch's changes can cause it:** `frame-ancestors` governs only framing of
+  the app's documents, `font-src` only widened to `data:` fonts, this page opens no PDF frame, and
+  the CSP watch only changes which violations count.
+
+Left for nightly triage.
+
+**Checks (local, Windows, `TELLMA_E2E_SQL=container`).**
+- PDF test with `frame-ancestors 'none'` put back (uncommitted, since restored): chromium pass,
+  firefox pass, webkit fail ("Load request cancelled" where "Frame load interrupted" is
+  required).
+- PDF test under `'self'`, chromium, firefox and webkit, `--repeat-each 2 --retries 0
+  --workers 3`: 6/6 passed.
+- Acme E2E `lint` and `typecheck`: pass; prettier clean on the spec.
+- The Linux WebKit row is proven only by the next nightly dispatch on this branch.

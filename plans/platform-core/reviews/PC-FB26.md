@@ -397,3 +397,23 @@ The 48: 5 + 6 + 6 + 9 + 1 + 16 + 5.
 - Final run of the six specs: chromium and chromium-ar, `--repeat-each 2 --retries 0 --workers 3`, CPU at 60–100%. 189 expected, 6 skipped, 5 unexpected (19.8 m).
   - The 189 expected include the 8 pinned studio title-row runs, which failed as pinned.
   - Unexpected: centers ×4 (above), and warm-launch:331 in ar ×1 (a 60 s timeout waiting for the search page's chrome; load).
+
+## Integrate
+
+- Follower behind PC-FB27 (D-552).
+  - First merge: origin/platform-core at ae2c5d03, then the leader origin/pc/PC-FB27 at fff47c50.
+  - The leader's head then moved, so I merged again: origin/platform-core at 270ca207, then the leader at **cc1f1520** ('PC-FB27: integrate (CI fixes 2)').
+  - The re-merge brings only `details-files.spec.ts` and plans/ files.
+- Conflicts: none. All four merges were clean.
+- Checks on the tree with the leader at fff47c50, each rerun where the re-merge touched it:
+  - .NET: Tellma.Core.Abstractions, Tellma.Core, Tellma.Core.Testing, Tellma.Core.AspNetCore, Tellma.Core.Tests and Tellma.Core.AspNetCore.Tests each "Build succeeded", 0 warnings, 0 errors.
+  - Client: lint, typecheck and typecheck:emitted pass. lint:test: 613 passed.
+  - api:check passes on the rebuilt dist (124 goldens).
+    - Its first run, before the build, reported drift in core-testing.e2e: the dist was stale and lacked the merged `tmPolledBootFacts`. No golden changed.
+  - ng test: core-ui 2859, core-ui:test-csp 4 (isolated), core-testing 86, core 4909. All passed.
+  - size:check passes. Ahmad's budgets did not rise: /details 29.25/29.5, /search 31.93/32. Also /report-studio 12.38/12.5, tm-search-tree-model 3.95/4, tm-search-more 1.08/1.5 and page-header 1.37/1.39.
+  - Acme Release build: 0 errors, 0 warnings.
+  - Acme E2E typecheck passes, rerun after the re-merge. Prettier passes on every tracked file, including the re-merged `details-files.spec.ts`. The package's lint script also flags two untracked scratch specs, which are not part of the branch.
+  - E2E on chromium (search-geometry, view-toggle, centers, warm-launch; `--repeat-each 1 --retries 0 --workers 3`, container SQL, CPU 19–100%): 36 passed and 1 failed.
+    - The failure is centers' "opens as a tree" (the treegrid is not visible within 5 s), the finding on record as D-557.
+    - The two pinned studio title-row tests failed as pinned.
