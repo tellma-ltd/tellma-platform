@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-564 — PC-FB33 fix1: a new lazy chunk for Cancel, two e2e tenants kept (2026-12-18)
+
+- R1-4 needed Cancel to go Back when the studio was opened from the page it names. The logic did not fit in @tellma/core/details (29.49 of Ahmad's 29.5), so fix1 put it in a new lazy entry point, tm-details-back (0.41 KB), with its own 0.5 KB budget. Accepted: a new chunk with a budget at its measured size rounded up to 0.5 KB raises no existing ceiling (D-031 does not apply), and it loads only on Cancel.
+- R1-7 asked for one tenant instead of two. The implementer measured about 29 s of a 4 min 44 s e2e host start for tenants 12 and 13, and kept two because chromium and chromium-ar run side by side on CI and each tenant's first language is its project's. Accepted; the integrate CI's host-start time is read before landing.
+- R1-1 was fixed in the platform in this batch (confirmation message keys looked up with . written _ at the three server sites, as spec 0013 says) rather than split into a fix row.
+
 ## D-563 — The spec-amendments sweep enters the register (2026-12-18)
 
 - D-551's sweep of deviations accepted before 2026-12-17 ran read-only: one agent drafted 448 rows, 125 open questions and the exclusions from DECISIONS.md, every review file (Deviations sections, review-round deviations, batch reviews, files without a Deviations heading) and the ledger's merge-time tasks.
