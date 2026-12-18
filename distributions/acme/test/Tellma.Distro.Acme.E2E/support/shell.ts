@@ -315,20 +315,22 @@ export interface StoredPinFolder {
 const CLIENT_HEADER = 'web/e2e';
 
 /**
- * Posts one call of the web surface in tenant 1 as the context's signed-in
+ * Posts one call of the web surface in a tenant as the context's signed-in
  * user, through the context's cookies.
  *
  * @param page - A page of the signed-in context, or the context itself.
- * @param route - The route under `/1/api/web/`.
+ * @param route - The route under the tenant's `api/web/`.
  * @param body - The call's body.
+ * @param tenant - The tenant's id; 1 by default.
  * @returns The response.
  */
 async function post(
   page: Page | BrowserContext,
   route: string,
   body: unknown,
+  tenant = 1,
 ): Promise<APIResponse> {
-  const response = await page.request.post(`/1/api/web/${route}`, {
+  const response = await page.request.post(`/${tenant}/api/web/${route}`, {
     headers: {
       'Content-Type': 'application/json',
       'Tellma-Client': CLIENT_HEADER,
@@ -382,13 +384,14 @@ export async function storePinnedBarVisible(page: Page, visible: boolean): Promi
 }
 
 /**
- * Stores the user's language in tenant 1.
+ * Stores the user's language in a tenant.
  *
  * @param page - A page of the signed-in context.
  * @param lang - The language.
+ * @param tenant - The tenant's id; 1 by default.
  */
-export async function storeLanguage(page: Page, lang: AcmeLanguage): Promise<void> {
-  await post(page, 'users/me/locale', { language: lang });
+export async function storeLanguage(page: Page, lang: AcmeLanguage, tenant = 1): Promise<void> {
+  await post(page, 'users/me/locale', { language: lang }, tenant);
 }
 
 /**

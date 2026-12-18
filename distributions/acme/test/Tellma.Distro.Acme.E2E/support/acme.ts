@@ -84,6 +84,10 @@ export const ACME_PRINCIPALS = {
   farahAr: 'farah-ar@localhost',
   /** The administrator of the state tests' tenant (9) alone, whom only the flows that change its state sign in as. */
   state: 'state@localhost',
+  /** The administrator of the languages tests' tenant (10) alone, whom only the flows that change its content languages sign in as. */
+  languages: 'languages@localhost',
+  /** The administrator of the Arabic languages tests' tenant (11) alone, whom only the Arabic flows that change its content languages sign in as; its account reads Arabic. */
+  languagesAr: 'languages-ar@localhost',
 } as const;
 
 /** The seeded tenants. */
@@ -92,7 +96,7 @@ export const ACME_TENANTS = { live: 1, sandbox: 2 } as const;
 /**
  * The principals whose accounts read Arabic, the Arabic project's user,
  * other user, editor, administrator, session tester, steward, auditor, expiring auditor,
- * assignment flows' approvers and pin keeper: the run's global setup sets their
+ * assignment flows' approvers, languages tester and pin keeper: the run's global setup sets their
  * language, since the development seed creates every account in English.
  * The English project's casts never sign them in; the flows that choose
  * their own language (the responsive checks, the right-to-left boot) sign in
@@ -110,6 +114,7 @@ export const ACME_ARABIC_READERS = [
   ACME_PRINCIPALS.expiringAr,
   ACME_PRINCIPALS.saraAr,
   ACME_PRINCIPALS.farahAr,
+  ACME_PRINCIPALS.languagesAr,
   // The pin keeper stays last, after every reader a cast names by position, so
   // a reader added for another cast takes the next position without moving it.
   ACME_PRINCIPALS.pinsAr,
