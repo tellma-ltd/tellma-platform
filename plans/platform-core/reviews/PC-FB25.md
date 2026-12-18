@@ -334,6 +334,29 @@ Not PC-F141's (left as they are):
   service-worker stall made the search specs fail often on this machine (chunks queued in the
   worker). CI on ubuntu is the real judge of the lift candidates.
 
+### Fix 2: initialJs headroom
+
+Measured on the branch after merging origin/platform-core 270ca207, with Acme Release builds and
+gzip level 9 over the 14 initial files.
+
+| Tree | initialJs | Saved |
+| --- | --- | --- |
+| Base (fix 1 merged with 270ca207) | 251,389 B (245.50 printed; 245.497) | |
+| tmButton's dev checks behind `ngDevMode` | 251,078 B (245.19) | 311 B |
+| plus tm-icon's unknown-name error behind `ngDevMode` | 250,964 B (245.08) | 114 B |
+
+- Total: 425 B. The final tree, which differs from the last row only in formatting, measured
+  250,961 B (245.08), which leaves 431 B (0.42 KB) under the 245.5 warn line. searchRoute is 120.97,
+  detailsRoute 92.32, corePrimaryFirstFrame 56.85 and bootScript 3.46, all unchanged.
+- The two `isDevMode()` guards already folded their calls away in production, but each guarded a
+  class method, and the bundler keeps class methods. So the button's three warnings, with their two
+  render hooks, and the icon's error with its once-per-name map shipped unused. Each check is now a
+  module function behind `typeof ngDevMode !== 'undefined' && ngDevMode`, which the production build
+  folds to `false`, so the function and its text are dropped.
+- Development behaviour is unchanged: Angular defines `ngDevMode` in development builds and tests. This is the pattern the grid, the entity pickers and tm-qx already use.
+- corePrimaryFirstFrame stays at 56.85: both files are @tellma/core-ui, not the core primary.
+- No ceiling was changed.
+
 ## Review 1
 
 Reviewed commit 6da78c24 against base 299cf43a by reading the diff, the tests and the specs. Per

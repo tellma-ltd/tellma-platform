@@ -17,7 +17,6 @@ import {
   inject,
   Injector,
   input,
-  isDevMode,
   untracked,
   ViewContainerRef,
 } from '@angular/core';
@@ -26,6 +25,14 @@ import { AriaDescriber } from '@angular/cdk/a11y';
 import { ɵtmControlSize, type TmControlSize } from '@tellma/core-ui';
 import { TmSpinner } from '@tellma/core-ui/spinner';
 import { TmTooltip, ɵTmTooltipController } from '@tellma/core-ui/tooltip';
+
+/**
+ * Angular's development-mode flag. A production build defines it `false`,
+ * which drops the checks it guards with their text (`isDevMode()`, a call
+ * into @angular/core, cannot be folded away). Read through `typeof`, so
+ * code running where nothing defines it never throws.
+ */
+declare const ngDevMode: unknown;
 
 /** The brand-themed visual variants of {@link TmButton}. */
 export type TmButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -181,8 +188,8 @@ export class TmButton {
 
     this.showReasonAsTooltip();
 
-    if (isDevMode()) {
-      this.checkInDevMode();
+    if (typeof ngDevMode !== 'undefined' && ngDevMode) {
+      checkInDevMode(this.element, this.disabledReason);
     }
   }
 
@@ -228,41 +235,49 @@ export class TmButton {
     });
     inject(DestroyRef).onDestroy(() => controller?.destroy());
   }
+}
 
-  /** The development-mode checks: an icon-only button's name, and misused reasons. */
-  private checkInDevMode(): void {
-    afterNextRender(() => {
-      const hasText = (this.element.textContent ?? '').trim() !== '';
-      const hasName =
-        this.element.hasAttribute('aria-label') || this.element.hasAttribute('aria-labelledby');
-      if (!hasText && !hasName) {
-        console.warn(
-          'tmButton: icon-only button without an accessible name — add aria-label or aria-labelledby.',
-          this.element,
-        );
-      }
-    });
-    // After the render, so a [disabled] binding set beside the reason has
-    // reached the element.
-    afterRenderEffect(() => {
-      const reason = this.disabledReason();
-      if (typeof reason !== 'string' || reason.trim() === '') {
-        return;
-      }
-      if (this.isAnchor) {
-        console.error(
-          'tmButton: a link cannot be disabled, so its disabledReason is ignored — render the ' +
-            'action as a button[tmButton] while it has a reason.',
-          this.element,
-        );
-      } else if ((this.element as HTMLButtonElement).disabled) {
-        console.warn(
-          'tmButton: both disabled and disabledReason are set — a natively disabled button takes ' +
-            'no focus and shows no tooltip. Use disabled for transient states and disabledReason ' +
-            'for a reason the user can act on.',
-          this.element,
-        );
-      }
-    });
-  }
+/**
+ * The development-mode checks: an icon-only button's name, and misused
+ * reasons. Runs in the button's injection context.
+ *
+ * @param element - The button's host element.
+ * @param disabledReason - The button's `disabledReason` input.
+ */
+function checkInDevMode(
+  element: HTMLElement,
+  disabledReason: () => string | null | undefined,
+): void {
+  afterNextRender(() => {
+    const hasText = (element.textContent ?? '').trim() !== '';
+    const hasName = element.hasAttribute('aria-label') || element.hasAttribute('aria-labelledby');
+    if (!hasText && !hasName) {
+      console.warn(
+        'tmButton: icon-only button without an accessible name — add aria-label or aria-labelledby.',
+        element,
+      );
+    }
+  });
+  // After the render, so a [disabled] binding set beside the reason has
+  // reached the element.
+  afterRenderEffect(() => {
+    const reason = disabledReason();
+    if (typeof reason !== 'string' || reason.trim() === '') {
+      return;
+    }
+    if (element.tagName === 'A') {
+      console.error(
+        'tmButton: a link cannot be disabled, so its disabledReason is ignored — render the ' +
+          'action as a button[tmButton] while it has a reason.',
+        element,
+      );
+    } else if ((element as HTMLButtonElement).disabled) {
+      console.warn(
+        'tmButton: both disabled and disabledReason are set — a natively disabled button takes ' +
+          'no focus and shows no tooltip. Use disabled for transient states and disabledReason ' +
+          'for a reason the user can act on.',
+        element,
+      );
+    }
+  });
 }
