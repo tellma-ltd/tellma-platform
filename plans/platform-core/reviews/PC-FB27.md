@@ -70,11 +70,19 @@ frame-ancestors directive" and cancels the frame's load; with `'self'` it loads.
 app's policy, and SPEC-AMENDMENTS.md has no row for it; the code follows Ahmad's ruling (D-496
 option A, D-549). The SpaHosting comment cites the spec's text so the amendment can find it.
 
+**Deviation (fix 1, R1-1).** On Windows no engine renders the framed PDF: WebKit hands it to a
+download once the frame is admitted, and headless Chromium and Firefox hand it to a download on
+every system, before any `frame-ancestors` check. So only WebKit guards the regression here, by
+the download it makes under `'self'` and withholds under `'none'`; Chromium and Firefox pass under
+either policy, and the rendering path the ruling is about is asserted only where WebKit shows the
+PDF (Linux, pending the nightly dispatch).
+
 **Open risks.**
 
 - On Windows, WebKit hands a framed `blob:` PDF to a download ("Frame load interrupted") rather
-  than rendering it; the PDF test accepts either outcome, which is what proves the frame was not
-  refused. Linux WebKit was not run locally.
+  than rendering it, and headless Chromium and Firefox do so on every system. Since fix 1 the PDF
+  test names the outcome per engine and system (`pdfOutcome`). Linux WebKit was not run locally;
+  its row (shown in the frame) is unmeasured until the nightly dispatch on this branch.
 - `frame-ancestors 'self'` lets the app frame itself. Nothing in the app does so other than the
   two blob frames, and another origin still cannot frame it.
 
@@ -216,3 +224,169 @@ was dropped.
   Windows run each with `--repeat-each 3`), not a documented behaviour.
 - ci.yml's three integration filters: complementary and covering, with the third leg as the
   catch-all.
+
+## Review 1
+
+### Findings
+
+Reviewed by reading only (D-424: no builds or tests run). Ranked: 0 blocking, 1 major, 3 minor.
+
+Checked with no finding:
+
+- **PC-F172 CSP:** `SpaHosting.cs:197-213` changes exactly the two directives D-496's addendum
+  names. `SecurityHeadersMiddleware.cs:31` (identity `'none'`) and its `X-Frame-Options: DENY` are
+  untouched, and `InProcIdentityTests.cs:52` still pins `'none'` on `/id`. The new
+  `SpaHostingTests` pin (`:207-222`) matches the method's output for InProc mode with no SignalR, in
+  spec order. `'self'` does not match the email frame's opaque sandboxed origin, so the email
+  document cannot frame the app.
+- **PDF frame:** no `bypassSecurityTrust*` or `DomSanitizer` is left in `client/projects` or
+  `distributions`. `pdfUrl` is private and set only from `mintObjectUrl` over the re-typed
+  `application/pdf` blob (`tm-file-preview-content.ts:443-444`). `iframe.src` is not a Trusted
+  Types sink, and the allowlist is unchanged. Revocation still runs through `objectUrls`. The new
+  `*.csp.spec.ts` would fail on the old binding: Angular creates `angular#unsafe-bypass` lazily on
+  the first bypassed resource-URL binding, which here comes after the meta policy is applied, and
+  the `securitypolicyviolation` listener on `document` hears that refusal.
+- **CSP watch pairing (`tm-csp-scope.ts:78-86`):** a report is excused only when the same
+  `blob:` frame also reported the same directive and blocked URI against the exact email-frame
+  policy. A load the frame's own policy admits produces no such report, so the app's refusal of it
+  always counts. Any mismatch between the two reports (a different `blockedURI` form, a late
+  report) makes the test fail rather than hide a violation. Unit cases cover both orders, the font
+  gap, another frame and a resembling policy.
+- **Chromium self-link row:** unchanged from the old expectations, so nothing was loosened there.
+  The font step lost its `test.fail` in every engine, so it now guards the `font-src` change.
+- **PC-F243:** the six-press bound and the focus target are unchanged. Waiting for `toBeEnabled()`
+  removes only the transient `reading` state (`[disabled]` by design). If the button never
+  enables, the wait fails.
+- **PC-F171:** I confirm the duplicate. PC-F171 was raised by PC-215 fix2 (6cd747f3, 2026-12-09)
+  with the same test, the same 22:00Z-for-01:00Z symptom, and a whole-class run. That commit
+  predates PC-F144's fix 37f848f3 (2026-12-15), which is an ancestor of this commit.
+- **PC-F250:** run 50152797862's integration log has nine assemblies summing to 2183: core 1353;
+  identity-and-acme 250 + 56 = 306; the rest 368 + 10 + 68 + 4 + 51 + 23 = 524. Its client log
+  shows "Running 1385 tests" for e2e.
+  - The legs cover every test: core = A, identity-and-acme = B∨C, the rest = ¬A∧¬(B∨C). A test
+    whose name contained both A and B would run twice; none does today, and a new assembly lands
+    in exactly one leg unless its namespace contains two of the prefixes.
+  - `all-checks-passed` needs every job; the matrix result aggregates its legs; the job id
+    (the required check) is unchanged.
+  - Timeouts (45; Chromium install 15; unit step 15), the pnpm cache, the push gate and draft guard
+    on every new job, and the `client-e2e-report` upload are all kept. There are no path filters.
+  - `client-unit` and `client-e2e` get `@tellma/core-tools`' dist (which `vitest-base.config.mjs`
+    imports) from `pnpm run build` (`scripts/build.mjs` builds node packages), not from `prelint`.
+    No step left in `client` launches a browser.
+  - The filters' `|`, `(` and `!~` sit inside double quotes in bash.
+  - Timings are unproven until the integrate run.
+
+**R1-1 (major): the cross-engine PDF test may pass with the regression it guards, and it does not
+prove that WebKit renders the PDF, as the ruling asks.**
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/details-files.spec.ts:253-261`.
+
+- **What the ruling asks:** D-496's addendum (Ahmad's rulings file) asks for "a WebKit e2e step
+  that the PDF preview renders".
+- **What the test accepts:** the poll passes when the frame commits *or* when `downloads > 0`. On
+  Windows WebKit, the only engine and OS where it was checked, the outcome is the download.
+- **Unknown ordering:** it is not shown whether WebKit applies the inherited `frame-ancestors`
+  before its download decision for a type it does not render. If it applies it after, or never on
+  a download, then reverting `SpaHosting` to `frame-ancestors 'none'` leaves the poll green there.
+- **The fallback check is also unproven:** the only remaining discriminator is `refusals`, a
+  `page.on('console')` text match. No run has shown that Playwright surfaces WebKit's
+  "Refused to load … frame-ancestors" security message through that event, because no refusal
+  happened in any run.
+- **Linux not run:** Linux WebKit, where the nightly actually runs this test, was not run at all.
+
+Fix:
+1. Run this test once on WebKit with `SpaHosting` temporarily back at `'none'` (Windows locally;
+   Linux through a nightly-tier dispatch of pc/PC-FB27), and record that it fails.
+2. If it does not fail, key the accepted outcome per engine and OS, as `SELF_LINK` does (frame
+   commit required where the engine renders), so a download cannot stand in for a refusal.
+3. Either way, state under Deviations that WebKit on Windows downloads rather than renders, so the
+   orchestrator can record the gap against the ruling.
+
+This can only be settled by running it.
+
+**R1-2 (minor): the Firefox and WebKit self-link rows pass on their first sample, so a late frame
+navigation goes unseen.**
+`outgoing-emails.spec.ts:230` and `:250`.
+
+- **Firefox:** with `visits: () => []`, both polls hold the moment they start.
+- **WebKit:** `[shown]` holds as soon as the one commit lands.
+- **Why it matters:** Chromium's two- and four-entry sequences force a wait. For Firefox and
+  WebKit, an error page or an extra re-show arriving a few hundred milliseconds after the violation
+  would pass every following check. The `#greeting` and `src` checks also hold on their first
+  sample, and `remote()` catches only remote requests.
+
+Fix: after the violation poll, wait `WATCH_MS`, as the trap test does at `:178`, then assert
+`visits` with a plain `expect(...).toEqual(...)` rather than a poll.
+
+**R1-3 (minor): the per-engine expectations and the three nightly-only fixes are proven on Windows
+only; the nightly runs them on Linux.**
+`outgoing-emails.spec.ts:73-86`, `details-files.spec.ts:207`, `users.spec.ts:166`.
+
+- **Where they were measured:** the `SELF_LINK` rows come from one Windows run per engine, but
+  WebKit's Windows port and its Linux port can differ (R1-1 already shows WebKit taking a different
+  path on Windows).
+- **PC-F242:** its failure was Linux-CI Firefox only and was not reproduced.
+- **PC-F243:** its failure was Windows-CI only.
+- **What ARCHITECTURE.md says:** "a `pc/**` working branch runs the nightly tier only on a manual
+  dispatch, so a fix to a nightly-only failure is proven before it merges".
+- **Status:** no nightly-tier run exists on pc/PC-FB27 (`gh run list` shows only the skipped CI
+  run). Without one, PC-F242 and PC-F243 close unproven, and a wrong Linux row turns the
+  platform-core nightly red.
+
+Fix: dispatch nightly-tier on pc/PC-FB27 before landing (it also settles R1-1's Linux half), or
+record in the ledger that these rows are proven only by the first platform-core nightly after
+landing.
+
+**R1-4 (minor): PC-F242 drops the only cross-engine reproducer of an unexplained Firefox hang after
+a reload, and records nothing to track it.**
+`users.spec.ts:163-166`.
+
+- **The fix itself is sound:** spec 0032 (line 304-305) requires the Period to "re-render at the
+  next boundary among the rows". `tm-user-memberships.ts:490-496` implements it, so waiting on the
+  open page tests the spec'd behaviour more directly than reloading did.
+- **What is lost:** no other `@cross-engine` Acme test calls `page.reload()`. The only other reload
+  in users.spec.ts (`:400`) is in a Chromium-only test, and the support helpers never reload.
+- **The gap:** the r16 trace shows the document committed and then answering nothing for more than
+  120 s. The review file's open risk concedes it may affect real Firefox users. Nothing now
+  exercises that path nightly, and no row tracks it.
+
+Fix: have the orchestrator open a LEDGER row for the Linux Firefox post-reload hang, citing job
+153461791254 and its trace artifact, before that artifact expires. Or keep one `@cross-engine`
+reload step elsewhere, so a recurrence shows in the nightly.
+
+### Responses
+
+- R1-1: fixed. With `frame-ancestors 'none'` put back (uncommitted, Windows), the old test failed
+  on WebKit only (its console refusal; under `'none'` WebKit commits an empty `text/html` document
+  at the `blob:` URL and downloads nothing) and passed on Chromium and Firefox (both download the
+  PDF under either policy, having no viewer). The test now names the outcome per engine and system
+  (`pdfOutcome`): Chromium, Firefox and Windows WebKit must download exactly the frame's URL; WebKit
+  elsewhere must commit the frame with `document.contentType` `application/pdf` and download
+  nothing. Under `'none'` the new test fails on WebKit ("downloads" stays empty) and passes on
+  Chromium and Firefox; under `'self'` it passes 3/3 on all three. The gap is under Deviations.
+- R1-2: fixed. The self-link test waits `WATCH_MS` after the visits poll and after Back, then
+  asserts `visits` again with a plain `expect` (fix 1 runs below).
+- R1-3: no change. The nightly dispatch on pc/PC-FB27 must show green, in the Linux cross-engine
+  job (Firefox and WebKit): outgoing-emails.spec.ts's four `@cross-engine` tests (held body,
+  sandboxed frame, self-link refusal, `data:` font), details-files.spec.ts's PDF test (WebKit's
+  "shown" row is the unmeasured one) and users.spec.ts's New user test (PC-F242); in the
+  Windows `acme-e2e-windows` job: admin-keyboard.spec.ts's credentials test (PC-F243) and the PDF
+  test on chromium and chromium-ar.
+- R1-4: trace downloaded (nightly 49809305905, Firefox retry 1). After the reload, Playwright saw
+  "navigated" 64 ms later and then nothing: no `load`, and the evaluations the test timeout's
+  teardown sent 120 s on each ran out their 5 s. The page itself was alive: within 0.5 s it reloaded its module graph, finished a
+  warm launch (439 ms), read `users/get`, connected realtime and synced, and its telemetry flushed
+  30 s later. So the stall was in Playwright's view of the page, not in the app; the ledger row is
+  the orchestrator's.
+
+Fix 1 local checks (Windows, `TELLMA_E2E_SQL=container`, `--retries 0`):
+
+- PDF test, `frame-ancestors 'none'` put back in `SpaHosting` (uncommitted, since restored): old
+  test chromium pass, firefox pass, webkit fail (`refusals`); new test chromium pass, firefox pass,
+  webkit fail (`downloads` stays `[]`). Under `'self'`: old test 3/3 engines pass; new test
+  `--repeat-each 3` 9/9 pass.
+- Self-link test with the `WATCH_MS` waits, `--repeat-each 3`: chromium 3/3, firefox 3/3,
+  webkit 2/3 (the third timed out in `openEmail` waiting for the routed read, before any changed
+  step). A second firefox/webkit run at 6 workers failed 4 of 6 on the 60 s test timeout while
+  another slot loaded the machine (passing runs took 51 to 53 s, against 35 to 46 s before; one
+  Firefox failure was at the click, before the waits). Rerun at 3 workers: 6/6, 27 to 38 s.
+- Acme E2E `lint` and `typecheck`: pass. Prettier on both changed specs: clean.

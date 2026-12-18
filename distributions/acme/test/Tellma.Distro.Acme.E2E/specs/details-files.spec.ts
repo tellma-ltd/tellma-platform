@@ -34,6 +34,27 @@ import {
 const PREVIEW_INVOICE = 10;
 
 /**
+ * Where a PDF the viewer frames ends up: shown in the frame by the browser's
+ * own viewer, or handed to a download by a browser that has none.
+ */
+type PdfOutcome = 'shown' | 'downloaded';
+
+/**
+ * Where each engine puts the framed PDF on the system the suite runs on.
+ * Headless Chromium and Firefox have no PDF viewer on any system, so the
+ * frame's document goes to a download before any policy applies to it.
+ * WebKit on Windows does the same, and only once the frame is admitted: a
+ * policy refusing the frame leaves it with no download. WebKit elsewhere
+ * shows the PDF in the frame.
+ *
+ * @param engine - The browser engine's name.
+ * @returns The outcome the flow requires there.
+ */
+function pdfOutcome(engine: string): PdfOutcome {
+  return engine === 'webkit' && process.platform !== 'win32' ? 'shown' : 'downloaded';
+}
+
+/**
  * A one-page PDF that shows a line of text, its cross-reference offsets
  * counted from its own bytes.
  *
@@ -206,12 +227,14 @@ test.describe('details files', () => {
 
   test('a PDF attached to an invoice opens in the file viewer, framed by the app @cross-engine', async ({
     page,
+    browserName,
     cast,
     lang,
   }) => {
-    let downloads = 0;
-    page.on('download', () => {
-      downloads++;
+    const outcome = pdfOutcome(browserName);
+    const downloads: string[] = [];
+    page.on('download', (download) => {
+      downloads.push(download.url());
     });
     // The viewer frames a PDF only where the browser reports a viewer of its
     // own, which a headless browser may not; the frame is what is tested.
@@ -250,14 +273,22 @@ test.describe('details files', () => {
     // The browser's own viewer is trusted UI, which no sandbox may hold.
     await expect(frame).not.toHaveAttribute('sandbox');
     const url = await frame.getAttribute('src');
-    // The document reaches the browser: it shows in the frame, or a browser
-    // without a viewer hands it to a download. A refused frame does neither.
-    await expect
-      .poll(async () => {
-        const shown = page.frames().some((each) => each.url() === url);
-        return shown || downloads > 0;
-      })
-      .toBe(true);
+    // The document reaches the browser as the engine takes it on this system.
+    // A refused frame is neither shown nor downloaded: WebKit commits an empty
+    // HTML document in its place and hands nothing to a download.
+    if (outcome === 'shown') {
+      await expect
+        .poll(async () => {
+          const shown = page.frames().find((each) => each.url() === url);
+          return shown === undefined
+            ? null
+            : await shown.evaluate(() => document.contentType).catch(() => null);
+        })
+        .toBe('application/pdf');
+      expect(downloads, 'no download of a shown PDF').toEqual([]);
+    } else {
+      await expect.poll(() => downloads).toEqual([url]);
+    }
     expect(refusals).toEqual([]);
   });
 });

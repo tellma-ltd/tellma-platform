@@ -228,6 +228,11 @@ test.describe('the outgoing email page', () => {
       // Refused, then the email is back as the engine shows it.
       await expect.poll(() => watch.violations()).toHaveLength(1);
       await expect.poll(() => visits).toEqual(engine.visits(shown!));
+      // A row an engine meets at once (Firefox's empty one, WebKit's single visit) would hide
+      // a late navigation: the frame is watched a while longer, and its navigations must not
+      // change.
+      await page.waitForTimeout(WATCH_MS);
+      expect(visits, 'the frame after the refusal').toEqual(engine.visits(shown!));
       await expect(frame).toHaveAttribute('src', shown!);
       await expect(body.locator('#greeting')).toHaveText(EMAIL_GREETING);
       await expect(body.locator('#remote-page')).toHaveCount(0);
@@ -248,6 +253,8 @@ test.describe('the outgoing email page', () => {
         await page.evaluate(() => history.back());
       }
       await expect.poll(() => visits).toEqual(engine.back(shown!));
+      await page.waitForTimeout(WATCH_MS);
+      expect(visits, 'the frame after Back').toEqual(engine.back(shown!));
       await expect(body.locator('#greeting')).toHaveText(EMAIL_GREETING);
       expect(page.url()).toContain(`/outgoing-emails/${String(EMAIL_ID)}`);
       await page.goBack();
