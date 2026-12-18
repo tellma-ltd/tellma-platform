@@ -386,6 +386,13 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-558 — Nightly triage of 50257306911 (2026-12-18)
+
+- Nightly 50257306911 on platform-core 7c29bdf9 (the first carrying PC-FB24): every .NET, integration-windows and client job green. acme-e2e-windows: 2 failed, 5 flaky, 901 passed in 59.8 min (against 12 failed and a cascade of multi-tab failures in 49809305905), so PC-F241's language-leak fix holds.
+- Failures already owned: admin-keyboard.spec.ts:337 on Windows chromium and chromium-ar (PC-F243) and Firefox users.spec.ts:151 @cross-engine (PC-F242), both fixed in PC-FB27, not yet landed. acme-e2e-quarantine failures are non-blocking (search-axe :276, warm-launch :434, keyboard-only :125 ar).
+- New: PC-F258 (admin-keyboard.spec.ts:274, a recurring keyboard-pick flake on both OSes) and PC-F259 (warm-launch.spec.ts:507 on Linux WebKit, from the pc/PC-FB27 dispatch: a test wait that cannot end once output is drawn first).
+- Watch rows: PC-F247 closed with no fix (passed after the leak fix); PC-F224 carries the first Windows sightings with the probe (flaky only); PC-F246, PC-F203 and PC-F158 had no sighting. The Windows job used 59.8 of its 75 min.
+
 ## D-557 — PC-FB26 integrates after fix2 with centers:34 unresolved (2026-12-18)
 
 - Fix2 ff181bcb pinned the two studio title-row sources (D-555) in both projects; each pin first checks every shift comes from a known source. Of fix1's 48 local e2e failures, 11 were the pinned sources, 31 passed alone (load only, PC-F253: warm-launch 268, 314, 331, 360, 507, 799 ar, 943 ar; report-geometry 131, 175, 200; dashboard-geometry 238), and 6 were centers.spec.ts:34.
