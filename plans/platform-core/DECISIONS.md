@@ -386,6 +386,13 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-553 — PC-FB27's nightly-only fixes are proven by one nightly dispatch on its branch (2026-12-17)
+
+- PC-FB27 R1 found 0 blocking, 1 major and 3 minor. R1-1: the new cross-engine PDF preview test accepts a download as well as a render, and was never shown to fail with the old `frame-ancestors 'none'`. R1-3: the Firefox/WebKit expectations and the PC-F242/PC-F243 fixes are proven on Windows only.
+- Ruling: fix1 proves R1-1 locally against the old policy on all three engines and makes each engine's accepted outcome explicit. After fix1 pushes, I dispatch the nightly tier once on pc/PC-FB27 (D-300 allows a manual dispatch on a pc branch). It runs alongside the integrate CI, so it adds no serial step unless it finishes later.
+- Landing needs the integrate CI green and, in that dispatch, the tests the batch touched green on Linux (outgoing-emails, details-files, users.spec.ts:148, admin-keyboard.spec.ts:337 on Windows). Other reds in the dispatch are triaged as a nightly (D-548), not held against PC-FB27.
+- R1-4: the Linux Firefox reload hang loses its only reproducer; watch row PC-F255 keeps it, with the trace saved before the artifact expires.
+
 ## D-552 — Early integration: the next batch integrates while the current one is in CI (Ahmad, 2026-12-17)
 
 - **Context:** over PC-FB15..FB23 (16-17 December) batches spent 4.5-11.5 h held in the serial release queue (D-087). A clean release took about 1 h (merge and local checks 30-40 min, CI 23-31 min); each red CI added 45-60 min, and 13 reds took about 11 of the 23 h. About half the reds were flakes or provider outages.
