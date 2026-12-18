@@ -47,6 +47,7 @@ import {
   TmServerText,
   TmTelemetry,
   TmUrls,
+  ɵtmChunkFailure,
   ɵtmRetryInPlace,
 } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
@@ -1629,6 +1630,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         // keeps what the load rejected with as its message, by which a refresh
         // tells a module that failed to load from any other failure.
         this.#layoutFailure.set(new TmApiError({ kind: 'offline', code: 'layout-not-loaded', message: String(error) }));
+        // With no update to blame, the recovery reload, a workaround for a Chromium bug (@tellma/core's
+        // boot/tm-script-recovery.ts); never under a picker, whose page beneath may hold a draft.
+        void ɵtmChunkFailure(this.#injector, error, !this.picker && 'lazy');
       }
     }
   }

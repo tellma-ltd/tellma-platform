@@ -6,7 +6,7 @@
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { ɵTM_API_UPDATES, TmApiError, type TmLaunchDocs, TmLocalization, TmPageActions, TmPageContexts, TmPreferences } from '@tellma/core';
+import { ɵTM_API_UPDATES, ɵTmChunkRecovery, TmApiError, type TmLaunchDocs, TmLocalization, TmPageActions, TmPageContexts, TmPreferences } from '@tellma/core';
 import { tmNotificationToastsKey } from '@tellma/core/attention';
 import { TmNotificationSettingsHarness } from '@tellma/core-testing';
 import { TmErrorDialogHarness } from '@tellma/core-ui-testing';
@@ -200,16 +200,20 @@ describe('tm-notification-settings', () => {
     expect(bodies(rig, 'notification-preferences/get')).toHaveLength(1);
   });
 
-  it("loads the document again on Try again after the body's module failed to load, importing nothing more in place", async () => {
+  it("hands the body's lost module to the recovery reload, then loads the document again on Try again, importing nothing more in place", async () => {
     const page = new TmFakeSessionHost();
     const load = vi.fn(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    // A recovery that declines, recording what it was asked.
+    const reload = vi.fn(() => false);
     await tmAttentionRig({}, { notificationTypes: TYPES }, [
       { provide: TM_NOTIFICATION_SETTINGS_LOAD, useValue: load },
       tmFakeSessionHostProvider(page),
+      { provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } },
     ]);
     const fixture = TestBed.createComponent(Host);
     const host = fixture.nativeElement as HTMLElement;
     await tmSettleUntil(() => routeError(host) !== null);
+    expect(reload).toHaveBeenCalledExactlyOnceWith(expect.any(TypeError), 'lazy');
 
     routeError(host)!.querySelector('button')!.click();
     await tmSettle();
@@ -270,11 +274,14 @@ describe('tm-notification-settings', () => {
     expect(routeError(host)).toBeNull();
   });
 
-  it("loads the document again on Try again after the error views' module failed to load after a failed read, reading nothing more", async () => {
+  it("hands the error views' lost module to the recovery reload after a failed read, then loads the document again on Try again, reading nothing more", async () => {
     const page = new TmFakeSessionHost();
+    // A recovery that declines, recording what it was asked.
+    const reload = vi.fn(() => false);
     const rig = await tmAttentionRig({}, { notificationTypes: TYPES }, [
       { provide: TM_NOTIFICATION_SETTINGS_ERRORS_LOAD, useValue: () => Promise.reject(new TypeError('Failed to fetch dynamically imported module')) },
       tmFakeSessionHostProvider(page),
+      { provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } },
     ]);
     rig.api.respond('notification-preferences/get', () => {
       throw new TmApiError({ kind: 'server', status: 500 });
@@ -282,6 +289,7 @@ describe('tm-notification-settings', () => {
     const fixture = TestBed.createComponent(Host);
     const host = fixture.nativeElement as HTMLElement;
     await tmSettleUntil(() => routeError(host) !== null);
+    expect(reload).toHaveBeenCalledExactlyOnceWith(expect.any(TypeError), 'lazy');
     const reads = bodies(rig, 'notification-preferences/get').length;
 
     routeError(host)!.querySelector('button')!.click();

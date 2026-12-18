@@ -7,7 +7,7 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { TmApiError, TmEntities, type TmJsonObject, type TmLaunchDocs, TmLeader } from '@tellma/core';
+import { TmApiError, TmEntities, type TmJsonObject, type TmLaunchDocs, TmLeader, ɵTmChunkRecovery } from '@tellma/core';
 import { type TmFakeDetails, tmFakeDetails } from '@tellma/core-testing';
 import type { MockInstance } from 'vitest';
 
@@ -151,12 +151,15 @@ describe('tm-job-details', () => {
     vi.useRealTimers();
   });
 
-  it("loads the document again on Try again after the body's module failed to load, importing nothing more in place", async () => {
+  it("hands the body's lost module to the recovery reload, then loads the document again on Try again, importing nothing more in place", async () => {
     const page = new TmFakeSessionHost();
     const load = vi.fn(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    // A recovery that declines, recording what it was asked.
+    const reload = vi.fn(() => false);
     await tmAttentionRig({}, { jobHandlers: HANDLERS }, [
       { provide: TM_JOB_DETAILS_LOAD, useValue: load },
       tmFakeSessionHostProvider(page),
+      { provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } },
     ]);
     await TestBed.inject(TmEntities).load();
     const details = TestBed.runInInjectionContext(() => tmFakeDetails<TmJsonObject>({ entity: 'core.Job', record: { entity: job(), related: {}, extras: {} } }));
@@ -164,6 +167,7 @@ describe('tm-job-details', () => {
     fixture.componentRef.setInput('layout', TmJobDetails);
     fixture.componentRef.setInput('injector', Injector.create({ providers: details.providers, parent: TestBed.inject(Injector) }));
     await tmSettleUntil(() => element(fixture).querySelector('tm-route-error button') !== null, 'the offline view shows');
+    expect(reload).toHaveBeenCalledExactlyOnceWith(expect.any(TypeError), 'lazy');
 
     element(fixture).querySelector<HTMLButtonElement>('tm-route-error button')!.click();
     await tmSettle();

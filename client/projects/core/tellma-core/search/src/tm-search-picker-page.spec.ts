@@ -20,7 +20,7 @@ import {
 import { type HarnessLoader, HarnessPredicate, TestKey } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
-import { TmApiError, ɵTM_API_UPDATES, type TmId, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
+import { TmApiError, ɵTM_API_UPDATES, ɵTmChunkRecovery, type TmId, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
 import { TmEntityFieldHarness, TmEntityMultiFieldHarness, TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmModalHarness } from '@tellma/core-ui-testing';
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
@@ -739,16 +739,27 @@ describe('the search picker page', () => {
     expect(pickerHost()!.querySelector('.tm-search-host__region tm-route-error')).not.toBeNull();
   });
 
-  it("reads again on its line's Try again once the error views' module failed to load, never loading the document again", async () => {
+  it("reads again on its line's Try again once the error views' module failed to load, never loading the document again, nor asking the recovery reload", async () => {
     const browser = new TmFakeSessionHost();
     const failed = new TypeError('Failed to fetch dynamically imported module: /chunk-errors.js');
-    await start({ providers: [{ provide: ɵTM_SEARCH_ERROR_VIEWS, useValue: () => Promise.reject(failed) }, tmFakeSessionHostProvider(browser)] });
+    // A recovery that would decline, recording whether it was asked.
+    const reload = vi.fn(() => false);
+    await start({
+      providers: [
+        { provide: ɵTM_SEARCH_ERROR_VIEWS, useValue: () => Promise.reject(failed) },
+        tmFakeSessionHostProvider(browser),
+        { provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } },
+      ],
+    });
     // The routed page has its rows; the picker's read fails, so its error view would show.
     rig.api.respond('customers/query', () => {
       throw new TmApiError({ kind: 'server', status: 500, code: 'server', traceId: 'trace-9' });
     });
     await (await (await singleField()).getPicker()).clickMagnifier();
     await tmSettleUntil(() => pickerHost()?.querySelector('.tm-search-state__failed') != null, 'the fallback line shows');
+    await tmSettle();
+    // The page beneath the picker may hold unsaved changes: a lost chunk in the picker never reloads it.
+    expect(reload).not.toHaveBeenCalled();
     const before = reads().length;
 
     // --- While the read still fails, the line stays ---

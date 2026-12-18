@@ -12,7 +12,6 @@ import {
   effect,
   inject,
   input,
-  isDevMode,
   untracked,
 } from '@angular/core';
 
@@ -51,6 +50,14 @@ interface TmIconGlyphState {
 // Direct `svg` data is validated once per data object: library glyphs are
 // module constants, so every instance after the first is a lookup.
 const directSources = new WeakMap<object, TmIconGlyphState>();
+
+/**
+ * Angular's development-mode flag. A production build defines it `false`,
+ * which drops the error it guards with its text (`isDevMode()`, a call into
+ * @angular/core, cannot be folded away). Read through `typeof`, so code
+ * running where nothing defines it never throws.
+ */
+declare const ngDevMode: unknown;
 
 // One finished <svg> per icon node, built with createElementNS on first use
 // and cloned for every instance after, so a list of a thousand rows costs a
@@ -207,8 +214,12 @@ export class TmIcon {
         if (state.refusal !== undefined && !reportedRefusals.has(state.refusal)) {
           reportedRefusals.add(state.refusal);
           this.errorHandler.handleError(state.refusal);
-        } else if (state.unknownName !== undefined && isDevMode()) {
-          this.reportUnknown(state.unknownName);
+        } else if (
+          state.unknownName !== undefined &&
+          typeof ngDevMode !== 'undefined' &&
+          ngDevMode
+        ) {
+          reportUnknown(this.registry, state.unknownName);
         }
       });
     });
@@ -228,22 +239,27 @@ export class TmIcon {
       this.drawn = { node, element };
     }
   }
+}
 
-  /** Logs the development error for an unknown name, once per name. */
-  private reportUnknown(name: string): void {
-    let reported = reportedUnknownNames.get(this.registry);
-    if (reported === undefined) {
-      reported = new Set();
-      reportedUnknownNames.set(this.registry, reported);
-    }
-    if (!reported.has(name)) {
-      reported.add(name);
-      console.error(
-        `tm-icon: no icon named "${name}" is registered. Register it with ` +
-          `provideTellmaIcons({ '${name}': … }) or TmIconRegistry.register(); ` +
-          'an empty box is drawn meanwhile.',
-      );
-    }
+/**
+ * Logs the development error for an unknown name, once per name and registry.
+ *
+ * @param registry - The registry the name did not resolve in.
+ * @param name - The unknown name.
+ */
+function reportUnknown(registry: TmIconRegistry, name: string): void {
+  let reported = reportedUnknownNames.get(registry);
+  if (reported === undefined) {
+    reported = new Set();
+    reportedUnknownNames.set(registry, reported);
+  }
+  if (!reported.has(name)) {
+    reported.add(name);
+    console.error(
+      `tm-icon: no icon named "${name}" is registered. Register it with ` +
+        `provideTellmaIcons({ '${name}': … }) or TmIconRegistry.register(); ` +
+        'an empty box is drawn meanwhile.',
+    );
   }
 }
 

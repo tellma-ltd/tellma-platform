@@ -7,6 +7,7 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Location } from '@angular/common';
 import { SpyLocation } from '@angular/common/testing';
+import type { Provider } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
@@ -21,6 +22,7 @@ import {
   type TmJsonObject,
   type TmReportArgs,
   type TmReportResult,
+  ɵTmChunkRecovery,
 } from '@tellma/core';
 import { TmPageState, tmPageStateKey, type TmPageStateKey } from '@tellma/core/memory';
 import type { ɵTmReportBarSource } from '@tellma/core/reports';
@@ -305,13 +307,15 @@ describe('the dashboard page', () => {
    * @param script - The dashboard.
    * @param run - Each run's answer, by its call.
    * @param access - The user's access; the system user's by default.
+   * @param providers - More providers, such as a recovery in the test's hand.
    */
   async function start(
     script: TmDashboardScript,
     run: (call: TmFakeApiCall) => unknown = (call) => ran((call.body as { id: number }).id),
     access: Partial<TmAccessSummary> = { isSystem: true },
+    providers: readonly Provider[] = [],
   ): Promise<void> {
-    rig = await tmEntityRig({ access, labels: { en: { Core_Dashboard: 'Dashboard', Core_Dashboard_Plural: 'Dashboards' } } });
+    rig = await tmEntityRig({ access, providers, labels: { en: { Core_Dashboard: 'Dashboard', Core_Dashboard_Plural: 'Dashboards' } } });
     rig.api.respond('dashboards/get', () => read(script));
     rig.api.respond('reports/run', run);
   }
@@ -742,15 +746,19 @@ describe('the dashboard page', () => {
     expect(memory?.held).toEqual({});
   });
 
-  it("shows offline in the body's place when the report code does not load, and opens on Try again", async () => {
-    await start(TWO);
+  it("shows offline in the body's place when the report code does not load, once the recovery reload declined it as a page's chunk, and opens on Try again", async () => {
+    // A recovery that declines, recording what it was asked.
+    const reload = vi.fn(() => false);
+    await start(TWO, undefined, undefined, [{ provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } }]);
     const chunks = TestBed.inject(ɵTmDashboardChunks);
     const reports = chunks.reports;
-    chunks.reports = vi.fn(() => Promise.reject(new Error('The network is down.')));
+    const lost = new Error('The network is down.');
+    chunks.reports = vi.fn(() => Promise.reject(lost));
 
     await rig.router.navigateByUrl('/17/dashboards/3');
     await tmSettleUntil(() => document.querySelector('tm-dashboard-page tm-route-error') !== null, 'the failure shows');
     await tmSettle();
+    expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
     expect(document.querySelector('tm-dashboard-page tm-route-error')?.textContent).toContain("You're offline");
     expect(document.querySelector('tm-dashboard-grid')).toBeNull();
     expect(telemetry('tm.dashboard.opened')).toEqual([]);

@@ -17,6 +17,7 @@ import {
   ɵTM_ROUTE_ERROR_VIEWS,
   ɵTmPageSkeleton,
   ɵTmRouteError,
+  ɵtmChunkFailure,
   ɵtmRetryInPlace,
   TM_TOAST_FEEDBACK_MS,
   TmUrls,
@@ -158,6 +159,8 @@ export class TmSettingsPage {
     this.#entities.load().catch((error: unknown) => {
       this.#entitiesError = error;
       this.entitiesFailed.set(true);
+      // With no update to blame, the recovery reload, a workaround for a Chromium bug (@tellma/core's boot/tm-script-recovery.ts).
+      void ɵtmChunkFailure(this.#injector, error);
     });
   }
 

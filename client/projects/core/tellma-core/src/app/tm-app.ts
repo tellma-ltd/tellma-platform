@@ -4,13 +4,14 @@
 // LICENSE file in the root directory of this source tree.
 
 import { Location } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, Injectable, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, Injectable, Injector, signal } from '@angular/core';
 import { NavigationEnd, type NavigationError, Router, RouterOutlet } from '@angular/router';
 
-import { TM_API_UPDATES } from '../api/tm-api-seams';
 import { TM_ROUTE_ERROR_VIEWS, TmRouteError, type TmRouteErrorKind } from '../routes/tm-route-error';
+import { TmRouteHost } from '../routes/tm-route-host';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { tmIsChunkError } from './tm-chunk-error';
+import { tmChunkFailure, TmChunkRecovery } from './tm-chunk-recovery';
 
 // The app's root component and the navigation failures it shows (spec 0024
 // §4.4, §9.2). `tm-app` renders the router outlet; the shells are route
@@ -21,17 +22,18 @@ import { tmIsChunkError } from './tm-chunk-error';
 // a module that failed to load as failed until its document goes, so the
 // router's own retry would fail again without a request.
 //
-// A document's first navigation whose chunk failed with no newer version to
-// blame was most often cut short rather than missing: a tab that lands on the
-// signed-out page while the browser clears its cache for the sign-out loses a
-// fetch of its shell. Such a document reloads once on its own; the reload's
-// own failure, a navigation of type `reload`, shows `offline`, so it never
-// loops.
+// With no newer version to blame, the failure, on the document's first
+// navigation or a later one, first reloads the document once: the recovery
+// reload, a workaround for a Chromium bug (boot/tm-script-recovery.ts).
+// A navigation that lands on a route without a route host also lets the
+// recovery report a reload that started this document; a route host does
+// so itself, once its page has rendered, since its page's chunk loads only
+// after the navigation has landed.
 
 /** The failure of the last navigation, when a chunk did not load. */
 @Injectable({ providedIn: 'root' })
 export class TmNavigationFailure {
-  readonly #updates = inject(TM_API_UPDATES);
+  readonly #injector = inject(Injector);
   readonly #router = inject(Router);
   readonly #location = inject(Location);
   readonly #host = inject(TM_SESSION_HOST);
@@ -45,32 +47,39 @@ export class TmNavigationFailure {
   /** The view to show, or `null` while navigations succeed. */
   readonly view = this.#view.asReadonly();
 
-  /** Starts following the router, so a landed navigation clears the view. */
+  /**
+   * Starts following the router: a landed navigation clears the view, and on
+   * a route without a route host reports a recovery reload that started
+   * this document.
+   */
   constructor() {
-    this.#router.events.subscribe((event) => event instanceof NavigationEnd && this.#view.set(null));
+    const recovery = this.#injector.get(TmChunkRecovery);
+    this.#router.events.subscribe((event) => {
+      if (event instanceof NavigationEnd) {
+        this.#view.set(null);
+        let leaf = this.#router.routerState.snapshot.root;
+        while (leaf.firstChild) {
+          leaf = leaf.firstChild;
+        }
+        if (leaf.component !== TmRouteHost) {
+          recovery.ɵlanded();
+        }
+      }
+    });
   }
 
   /**
    * Handles a failed navigation: a chunk that did not load asks the worker
-   * for an update. With none to blame, a document whose first navigation
-   * failed, and that is no reload itself, reloads once. Other errors are the
-   * global error handler's.
+   * for an update, and with none to blame reloads the document once when
+   * the recovery's guards allow. Other errors are the global error handler's.
    *
    * @param failure - The router's error event.
    */
   ɵfailed(failure: NavigationError): void {
     if (tmIsChunkError(failure.error)) {
       this.#url = failure.url;
-      // No navigation has landed in this document, and it was not loaded by a reload.
-      const again = !this.#router.navigated && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type !== 'reload';
-      void this.#updates.check().then((update) => {
-        const outdated = update === 'ready' || update === 'failed';
-        if (again && !outdated) {
-          this.#host.location.reload();
-        } else {
-          this.#view.set(outdated ? 'client-outdated' : 'offline');
-        }
-      });
+      // The recovery reload: a workaround for a Chromium bug (boot/tm-script-recovery.ts).
+      void tmChunkFailure(this.#injector, failure.error, 'route').then((view) => this.#view.set(view));
     }
   }
 

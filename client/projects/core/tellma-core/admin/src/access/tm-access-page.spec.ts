@@ -8,7 +8,7 @@ import { Location } from '@angular/common';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { TmApiError, type TmJsonObject, TmPermissions, type TmSecurableMetadata, TmUrls } from '@tellma/core';
+import { TmApiError, type TmJsonObject, TmPermissions, type TmSecurableMetadata, TmUrls, ɵTmChunkRecovery } from '@tellma/core';
 import { TmAccessPageHarness, type TmFakeApiCall, TmPageContextHarness } from '@tellma/core-testing';
 import { TM_NOW } from '@tellma/core-ui';
 
@@ -299,13 +299,16 @@ describe('the access page', () => {
     expect(location._history).toHaveLength(entries);
   });
 
-  it("says why when the page's chunk does not load", async () => {
-    await start({ deferBlocks: DeferBlockBehavior.Manual });
+  it("says why when the page's chunk does not load, once the recovery reload declined it as a page's chunk", async () => {
+    // A recovery that declines, recording what it was asked.
+    const reload = vi.fn(() => false);
+    await start({ deferBlocks: DeferBlockBehavior.Manual, providers: [{ provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } }] });
     await rig.router.navigateByUrl('/17/access');
     await tmSettleUntil(() => document.querySelector('tm-access-page') !== null, 'the shell shows');
     const [block] = await rig.router.fixture.getDeferBlocks();
     await block!.render(DeferBlockState.Error);
     await tmSettleUntil(() => document.querySelector('tm-access-page tm-route-error')?.textContent?.includes("You're offline") === true, 'the error view shows');
+    expect(reload).toHaveBeenCalledExactlyOnceWith(expect.any(Error), 'lazy');
     expect(document.querySelector('tm-access-page tm-skeleton')).toBeNull();
     expect(document.querySelector('tm-access-page-body')).toBeNull();
   });

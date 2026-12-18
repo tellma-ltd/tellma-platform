@@ -9,7 +9,7 @@ import { TestBed } from '@angular/core/testing';
 import { type HarnessLoader, HarnessPredicate } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Location } from '@angular/common';
-import { TmApiError, TmEntities, type TmId, type TmJsonObject, TmLocalization, TmPageContexts } from '@tellma/core';
+import { TmApiError, TmEntities, type TmId, type TmJsonObject, TmLocalization, TmPageContexts, ɵTmChunkRecovery } from '@tellma/core';
 import { TmEntityFieldHarness, type TmFakeApiCall, TmPageContextHarness } from '@tellma/core-testing';
 import { TmConfirmHarness, type TmEntityPickerHarness, TmModalHarness } from '@tellma/core-ui-testing';
 
@@ -360,6 +360,22 @@ describe('the details picker page', () => {
 
     expect(gridIds()).toEqual(['details:acme.Customer:Contacts', 'picker.details:acme.Customer:Contacts', 'picker.2.details:acme.Customer:Contacts']);
     expect(picked()!.details.model()['name']).toBe('Yara');
+  });
+
+  it('never hands its lost layout module to the recovery reload, since the page beneath may hold unsaved changes', async () => {
+    // The test providers' recovery declines; the spy records whether it was asked.
+    const reload = vi.spyOn(TestBed.inject(ɵTmChunkRecovery), 'reload');
+    await openCustomer();
+    tmLoadTestPage.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    const picker = await parentPicker();
+    await picker.typeQuery('Acme');
+    await tmSettle();
+    await picker.open();
+    await tmSettle();
+    await footerRow(picker, 'New customer…');
+    await tmSettleUntil(() => document.querySelector('tm-details-picker-page tm-error-state') !== null, "the picker page's error state shows");
+    await tmSettle();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('opens Edit… in edit mode at once, titled with the record’s name, and saves it into the field', async () => {

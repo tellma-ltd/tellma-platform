@@ -258,6 +258,19 @@ export class TmLaunchCache {
     return done;
   }
 
+  /**
+   * Whether a tenant's entry would run no cold sync: its launch documents
+   * are in memory, or no user is signed in. Internal: the route host then
+   * creates the page in the render it starts in.
+   *
+   * @param tenantId - The tenant.
+   * @returns Whether the entry is warm now.
+   */
+  ɵwarmIn(tenantId: number): boolean {
+    const sub = untracked(this.#session.profile)?.sub;
+    return sub === undefined || LAUNCH.every((name) => untracked(this.#store.doc({ kind: 'tenant', sub, tenantId }, name)) !== undefined);
+  }
+
   /** The session, resolved at use: the session's own services reach the store. */
   get #session(): TmSession {
     return this.#injector.get(TmSession);
