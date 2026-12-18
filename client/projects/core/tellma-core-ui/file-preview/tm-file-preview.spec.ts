@@ -189,7 +189,9 @@ describe('TmFilePreview', () => {
         type: 'application/pdf',
         source: new Blob(['<script>document.title="pwned"</script>'], { type: 'text/html' }),
       });
-      await until(fixture, () => content()?.querySelector('iframe.tm-preview__frame') !== null);
+      await until(fixture, () =>
+        Boolean(content()?.querySelector('iframe.tm-preview__frame')?.getAttribute('src')),
+      );
       const frameUrl = content()!.querySelector('iframe.tm-preview__frame')!.getAttribute('src')!;
       const served = await fetch(frameUrl).then((response) => response.blob());
       expect(served.type).toBe('application/pdf'); // re-wrapped, never text/html
@@ -275,7 +277,9 @@ describe('TmFilePreview', () => {
         type: 'application/pdf',
         source: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
       });
-      await until(fixture, () => content()?.querySelector('iframe.tm-preview__frame') !== null);
+      await until(fixture, () =>
+        Boolean(content()?.querySelector('iframe.tm-preview__frame')?.getAttribute('src')),
+      );
       const frame = content()!.querySelector('iframe.tm-preview__frame')!;
       expect(frame.hasAttribute('sandbox')).toBe(false); // sandboxed frames never render PDFs
       expect(frame.getAttribute('src')?.startsWith('blob:')).toBe(true);
@@ -381,7 +385,9 @@ describe('TmFilePreview', () => {
         size: 1024,
         source: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
       });
-      await until(fixture, () => content()?.querySelector('iframe.tm-preview__frame') !== null);
+      await until(fixture, () =>
+        Boolean(content()?.querySelector('iframe.tm-preview__frame')?.getAttribute('src')),
+      );
       expect(content()!.querySelector('.tm-preview__footer')).toBeNull();
       // Every other kind keeps it — the branch is the PDF's, not a removal.
       expect(content()!.querySelector('[data-tm-preview-action="download"]')).toBeNull();

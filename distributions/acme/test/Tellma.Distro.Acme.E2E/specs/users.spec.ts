@@ -160,13 +160,10 @@ test.describe('users', () => {
     // --- The memberships: Sales from a month on, and Customer editors, which ended a minute and a half after the seed ---
     const rows = page.locator('tm-user-memberships [role="row"]');
     await expect(rows.filter({ hasText: USERS_TEXT[lang].scheduledFrom })).toHaveCount(1);
-    // A run that starts right after the seed may come before that end: the page shows it once it passes.
+    // A run that starts right after the seed may come before that end. The page shows it once it
+    // passes, with no reload: the Period re-renders at the next boundary among the rows.
     test.slow();
-    await expect(async () => {
-      await page.reload();
-      await landed(page);
-      await expect(rows.filter({ hasText: words.expired })).toHaveCount(1, { timeout: 5_000 });
-    }).toPass({ timeout: 120_000 });
+    await expect(rows.filter({ hasText: words.expired })).toHaveCount(1, { timeout: 120_000 });
   });
 
   test('the sample Invited user’s Sign-in tab checks its invitation’s delivery', async ({

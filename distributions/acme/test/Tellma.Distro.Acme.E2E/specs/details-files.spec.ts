@@ -26,7 +26,64 @@ import {
 // an invoice's Attachments tab uploads at once and is listed once the
 // invoice is saved. Each flow edits a record of its own in each language,
 // so the projects run in parallel and again on a database a previous run
-// kept, which keeps every earlier picture and attachment.
+// kept, which keeps every earlier picture and attachment. A PDF attached in
+// edit mode opens in the file viewer's frame in every engine, under the
+// app's own content security policy, and is never saved.
+
+/** The open invoice the PDF flow attaches a file to, in every project; the flow never saves it. */
+const PREVIEW_INVOICE = 10;
+
+/**
+ * Where a PDF the viewer frames ends up: shown in the frame by the browser's
+ * own viewer, or handed to a download by a browser that has none.
+ */
+type PdfOutcome = 'shown' | 'downloaded';
+
+/**
+ * Where each engine puts the framed PDF on the system the suite runs on.
+ * Headless Chromium and Firefox have no PDF viewer on any system, so the
+ * frame's document goes to a download before any policy applies to it.
+ * WebKit on Windows does the same, and only once the frame is admitted: a
+ * policy refusing the frame leaves it with no download. WebKit elsewhere
+ * shows the PDF in the frame.
+ *
+ * @param engine - The browser engine's name.
+ * @returns The outcome the flow requires there.
+ */
+function pdfOutcome(engine: string): PdfOutcome {
+  return engine === 'webkit' && process.platform !== 'win32' ? 'shown' : 'downloaded';
+}
+
+/**
+ * A one-page PDF that shows a line of text, its cross-reference offsets
+ * counted from its own bytes.
+ *
+ * @param text - The line, in ASCII.
+ * @returns The file's bytes.
+ */
+function onePagePdf(text: string): Buffer {
+  const content = `BT /F1 18 Tf 72 720 Td (${text}) Tj ET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  // --- The body, noting where each object starts ---
+  let body = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objects.forEach((object, index) => {
+    offsets.push(body.length);
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  // --- The cross-reference table and the trailer ---
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  body += offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body, 'latin1');
+}
 
 /**
  * A square PNG of one colour, drawn by the page's own canvas.
@@ -166,5 +223,72 @@ test.describe('details files', () => {
     // --- Saved: the file is listed in view mode, under its tab ---
     await save(page, 'sales-invoices');
     await expect(page.locator('tm-child-files').getByText(name)).toBeVisible();
+  });
+
+  test('a PDF attached to an invoice opens in the file viewer, framed by the app @cross-engine', async ({
+    page,
+    browserName,
+    cast,
+    lang,
+  }) => {
+    const outcome = pdfOutcome(browserName);
+    const downloads: string[] = [];
+    page.on('download', (download) => {
+      downloads.push(download.url());
+    });
+    // The viewer frames a PDF only where the browser reports a viewer of its
+    // own, which a headless browser may not; the frame is what is tested.
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, 'pdfViewerEnabled', { value: true, configurable: true }),
+    );
+    // A frame the app's policy refuses to its own page shows only on the console.
+    const refusals: string[] = [];
+    page.on('console', (message) => {
+      if (message.text().includes('frame-ancestors')) {
+        refusals.push(message.text());
+      }
+    });
+    const client = await openTenant(page, cast.admin);
+    const id = await invoiceId(page, client, PREVIEW_INVOICE);
+    await page.goto(`/1/sales-invoices/${id}`);
+    await landed(page);
+
+    // --- A PDF, chosen on the Attachments tab in edit mode: it uploads at once ---
+    await enterEdit(page);
+    await page.getByRole('tab', { name: new RegExp(`^${DETAILS_TEXT[lang].attachments}`) }).click();
+    const name = `preview-${test.info().project.name}-${Date.now()}.pdf`;
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('tm-child-files tm-dropzone').click();
+    await (
+      await chooser
+    ).setFiles({ name, mimeType: 'application/pdf', buffer: onePagePdf('Previewed by the flow') });
+    const row = page.locator('.tm-child-files-editor__item').filter({ hasText: name });
+    await expect(row).toBeVisible();
+    await expect(row).not.toHaveAttribute('aria-busy', 'true');
+
+    // --- Its chip opens the viewer, whose frame shows the PDF's object URL ---
+    await row.locator('a').first().click();
+    const frame = page.locator('tm-file-preview-content iframe.tm-preview__frame');
+    await expect(frame).toHaveAttribute('src', /^blob:/u);
+    // The browser's own viewer is trusted UI, which no sandbox may hold.
+    await expect(frame).not.toHaveAttribute('sandbox');
+    const url = await frame.getAttribute('src');
+    // The document reaches the browser as the engine takes it on this system.
+    // A refused frame is neither shown nor downloaded: WebKit commits an empty
+    // HTML document in its place and hands nothing to a download.
+    if (outcome === 'shown') {
+      await expect
+        .poll(async () => {
+          const shown = page.frames().find((each) => each.url() === url);
+          return shown === undefined
+            ? null
+            : await shown.evaluate(() => document.contentType).catch(() => null);
+        })
+        .toBe('application/pdf');
+      expect(downloads, 'no download of a shown PDF').toEqual([]);
+    } else {
+      await expect.poll(() => downloads).toEqual([url]);
+    }
+    expect(refusals).toEqual([]);
   });
 });

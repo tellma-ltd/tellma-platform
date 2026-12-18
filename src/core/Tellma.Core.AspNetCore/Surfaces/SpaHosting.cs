@@ -187,16 +187,23 @@ namespace Tellma.Core.AspNetCore.Surfaces
                 form += " " + authority.GetLeftPart(UriPartial.Authority);
             }
 
+            // --- The directives, in the spec's order ---
+            // A `blob:` document the app frames (an outgoing email's body, a file preview's PDF)
+            // inherits this policy beside any of its own. WebKit then applies frame-ancestors to that
+            // document, whose embedder is the app itself, so 'self' rather than 'none' (spec 0024 §6
+            // names 'none'): another origin still cannot frame the app, which is the clickjacking
+            // guard. An email's own fonts arrive as data: URLs, which its frame's policy admits and
+            // which reach nothing on the network, so font-src admits them too.
             return string.Join(
                 "; ",
                 "default-src 'self'",
                 "script-src 'self'",
                 "style-src 'self' 'unsafe-inline'",
                 "img-src 'self' data: blob:",
-                "font-src 'self'",
+                "font-src 'self' data:",
                 $"connect-src {connect}",
                 "frame-src 'self' blob:",
-                "frame-ancestors 'none'",
+                "frame-ancestors 'self'",
                 $"form-action {form}",
                 "base-uri 'self'",
                 "object-src 'none'",
