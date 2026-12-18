@@ -154,7 +154,8 @@ path is too long for the blob store (a deep clone), the blobs go to a `tellma-bl
 your temporary directory instead, and the smoke prints where.
 
 The smoke runs on every pull-request CI run on Linux (job `acme-client`, step "Acme smoke
-(Linux)") and in the nightly tier on Windows (job `acme-e2e-windows`).
+(Linux)") and in the nightly tier on Windows (job `acme-e2e-windows (shard 3/3)`, after that
+leg's third of the browser suite).
 
 ## 4. Run Acme by hand
 

@@ -19,6 +19,7 @@ import {
   type TmDevtoolsEvent,
   type TmPageEvent,
   type TmPendingRequest,
+  tmCookieNames,
   tmDevtoolsStep,
   tmPageGone,
   tmPageReport,
@@ -35,11 +36,12 @@ import {
 /** A watch over a page and its context's service worker. */
 export interface TmPageWatch {
   /**
-   * Reads the page, the store (timing the read) and the worker, then
+   * Reads the page, the store (timing the read), the worker and the names of
+   * the context's cookies, then
    * dispatches a `pagehide` in the page so the app sends the telemetry it
    * holds, waits for it a short while, and writes the report with what the
    * watch recorded. Each read gives up after a few seconds, so a stuck page
-   * still gets its report, in about 22 s at most. The `pagehide` makes the
+   * still gets its report, in about 27 s at most. The `pagehide` makes the
    * app act as if the page were going away, so a report is meant for a page
    * whose test has ended. A page already closed, or gone from the app to a
    * page of no origin such as `about:blank`, is not read: the report says
@@ -250,6 +252,12 @@ export function tmWatchPage(page: Page): TmPageWatch {
       const waiting = [...pending.values()];
       const current = documentNumber;
       const state: string[] = [`url: ${page.url()}`];
+      // The context's cookies, by name alone, which a page that is gone still has: a session the
+      // browser lost shows as missing names.
+      const cookies = await within(() => context.cookies());
+      const cookiesLine = `cookies: ${typeof cookies === 'string' ? cookies : tmCookieNames(cookies)}`;
+      // The names alone go to the report's note on the browser, which reads the session from them.
+      const cookieNames = typeof cookies === 'string' ? null : cookies.map((cookie) => cookie.name);
 
       // --- A page that is closed or has left the app: nothing of its own is left to read ---
       // The suite reports before a hook leaves the page; a report that comes too late says why it
@@ -264,6 +272,7 @@ export function tmWatchPage(page: Page): TmPageWatch {
               .map((worker) => worker.url())
               .join(', ') || 'none'
           }`,
+          cookiesLine,
         );
         return tmPageReport({
           elapsed,
@@ -272,6 +281,7 @@ export function tmWatchPage(page: Page): TmPageWatch {
           document: current,
           pending: waiting,
           events: [...events],
+          cookies: cookieNames,
         });
       }
 
@@ -308,7 +318,10 @@ export function tmWatchPage(page: Page): TmPageWatch {
       }
       // The context's running workers need no page: they tell "a worker that does not control the page" from "no worker".
       const workers = context.serviceWorkers().map((worker) => worker.url());
-      state.push(`service workers: ${workers.length > 0 ? workers.join(', ') : 'none'}`);
+      state.push(
+        `service workers: ${workers.length > 0 ? workers.join(', ') : 'none'}`,
+        cookiesLine,
+      );
 
       // --- The store: each partition and its documents, and how long the read took ---
       // The app gives up on an open that takes 3 s and runs in memory, so a slow open is evidence in itself.
@@ -368,6 +381,7 @@ export function tmWatchPage(page: Page): TmPageWatch {
         document: current,
         pending: waiting,
         events: [...events],
+        cookies: cookieNames,
       });
     },
   };

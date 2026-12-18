@@ -6,6 +6,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Logging;
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Net;
@@ -204,13 +205,20 @@ namespace Tellma.Core.AspNetCore.Tests.Observability
             TelemetryRecorder recorder = new();
             await using TellmaTestHost host = await TellmaTestHost.StartAsync(options => options.ConfigureServices = recorder.AddTo);
 
+            // The recorder's tracer provider listens through a process-wide ActivityListener, so it also
+            // sees the spans of every other host the test run has open in parallel, ObservabilityTests'
+            // request under the W3C example trace among them. This test's own trace ids are random, so a
+            // span under one of them can only be this host's.
+            string traceId = ActivityTraceId.CreateRandom().ToHexString();
+            string otherTraceId = ActivityTraceId.CreateRandom().ToHexString();
+
             // --- Items with a trace id, and one whose trace id is not one, which is kept without it ---
             DateTimeOffset sentAt = host.Time.GetUtcNow();
             JsonObject batch = Batch(
                 sentAt,
-                Item("event", "tm.api.slow", sentAt, new JsonObject { ["api"] = "centers/query", ["durationMs"] = 4810, ["outcome"] = "ok" }, TraceId),
-                Item("error", "tm.error.captured", sentAt, ErrorProperties(), OtherTraceId),
-                Item("event", "tm.action.used", sentAt, traceId: TraceId.ToUpperInvariant()),
+                Item("event", "tm.api.slow", sentAt, new JsonObject { ["api"] = "centers/query", ["durationMs"] = 4810, ["outcome"] = "ok" }, traceId),
+                Item("error", "tm.error.captured", sentAt, ErrorProperties(), otherTraceId),
+                Item("event", "tm.action.used", sentAt, traceId: traceId.ToUpperInvariant()),
                 Item("event", "tm.action.saved", sentAt, traceId: new string('0', 32)));
             using HttpResponseMessage response = await PostAsync(host, batch.ToJsonString());
             Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
@@ -225,7 +233,7 @@ namespace Tellma.Core.AspNetCore.Tests.Observability
             Assert.Equal(LogLevel.Information, slow.Level);
             // The exporter reads each attribute's own value: text is text, unquoted, and a number is a number.
             Assert.Equal("tm.api.slow", Assert.IsType<string>(slow.Attributes[ClientTelemetryLog.CustomEventNameAttribute]));
-            Assert.Equal(TraceId, slow.TraceId.ToHexString());
+            Assert.Equal(traceId, slow.TraceId.ToHexString());
             Assert.Equal("centers/query", Assert.IsType<string>(slow.Attributes["api"]));
             Assert.Equal(4810L, Assert.IsType<long>(slow.Attributes["durationMs"]));
             Assert.Equal("sub-1", Assert.IsType<string>(slow.Attributes["Subject"]));
@@ -236,14 +244,14 @@ namespace Tellma.Core.AspNetCore.Tests.Observability
             ExportedLog error = relayed[1];
             Assert.Equal(LogLevel.Warning, error.Level);
             Assert.Null(error.Text(ClientTelemetryLog.CustomEventNameAttribute));
-            Assert.Equal(OtherTraceId, error.TraceId.ToHexString());
+            Assert.Equal(otherTraceId, error.TraceId.ToHexString());
             Assert.Equal("api", error.Text("ErrorSource"));
             Assert.Equal("TmApiError", error.Text("ErrorClass"));
 
             // --- A trace id that is not one is ignored: the item is kept, under no trace of the client's ---
             Assert.Equal("tm.action.used", relayed[2].Text(ClientTelemetryLog.CustomEventNameAttribute));
             Assert.Equal("tm.action.saved", relayed[3].Text(ClientTelemetryLog.CustomEventNameAttribute));
-            Assert.All(relayed[2..], static log => Assert.NotEqual(TraceId, log.TraceId.ToHexString()));
+            Assert.All(relayed[2..], log => Assert.NotEqual(traceId, log.TraceId.ToHexString()));
 
             // --- No span: neither the items' activities nor the relay's request ---
             // A traced request after the relay's proves the recorder sees spans.
@@ -251,7 +259,7 @@ namespace Tellma.Core.AspNetCore.Tests.Observability
             string probeTrace = Assert.Single(probe.Headers.GetValues(TellmaHeaders.TraceId));
             await Patience.UntilAsync(() => recorder.Spans.Any(span => span.TraceId.ToHexString() == probeTrace), "the probe's span");
             Assert.DoesNotContain(recorder.Spans, static span => span.OperationName == ClientTelemetryWriter.ItemActivityName);
-            Assert.DoesNotContain(recorder.Spans, span => span.TraceId.ToHexString() is TraceId or OtherTraceId || span.TraceId.ToHexString() == relayTrace);
+            Assert.DoesNotContain(recorder.Spans, span => span.TraceId.ToHexString() == traceId || span.TraceId.ToHexString() == otherTraceId || span.TraceId.ToHexString() == relayTrace);
         }
 
         [Fact]

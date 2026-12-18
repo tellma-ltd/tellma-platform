@@ -428,3 +428,28 @@ Release build I started alongside it, so it says nothing about the runners; the 
 quarantined again. Acme Release build: initialJs 243.71, searchRoute 120.91, corePrimaryFirstFrame
 55.61. Acme e2e `pivot-geometry`, `pivot-rtl`, `pivot-sticky`, `report-keyboard` and `report-axe`
 on chromium and chromium-ar (`--grep-invert @quarantine --retries 0`, on that build): 66 passed.
+
+## Integrate
+
+Merged origin/platform-core 11c8751f (PC-FB31 and its ledger snapshots) into pc/PC-FB32 at d282f126,
+with no conflicts. The other side changed 12 files: the nightly workflow, the page report and page
+watch in `tellma-core-testing`, the Acme e2e README and page-watch spec, the client telemetry relay
+and its tests, and plans. None of them is in this branch's diff: the core-ui `package.json` budgets,
+`ARCHITECTURE.md`, and the grid and pivot files come from this side unchanged.
+
+Local checks on the merged tree:
+
+| Check | Result |
+| --- | --- |
+| client `lint`, `typecheck`, `api:check` | pass (no golden changed) |
+| `ng test core-ui`: `pivot/**`, `grid/**`, `tree-grid/**`, `grid-engine/**` | 971 passed (33 files) |
+| `build`, `size:check` | pass: `./pivot` 14.89 / 15, `./grid-engine` 15.03 / 15.04, `./grid` 41.74 / 41.8 |
+| Acme Release build | pass: initialJs 243.71 (warn 245.5), searchRoute 120.92 / 121, corePrimaryFirstFrame 55.60 / 56.9 |
+| Acme e2e `pivot-geometry`, `pivot-rtl`, `pivot-sticky`, `report-keyboard`, `report-axe` on chromium and chromium-ar (`--grep-invert @quarantine --retries 0 --workers 1`, nothing else running) | 66 passed, against a SQL Server container (`TELLMA_E2E_SQL=container`) |
+
+The first two e2e starts failed before any test ran: the machine's LocalDB instance
+`MSSQLLocalDB` will not start ("SQL Server process failed to start"). `sqllocaldb` reports it
+stopped while a user-session `sqlservr.exe` (PID 29416) is still running. That is shared
+infrastructure, so I left both the instance and the process alone. The suite's supported
+container mode ran the same specs instead, and its container was removed when the run ended.
+

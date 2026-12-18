@@ -7,6 +7,8 @@ import {
   TM_DEVTOOLS_START,
   type TmDevtoolsEvent,
   type TmDevtoolsState,
+  tmBrowserNotes,
+  tmCookieNames,
   tmDevtoolsFailureLine,
   tmDevtoolsStep,
   tmOneLine,
@@ -280,6 +282,7 @@ describe('the page watch report', () => {
         { at: 900, text: 'navigation request: GET https://localhost/1' },
         { at: 1_200, text: 'load' },
       ],
+      cookies: null,
     });
     expect(report.split('\n')).toEqual([
       'The page, 60.000s after the watch started:',
@@ -297,6 +300,92 @@ describe('the page watch report', () => {
     ]);
   });
 
+  // --- What the browser itself lost ---
+  it('names each cookie once, sorted and without its value, and says none for no cookies', () => {
+    // Cookies as the context gives them, values and all.
+    const cookies: readonly { readonly name: string; readonly value: string }[] = [
+      { name: 'tellma.profile', value: 'secret-profile' },
+      { name: '__Host-tellma.session', value: 'secret-session' },
+      { name: 'tellma.profile', value: 'secret-profile-2' },
+    ];
+    const names = tmCookieNames(cookies);
+    expect(names).toBe('__Host-tellma.session, tellma.profile');
+    expect(names).not.toContain('secret-');
+    expect(names).not.toContain('=');
+    expect(tmCookieNames([])).toBe('none');
+  });
+
+  // A departing document's keepalive and the next one's loads, failed with WebKit's internal error.
+  const internalErrors = [
+    { at: 47_569, text: 'navigation request: GET https://localhost/1/reports/a' },
+    {
+      at: 47_730,
+      text: 'failed (WebKit encountered an internal error): POST https://localhost/api/client-telemetry',
+    },
+    {
+      at: 47_731,
+      text: 'failed (WebKit encountered an internal error): GET https://localhost/manifest.webmanifest',
+    },
+  ];
+
+  it("notes WebKit's internal error as the loss of the context's session when the cookies hold none", () => {
+    const notes = tmBrowserNotes(internalErrors, ['tm.theme']);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/^at 47\.730s WebKit failed a load with its internal error/);
+    expect(notes[0]).toContain("The context's cookies hold no session");
+    expect(notes[0]).toContain('the app answering the loss of its session, not the cause');
+    expect(tmBrowserNotes(internalErrors, [])).toEqual(notes);
+
+    // The report gives the note its own section after the page's state, uncut.
+    const report = tmPageReport({
+      elapsed: 60_000,
+      state: ['url: https://localhost/1/reports/a'],
+      worker: 'Driver state: NORMAL ((nominal))',
+      document: 0,
+      pending: [],
+      events: internalErrors,
+      cookies: [],
+    }).split('\n');
+    expect(report.slice(0, 4)).toEqual([
+      'The page, 60.000s after the watch started:',
+      '  url: https://localhost/1/reports/a',
+      'The browser:',
+      `  ${notes[0]}`,
+    ]);
+  });
+
+  it("records WebKit's internal error without a verdict when the session's cookie is still there or the cookies were not read", () => {
+    const kept = tmBrowserNotes(internalErrors, ['__Host-tellma.session', 'tellma.profile']);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatch(/^at 47\.730s WebKit failed a load with its internal error/);
+    expect(kept[0]).toMatch(/The context's cookies still hold the session cookie\.$/);
+    expect(kept[0]).not.toMatch(/loss of its session|not the cause/);
+
+    const unread = tmBrowserNotes(internalErrors, null);
+    expect(unread).toHaveLength(1);
+    expect(unread[0]).toMatch(/The report could not read the context's cookies\.$/);
+    expect(unread[0]).not.toMatch(/loss of its session|not the cause/);
+  });
+
+  it('notes nothing of the browser for other failures, nor for a load cancelled by its page', () => {
+    expect(
+      tmBrowserNotes(
+        [
+          {
+            at: 1,
+            text: 'failed (Load request cancelled): POST https://localhost/1/api/web/inbox/summary',
+          },
+          { at: 2, text: 'failed (net::ERR_ABORTED): GET https://localhost/chunk.js' },
+          {
+            at: 3,
+            text: 'console.error: Failed to load resource: WebKit encountered an internal error',
+          },
+        ],
+        [],
+      ),
+    ).toEqual([]);
+  });
+
   it('keeps the latest events and the start of a long worker state, and says what it left out', () => {
     const report = tmPageReport({
       elapsed: 1_000,
@@ -305,6 +394,7 @@ describe('the page watch report', () => {
       document: 0,
       pending: [],
       events: Array.from({ length: 125 }, (_, index) => ({ at: index, text: `event ${index}` })),
+      cookies: null,
     });
     const lines = report.split('\n');
     expect(lines).toContain('Events (120 of 125: around each new document, and the latest 120):');
@@ -329,6 +419,7 @@ describe('the page watch report', () => {
       document: 1,
       pending: [],
       events,
+      cookies: null,
     }).split('\n');
     expect(lines).toContain('Events (143 of 600: around each new document, and the latest 120):');
     // 250 ms before the commit, through 2 s after it.
@@ -355,6 +446,7 @@ describe('the page watch report', () => {
         document: 0,
       })),
       events: [],
+      cookies: null,
     });
     const lines = report.split('\n');
     expect(lines).toContain('Unanswered requests: 45');
@@ -379,6 +471,7 @@ describe('the page watch report', () => {
         { at: 400, method: 'GET', url: 'https://localhost/chunk-B.js', worker: false, document: 0 },
       ],
       events: [],
+      cookies: null,
     });
     const lines = report.split('\n');
     const current = lines.indexOf('Unanswered requests: 1');
@@ -404,6 +497,7 @@ describe('the page watch report', () => {
       document: 3,
       pending: [{ at: 10, method: 'GET', url: 'https://localhost/x.js', worker: false, document: 3 }],
       events: [],
+      cookies: null,
     });
     expect(report).toContain('Unanswered requests: 1');
     expect(report).not.toContain('Left with an earlier document');

@@ -22,8 +22,8 @@ import { closeHeld } from '../support/shell';
 // logged as failed while that document is still the page's, before the
 // commit that replaces it, the order the report's readers rely on.
 
-/** The longest a report may take: four reads capped at 5 s each, and the 2 s telemetry wait. */
-const REPORT_BOUND_MS = 25_000;
+/** The longest a report may take: five reads capped at 5 s each, and the 2 s telemetry wait. */
+const REPORT_BOUND_MS = 30_000;
 
 /** The path of the request a test sends and holds, which no endpoint answers. */
 const PROBE_PATH = '/1/api/web/page-watch-probe';
@@ -131,6 +131,8 @@ test.describe('the page watch', () => {
       expect(before).toMatch(/^ {2}document: complete; boot run/m);
       expect(before).toMatch(/^ {2}store \(read in \d+ ms\): .*u:\S+\/t1 \[/m);
       expect(before).toContain('Driver state: NORMAL');
+      // The context's cookies by name: the signed-in session's two among them.
+      expect(before).toMatch(/^ {2}cookies: .*\b__Host-tellma\.session\b.*\btellma\.profile\b/m);
       // Chromium's DevTools protocol names each document's loader and the worker's running state.
       expect(before).toMatch(/devtools: document request https:\/\/[^/]+\/1 with loader \S+/);
       expect(before).toMatch(/devtools: the page's document is now loader \S+ \(Navigation\)/);

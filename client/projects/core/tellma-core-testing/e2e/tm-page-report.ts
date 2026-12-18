@@ -49,6 +49,8 @@ export interface TmPageReportInput {
   readonly pending: readonly TmPendingRequest[];
   /** Everything the watch recorded, oldest first. */
   readonly events: readonly TmPageEvent[];
+  /** The names of the context's cookies when the report was written, or `null` when it could not read them. */
+  readonly cookies: readonly string[] | null;
 }
 
 /** The most of the latest events a report lists. */
@@ -77,6 +79,75 @@ const MAX_LINE_CHARS = 300;
 
 /** The start of an entry of the worker's debug log: its age in brackets, such as `[2s752u]`. */
 const DEBUG_ENTRY = /^\[[0-9a-z]+\] /;
+
+/**
+ * The names of a context's cookies, each once and sorted, never their values,
+ * which may be credentials: a report shows by them whether the session's
+ * cookies were still there.
+ *
+ * @param cookies - The context's cookies.
+ * @returns The names, comma-separated, or `none`.
+ */
+export function tmCookieNames(cookies: readonly { readonly name: string }[]): string {
+  return [...new Set(cookies.map((cookie) => cookie.name))].sort().join(', ') || 'none';
+}
+
+/** A recorded load that WebKit failed with its own internal error, as the watch words a failed request. */
+const WEBKIT_INTERNAL_ERROR = /^failed \(WebKit encountered an internal error\): /;
+
+/** The BFF's session cookie: a context without it holds no session. */
+const SESSION_COOKIE = '__Host-tellma.session';
+
+/**
+ * What a report says of the browser itself, from what the watch recorded
+ * and the context's cookies.
+ *
+ * WebKit fails a load with its internal error when its web process loses its
+ * network process, which then fails every load in flight, but also for
+ * faults that lose nothing, such as a load it cannot hand to that process. A
+ * Playwright context's cookies, storage and service worker registrations
+ * live in the network process alone, so losing it loses them, and the app
+ * then finds no session and signs in again or shows its session-ended
+ * dialog: its answer to the loss, not the loss's cause. So the note claims
+ * the loss only when the cookies show it too, with no session cookie left;
+ * with the session cookie present, or the cookies unread, it records the
+ * error and what the cookies held, and draws no conclusion.
+ *
+ * @param events - Everything the watch recorded, oldest first.
+ * @param cookies - The names of the context's cookies, or `null` when they could not be read.
+ * @returns The notes, one line each; none when nothing the browser did calls for one.
+ */
+export function tmBrowserNotes(
+  events: readonly TmPageEvent[],
+  cookies: readonly string[] | null,
+): string[] {
+  const internal = events.find((event) => WEBKIT_INTERNAL_ERROR.test(event.text));
+  if (internal === undefined) {
+    return [];
+  }
+  const seen =
+    `at ${(internal.at / 1_000).toFixed(3)}s WebKit failed a load with its internal error, ` +
+    'which it raises when it loses its network process, and for other faults too.';
+
+  // --- The cookies show the loss as well: no session is left in the context ---
+  if (cookies !== null && !cookies.includes(SESSION_COOKIE)) {
+    return [
+      `${seen} The context's cookies hold no session, as when that process is lost, ` +
+        "since the context's cookies, storage and service worker registrations live there alone. " +
+        'If the test had signed in, a sign-in page or a session-ended dialog after it is the app ' +
+        'answering the loss of its session, not the cause.',
+    ];
+  }
+
+  // --- Nothing else shows a loss: the error is recorded, with no conclusion drawn ---
+  return [
+    `${seen} ${
+      cookies === null
+        ? "The report could not read the context's cookies."
+        : "The context's cookies still hold the session cookie."
+    }`,
+  ];
+}
 
 /**
  * Shortens a text to one line of at most `max` characters: line breaks and
@@ -610,7 +681,8 @@ function listedEvents(events: readonly TmPageEvent[]): readonly boolean[] {
 }
 
 /**
- * Writes the report: the page's state, the worker's state, the current
+ * Writes the report: the page's state, what the browser itself lost when
+ * the events show it ({@link tmBrowserNotes}), the worker's state, the current
  * document's requests still unanswered with how long each waited, apart from
  * the requests an earlier document left behind, and the events around each
  * new document with the latest ones.
@@ -624,6 +696,13 @@ export function tmPageReport(input: TmPageReportInput): string {
 
   // --- The page and the store now ---
   lines.push(...input.state.map((line) => `  ${tmOneLine(line)}`));
+
+  // --- The browser itself, when what the watch recorded shows it lost something the page relied on ---
+  // Each note keeps its full length: it is the report's first answer to why the page went wrong.
+  const notes = tmBrowserNotes(input.events, input.cookies);
+  if (notes.length > 0) {
+    lines.push('The browser:', ...notes.map((note) => `  ${note}`));
+  }
 
   // --- The service worker's own account, cut to a bounded size ---
   lines.push('The service worker (/ngsw/state):');
