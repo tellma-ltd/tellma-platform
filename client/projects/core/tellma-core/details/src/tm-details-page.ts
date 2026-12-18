@@ -81,8 +81,8 @@ export class TmDetailsPage {
 
   /**
    * Where Cancel leads once it has discarded an edit, such as the record's
-   * own page that the edit opened from; the page stays, in view mode, when
-   * omitted.
+   * own page that the edit opened from, through Back when the page opened
+   * from there; the page stays, in view mode, when omitted or refused.
    */
   readonly cancelUrl: InputSignal<string | null> = input<string | null>(null);
 

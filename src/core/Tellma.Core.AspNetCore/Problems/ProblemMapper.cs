@@ -139,8 +139,8 @@ namespace Tellma.Core.AspNetCore.Problems
                 ConfirmationRequiredException confirmation => new(StatusCodes.Status409Conflict, confirmation.Code)
                 {
                     ErrorDetails = new ConfirmationDetails(confirmation.Requests),
-                    // A confirmation's message is declared under its key as it is, which the composition requires.
-                    Detail = new ProblemDetail.Resource(confirmation.Requests[0].Key, confirmation.Requests[0].Arguments),
+                    // A confirmation's message is declared under its key with each dot written '_', as every code's is, which the composition requires.
+                    Detail = new ProblemDetail.Resource(MessageKey(confirmation.Requests[0].Key), confirmation.Requests[0].Arguments),
                 },
                 TenantStateException state => new(StatusCodes.Status409Conflict, state.Code) { Detail = new ProblemDetail.Verbatim(state.Detail) },
                 CountMismatchException mismatch => new(StatusCodes.Status409Conflict, mismatch.Code) { Arguments = Present(mismatch.Arguments) },

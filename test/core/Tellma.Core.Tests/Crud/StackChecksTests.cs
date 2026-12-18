@@ -384,7 +384,7 @@ namespace Tellma.Core.Tests.Crud
         public async Task A_confirmation_malformed_repeated_or_without_its_string_fails()
         {
             ServiceCollection services = [];
-            _ = services.AddSingleton<INeutralStringKeys>(new DeclaredStrings("Gadget.Recost"));
+            _ = services.AddSingleton<INeutralStringKeys>(new DeclaredStrings("Gadget_Recost"));
             IReadOnlyList<CompositionProblem> problems = await StackScenarios.CheckAsync(
                 static contribution => contribution.Confirmation("Gadget.Recost").Confirmation("gadget.recost").Confirmation("Gadget.Unwritten"),
                 static tellma => tellma.AddFeature(new TestFeature<Tag.A>("acme", contribute: static contribution => contribution.Confirmation("Gadget.Recost"))),
@@ -393,7 +393,7 @@ namespace Tellma.Core.Tests.Crud
             Assert.Equal(
                 [
                     "The feature 'sm' declares the confirmation 'gadget.recost', which is not a dotted PascalCase key.",
-                    "The confirmation 'Gadget.Unwritten' of the feature 'sm' has no neutral string resource, so its warning has no message.",
+                    "The confirmation 'Gadget.Unwritten' of the feature 'sm' has no neutral string resource 'Gadget_Unwritten', so its warning has no message.",
                     "The confirmation 'Gadget.Recost' is declared by both the feature 'sm' and the feature 'acme'.",
                 ],
                 Problems(problems, CoreCheckNames.Confirmations));

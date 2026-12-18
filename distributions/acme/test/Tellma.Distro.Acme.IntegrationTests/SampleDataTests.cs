@@ -651,7 +651,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
         ///     A customer saved new, or with its credit limit raised, above the high-limit threshold
         ///     waits for the caller to confirm the warning, whose message names the threshold, and
         ///     writes nothing meanwhile; confirmed, it saves; saved again with that limit unchanged, or
-        ///     lowered back, it asks nothing. No sample customer comes near the threshold.
+        ///     lowered back, it asks nothing. The set-credit-limit action above the threshold waits for
+        ///     the same warning. No sample customer comes near the threshold.
         /// </summary>
         /// <returns>A task that completes when the warning is checked.</returns>
         [Fact]
@@ -709,6 +710,31 @@ namespace Tellma.Distro.Acme.IntegrationTests
             using (HttpResponseMessage lowered = await SaveCustomerAsync(flow.Browser, customer, confirm: null))
             {
                 Assert.True(lowered.IsSuccessStatusCode, $"{(int)lowered.StatusCode} {await lowered.Content.ReadAsStringAsync(Token)}");
+            }
+
+            // --- The set-credit-limit action above the threshold: the same warning, then the limit once confirmed ---
+            JsonObject action = new() { ["ids"] = new JsonArray(id), ["arguments"] = new JsonObject { ["creditLimit"] = high } };
+            using (HttpResponseMessage waits = await PostWebAsync(flow.Browser, "customers/" + CustomerService.SetCreditLimitAction, action, confirm: null))
+            {
+                string body = await waits.Content.ReadAsStringAsync(Token);
+                Assert.True(waits.StatusCode == HttpStatusCode.Conflict, $"{(int)waits.StatusCode} {body}");
+                using var problem = JsonDocument.Parse(body);
+                Assert.Equal("confirmation-required", problem.RootElement.GetProperty("code").GetString());
+                Assert.Equal("The credit limit is above 10,000,000, which is unusually high. Confirm that it’s correct.", problem.RootElement.GetProperty("detail").GetString());
+            }
+
+            Assert.Equal(Number(JsonSerializer.SerializeToElement(original)), await ScalarAsync<decimal>(db, "SELECT [CreditLimit] FROM [acme].[Customers] WHERE [Code] = N'C-003';"));
+            using (HttpResponseMessage set = await PostWebAsync(flow.Browser, "customers/" + CustomerService.SetCreditLimitAction, action, AcmeConfirmations.HighCreditLimit))
+            {
+                Assert.True(set.IsSuccessStatusCode, $"{(int)set.StatusCode} {await set.Content.ReadAsStringAsync(Token)}");
+            }
+
+            Assert.Equal(high, await ScalarAsync<decimal>(db, "SELECT [CreditLimit] FROM [acme].[Customers] WHERE [Code] = N'C-003';"));
+            customer = await ReadCustomerAsync(flow.Browser, id);
+            customer["creditLimit"] = original.DeepClone();
+            using (HttpResponseMessage restored = await SaveCustomerAsync(flow.Browser, customer, confirm: null))
+            {
+                Assert.True(restored.IsSuccessStatusCode, $"{(int)restored.StatusCode} {await restored.Content.ReadAsStringAsync(Token)}");
             }
 
             // --- The sample data stays clear of the threshold, so no seeded save or import raises the warning ---

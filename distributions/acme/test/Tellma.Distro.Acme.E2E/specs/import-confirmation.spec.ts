@@ -82,6 +82,8 @@ const PAUSED_TEXT: Readonly<Record<AcmeLanguage, PausedText>> = {
 interface PausedImport {
   /** The import's job and row. */
   readonly job: StartedJob;
+  /** The code of the first chunk's last customer, whose limit is 1000. */
+  readonly chunkLast: string;
   /** The code of the customer whose limit raises the warning. */
   readonly warned: string;
   /** The limit the file gives it. */
@@ -159,7 +161,7 @@ async function startPausingImport(
   const job = await accepted(await started);
   expect(job.resourceId, 'the import row').not.toBeNull();
   await expect(dialog).toHaveCount(0);
-  return { job, warned, limit };
+  return { job, chunkLast: code(CHUNK_ROWS), warned, limit };
 }
 
 /**
@@ -255,7 +257,8 @@ test.describe('an import paused on a warning in its second chunk', () => {
     await expect(page.locator('[data-tm-import-pending]')).toHaveCount(0);
     await expect(page.locator('[data-tm-import-committed]')).toHaveCount(1);
 
-    // --- Nothing after the first chunk was saved: the warned row keeps whatever it held before ---
-    expect(await storedLimit(page, lang, paused.warned)).not.toBe(paused.limit);
+    // --- The first chunk was saved, to its last row, and nothing after it: the warned row was never written ---
+    expect(await storedLimit(page, lang, paused.chunkLast)).toBe(1000);
+    expect(await storedLimit(page, lang, paused.warned)).toBeNull();
   });
 });

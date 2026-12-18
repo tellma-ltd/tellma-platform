@@ -312,7 +312,7 @@ export class TmReportStudioHarness extends ComponentHarness {
   }
 
   /**
-   * Whether Share shows in the page's action bar: on the edit page of a loaded report whose grants and record leave share or publish open.
+   * Whether Share shows in the page's action bar: on the edit page, for the page's whole life, enabled or with its disabled reason.
    *
    * @returns `true` when it shows.
    */

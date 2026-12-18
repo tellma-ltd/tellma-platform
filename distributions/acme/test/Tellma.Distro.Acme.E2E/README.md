@@ -341,8 +341,10 @@ the development host on `ACME_WEB` or with another worktree.
   its confirmation. They sign in as `imports@localhost` on tenant 12 in the English project and
   as `imports-ar@localhost` on tenant 13 in the Arabic one, so no other flow sees those customers;
   each flow imports customers of its own codes, the same on every run, and the two run one after
-  the other, so one's notice never toasts on the other's page. Each takes about a minute or more,
-  most of it the first chunk's save.
+  the other, so one's notice never toasts on the other's page. Each takes about 7 to 15 seconds,
+  most of it the first chunk's save. The two projects run side by side, each in its own
+  language, so each has its tenant; provisioning both adds about 30 seconds to the host's start
+  on a fresh container (about 12 and 17 seconds, of a start of nearly 5 minutes, on Windows).
 - Wait on observable state (a heading, the boot result, the store, a held request), never on the
   clock. `warmUp` waits for the service worker's shell cache and the stored launch documents.
 - The service worker on the host's `localhost` scope prefetches the whole app before it answers

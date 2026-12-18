@@ -250,7 +250,8 @@ namespace Tellma.Core.Mcp.Tools
                 warnings.Add(new JsonObject
                 {
                     ["key"] = request.Key,
-                    ["text"] = texts?.Render(request.Key, request.Arguments) ?? request.Key,
+                    // The message is declared under the key with each dot written '_', as every code's is.
+                    ["text"] = texts?.Render(StringKeyConventions.FromDottedKey(string.Empty, request.Key), request.Arguments) ?? request.Key,
                     ["ids"] = rows,
                 });
             }

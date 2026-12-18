@@ -99,7 +99,11 @@ namespace Tellma.Distro.Acme.Services
             }
         }
 
-        /// <summary>Validates an action: the limit <c>set-credit-limit</c> sets is not negative.</summary>
+        /// <summary>
+        ///     Validates an action: the limit <c>set-credit-limit</c> sets is not negative, and one above
+        ///     <see cref="HighCreditLimit" /> asks the caller to confirm
+        ///     <see cref="AcmeConfirmations.HighCreditLimit" /> for every target customer, as a save does.
+        /// </summary>
         /// <param name="action">The action's name.</param>
         /// <param name="context">The action's context.</param>
         /// <returns>A task that completes when the rule ran.</returns>
@@ -110,12 +114,25 @@ namespace Tellma.Distro.Acme.Services
             await base.ValidateActionAsync(action, context).ConfigureAwait(false);
 
             // The arguments' own presence is the binding's; a null record never reaches the hook.
-            if (string.Equals(action, SetCreditLimitAction, StringComparison.Ordinal)
-                && context.Arguments is SetCreditLimitArguments { CreditLimit: < 0 })
+            if (!string.Equals(action, SetCreditLimitAction, StringComparison.Ordinal) || context.Arguments is not SetCreditLimitArguments arguments)
+            {
+                return;
+            }
+
+            if (arguments.CreditLimit < 0)
             {
                 context.Errors.Add(
                     ValidationPath.Root.Property(ArgumentsProperty).Property(nameof(SetCreditLimitArguments.CreditLimit)),
                     AcmeValidationCodes.NegativeCreditLimit);
+            }
+
+            // --- A high limit: the same warning a save raises, over every customer the action sets it on ---
+            if (arguments.CreditLimit > HighCreditLimit)
+            {
+                context.Host.Confirmations.Require(
+                    AcmeConfirmations.HighCreditLimit,
+                    [.. context.Ids.Select(static id => (long)id)],
+                    new Dictionary<string, object?>(StringComparer.Ordinal) { [ThresholdArgument] = HighCreditLimit });
             }
         }
     }

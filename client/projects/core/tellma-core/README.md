@@ -258,7 +258,9 @@ a `tm-details-page` with the studio as its hatch, the compact header, the report
 `TmDrafts.key(t, 'core.Report/studio', id)`, apart from the report page's. It enters edit mode
 quietly whenever the user may edit the report, and again after Save; Cancel discards the edit and
 goes back to the report's own page (`tm-details-page`'s `cancelUrl`), as leaving an edit does on
-any details page; a
+any details page: through Back when the studio opened from that page, so no second entry of it is
+left in history, else in place of the studio's entry; should the way be refused, the report stays
+in the studio in view mode; a
 report the user may not edit shows read-only, its panel inert, with a "Save a copy" link to the
 create hatch with `?clone=` when the user may create a report.
 
@@ -315,9 +317,11 @@ result keeps the overlay it had. Whenever the preview is stale and no run is pen
 checks also register the `studio` page context, the `studio.preview` action in both modes, the
 `studio.share` action on the edit page (in the header's action bar, which opens the share dialog
 while the user's grants and the record leave share or publish open; the studio registers it with
-Preview before the record lands, disabled until the record and the entity model have loaded, so it
-moves nothing as they arrive, and removes it then if the user may neither share nor publish the
-report), and General's controls and
+Preview before the record lands and keeps it for the page's life, so it never moves: disabled until
+the record and the entity model have loaded, then, if the user may neither share nor publish the
+report, disabled with the reason, as a permission-disabled action is: the tenant's state, the
+missing grant, or the record's refusal; a later read of the record, such as the share dialog's
+refresh, leaves it as it was), and General's controls and
 `DefinitionJson` as the details host's fields, so a save's error focuses its control. Each run of
 the preview records a `tm.studio.preview` timing with its kind, in lower case as every report event
 spells it, and its outcome.

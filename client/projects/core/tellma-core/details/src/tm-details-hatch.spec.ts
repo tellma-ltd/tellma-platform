@@ -3,7 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, computed, type DestroyRef, inject, input, type InputSignal, signal } from '@angular/core';
+import { Location } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, type InputSignal, signal } from '@angular/core';
 import { DeferBlockBehavior, type DeferBlockFixture, DeferBlockState, TestBed } from '@angular/core/testing';
 import { HarnessPredicate } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
@@ -19,6 +20,7 @@ import {
   tmPage,
   type TmEntitiesChunk,
   TmUrls,
+  ɵTmLeaveChecks,
 } from '@tellma/core';
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 import { TmPageHeader } from '@tellma/core-ui/page-header';
@@ -1041,6 +1043,48 @@ describe("the details page's hatch", () => {
       await tmSettleUntil(() => TestBed.inject(Router).url === '/17/customers/5', "the customer's own page opens");
       await tmSettleUntil(() => TmTestReportHatch.latest?.details.mode() === 'view', "the customer's page shows it");
     });
+
+    it("goes Back to the page Cancel names when it opened from there, so Back after it leaves for the page before", async () => {
+      await start({ edit: 'page' });
+      const router = TestBed.inject(Router);
+      // The router hears the history's steps, as a browser's Back.
+      router.setUpLocationChangeListener();
+      await router.navigateByUrl('/17/aging');
+      await open('/17/customers/5');
+      await router.navigateByUrl('/17/customer-hatch/5');
+      await tmSettleUntil(() => TmTestStudioLayout.latest?.details.status() === 'ready', 'the studio lands');
+      TmTestStudioLayout.latest!.details.edit({ quiet: true });
+      await tmSettle();
+
+      expect(await invoke('details.cancel')).toEqual({ outcome: 'done' });
+      await tmSettleUntil(() => router.url === '/17/customers/5', "the customer's own page opens");
+      // No second entry of the customer's page: one Back leaves for the page before it.
+      TestBed.inject(Location).back();
+      await tmSettleUntil(() => router.url === '/17/aging', 'Back opens the page before');
+    });
+
+    for (const from of ["the customer's own page", 'nowhere'] as const) {
+      it(`keeps the record in view mode when the way to the page Cancel names is refused, opened from ${from}`, async () => {
+        await start({ edit: 'page' });
+        const router = TestBed.inject(Router);
+        router.setUpLocationChangeListener();
+        if (from !== 'nowhere') {
+          await open('/17/customers/5');
+        }
+        await router.navigateByUrl('/17/customer-hatch/5');
+        await tmSettleUntil(() => TmTestStudioLayout.latest?.details.status() === 'ready', 'the studio lands');
+        const studio = TmTestStudioLayout.latest!;
+        // The hatch page's own leave check refuses every way out, as a guard would.
+        const host = rig.router.fixture.debugElement.query((node) => (node.nativeNode as Element).localName === 'tm-test-studio-hatch-page');
+        host.injector.get(ɵTmLeaveChecks).add(() => false, host.injector.get(DestroyRef));
+        studio.details.edit({ quiet: true });
+        await tmSettle();
+
+        expect(await invoke('details.cancel')).toEqual({ outcome: 'done' });
+        await tmSettle();
+        expect([router.url, studio.details.mode()]).toEqual(['/17/customer-hatch/5', 'view']);
+      });
+    }
 
     it('still enters edit mode in a source page over the same entity on another route', async () => {
       await start({ edit: 'page' });

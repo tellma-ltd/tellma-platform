@@ -14,7 +14,7 @@ namespace Tellma.Core.Crud.Checks
     /// <summary>
     ///     <c>core.confirmations</c>: every confirmation key a feature declares is a dotted PascalCase
     ///     resource key, declared once across the composition, with a neutral string resource its
-    ///     warning renders from.
+    ///     warning renders from, under the key with each dot written <c>_</c>.
     /// </summary>
     /// <param name="record">The realised composition.</param>
     internal sealed class ConfirmationsCheck(TellmaCompositionRecord record) : IStartupCheck
@@ -61,13 +61,14 @@ namespace Tellma.Core.Crud.Checks
 
                 declared[key] = confirmation;
 
-                // --- The message its warning renders from ---
-                if (strings is not null && !strings.Declares(key))
+                // --- The message its warning renders from, under the key with each dot written '_' (spec 0013) ---
+                string message = StringKeyConventions.FromDottedKey(string.Empty, key);
+                if (strings is not null && !strings.Declares(message))
                 {
                     problems.Add(new CompositionProblem(
                         Name,
-                        $"The confirmation '{key}' of the feature '{feature}' has no neutral string resource, so its warning has no message.",
-                        $"Add '{key}' to the feature's neutral Strings resource, its message written over the warning's arguments."));
+                        $"The confirmation '{key}' of the feature '{feature}' has no neutral string resource '{message}', so its warning has no message.",
+                        $"Add '{message}' to the feature's neutral Strings resource, its message written over the warning's arguments."));
                 }
             }
 

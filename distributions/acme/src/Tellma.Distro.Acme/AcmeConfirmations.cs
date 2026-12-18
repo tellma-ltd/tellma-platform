@@ -8,7 +8,7 @@ namespace Tellma.Distro.Acme
     /// <summary>
     ///     The warnings Acme's stacks ask the caller to confirm before a write commits. Each is a
     ///     dotted PascalCase resource key, declared once in Acme's composition; its message is the
-    ///     string of the same key.
+    ///     string of the same key with each dot written <c>_</c>.
     /// </summary>
     public static class AcmeConfirmations
     {

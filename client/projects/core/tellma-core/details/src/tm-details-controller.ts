@@ -101,8 +101,10 @@ export interface TmDetailsSetup<T> {
   readonly crumb?: Signal<TmDetailsCrumb | null>;
   /**
    * Where a source page's Cancel of an edit leads once it has discarded the
-   * changes, such as the record's own page that the edit opened from;
-   * absent or `null` to stay, back in view mode.
+   * changes, such as the record's own page that the edit opened from:
+   * through Back when the page opened from there, else in place of the
+   * page's history entry; absent or `null`, or refused, to stay, back in
+   * view mode.
    */
   readonly cancelUrl?: Signal<string | null>;
   /** What a create's save says as it lands on a source page, in place of "Saved"; absent or `null` for that. */
@@ -501,6 +503,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
 
   /** Whether the host itself is navigating, which its leave guard never asks about. */
   readonly #navigating = signal(false);
+
+  /** The navigation that opened the page, which a Cancel's way back to the page it names reads. */
+  readonly #opened = this.#navigation();
 
   /** The error summary of the last failed Save, which the status strip shows; `null` when there is none. */
   readonly summary = signal<TmDetailsSummaryView | null>(null);
@@ -1119,10 +1124,15 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       return true;
     }
     // A page that edits apart from its record's own page, as a studio does, goes back to that page; the record
-    // is clean now, so nothing asks. Should the navigation not happen, the record stays here in view mode.
+    // is clean now, so nothing asks. When the user came from that page, Back returns there, so no second entry
+    // of it is left behind; otherwise the page replaces this entry. Should the navigation not happen, the record
+    // stays here in view mode.
     const leave = untracked(() => this.#setupOf().cancelUrl?.() ?? null);
-    if (leave !== null && (await this.#navigate(leave, { replaceUrl: true }))) {
-      return true;
+    if (leave) {
+      const { ɵtmDetailsBack } = await import('./tm-details-back');
+      if (await (ɵtmDetailsBack(this.#environment, this.#opened, leave) ?? this.#navigate(leave, { replaceUrl: true }))) {
+        return true;
+      }
     }
     if (this.#destroyed || this.#record() !== record) {
       return true;

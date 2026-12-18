@@ -9,6 +9,7 @@ import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/test
 import { Router } from '@angular/router';
 import { TmApiError, type TmJson, type TmJsonObject, TmPageContexts, type TmReportDocument } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
+import { ɵTM_DETAILS_CONTEXT } from '@tellma/core/details';
 import {
   TmDetailsPageHarness,
   type TmFakeApiCall,
@@ -1062,7 +1063,7 @@ describe('the report studio', () => {
       expect(order().filter((id) => id !== 'details.refresh')).toEqual(['details.save', 'details.cancel', 'studio.preview', 'studio.share']);
     });
 
-    it("opens the share dialog from the edit page's Share, once in the page's action bar, which the record's refusals hide", async () => {
+    it("opens the share dialog from the edit page's Share, once in the page's action bar, which the record's refusals disable with their reason", async () => {
       await start();
       const harness = await open('/17/reports/5/studio');
       expect(document.querySelectorAll('[data-tm-action="studio.share"]').length).toBe(1);
@@ -1072,8 +1073,11 @@ describe('the report studio', () => {
       expect(await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmShareDialogHarness)).toBeTruthy();
 
       TestBed.resetTestingModule();
-      await start({ 'action:share': 'Not yours to share.', 'action:publish': 'Not yours to publish.' });
-      expect(await (await open('/17/reports/5/studio')).hasShare()).toBe(false);
+      await start({ 'action:share': 'outside-filter', 'action:publish': 'outside-filter' });
+      const refused = await open('/17/reports/5/studio');
+      expect(await refused.hasShare()).toBe(true);
+      const share = (await refused.getShare())!;
+      expect(await share.getDisabledReason()).toContain("doesn't cover this record");
     });
 
     it("keeps an edit page's draft under the studio's own key, and restores it on return", async () => {
@@ -1121,7 +1125,59 @@ describe('the report studio', () => {
         },
       );
       const harness = await open('/17/reports/5/studio');
-      expect([await harness.getNotice(), await harness.getCopyHref(), await harness.hasShare()]).toEqual(['You can view this report.', null, false]);
+      expect([await harness.getNotice(), await harness.getCopyHref()]).toEqual(['You can view this report.', null]);
+      // Share keeps its place after Preview, disabled with the missing grant's reason, as a permission-disabled action does.
+      const order = [...document.querySelectorAll('.tm-page-header__end [data-tm-action]')].map((action) => action.getAttribute('data-tm-action'));
+      expect(order.filter((id) => id === 'studio.preview' || id === 'studio.share')).toEqual(['studio.preview', 'studio.share']);
+      const share = (await harness.getShare())!;
+      expect(await share.getDisabledReason()).toContain('Needs');
+    });
+
+    it('keeps Share in its place, disabled with its reason, for an editor who may neither share nor publish', async () => {
+      await start(
+        {},
+        {
+          access: {
+            isSystem: false,
+            securables: [
+              { resource: 'core.Report', action: 'Read', hasFilter: false },
+              { resource: 'core.Report', action: 'Save', hasFilter: false },
+              { resource: 'acme.Customer', action: 'Read', hasFilter: false },
+            ],
+          },
+        },
+      );
+      // The record's read waits, so Share shows before it lands.
+      const reads: ((value: TmJsonObject) => void)[] = [];
+      rig.api.respond('reports/get', () => new Promise<TmJsonObject>((resolve) => reads.push(resolve)));
+      await TestBed.inject(Router).navigateByUrl('/17/reports/5/studio');
+      await tmSettleUntil(() => document.querySelector('[data-tm-action="studio.share"]') !== null && reads.length > 0, 'Share shows');
+      const share = (): Element => document.querySelector('[data-tm-action="studio.share"]')!;
+      const before = share();
+      expect(before.getAttribute('aria-disabled') === 'true' || before.matches(':disabled')).toBe(true);
+
+      // The record lands: the same Share stays after Preview, disabled with the missing grant's reason.
+      reads[0]!(read());
+      await tmSettleUntil(() => document.querySelector('tm-studio-definition tm-segmented') !== null, 'the definition loads');
+      await tmSettle();
+      const harness = await studio();
+      expect(share()).toBe(before);
+      const order = [...document.querySelectorAll('.tm-page-header__end [data-tm-action]')].map((action) => action.getAttribute('data-tm-action'));
+      expect(order.filter((id) => id !== 'details.refresh')).toEqual(['details.save', 'details.cancel', 'studio.preview', 'studio.share']);
+      const button = (await harness.getShare())!;
+      expect(await button.getDisabledReason()).toContain('Needs');
+
+      // A refresh reads the record again; while it does, Share keeps its reason, the same element.
+      // The share dialog's quiet refresh is such a read; the record's context starts one here.
+      const studioElement = rig.router.fixture.debugElement.query((node) => (node.nativeNode as Element).localName === 'tm-report-studio');
+      studioElement.injector.get(ɵTM_DETAILS_CONTEXT).refresh({ quiet: true });
+      await tmSettleUntil(() => reads.length === 2, 'the record is read again');
+      // The harness waits for the read to settle, so the DOM is read directly: the reason is the button's description.
+      const described = (share().getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '');
+      expect([share() === before, share().getAttribute('aria-disabled'), described.some((text) => text.includes('Needs'))]).toEqual([true, 'true', true]);
+      reads[1]!(read());
+      await tmSettle();
+      expect(share()).toBe(before);
     });
   });
 

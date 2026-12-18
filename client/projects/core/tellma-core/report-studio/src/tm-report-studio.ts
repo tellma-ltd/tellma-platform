@@ -11,10 +11,8 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  createEnvironmentInjector,
   DestroyRef,
   effect,
-  EnvironmentInjector,
   inject,
   Injector,
   input,
@@ -25,7 +23,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { TmEntities, TmLaunchCache, TmPageActions, TmPermissions, TmTelemetry, TmUrls } from '@tellma/core';
+import { TmEntities, TmLaunchCache, TmLocalization, TmPageActions, TmPermissions, TmServerText, TmTelemetry, TmUrls } from '@tellma/core';
 import { ɵTmDetailsHeaderEnd } from '@tellma/core/details';
 import { type TmPathNode, TmPathPicker } from '@tellma/core/path-picker';
 import { TmBreakpoints } from '@tellma/core-ui';
@@ -59,7 +57,8 @@ import type { ɵTmStudioTarget } from './tm-studio-model';
 // goes back to the report's page. The studio registers its Preview and
 // Share actions itself, before the record lands, so they reach the
 // header's action bar with Save and Cancel, Share disabled until the record
-// and the user's grants on it are known; in create mode the host holds Preview's place from its first
+// and the user's grants on it are known, and with its reason when they do
+// not allow it; in create mode the host holds Preview's place from its first
 // frame, as the stored reports' declaration asks, and the studio's own
 // Preview takes it over once its code arrives. The checks, in a chunk of their
 // own, validate the definition as it changes, run the preview (Preview's
@@ -552,9 +551,10 @@ export class TmReportStudio {
 
   // Spec 0034 §12.9: the Preview and Share actions, which register with the studio, before the record lands.
   /**
-   * Registers Preview, in both modes, and Share, on the edit page: disabled
-   * until the record and the entity model have loaded, then enabled when the
-   * user may share or publish the report, and gone when not.
+   * Registers Preview, in both modes, and Share, on the edit page for its
+   * whole life: disabled until the record and the entity model have loaded,
+   * then enabled when the user may share or publish the report, and disabled
+   * with the reason when not.
    */
   #registerActions(): void {
     const state = this.state;
@@ -588,59 +588,61 @@ export class TmReportStudio {
       },
     });
 
-    // --- Share, while the report's record and the user's grants leave share or publish open ---
-    // Whether they do is known once the record is ready and the entity model, which names the
-    // actions' grants, has loaded. Until then Share shows with Preview, disabled, so its arrival
-    // moves nothing in the title row; it goes only when the answer is no.
+    // --- Share, on the edit page for the page's whole life ---
+    // Whether the report's record and the user's grants leave share or publish open is known once
+    // the record has landed and the entity model, which names the actions' grants, has loaded;
+    // until then Share shows disabled with no reason. It is never removed, so its place in the
+    // title row never moves: a user it is not open to sees it disabled with the reason, as a
+    // permission-disabled action is (spec 0029 §7). Once known, a refresh's reload keeps it known.
+    // The edit page routes a stored report, whose id is known as the studio starts; the create hatch has none.
+    const id = untracked(details.id);
+    if (id === null) {
+      return;
+    }
     const granted = this.#granted();
-    const operation = (): TmShareOperation => (granted('action:share') ? 'action:share' : 'action:publish');
     const permissions = inject(TmPermissions);
-    const reason = computed(() => permissions.disabledReason('core.Report', operation())());
     const entities = inject(TmEntities);
-    const known = computed(() => details.status() === 'ready' && entities.ɵmodel() !== null);
+    const l10n = inject(TmLocalization);
+    const serverText = inject(TmServerText);
+    // Latched: once true the computed reads nothing more, so a later read of the record leaves it true.
+    let loaded = false;
+    const known = computed(() => (loaded ||= details.status() === 'ready' && entities.ɵmodel() !== null));
     const open = computed(() => granted('action:share') || granted('action:publish'));
-    const shown = computed(() => !state.creating() && (!known() || open()));
-    const injector = inject(Injector);
-    const parent = inject(EnvironmentInjector);
-    let scope: EnvironmentInjector | null = null;
-    effect(() => {
-      const on = shown();
-      untracked(() => {
-        if (on && scope === null) {
-          // A scope of its own, whose end removes the registration.
-          scope = createEnvironmentInjector([], parent);
-          actions.register(
-            {
-              id: 'studio.share',
-              labelKey: 'tm.studio.share',
-              icon: 'share-2',
-              group: 'primary',
-              order: 40,
-              enabled: computed(() => known() && open() && reason() === null),
-              disabledReason: computed(() => (known() ? reason() : null)),
-              invoke: async () => {
-                const id = details.id();
-                if (id === null) {
-                  return done;
-                }
-                const { TmEntityActions } = await import('@tellma/core/entity');
-                const outcome = await injector.get(TmEntityActions).dialog('core.Report', 'share', [id]);
-                // The dialog's last run changed the grants: the record's extras are read again.
-                if (outcome !== null && outcome.kind === 'entities') {
-                  details.refresh({ quiet: true });
-                }
-                return done;
-              },
-            },
-            scope.get(DestroyRef),
-          );
-        } else if (!on && scope !== null) {
-          scope.destroy();
-          scope = null;
-        }
-      });
+    const reason = computed((): string | null => {
+      // The operation the reason speaks of: Publish when it alone is open, else Share, whose grants are the reports' Share and Publish.
+      const publish = !granted('action:share') && granted('action:publish');
+      const operation = publish ? 'action:publish' : 'action:share';
+      const refused = details.refused()[operation];
+      // The tenant's state or a missing grant first, then the record's own refusal: outside the grant's filter, or a
+      // server code, whose resource is the code with `.` as `_`.
+      return !known()
+        ? null
+        : (permissions.disabledReason('core.Report', operation)() ??
+            (refused === undefined
+              ? null
+              : refused === 'outside-filter'
+                ? l10n.ɵtext('tm.details.outsideFilter', { permission: permissions.label('core.Report', publish ? 'Publish' : 'Share')() })()
+                : serverText.message(refused.replaceAll('.', '_'))()));
     });
-    inject(DestroyRef).onDestroy(() => scope?.destroy());
+    const injector = inject(Injector);
+    actions.register({
+      id: 'studio.share',
+      labelKey: 'tm.studio.share',
+      icon: 'share-2',
+      group: 'primary',
+      order: 40,
+      enabled: computed(() => known() && open() && reason() === null),
+      disabledReason: reason,
+      invoke: async () => {
+        const { TmEntityActions } = await import('@tellma/core/entity');
+        const outcome = await injector.get(TmEntityActions).dialog('core.Report', 'share', [details.id() ?? id]);
+        // The dialog's last run changed the grants: the record's extras are read again.
+        if (outcome !== null && outcome.kind === 'entities') {
+          details.refresh({ quiet: true });
+        }
+        return done;
+      },
+    });
   }
 
   /**

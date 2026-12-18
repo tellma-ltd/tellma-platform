@@ -31,7 +31,10 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
             Assert.Equal("confirmation-required", McpCalls.Code(warned));
             JsonObject warning = Assert.IsType<JsonObject>(Assert.Single(warned["warnings"]!.AsArray()));
             Assert.Equal(McpSuiteFeature.FlaggedKey, warning["key"]!.GetValue<string>());
-            Assert.False(string.IsNullOrWhiteSpace(warning["text"]!.GetValue<string>()));
+            // The text is the feature's message, found under the key with each dot written '_', not the key itself.
+            string text = warning["text"]!.GetValue<string>();
+            Assert.False(string.IsNullOrWhiteSpace(text));
+            Assert.NotEqual(McpSuiteFeature.FlaggedKey, text);
             string token = warned["confirmation"]!.GetValue<string>();
             Assert.Equal(0, await CountAsync(client, code));
 

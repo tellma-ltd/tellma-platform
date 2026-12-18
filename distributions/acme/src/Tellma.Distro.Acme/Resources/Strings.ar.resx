@@ -327,10 +327,7 @@
   <data name="Acme_Settings_InvoicePaddingOutOfRange" xml:space="preserve">
     <value>يظهر رقم الفاتورة بعدد أرقام بين 1 و12.</value>
   </data>
-  <!-- Confirmations: each under its key as it is, which a save's warning renders from, and with each dot as an underscore, which an import's warnings render from as every code's message does -->
-  <data name="Acme.Customers.HighCreditLimit" xml:space="preserve">
-    <value>حد الائتمان أعلى من {threshold, number}، وهذا مرتفع على نحو غير معتاد. يُرجى التأكد من صحته.</value>
-  </data>
+  <!-- Confirmations: each under its key with its dots written _, as every code's message is -->
   <data name="Acme_Customers_HighCreditLimit" xml:space="preserve">
     <value>حد الائتمان أعلى من {threshold, number}، وهذا مرتفع على نحو غير معتاد. يُرجى التأكد من صحته.</value>
   </data>

@@ -13,7 +13,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <!-- The warning the suite's feature raises for a center whose code marks it for review -->
-  <data name="McpSuite.CenterFlagged" xml:space="preserve">
+  <data name="McpSuite_CenterFlagged" xml:space="preserve">
     <value>هذا المركز مُعلَّم للمراجعة.</value>
   </data>
 </root>

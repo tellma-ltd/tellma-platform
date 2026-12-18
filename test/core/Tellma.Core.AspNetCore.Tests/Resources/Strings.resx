@@ -12,11 +12,11 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
-  <!-- The neutral (English) messages of the projection suite's confirmations, which the startup gate requires. -->
-  <data name="Pj.Backdated" xml:space="preserve">
+  <!-- The neutral (English) messages of the projection suite's confirmations, under their keys with each dot written _, which the startup gate requires. -->
+  <data name="Pj_Backdated" xml:space="preserve">
     <value>The posting date is before the period's start</value>
   </data>
-  <data name="Pj.OpenOrders" xml:space="preserve">
+  <data name="Pj_OpenOrders" xml:space="preserve">
     <value>The center has open orders</value>
   </data>
   <!-- A validation message of the projection suite that names its property, which the problem body renders by its label. -->
