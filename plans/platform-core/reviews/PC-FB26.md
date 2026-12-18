@@ -417,3 +417,19 @@ The 48: 5 + 6 + 6 + 9 + 1 + 16 + 5.
   - E2E on chromium (search-geometry, view-toggle, centers, warm-launch; `--repeat-each 1 --retries 0 --workers 3`, container SQL, CPU 19–100%): 36 passed and 1 failed.
     - The failure is centers' "opens as a tree" (the treegrid is not visible within 5 s), the finding on record as D-557.
     - The two pinned studio title-row tests failed as pinned.
+
+## CI fixes 1
+
+- Integrate CI run 50260283967 on 0bfa67f2 failed one test in build-test, on both ubuntu and windows: `WireSnapshotTests.The_development_openapi_document_matches_its_snapshot`.
+  - Cause: the `IncludeInactive` XML doc on `ParentIdsRequest` was reworded for the Active-only read by parent, and that doc text feeds the OpenAPI description.
+  - The new wording is intended and accurate. Without the flag, the read by parent keeps an inactive row only when it holds an active row, the `IsActive = true or ActiveSubtreeCount > 0` conjunct.
+  - In the Acme document, the schema is referenced only by `/{tenantId}/api/web/centers/get-by-parent-ids`.
+- Fix: the snapshot was regenerated with `TELLMA_UPDATE_GOLDENS=1`, as the test class documents. No hand edits.
+  - The diff is one line in `Snapshots/web.json`: the `ParentIdsRequest.includeInactive` description.
+  - `contracts.json` was rewritten unchanged.
+- No other snapshot carries the old text. The repo-wide grep finds the tree wording only there; the other "whether inactive rows are included" hits are the query and export requests, which are unchanged.
+- Checks:
+  - `WireSnapshotTests` without the variable: 3/3 passed.
+  - The Acme web tests project: "Build succeeded", 0 warnings, 0 errors.
+  - `dotnet format --verify-no-changes` exits 0 on that project and on Tellma.Core.Abstractions.
+- origin/platform-core had not moved (270ca207), so there was nothing to merge.
