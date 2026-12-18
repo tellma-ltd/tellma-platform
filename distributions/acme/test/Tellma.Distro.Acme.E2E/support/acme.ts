@@ -405,7 +405,10 @@ export async function quietDepartures(context: BrowserContext): Promise<void> {
  * app, which keeps the change queued; and what the app has queued as the
  * page goes, it sends in a send meant to outlive the page, which reaches
  * the server past every route of the context. A write still paused when
- * its page closes goes on to the server too.
+ * its page closes goes on to the server too, so the aborts run however the
+ * steps before them end: a page that crashed, closed, or was still
+ * navigating when a failed test left it cannot keep its held writes
+ * paused.
  *
  * @param page - The flow's page.
  * @param writes - Matches the writes the routes hold.
@@ -418,21 +421,34 @@ export async function leaveHeldWrites(
   held: Route[],
   outcome?: AcmeTestOutcome,
 ): Promise<void> {
-  // A failed test's page watch reads the page before it goes. Its read has the app send its queued
-  // telemetry with a pagehide of its own, which sends a queued write too: a failed flow's restore
-  // of what it changed checks for one.
-  await reportIfFailed(page, outcome);
-  // --- The app sends nothing as the page goes ---
-  await page.evaluate(() => {
-    (window as QuietWindow).__tmE2eQuietDeparture = true;
-  });
-  // --- The page leaves with its held writes unanswered, and only then are they aborted ---
-  // A held write the page sent itself ends with its document; one the service worker sent for the
-  // page fails once no app is left to take the failure for an offline server and send it again.
-  // A later route runs first, so it aborts a write the worker sends after this.
-  await page.goto('about:blank');
-  await page.context().route(writes, (route) => route.abort().catch(() => undefined));
-  await Promise.all(held.splice(0).map((route) => route.abort().catch(() => undefined)));
+  try {
+    // A failed test's page watch reads the page before it goes. Its read has the app send its
+    // queued telemetry with a pagehide of its own, which sends a queued write too: a failed flow's
+    // restore of what it changed checks for one.
+    await reportIfFailed(page, outcome);
+    // --- The app sends nothing as the page goes ---
+    // A page that crashed or closed runs no app; one a navigation is replacing loads a document
+    // that has queued nothing yet. Either way there is no switch to set.
+    await page
+      .evaluate(() => {
+        (window as QuietWindow).__tmE2eQuietDeparture = true;
+      })
+      .catch(() => undefined);
+    // --- The page leaves with its held writes unanswered ---
+    // A held write the page sent itself ends with its document. A page that cannot leave (crashed,
+    // closed, or hung) is left as it is: its departure is quiet, and the aborts below still run.
+    await page.goto('about:blank').catch(() => undefined);
+  } finally {
+    // --- Only then are the held writes aborted, and any such write sent later ---
+    // One the service worker sent for the page fails once no app is left to take the failure for
+    // an offline server and send it again. A later route runs first, so it aborts a write the
+    // worker sends after this.
+    await page
+      .context()
+      .route(writes, (route) => route.abort().catch(() => undefined))
+      .catch(() => undefined);
+    await Promise.all(held.splice(0).map((route) => route.abort().catch(() => undefined)));
+  }
 }
 
 /** The suite's `test`: Playwright's, with every context under the policy watch and every page under a page watch. */

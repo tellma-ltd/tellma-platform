@@ -263,6 +263,16 @@ test.describe('sticky columns', () => {
   }
 });
 
+/** The window of a page whose long tasks a scroll records. */
+interface LongTaskProbe {
+  /** When the scroll began, on the page's clock (ms). */
+  tmScrollStart: number;
+  /** Each long task observed: its start on the page's clock and its duration (ms). */
+  tmLongTasks: { start: number; duration: number }[];
+  /** The observer that records them, buffered. */
+  tmLongTaskObserver: PerformanceObserver;
+}
+
 test.describe('the large cube', () => {
   test('a 500,000-cell cube asks only for the cells it renders', async ({ page }) => {
     await open(page, 'pivot-large');
@@ -285,37 +295,106 @@ test.describe('the large cube', () => {
     expect(await calls()).toBeLessThanOrEqual(first + (await rendered()));
   });
 
-  // Quarantined: on the nightly Linux runner the median step measured 50.7 ms against its 50 ms
-  // bound and passed on retry. Each step's time runs from a page evaluation before the wheel to the
-  // second animation frame after it, so it holds two protocol round trips and up to two frame
-  // intervals besides the scroll's own work; the annotation records every step for the triage.
-  test('@perf @nightly @quarantine scrolling the large cube keeps each step inside a frame budget', async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'Wall-clock frame timing is measured on Chromium.');
+  // The scroll's budget is the specs' own: no long task over 50 ms while it runs (spec 0004
+  // §16, spec 0023 §12's tiles row). Each step is also timed, from a page evaluation before the
+  // wheel to the second animation frame after it, and recorded with the harness's own floor for
+  // the triage only: that time holds two protocol round trips and up to two frame intervals
+  // besides the scroll's own work, so it bounds nothing.
+  //
+  // Quarantined: on a local Windows run against the production build, 2 runs of 10 saw long
+  // tasks, one of 51 ms in one run and six of 52 to 74 ms in the other. A trace puts such a task in
+  // one frame after a wheel: the framework's change detection in an animation-frame callback
+  // (about 20 to 27 ms under tracing), then the style, layout, paint and pre-paint of the cube's
+  // newly rendered window. That is the product's own work, so the limit stays at 50 ms and the
+  // test stays quarantined until the frame is cheaper.
+  test('@perf @nightly @quarantine scrolling the large cube runs no long task over 50 ms', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(
+      browserName !== 'chromium',
+      "Long-task timing ('longtask' entries) is Chromium's alone.",
+    );
     await open(page, 'pivot-large');
     const scroller = page.getByTestId('pivot-large').locator('.tm-pivot__scroller');
     const box = (await scroller.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    /** Times one step: from a page evaluation before the input to the second frame after it. */
+    const timed = async (input: () => Promise<void>): Promise<number> => {
+      const started = await page.evaluate(() => performance.now());
+      await input();
+      const ended = await page.evaluate(
+        () =>
+          new Promise<number>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now()))),
+          ),
+      );
+      return ended - started;
+    };
+    /** Records a sorted set of step times on the test, for the triage. */
+    const record = (type: string, times: number[]): void => {
+      times.sort((a, b) => a - b);
+      test.info().annotations.push({
+        type,
+        description: times.map((time) => time.toFixed(1)).join(', '),
+      });
+    };
+
+    // Section: record long tasks, buffered, from just before the first wheel. A buffered observer
+    // also hands over the cube's load, so only the tasks that start from this mark count.
+    await page.evaluate(() => {
+      const probe = window as unknown as LongTaskProbe;
+      probe.tmScrollStart = performance.now();
+      probe.tmLongTasks = [];
+      probe.tmLongTaskObserver = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          probe.tmLongTasks.push({ start: entry.startTime, duration: entry.duration });
+        }
+      });
+      probe.tmLongTaskObserver.observe({ type: 'longtask', buffered: true });
+    });
+
     // Section: wheel a screen at a time down, then sideways, timing each step to its next frame.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     const steps: number[] = [];
     for (const [dx, dy] of [
       [0, box.height],
       [box.width, 0],
     ]) {
       for (let step = 0; step < 30; step++) {
-        const started = await page.evaluate(() => performance.now());
-        await page.mouse.wheel(dx, dy);
-        const ended = await page.evaluate(
-          () => new Promise<number>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))),
-        );
-        steps.push(ended - started);
+        steps.push(await timed(() => page.mouse.wheel(dx, dy)));
       }
     }
-    steps.sort((a, b) => a - b);
-    test.info().annotations.push({
-      type: 'scroll steps (ms, sorted)',
-      description: steps.map((step) => step.toFixed(1)).join(', '),
+
+    // Section: once the last step settles, the long tasks the scroll ran, the observer's pending
+    // records included.
+    await appStable(page);
+    const longTasks = await page.evaluate(() => {
+      const probe = window as unknown as LongTaskProbe;
+      for (const entry of probe.tmLongTaskObserver.takeRecords()) {
+        probe.tmLongTasks.push({ start: entry.startTime, duration: entry.duration });
+      }
+      probe.tmLongTaskObserver.disconnect();
+      return probe.tmLongTasks.filter((task) => task.start >= probe.tmScrollStart);
     });
-    expect(steps[Math.floor(steps.length / 2)]).toBeLessThan(50);
-    expect(steps[Math.floor(steps.length * 0.95)]).toBeLessThan(120);
+    record('scroll steps, for information (ms, sorted)', steps);
+
+    // Section: the harness's own floor on this machine, recorded and not asserted: the same timing
+    // with no input, and with a wheel over a corner of the page the pivot does not scroll. It runs
+    // after the scroll, so a wheel that scrolls the page moves nothing the scroll measured.
+    const idle: number[] = [];
+    const offScroller: number[] = [];
+    await page.mouse.move(2, 2);
+    for (let step = 0; step < 20; step++) {
+      idle.push(await timed(async () => undefined));
+      offScroller.push(await timed(() => page.mouse.wheel(0, 50)));
+    }
+    record('harness floor, no input (ms, sorted)', idle);
+    record('harness floor, a wheel the pivot does not take (ms, sorted)', offScroller);
+
+    // Section: the budget.
+    expect(
+      longTasks.filter((task) => task.duration > 50).map((task) => Math.round(task.duration)),
+      'the long tasks over 50 ms while the cube scrolled, in ms',
+    ).toEqual([]);
   });
 });

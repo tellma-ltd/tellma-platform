@@ -418,9 +418,10 @@ const RESTORE_SETTLE_MS = 1_000;
  * gone, so a write of theirs that got out cannot outlive the flow. A write
  * of the language already stored writes nothing.
  *
- * A write of a departed page that lands after the restore's own fails the
- * flow, once the language has been put back again: the flows after it start
- * from the language this one found.
+ * A write of a departed page that lands after the restore's own, before
+ * the restore reads back or within the second after, fails the flow, once
+ * the language has been put back again: the flows after it start from the
+ * language this one found.
  *
  * @param context - The signed-in context.
  * @param language - The language {@link storedLanguage} read before the flow, `null` for the tenant's default.
@@ -429,25 +430,36 @@ export async function restoreLanguage(
   context: BrowserContext,
   language: string | null,
 ): Promise<void> {
-  const restore = async (): Promise<void> => {
-    await post(
-      context,
-      'users/me/locale',
-      language === null ? { reset: ['Language'] } : { language },
-    );
-    await expect
-      .poll(() => storedLanguage(context), { message: 'the stored language, restored' })
-      .toBe(language);
-  };
-  await restore();
+  const write = (): Promise<unknown> =>
+    post(context, 'users/me/locale', language === null ? { reset: ['Language'] } : { language });
+  const read = (): Promise<string | null> => storedLanguage(context);
+
+  // --- The restore, read back, and read again a second later ---
+  await write();
+  let late: string | null | undefined;
+  try {
+    await expect.poll(read, { message: 'the stored language, restored' }).toBe(language);
+    await new Promise((resolve) => setTimeout(resolve, RESTORE_SETTLE_MS));
+    const settled = await read();
+    late = settled === language ? undefined : settled;
+  } catch (error) {
+    // The read-back never matched: a late write landed between the restore's write and its read.
+    // A read that matches only now is no such write, and the read-back's own failure stands.
+    late = await read();
+    if (late === language) {
+      throw error;
+    }
+  }
 
   // --- A late write of the flow's pages: put back again, then fail the flow that let it out ---
-  await new Promise((resolve) => setTimeout(resolve, RESTORE_SETTLE_MS));
-  const settled = await storedLanguage(context);
-  if (settled !== language) {
-    await restore();
+  if (late !== undefined) {
+    await write();
+    await expect.poll(read, { message: 'the stored language, restored again' }).toBe(language);
   }
-  expect(settled, 'the stored language, a second after it was restored').toBe(language);
+  expect(
+    late,
+    "the stored language a write of this flow's pages left after the restore, now put back",
+  ).toBeUndefined();
 }
 
 /**

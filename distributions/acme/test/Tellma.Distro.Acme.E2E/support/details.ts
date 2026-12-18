@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { signInAs, tmBootFacts, warmUp } from '@tellma/core-testing/e2e';
+import { signInAs, tmPolledBootFacts, warmUp } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect } from './acme';
 
@@ -323,7 +323,7 @@ export async function openTenant(page: Page, user: string, tenant = 1): Promise<
     // blockServiceWorkerOffChromium(): Playwright neither reports nor routes a worker's requests
     // in those engines, so the flow's routes and request records see only the page's own.
     await page.goto(`/${tenant}`);
-    await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
+    await expect.poll(async () => (await tmPolledBootFacts(page)).state).toBe('run');
   }
   return (await call).headers()['tellma-client']!;
 }

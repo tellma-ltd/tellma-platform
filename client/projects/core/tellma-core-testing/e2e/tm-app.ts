@@ -98,30 +98,42 @@ const NO_BOOT: TmBootFacts = {
 };
 
 /**
- * What the boot script decided for the page's current document. While a
- * navigation replaces the document, as when the page reloads or its tab
- * restarts, the next document's script has not run yet, so a poll over a
- * page that navigates reads "not yet" rather than failing.
+ * What the boot script decided for the page's current document. A read
+ * that a navigation ends fails, as any other failed read does; a poll over
+ * a page that may navigate reads {@link tmPolledBootFacts} instead.
+ *
+ * @param page - The page.
+ * @returns The boot facts; every member is `null` before the script ran.
+ */
+export function tmBootFacts(page: Page): Promise<TmBootFacts> {
+  return page.evaluate(() => {
+    const boot = (window as TmE2eWindow).__tmBoot;
+    return {
+      state: boot?.state ?? null,
+      cold: boot?.cold ?? null,
+      auto: boot?.auto ?? null,
+      sub: boot?.profile?.sub ?? null,
+      email: boot?.profile?.email ?? null,
+      mark: boot?.mark ?? null,
+    };
+  });
+}
+
+/**
+ * The boot facts as a poll over a page that may navigate reads them, such
+ * as a page that reloads or a tab that restarts while the poll runs: while
+ * a navigation replaces the document, the next document's script has not
+ * run yet, so the read answers "not yet" rather than ending the poll. Any
+ * other failure, a closed page among them, still ends it.
  *
  * @param page - The page.
  * @returns The boot facts; every member is `null` before the script ran, and while a navigation replaces the document.
  */
-export async function tmBootFacts(page: Page): Promise<TmBootFacts> {
+export async function tmPolledBootFacts(page: Page): Promise<TmBootFacts> {
   try {
-    return await page.evaluate(() => {
-      const boot = (window as TmE2eWindow).__tmBoot;
-      return {
-        state: boot?.state ?? null,
-        cold: boot?.cold ?? null,
-        auto: boot?.auto ?? null,
-        sub: boot?.profile?.sub ?? null,
-        email: boot?.profile?.email ?? null,
-        mark: boot?.mark ?? null,
-      };
-    });
+    return await tmBootFacts(page);
   } catch (error) {
-    // A navigation destroyed the document the read ran in; any other failure, a closed page among
-    // them, is the caller's.
+    // A navigation destroyed the document the read ran in; any other failure is the poll's end.
     if (ɵtmNavigationEnded(error)) {
       return NO_BOOT;
     }
@@ -205,7 +217,7 @@ export function tmStoredDocs(
  */
 export async function warmUp(page: Page, url = '/', timeout = WARM_UP_TIMEOUT_MS): Promise<void> {
   await page.goto(url);
-  await expect.poll(async () => (await tmBootFacts(page)).state, { timeout }).toBe('run');
+  await expect.poll(async () => (await tmPolledBootFacts(page)).state, { timeout }).toBe('run');
 
   // --- The worker: it controls the page and has cached its whole shell group ---
   await page.waitForFunction(() => navigator.serviceWorker?.controller != null, null, {
@@ -275,7 +287,7 @@ export async function openTabs(
   for (let index = 0; index < count; index++) {
     const page = await context.newPage();
     await page.goto(url);
-    await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
+    await expect.poll(async () => (await tmPolledBootFacts(page)).state).toBe('run');
     pages.push(page);
   }
   return pages;

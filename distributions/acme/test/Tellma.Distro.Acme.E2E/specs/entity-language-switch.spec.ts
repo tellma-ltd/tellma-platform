@@ -71,13 +71,17 @@ test.describe('entity language switch', () => {
   // stored language goes back as the flow found it, in case a write got past
   // the hold. A flow that never read the stored language writes none back,
   // and a flow that ended its page itself has released the writes already.
+  // The restore runs however the release ends.
   test.afterEach(async ({ page }) => {
     const context = page.context();
-    if (!page.isClosed()) {
-      await releaseUserWrites(page);
-    }
-    if (language !== undefined) {
-      await restoreLanguage(context, language);
+    try {
+      if (!page.isClosed()) {
+        await releaseUserWrites(page);
+      }
+    } finally {
+      if (language !== undefined) {
+        await restoreLanguage(context, language);
+      }
     }
   });
 
@@ -129,26 +133,40 @@ test.describe('entity language switch', () => {
   // No service worker controls the page, as none does before the worker takes a new page over, so
   // the locale write is the page's own request and a failure of it is a network failure to the
   // app. The stored language is read for a few seconds after the flow's end, before the hook puts
-  // it back: a write of the departing page lands within moments of its departure.
+  // it back: a write of the departing page lands within moments of its departure. A page whose
+  // renderer crashed with the write held, as a failed test can leave it, is released all the same:
+  // the release neither throws nor leaves a held write paused.
   test.describe('a page that ends in the middle of its locale write', () => {
     test.use({ serviceWorkers: 'block' });
 
-    for (const moment of ['before it was sent', 'while it is held'] as const) {
+    for (const moment of ['before it was sent', 'while it is held', 'after a crash'] as const) {
       test(`leaves the stored language as the flow found it, ended ${moment}`, async ({
         page,
         lang,
+        browserName,
       }) => {
+        test.skip(
+          moment === 'after a crash' && browserName !== 'chromium',
+          'A page crashes its renderer on Chromium only.',
+        );
         const other: AcmeLanguage = lang === 'en' ? 'ar' : 'en';
         await page.goto('/1');
         await expect(sessionButton(page, lang)).toBeVisible({ timeout: 15_000 });
         // The app sends the choice some 600 ms after the click, so the flow can end before it.
         await chooseLanguage(page, lang, other);
-        if (moment === 'while it is held') {
+        if (moment !== 'before it was sent') {
           await expect
             .poll(() => held.some(isLocaleWrite), { message: 'the locale write, held' })
             .toBe(true);
         }
+        if (moment === 'after a crash') {
+          const crashed = page.waitForEvent('crash');
+          // The navigation never completes: the renderer goes first.
+          void page.goto('chrome://crash').catch(() => undefined);
+          await crashed;
+        }
         await releaseUserWrites(page);
+        expect(held, 'the held writes, all aborted').toEqual([]);
 
         for (let read = 1; read <= AFTER_READS; read++) {
           expect(await storedLanguage(page.context()), `the stored language, read ${read}`).toBe(

@@ -165,7 +165,7 @@ const NAVIGATION_ENDED = 'Execution context was destroyed';
  * Whether a read of a page failed because a navigation destroyed the
  * document it ran in, such as a page that reloads or a tab that restarts
  * while the read is on its way, rather than for any other reason, a closed
- * page among them. Internal: the boot facts' read.
+ * page among them. Internal: the polled boot facts' read.
  *
  * @param error - What the read threw.
  * @returns True when a navigation ended the read.

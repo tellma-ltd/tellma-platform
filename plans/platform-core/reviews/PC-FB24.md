@@ -154,8 +154,9 @@ locale write".
 - Quarantined with `@quarantine` and a comment: the CI symptom, and what a step's time holds.
 - The test now records every step's time, sorted, as a test annotation, so the nightly quarantine
   job's report carries the distribution.
-- Measured locally: see "Pivot scroll measurement" below. The ~50 ms is mostly the harness's own
-  floor (about 47 ms with a wheel), and the scroll's own work is about 10 ms.
+- Measured locally on Windows: see "Pivot scroll measurement" below. There, the harness's own
+  floor is about 47 ms with a wheel, and the scroll's own work about 10 ms. The runner's floor is
+  not known; since fix 1 the test records it.
 - The budget's source:
   - No spec states a wheel-to-frame bound for the pivot. Spec 0034's pivot sections set none, and
     PC-193's "done when" names none.
@@ -166,6 +167,15 @@ locale write".
     (16.7 to 33.3 ms) before the second rAF.
   - PLAN §6 asks timing assertions to carry a CI multiplier; this one has none.
 - The proposal for Ahmad is in "Decisions for the orchestrator" below.
+- **Ahmad's ruling (fix 1): option 1.** The test now asserts the specs' own rule, no long task
+  over 50 ms while the large cube scrolls, with no CI multiplier. A buffered `longtask`
+  `PerformanceObserver` starts just before the first wheel and is read, pending records included,
+  once the last step settles; only tasks that start from that mark count. The step times and both
+  harness controls stay as annotations, for information. Other engines skip the test with a
+  reason, since `longtask` entries are Chromium's alone.
+- It is still quarantined: on chromium ×10 against the production build it passed 8 of 10. One
+  failure saw a long task of 51 ms, the other six of 52 to 74 ms: a product finding, with trace
+  evidence in fix 1.
 
 **(b) Acme `report-keyboard.spec.ts` "a text and a Guid parameter are set from their keys"**
 - Quarantined only.
@@ -205,9 +215,10 @@ locale write".
 - **Spec 0027 §10.1's theme rows**: the spec has the theme as a top-level `keepOpen` radio group of
   the session menu. PC-HT02 (Ahmad's human testing) moved it into a Theme submenu whose choice
   closes the menu. The spec test follows the code, and the spec's text is left as PC-HT02 left it.
-- **`tmBootFacts` semantics**: it now answers `null`s while a navigation replaces the document
-  instead of throwing. A caller that wanted the throw would now poll until its timeout. No caller
-  relies on it: every caller polls.
+- **`tmBootFacts` semantics** (corrected in fix 1, see R1-3): commit 1 made `tmBootFacts` answer
+  `null`s while a navigation replaces the document. That was wrong for its one-shot readers, about
+  18 sites. Fix 1 restores `tmBootFacts`' throw and adds `tmPolledBootFacts` for polls, which is
+  the one public addition.
 - **acme-e2e-quarantine**: not changed. It already has job-level `continue-on-error` (see
   PC-F239).
 - **No budget change** for the pivot scroll test (a proposal, below).
@@ -243,7 +254,8 @@ locale write".
 
 ### Decisions for the orchestrator
 
-1. **The pivot scroll budget, for Ahmad.** Replace the wheel-to-second-frame median bound with
+1. **The pivot scroll budget, for Ahmad. Ruled in fix 1: option 1, the long-task rule, applied;
+   see fix 1 for the 8-of-10 result and why the test stays quarantined.** Replace the wheel-to-second-frame median bound with
    what the specs state: no long task over 50 ms while the large cube scrolls (spec 0004 §16, spec
    0023's tiles row).
    - Collect `longtask` entries with a `PerformanceObserver` over the same 60 wheel steps and
@@ -251,7 +263,9 @@ locale write".
    - If a per-step time is still wanted, measure it against the same page's wheel-without-scroll
      floor and bound the difference by one frame (16.7 ms) at the median, with a CI multiplier per
      PLAN §6.
-   - Locally the difference is about 10 ms.
+   - Locally on Windows the difference is about 10 ms. The runner's floor is not known: the
+     quarantined test now records both harness controls as annotations, so the nightly quarantine
+     job reports the runner's own floor beside its steps.
    - The test stays quarantined until then.
 2. **acme-e2e-quarantine's continue-on-error**: the triage's premise was wrong, so no change. The
    job already has it, as client-e2e-quarantine does. A red quarantine job on flaky-only results is
@@ -260,7 +274,7 @@ locale write".
 
 ### Pivot scroll measurement
 
-Measured on this Windows machine:
+Measured on this Windows machine only; the runner's floor is not known (see fix 1, R1-4):
 - The showcase's production build (CI=1), chromium.
 - `--repeat-each 10 --retries 0 --workers 1`, 60 steps per run, read from the new annotation.
 
@@ -278,9 +292,12 @@ Reading:
   frame. So the harness floor is about 47 ms before the pivot does any work.
 - The large cube's own scroll work is about 10 ms a step (57 minus 47). That fits inside a frame,
   and the 0.95 quantile is well inside its 120 ms bound.
-- So the ~50 ms the runner measured is mostly the harness, not the scroll. The median bound of 50
-  leaves about 3 ms of margin over the floor, and the test failed 10 of 10 here on the median.
-- The bound has no margin. It is not that the scroll costs 50 ms.
+- On this machine the median bound of 50 leaves about 3 ms of margin over the floor, and the test
+  failed 10 of 10 here on the median. The bound has no margin here; the scroll does not cost 50 ms.
+- The runner's 50.7 ms median would fit the same reading if its floor is similar, but that is an
+  inference: its floor was not measured. A wheel the pivot does not take also skips the
+  scroller's own main-thread wheel handling, so that control prices the harness, not every cost
+  of a wheel the pivot does take.
 
 ### Tests run (all local, Windows)
 
@@ -337,3 +354,317 @@ median bound. That is the measurement above, and why it is quarantined.
 
 **PC-F239**: install-browsers.sh in Docker, five scenarios (above); `bash -n`; YAML parse of
 nightly-tier.yml.
+
+## Review 1
+
+Reviewed edb17ac4 by reading the diff, the touched specs and helpers, their callers, the app's
+`pagehide` listeners (TmLocaleWrite, TmPreferences, drafts, leader, tab bus, telemetry, page visits)
+and the nightly workflow. No build or test was run (D-424). Counts: 0 blocking, 1 major, 4 minor.
+
+Checked and found sound, so not raised:
+- PC-F241 cause. The "while it is held" pin fails on the old order and passes on the new one, and it
+  matches the code: writes stay with the worker (tm-api-wire.ts:14-26), so only an uncontrolled page
+  turns the abort into an offline failure that `TmLocaleWrite` queues and then sends from its
+  `pagehide` (tm-locale-write.ts:168). Every app `pagehide` listener is a non-capture listener on
+  `window`, so the init script's listener does run first. The switch is set only by
+  `leaveHeldWrites`, after `reportIfFailed`, so page-watch's synthetic `pagehide` and flows that hold
+  nothing are unaffected. Preferences' `visibilitychange` flush is an ordinary routed write: it is
+  either held and spliced, or caught by the abort route added before the splice. Every hold call
+  site checked holds before the navigation it acts on, including dashboard-geometry, whose
+  `openTenant` loads before the hold but whose language test navigates afterwards. "Before it was
+  sent" passes on the old release by design: it pins the quieting, and catches a regression of it
+  in about half of chromium-ar runs, which the notes state.
+- PC-F239. `set -o pipefail` keeps `install-deps | tee` honest. The parser handles `Err:N`,
+  `The repository '…'`, `Failed to fetch …/dists/` and `GPG error:`. Pool fetches and
+  `W: Some index files…` yield no source. A scheme-less (`mirror+file:`) URI and any file that
+  names `ubuntu.com` or `apt-mirrors.txt` are never set aside. The set-aside loop ends because a
+  renamed file no longer globs. The set-aside block has no `set -e` traps (every risky command is
+  in an `if` or `||`). The `EXIT` trap covers every exit after line 129. apt ignores the
+  `.disabled` suffix silently. Linux-only in CI, and the Linux block is skipped elsewhere, which
+  is acceptable. The cross-engine condition `!cancelled() && steps.publish.outcome == 'success'`
+  skips on a failed install (publish then `skipped`) and still runs after failed gates. Confirmed:
+  acme-e2e-quarantine has job-level `continue-on-error: true` (nightly-tier.yml:690), present since
+  8cbd4e1a (PC-F129), so that sub-item is already so.
+- PC-F240. `watchFrame` is armed after the submenu is open and Dark is visible, so the measured
+  frame is the one after the Dark click alone. The submenu's closing is asserted. The Arabic
+  "المظهر" matches strings-shell-ar.ts:127. The spec departure is D-526's (row 5 of 0027 §10.1).
+- PC-F244. Both are tagged `@quarantine` in the title, as the suite does. They are out of every
+  gated step (ci.yml:299/444, nightly-tier.yml:391/548/620) and run ten times in the quarantine
+  jobs. The Flaky rows exist (LEDGER). No budget changed.
+- PC-F245. The match is the substring Playwright's Chromium and Firefox rewrites both produce
+  ("Execution context was destroyed, most likely because of a navigation"), and WebKit's
+  "Execution context was destroyed." contains it. A closed page, a detached frame or a script
+  error are rethrown. Because `expect.poll` rethrows a generator's throw, the next read after a
+  close still ends the poll at once. Every poll site listed in the notes now reads "not yet". No
+  public surface changed (`ɵtmNavigationEnded` is not exported from public-api.ts), and the new
+  declarations carry TSDoc with no PC ids or plans/ paths.
+
+### Findings
+
+**R1-1 (major): `leaveHeldWrites` now runs two throwing calls before the aborts, so on a failed
+flow's error path the held writes are never aborted and the language restore is skipped.**
+- distributions/acme/test/Tellma.Distro.Acme.E2E/support/acme.ts:426-435. The old order put the
+  abort route and the held aborts first, before anything that could throw. Now
+  `page.evaluate(...)` (:426) and `page.goto('about:blank')` (:433) run first. Either can throw
+  on exactly the pages a failed test leaves behind:
+  - "Target crashed".
+  - "Execution context was destroyed", when the failed test left a navigation in flight (the
+    error PC-F245 is about).
+  - A goto timeout on a hung page.
+- The function then exits with `held` still paused and no abort route in place. By this helper's
+  own premise, "a write still paused when its page closes goes on to the server too", and the
+  fixture closes the page next.
+- In every language flow the release and the restore run in sequence with no `finally`:
+  - entity-language-switch.spec.ts:77→80.
+  - report-geometry.spec.ts:108-109 (`endFlow`).
+  - dashboard-geometry.spec.ts:233-234.
+
+  So a throwing release also skips `restoreLanguage`, and its new settle check never runs. That is
+  the PC-F241 cascade (the shared admin left in the other language for every later flow) on a
+  path this change opened.
+- Suggested fix:
+  - In `leaveHeldWrites`, wrap the quiet switch and the goto in `try { … } finally { add the abort
+    route; abort held.splice(0) }`.
+  - Make the switch's evaluate tolerant (`.catch(() => undefined)`). A document that a navigation
+    replaced has no queued write.
+  - In the three hooks, run `restoreLanguage` in a `finally` after the release.
+
+**R1-2 (minor): `restoreLanguage`'s fail-safe misses a late write that lands between the restore's
+POST and its read-back.**
+- distributions/acme/test/Tellma.Distro.Acme.E2E/support/shell.ts:432-450. Suppose the departed
+  page's write lands after `restore()`'s POST but before the poll reads the value back:
+  - The stored value is now the other language, and the poll at :437-440 reads it until the
+    expect timeout.
+  - The poll throws, and the second `restore()` at :448 is never reached.
+  - The flow fails, but the language stays changed for the flows after it.
+
+  That defeats the stated aim that "the flows after it start from the language this one found".
+  The window is narrow, a few ms after the POST, but it is the same kind of race that caused
+  PC-F241.
+- Suggested fix: on a failed read-back, re-post before failing. Either catch the first poll's
+  failure and run `restore()` once more before rethrowing, or poll a function that re-posts
+  whenever it reads the wrong value. Then keep the settle read.
+
+**R1-3 (minor): the `tmBootFacts` deviation says "No caller relies on it: every caller polls", which
+is not so.**
+- client/projects/core/tellma-core-testing/e2e/tm-app.ts:107-127, and the Deviations in the commit
+  message and the review file. About 18 call sites read the facts once, not in a poll:
+  - tm-app.ts:241, warmUp's `const { sub }`.
+  - launch.spec.ts:52, 156, 171, 208, 225, 260.
+  - session.spec.ts:102, 138, 148.
+  - automatic-entries.spec.ts:47, 76, 112.
+  - device-zone.spec.ts:238 (`sub!`).
+  - multi-tab.spec.ts:827.
+  - report-keyboard.spec.ts:68.
+  - attention.ts:631.
+  - smoke.spec.ts:64.
+- On a navigation race these now get `null`s instead of the clear "Execution context was
+  destroyed". None passes falsely, because each one expects a non-null value. But a failure now
+  surfaces somewhere misleading. warmUp:241 builds the partition `u:null/t1` and then spends its
+  whole 60 s on "the client store holds the launch documents". `sub!` turns into the string
+  `null`.
+- Suggested fix:
+  - Correct the deviation in the review file, and in any later commit message.
+  - Either accept the trade-off explicitly, or keep the "not yet" answer to the polls: an internal
+    variant for `warmUp`/`openTabs`/Acme polls, with `tmBootFacts` keeping its throw. Making
+    warmUp:241's read part of the poll before it would also remove the worst case.
+
+**R1-4 (minor): the pivot study puts this Windows machine's harness floor on the Linux runner.**
+- plans/platform-core/reviews/PC-FB24.md "Pivot scroll measurement" and Decision 1. The controls
+  are a sound method: the same loop without a wheel, and a wheel over a point the pivot does not
+  scroll. They isolate the scroll's own share (about 10 ms) on one machine.
+- But every figure is from local Windows, where the test's median is 57 ms. The runner's failing
+  median was 50.7 ms, so its floor is not known. "The ~50 ms the runner measured is mostly the
+  harness" is an inference, not a runner measurement.
+- One caveat on the control: a wheel the pivot does not scroll may skip the scroller's
+  main-thread wheel handling. That is fine for attributing cost to the pivot, but it makes "floor"
+  an upper estimate of pure harness time.
+- Suggested fix: say in Decision 1 that the floor was measured locally. If Ahmad wants runner
+  numbers before he decides, add the no-wheel control's per-step times as a second annotation in
+  the quarantined test, so the nightly quarantine job reports both. The longtask proposal stands
+  either way.
+
+**R1-5 (minor): the changed release helpers' nightly-only callers were neither run locally nor
+covered by the PR gate (PLAN §7.1 item 4).**
+- `leaveHeldWrites`/`quietDepartures` now sit under every `releaseUserWrites`/`closeHeld` flow,
+  about 25 specs. The local run covered six. The untagged callers will run in the integrate's PR
+  tier. The `@perf`/`@nightly` callers run only in the nightly:
+  - multi-tab.spec.ts:749's preference `@perf` flow.
+  - search-feedback.spec.ts.
+  - dashboard-feedback/axe/widths `@nightly` cases.
+  - shell-responsive.spec.ts's tagged case.
+
+  So the first proof for them would be platform-core's nightly, which is what PC-F240 and PC-F241
+  came from.
+- Suggested fix: run those callers locally (chromium, chromium-ar, `--grep "@perf|@nightly"` on
+  those files), or dispatch nightly-tier on pc/PC-FB24 (its acme jobs accept a workflow_dispatch
+  on pc/ branches) before integrating.
+
+Also noted, with no change needed now: `is_ubuntu_source` (install-browsers.sh:57-60) strips the
+port before the userinfo, so a `https://user:pass@x.ubuntu.com/…` URI parses its host as `user`.
+That is harmless today, because `apt_source_files` independently refuses any file that names
+`ubuntu.com`. Swapping the two `host=${host…}` lines would make the function correct on its own.
+
+### Responses
+
+All five findings and the "also noted" item are fixed in fix 1, below. R1-3 took the reviewer's
+second option: `tmBootFacts` throws again, and a new `tmPolledBootFacts` carries the "not yet"
+answer for polls.
+
+## Fix 1
+
+Changes per finding, then Ahmad's pivot ruling, then the checks. Everything ran locally, on
+Windows.
+
+### R1-1: a failed flow still aborts its held writes and restores the language
+
+- `leaveHeldWrites` (support/acme.ts): the failure report, the quiet switch and the goto run in a
+  `try`; the abort route and the held aborts run in its `finally`. The switch's evaluate and the
+  goto each swallow their own error, since a crashed, closed or navigating page has no queued
+  write left to quiet, and the abort route and each abort swallow theirs too, so one failure
+  cannot skip the next step.
+- The three language hooks run the restore in a `finally` after the release:
+  - entity-language-switch's `afterEach`.
+  - report-geometry's `endFlow`.
+  - dashboard-geometry's `afterEach`, which nests delete → release → restore so each step runs
+    however the one before it ends. Its `language` is now `undefined` until the flow reads it, so
+    a flow that failed before its read restores nothing rather than a stale value.
+- Other release→restore pairs: `restoreLanguage` has no other caller. language-errors aborts
+  locale writes on the shared administrator with no restore; it was checked and left as is,
+  since `warmUp` leaves its page under the service worker, which answers an aborted write with a
+  504 refusal, and a refusal is not requeued.
+- The pin: entity-language-switch's "a page that ends in the middle of its locale write" gained an
+  *after a crash* case (Chromium only). The page crashes (`chrome://crash`) with its write held,
+  then the release runs; the case expects every held write aborted and the stored language
+  unchanged over six reads.
+  - Against commit 1's `acme.ts` (an uncommitted revert, then restored): *after a crash* failed
+    4 of 4 on chromium and chromium-ar, "page.evaluate: Target crashed" thrown from
+    `leaveHeldWrites`, in the test and again in the `afterEach`.
+  - With the fix, all three moments, chromium and chromium-ar, `--repeat-each 5`: 30 of 30.
+
+### R1-2: `restoreLanguage` posts again when a late write lands first
+
+- `restoreLanguage` (support/shell.ts): when the first read-back poll fails, it reads the stored
+  value once more. If that is still the restored language, the poll's own error is rethrown.
+  Otherwise the other value is a late write: it is kept as `late`, as a write after the settle is.
+- Either way, a late write is posted over once more and polled back ("restored again"), and only
+  then does the flow fail, on "the stored language a write of this flow's pages left after the
+  restore, now put back". So the flow that leaked still fails by name, and the flows after it
+  start from the language it found.
+
+### R1-3: one-shot boot-fact reads fail at once again
+
+- `tmBootFacts` is back to commit 1's base: a plain `page.evaluate`, so a read that a navigation
+  ends throws ("Execution context was destroyed"). Its TSDoc says so and points polls to the new
+  `tmPolledBootFacts`.
+- `tmPolledBootFacts` (new public export of `@tellma/core-testing/e2e`) answers the "not yet"
+  facts while a navigation replaces the document, and rethrows any other error. It is used by the
+  polls only:
+  - `warmUp`'s first poll and `openTabs`' poll (tm-app.ts).
+  - Acme: support/details.ts, support/tabs.ts, device-zone's poll, keyboard-errors,
+    type-to-search, and session's two polls.
+- warmUp's one-shot `const { sub }` read, and the other one-shot sites the review listed, use
+  `tmBootFacts`, so they fail at once with the real error instead of a misleading wait.
+- The API golden (client/api/core-testing.e2e.api.md) gains the one line for `tmPolledBootFacts`;
+  read and approved.
+- The deviation text in "Deviations" above is corrected.
+
+### R1-4: the measured floor is local; the runner's is recorded
+
+- The PC-F244 text, Decision 1 and "Pivot scroll measurement" now say the 47 ms floor was
+  measured locally on Windows and that the runner's floor is not known, and give the control's
+  caveat.
+- The test records both controls as annotations ("harness floor, no input" and "harness floor, a
+  wheel the pivot does not take"), after the scroll so a page scroll cannot move them. The nightly
+  quarantine job therefore reports the runner's own floor beside its steps.
+
+### Ahmad's ruling on the pivot budget (PC-F244 (a)): option 1
+
+- client/e2e/specs/pivot.spec.ts: the test asserts that no long task over 50 ms runs while the
+  large cube scrolls (spec 0004 §16, spec 0023 §12's tiles row). It has no CI multiplier.
+  - A buffered `longtask` `PerformanceObserver` starts just before the first wheel; after the
+    last step settles, its pending records are taken, and only tasks that start from that mark
+    count (a buffered observer also hands over the page's load).
+  - The step times and both harness controls stay as annotations, for information only.
+  - The wheel-to-second-frame median and 0.95-quantile bounds are gone.
+  - Other engines: the test skips with the reason that `longtask` entries are Chromium's alone.
+    No fallback, since none would measure the same thing.
+- Result, chromium ×10, CI=1 (production build), `--retries 0 --workers 1`: **8 of 10 passed**.
+  One failure saw one long task, of 51 ms; the other saw six, of 70, 74, 52, 54, 54 and 64 ms
+  (its step times ran slow too: median 58 ms, max 107). So the quarantine stays, with the reason
+  in the test's comment.
+- **Product finding, with trace evidence.** A scratch copy of the test (not committed) traced 12
+  runs with Chromium's timeline categories. Tracing inflates the tasks, so it was used only to
+  attribute them, not to count them.
+  - Every long task over 50 ms on the renderer's main thread is one frame after a wheel step:
+    the framework's change detection in an animation-frame callback (the scheduler's callback in
+    the production main chunk), about 20 to 27 ms under tracing, then the frame's style, layout,
+    paint and pre-paint of the cube's newly rendered window (layout about 6 to 13 ms, paint
+    about 10 to 17 ms, style and pre-paint about 4 ms each).
+  - Untraced, 8 of 10 runs saw no long task at all, so the frame usually stays under 50 ms and
+    crosses it in some runs, by 1 to 24 ms.
+  - Candidate fix row: the large cube's scroll frame now and then exceeds the 50 ms long-task
+    budget (2 of 10 runs locally, up to 74 ms); cut its change-detection or render cost.
+- Per the ruling, the limit was not loosened.
+
+### R1-5: the changed helpers' nightly and perf callers, run locally
+
+- chromium and chromium-ar, `--grep "@perf|@nightly" --grep-invert @quarantine --retries 0
+  --workers 1`, on dashboard-axe, dashboard-feedback, dashboard-geometry, dashboard-widths,
+  expression-editor, multi-tab (its :592, :749, :946, :971 and :1013 cases), prefs-apply,
+  search-feedback and shell-responsive: those are every spec that calls `releaseUserWrites`,
+  `closeHeld` or `restoreLanguage` and has a `@perf` or `@nightly` case.
+  - 57 tests: 48 passed, 9 skipped, 0 failed.
+  - The 9 skips are dashboard-geometry's per-language cases skipping the other project's
+    language, in the spec itself.
+  - search-feedback's "Enter on the highlighted row…" is a declared `test.fail()` (a known gap)
+    and failed as expected on both projects; it counts among the passes.
+- The untagged callers that changed behaviour, on top of the touched specs: page-watch,
+  view-toggle (`closeHeld`) and shell-feedback, chromium and chromium-ar `--repeat-each 3`:
+  60 of 60 passed.
+- No failure in these runs was caused by the change, and none needed a candidate row.
+
+### Also noted: `is_ubuntu_source`'s credential URIs
+
+- A one-line change, so fixed: the userinfo is stripped before the port
+  (eng/playwright-browsers/install-browsers.sh). `https://user:pass@x.ubuntu.com/…` now parses as
+  Ubuntu, and `https://evil.com/…` still as third-party (checked with a small harness); `bash -n`
+  passes.
+
+### Checks
+
+**Acme E2E**
+- Lint (prettier check): pass. Typecheck: pass.
+
+**Client**
+- `pnpm run lint`, `pnpm run typecheck`, `pnpm run typecheck:emitted`: pass.
+- `pnpm run api:check`: drift on core-testing.e2e.api.md, the one `tmPolledBootFacts` line; read,
+  then `pnpm run api:approve`.
+- `pnpm exec ng test core-testing`: 12 files, 83 tests, pass.
+- Prettier on the changed client files: the changed lines match. pivot.spec.ts is still not
+  prettier-clean outside them, as at HEAD.
+
+**Touched Acme specs**, chromium and chromium-ar, `--repeat-each 3 --retries 0 --workers 1
+--grep-invert "@quarantine|@nightly|@perf"`: entity-language-switch, report-geometry,
+dashboard-geometry, device-zone, keyboard-errors, type-to-search, session.
+- 198 tests: 176 passed, 21 skipped (in the specs themselves), 1 failed.
+- The passes include dashboard-geometry's "the page's header keeps its rows…", a declared
+  `test.fail()` (the open title-row shift), which failed as expected 6 of 6.
+- **The one failure**: dashboard-geometry "the tiles keep their boxes across the skeleton, the
+  data, a silent refresh and two failures, with no shift", chromium, third repeat: "after the
+  data: the page shifted", a 0.0000132 shift at 1,373 ms, the attention rows' end spans widening
+  from 56 to 63 px (`span.tm-attention-row__end`).
+  - The assertion and the shift are in the test body, at the data's landing; fix 1 changed only
+    the hooks around it.
+  - The same case on commit 1's base specs and support (6c235b7d, a temporary checkout, then
+    restored byte for byte), chromium and chromium-ar ×3: 6 of 6 passed. So 1 in 12 runs overall,
+    not tied to either version.
+  - Candidate fix row: dashboard-geometry's tile-boxes case sees, now and then, a tiny shift
+    when the attention rows' end text widens after the data lands.
+
+**Not run, and why**
+- `lint:test`, the Acme unit tests, size:check, the Acme Release build, and dotnet: nothing they
+  cover changed.
+
+**Environment**: every Acme run used `TELLMA_E2E_SQL=container` (a fresh SQL Server container per
+run) and the slot's built Acme client. No database was dropped.

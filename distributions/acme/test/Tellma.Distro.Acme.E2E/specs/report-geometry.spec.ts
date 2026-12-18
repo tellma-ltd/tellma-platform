@@ -99,14 +99,17 @@ async function openPivot(page: Page): Promise<Measured> {
  * Ends a flow: releases its held user writes and closes its page, then puts
  * the shared administrator's stored language back and reads it back, so a
  * locale write that got past the held routes as the page left cannot
- * outlive the flow.
+ * outlive the flow. The language goes back however the release ends.
  *
  * @param page - The flow's page.
  * @param language - The stored language as the flow found it.
  */
 async function endFlow(page: Page, language: string | null): Promise<void> {
-  await releaseUserWrites(page);
-  await restoreLanguage(page.context(), language);
+  try {
+    await releaseUserWrites(page);
+  } finally {
+    await restoreLanguage(page.context(), language);
+  }
 }
 
 test.describe('report geometry', () => {

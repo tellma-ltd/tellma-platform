@@ -56,8 +56,8 @@ is_ubuntu_source() {
   [[ $1 == *://* ]] || return 0
   host=${1#*://}
   host=${host%%/*}
-  host=${host%%:*}
   host=${host##*@}
+  host=${host%%:*}
   [[ $host == ubuntu.com || $host == *.ubuntu.com ]]
 }
 

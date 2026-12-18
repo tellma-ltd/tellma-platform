@@ -161,6 +161,9 @@ export interface TmPageWatch {
 }
 
 // @public
+export function tmPolledBootFacts(page: Page): Promise<TmBootFacts>;
+
+// @public
 export function tmProblemResponse(problem: TmFakeProblem): {
     readonly status: number;
     readonly headers: Readonly<Record<string, string>>;
