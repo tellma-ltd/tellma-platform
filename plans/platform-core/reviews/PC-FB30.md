@@ -479,3 +479,38 @@ leaves out specs that cover the changed path.**
 - R1-3: fixed. Deviation 4 now states the async and part-loading consequences for 0024 §3.6's unbuilt startup check; `tmCheckAppConfig` takes a fifth argument `{ skipLazyParts: true }` that calls no `lazy` and checks the eager members only (test added; API report approved); recorded under WATCHLIST 0024's §3.6 item; core README updated.
 - R1-4: fixed. `TmAppDeclarations.entities`'s TSDoc says an entity with a lazy part holds its eager members and a `lazy` here, and points to `TmEntities.declaration()` after `TmEntities.load()`; the token's example reads `section`.
 - R1-5: fixed. New `TmEntities` test: a part rejects once (load rejects, `loaded()` false, declaration eager), then the next `load()` resolves with the whole declaration. `docs:build` OK. Acme Release rebuilt (initialJs 243.71, corePrimaryFirstFrame 55.60, 0 warnings); entities-load, search-page, outgoing-emails and users on chromium and chromium-ar 40/40 (--retries 0, --workers 1); centers:34 as the first test, chromium, --repeat-each 5: 5/5 (6.2, 5.6, 5.0, 5.5, 4.9 s per test; the test logs no tree time). Also: lint, typecheck, build, api:check (approved), size:check OK (@tellma/core 57.10, ./config-check 4.92 of 5), ng test core 4956/4957 with one timing failure in tm-search-host (bar minimum time, under the parallel build) that passed 148/148 rerun alone.
+
+## Integrate
+
+Follower behind PC-FB29 (D-552). Merged origin/platform-core c25b1ad78587928eb778b823a2d0e15da1bc96de
+(d3822c9c) and then origin/pc/PC-FB29 4923b68ce277070fe553a605602267f569744b41 (bc9ce294). Both merges
+were clean, with no textual conflicts. Checked for semantic overlap with lazy declarations: the only
+client library change on the other side is the permission picker's group `key`
+(tm-permission-editors.ts, tm-role-permissions.ts), which reads no entity declaration. The Acme
+client gains `echarts` as a dependency (lockfile already up to date, `pnpm install --frozen-lockfile`
+a no-op). No budget, README, warm-launch.spec or ci.yml line needed reconciling.
+
+Checks on the merged tree:
+
+| Check | Result |
+|---|---|
+| lint, typecheck, typecheck:emitted | pass |
+| lint:test | 618/618 |
+| build, api:check | pass (no drift) |
+| size:check | OK: @tellma/core 57.10, tm-core-entity-parts 2.06, ./config-check 4.92, tm-gl-center-part 0.16 |
+| ng test core: entity, declarations, config-check, admin roles, routes (route host) | 17 files, 358/358 |
+| Acme Release build | initialJs 243.70, corePrimaryFirstFrame 55.60, searchRoute 120.92, detailsRoute 92.41, workerShell 1440.95 (276 files), 0 warnings |
+| Acme E2E lint, typecheck | pass |
+| e2e chromium + chromium-ar (--retries 0 --workers 1): entities-load, search-page, admin-keyboard :281, recovery-reload | 18/18 |
+| e2e chromium: warm launch, report pages | 4/4 |
+| e2e chromium: centers:34 first, --repeat-each 3 | 1/3 |
+
+centers:34: repetitions 1 and 2 failed at `expect(grid).toBeVisible()` (5 s). Each repetition is a
+cold boot with the worker's first install.
+- In repetition 1 the column headers (from the lazy part) had drawn. Seven chunks were requested at
+  2.9-3.6 s and were still unanswered at 7.4 s while the worker installed. Among them were the search
+  page's tree-grid chunks (tm-search-tree-part, tm-search-tree-grid, tm-tree-grid). None of the seven
+  is an entity-part chunk.
+- In repetition 2 the tree with ACME had drawn by the page watch at 6.67 s, just past the bound.
+The client bytes are those the fix1 run tested (5/5, 4.9-6.2 s), so this is the D-557 cold-start
+borderline. It does not settle whether the parts' fetches eat into the margin.
