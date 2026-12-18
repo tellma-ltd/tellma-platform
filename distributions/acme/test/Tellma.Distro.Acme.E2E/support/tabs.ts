@@ -17,7 +17,7 @@ import {
   chromium,
   expect,
 } from '@playwright/test';
-import { tmBootFacts, tmCspWatch, type TmCspWatch } from '@tellma/core-testing/e2e';
+import { tmCspWatch, type TmCspWatch, tmPolledBootFacts } from '@tellma/core-testing/e2e';
 
 // The facts the flows over several tabs share (spec 0025 §7, §8): the hub
 // connections each tab opens, the hub lock that decides which tab leads,
@@ -114,7 +114,7 @@ export async function openTab(
   const page = await context.newPage();
   const hub = watchHub(page, tenantId);
   await page.goto(url);
-  await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
+  await expect.poll(async () => (await tmPolledBootFacts(page)).state).toBe('run');
   return { page, hub };
 }
 

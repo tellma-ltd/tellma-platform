@@ -407,7 +407,10 @@ test.describe('report keyboard', () => {
     await reportSettled(page);
   });
 
-  test('a text and a Guid parameter are set from their keys', async ({ page }) => {
+  // Quarantined: on the Windows runner, in chromium-ar, a chunk the service worker answered for the
+  // saved report's page failed with net::ERR_ABORTED before any answer began (a Chromium
+  // service-worker bug), and the page showed the offline view.
+  test('a text and a Guid parameter are set from their keys @quarantine', async ({ page }) => {
     const id = await saveReport(page, client, {
       title: freshTitle('Keyboard text'),
       root: 'acme.SalesInvoiceLine',

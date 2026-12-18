@@ -70,8 +70,8 @@ let saved: StoredDashboard | null = null;
 /** The `Tellma-Client` header the app sends. */
 let client = '';
 
-/** The shared administrator's stored language as the flow found it. */
-let language: string | null = null;
+/** The shared administrator's stored language as the flow found it; `undefined` until it is read. */
+let language: string | null | undefined;
 
 /**
  * The tiles' boxes.
@@ -218,20 +218,33 @@ function columnAndBand(
 
 test.describe('the dashboard geometry', () => {
   test.beforeEach(async ({ page, cast }) => {
+    // Unread until this flow reads it, so a failed read restores nothing.
+    language = undefined;
     client = await openTenant(page, cast.admin);
     language = await storedLanguage(page.context());
     await holdUserWrites(page.context());
     saved = await saveSalesOverview(page, client, { refreshMinutes: 1 });
   });
 
+  // Each step runs however the one before it ends: the held writes are released and the language
+  // goes back even when the delete or the release fails.
   test.afterEach(async ({ page }) => {
-    if (saved !== null && !page.isClosed()) {
-      await deleteDashboards(page, client, [saved.id]);
-      saved = null;
-    }
-    if (!page.isClosed()) {
-      await releaseUserWrites(page);
-      await restoreLanguage(page.context(), language);
+    const context = page.context();
+    try {
+      if (saved !== null && !page.isClosed()) {
+        await deleteDashboards(page, client, [saved.id]);
+        saved = null;
+      }
+    } finally {
+      try {
+        if (!page.isClosed()) {
+          await releaseUserWrites(page);
+        }
+      } finally {
+        if (language !== undefined) {
+          await restoreLanguage(context, language);
+        }
+      }
     }
   });
 

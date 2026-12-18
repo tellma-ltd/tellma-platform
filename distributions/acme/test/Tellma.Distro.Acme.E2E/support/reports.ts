@@ -298,6 +298,27 @@ export async function stickyCount(page: Page): Promise<number> {
 const NATIVE_NAMES: Readonly<Record<AcmeLanguage, string>> = { en: 'English', ar: 'العربية' };
 
 /**
+ * Chooses the other language in the session menu's language submenu, and
+ * returns once the click has landed, before the page reads it and before
+ * the app sends the change. Hold the user's writes first
+ * (`holdUserWrites`), so the shared principal's stored language never
+ * changes.
+ *
+ * @param page - The page.
+ * @param from - The language the page reads now.
+ * @param to - The other language.
+ */
+export async function chooseLanguage(
+  page: Page,
+  from: AcmeLanguage,
+  to: AcmeLanguage,
+): Promise<void> {
+  const menu = await openSessionMenu(page, from);
+  await menu.getByRole('menuitem', { name: new RegExp(`^${SHELL_TEXT[from].language}`) }).click();
+  await page.getByRole('menuitemradio', { name: NATIVE_NAMES[to] }).click();
+}
+
+/**
  * Switches the app's language through the session menu, and waits until the
  * page reads it. Hold the user's writes first (`holdUserWrites`), so the
  * shared principal's stored language never changes, and put it back once the
@@ -312,9 +333,7 @@ export async function switchLanguage(
   from: AcmeLanguage,
   to: AcmeLanguage,
 ): Promise<void> {
-  const menu = await openSessionMenu(page, from);
-  await menu.getByRole('menuitem', { name: new RegExp(`^${SHELL_TEXT[from].language}`) }).click();
-  await page.getByRole('menuitemradio', { name: NATIVE_NAMES[to] }).click();
+  await chooseLanguage(page, from, to);
   // The switch re-renders the whole app in the other language: on a busy machine, a while.
   await expect(page.locator('html')).toHaveAttribute('lang', to, { timeout: 15_000 });
   await expect(sessionButton(page, to)).toBeVisible({ timeout: 15_000 });
