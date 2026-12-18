@@ -20,8 +20,10 @@ import { storyUrl, type StoryUrlOptions } from '../support/story-map';
 // file's baselines are first committed its comparisons are skipped, so a run
 // with none never writes one in place nor fails for want of one; once any
 // is committed, a missing one fails its comparison like a changed one. The
-// specs are tagged @visual, which the PR tier leaves out: they compare in
-// the nightly tier.
+// baselines are the Linux runner's only (Playwright names them per platform),
+// so on any other platform the comparisons are skipped too. The specs are
+// tagged @visual, which the PR tier leaves out: they compare in the nightly
+// tier.
 
 /** The chart story's plots, one per type, by their test ids' suffixes. */
 const CHART_TYPES = ['column', 'bar', 'line', 'area', 'pie', 'doughnut'] as const;
@@ -41,7 +43,8 @@ test.use({ deviceScaleFactor: 1, viewport: { width: 1280, height: 900 } });
  * tier's dispatch writes them on CI, and until they are first committed a
  * run must neither write one nor fail for want of one. Once the file's
  * baseline folder holds any file, a missing baseline is not skipped: a
- * renamed or deleted one fails its comparison.
+ * renamed or deleted one fails its comparison. It also skips the comparison
+ * on any platform but Linux, whose baselines are never committed.
  *
  * @param testInfo - The test's info.
  * @param name - The screenshot's name.
@@ -55,6 +58,14 @@ function needBaseline(testInfo: TestInfo, name: string): void {
   test.skip(
     !updating && none,
     `No baselines for this file yet: the nightly tier's "Visual baselines" dispatch generates them.`,
+  );
+  // The baselines are generated on CI's Linux runner only, and Playwright looks
+  // for a platform's own (a "-win32" or "-darwin" name elsewhere), which is
+  // never committed: rendering differs by platform, so a comparison off Linux
+  // would fail for want of a baseline no change of the developer's caused.
+  test.skip(
+    !updating && process.platform !== 'linux',
+    `The baselines are CI's Linux runner's: the comparison runs on Linux only.`,
   );
 }
 

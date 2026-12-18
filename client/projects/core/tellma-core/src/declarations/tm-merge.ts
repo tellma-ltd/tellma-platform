@@ -152,14 +152,15 @@ function setMembers(value: object): string[] {
 
 /**
  * The declaration a `lazy` part loaded: the value itself, or a module's
- * default export.
+ * default export. A value that is no object (`null`, `undefined` or a
+ * primitive) is answered as it is, so the caller can report it.
  *
  * @param loaded - What the part's `lazy` resolved to.
- * @returns The declaration of the lazy members, or `undefined` for a part without `lazy`.
+ * @returns The declaration of the lazy members, or the value itself when it is no object.
  */
-export function ɵtmLazyDeclaration(loaded: unknown): Readonly<Record<string, unknown>> | undefined {
-  const value = loaded as Readonly<Record<string, unknown>> | undefined;
-  return value !== undefined && 'default' in value ? (value['default'] as Readonly<Record<string, unknown>>) : value;
+export function ɵtmLazyDeclaration(loaded: unknown): unknown {
+  // Only an object can carry a `default` export: `in` throws on `null` and on primitives.
+  return typeof loaded === 'object' && loaded !== null && 'default' in loaded ? (loaded as { readonly default: unknown }).default : loaded;
 }
 
 /**
@@ -177,9 +178,10 @@ function wholeDeclaration(parts: readonly TmEntityDeclaration[]): () => Promise<
     const whole: Record<string, unknown> = {};
     parts.forEach((part, index) => {
       for (const source of [part, ɵtmLazyDeclaration(loaded[index])]) {
-        if (source !== undefined) {
+        // A part without `lazy` loads `undefined`; one that loads no object adds nothing (the config check reports it).
+        if (typeof source === 'object' && source !== null) {
           for (const member of setMembers(source)) {
-            whole[member] = source[member];
+            whole[member] = (source as Readonly<Record<string, unknown>>)[member];
           }
         }
       }

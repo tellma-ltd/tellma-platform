@@ -24,7 +24,10 @@ import { tmCheckEntityDeclaration, TmPathResolver } from './tm-entity-checks';
 // calendars, string packs, paths, sections, coded reports, settings tabs,
 // widget types, entity declarations and label fallbacks. It reads the config
 // as plain data and calls no lazy member but the entity declarations' `lazy`
-// parts (spec 0029 §3), whose members it checks like the eager ones.
+// parts (spec 0029 §3), whose members it checks like the eager ones. A
+// caller at an app's startup can skip those parts, so the check fetches none
+// of the chunks the first frame leaves out (the startup check of 0024 §3.6 is
+// not built yet).
 
 /** The calendars the platform ships an entry point for. */
 const PLATFORM_CALENDARS: ReadonlySet<string> = new Set(['gc', 'uq', 'et']);
@@ -50,6 +53,18 @@ const CLIENT_STRING_SCOPES = ['tm.', 'tmUi.'] as const;
  * part has no `lazy` of its own.
  */
 const EAGER_ENTITY_MEMBERS: ReadonlySet<string> = new Set(['section', 'order', 'icon', 'synonymsKey', 'visibleWhen', 'details', 'search', 'lazy']);
+
+/** How {@link tmCheckAppConfig} runs. */
+export interface TmCheckAppConfigOptions {
+  /**
+   * Whether to leave the entity declarations' `lazy` parts unloaded: no
+   * part's chunk is fetched, and only the eager members are checked. A check
+   * that runs while an app starts sets it, so that it fetches none of the
+   * chunks the app's first frame leaves out. By default every part is loaded
+   * and checked, as the build does.
+   */
+  readonly skipLazyParts?: boolean;
+}
 
 /** What every check reads, gathered once. */
 interface CheckContext {
@@ -361,8 +376,10 @@ interface WholeEntity {
  */
 function lazyMembers(context: CheckContext, name: string, feature: string, loaded: unknown): Readonly<Record<string, unknown>> {
   const key = `entity:${name}`;
-  const part = ɵtmLazyDeclaration(loaded);
-  if (typeof part !== 'object' || part === null || typeof part['name'] !== 'string') {
+  const value = ɵtmLazyDeclaration(loaded);
+  // A part must load a declaration: an object (`null` and primitives are not) with a string `name`.
+  const part = typeof value === 'object' && value !== null ? (value as Readonly<Record<string, unknown>>) : undefined;
+  if (part === undefined || typeof part['name'] !== 'string') {
     context.report('invalid-lazy-declaration', key, feature, { reason: 'not-a-declaration' });
     return {};
   }
@@ -391,13 +408,17 @@ function lazyMembers(context: CheckContext, name: string, feature: string, loade
  * no declaration of its entity, is reported and joins nothing.
  *
  * @param context - The check's context.
+ * @param skipLazyParts - Whether to leave the lazy parts unloaded and fold the eager members only.
  * @returns The whole declarations, by the entity's name.
  */
-async function loadWholeEntities(context: CheckContext): Promise<ReadonlyMap<string, WholeEntity>> {
+async function loadWholeEntities(context: CheckContext, skipLazyParts: boolean): Promise<ReadonlyMap<string, WholeEntity>> {
   const whole = new Map<string, WholeEntity>();
   for (const [name, parts] of context.merge.entityParts) {
     // --- The entity's parts load at once (a `lazy` that is no function rejects); their problems are reported in feature order ---
-    const loaded = await Promise.allSettled(parts.map(async ([, part]) => (part['lazy'] as (() => Promise<unknown>) | undefined)?.()));
+    // When the lazy parts are skipped, none is called: each settles as a part without `lazy` would.
+    const loaded = await Promise.allSettled(
+      parts.map(async ([, part]) => (skipLazyParts ? undefined : (part['lazy'] as (() => Promise<unknown>) | undefined)?.())),
+    );
 
     // --- The parts folded in feature order, each member's origin its last setter ---
     const members: Record<string, unknown> = {};
@@ -408,7 +429,7 @@ async function loadWholeEntities(context: CheckContext): Promise<ReadonlyMap<str
       if (outcome.status === 'rejected') {
         const error = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
         context.report('invalid-lazy-declaration', `entity:${name}`, feature, { reason: 'load-failed', error });
-      } else if (part['lazy'] !== undefined) {
+      } else if (!skipLazyParts && part['lazy'] !== undefined) {
         lazy = lazyMembers(context, name, feature, outcome.value);
       }
       for (const source of [part as Readonly<Record<string, unknown>>, lazy]) {
@@ -499,8 +520,8 @@ function checkLabels(context: CheckContext, entities: TmEntitiesChunk): void {
  * the page paths, the server facts every declaration names, the entity
  * declarations and the label fallbacks. It reads the config as plain data:
  * nothing is instantiated, and no lazy member is called but the entity
- * declarations' `lazy` parts, which load as the app loads them; so it runs
- * in Node.
+ * declarations' `lazy` parts, which load as the app loads them (unless
+ * `options.skipLazyParts` leaves them unloaded); so it runs in Node.
  *
  * Every problem but `label-missing` is an error; `label-missing` is a
  * warning that prints and passes.
@@ -510,6 +531,7 @@ function checkLabels(context: CheckContext, entities: TmEntitiesChunk): void {
  * @param entities - The Entities chunk.
  * @param strings - The loaded string packs by language, when the caller has
  * them; their keys are checked against the client string scopes.
+ * @param options - How the check runs; by default it loads and checks every lazy part.
  * @returns Every problem, merge problems first; empty when the config is sound.
  *
  * @example
@@ -523,6 +545,7 @@ export async function tmCheckAppConfig(
   metadata: TmClientMetadata,
   entities: TmEntitiesChunk,
   strings: Readonly<Record<string, Readonly<Record<string, string>>>> = {},
+  options: TmCheckAppConfigOptions = {},
 ): Promise<readonly TmConfigProblem[]> {
   const problems: TmConfigProblem[] = [];
   const merge = ɵtmMergeAppDeclarations(config.features, metadata);
@@ -543,7 +566,7 @@ export async function tmCheckAppConfig(
   checkSections(context);
   checkReportSources(context);
   checkServerKeys(context);
-  checkEntities(context, entities, await loadWholeEntities(context));
+  checkEntities(context, entities, await loadWholeEntities(context, options.skipLazyParts === true));
   checkLabels(context, entities);
   return Object.freeze(problems);
 }

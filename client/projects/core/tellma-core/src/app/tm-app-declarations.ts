@@ -21,7 +21,15 @@ import type { TmCodedReportMetadata, TmCodedReportPatch } from '../reports/tm-co
 
 /** Every declaration of every feature, merged and with `hide` applied. */
 export interface TmAppDeclarations {
-  /** The declared entities, by name, in feature order. */
+  /**
+   * The declared entities, by name, in feature order. An entity whose
+   * declaration or overrides have a `lazy` part holds only its eager
+   * members here (the ones the launcher and the routes read, such as
+   * `section`, `details` and `search`) and a `lazy` that loads the whole
+   * declaration; its other members, such as `columns`, are absent. To read
+   * the whole declaration, call `TmEntities.declaration()` once
+   * `TmEntities.load()` has settled.
+   */
   readonly entities: ReadonlyMap<string, TmEntityDeclaration>;
   /** The pages, in feature order. */
   readonly pages: readonly TmPageDeclaration[];
@@ -56,7 +64,8 @@ export interface TmAppDeclarations {
  * @example
  * ```ts
  * const declarations = inject(TM_APP_DECLARATIONS);
- * const customers = declarations.entities.get('acme.Customer');
+ * // A launcher member, which every declaration holds eagerly.
+ * const section = declarations.entities.get('acme.Customer')?.section;
  * ```
  */
 export const TM_APP_DECLARATIONS = new InjectionToken<TmAppDeclarations>('TM_APP_DECLARATIONS');

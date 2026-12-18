@@ -193,6 +193,12 @@ host's import and the distribution's layouts.
    - `tmCheckAppConfig` returns a promise, and it calls the entities' `lazy` members, which the
      spec says it never calls.
    - The new problem code is `invalid-lazy-declaration`.
+   - (fix1) The startup check §3.6 also describes is not built. Whoever builds it inherits two
+     constraints: a development boot initializer cannot throw `TmConfigError` synchronously on
+     the async result, and a check that loads the parts would fetch at boot the chunks this item
+     moved out of the first frame. So `tmCheckAppConfig` takes a fifth argument,
+     `{ skipLazyParts: true }`, which leaves the parts unloaded and checks the eager members
+     only; the build keeps checking every part. Recorded under WATCHLIST 0024's §3.6 item.
 5. **Spec 0024 §2.1:** `tm/lazy-layouts` also covers `lazy`.
 6. **Spec 0032 §3 and §6 (with 0028 §10, 0034 §2.3, 0035 §12.1 and 0026 §12.5, whose
    declarations moved the same way):** the stock declarations are split into an eager part and a
@@ -298,3 +304,178 @@ on chromium and chromium-ar:
     passed". It is a pinned known shift (Preview registering late) that did not occur this time. In
     the `--repeat-each 2` rerun, it failed as pinned 4 of 4.
 - **The @visual specs**: as described under PC-F188.
+
+## Review 1
+
+Reviewed commit 60cb7046 against base bf16fe74 by reading the diff, the tests, the specs and the
+implementer's logs in the orchestrator scratchpad. Per D-424 nothing was built or run. The pc/PC-FB30
+CI runs for this commit (50302010322) and its base were skipped, so there is no CI run to cite.
+Where a claim can only be settled by a run, the finding says so.
+
+What was checked and holds (no finding):
+
+- **Merge and override order.** `wholeDeclaration` (tm-merge.ts:174-190) and `loadWholeEntities`
+  (tm-check-app-config.ts:396-424) fold the same way: feature order, each part's eager members then
+  its lazy ones, every member replaced whole. That matches `#apply`, which is shallow too, so
+  `picker` and `actions` stay "replaced whole". Cases written out, for features F1 before F2
+  setting member M:
+  - F1 eager, F2 eager: F2 wins, as before.
+  - F1 eager, F2 lazy: F2 wins (after load).
+  - F1 lazy, F2 eager: F2 wins. Before load the eager map shows F2's value too.
+  - F1 lazy, F2 lazy: F2 wins.
+  - The same part sets M eagerly and lazily: the lazy value wins, silently. For an eager-only
+    member, the config check reports `invalid-lazy-declaration`.
+  - Origins agree: the check records the last setter per member, the same rule as `merge.origin`.
+    Its folds leave out an eager-only member a lazy part sets, while the runtime keeps it. That
+    case is a build error, so the difference never ships.
+  - A dangling or duplicate declaration never enters `#entityParts`. Entities are never removed
+    from `#entities` (`hide` keeps declarations), so `#result`'s spread of `entities.get(name)!`
+    is safe.
+- **Readers of moved members.** Every reader of `columns`, `tabs`, `filters`, `orderBy`, `tile`,
+  `badges`, `actions`, `picker`, `rowLink`, `pageActions`, `clone`, `validate`, `embeds`,
+  `volatile` and `emptyKey` sits in `/search`, `/details`, `/entity`, `/entity-editing` or the
+  search picker page. Each runs after `TmEntities.load()`, through `declaration()` or a model
+  descriptor. The primary, `/shell`, `/attention`, `/attention-rows` and `/dashboards` read only
+  `section`, `order`, `icon`, `synonymsKey`, `visibleWhen`, `details` and `search`. All of these
+  stayed eager in every moved declaration. The model is built after `#whole` is set
+  (tm-entities.ts:175-184), so no descriptor ever carries the eager declaration once loaded.
+- **Before the Core metadata.** `#loadWhole()` injects `TM_APP_DECLARATIONS` inside `load()`. Every
+  `load()` caller (route host, display names, zone check, URL preloads, pickers, the admin and
+  dashboard pages) runs after the first render, and the boot loads the Core chunk before that. So
+  the token cannot be poisoned, and `summary()` already needs the chunk at the same moment.
+- **TmUrls before the load.** The only pre-load callers passing a tab pass a non-default one
+  (`core.Job` `mine`, `core.Assignment` `by-me`). `list()` never prints `cols`. URLs do not change.
+- **Lazy-part failure.** A rejected part rejects `load()`, which resets `#load` and retries on the
+  next call, the same path as a failed Entities chunk. The route host passes the error to
+  `tmChunkFailure`. A failed `import()` of a part is the same error class as the model chunk's, so
+  the offline view, Try again and the guarded recovery reload apply unchanged.
+- **First frame.** The skeleton still draws before the route host's awaits. The three part chunks
+  join the `Promise.all` beside the Entities JSON and the model chunk (2.18 KB, against the core
+  parts' 2.10), so they do not lengthen the critical path unless connections queue. On a cold
+  first launch with the worker's first install filling the connection pool, three more requests
+  may queue. That matches the implementer's page watch and cannot be settled without the CI run;
+  D-557's ruling stands (the 5 s bound is not loosened). Nothing the shell or the launcher draws
+  is behind a new chunk.
+- **API change and deviations.** All six are necessary. Acme's own declarations were 695 B of the
+  initial set, so a platform-internal form for the stock declarations alone would have left
+  most of D-491's problem in place. The public `lazy` member is the minimal additive form. An
+  async check is the price of checking lazy members at build time; the alternative (a sync check
+  that skips them) would lose `unknown-path` and `unknown-action` on every moved member. See R1-3
+  for one consequence the deviation list leaves out. The ARCHITECTURE.md edit describes the code
+  accurately.
+- **Measurements.** Checked against the logs: the Acme Release build (PC-FB30-acme-build2.log:
+  initialJs 243.71, searchRoute 120.92, detailsRoute 92.40, workerShell 1440.83/276 files,
+  corePrimaryFirstFrame 55.60, 0 warnings, "Checking the sources" passed) against the base
+  (PC-FB30-baseline-build.keep.log: 245.14, 56.86). size:check (PC-FB30-size4.log): @tellma/core
+  57.18, cap 57.08, tm-core-entity-parts 2.06, module-gl 0.47, tm-gl-center-part 0.16,
+  ./config-check 4.89; "bundle-size gate OK". Each part is a one-file chunk in Acme (2.10, 0.17,
+  0.49). ng test core 4954/4954 (PC-FB30-core-test2.log).
+- **./config-check raise.** Justified under D-031. The entry point runs in Node at build time (the
+  spec's development startup check is not built), so it reaches no user. +0.56 KB for about 90
+  lines with four messages is plausible. It is this ceiling's first raise.
+- **PC-F188.** All 24 names follow Playwright's default template for the `chromium` project on
+  Linux (`specs/report-visual.spec.ts-snapshots/<arg>-chromium-linux.png`; the config sets no
+  `snapshotPathTemplate`). There are 6 chart types and 2 pivot states, each in 3 looks. No
+  `-win32` or other file was committed, and all 24 hashes differ. I opened chart-doughnut-dark,
+  chart-bar-light, chart-bar-rtl, chart-column-rtl and pivot-collapsed-rtl. Each is a real render,
+  and the RTL ones are unmirrored, as spec 0034 §7.6 asks. The renderers and the showcase are
+  unchanged on platform-core since the dispatch's base. The nightly job that wrote them ran the
+  comparison right after and passed, so they are stable run to run on that runner.
+
+### Findings
+
+**R1-1 (major): committing Linux-only baselines turns the @visual specs from skipped to 24
+failures on every non-Linux machine.**
+- Where: `client/e2e/specs/report-visual.spec.ts:49-58` (`needBaseline`), together with the 24 new
+  `*-chromium-linux.png` files.
+- `needBaseline` skips only while the snapshot folder is empty. Once the folder holds any file,
+  Playwright looks for `<name>-chromium-win32.png` on Windows (or `-darwin` on macOS), finds none,
+  and fails. The implementer's own run shows it (PC-FB30-visual.log: "A snapshot doesn't exist at
+  …-chromium-win32.png", 24 of 24).
+- Failure scenario: a developer or agent on Windows runs the showcase suite as the config tells
+  them to (`pnpm run e2e`, which passes no grep), or the nightly-tier invocation (`--grep
+  "@nightly|@cross-engine|@perf|@visual"`). They get 24 red tests that no change of theirs caused,
+  and that no baseline can fix (the file says baselines are never generated on a developer's
+  machine). CI is unaffected: the PR tier excludes @visual, and the nightly runs on Linux. This
+  breaks AGENTS.md's "build and run on both Windows and Linux" and PLAN §7.1 item 5.
+- Suggested fix: in `needBaseline`, also skip, when not updating, if `process.platform !==
+  'linux'`, with a message that the baselines are the Linux runner's. Keep the empty-folder rule.
+  Run the @visual specs on Windows once to see 24 skipped.
+
+**R1-2 (minor): `ɵtmLazyDeclaration` throws on `null` or a primitive, so the config check's guard
+for that case cannot be reached.**
+- Where: `client/projects/core/tellma-core/src/declarations/tm-merge.ts:160-163`; its caller
+  `config-check/src/tm-check-app-config.ts:364-365`.
+- `'default' in value` throws a `TypeError` when `value` is `null`, a string or a number. In
+  `loadWholeEntities` it is called inside `parts.forEach`, outside `allSettled`. The exception
+  therefore escapes `tmCheckAppConfig`. The runner then answers `failure: "src/app.config.ts could
+  not be loaded: TypeError: Cannot use 'in' operator…"`, not `invalid-lazy-declaration`
+  (`not-a-declaration`). The guard `typeof part !== 'object' || part === null` on the next line
+  never sees those values.
+- Failure scenario: a JavaScript-authored or `as never` loader resolves to `null`, for example a
+  module whose part export is `null` behind a `.then`. The build then fails with a misleading
+  "could not be loaded" message rather than naming the entity and the feature. At runtime the
+  same `TypeError` fails `TmEntities.load()`, and so every entity route. (`undefined` is handled:
+  it reaches the guard and is reported.)
+- Tests: the `not-a-declaration` case is tested only with an object (`{ columns: ['Code'] }`).
+- Suggested fix: `return typeof value === 'object' && value !== null && 'default' in value ? … :
+  value;`. Add `Promise.resolve(null)` and `Promise.resolve('x')` cases to the
+  `invalid-lazy-declaration` test.
+
+**R1-3 (minor): deviation 4 leaves out what an async check that loads every lazy part means for
+0024 §3.6's startup check.**
+- Where: `config-check/src/tm-check-app-config.ts:521-526` and the commit's deviation 4.
+- 0024 §3.6 also runs `tmCheckAppConfig` "at startup" (development: the boot initializer throws
+  `TmConfigError`; production: `tm.config.problem` per problem). That path is not built yet (WATCHLIST
+  0024, the open §3.6 vs §3.3/§4.3 item). With this change, whoever builds it inherits two
+  constraints. An initializer cannot throw synchronously on an async result. And the check now
+  fetches every entity's lazy part, so a production startup check would load at boot exactly the
+  chunks this item moved out of the first frame.
+- Failure scenario: the startup-check checkpoint wires the check as the spec reads, and silently
+  undoes PC-F168's saving in production, or blocks boot on the parts.
+- Suggested fix: add this to deviation 4 and to the WATCHLIST 0024 startup-check item, so that the
+  spec amendment covers it. Optionally, give `tmCheckAppConfig` a way to skip the lazy parts (an
+  option, or a separate entity pass) for a startup caller.
+
+**R1-4 (minor): `TmAppDeclarations.entities` still documents the whole declarations.**
+- Where: `client/projects/core/tellma-core/src/app/tm-app-declarations.ts:24-25`, and its example at
+  `:56-60` (`declarations.entities.get('acme.Customer')`).
+- The token is public. After this change its `entities` holds, for any entity with a lazy part,
+  only the eager members and a composed `lazy` (deviation 2). The TSDoc still says "The declared
+  entities, by name". `TmEntityDeclaration`'s TSDoc was updated, but this member was not.
+- Failure scenario: a distribution reads `inject(TM_APP_DECLARATIONS).entities.get('gl.Center')
+  ?.['columns']`, as the example invites, and gets `undefined` (the GL centers' columns are now
+  lazy). Nothing fails: its page just loses the columns.
+- Suggested fix: say in the member's TSDoc that an entity with a lazy part holds its eager members
+  and a `lazy` that loads the whole declaration. Point whole-declaration readers to
+  `TmEntities.declaration()` after `TmEntities.load()`, and change the example to read a
+  launcher member.
+
+**R1-5 (minor): tests leave out the registry's retry after a failed part, and the e2e selection
+leaves out specs that cover the changed path.**
+- Unit: "A failed part fails the load like a failed Entities chunk, and the next call tries again"
+  (implementer notes; `tm-entities.ts:161-193`) has no `TmEntities` test. `tm-merge.spec.ts` checks
+  only that the composed `lazy` rejects. Two regressions would pass the suite: `#whole` set from a
+  partial result, or `#load` not reset when only `#loadWhole()` rejects. Suggested: a
+  `tm-entities.spec.ts` case whose override's `lazy` rejects once and then resolves. Assert that
+  the first `load()` rejects with `loaded()` false and `declaration()` still eager, and that the
+  second resolves with the whole declaration.
+- Local checks (PLAN §7.1 item 4): the commit lists neither `docs:build` (TSDoc changed, with a new
+  `@example` and `{@link TmEntities.load}`) nor `tokens:check`, which is moot here. Of the Chromium
+  e2e specs covering the touched code, four ran. These, which bear directly on this change, did not:
+  - `entities-load.spec.ts`: "with every server request held, the page renders its column headers
+    and filter buttons". The headers and the credit filter now come from a lazy part.
+  - `search-page.spec.ts`: the customers' tiles and credit filter, now lazy.
+  - `outgoing-emails.spec.ts` (the attention filter) and `users.spec.ts` (Invite and Issue
+    credentials, shown by their `visible` rules): all now in lazy parts.
+  The CI PR tier will run them at integration.
+- Suggested fix: run `docs:build` and those Chromium specs in the fix round, or cite them from the
+  integration CI run.
+
+### Responses
+
+- R1-1: fixed. `needBaseline` also skips, when not updating, on any platform but Linux, with the reason in a comment; the empty-folder rule stays. On Windows, `pnpm run e2e --grep @visual` gave chromium 24 skipped, 0 failed (the firefox, webkit and touch groups then exit 1 with "No tests found", as on the base; the nightly invocation passes `--pass-with-no-tests`).
+- R1-2: fixed. `ɵtmLazyDeclaration` reads `default` only from a non-null object and returns `unknown`; the check reports `not-a-declaration` and the runtime fold skips a non-object. Tests: `null`, `'x'` and `7` in the check's `invalid-lazy-declaration` test, and `null`/`'x'` in a merge test.
+- R1-3: fixed. Deviation 4 now states the async and part-loading consequences for 0024 §3.6's unbuilt startup check; `tmCheckAppConfig` takes a fifth argument `{ skipLazyParts: true }` that calls no `lazy` and checks the eager members only (test added; API report approved); recorded under WATCHLIST 0024's §3.6 item; core README updated.
+- R1-4: fixed. `TmAppDeclarations.entities`'s TSDoc says an entity with a lazy part holds its eager members and a `lazy` here, and points to `TmEntities.declaration()` after `TmEntities.load()`; the token's example reads `section`.
+- R1-5: fixed. New `TmEntities` test: a part rejects once (load rejects, `loaded()` false, declaration eager), then the next `load()` resolves with the whole declaration. `docs:build` OK. Acme Release rebuilt (initialJs 243.71, corePrimaryFirstFrame 55.60, 0 warnings); entities-load, search-page, outgoing-emails and users on chromium and chromium-ar 40/40 (--retries 0, --workers 1); centers:34 as the first test, chromium, --repeat-each 5: 5/5 (6.2, 5.6, 5.0, 5.5, 4.9 s per test; the test logs no tree time). Also: lint, typecheck, build, api:check (approved), size:check OK (@tellma/core 57.10, ./config-check 4.92 of 5), ng test core 4956/4957 with one timing failure in tm-search-host (bar minimum time, under the parallel build) that passed 148/148 rerun alone.

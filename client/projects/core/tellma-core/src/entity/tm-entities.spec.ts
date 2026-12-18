@@ -157,6 +157,29 @@ describe('TmEntities', () => {
       expect(entities.get('acme.Customer').declaration['orderBy']).toBe('Code');
     });
 
+    it('fail the load when a lazy part fails, keeping the eager declaration, and try the part again on the next load', async () => {
+      const lazyPart = tmEntity('acme.Customer', { orderBy: 'Code', columns: ['Code'] });
+      let attempts = 0;
+      // The part fails to load once (as an offline import would), then loads.
+      const loader = (): Promise<{ readonly default: typeof lazyPart }> =>
+        ++attempts === 1 ? Promise.reject(new Error('offline')) : Promise.resolve({ default: lazyPart });
+      const { entities } = await tmEntityRig({
+        load: false,
+        features: [tmFeature({ key: 'beta', overrides: [tmEntity('acme.Customer', { icon: 'users', lazy: loader })] })],
+      });
+
+      await expect(entities.load()).rejects.toThrow('offline');
+      expect(entities.loaded()).toBe(false);
+      expect(entities.declaration('acme.Customer')?.['icon']).toBe('users');
+      expect(entities.declaration('acme.Customer')?.['orderBy']).toBeUndefined();
+
+      await entities.load();
+      expect(attempts).toBe(2);
+      expect(entities.loaded()).toBe(true);
+      expect(entities.declaration('acme.Customer')).toEqual(expect.objectContaining({ icon: 'users', orderBy: 'Code', columns: ['Code'] }));
+      expect(entities.get('acme.Customer').declaration['orderBy']).toBe('Code');
+    });
+
     it('keep no model when the app ends while the chunk loads', async () => {
       const { entities } = await tmEntityRig({ load: false });
       const loading = entities.load();

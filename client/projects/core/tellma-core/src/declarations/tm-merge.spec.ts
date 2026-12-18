@@ -325,6 +325,18 @@ describe('ɵtmMergeAppDeclarations', () => {
       expect(result.declarations.entities.get('gl.Center')).toEqual({ name: 'gl.Center', section: 'financials' });
     });
 
+    it('adds nothing for a part that loads no object, such as null or a string', async () => {
+      for (const value of [null, 'x']) {
+        const result = merge({
+          key: 'gl',
+          sections: [section('financials')],
+          entities: [tmEntity('gl.Center', { section: 'financials', lazy: (() => Promise.resolve(value)) as never })],
+        });
+
+        expect(await whole(result, 'gl.Center')).toEqual({ name: 'gl.Center', section: 'financials' });
+      }
+    });
+
     it('fails the whole load when one part fails to load', async () => {
       const result = merge({
         key: 'gl',

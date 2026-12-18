@@ -537,6 +537,18 @@ describe('tmCheckAppConfig', () => {
       ]);
     });
 
+    it('leaves the lazy parts unloaded and unchecked when asked to skip them, and still checks the eager members', async () => {
+      const loader = vi.fn(() => Promise.resolve(tmEntity('acme.Customer', { columns: ['Nope'] })));
+      const lazyCustomer = tmEntity('acme.Customer', { section: 'sales', details: lazy, orderBy: 'Center.Nope', lazy: loader });
+      const problems = await tmCheckAppConfig(config([gl, { ...acme, entities: [lazyCustomer] }]), tmTestMetadata(), tmTestEntitiesChunk(), {}, {
+        skipLazyParts: true,
+      });
+      expect(problems.map((problem) => `${problem.code} ${problem.key}: ${problem.message}`)).toEqual([
+        "unknown-path entity:acme.Customer: The orderBy path 'Center.Nope' of 'entity:acme.Customer' does not resolve.",
+      ]);
+      expect(loader).not.toHaveBeenCalled();
+    });
+
     it('reports invalid-lazy-declaration for a lazy part that fails to load, is no declaration, names another entity or sets an eager member', async () => {
       const problems = async (loader: () => Promise<unknown>): Promise<string[]> =>
         (await check(config([gl, acme, { key: 'acme2', overrides: [tmEntity('acme.Customer', { lazy: loader as never })] }]), {
@@ -548,6 +560,12 @@ describe('tmCheckAppConfig', () => {
       expect(await problems(() => Promise.resolve({ columns: ['Code'] }))).toEqual([
         "invalid-lazy-declaration acme2: The lazy part of 'entity:acme.Customer' is not a tmEntity value, nor a module whose default export is one.",
       ]);
+      // A part that loads no object at all (null or a primitive) is reported the same way, not thrown.
+      for (const value of [null, 'x', 7]) {
+        expect(await problems(() => Promise.resolve(value))).toEqual([
+          "invalid-lazy-declaration acme2: The lazy part of 'entity:acme.Customer' is not a tmEntity value, nor a module whose default export is one.",
+        ]);
+      }
       expect(await problems(() => Promise.resolve(tmEntity('gl.Center', { columns: ['Nope'] })))).toEqual([
         "invalid-lazy-declaration acme2: The lazy part of 'entity:acme.Customer' declares 'gl.Center'; it must declare the same entity.",
       ]);

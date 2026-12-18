@@ -11,7 +11,12 @@ import { Signal } from '@angular/core';
 import { Type } from '@angular/core';
 
 // @public
-export function tmCheckAppConfig(config: TmAppConfig, metadata: TmClientMetadata, entities: TmEntitiesChunk, strings?: Readonly<Record<string, Readonly<Record<string, string>>>>): Promise<readonly TmConfigProblem[]>;
+export function tmCheckAppConfig(config: TmAppConfig, metadata: TmClientMetadata, entities: TmEntitiesChunk, strings?: Readonly<Record<string, Readonly<Record<string, string>>>>, options?: TmCheckAppConfigOptions): Promise<readonly TmConfigProblem[]>;
+
+// @public
+export interface TmCheckAppConfigOptions {
+    readonly skipLazyParts?: boolean;
+}
 
 // @public
 export function tmCheckEntityDeclaration(declaration: TmEntityDeclaration, entities: TmEntitiesChunk | TmPathResolver): TmEntityFinding[];
