@@ -5,6 +5,7 @@
 
 import {
   ɵTM_RENAME_RETRY_MS,
+  ɵtmNavigationEnded,
   ɵtmReplaceFile,
   type ɵTmReplaceFileIo,
   tmCallsRoute,
@@ -120,6 +121,35 @@ describe('the e2e helpers wire rules', () => {
 
     expect(tmMailIsFor(mail, 'admin@localhost')).toBe(true);
     expect(tmMailIsFor(mail, 'sales@localhost')).toBe(false);
+  });
+
+  // --- A read of a page that a navigation ended ---
+  it('tells a read a navigation ended from any other failure', () => {
+    // Playwright's words, as a page's evaluation throws them in each engine.
+    expect(
+      ɵtmNavigationEnded(
+        new Error(
+          'page.evaluate: Execution context was destroyed, most likely because of a navigation',
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      ɵtmNavigationEnded(
+        new Error('Execution context was destroyed, most likely because of a navigation.'),
+      ),
+    ).toBe(true);
+    // A closed page, a detached frame, a script's own error and anything not an Error end a poll.
+    expect(
+      ɵtmNavigationEnded(
+        new Error('page.evaluate: Target page, context or browser has been closed'),
+      ),
+    ).toBe(false);
+    expect(ɵtmNavigationEnded(new Error('page.evaluate: Frame was detached'))).toBe(false);
+    expect(ɵtmNavigationEnded(new Error('page.evaluate: TypeError: boot is undefined'))).toBe(
+      false,
+    );
+    expect(ɵtmNavigationEnded('Execution context was destroyed')).toBe(false);
+    expect(ɵtmNavigationEnded(null)).toBe(false);
   });
 
   // --- A kept sign-in renamed into place ---

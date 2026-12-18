@@ -380,7 +380,9 @@ jobs:
         timeout-minutes: 15
         run: bash eng/playwright-browsers/install-browsers.sh chromium firefox webkit -- distributions/acme/test/Tellma.Distro.Acme.E2E/node_modules/.bin/playwright
       # The publish builds the client app once; the e2e host serves its wwwroot.
-      - run: dotnet publish distributions/acme/src/Tellma.Distro.Acme.Web -c Release -o "${{ runner.temp }}/acme-web"
+      - name: Publish the Acme web host
+        id: publish
+        run: dotnet publish distributions/acme/src/Tellma.Distro.Acme.Web -c Release -o "${{ runner.temp }}/acme-web"
       - name: Acme nightly gates
         id: gates
         env:
@@ -400,10 +402,11 @@ jobs:
       # The Firefox and WebKit projects select the @cross-engine flows themselves. It runs after
       # the gates even when they failed, so one night reports both, and writes its results and
       # report to folders of its own (paths relative to the suite's package), so the gates' stay
-      # as they were.
+      # as they were. It needs the published app, so a failed browser install or publish, which
+      # the step that failed already reports, skips it rather than failing it a second time.
       - name: Acme cross-engine flows
         id: cross-engine
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
         env:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release

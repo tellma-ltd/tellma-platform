@@ -62,11 +62,17 @@ test.describe('shell feedback', () => {
     await sessionButton(page, lang).click();
     frames['session menu'] = await shownFrame(page, 'the session menu');
 
-    // --- A theme change, from a click on the menu's Dark row, which keeps the menu open ---
+    // --- A theme change, from a click on the Theme submenu's Dark row, which closes the menu ---
+    // The submenu opens first, so the frame watched is the one after the click on Dark itself.
+    await page
+      .getByRole('menu', { name: text.menu })
+      .getByRole('menuitem', { name: new RegExp(`^${text.theme}`) })
+      .click();
+    const dark = page.getByRole('menuitemradio', { name: text.dark });
+    await expect(dark).toBeVisible();
     await watchFrame(page, 'click', 'html[data-theme="dark"]');
-    await page.getByRole('menuitemradio', { name: text.dark }).click();
+    await dark.click();
     frames['theme'] = await shownFrame(page, 'the dark theme');
-    await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toBeHidden();
 
     // --- About, from a click on the session menu's row ---

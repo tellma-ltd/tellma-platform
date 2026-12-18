@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Page } from '@playwright/test';
-import { signInAs, tmBootFacts, warmUp } from '@tellma/core-testing/e2e';
+import { signInAs, tmPolledBootFacts, warmUp } from '@tellma/core-testing/e2e';
 
 import { blockServiceWorkerOffChromium, expect, test } from '../support/acme';
 import { FIRST_CUSTOMER, readsBeforeBarrier, recordEntityReads } from '../support/entity';
@@ -87,7 +87,7 @@ test.describe('type-to-search', () => {
       // reports nor routes a worker's requests in those engines, and this flow reads the
       // customers reads the page sends.
       await page.goto('/1');
-      await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
+      await expect.poll(async () => (await tmPolledBootFacts(page)).state).toBe('run');
     }
     await settleRead(page, 'customers', () => page.goto('/1/customers?view=grid'));
     await expect(gridRows(page).first()).toBeVisible();

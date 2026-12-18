@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { expectNoAxeViolations, signInAs, tmBootFacts } from '@tellma/core-testing/e2e';
+import { expectNoAxeViolations, signInAs, tmPolledBootFacts } from '@tellma/core-testing/e2e';
 
 import {
   blockServiceWorker,
@@ -53,7 +53,7 @@ test.describe('keyboard and errors', () => {
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/1/customers');
     await expect(dialog).toHaveCount(0);
-    await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
+    await expect.poll(async () => (await tmPolledBootFacts(page)).state).toBe('run');
   });
 
   test('the boot page is a landmark whose heading takes the focus, and Try again reloads', async ({
