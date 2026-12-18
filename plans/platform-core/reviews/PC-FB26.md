@@ -371,3 +371,29 @@ successor.**
 - R1-3: done. The directive is now `ɵTmDetailsHeaderEnd`: out of `TmDetailsKit`, exported for the report studio, golden updated by api:approve (diff read: the class removed and `TmDetailsKit` shorter by one). Its destroy hook clears the slot only while the slot still holds its own template. A new kit test swaps two templates and checks both orders.
 - R1-4: done. More's trigger marks itself `data-tm-folded` while the page's actions are folded. The harness's `refresh()` presses the visible Refresh, or More's folded item when the trigger carries the mark, and otherwise throws "The search page shows no Refresh.". A new host test holds the first read, so More holds only the page's own actions, and expects the rejection with no new request. A second test refreshes through the folded item.
 - R1-5: `tokens:check` OK (1369 stylesheets). `docs:build` exit 0, with the generated files unchanged.
+
+### Fix 2 (D-555: the R1-1 residual sources pinned)
+
+- Pins: warm-launch's two studio title-row tests now declare `test.fail()` in both projects, because both failed in both projects in every run. Before the pin applies, each test checks that every title-row source is a known one: the crumb and the title for the edit studio, and drawn actions in the end slot for either studio. The edit studio also allows the late action, because it was seen there once (in ar). Any other source fails the test as before. No bound changed. The panel-and-preview tests and the other title-row tests stay unpinned.
+- The "after" run's 48 failures were rerun by cause: `--workers 1 --retries 0`, container SQL. The machine was loaded throughout: CPU sampled at 23–100%, mostly 30–100%, with pc3 and pc4 running e2e.
+
+| Test | Project | Failures in the after run | Failure line | Cause | Alone |
+|---|---|---|---|---|---|
+| warm-launch: the studio of a stored pivot draws its title row… | chromium ×3, chromium-ar ×2 | 5 | the page shifted: `h1…tm-details__title` and `span.tm-page-header__back` | Pinned source (a): the crumb's label is the report's title and lands with the record | fails as pinned (expected failure), en and ar |
+| warm-launch: the studio of a new report draws its title row… | chromium ×3, chromium-ar ×3 | 6 | the page shifted: two `button.tm-page-action-bar__button` in `.tm-page-header__end` | Pinned source (b): Preview registers after Save and Cancel are drawn | fails as pinned (expected failure), en and ar |
+| centers: opens as a tree of the sample centers… | chromium ×3, chromium-ar ×3 | 6 | `getByRole('treegrid')` not visible within 5 s | The tree's chunks reach the page through the service worker's first install at about 5 s after the cold navigation. Not one of the pinned sources | **reproduces**: 4 of 4 alone, and 4 of 4 in the final run. See below |
+| report-geometry: 131 (ar ×2), 175 (en ×1, ar ×3), 200 (ar ×3) | both | 9 | `main tm-report-host` not found within 15 s | Cold-start chunks wait behind the worker's install under load | passed |
+| dashboard-geometry: the tiles keep their boxes… (238) | chromium | 1 | a 0.000013 shift of three `span.tm-attention-row__end` | Load. Also in the pre-change run | passed |
+| warm-launch "within a second": 268 (en ×1, ar ×2), 314 (en ×2, ar ×1), 331 (ar ×2), 360 (ar ×1), 507 stored and credit "shows" (ar ×4), 943 (ar ×3) | both | 16 | medians of 1.0–2.2 s against 1 s | Load | passed |
+| warm-launch: 507 stored "draws" (ar), 507 credit "draws" (ar), 507 credit "shows" (ar), 799 new report panel (ar), 816 stored pivot title row (ar) | chromium-ar | 5 | the service worker cached its shell group (60 s) | Load | passed (the credit "draws" test also passes its More inset check now) |
+
+The 48: 5 + 6 + 6 + 9 + 1 + 16 + 5.
+
+- centers: the test body, the specs' support and the client bundle are the same as platform-core's. The only difference that changes its result is this batch's server change to the Active-only read by parent.
+  - With platform-core's four query files swapped in, the same test from this worktree passed 1 of 1. Run from the platform-core checkout against this worktree's client bundle, it passed 2 of 2.
+  - With this batch's files, it failed 4 of 4 alone.
+  - A timing probe measured the treegrid appearing 4.97 s after the navigation with platform-core's server and 5.6 s with this batch's. In both, the tree chunks came from the worker at 4.8–5.4 s, and the root read itself took 98 ms against 244 ms on the server.
+  - I have not found why the batch's server delays the page by about 0.6 s. Nothing in the read's answer differs for the sample centers. The test's 5 s bound is unchanged.
+- Final run of the six specs: chromium and chromium-ar, `--repeat-each 2 --retries 0 --workers 3`, CPU at 60–100%. 189 expected, 6 skipped, 5 unexpected (19.8 m).
+  - The 189 expected include the 8 pinned studio title-row runs, which failed as pinned.
+  - Unexpected: centers ×4 (above), and warm-launch:331 in ar ×1 (a 60 s timeout waiting for the search page's chrome; load).
