@@ -10,6 +10,7 @@ import {
   TmEmptyStateHarness,
   TmGridHarness,
   TmMenuHarness,
+  TmMenuTriggerHarness,
   TmPagerHarness,
   TmProgressBarHarness,
   TmSegmentedHarness,
@@ -30,10 +31,11 @@ import { TmSearchFiltersHarness } from './tm-search-filters-harness';
 // the grid's place, the view toggle, the tabs in their segmented or menu
 // form, the Filters button and its popup, each column's filter button, the
 // Columns button and its column editor; and a tree entity's tree grid, its
-// Tree or List toggle, the notice of a tree shown as a list, a search
-// tree's context rows and their legend; the selection bar, with its count,
-// its Actions menu and Clear selection; and the Export menu or button, the
-// Import button and the More menu.
+// Tree or List toggle, the notice of a tree shown as a list, a tree's
+// context rows and their legend; the selection bar, with its count, its
+// Actions menu and Clear selection; and the Export menu or button, the
+// Import button and the More menu. Below `sm` Refresh and the two toggles
+// fold into More, and the harness reads and drives them there.
 
 /** What the Create control of a search page is: a link to the create page, or a button that says why it is disabled. */
 export interface TmSearchPageCreate {
@@ -67,7 +69,7 @@ export class TmSearchPageHarness extends ComponentHarness {
   readonly #create = this.locatorForOptional(new HarnessPredicate(TmButtonHarness, { selector: '[data-tm-create]' }));
 
   /** Refresh. */
-  readonly #refresh = this.locatorFor('[data-tm-refresh]');
+  readonly #refreshButton = this.locatorForOptional('[data-tm-refresh]');
 
   /** The selection bar's count, while rows are selected. */
   readonly #selectionCount = this.locatorForOptional('[data-tm-selection-count]');
@@ -80,6 +82,15 @@ export class TmSearchPageHarness extends ComponentHarness {
 
   /** The More button. */
   readonly #more = this.locatorForOptional('[data-tm-more]');
+
+  /** More as a menu trigger, which opens and closes its menu. */
+  readonly #moreTrigger = this.locatorForOptional(new HarnessPredicate(TmMenuTriggerHarness, { selector: '[data-tm-more]' }));
+
+  /** More's trigger while the toolbar's own controls are folded into its menu. */
+  readonly #foldedTrigger = this.locatorForOptional('[data-tm-more][data-tm-folded]');
+
+  /** A tree entity's parts, which render while the page has a tree's model. */
+  readonly #treePart = this.locatorForOptional('tm-search-tree-part');
 
   /** The Export menu's button, or the plain Export button of an entity with one export. */
   readonly #export = this.locatorForOptional(new HarnessPredicate(TmButtonHarness, { selector: '[data-tm-export]' }));
@@ -164,8 +175,10 @@ export class TmSearchPageHarness extends ComponentHarness {
   }
 
   /**
-   * The rows a search tree shows as context: the ancestors of its matches
-   * that did not match themselves, which the tree grid mutes.
+   * The rows a tree shows as context, which the tree grid mutes: a search
+   * tree's ancestors of its matches that did not match themselves, or an
+   * active-only browse tree's inactive rows kept for the active rows under
+   * them.
    *
    * @returns The rows' 0-based indexes in the tree grid's visible rows, in order; empty without a tree grid.
    */
@@ -182,7 +195,8 @@ export class TmSearchPageHarness extends ComponentHarness {
    * @returns The checked segment's label, or `null` when the page has no such toggle.
    */
   async getList(): Promise<string | null> {
-    return (await this.#list())?.getCheckedLabel() ?? null;
+    const list = await this.#list();
+    return list === null ? this.#foldedChoice('list') : list.getCheckedLabel();
   }
 
   /**
@@ -192,10 +206,12 @@ export class TmSearchPageHarness extends ComponentHarness {
    */
   async setList(label: string): Promise<void> {
     const list = await this.#list();
-    if (list === null) {
+    if (list !== null) {
+      return list.check(label);
+    }
+    if (!(await this.#chooseFolded(label))) {
       throw new Error('The search page has no Tree or List toggle.');
     }
-    return list.check(label);
   }
 
   /**
@@ -210,7 +226,7 @@ export class TmSearchPageHarness extends ComponentHarness {
   }
 
   /**
-   * The legend under a search tree's rows, which says what its muted rows are.
+   * The legend under a tree's rows, which says what its muted rows are.
    *
    * @returns The legend's text, or `null` when none shows.
    */
@@ -225,7 +241,8 @@ export class TmSearchPageHarness extends ComponentHarness {
    * @returns The checked segment's label, or `null` when the page has no views.
    */
   async getView(): Promise<string | null> {
-    return (await this.#view())?.getCheckedLabel() ?? null;
+    const view = await this.#view();
+    return view === null ? this.#foldedChoice('view') : view.getCheckedLabel();
   }
 
   /**
@@ -235,10 +252,12 @@ export class TmSearchPageHarness extends ComponentHarness {
    */
   async setView(label: string): Promise<void> {
     const view = await this.#view();
-    if (view === null) {
+    if (view !== null) {
+      return view.check(label);
+    }
+    if (!(await this.#chooseFolded(label))) {
       throw new Error('The search page has no view toggle.');
     }
-    return view.check(label);
   }
 
   /**
@@ -400,9 +419,88 @@ export class TmSearchPageHarness extends ComponentHarness {
       : { href: null, label, disabledReason: await create.getDisabledReason() };
   }
 
-  /** Clicks Refresh, which reads the query again. */
+  /**
+   * Clicks Refresh, which reads the query again: the button, or below `sm`
+   * once the first answer is in and no row is selected, its item under
+   * More. Fails when neither shows.
+   */
   async refresh(): Promise<void> {
-    return (await this.#refresh()).click();
+    const refresh = await this.#refreshButton();
+    if (refresh !== null) {
+      return refresh.click();
+    }
+    // Only a folded toolbar holds Refresh under More: unfolded, More's items are the page's own actions.
+    if ((await this.#foldedTrigger()) === null) {
+      throw new Error('The search page shows no Refresh.');
+    }
+    // Folded, Refresh is More's last item outside a group: the toggles' groups follow it.
+    const menu = await this.openMore();
+    const items = await menu.getItems();
+    const grouped = (await Promise.all((await menu.getGroups()).map(async (group) => (await group.getItems()).length))).reduce((sum, count) => sum + count, 0);
+    const item = items[items.length - grouped - 1];
+    if (item === undefined) {
+      throw new Error('The search page shows no Refresh.');
+    }
+    return item.click();
+  }
+
+  /**
+   * Whether the toolbar shows the Refresh button, which folds into More
+   * below `sm`.
+   *
+   * @returns Whether it does.
+   */
+  async hasRefreshButton(): Promise<boolean> {
+    return (await this.#refreshButton()) !== null;
+  }
+
+  /**
+   * The checked choice of one of the toggles folded into More below `sm`:
+   * the view group comes first when the page has views, the Tree/List group
+   * last when the page has a tree. More's menu closes again after.
+   *
+   * @param toggle - The toggle.
+   * @returns The checked item's label, or `null` when More holds no such group.
+   */
+  async #foldedChoice(toggle: 'view' | 'list'): Promise<string | null> {
+    const trigger = await this.#moreTrigger();
+    if (trigger === null) {
+      return null;
+    }
+    await trigger.open();
+    try {
+      const groups = await (await trigger.getMenu()).getGroups();
+      const tree = (await this.#treePart()) !== null;
+      // Each toggle's group by its place: the views first, a tree's Tree/List last.
+      const group = toggle === 'list' ? (tree ? groups.at(-1) : undefined) : tree && groups.length < 2 ? undefined : groups[0];
+      for (const item of (await group?.getItems()) ?? []) {
+        if ((await item.isChecked()) === true) {
+          return item.getText();
+        }
+      }
+      return null;
+    } finally {
+      await trigger.close();
+    }
+  }
+
+  /**
+   * Picks a choice of a toggle folded into More below `sm`.
+   *
+   * @param label - The choice's label.
+   * @returns Whether More held it.
+   */
+  async #chooseFolded(label: string): Promise<boolean> {
+    if ((await this.#more()) === null) {
+      return false;
+    }
+    const menu = await this.openMore();
+    if (!(await menu.getItemLabels()).includes(label)) {
+      await (await this.#moreTrigger())?.close();
+      return false;
+    }
+    await menu.clickItem(label);
+    return true;
   }
 
   /**

@@ -15,7 +15,6 @@ import {
   ElementRef,
   EnvironmentInjector,
   inject,
-  Injector,
   linkedSignal,
   signal,
   type Signal,
@@ -29,26 +28,18 @@ import {
   TmEntities,
   type TmJson,
   type TmJsonObject,
-  TmLaunchCache,
   TmLocalization,
-  TmPageActions,
-  type TmPageActionInput,
   TmPageContexts,
-  TmPermissions,
   type TmProblemError,
   type TmReportKind,
   type TmReportParameter,
   TmServerText,
   TmTelemetry,
 } from '@tellma/core';
-import { TmEntityActions } from '@tellma/core/entity';
 import { injectTmQueryexDraft, type TmQueryexDraft, type TmQxClause, type TmQxDiagnostic, type TmQxParameter } from '@tellma/core/expression-editor';
 import { ɵinjectTmReportVisible, type TmReportOverlay } from '@tellma/core/reports';
 import { TmBadge } from '@tellma/core-ui/badge';
-import { TmIconRegistry } from '@tellma/core-ui/icon';
 import { TmMenu, TmMenuTrigger, type TmMenuEntry } from '@tellma/core-ui/menu';
-import RefreshCw from 'lucide/dist/esm/icons/refresh-cw.mjs';
-import Share2 from 'lucide/dist/esm/icons/share-2.mjs';
 
 import { ɵtmStudioWritten, ɵTM_STUDIO_BLOCKS } from './tm-studio-model';
 import {
@@ -70,9 +61,9 @@ import { type ɵTmStudioCard, type ɵTmStudioChecks, type ɵTmStudioShown, ɵTmS
 // keystroke; one shared Queryex draft over every expression, each span
 // mapped back to its term; a preview's and a save's 422 mapped by pointer;
 // the parameter cards' inferred types; the preview run 600 ms after an edit
-// leaves it stale while Auto-preview is on, and the overlay that re-renders
-// a presentation edit with no request; the page context with the Preview
-// and Share actions; and the registered fields a save's errors focus.
+// leaves it stale while Auto-preview is on, which Preview also runs, and the
+// overlay that re-renders a presentation edit with no request; the page
+// context; and the registered fields a save's errors focus.
 
 /** How long the preview waits after the last query edit before it runs, in milliseconds. */
 const PREVIEW_DELAY_MS = 600;
@@ -82,9 +73,6 @@ const REVEAL_WAIT_MS = 2_000;
 
 /** How often a problem's source is looked for while it shows. */
 const REVEAL_STEP_MS = 50;
-
-/** The operations the stored reports' Share stands for. */
-type TmShareOperation = 'action:share' | 'action:publish';
 
 /** The sections in the panel's order, which the problems list follows. */
 const SECTIONS = [
@@ -127,9 +115,6 @@ const CARD_FIELDS: Readonly<Record<string, string>> = {
   entity: 'entity',
 };
 
-/** The glyphs the studio's page actions draw that the app may not have registered. */
-const ICONS = { 'refresh-cw': RefreshCw, 'share-2': Share2 };
-
 /**
  * The message key of a problem's code: a Queryex code's under `Queryex_`,
  * any other with its dots as underscores.
@@ -152,8 +137,8 @@ function objectOf(value: unknown): TmJsonObject | null {
 }
 
 /**
- * The studio's checks. It draws nothing itself: the top row renders its
- * problems badge. Internal.
+ * The studio's checks. It draws nothing itself: the header's title row
+ * renders its problems badge. Internal.
  */
 @Component({
   selector: 'tm-studio-checks',
@@ -176,7 +161,6 @@ function objectOf(value: unknown): TmJsonObject | null {
 
     .tm-studio-checks__badge {
       display: inline-flex;
-      margin-inline-start: auto;
       padding: 0;
       border: 0;
       border-radius: var(--radius-full);
@@ -192,21 +176,17 @@ function objectOf(value: unknown): TmJsonObject | null {
 })
 export class TmStudioChecks implements ɵTmStudioChecks {
   readonly #state = inject(ɵTmStudioState);
-  readonly #injector = inject(Injector);
   readonly #entities = inject(TmEntities);
   readonly #server = inject(TmServerText);
   readonly #l10n = inject(TmLocalization);
   readonly #telemetry = inject(TmTelemetry);
-  readonly #permissions = inject(TmPermissions);
-  readonly #launch = inject(TmLaunchCache);
-  readonly #actions = inject(TmPageActions);
   readonly #element: HTMLElement = inject(ElementRef).nativeElement;
   readonly #visible = ɵinjectTmReportVisible();
 
   /** The badge's template. */
   private readonly badgeRef = viewChild<TemplateRef<unknown>>('badge');
 
-  /** The problems badge, which the top row renders. */
+  /** The problems badge, which the header's title row renders. */
   readonly badge: Signal<TemplateRef<unknown> | undefined> = computed(() => this.badgeRef());
 
   // ---------------------------------------------------------------------------
@@ -837,7 +817,7 @@ export class TmStudioChecks implements ɵTmStudioChecks {
       ) {
         untracked(() => {
           this.#due.set(false);
-          this.#run();
+          this.run();
         });
       }
     });
@@ -877,8 +857,8 @@ export class TmStudioChecks implements ɵTmStudioChecks {
     }
   }
 
-  /** Runs the preview over the document as it stands, timing the run. */
-  #run(): void {
+  /** Runs the preview over the document as it stands, timing the run: Preview's run once the checks load. */
+  run(): void {
     const state = this.#state;
     if (untracked(state.root) === '') {
       return;
@@ -887,61 +867,11 @@ export class TmStudioChecks implements ɵTmStudioChecks {
     state.refresh();
   }
 
-  // Spec 0034 §12.9 and §13: the page context, the Preview and Share actions, and the registered fields.
-  /** Registers the studio's page context, its actions and its fields. */
+  // Spec 0034 §12.9 and §13: the page context and the registered fields; the studio registers the actions.
+  /** Registers the studio's page context and its fields. */
   #registerPage(): void {
     const state = this.#state;
     const details = state.details;
-    const done = { outcome: 'done' } as const;
-
-    // --- The glyphs the actions draw that the app has not registered ---
-    const registry = inject(TmIconRegistry);
-    const missing = Object.entries(ICONS).filter(([name]) => registry.get(name) === undefined);
-    if (missing.length > 0) {
-      registry.register(Object.fromEntries(missing));
-    }
-
-    // --- Preview, in both modes ---
-    this.#actions.register({
-      id: 'studio.preview',
-      labelKey: 'tm.studio.preview',
-      icon: 'refresh-cw',
-      group: 'primary',
-      order: 30,
-      enabled: computed(() => state.root() !== ''),
-      invoke: () => {
-        this.#run();
-        return Promise.resolve(done);
-      },
-    });
-
-    // --- Share, on the edit page of a ready report whose grants and record leave share or publish open ---
-    const operation = (): TmShareOperation => (this.#granted('action:share') ? 'action:share' : 'action:publish');
-    const reason = computed(() => this.#permissions.disabledReason('core.Report', operation())());
-    this.#registerWhile(
-      computed(() => !state.creating() && details.status() === 'ready' && (this.#granted('action:share') || this.#granted('action:publish'))),
-      {
-        id: 'studio.share',
-        labelKey: 'tm.studio.share',
-        icon: 'share-2',
-        group: 'primary',
-        order: 40,
-        enabled: computed(() => reason() === null),
-        disabledReason: reason,
-        invoke: async () => {
-          const id = details.id();
-          if (id === null) {
-            return done;
-          }
-          const outcome = await this.#injector.get(TmEntityActions).dialog('core.Report', 'share', [id]);
-          // The dialog's last run changed the grants: the record's extras are read again.
-          if (outcome !== null && outcome.kind === 'entities') {
-            details.refresh({ quiet: true });
-          }
-          return done;
-        },
-      },
-    );
 
     // --- The page context, which stands over the details host's ---
     inject(TmPageContexts).register({
@@ -976,12 +906,11 @@ export class TmStudioChecks implements ɵTmStudioChecks {
       ] as const) {
         this.#registerWhile(
           computed(() => state.slots().some((candidate) => candidate.slot === slot)),
-          null,
           { path: `${member}${suffix}`, labelKey: `tm.studio.${labelKey}`, member: `${member.toLowerCase()}${suffix}` },
         );
       }
     }
-    this.#registerWhile(signal(true), null, { path: 'Code', labelKey: 'tm.studio.general.code', member: 'code' });
+    this.#registerWhile(signal(true), { path: 'Code', labelKey: 'tm.studio.general.code', member: 'code' });
     details.registerField('DefinitionJson', {
       labelKey: 'tm.studio.definition',
       label: computed(() => state.text('definition')),
@@ -999,18 +928,13 @@ export class TmStudioChecks implements ɵTmStudioChecks {
   }
 
   /**
-   * Registers a page action, or a General field, while a condition holds,
-   * and removes it when it stops holding.
+   * Registers a General field while a condition holds, and removes it when
+   * it stops holding.
    *
    * @param shown - Whether it belongs on the page now.
-   * @param action - The action, or `null` for a field.
-   * @param field - The field's path, label key and the member its control edits, for a field.
+   * @param field - The field's path, label key and the member its control edits.
    */
-  #registerWhile(
-    shown: Signal<boolean>,
-    action: TmPageActionInput | null,
-    field?: { readonly path: string; readonly labelKey: string; readonly member: string },
-  ): void {
+  #registerWhile(shown: Signal<boolean>, field: { readonly path: string; readonly labelKey: string; readonly member: string }): void {
     const parent = inject(EnvironmentInjector);
     let scope: EnvironmentInjector | null = null;
     effect(() => {
@@ -1019,12 +943,7 @@ export class TmStudioChecks implements ɵTmStudioChecks {
         if (on && scope === null) {
           // A scope of its own, whose end removes the registration.
           scope = createEnvironmentInjector([], parent);
-          const destroyRef = scope.get(DestroyRef);
-          if (action !== null) {
-            this.#actions.register(action, destroyRef);
-          } else if (field !== undefined) {
-            this.#state.details.registerField(field.path, this.#field(field), destroyRef);
-          }
+          this.#state.details.registerField(field.path, this.#field(field), scope.get(DestroyRef));
         } else if (!on && scope !== null) {
           scope.destroy();
           scope = null;
@@ -1049,30 +968,5 @@ export class TmStudioChecks implements ɵTmStudioChecks {
       focus: () =>
         this.reveal({ id: field.member, pointer: `/${field.member}`, source: { section: 'general' }, code: '', message: '' }),
     };
-  }
-
-  /**
-   * Whether the user holds what an operation of the stored reports needs,
-   * on this record: the record has not refused it, and the user's grants
-   * allow it, or would but for a read-only or frozen tenant, whose refusal
-   * Share shows as its reason.
-   *
-   * @param operation - The operation.
-   * @returns Whether the user holds it.
-   */
-  #granted(operation: TmShareOperation): boolean {
-    if (this.#state.details.refused()[operation] !== undefined) {
-      return false;
-    }
-    if (this.#permissions.allows('core.Report', operation)()) {
-      return true;
-    }
-    // Refused: by the tenant's state alone when the user holds the grant itself.
-    const tenant = this.#launch.docs.tenant()?.state;
-    if (tenant !== 'ReadOnly' && tenant !== 'Frozen') {
-      return false;
-    }
-    const permission = this.#entities.get('core.Report').actions.find((action) => `action:${action.name}` === operation)?.action;
-    return permission !== undefined && (permission === null || this.#permissions.can('core.Report', permission)());
   }
 }

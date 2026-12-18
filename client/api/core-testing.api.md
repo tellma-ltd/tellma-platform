@@ -1307,6 +1307,7 @@ export class TmSearchPageHarness extends ComponentHarness {
     getView(): Promise<string | null>;
     hasColumnsButton(): Promise<boolean>;
     hasMore(): Promise<boolean>;
+    hasRefreshButton(): Promise<boolean>;
     static hostSelector: string;
     isClearSearchShown(): Promise<boolean>;
     isFiltersInvalid(): Promise<boolean>;

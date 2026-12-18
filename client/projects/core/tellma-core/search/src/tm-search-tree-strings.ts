@@ -24,4 +24,7 @@ export const ɵTM_SEARCH_TREE_STRINGS_EN = {
   // A search tree's context rows: their words and the legend under the rows.
   ancestorOfMatch: '(ancestor of a match)',
   contextLegend: 'Grey rows are ancestors of matches.',
+  // A browse tree's inactive rows, shown for the active rows under them.
+  inactive: '(inactive)',
+  inactiveLegend: 'Grey rows are inactive, shown for the active rows under them.',
 } as const satisfies TmStringTree;

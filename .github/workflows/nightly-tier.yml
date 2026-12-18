@@ -147,7 +147,7 @@ jobs:
   # suite, the web surface's end to end over the reference distribution, the tenant MCP server's
   # end to end over the same distribution, and the reference distribution's. LocalDB is installed
   # when the image lacks it. These are the PR tier's tests of those four suites (Nightly excluded,
-  # as in ci.yml's integration job), which the PR tier runs on Linux only. The other integration suites need nothing Windows-specific and
+  # as in ci.yml's integration legs), which the PR tier runs on Linux only. The other integration suites need nothing Windows-specific and
   # run on Linux alone, in the PR tier and in the dotnet job above.
   integration-windows:
     if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))

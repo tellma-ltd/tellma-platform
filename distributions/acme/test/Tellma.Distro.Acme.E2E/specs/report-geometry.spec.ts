@@ -224,6 +224,56 @@ test.describe('report geometry', () => {
     expect(switched, 'in the other language').toEqual(blockOf(loaded, lang === 'ar', width));
   });
 
+  // The studio's problems badge leads the title row's end slot at every width (spec 0034 §12.2),
+  // beside the page's actions. At a small phone's width a new report's row 1 already gives its
+  // end slot a line of its own (Save, Cancel and More beside the crumb, the title and the kept
+  // place of Unsaved changes do not fit one line), so the badge must neither push the slot onto
+  // a line it would not take without it nor wrap the slot itself: the slot's items stay on one
+  // line, inside the row. A new report's empty definition has problems, so its badge shows once
+  // the checks land.
+  test('the studio’s problems badge never takes row 1 onto another line at a small phone’s width (360)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto('/1/reports/new?root=acme.Customer');
+    const badge = page.locator('main .tm-page-header__title-row .tm-studio-checks__badge');
+    // A cold start fetches the studio's chunks through a worker that is still installing.
+    await expect(badge).toBeVisible({ timeout: 30_000 });
+    await page.evaluate(() => document.fonts.ready);
+    const row = await page.evaluate(() => {
+      const title = document.querySelector('main .tm-page-header__title-row')!;
+      const box = title.getBoundingClientRect();
+      const gap = parseFloat(getComputedStyle(title).columnGap) || 0;
+      const end = title.querySelector(':scope > .tm-page-header__end')!;
+      const shown = (items: Element[]): DOMRect[] =>
+        items.map((item) => item.getBoundingClientRect()).filter((item) => item.width > 0);
+      // The title's line: the crumb, the title and the extras.
+      const leading = shown([...title.children].filter((item) => item !== end));
+      // The slot's drawn items: the badge, then the action bar's buttons.
+      const items = shown([...end.querySelectorAll('button')]);
+      const centre = (item: DOMRect): number => Math.round(item.top + item.height / 2);
+      const badgeBox = end.querySelector('.tm-studio-checks__badge')!.getBoundingClientRect();
+      const leadingWidth = leading.reduce((sum, item) => sum + item.width + gap, 0);
+      const endWidth = end.getBoundingClientRect().width;
+      return {
+        // The slot's items share one line.
+        slotLines: new Set(items.map(centre)).size,
+        outside: [...leading, ...items].filter(
+          (item) => item.left < box.left - 0.5 || item.right > box.right + 0.5,
+        ).length,
+        // The slot leaves the title's line only where it would without the badge too.
+        ownLineWithoutBadge:
+          centre(end.getBoundingClientRect()) === centre(leading[0]!) ||
+          leadingWidth + endWidth - badgeBox.width - gap > box.width,
+      };
+    });
+    expect(row, 'row 1 with the badge').toEqual({
+      slotLines: 1,
+      outside: 0,
+      ownLineWithoutBadge: true,
+    });
+  });
+
   test.describe('the host’s own bar', () => {
     // The worker would answer the bar's file from its cache, past the page's route: the hold needs
     // it blocked.

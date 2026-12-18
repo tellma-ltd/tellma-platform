@@ -112,9 +112,10 @@ the clock:
 ### PR tier
 
 Run these from the repository root before opening or updating a pull request. CI runs the same
-commands with `-c Release`, the unit suites on Linux and Windows, and the integration suites in a
-single solution-wide run on Linux only; the nightly tier runs two of them on Windows. The client
-gates run on Linux and Windows too; the client e2e suite runs on Linux.
+commands with `-c Release`, the unit suites on Linux and Windows, and the integration suites on
+Linux only, in three solution-wide runs side by side, each with the filter below narrowed to its
+part; the nightly tier runs two of them on Windows. The client gates run on Linux and Windows too;
+on Linux the checks, the unit suites and the e2e suite run in jobs of their own, side by side.
 
 ```bash
 dotnet build Tellma.slnx

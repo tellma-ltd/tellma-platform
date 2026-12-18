@@ -75,7 +75,9 @@ namespace Tellma.Core.Crud.Query
 
         /// <summary>
         ///     Runs one tree read: the roots, the children of some parents, or both as one row set, in
-        ///     one round trip, bounded by the page-size ceiling.
+        ///     one round trip, bounded by the page-size ceiling. On an activatable tree read without its
+        ///     inactive rows, an inactive row still comes when it holds an active row, so no active row
+        ///     loses its ancestors.
         /// </summary>
         /// <typeparam name="TKey">The stack's key type.</typeparam>
         /// <param name="surface">The tree stack's surface.</param>
@@ -165,9 +167,10 @@ namespace Tellma.Core.Crud.Query
 
             TKey[] parents = [.. WireIds.ToKeys<TKey>(sent, ParentIdsPath).Distinct()];
 
-            // --- Which rows (spec 0015 §5.4): the roots when no parent is named, by the filter's leaf ---
+            // --- Which rows (spec 0015 §5.4): the roots when no parent is named, by the filter's leaf; on
+            // an activatable tree, active rows and the inactive ones that hold an active row ---
             List<FilterTree> picks = parents.Length == 0 ? [FilterTree.Leaf($"{tree.ParentKey.Name} = null")] : [];
-            var shape = QueryShape.AdmitParentIds(request, surface, picks);
+            var shape = QueryShape.AdmitParentIds(request, surface, picks, activeSubtrees: tree.ActiveSubtreeCount is not null);
             Func<IDataBatch, QuerySpec, QuerySpec>? narrow = parents.Length == 0
                 ? null
                 : request.IncludeRoots

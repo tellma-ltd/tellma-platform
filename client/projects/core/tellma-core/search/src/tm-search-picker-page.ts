@@ -41,8 +41,9 @@ import { ɵTM_SEARCH_PICKER_STRINGS_EN } from './tm-search-picker-strings';
 //
 // A tree entity's picker under a filter reads a search tree, whose context
 // rows (ancestors shown for a match below them) need not meet the picker's
-// filters, so none is ever picked: its activation does nothing, and a check
-// on it is taken back, so Done never closes with it. The rows link nowhere, a related
+// filters; its browse tree's context rows are inactive rows shown for the
+// active rows under them. Neither is ever picked: its activation does
+// nothing, and a check on it is taken back, so Done never closes with it. The rows link nowhere, a related
 // row's value included: the page's URLs give no record a target.
 
 /** A row's pick as the page remembers it: what a multi-picker's chips are labelled by. */
@@ -244,7 +245,7 @@ export class TmSearchPickerPage {
   /**
    * Answers a row's activation: a single picker closes with the row's
    * pick; a multi-picker's row joins or leaves the selection, and the page
-   * stays open. A search tree's context row is no pick: its activation does
+   * stays open. A tree's context row is no pick: its activation does
    * nothing.
    *
    * @param id - The row's id.

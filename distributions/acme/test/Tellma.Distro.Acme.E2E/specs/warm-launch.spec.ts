@@ -536,12 +536,10 @@ test.describe('warm launch, report pages', () => {
 
         // A stored report's band appears when its record lands, as its height depends on the
         // report's parameters (spec 0034 §3.2), and moves the body down: that appearance alone is
-        // allowed. Its title row is asserted apart, below.
+        // allowed. Its title row is held still with the rest: the title replaces a placeholder of
+        // another width, and the row's end slot keeps its place at the row's end.
         const shifts = await settledShifts(page);
-        const departures =
-          report.kind === 'stored'
-            ? sourcesWhere(withoutBandAppearance(shifts), (source) => !inTitleRow(source))
-            : shifts;
+        const departures = report.kind === 'stored' ? withoutBandAppearance(shifts) : shifts;
         expect(
           departures.map((shift) => shift.value),
           `${page.url()}: ${describeShifts(departures)}`,
@@ -567,36 +565,7 @@ test.describe('warm launch, report pages', () => {
       `${page.url()}: ${describeShifts(shifts)}`,
     ).toEqual([]);
   });
-
-  // The stored pivot's title row: the title replaces a placeholder of another width, which
-  // moves the row's end slot. A known gap, pinned as it stands so its fix shows.
-  test("the stored pivot's page draws its title in place of its placeholder with no shift", async ({
-    page,
-  }) => {
-    await warmReportPage(page, 'stored', 'shift', true);
-    const moves = sourcesWhere(await settledShifts(page), inTitleRow);
-    // The pin covers the shift's assertion alone: a failure in the steps before it fails the
-    // test as usual.
-    test.fail(true, "A stored report's title row moves as its record lands.");
-    expect(
-      moves.map((shift) => shift.value),
-      `${page.url()}: ${describeShifts(moves)}`,
-    ).toEqual([]);
-  });
 });
-
-/**
- * Whether a shift's source is the details page's title row: its title, or
- * the end slot beside it, which the title's width moves.
- *
- * @param source - The source.
- * @returns Whether it is in the title row.
- */
-function inTitleRow(source: AcmeShift['sources'][number]): boolean {
-  return /^(#text < )?(h1|span\.tm-page-header__end)(?![\w-])[^ ]* < div\.tm-page-header__row\.tm-page-header__title-row(?![\w-])/.test(
-    source.node,
-  );
-}
 
 /**
  * Shifts with only the sources a test keeps, without those left with none.
@@ -675,7 +644,9 @@ function moreInset(page: Page): Promise<number> {
     if (more === undefined) {
       throw new Error("The action bar's view draws no More actions trigger.");
     }
-    return getComputedStyle(slot).direction === 'rtl'
+    // The row's direction is the page's: the slot itself runs against it, so that its start is
+    // the edge pinned to the row's end.
+    return getComputedStyle(slot.parentElement!).direction === 'rtl'
       ? more.left - box.left
       : box.right - more.right;
   }, CODED_HEADER_BOXES[1]);
@@ -815,11 +786,8 @@ test.describe('warm launch, the report studio', () => {
   });
 
   // The body: the studio's panel, its splitter and its preview. The header's title row is
-  // asserted apart, below. A new report's problems row is left out: it shows above the split when
-  // the studio's checks, which load once the browser is idle, find a problem, as the new report's
-  // empty definition has, and so moves the split down by its own height whenever they land after
-  // the first frame. A known gap, which a pin cannot hold as the checks land before that frame on
-  // some runs. The stored pivot's definition has no problem, so its studio has no such row.
+  // asserted apart, below. The checks' problems badge, which a new report's empty definition
+  // shows once they land, draws in the title row's end slot, so nothing in the body waits on it.
   for (const studio of ['edit', 'create'] as const) {
     // The stored pivot's is quarantined as the reports page's no-shift test is: on the Linux runner,
     // a chunk fetched through the fresh service worker sometimes fails to load (a ChunkLoadError) as
@@ -829,11 +797,7 @@ test.describe('warm launch, the report studio', () => {
         ? "the studio of a stored pivot draws its panel and its preview in place of the page's skeleton with no shift @quarantine"
         : 'the studio of a new report draws its panel and its preview with no shift';
     test(title, async ({ page }) => {
-      const warm = await warmStudio(page, studio);
-      const shifts = sourcesWhere(
-        studio === 'create' ? withoutProblemsRow(warm.shifts, warm.problemsRow) : warm.shifts,
-        (source) => !inHeader(source),
-      );
+      const shifts = sourcesWhere(await warmStudio(page, studio), (source) => !inHeader(source));
       expect(
         shifts.map((shift) => shift.value),
         `${page.url()}: ${describeShifts(shifts)}`,
@@ -841,22 +805,68 @@ test.describe('warm launch, the report studio', () => {
     });
   }
 
-  // The stored pivot studio's title row: its title replaces a placeholder of another width, and
-  // its actions change as its record and then its checks land, which moves the row's actions. A
-  // known gap, as the stored pivot's own page has, pinned as it stands so its fix shows.
-  test('the studio of a stored pivot draws its title row in place of its placeholder with no shift', async ({
-    page,
-  }) => {
-    const moves = sourcesWhere((await warmStudio(page, 'edit')).shifts, inHeader);
-    // The pin covers the shift's assertion alone: a failure in the steps before it fails the
-    // test as usual.
-    test.fail(true, "The studio's title row moves as its record and its checks land.");
-    expect(
-      moves.map((shift) => shift.value),
-      `${page.url()}: ${describeShifts(moves)}`,
-    ).toEqual([]);
-  });
+  // The title row: the title replaces a placeholder of another width, the actions register with
+  // the studio before its record lands, and a new report's problems badge arrives first in the
+  // row's end slot as its checks land; the slot keeps its place at the row's end throughout.
+  for (const studio of ['edit', 'create'] as const) {
+    const title =
+      studio === 'edit'
+        ? 'the studio of a stored pivot draws its title row in place of its placeholder with no shift'
+        : 'the studio of a new report draws its title row and its problems badge with no shift';
+    test(title, async ({ page }) => {
+      const moves = sourcesWhere(await warmStudio(page, studio), inHeader);
+
+      // --- Two known sources, pinned so their fix shows ---
+      // The edit studio's crumb label is the report's title, which lands with the record: the
+      // back link widens and moves the title beside it. In either studio, Preview registers with
+      // the action bar after Save and Cancel are drawn, and moves them toward the row's start
+      // (seen in the create studio every run, and once in the edit studio). Any other source in
+      // the title row fails as usual, before the pin applies.
+      const known = studio === 'edit' ? [crumbLanding, lateAction] : [lateAction];
+      const unknown = sourcesWhere(moves, (source) => !known.some((isKnown) => isKnown(source)));
+      expect(
+        unknown.map((shift) => shift.value),
+        `${page.url()}: ${describeShifts(unknown)}`,
+      ).toEqual([]);
+      test.fail(
+        true,
+        studio === 'edit'
+          ? "The crumb's label is the report's title, which lands with the record and moves the title."
+          : 'Preview registers after Save and Cancel are drawn, and moves them.',
+      );
+      expect(
+        moves.map((shift) => shift.value),
+        `${page.url()}: ${describeShifts(moves)}`,
+      ).toEqual([]);
+    });
+  }
 });
+
+/**
+ * Whether a shift's source is the title row's crumb or the title beside it,
+ * which move as the crumb's label lands with the record.
+ *
+ * @param source - The source.
+ * @returns Whether it is the crumb or the title.
+ */
+function crumbLanding(source: AcmeShift['sources'][number]): boolean {
+  return /^(?:span\.tm-page-header__back|h1[#.][\w#.-]*?\.tm-details__title)(?![\w-]) < /.test(
+    source.node,
+  );
+}
+
+/**
+ * Whether a shift's source is an action the title row's end slot already
+ * drew, which an action registering after it moves.
+ *
+ * @param source - The source.
+ * @returns Whether it is a drawn action in the end slot.
+ */
+function lateAction(source: AcmeShift['sources'][number]): boolean {
+  return /^button[\w.-]*?\.tm-page-action-bar__button(?![\w-]) < .* < span\.tm-page-header__end$/.test(
+    source.node,
+  );
+}
 
 /**
  * Whether a shift's source is in the page header's title row: its title, its
@@ -870,41 +880,6 @@ function inHeader(source: AcmeShift['sources'][number]): boolean {
 }
 
 /**
- * A studio's shifts without its problems row's arrival: in the first shift
- * that moves the split's top down by the row's move while its bottom stays,
- * the split's move. With no row, the shifts as they are.
- *
- * @param shifts - The shifts the page reported.
- * @param rowMove - How far the problems row moves the split, its height and the studio's gap, or `null` with no row.
- * @returns The shifts, each with the sources left, without those left with none.
- */
-function withoutProblemsRow(shifts: readonly AcmeShift[], rowMove: number | null): AcmeShift[] {
-  if (rowMove === null) {
-    return [...shifts];
-  }
-  /** Whether a source is the split giving up its top to the problems row. */
-  const splitDown = (source: AcmeShift['sources'][number]): boolean => {
-    const before = rectOf(source.previousRect);
-    const after = rectOf(source.currentRect);
-    return (
-      source.node.startsWith('tm-splitter.tm-splitter.tm-report-studio__split') &&
-      Math.abs(after.y - before.y - rowMove) < 1 &&
-      Math.abs(after.y + after.height - (before.y + before.height)) < 1
-    );
-  };
-  const arrival = shifts.findIndex((shift) => shift.sources.some(splitDown));
-  return sourcesWhere(shifts, (source, index) => index !== arrival || !splitDown(source));
-}
-
-/** What a warm open of the report studio reported. */
-interface WarmStudio {
-  /** The shifts the page reported. */
-  readonly shifts: AcmeShift[];
-  /** How far the problems row moves the split, its height and the studio's gap, or `null` when the settled studio has no such row. */
-  readonly problemsRow: number | null;
-}
-
-/**
  * Opens the report studio once, so the device holds its chunks, then opens
  * it warm with every server request held and releases them, recording its
  * shifts from the warm open until it has settled. The edit studio opens over
@@ -912,9 +887,9 @@ interface WarmStudio {
  *
  * @param page - The page, signed in.
  * @param studio - Which studio: a stored pivot's, or a new report's.
- * @returns The shifts the page reported, and how far the problems row moves the split once settled.
+ * @returns The shifts the page reported.
  */
-async function warmStudio(page: Page, studio: 'edit' | 'create'): Promise<WarmStudio> {
+async function warmStudio(page: Page, studio: 'edit' | 'create'): Promise<AcmeShift[]> {
   const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
   await page.goto('/1');
   const client = (await call).headers()['tellma-client']!;
@@ -953,15 +928,7 @@ async function warmStudio(page: Page, studio: 'edit' | 'create'): Promise<WarmSt
     await hold.release();
     hold = null;
     await studioSettled(page);
-    const shifts = await settledShifts(page);
-    // The problems row's move, as the settled studio lays it out: its height and the gap after it.
-    const problemsRow = await page.locator('tm-report-studio').evaluate((studio) => {
-      const row = studio.querySelector('.tm-report-studio__top');
-      return row === null
-        ? null
-        : row.getBoundingClientRect().height + parseFloat(getComputedStyle(studio).rowGap);
-    });
-    return { shifts, problemsRow };
+    return await settledShifts(page);
   } finally {
     await hold?.release();
     if (id !== null) {

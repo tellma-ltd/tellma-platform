@@ -507,6 +507,9 @@ describe('the details host', () => {
       const details = latest()!.details;
       expect([details.status(), details.entity(), details.model()]).toEqual(['loading', undefined, {}]);
       expect(await page.isTitleLoading()).toBe(true);
+      // The skeleton sits on the title's line, so the h1 is as tall as the title it waits for.
+      const title = document.querySelector<HTMLElement>('.tm-details__title')!;
+      const waiting = title.getBoundingClientRect().height;
       expect(await page.isProgressShown()).toBe(false);
       expect(await page.isBusy()).toBe(true);
       expect(await page.getStatus()).toBe('Loading');
@@ -517,6 +520,7 @@ describe('the details host', () => {
       pending[0]!.resolve(5);
       await tmSettleUntil(() => details.status() === 'ready', 'the read lands');
       expect(await page.getTitle()).toBe(nameOf(5));
+      expect(title.getBoundingClientRect().height).toBeCloseTo(waiting, 0);
       expect(await page.getStatus()).toBe('');
     });
     expect(TmTestDetailsLayout.instances).toHaveLength(1);

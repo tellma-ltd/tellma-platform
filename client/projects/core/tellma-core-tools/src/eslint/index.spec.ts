@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
-import { tmEslintConfig, tmEslintPlugin } from './index.js';
+import { TM_LUCIDE_INDEX_MESSAGE, tmEslintConfig, tmEslintPlugin } from './index.js';
 
 // The preset lints a miniature distribution client: its angular.json names
 // the application's prefix, and its tsconfig.json gives the type-aware rules
@@ -68,6 +68,38 @@ describe('the ESLint preset', { timeout: 120_000 }, () => {
       'tm/no-raw-http',
       'tm/no-web-storage',
     ]);
+  });
+
+  it("refuses the lucide index and Lucide's framework packages, naming the per-icon form", async () => {
+    const eslint = new ESLint({
+      cwd: fixture,
+      overrideConfigFile: true,
+      overrideConfig: tmEslintConfig({ prefix: 'acme', tsconfigRootDir: fixture }),
+    });
+    const code =
+      "import { HandCoins } from 'lucide';\n" +
+      "import { Check } from '@lucide/angular';\n" +
+      "import { X } from '@lucide/angular/icons';\n" +
+      'export const icons = { HandCoins, Check, X };\n';
+    const [result] = await eslint.lintText(code, { filePath: feature });
+    const messages = result?.messages ?? [];
+    expect(messages.map((message) => [message.ruleId, message.line])).toEqual([
+      ['no-restricted-imports', 1],
+      ['no-restricted-imports', 2],
+      ['no-restricted-imports', 3],
+    ]);
+    for (const message of messages) {
+      expect(message.message).toContain(TM_LUCIDE_INDEX_MESSAGE);
+      expect(message.message).toContain("'lucide/dist/esm/icons/check.mjs'");
+    }
+  });
+
+  it('passes an icon imported from its own module of lucide', async () => {
+    const code =
+      '/// <reference types="@tellma/core-tools/lucide-icons" />\n' +
+      "import HandCoins from 'lucide/dist/esm/icons/hand-coins.mjs';\n" +
+      "export const icons = { 'hand-coins': HandCoins };\n";
+    expect(await ruleIds(code)).toEqual([]);
   });
 
   it('refuses text arithmetic on a decimal, and a string added to a number', async () => {

@@ -10,6 +10,7 @@ import {
   tmSearchDescendants,
   tmSearchHasChildren,
   tmSearchIdsBucket,
+  tmSearchInactive,
   tmSearchParentOf,
   tmSearchParents,
   tmSearchPrune,
@@ -89,6 +90,17 @@ describe('a tree’s rows', () => {
 
     it('count the active subtree while inactive rows are excluded', () => {
       expect(ROWS.filter((row) => tmSearchHasChildren(row, new Set(), true)).map((row) => row.id)).toEqual([1, 10]);
+    });
+
+    it('count an inactive row’s active subtree without the row, which it holds only while active', () => {
+      const inactive = (counts: readonly [number, number]): TmPlanRow => {
+        const row = center(3, null, counts);
+        return { id: row.id, get: (path) => (path === 'IsActive' ? false : row.get(path)) };
+      };
+      expect(tmSearchHasChildren(inactive([3, 1]), new Set(), true)).toBe(true);
+      expect(tmSearchHasChildren(inactive([3, 0]), new Set(), true)).toBe(false);
+      expect(tmSearchInactive(inactive([3, 1]))).toBe(true);
+      expect(tmSearchInactive(center(3, null))).toBe(false);
     });
 
     it('leave out a parent whose children were loaded, even when none came back', () => {

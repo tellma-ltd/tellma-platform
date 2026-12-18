@@ -161,6 +161,8 @@ export interface ɵTmStudioChecks {
   readonly overlay: Signal<TmReportOverlay | undefined>;
   /** Whether the definition runs differently from what the preview shows. */
   readonly stale: Signal<boolean>;
+  /** Runs the preview over the document as it stands, timing the run: Preview's run once the checks load. */
+  run(): void;
   /** Whether the out-of-date strip shows: the preview is stale and no run of the definition is pending. */
   readonly outdated: Signal<boolean>;
   /** The problems badge, which the top row renders. */
