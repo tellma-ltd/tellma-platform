@@ -25,14 +25,13 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, type ActivatedRouteSnapshot, NavigationEnd, Router } from '@angular/router';
 
-import { TM_API_UPDATES } from '../api/tm-api-seams';
 import { tmRetryInPlace } from '../app/tm-chunk-error';
+import { tmChunkFailure } from '../app/tm-chunk-recovery';
 import type { TmRouteData, TmRouteSkeleton } from '../app/tm-route-data';
 import { TM_BOOT_RESULT } from '../boot/tm-boot-result';
 import type { TmContextError } from '../context/tm-page-context';
 import { TmPageContexts } from '../context/tm-page-contexts';
 import { provideTmPageScope } from '../context/tm-page-scope';
-import type { TmLazyComponent } from '../declarations/tm-declaration-types';
 import { TmEntities } from '../entity/tm-entities';
 import { TmPermissions } from '../entity/tm-permissions';
 import { TmLocalization } from '../l10n/tm-localization';
@@ -44,7 +43,7 @@ import { TmLeaveChecks } from './tm-leave-checks';
 import { TmPageFocus } from './tm-page-focus';
 import { TmPageSkeleton } from './tm-page-skeleton';
 import { TM_ROUTE_ERROR_VIEWS, TmRouteError, type TmRouteErrorKind } from './tm-route-error';
-import { TM_ROUTE_HOSTS } from './tm-route-hosts';
+import { tmResolveComponent, TM_ROUTE_HOSTS, TM_SETTLED_COMPONENTS } from './tm-route-hosts';
 import { TmRouteRules } from './tm-route-rules';
 import { TmTitleStrategy } from './tm-title-strategy';
 import type { TmRouteDataInternal } from './tm-routes';
@@ -54,9 +53,14 @@ import type { TmRouteDataInternal } from './tm-routes';
 // component (and, on an entity route, the Entities chunk) while a cold
 // tenant entry runs its refresh, and creates the page only once the launch
 // documents are current and the tenant's language and calendar have loaded.
+// When all of these are in memory already, as after a preload or on a
+// return, it creates the page at once, so the route's first frame shows the
+// page itself rather than its skeleton.
 // A `tmPage` whose permission the user lacks renders the forbidden view in
 // place. A chunk that fails to load asks the service worker for an update: a
-// newer version shows `client-outdated`, anything else `offline`. After a
+// newer version shows `client-outdated`; otherwise the document reloads once
+// when the recovery's guards allow (a workaround for a Chromium bug,
+// boot/tm-script-recovery.ts), and anything else shows `offline`. After a
 // chunk, Try again loads the document again: Chromium today keeps a module
 // that failed to load as failed until its document goes, so importing it
 // again in place fails again without a request. After any other failure,
@@ -76,17 +80,6 @@ type TmHostState =
 // compact header's skeletons (spec 0024 §4.4).
 /** The skeletons of the entities whose details page is not a record's form. */
 const ENTITY_SKELETONS: Readonly<Record<string, TmRouteSkeleton>> = { 'core.Report': 'report', 'core.Dashboard': 'dashboard' };
-
-/**
- * The component a lazy component's module holds.
- *
- * @param load - The lazy component.
- * @returns The component.
- */
-async function resolveComponent(load: TmLazyComponent): Promise<Type<unknown>> {
-  const loaded = await load();
-  return typeof loaded === 'function' ? loaded : loaded.default;
-}
 
 /**
  * The component a router state renders deepest: the nearest component at
@@ -208,7 +201,6 @@ export class TmRouteHost {
   readonly #entities = inject(TmEntities);
   readonly #launch = inject(TmLaunchCache);
   readonly #l10n = inject(TmLocalization);
-  readonly #updates = inject(TM_API_UPDATES);
   readonly #permissions = inject(TmPermissions);
   readonly #focus = inject(TmPageFocus);
   readonly #timer = inject(TmLaunchTimer);
@@ -216,6 +208,7 @@ export class TmRouteHost {
   readonly #contexts = inject(TmPageContexts);
   readonly #titles = inject(TmTitleStrategy);
   readonly #route = inject(ActivatedRoute);
+  readonly #settled = inject(TM_SETTLED_COMPONENTS);
 
   /** The route's data. */
   protected readonly data: Signal<TmRouteData & TmRouteDataInternal>;
@@ -378,7 +371,6 @@ export class TmRouteHost {
         this.#painted.set(true);
       }
     };
-    this.#state.set({ view: 'loading' });
     this.#painted.set(false);
     this.#publish();
 
@@ -392,19 +384,33 @@ export class TmRouteHost {
             (cold) => ({ ok: true, cold }),
             () => ({ ok: false, cold: true }),
           );
+    const loader = this.#loader();
+    const entity = this.#entity() !== undefined;
+
+    // --- All in memory: the page in its skeleton's render, with no task between (spec 0024 §4.4) ---
+    // The page's component has loaded, the Entities chunk too on an entity
+    // route, the tenant's launch documents are in memory and its language
+    // and calendar are loaded: nothing is left to wait for, so the page is
+    // created before the host first renders. A reused host showing a page,
+    // such as another entity's search page, takes the skeleton's path, so its
+    // page is created anew rather than kept with new inputs.
+    const known = this.#state().view !== 'page' && this.#settled.get(loader);
+    if (known && (!entity || this.#entities.loaded()) && (tenantId === null || this.#launch.ɵwarmIn(tenantId)) && !this.#l10n.ɵready()) {
+      this.#show(known, started, false, release, painted);
+      return;
+    }
+
+    this.#state.set({ view: 'loading' });
     let component: Type<unknown>;
     try {
-      [component] = await Promise.all([resolveComponent(this.#loader()), this.#entity() === undefined ? null : this.#entities.load()]);
+      [component] = await Promise.all([tmResolveComponent(loader, this.#settled), entity ? this.#entities.load() : null]);
     } catch (error: unknown) {
-      // A chunk that fails to load: a newer version is the likely cause. What it rejected
-      // with decides what Try again does.
-      const update = await this.#updates.check();
+      // A chunk that fails to load: a newer version is the likely cause, else
+      // the recovery reload, a workaround for a Chromium bug
+      // (boot/tm-script-recovery.ts). What it rejected with decides what Try again does.
+      const view = await tmChunkFailure(this.#injector, error, 'route');
       if (current()) {
-        this.#state.set({
-          view: 'error',
-          error: update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline',
-          cause: error,
-        });
+        this.#state.set({ view: 'error', error: view, cause: error });
       }
       this.#rendered(release, painted);
       return;
@@ -424,14 +430,27 @@ export class TmRouteHost {
       this.#rendered(release);
       return;
     }
+    this.#show(component, started, entry.cold, release, painted);
+  }
+
+  /**
+   * Shows the loaded page, and times the launch once it has rendered.
+   *
+   * @param component - The page's component.
+   * @param started - When the load started, by `performance.now()`.
+   * @param cold - Whether the tenant entry was cold.
+   * @param release - Gives the load's focus hold back.
+   * @param painted - Marks the load's view rendered.
+   */
+  #show(component: Type<unknown>, started: number, cold: boolean, release: () => void, painted: () => void): void {
     // The page's own timing reads where its route started and whether the entry was cold.
-    this.#timer.ɵpage = { at: started, cold: entry.cold };
+    this.#timer.ɵpage = { at: started, cold };
     this.#state.set({ view: 'page', component });
     // The launch is timed once the page has rendered.
     const routeKind = this.data().kind;
     this.#rendered(release, () => {
       painted();
-      this.#timer.rendered(routeKind, entry.cold);
+      this.#timer.rendered(routeKind, cold);
     });
   }
 

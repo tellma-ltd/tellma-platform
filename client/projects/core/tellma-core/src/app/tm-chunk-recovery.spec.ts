@@ -1,0 +1,197 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import { createEnvironmentInjector, DestroyRef, EnvironmentInjector, Injector, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideTellmaTesting, TmFakeApi, TmFakeTelemetry } from '@tellma/core-testing';
+
+import { TM_API_UPDATES, type TmApiUpdateCheck } from '../api/tm-api-seams';
+import { TM_RECOVERY_KEY, TM_RECOVERY_WINDOW_MS, tmReadRecoveryMark } from '../boot/tm-script-recovery';
+import type { TmPageContext } from '../context/tm-page-context';
+import { TmPageContexts } from '../context/tm-page-contexts';
+import { TM_SESSION_HOST } from '../session/tm-session-host';
+import { TmFakeSessionHost } from '../session/tm-session.testing.util';
+import { tmChunkFailure, TmChunkRecovery } from './tm-chunk-recovery';
+
+/** What a module that failed to load rejects with in Chromium. */
+const LOST = new TypeError('Failed to fetch dynamically imported module: https://acme.example/chunk-ABC.js');
+
+/** Whether a promise settles within a few tasks: a reloading document's never does. */
+async function settles(promise: Promise<unknown>): Promise<boolean> {
+  let settled = false;
+  void promise.then(() => (settled = true));
+  for (let i = 0; i < 3; i++) {
+    await new Promise((resolve) => setTimeout(resolve));
+  }
+  return settled;
+}
+
+/**
+ * Configures an app with the real recovery over a fake browser.
+ *
+ * @param update - What the worker's update check answers.
+ * @returns The fake browser, whose reloads and session storage the test reads.
+ */
+function rig(update: TmApiUpdateCheck = 'none'): TmFakeSessionHost {
+  const host = new TmFakeSessionHost();
+  TestBed.configureTestingModule({
+    providers: [
+      provideTellmaTesting(),
+      // The real recovery, in place of the test providers' one that declines.
+      { provide: TmChunkRecovery, useClass: TmChunkRecovery },
+      { provide: TM_SESSION_HOST, useValue: host },
+      { provide: TM_API_UPDATES, useValue: { check: () => Promise.resolve(update) } },
+    ],
+  });
+  return host;
+}
+
+/**
+ * A page context, as a routed page or a dialog over it registers it.
+ *
+ * @param state - Its state.
+ * @param overlay - Whether it is a dialog's.
+ */
+function context(state: Record<string, unknown>, overlay = false): TmPageContext {
+  return {
+    kind: 'custom',
+    routeTemplate: '/:t/credit-review',
+    title: signal('Credit review'),
+    status: signal('ready'),
+    state: signal(state),
+    errors: signal([]),
+    actions: signal([]),
+    ...(overlay && { overlay: true }),
+  } as TmPageContext;
+}
+
+/** The app's injector. */
+function injector(): Injector {
+  return TestBed.inject(Injector);
+}
+
+describe('the recovery reload of a chunk that failed to load', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    TestBed.resetTestingModule();
+  });
+
+  it('asks the worker for an update first: a newer version shows client-outdated and never reloads', async () => {
+    const host = rig('ready');
+    expect(await tmChunkFailure(injector(), LOST, 'route')).toBe('client-outdated');
+    expect(host.reloads).toBe(0);
+    expect(tmReadRecoveryMark(host.sessionStorage)).toBeNull();
+  });
+
+  it('reloads the document once with no update to blame, and its promise never settles', async () => {
+    const host = rig('none');
+    const shown = tmChunkFailure(injector(), LOST, 'route');
+    expect(await settles(shown)).toBe(false);
+    expect(host.reloads).toBe(1);
+    expect(tmReadRecoveryMark(host.sessionStorage)).toEqual({ at: expect.any(Number), kind: 'route' });
+  });
+
+  it('shows offline for a failure that is no module, and on a page in a picker, with no reload', async () => {
+    const host = rig('none');
+    expect(await tmChunkFailure(injector(), new TypeError('Failed to fetch'), 'lazy')).toBe('offline');
+    expect(await tmChunkFailure(injector(), LOST, false)).toBe('offline');
+    expect(host.reloads).toBe(0);
+  });
+
+  it('reloads at most once per tab within the window: a failure inside it shows offline', async () => {
+    const host = rig('none');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    void tmChunkFailure(injector(), LOST, 'route');
+    await settles(Promise.resolve());
+    expect(host.reloads).toBe(1);
+
+    // The reload's own document: the same tab's session storage, a new app.
+    TestBed.resetTestingModule();
+    const next = rig('none');
+    TestBed.inject(TM_SESSION_HOST).sessionStorage!.setItem(TM_RECOVERY_KEY, host.sessionStorage.getItem(TM_RECOVERY_KEY)!);
+    now.mockReturnValue(1_000_000 + TM_RECOVERY_WINDOW_MS - 1);
+    expect(await tmChunkFailure(injector(), LOST, 'lazy')).toBe('offline');
+    expect(next.reloads).toBe(0);
+    // That reload did not land: its document failed before its first navigation did.
+    expect(TestBed.inject(TmFakeTelemetry).recent().map((item) => [item.name, item.props])).toEqual([
+      ['tm.sw.recovery-reload', { kind: 'route', loaded: false }],
+    ]);
+
+    // Past the window, a later loss reloads again.
+    now.mockReturnValue(1_000_000 + TM_RECOVERY_WINDOW_MS);
+    void tmChunkFailure(injector(), LOST, 'lazy');
+    await settles(Promise.resolve());
+    expect(next.reloads).toBe(1);
+  });
+
+  it('keeps the view, with no reload, while the page or a dialog over it holds unsaved changes', async () => {
+    const host = rig('none');
+    const lifetime = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
+    const contexts = TestBed.inject(TmPageContexts);
+    contexts.register(context({ dirty: true }), lifetime.get(DestroyRef));
+    expect(await tmChunkFailure(injector(), LOST, 'lazy')).toBe('offline');
+    lifetime.destroy();
+
+    // A dialog's form with unsaved changes, over a clean page.
+    const dialog = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
+    contexts.register(context({ dirty: false }), dialog.get(DestroyRef));
+    contexts.register(
+      { ...context({}, true), form: { fields: signal([]), dirty: signal(true), assisted: signal(new Set()), propose: () => false } },
+      dialog.get(DestroyRef),
+    );
+    expect(await tmChunkFailure(injector(), LOST, 'lazy')).toBe('offline');
+    dialog.destroy();
+    expect(host.reloads).toBe(0);
+
+    // Once nothing is at stake, the same failure reloads.
+    void tmChunkFailure(injector(), LOST, 'lazy');
+    await settles(Promise.resolve());
+    expect(host.reloads).toBe(1);
+  });
+
+  it('keeps the view, with no reload, while a write is in flight', async () => {
+    const host = rig('none');
+    const api = TestBed.inject(TmFakeApi);
+    api.respond('customers/save', () => new Promise(() => undefined));
+    void api.write('customers/save', {});
+    expect(await tmChunkFailure(injector(), LOST, 'lazy')).toBe('offline');
+    expect(host.reloads).toBe(0);
+  });
+
+  it('keeps the view, with no reload, while the browser is offline', async () => {
+    const host = rig('none');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    expect(await tmChunkFailure(injector(), LOST, 'route')).toBe('offline');
+    expect(host.reloads).toBe(0);
+  });
+
+  it('reports a reload once, as the document it started lands, and only then', () => {
+    const host = rig('none');
+    host.sessionStorage.setItem(TM_RECOVERY_KEY, JSON.stringify({ at: performance.timeOrigin, kind: 'main' }));
+    const recovery = TestBed.inject(TmChunkRecovery);
+    recovery.ɵlanded();
+    recovery.ɵlanded();
+    const telemetry = TestBed.inject(TmFakeTelemetry);
+    expect(telemetry.recent().map((item) => [item.name, item.props])).toEqual([['tm.sw.recovery-reload', { kind: 'main', loaded: true }]]);
+    expect(tmReadRecoveryMark(host.sessionStorage)?.sent).toBe(true);
+
+    // The next document finds it reported.
+    TestBed.resetTestingModule();
+    const next = rig('none');
+    next.sessionStorage.setItem(TM_RECOVERY_KEY, host.sessionStorage.getItem(TM_RECOVERY_KEY)!);
+    TestBed.inject(TmChunkRecovery).ɵlanded();
+    expect(TestBed.inject(TmFakeTelemetry).recent()).toEqual([]);
+  });
+
+  it('reports a reload whose document never ran the app as not loaded, from a later document', () => {
+    const host = rig('none');
+    // The boot script reloaded for a lost main bundle a minute ago, and that document lost it again.
+    host.sessionStorage.setItem(TM_RECOVERY_KEY, JSON.stringify({ at: performance.timeOrigin - 60_000, kind: 'main' }));
+    TestBed.inject(TmChunkRecovery).ɵlanded();
+    expect(TestBed.inject(TmFakeTelemetry).recent().map((item) => [item.name, item.props])).toEqual([
+      ['tm.sw.recovery-reload', { kind: 'main', loaded: false }],
+    ]);
+  });
+});

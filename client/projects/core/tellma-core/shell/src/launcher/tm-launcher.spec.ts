@@ -71,6 +71,13 @@ const GRANTS: readonly TmGrant[] = [
   ['acme.Approval', 'Read'],
 ];
 
+/**
+ * The center map page's code: the test page's, behind a loader of its own,
+ * so the map's first visit loads it rather than finding the credit review's
+ * code in memory, which the route would show at once.
+ */
+const loadMapPage = vi.fn((): ReturnType<typeof tmLoadTestPage> => tmLoadTestPage());
+
 /** The test feature: two sections, three entities, three pages and a page shown only while support is enabled. */
 function feature(): TmFeature {
   return tmFeature({
@@ -93,7 +100,7 @@ function feature(): TmFeature {
     ],
     pages: [
       tmPage('credit-review', { component: tmLoadTestPage, titleKey: 'Acme_CreditReview', section: 'sales', order: 10 }),
-      tmPage('centers/:id/map', { component: tmLoadTestPage, titleKey: 'Acme_CenterMap' }),
+      tmPage('centers/:id/map', { component: loadMapPage, titleKey: 'Acme_CenterMap' }),
       tmPage('approvals', { component: tmLoadTestPage, titleKey: 'Acme_Approvals', securable: ['acme.Approval', 'Read'], section: 'sales', order: 30 }),
       tmPage('support-desk', {
         component: tmLoadTestPage,
@@ -605,7 +612,8 @@ describe('the launcher', () => {
         it('keeps focus in its input as a page renders while it is open, and gives it back as it closes', async () => {
           await start({ width, arabic });
           let render!: () => void;
-          tmLoadTestPage.mockImplementationOnce(() => new Promise((resolve) => (render = () => resolve(TmTestPage))));
+          // The map's code loads only when the test says, so the page renders while the launcher is open.
+          loadMapPage.mockImplementationOnce(() => new Promise((resolve) => (render = () => resolve(TmTestPage))));
           await rig.router.navigateByUrl('/17/centers/5/map');
           await tmSettle();
           const harness = await fromMenu();

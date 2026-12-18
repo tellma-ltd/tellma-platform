@@ -20,7 +20,7 @@ import {
   type OutputEmitterRef,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { TmLocalization, TmTelemetry, type TmApiError, ɵtmRetryInPlace } from '@tellma/core';
+import { TmLocalization, TmTelemetry, type TmApiError, ɵtmChunkFailure, ɵtmRetryInPlace } from '@tellma/core';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
 
@@ -334,11 +334,13 @@ export class TmSearchState {
           }
         },
         (error: unknown) => {
-          // Offline, or after a deploy removed the chunk: say so, and offer Try again.
+          // Offline, or after a deploy removed the chunk: say so, and offer Try again. With no update to
+          // blame, the recovery reload, a workaround for a Chromium bug (@tellma/core's boot/tm-script-recovery.ts).
           telemetry.error(error, { area: 'tm.search' });
           if (live) {
             this.#missing = error;
             this.#errorViewsMissing.set(true);
+            void ɵtmChunkFailure(this.#injector, error, !this.#picker && 'lazy');
           }
         },
       );

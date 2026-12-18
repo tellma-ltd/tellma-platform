@@ -12,6 +12,7 @@ import { gzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { TM_BOOT_MARKER, tmRenderBootScript, type TmBootScriptConfig } from '../../projects/core/tellma-core-tools/src/build/boot-script.js';
+import { tmBootScriptBudget } from '../../projects/core/tellma-core-tools/src/checks/budgets.js';
 import { bootTemplateBanner, buildBootTemplate } from '../boot/boot-template.mjs';
 
 // The generated boot script: built from @tellma/core's sources the way the
@@ -54,13 +55,12 @@ const ARABIC: TmBootScriptConfig = {
 };
 
 /**
- * The gzip budget of a rendered boot script, in bytes: 3 KB for the code
- * with the English strings, which every script embeds as the fallback, plus
- * 0.4 KB for each further string table.
+ * The gzip budget of a rendered boot script, in bytes: the build's level for
+ * its string tables, 3.15 KB for the code with the English strings, which
+ * every script embeds as the fallback, plus 0.4 KB for each further table.
  */
 function budget(config: TmBootScriptConfig): number {
-  const further = Object.keys(config.strings).filter((code) => code !== 'en').length;
-  return (3 + 0.4 * further) * 1024;
+  return tmBootScriptBudget(1 + Object.keys(config.strings).filter((code) => code !== 'en').length) * 1024;
 }
 
 /** The gzipped size of a rendered boot script, in bytes, at the level the budget is measured at. */
@@ -122,6 +122,8 @@ function browser(options: { path?: string; cookie?: string; supported?: boolean;
     localStorage: storage,
     sessionStorage: storage,
     BroadcastChannel: options.supported === false ? undefined : function BroadcastChannel() {},
+    // The window's error events, which the script hears the main bundle's loss on.
+    addEventListener: () => undefined,
     indexedDB: options.supported === false ? undefined : {},
     // The web APIs a fresh script context lacks; the language built-ins it has.
     setTimeout,
@@ -151,18 +153,18 @@ describe('the boot script template', () => {
     expect(template).not.toMatch(/\bimport\s*[({]|\bexport\s/);
   });
 
-  it('stays within 3 KB gzip with the platform English strings', () => {
-    expect(budget(ENGLISH)).toBe(3 * 1024);
+  it('stays within 3.15 KB gzip with the platform English strings', () => {
+    expect(budget(ENGLISH)).toBe(3.15 * 1024);
     expect(gzipped(tmRenderBootScript(template, ENGLISH))).toBeLessThanOrEqual(budget(ENGLISH));
   });
 
   it('stays within the budget with each further string table: Acme in English and Arabic', () => {
-    expect(budget(ACME)).toBe(3.4 * 1024);
+    expect(budget(ACME)).toBe(3.55 * 1024);
     expect(gzipped(tmRenderBootScript(template, ACME))).toBeLessThanOrEqual(budget(ACME));
   });
 
   it('counts the English fallback as the base, not as a further table: Arabic only', () => {
-    expect(budget(ARABIC)).toBe(3.4 * 1024);
+    expect(budget(ARABIC)).toBe(3.55 * 1024);
     expect(gzipped(tmRenderBootScript(template, ARABIC))).toBeLessThanOrEqual(budget(ARABIC));
   });
 

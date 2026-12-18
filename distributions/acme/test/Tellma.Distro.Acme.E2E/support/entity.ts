@@ -150,6 +150,8 @@ const PANEL_CONTENT_TIMEOUT = 15_000;
  * again. A press while the chunk loads replaces the one before, so pressing
  * a panel the page still reads as closed never closes it; a press the page
  * took before it was ready leaves the panel closed, and is pressed again.
+ * The panel counts as open once it has settled: two frames after its
+ * content shows, the page still holds it open and its content still shows.
  *
  * @param button - The button.
  * @param open - Whether the page holds the panel open: read before every press.
@@ -165,6 +167,15 @@ async function openPanel(
       await button.click();
     }
     await expect(shown).toBeVisible({ timeout: PANEL_CONTENT_TIMEOUT });
+    // --- Settled: two frames on, a later press or render has not closed it ---
+    await button.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    expect(await open(), 'the panel is still open').toBe(true);
+    await expect(shown).toBeVisible({ timeout: 0 });
   }).toPass({ timeout: 2 * PANEL_CONTENT_TIMEOUT });
 }
 

@@ -15,7 +15,7 @@ import type { TmEntitySummary } from '../entity/tm-entity-metadata';
 import type { TmDecimal, TmId } from '../json/tm-json';
 import { tmIsIdSegment, tmRoutedTenant, tmTenantSegment } from '../launch/tm-routed-tenant';
 import { TmTelemetry } from '../observe/tm-telemetry';
-import { TM_ROUTE_HOSTS } from '../routes/tm-route-hosts';
+import { tmResolveComponent, TM_ROUTE_HOSTS, TM_SETTLED_COMPONENTS } from '../routes/tm-route-hosts';
 import { TM_ME_SECTIONS, TmRouteRules } from '../routes/tm-route-rules';
 import {
   tmEncodeQueryValue,
@@ -331,6 +331,7 @@ export class TmUrls implements TmTenantUrls {
   readonly #injector = inject(Injector);
   readonly #resolver = inject(TmUrlResolver);
   readonly #devMode = inject(TM_DEV_MODE);
+  readonly #settled = inject(TM_SETTLED_COMPONENTS);
 
   /** Loads the Entities chunk, as one preload. */
   readonly #loadEntities = (): Promise<void> => this.#entities.load();
@@ -496,11 +497,12 @@ export class TmUrls implements TmTenantUrls {
         return;
       }
       const match = this.describe(url);
-      for (const load of match ? this.#loadersOf(match) : []) {
+      for (const [index, load] of (match ? this.#loadersOf(match) : []).entries()) {
         if (!this.#preloaded.has(load)) {
           this.#preloaded.add(load);
+          // The first is the page's component, which the route host then creates with no wait (spec 0024 §4.4).
           // A failed load is tried again by the next preload or by the route itself.
-          load().catch(() => this.#preloaded.delete(load));
+          (index ? load() : tmResolveComponent(load as TmLazyComponent, this.#settled)).catch(() => this.#preloaded.delete(load));
         }
       }
     });

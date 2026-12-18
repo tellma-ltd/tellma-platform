@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
@@ -18,7 +18,9 @@ import { settleRead } from '../support/search';
 // panels, in its rows' place, and keeps the view while the browser is
 // offline. A page's action bar whose deferred buttons fail to load keeps
 // its primary actions usable as plain buttons, with one More trigger that
-// says why it is disabled.
+// says why it is disabled. Each flow has spent the tab's one recovery
+// reload first, so the failure shows its view: the reload itself has a flow
+// of its own (recovery-reload.spec.ts).
 
 /** The window with the mark the test sets before Try again. */
 interface AcmeRetryWindow {
@@ -28,6 +30,21 @@ interface AcmeRetryWindow {
 
 /** The JavaScript chunks the build emits, which the route aborts. */
 const CHUNK = /\/chunk-[^/]+\.js$/;
+
+/**
+ * Spends the tab's one recovery reload, as a reload a moment ago would
+ * have, so a chunk that fails now shows its view.
+ *
+ * @param page - The page, on the app.
+ */
+async function spendRecovery(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    sessionStorage.setItem(
+      'tm.recovery',
+      JSON.stringify({ at: Date.now(), kind: 'route', sent: true }),
+    ),
+  );
+}
 
 /** The compiled definition of the action bar's deferred view, which marks the chunk that holds it. */
 const BAR_VIEW = 'selectors:[["tm-page-action-bar-view"]]';
@@ -44,6 +61,7 @@ test.describe('a chunk that fails to load', () => {
     await signInAs(page, cast.user);
     await page.goto('/1/customers');
     await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
+    await spendRecovery(page);
 
     // --- Every chunk fails while the app moves to the home, whose page is not loaded yet ---
     const aborted: string[] = [];
@@ -82,6 +100,7 @@ test.describe('a chunk that fails to load', () => {
     await signInAs(page, cast.user);
     await settleRead(page, 'customers', () => page.goto('/1/customers'));
     await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
+    await spendRecovery(page);
 
     // --- Every chunk fails as Filters is pressed, whose panels its first press loads ---
     const aborted: string[] = [];

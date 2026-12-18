@@ -11,11 +11,15 @@ import { By, Title } from '@angular/platform-browser';
 import type { RouterTestingHarness } from '@angular/router/testing';
 
 import type { TmApiUpdateCheck } from '../api/tm-api-seams';
+import { TmChunkRecovery } from '../app/tm-chunk-recovery';
 import { TM_BOOT_RESULT } from '../boot/tm-boot-result';
 import type { TmBootResult } from '../boot/tm-boot-types';
+import { tmReadRecoveryMark } from '../boot/tm-script-recovery';
 import { TmPageActions } from '../context/tm-page-actions';
 import { TmPageContexts } from '../context/tm-page-contexts';
+import { tmFeature } from '../declarations/tm-feature';
 import { TmEntities } from '../entity/tm-entities';
+import { tmEntity } from '../entity/tm-entity-declaration';
 import type { TmTelemetryItem } from '../observe/tm-telemetry';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { TmFakeSessionHost } from '../session/tm-session.testing.util';
@@ -113,6 +117,53 @@ describe('the route host', () => {
     expect(host.getAttribute('aria-busy')).toBeNull();
     expect(host.querySelector('tm-page-skeleton')).toBeNull();
     expect(host.querySelector('tm-test-page')).not.toBeNull();
+  });
+
+  it("creates a page whose code, launch documents and language are in memory in its navigation's render, with no skeleton", async () => {
+    rig = await tmAppRig();
+    const harness = await tmNavigate('/17/credit-review');
+    await tmSettle();
+    expect(hostElement(harness).querySelector('tm-test-page')).not.toBeNull();
+
+    // The next page shares the first's code, now loaded: the navigation's render creates it.
+    await harness.navigateByUrl('/17/centers/5/map');
+    const host = hostElement(harness);
+    expect(host.querySelector('tm-test-page')).not.toBeNull();
+    expect(host.querySelector('tm-page-skeleton')).toBeNull();
+    expect(host.getAttribute('aria-busy')).toBeNull();
+    expect(tmLoadTestPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates a reused route's page anew for another entity, though its code is in memory", async () => {
+    // Both entities' search pages share the test page's code.
+    const search = { search: tmLoadTestPage };
+    rig = await tmAppRig({ features: [tmFeature({ key: 'acme', entities: [tmEntity('gl.Center', search), tmEntity('acme.Customer', search)] })] });
+    const harness = await tmNavigate('/17/centers');
+    const page = (): TmTestPage | undefined => harness.fixture.debugElement.query(By.directive(TmTestPage))?.componentInstance as TmTestPage | undefined;
+    await tmSettleUntil(() => page() !== undefined, 'the first page shows');
+    const first = page();
+
+    await harness.navigateByUrl('/17/customers');
+    await tmSettleUntil(() => page() !== undefined && page() !== first, 'a new page shows');
+    expect(hostElement(harness).querySelectorAll('tm-test-page')).toHaveLength(1);
+  });
+
+  it('reloads the document once when its page chunk is lost with no newer version, keeping the skeleton meanwhile', async () => {
+    const page = new TmFakeSessionHost();
+    rig = await tmAppRig({
+      update: 'none',
+      providers: [
+        { provide: TM_SESSION_HOST, useValue: page },
+        // The real recovery, in place of the test providers' one that declines.
+        { provide: TmChunkRecovery, useClass: TmChunkRecovery },
+      ],
+    });
+    tmLoadTestPage.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    const harness = await tmNavigate('/17/credit-review');
+    await tmSettleUntil(() => page.reloads === 1, 'the document reloads');
+    expect(tmReadRecoveryMark(page.sessionStorage)?.kind).toBe('route');
+    expect(harness.fixture.debugElement.query(By.directive(TmRouteError))).toBeNull();
+    expect(hostElement(harness).querySelector('tm-page-skeleton')).not.toBeNull();
   });
 
   it('renders a warm entry while every call to the server is still unanswered', async () => {

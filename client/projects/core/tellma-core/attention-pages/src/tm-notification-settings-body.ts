@@ -21,7 +21,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
-  ɵTM_API_UPDATES,
+  ɵtmChunkFailure,
   ɵTM_ROUTE_ERROR_VIEWS,
   ɵTmRouteError,
   type ɵTmRouteErrorKind,
@@ -723,11 +723,12 @@ export class TmNotificationSettingsBody {
       errors = await this.#injector.get(TM_NOTIFICATION_SETTINGS_ERRORS_LOAD)();
     } catch (failure) {
       this.#errorsCause = failure;
-      // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
+      // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated; else the
+      // recovery reload, a workaround for a Chromium bug (@tellma/core's boot/tm-script-recovery.ts).
       this.#injector.get(TmTelemetry).error(failure, { where: 'tm-notification-settings' });
-      const update = await this.#injector.get(ɵTM_API_UPDATES).check();
+      const kind = await ɵtmChunkFailure(this.#injector, failure);
       if (run === this.#errorRun) {
-        this.#errorsFailure.set(update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline');
+        this.#errorsFailure.set(kind);
       }
       return;
     }

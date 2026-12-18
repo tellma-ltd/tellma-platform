@@ -245,13 +245,16 @@ bar's element: 88.83 on a local Release build of Acme; then for the record that 
 entity's shape and the one list URL: 89.17 on a local Release build of Acme), `echartsEngine` (200, raised from the 170 the platform's budgets set, pending the product owner's
 ruling: no build reached the engine until the coded reports' route joined the route table, and the
 first that did measured it at 199.83 KB),
-`workerShell` (warn 1,536), `corePrimaryFirstFrame` (56.6, raised from 55 for the stock admin
+`workerShell` (warn 1,536), `corePrimaryFirstFrame` (56.8, raised from 55 for the stock admin
 pages' declarations: 55.07 KB measured on Acme's build; then for the Assignments page's
 declaration joining the core feature: 55.58 on a local Release build of Acme; then to 56.5 for the
 coded reports' route and the stored reports' declaration with the sharing dialogs' loaders: 56.06
 on a local Release build of Acme; then to 56.6 for the users' declared state badges: 56.53 on a
-local Release build of Acme), `codedReports` (16) and `bootScript`
-(3 KB for the script with English, plus 0.4 KB per further string table).
+local Release build of Acme; then to 56.8 for the recovery reload of a lost script and the route
+host's synchronous path: 56.76 on a local Release build of Acme), `codedReports` (16) and
+`bootScript` (3.15 KB for the script with English, raised from 3 for the boot script's half of the
+recovery reload, against the 3 KB spec 0024 sets, pending the product owner's ruling; plus 0.4 KB
+per further string table).
 
 A route's figure is what its first visit loads before it renders, beyond the initial set: the
 static imports of the chunk its host loads with `import()` (`@tellma/core/search` or

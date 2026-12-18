@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { ChangeDetectionStrategy, Component, inject, Injector, input, type InputSignal, type OnInit, signal } from '@angular/core';
-import { ɵTM_API_UPDATES, ɵTM_ROUTE_ERROR_VIEWS, ɵTmRouteError, type ɵTmRouteErrorKind, ɵtmRetryInPlace, TmTelemetry } from '@tellma/core';
+import { ɵtmChunkFailure, ɵTM_ROUTE_ERROR_VIEWS, ɵTmRouteError, type ɵTmRouteErrorKind, ɵtmRetryInPlace, TmTelemetry } from '@tellma/core';
 
 // The `@error` view of the support pages' deferred blocks. A chunk that
 // fails to load (offline, or after a deploy removed it) follows spec 0024
@@ -50,9 +50,6 @@ export class TmSupportChunkError implements OnInit {
   /** The app's telemetry, which hears of the failed load. */
   readonly #telemetry = inject(TmTelemetry);
 
-  /** The worker's update check, which tells an outdated client from an offline one. */
-  readonly #updates = inject(ɵTM_API_UPDATES);
-
   /** The block's injector, whose document Try again loads again. */
   readonly #injector = inject(Injector);
 
@@ -68,11 +65,12 @@ export class TmSupportChunkError implements OnInit {
   /** Why the chunk did not load, once the update check answers. */
   protected readonly kind = signal<ɵTmRouteErrorKind | null>(null);
 
-  /** Reports the failure, and asks the worker whether an update explains it. */
+  /** Reports the failure, and asks the worker whether an update explains it; with none, the document may reload once. */
   ngOnInit(): void {
     this.#telemetry.error(this.#error, { where: this.where() });
-    // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
-    void this.#updates.check().then((update) => this.kind.set(update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline'));
+    // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated; else the
+    // recovery reload, a workaround for a Chromium bug (@tellma/core's boot/tm-script-recovery.ts).
+    void ɵtmChunkFailure(this.#injector, this.#error).then((kind) => this.kind.set(kind));
   }
 
   /**

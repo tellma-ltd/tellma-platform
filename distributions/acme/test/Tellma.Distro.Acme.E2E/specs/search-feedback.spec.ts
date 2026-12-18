@@ -24,14 +24,13 @@ import { closeHeld, holdPreferenceWrites, shownFrame, watchFrame } from '../supp
 // applied filter, the next page and the view toggle each change the screen
 // in their click's frame, the read that follows still on its way; Enter on
 // the highlighted row shows the details chrome in its key's frame, the
-// highlight having preloaded the route. Enter's probe is a flow of its own,
-// expected to fail while the details chrome lands two frames late (a known
-// gap: the chunks and the record's read the highlight is to preload are
-// fetched only after the key), so its fix shows. A frame probe per gesture
-// records the frame, which is a timing gate parallel workers on one machine cannot
-// hold, so the flow runs in the nightly tier's performance gates; the report
-// records each frame. The view toggle's preference writes are held, so the
-// user's stored view never changes.
+// highlight having preloaded the route's code, so the route host creates the
+// page in the render the key starts (spec 0024 §4.4); the record's read
+// starts after the key. A frame probe per gesture records the frame, which
+// is a timing gate parallel workers on one machine cannot hold, so the flow
+// runs in the nightly tier's performance gates; the report records each
+// frame. The view toggle's preference writes are held, so the user's stored
+// view never changes.
 
 /** The latest frame a gesture's change may first show in: the first painted after the input. */
 const FEEDBACK_FRAME = 1;
@@ -120,9 +119,6 @@ test.describe('search feedback', () => {
   test('Enter on the highlighted row shows the details chrome in the frame after the key @perf', async ({
     page,
   }) => {
-    // A known gap: the details chrome shows in the third frame after Enter, its route's chunks
-    // and its read fetched only after the key, so the flow fails until the preload covers them.
-    test.fail();
     await page.setViewportSize({ width: 1440, height: 900 });
     await settleRead(page, 'customers', () => page.goto('/1/customers?view=grid'));
     await expect(gridRows(page).first()).toBeVisible();
