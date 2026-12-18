@@ -386,6 +386,13 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-563 — The spec-amendments sweep enters the register (2026-12-18)
+
+- D-551's sweep of deviations accepted before 2026-12-17 ran read-only: one agent drafted 448 rows, 125 open questions and the exclusions from DECISIONS.md, every review file (Deviations sections, review-round deviations, batch reviews, files without a Deviations heading) and the ledger's merge-time tasks.
+- Four read-only verifiers checked every line against the cited decision and its addenda, the review file, today's spec text and the code on origin/platform-core: rows 332 keep, 113 fix, 3 drop; questions 110 open, 9 fix, 2 merge, 4 answered; exclusions all agreed, 2 reasons corrected. A fifth agent applied every verdict and checked the verifiers' dozen possible missing rows (5 added, the rest excluded with reasons).
+- Result in SPEC-AMENDMENTS.md: 448 swept rows (two more folded into the 0024 §4.2 and 0035 §11.4 rows), 127 open questions for Ahmad grouped by theme with the rows that wait on each, an "Answered since" list, and the exclusions. Working files stay in the orchestrator's scratchpad (sweep-spec-amendments.md, sweepv-1..4.md).
+- Rows from batches landing after this (PC-FB33 onward) keep being added at landing.
+
 ## D-562 — Ahmad rules on PC-F170, PC-F256 and the size levels after PC-FB30 (2026-12-18)
 
 - **PC-F170 (D-554).** The confirmable import warning: a customer's credit limit above a threshold ("unusually high, confirm?"). The orchestrator's batch chooses the English and Arabic wording. A large sample import that triggers the warning in a later chunk is acceptable; if the test becomes very slow compared to other e2e tests, it moves to the nightly tier.
