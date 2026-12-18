@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-559 — PC-FB30 carries two items; PC-F251 waits for a quiet machine (2026-12-18)
+
+- After PC-FB25 landed (65c30f72), the open fix rows not in a batch are: watched rows waiting on a sighting (PC-F158, F203, F246, F252, F253, F255, F257), rows gated on a release or a date (PC-F90, F104, F248, F249), PC-F223 (lift after two clean nightlies), rows for Ahmad (PC-F170, F256), PC-F251 (a batch of its own, measured on an idle machine, D-554), and PC-F168 and PC-F188.
+- D-517 asks for batches of five; only two items are ready, so PC-FB30 takes PC-F168 (a lazy form for entity declarations, D-491, which also returns Acme initialJs headroom: 245.14 against 245.5) and PC-F188 (the showcase's @visual baselines, written by a nightly dispatch on pc/PC-FB30 with visual-baselines set, run 50285510451, D-300) rather than waiting.
+- PC-F251 starts in pc-2 once PC-FB28 and PC-FB29 stop running local e2e, so its scroll frames are measured on a quiet machine.
+
 ## D-558 — Nightly triage of 50257306911 (2026-12-18)
 
 - Nightly 50257306911 on platform-core 7c29bdf9 (the first carrying PC-FB24): every .NET, integration-windows and client job green. acme-e2e-windows: 2 failed, 5 flaky, 901 passed in 59.8 min (against 12 failed and a cascade of multi-tab failures in 49809305905), so PC-F241's language-leak fix holds.
