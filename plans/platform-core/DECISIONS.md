@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-556 — PC-FB25 impl: the boot script cap and the implementer's rule breaks (2026-12-17)
+
+- PC-FB25 impl 6da78c24 built all five items (the guarded recovery reload, the synchronous route host, PC-F165, PC-F223 re-checks, PC-F174). The recovery e2e passed 10/10 and failed 4/4 on an uncommitted revert. Nothing was lifted from quarantine.
+- The main-bundle loss check (required by Ahmad's D-477 (2) ruling's coverage) puts the English-only boot script at 3,184 bytes, over spec 0024 §4.2's 3 KB cap. The implementer raised the boot base level to 3.15 KB. I keep it, pending R1's check of the savings pass; SPEC-AMENDMENTS.md gets a 0024 §4.2 row at landing, for Ahmad's edit round (D-551). If Ahmad prefers, the alternative is to drop that check (about 0.12 KB) and leave a lost main bundle uncovered.
+- The implementer self-reported three breaks of its brief: one `npx --no-install tsc` (before a context compaction; `pnpm exec` after), one `rm -rf` of a git-ignored vitest screenshot folder its own failing test had just written, and one `git apply -R` / reapply to build a HEAD baseline, checked byte-for-byte afterwards. None was a denied command, none touched another slot, and no stash was used; no notification (PROCESS §9 does not cover it). R1 checks the commit for stray hunks. Later briefs keep the rules as they are.
+
 ## D-555 — PC-FB26's two residual studio title-row shifts go to Ahmad; the batch lands with them pinned (2026-12-17)
 
 - PC-FB26 fix1 96b68a3f fixed R1-1's end-slot box: the slot now runs against the page's direction, so a late item widens it from the edge layout-shift tracking does not follow. The details title placeholder now keeps the h1 one line tall. The dashboard header, the stored pivot and the coded report's More inset pass in en and ar.
