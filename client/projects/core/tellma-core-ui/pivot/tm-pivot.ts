@@ -238,6 +238,8 @@ interface CellTooltip {
   readonly row: string | undefined;
   /** The cell's logical column as it was attached (`data-c`). */
   readonly column: string | undefined;
+  /** The model it was attached under: a new result may re-bind its element to another member's cell at the same place. */
+  readonly model: TmPivotModel;
   /** The text it shows. */
   readonly text: string;
   /** Its controller. */
@@ -1252,7 +1254,9 @@ export class TmPivot {
     // render that moved the focused cell's element (a window that jumps
     // across the active row moves it) leaves focus on the body; the active
     // cell takes it back. A cell tooltip whose element now shows another
-    // cell is dropped, with its description.
+    // cell, or that was attached under another model (a new result may
+    // re-bind its element to another member's cell at the same place), is
+    // dropped, with its description.
     afterEveryRender({
       write: () => {
         if (this.focusHeld) {
@@ -1266,6 +1270,7 @@ export class TmPivot {
         if (
           tooltip !== null &&
           (!tooltip.element.isConnected ||
+            tooltip.model !== this.model() ||
             tooltip.element.dataset['r'] !== tooltip.row ||
             tooltip.element.dataset['c'] !== tooltip.column)
         ) {
@@ -1836,6 +1841,7 @@ export class TmPivot {
       element,
       row: element.dataset['r'],
       column: element.dataset['c'],
+      model: untracked(this.model),
       text,
       controller,
     };

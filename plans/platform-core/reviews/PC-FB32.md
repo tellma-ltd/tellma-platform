@@ -120,7 +120,7 @@ Measured afterwards the same way (below), then the quarantine is lifted if 10 of
     carries another `data-r` / `data-c` (the tooltip records them when it attaches).
 - `client/projects/core/tellma-core-ui/package.json`: `./pivot` ceiling 14.5 → 15 with its note
   (below).
-- `client/e2e/specs/pivot.spec.ts`: the scroll test's quarantine is lifted (tag and comment); it
+- `client/e2e/specs/pivot.spec.ts`: the scroll test's quarantine is lifted (tag and comment; fix1 put it back, R1-1); it
   also records the long tasks it saw (`none` when empty), so a pass says how close it came.
 - `ARCHITECTURE.md`: one sentence after the grid's row-slot text says the pivot reuses elements
   the same way on both axes, with the active cell's row and column always rendered.
@@ -157,7 +157,7 @@ I waited until it had gone and `typeperf` read 20-30 % again before measuring.
 | Long tasks over 50 ms | none | none | none | none | none | none | none | none | none | none |
 | Step median / max (ms) | 47.2 / 52.3 | 47.1 / 49.7 | 47.2 / 50.3 | 46.8 / 50.9 | 47.0 / 62.9 | 46.9 / 64.6 | 47.2 / 50.5 | 46.7 / 63.0 | 46.8 / 52.1 | 47.4 / 52.8 |
 
-10 of 10 with no long task at all, so the quarantine is lifted. (A first 10-run measure, on the
+10 of 10 with no long task at all, so the quarantine is lifted (fix1 put it back until runner evidence, R1-1). (A first 10-run measure, on the
 build before the lane code was folded into one function, also passed 10 of 10 with none.)
 
 **Trace** (unthrottled, one run, the same scratch scroll): the heaviest tasks are now 14 to 16 ms
@@ -196,11 +196,26 @@ would not remove.
    are in the note; this is a decision for the orchestrator.
 4. **The lane assigner moved to `grid-engine`** as `ɵtmAssignSlots` (was the grid's internal
    `ɵtmGridAssignRowSlots`): an internal export, no public API change.
+5. **Spec 0004 §16's throttle profile is not met** (added in fix1, R1-2). 0004 §16 asks for no
+   long task over 50 ms on scroll under a mid-tier mobile CPU throttle profile. This change meets
+   the limit unthrottled only. Under `Emulation.setCPUThrottlingRate`, after the change: at 2×,
+   3 to 10 long tasks per 60-step run (up to 78 ms); at 3×, 53 to 58 (up to 92 ms); at 4×, every
+   step, 121 to 136 ms at worst. What remains of a frame is mostly the browser's own work on the
+   screen a wheel step brings in: style (about 1.3 ms unthrottled), layout (2.9), pre-paint (1.2),
+   paint (2.1) and layerize (0.7), against 3.8 ms of change detection. Slicing the frame, as the
+   data grid's `sliceFrom` does, splits the change detection over frames but not that browser
+   work: each frame still lays out and paints the full screen it shows, so under a 4× throttle
+   that alone is about 33 ms a frame (8.2 ms unthrottled, times four, an estimate) before any
+   script. Reaching 0004 §16 under the throttle needs fewer or cheaper elements per screen (for
+   example fewer cells per row by default, or simpler cell markup), not reuse; that is a
+   follow-up for Ahmad, and the nightly test still asserts at 1× (D-550). The quarantine also
+   stays until runner evidence (R1-1).
 
 ### Open risks
 
 - The margin is real but not large: at a 2× CPU throttle a few steps still cross 50 ms, so a
-  heavily loaded runner can still see a long task. The nightly test asserts at 1×.
+  heavily loaded runner can still see a long task. The nightly test asserts at 1×, and stays
+  quarantined until the runners show it green (fix1, R1-1).
 - The focus give-back runs after any render that began with focus in the pivot. If something
   else in a render deliberately blurs to the body (nothing in the pivot does), the pivot takes
   focus back.
@@ -243,3 +258,173 @@ would not remove.
 
 No .NET code changed, so no .NET checks ran. `lint:test` did not apply (no change under
 `client/tools`).
+
+## Review 1
+
+Reviewed commit fa7fddf1 against base 988498d7 by reading the diff, the changed files in full where
+they matter (`tm-pivot.ts`, `pivot-window.ts`, `tm-grid-slots.ts`, the specs), the spec sections
+(0004 §4, §14, §16; 0034 §1, §6.2, §6.4), D-011, D-031, D-550, D-554 and D-559. Per D-424 nothing was
+built or run. The pc/PC-FB32 CI run for this commit (50349261010) was skipped, so no CI run covers
+it; the size measure (14.87), the 968 unit tests and the e2e runs are the implementer's claims.
+The one CI evidence cited is the pc/PC-FB31 nightly dispatch 50331708972 (pre-change code).
+
+What was checked and holds (no finding):
+
+- **No stale content or attributes on a re-bound element.** Every attribute, class, style and text
+  in the row, cell, header and `<col>` templates is bound (`aria-rowindex`, `aria-level`,
+  `aria-posinset`, `aria-setsize`, `aria-expanded`, `aria-colindex`, `aria-colspan`,
+  `aria-rowspan`, `colspan`, `rowspan`, `data-r`, `data-c`, `tabindex`, `[class]`, insets, the
+  twisty and the resize handle's `data-tm-resize`); the only static ones (`role`, `data-c="0"` and
+  `aria-colindex="1"` on the row header, `dir="ltr"`) are the same for every element of that key.
+  The pivot sets no `aria-selected` or `headers`. All events are delegated on the table and read
+  `data-r`/`data-c` at event time; the handle's own listeners decode its bound attribute at press
+  time. `@for` updates `$implicit` when a key's item object changes, so a re-bind re-runs every
+  binding. Nothing in `tm-pivot.ts` writes classes or attributes imperatively; the only imperative
+  per-element state is the tooltip controller (listeners, `aria-describedby`), handled by the
+  hook (but see R1-3).
+- **Key uniqueness.** Body row list: `r<lane>` and `gl`/`gm`/`gt` (at most one middle gap, since
+  there is at most one outlier). Body cell list: `a<i>`, `c<lane>`, `g*`. `<col>` list: `r`,
+  `a<i>`, `c<lane>`, `g*`. Header row list: `k`, `a<i>`, `c<lane>` (one-column cells, at most one
+  per column per header row), `m<id>`/`g<id>`/`s<id>`/`t` (spanning cells, one member once per
+  row), `x` + a segment key (each segment belongs to one piece). No two can collide at any offset
+  or expansion, including a group header over a single child column (it takes the child's lane on
+  its own row, the child's header sits on the next row). A spacer key never equals a non-spacer
+  key, so the `@if (cell.spacer)` branch never flips under one key.
+- **The active cell's element is never re-bound in place.** The active row and data column are
+  always segments (`ɵtmPivotSegments` outlier), so their ids stay in `keys` and keep their lanes.
+  The previous evaluation's active id is retired, so an entering active item cannot take the lane
+  of the item that held focus when that item leaves in the same render (the outlier case). The
+  `renderedRows`/`renderedColumns` computeds are read only through `bodyRows`/`cols`/
+  `headerRows`, so each evaluation is a render, and they re-evaluate on every `active()` change.
+- **Fixed-length windows at the edges.** `ɵtmPivotSpan`'s length `ceil(v/h) + 1 + 2·overscan` is
+  never shorter than `tmComputeAxisWindow`'s `ceil((o+v)/h) − floor(o/h) + 2·overscan`, so the
+  span from `window.start` always covers every visible row; clamped at 0 it still does, and at
+  the end it reaches back to `count − length`, which is ≤ the first visible row. Fewer rows than
+  the length: `[0, count)`. Empty cube: `[0, 0)`, no segments, no lanes. The column window's
+  `room` (viewport less the sticky width) is the most data the viewport can show at any offset,
+  since the sticky block is a prefix of the corner; RTL uses the logical `left`, as before.
+- **The datagrid after the move.** `tmAssignSlots` is `ɵtmGridAssignRowSlots` with a type
+  parameter, body unchanged; `grid-core.ts:4632` passes the same arguments. The spec moved with
+  renames only, plus one numeric-key case. Its tests still pin retirement and the
+  no-growth-on-jump property.
+- **D-031 and the `./pivot` raise.** +0.49 KB rounds up to 0.5, so 14.5 → 15 is the largest raise
+  D-031 allows, and it is the second raise of this entry point (14.1 → 14.5 → 15), not the third.
+  The budget note names the feature and the bytes. The "savings taken" are design choices, not
+  recovered bytes; small ones remain (for example the `focusHeld` probe is set in both lane
+  computeds where `bodyRows`, which reads both, would do), worth tens of bytes at most, so no
+  finding. Note for the orchestrator: 15 is also spec 0034 §1's own cap, so the next pivot
+  growth past 0.13 KB cannot be absorbed by a D-031 raise; it needs savings or Ahmad.
+- **AGENTS.md and PLAN §7.1.** TSDoc on every new declaration (spec helpers included); no PC ids,
+  `plans/` paths or spec references in TSDoc, test names or messages (the one spec citation,
+  `tm-pivot.ts:901`, is an inline comment). No platform-specific code. ARCHITECTURE.md updated.
+  The tests listed match §7.1 item 4 for the touched packages (`docs:build` and `tokens:check`
+  are not listed; nothing exported or token-related changed, so no finding).
+
+### Findings
+
+**R1-1 (major): the quarantine lift rests on evidence that did not tell the old code from the new.**
+`client/e2e/specs/pivot.spec.ts:307` drops `@quarantine`.
+- The implementer's own table shows the pre-change code also passed 10 of 10 on the quiet
+  machine, so the local 10/10 (D-550's literal condition) does not discriminate. The only
+  runner evidence is pre-change: in the pc/PC-FB31 nightly dispatch 50331708972,
+  client-e2e-quarantine ran it ten times and saw 1 failed (both attempts) and 1 flaky, each with a
+  long task of 51 ms, so the Linux runner sits right at the limit where this machine at 1× sits
+  well under it.
+- After the change, at a 2× throttle this machine still sees 3 to 10 long tasks per run (up to
+  78 ms). If the runner is even 1.5-2× slower than this machine for this workload, the nightly
+  client-e2e job (which runs the test once, not ten times, and fails on a flaky pass under
+  D-011) will go red intermittently, and the test returns to quarantine through a nightly triage.
+- Fix: keep `@quarantine` in the landing commit and have the orchestrator dispatch the nightly
+  tier on pc/PC-FB32 (the D-553 pattern), so client-e2e-quarantine runs the new code ten times
+  on the runner; lift in fix1 (or a follow-up) if that shows 10 of 10. If the orchestrator
+  prefers to land it lifted under D-550's letter, add a watch row so the first red nightly
+  re-quarantines it without a new investigation. This can only be settled by a runner run.
+
+**R1-2 (minor): spec 0004 §16's measurement profile is not met, and the gap is not stated as a
+deviation.** 0004 §16 measures "no long task > 50ms" on scroll "on a mid-tier mobile CPU throttle
+profile". The implementer's after-measures: 2× throttle 3-10 long tasks per run, 3× 53-58, 4× 60
+(every step, 121-136 ms). The test asserts at 1× (D-550 ruled on the limit and the long-task
+observer, not on the throttle), and the commit message says "the target is met". Failure
+scenario: a later reader takes PC-F251 as closing 0004 §16 for the pivot, when it closes it only
+on desktop-class hardware. Fix: add a deviation to the commit message / review notes ("measured
+unthrottled; under 0004 §16's throttle profile scroll frames still exceed 50 ms; sliced frames
+not built") so it reaches SPEC-AMENDMENTS.md or a follow-up row for Ahmad.
+
+**R1-3 (minor): the tooltip check compares coordinates, so a re-bind onto the same coordinate keeps
+another cell's tooltip text and `aria-describedby`.** `tm-pivot.ts:1265-1273` drops the tooltip
+only when the element's `data-r`/`data-c` changed, and `attachTooltip` (`tm-pivot.ts:1826`)
+reuses a controller whose element and text match. Lanes are handed out last-out-first-in, so when
+a new result replaces every member id at the same scroll offset (a parameter change), the entering
+items take the freed lanes in reverse order and an element near the middle of the reversed run
+is re-bound to the same logical row and column, now showing another member's cell. If that
+element held the tooltip (the last cell hovered or focused, whose controller stays attached after
+the pointer leaves), it keeps the old cut text or the refusal description: a screen reader then
+reads "Only the finest cells open…" as the description of a cell that now drills, or the old full
+text of a cell that is no longer cut. (With the same ids the element was kept before this change
+too, so that half is pre-existing; the different-ids half is new with lanes.) Fix: record the
+model in `CellTooltip` and drop it in the hook when `this.model()` changed, or compare the cell's
+row and column member ids instead of the logical coordinates; add a case to the "drops the
+tooltip" test that swaps in a model with new ids.
+
+**R1-4 (minor): two lane paths have no component test that would fail if they broke.**
+`tm-pivot.spec.ts` covers row retirement (`:675`) and flat one-measure columns (`:586`) only.
+- Column retirement: no test moves the active cell onto a data column a render brings in while
+  the active column rides as the outlier (the `this.active().column - this.lead()` argument at
+  `tm-pivot.ts:934`). Passing the wrong index there (for example without subtracting `lead`)
+  would re-bind the focused `td` in place in every row and no test would fail. Fix: the column
+  twin of the `:675` test (focus a cell, scroll sideways past 40 columns so its column rides,
+  ArrowRight, expect another element, the old one disconnected, a focusin).
+- Header keys under spanning headers: the implementer asks reviewers to check that no two header
+  cells share a key at any offset or expansion, but no test renders a windowed (> 40 columns)
+  multi-level axis with expanded groups, subtotals and two measures, where spanning cells,
+  spacers and lane-keyed one-column cells share a header row. Fix: a test over such a cube that
+  scrolls sideways through several offsets and an expand/collapse, asserting for every rendered
+  `columnheader` that its text, `aria-colindex`, `aria-colspan` and `colspan` match its column
+  (an `expectTrue` for headers), and that no duplicate-key warning was logged.
+
+### Responses
+
+- **R1-1: fixed in fix1.** `@quarantine` is back on `pivot.spec.ts`'s scroll test, and its
+  comment says it stays until the nightly quarantine job shows it green on the CI runners with the
+  element reuse, since the local 10 of 10 did not tell the old code from the new. The orchestrator
+  dispatches the nightly on pc/PC-FB32 and lifts it in a later batch on that evidence.
+- **R1-2: fixed in fix1.** Recorded as deviation 5 above: under the throttle profile scroll steps
+  still cross 50 ms (121 to 136 ms at 4×); what remains is style, layout, pre-paint and paint of
+  the newly shown screen, which slicing the frame's change detection would not remove.
+- **R1-3: fixed in fix1.** The cell tooltip now records the model it was attached under, and the
+  render hook drops it when the model changed, as well as when its element is gone or shows
+  another coordinate. New test: "drops the tooltip and description of a cell when a new result
+  re-binds its element in place" scrolls to row 100, hovers a refused cell at row 107 (the place a
+  new result's mirror-order reuse hands back to the same element), swaps in a model whose rows all
+  have new ids and every cell drilling, and expects the same element, at the same place, showing
+  the new member's text with no `aria-describedby`. With the model check removed it fails.
+  `./pivot` measures 14.89 (14.87 before), under its 15; the budget note says so.
+- **R1-4: fixed in fix1.** Two new component tests:
+  - "moves focus to another element when the active cell moves to a column a render brings in":
+    focus a cell in a 300-column cube, scroll sideways so its column rides as the outlier, press
+    ArrowRight, and expect another element, the old one disconnected, a `focusin`, and the new
+    cell's place and text. With `this.active().column` passed without subtracting `lead()` at
+    `tm-pivot.ts:936` (the review's `:934`), this test fails, and so does the existing sideways
+    re-bind test.
+  - "keys the headers of a wide, nested, two-measure axis apart at every offset and expansion":
+    forty groups of three months under a total with two measures (322 data columns expanded),
+    scrolled sideways through five offsets, with half the groups collapsed and expanded again.
+    At each step every rendered column header has a unique row and column place; each data
+    header's text and `aria-colspan` match the slot its `aria-colindex` stands at (a group, its
+    month, its subtotal, a collapsed group, the total, or the measure by parity); its `colspan` is
+    no wider than its `aria-colspan`; and Angular logged no duplicate-key warning (NG0955). A
+    first version compared against a second pivot rendered fresh in the same state, but its
+    window differed (its fitted widths, and so its column positions, differ from the first
+    pivot's), so the check is against the axis's own structure instead.
+
+Local checks for fix1: client `lint` and `typecheck` pass; `api:check` passes (no golden
+changed); `ng test core-ui` over `pivot/**`, `grid/**`, `tree-grid/**` and `grid-engine/**`: 971
+passed (33 files); `build` and `size:check` pass, `./pivot` 14.89 / 15, `./grid-engine` 15.03 /
+15.04, `./grid` 41.74 / 41.8; client e2e `pivot.spec.ts`, `additions-axe.spec.ts`,
+`report-visual.spec.ts` on chromium and touch (`--retries 0`; the client suite has no
+chromium-ar project): 150 passed, 24 skipped (the visual baselines), and the quarantined scroll
+test failed once with long tasks of 56 to 59 ms. That run shared the machine with the Acme
+Release build I started alongside it, so it says nothing about the runners; the test is
+quarantined again. Acme Release build: initialJs 243.71, searchRoute 120.91, corePrimaryFirstFrame
+55.61. Acme e2e `pivot-geometry`, `pivot-rtl`, `pivot-sticky`, `report-keyboard` and `report-axe`
+on chromium and chromium-ar (`--grep-invert @quarantine --retries 0`, on that build): 66 passed.

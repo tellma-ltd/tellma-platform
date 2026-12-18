@@ -720,6 +720,163 @@ describe('tm-pivot', () => {
       expect(cell.dataset['r']).not.toBe('3');
       expect(cell.getAttribute('aria-describedby')).toBeNull();
     });
+
+    it('drops the tooltip and description of a cell when a new result re-binds its element in place', async () => {
+      const { fixture, host, element, scroller } = await setup((h) =>
+        h.model.set(
+          cube({
+            rows: flat(1000, 'Row'),
+            columns: flat(3, 'Column'),
+            columnLevelLabels: [],
+            activatable: (_, column) => column !== 2,
+          }).model,
+        ),
+      );
+      // Away from the top, a result whose rows all change hands the window's elements back in
+      // mirror order, so the one at row 107 comes back to the same place, as another member's cell.
+      scrollTo(scroller, { top: 100 * 30 });
+      await settle(fixture);
+      const cell = cellAt(element, 107, 3);
+      expect(cell.classList).toContain('tm-pivot__value--refused');
+      cell.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+      expect(cell.getAttribute('aria-describedby')).not.toBeNull();
+      host.model.set(
+        cube({
+          rows: flat(1000, 'Row', 2001),
+          columns: flat(3, 'Column'),
+          columnLevelLabels: [],
+        }).model,
+      );
+      await settle(fixture);
+      expect(cell.isConnected).toBe(true);
+      expect(cell.dataset['r']).toBe('107');
+      expect(cell.dataset['c']).toBe('3');
+      expect(cell.textContent!.trim()).toBe('2107/2/0');
+      expect(cell.classList).not.toContain('tm-pivot__value--refused');
+      expect(cell.getAttribute('aria-describedby')).toBeNull();
+    });
+
+    it('moves focus to another element when the active cell moves to a column a render brings in', async () => {
+      const { fixture, element, pivot, scroller } = await setup((h) =>
+        h.model.set(
+          cube({ rows: flat(5, 'Row'), columns: flat(300, 'Column'), columnLevelLabels: [] }).model,
+        ),
+      );
+      const before = cellAt(element, 2, 3);
+      before.focus();
+      await settle(fixture);
+      expect(document.activeElement).toBe(before);
+      // Scrolled sideways, the active column rides outside the window.
+      scrollTo(scroller, { left: 150 * 112 });
+      await settle(fixture);
+      expect(document.activeElement).toBe(before);
+      expect(before.dataset['c']).toBe('3');
+      const focusins = vi.fn();
+      element.addEventListener('focusin', focusins);
+      // Column 4 comes in as column 3 leaves: column 3's cell, which held focus, is not re-bound to it in place.
+      await pivot.press('ArrowRight');
+      await settle(fixture);
+      const after = document.activeElement as HTMLElement;
+      expect(after).not.toBe(before);
+      expect(before.isConnected).toBe(false);
+      expect(after.dataset['r']).toBe('2');
+      expect(after.dataset['c']).toBe('4');
+      expect(after.textContent!.trim()).toBe('2/3/0');
+      expect(focusins).toHaveBeenCalled();
+    });
+
+    it('keys the headers of a wide, nested, two-measure axis apart at every offset and expansion', async () => {
+      // Forty groups of three months under a total, two measures: expanded, 161 slots and 322 data
+      // columns, so the column window engages, and a header row mixes spanning group cells,
+      // spacers and one-column cells keyed by lane.
+      const columns: TmPivotMember[] = [{ id: 0, parent: null, kind: 'total', label: 'Total' }];
+      for (let group = 1; group <= 40; group++) {
+        columns.push(member(group, 0, `Group ${group}`));
+        for (let month = 1; month <= 3; month++) {
+          columns.push(member(group * 100 + month, group, `Month ${group}.${month}`));
+        }
+      }
+      const all = new Set(Array.from({ length: 40 }, (_, i) => i + 1));
+      const odd = new Set([...all].filter((group) => group % 2 === 1));
+      const warn = vi.spyOn(console, 'warn');
+      const { fixture, host, element, scroller } = await setup((h) => {
+        h.model.set(cube({ rows: flat(30, 'Row'), columns, measures: ['Amount', 'Count'] }).model);
+        h.expandedColumns.set(all);
+      });
+
+      /**
+       * The header cells each slot starts, by header row: a group's months (its cell on the first
+       * row, each month's on the second) and its subtotal, or a collapsed group, then the total.
+       * Each value is the cell's text and its full span in data columns.
+       */
+      function expected(expanded: ReadonlySet<number>): Map<string, string>[] {
+        const rows = [new Map<string, string>(), new Map<string, string>()];
+        let slot = 0;
+        for (let group = 1; group <= 40; group++) {
+          if (expanded.has(group)) {
+            rows[0].set(String(slot), `Group ${group}|6`);
+            for (let month = 1; month <= 3; month++) {
+              rows[1].set(String(slot++), `Month ${group}.${month}|2`);
+            }
+            rows[0].set(String(slot++), `Group ${group} total|2`);
+          } else {
+            rows[0].set(String(slot++), `Group ${group}|2`);
+          }
+        }
+        rows[0].set(String(slot), 'Total|2');
+        return rows;
+      }
+
+      /** Checks every rendered data column header against the column it stands at. */
+      function expectTrueHeaders(expanded: ReadonlySet<number>): void {
+        const starts = expected(expanded);
+        const places = new Set<string>();
+        let checked = 0;
+        for (const header of element.querySelectorAll<HTMLElement>('[role="columnheader"]')) {
+          const row = Number(header.closest('tr')!.getAttribute('aria-rowindex'));
+          const column = Number(header.getAttribute('aria-colindex'));
+          const place = `${row}:${column}`;
+          expect(places.has(place)).toBe(false);
+          places.add(place);
+          // The row header and the attribute's header come first, then the data columns.
+          const data = column - 3;
+          if (data < 0) {
+            continue;
+          }
+          const text = header.textContent!.replace(/\s+/g, ' ').trim();
+          const span = Number(header.getAttribute('aria-colspan') ?? '1');
+          expect(Number(header.getAttribute('colspan') ?? '1')).toBeLessThanOrEqual(span);
+          if (row === 3) {
+            expect(`${text}|${span}`).toBe(`${data % 2 === 0 ? 'Amount' : 'Count'}|1`);
+          } else {
+            expect(data % 2).toBe(0);
+            expect(`${text}|${span}`).toBe(starts[row - 1].get(String(data / 2)));
+          }
+          checked++;
+        }
+        expect(checked).toBeGreaterThan(0);
+      }
+
+      const steps: { readonly expanded: ReadonlySet<number>; readonly left: number }[] = [
+        { expanded: all, left: 900 },
+        { expanded: all, left: 3000 + 37 },
+        { expanded: all, left: 12000 },
+        { expanded: odd, left: 12000 },
+        { expanded: odd, left: 4000 },
+        { expanded: all, left: 4000 },
+        { expanded: all, left: 100000 },
+        { expanded: all, left: 0 },
+      ];
+      for (const step of steps) {
+        host.expandedColumns.set(step.expanded);
+        await settle(fixture);
+        scrollTo(scroller, { left: step.left });
+        await settle(fixture);
+        expectTrueHeaders(step.expanded);
+      }
+      // Angular warns of a track expression that yields the same key twice in a list.
+      expect(warn.mock.calls.filter((call) => String(call[0]).includes('NG0955'))).toEqual([]);
+    });
   });
 
   describe('the keyboard', () => {
