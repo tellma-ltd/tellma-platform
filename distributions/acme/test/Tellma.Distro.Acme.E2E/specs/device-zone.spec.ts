@@ -4,7 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 import { type CDPSession, type Locator, type Page } from '@playwright/test';
-import { expectNoAxeViolations, signInAs, tmBootFacts, warmUp } from '@tellma/core-testing/e2e';
+import {
+  expectNoAxeViolations,
+  signInAs,
+  tmBootFacts,
+  tmPolledBootFacts,
+  warmUp,
+} from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, comeIntoViewUntil, expect, test } from '../support/acme';
 
@@ -335,7 +341,7 @@ test.describe('device time zone', () => {
     };
     await moveDevice(secondTab, display);
     await second.goto('/1');
-    await expect.poll(async () => (await tmBootFacts(second)).state).toBe('run');
+    await expect.poll(async () => (await tmPolledBootFacts(second)).state).toBe('run');
 
     // --- The device moves; the prompt waits while the user keeps using the page ---
     await moveDevice(tab, away!);

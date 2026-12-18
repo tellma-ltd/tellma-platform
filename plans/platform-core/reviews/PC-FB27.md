@@ -390,3 +390,27 @@ Fix 1 local checks (Windows, `TELLMA_E2E_SQL=container`, `--retries 0`):
   another slot loaded the machine (passing runs took 51 to 53 s, against 35 to 46 s before; one
   Firefox failure was at the click, before the waits). Rerun at 3 workers: 6/6, 27 to 38 s.
 - Acme E2E `lint` and `typecheck`: pass. Prettier on both changed specs: clean.
+
+## Integrate
+
+Merged origin/platform-core (a13e3cd7, which carries PC-FB24) into pc/PC-FB27 (ecb970ec).
+
+- One conflict, the imports of `client/projects/core/tellma-core-testing/e2e/tm-app.ts`: both are
+  kept (`tmCountedCspViolations` and `TmHeardCspViolation` from tm-csp-scope, PC-FB24's
+  `ɵtmNavigationEnded` from tm-e2e-wire). Nothing else in the merged file needed reconciling: the
+  boot-facts helpers (`NO_BOOT`, `tmPolledBootFacts`, the `warmUp` and `openTabs` polls) and the
+  CSP watch touch disjoint code, the watch reads no boot facts, and nothing references the old
+  `tmCspViolationCounts`. nightly-tier.yml merged on its own (PC-FB24's publish step id and the
+  cross-engine step's `if:`); ci.yml was changed only here.
+- Checks on the merged tree (Windows, `TELLMA_E2E_SQL=container`):
+  - Client: `tokens:build-css`, `lint`, `typecheck`, `typecheck:emitted`, `build`, `api:check`:
+    pass. `ng test core-testing`: 86 passed. `ng test core-ui` on `file-preview`: 19 passed;
+    `core-ui:test-csp`: 4 passed.
+  - Acme E2E `lint` and `typecheck`: pass.
+  - ci.yml and nightly-tier.yml parse as YAML. Every `needs:` names a job that exists, and
+    `all-checks-passed` needs all ten other ci.yml jobs. Every ci.yml job carries the same push
+    gate (`all-checks-passed` adds `!cancelled()`); every nightly job carries the
+    platform-core-or-`pc/**`-dispatch gate; every step `if:` names a step id of its own job.
+  - Acme E2E `outgoing-emails.spec details-files.spec users.spec admin-keyboard.spec`, chromium,
+    firefox and webkit (Firefox and WebKit take the `@cross-engine` tests), `--repeat-each 2
+    --retries 0 --workers 3`: 72 passed (chromium 40, firefox 16, webkit 16).

@@ -18,6 +18,7 @@ export {
   tmBootFacts,
   tmBootRecord,
   tmCspWatch,
+  tmPolledBootFacts,
   tmStoredDocs,
   warmUp,
   type TmBootFacts,

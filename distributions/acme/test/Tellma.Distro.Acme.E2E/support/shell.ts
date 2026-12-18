@@ -12,7 +12,7 @@ import {
   expect,
 } from '@playwright/test';
 
-import { type AcmeLanguage, type AcmeTestOutcome, reportIfFailed } from './acme';
+import { type AcmeLanguage, type AcmeTestOutcome, leaveHeldWrites, quietDepartures } from './acme';
 
 // The tenant shell's facts the shell flows share: its texts in each
 // project's language, its parts by their classes, the calls a flow sends to
@@ -45,7 +45,9 @@ export interface ShellText {
   readonly tenantNotFound: (id: number) => string;
   /** The Dismiss button of the tenant picker's notice. */
   readonly dismiss: string;
-  /** The session menu's dark theme row. */
+  /** The session menu's theme row, which opens the theme submenu. */
+  readonly theme: string;
+  /** The theme submenu's dark theme row. */
   readonly dark: string;
   /** The About dialog's Reload. */
   readonly reload: string;
@@ -125,6 +127,7 @@ export const SHELL_TEXT: Readonly<Record<AcmeLanguage, ShellText>> = {
     signingOut: 'Signing out…',
     tenantNotFound: (id) => `You can no longer open tenant ${id}.`,
     dismiss: 'Dismiss',
+    theme: 'Theme',
     dark: 'Dark',
     reload: 'Reload',
     reloadAnyway: 'Reload anyway',
@@ -168,6 +171,7 @@ export const SHELL_TEXT: Readonly<Record<AcmeLanguage, ShellText>> = {
     signingOut: 'جارٍ تسجيل الخروج…',
     tenantNotFound: (id) => `لم يعد بإمكانك فتح الشركة ${id}.`,
     dismiss: 'إغلاق',
+    theme: 'المظهر',
     dark: 'داكن',
     reload: 'إعادة التحميل',
     reloadAnyway: 'إعادة التحميل على أي حال',
@@ -402,13 +406,22 @@ export async function storedLanguage(context: BrowserContext): Promise<string | 
   return envelope.user.preferredLanguage ?? null;
 }
 
+/** How long the restored language must hold before a flow that restored it ends. */
+const RESTORE_SETTLE_MS = 1_000;
+
 /**
  * Puts the user's stored language in tenant 1 back as a flow found it, with
  * the write a language switch makes, sent through the context's own
- * requests, which no route of the context's pages holds; then waits until it
- * reads back so. A flow that switches a shared principal's language ends with
- * it, after its pages are gone, so a write of theirs that got out cannot
- * outlive the flow. A write of the language already stored writes nothing.
+ * requests, which no route of the context's pages holds; waits until it
+ * reads back so, and checks that it still does a second later. A flow that
+ * switches a shared principal's language ends with it, after its pages are
+ * gone, so a write of theirs that got out cannot outlive the flow. A write
+ * of the language already stored writes nothing.
+ *
+ * A write of a departed page that lands after the restore's own, before
+ * the restore reads back or within the second after, fails the flow, once
+ * the language has been put back again: the flows after it start from the
+ * language this one found.
  *
  * @param context - The signed-in context.
  * @param language - The language {@link storedLanguage} read before the flow, `null` for the tenant's default.
@@ -417,14 +430,36 @@ export async function restoreLanguage(
   context: BrowserContext,
   language: string | null,
 ): Promise<void> {
-  await post(
-    context,
-    'users/me/locale',
-    language === null ? { reset: ['Language'] } : { language },
-  );
-  await expect
-    .poll(() => storedLanguage(context), { message: 'the stored language, restored' })
-    .toBe(language);
+  const write = (): Promise<unknown> =>
+    post(context, 'users/me/locale', language === null ? { reset: ['Language'] } : { language });
+  const read = (): Promise<string | null> => storedLanguage(context);
+
+  // --- The restore, read back, and read again a second later ---
+  await write();
+  let late: string | null | undefined;
+  try {
+    await expect.poll(read, { message: 'the stored language, restored' }).toBe(language);
+    await new Promise((resolve) => setTimeout(resolve, RESTORE_SETTLE_MS));
+    const settled = await read();
+    late = settled === language ? undefined : settled;
+  } catch (error) {
+    // The read-back never matched: a late write landed between the restore's write and its read.
+    // A read that matches only now is no such write, and the read-back's own failure stands.
+    late = await read();
+    if (late === language) {
+      throw error;
+    }
+  }
+
+  // --- A late write of the flow's pages: put back again, then fail the flow that let it out ---
+  if (late !== undefined) {
+    await write();
+    await expect.poll(read, { message: 'the stored language, restored again' }).toBe(language);
+  }
+  expect(
+    late,
+    "the stored language a write of this flow's pages left after the restore, now put back",
+  ).toBeUndefined();
 }
 
 /**
@@ -490,7 +525,8 @@ export async function servePins(
 /**
  * Holds every write of the user's preferences in a tenant the context's
  * pages send, unanswered, so a flow that pins or hides the bar changes the
- * device alone.
+ * device alone. Of the pages the app loads after this, none sends what it
+ * still had queued as {@link closeHeld} leaves it.
  *
  * @param page - A page of the context.
  * @param tenant - The tenant, 1 when omitted.
@@ -499,6 +535,7 @@ export async function holdPreferenceWrites(page: Page, tenant = 1): Promise<void
   const context = page.context();
   const held = HELD_WRITES.get(context) ?? [];
   HELD_WRITES.set(context, held);
+  await quietDepartures(context);
   await context.route(preferenceWrites(tenant), (route) => {
     held.push(route);
   });
@@ -522,33 +559,24 @@ function preferenceWrites(tenant: number): (url: URL) => boolean {
 }
 
 /**
- * Ends a flow whose preference writes were held: when the test failed, has
- * the page watch read the page first; then aborts the writes held and any
- * the app sends as it goes, leaves the app's page, deletes the user's two
- * pin preferences in the tenant through the server, checking that the
- * delete's answer holds neither, then closes the page and drops the routes
- * still running, such as a sync's answer rewritten in flight. A write that
- * got past the routes before the delete is undone by it; one that reaches the
- * server after it is caught by {@link servePins} at the start of the user's
- * next flow that serves pins.
+ * Ends a flow whose preference writes were held: leaves the page as
+ * {@link leaveHeldWrites} does, a failed test's page read first, so that no
+ * held write, nor any the app still had queued, reaches the server; then
+ * deletes the user's two pin preferences in the tenant through the server,
+ * checking that the delete's answer holds neither, then closes the page and
+ * drops the routes still running, such as a sync's answer rewritten in
+ * flight. A pin an earlier flow's write left with the user is undone by the
+ * delete, and one that reaches the server after it is caught by
+ * {@link servePins} at the start of the user's next flow that serves pins.
  *
  * @param page - The flow's page.
  * @param tenant - The tenant whose pins the flow served, 1 when omitted.
  * @param outcome - How the test has ended so far, the running test's when omitted.
  */
 export async function closeHeld(page: Page, tenant = 1, outcome?: AcmeTestOutcome): Promise<void> {
-  // --- No held write reaches the server ---
-  // A write still paused when the page closes is let through, so the writes
-  // held so far are aborted, and a later route, which runs first, aborts the
-  // ones the app sends as it leaves.
+  // --- No held write, nor any the app had queued, reaches the server ---
   const context = page.context();
-  await context.route(preferenceWrites(tenant), (route) => route.abort().catch(() => undefined));
-  // A failed test's page watch reads the page before it goes; a write the report's pagehide
-  // flushes is held or aborted by the routes, and the held ones are aborted next.
-  await reportIfFailed(page, outcome);
-  const held = HELD_WRITES.get(context)?.splice(0) ?? [];
-  await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
-  await page.goto('about:blank');
+  await leaveHeldWrites(page, preferenceWrites(tenant), HELD_WRITES.get(context) ?? [], outcome);
 
   // --- Nothing the flow pinned stays with the user ---
   const response = await context.request.post(`/${tenant}/api/web/users/me/preferences/delete`, {

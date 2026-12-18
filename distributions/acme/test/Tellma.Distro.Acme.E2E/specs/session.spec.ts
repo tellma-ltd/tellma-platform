@@ -10,6 +10,7 @@ import {
   tmBootFacts,
   tmBootRecord,
   tmExpireSession,
+  tmPolledBootFacts,
   tmSignInToIdentityAs,
   tmStoredDocs,
   warmUp,
@@ -159,7 +160,7 @@ test.describe('session', () => {
     await sessionEndedDialog(page).getByRole('button', { name: text.signIn }).click();
 
     await expect
-      .poll(async () => (await tmBootFacts(page)).email, { timeout: 30_000 })
+      .poll(async () => (await tmPolledBootFacts(page)).email, { timeout: 30_000 })
       .toBe(cast.other);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     const keys = await page.evaluate(() => Object.keys(sessionStorage));
@@ -192,7 +193,7 @@ test.describe('session', () => {
 
       // The other tab learns of the new user from the first, and restarts as that user.
       await expect
-        .poll(async () => (await tmBootFacts(hidden!)).email, { timeout: 30_000 })
+        .poll(async () => (await tmPolledBootFacts(hidden!)).email, { timeout: 30_000 })
         .toBe(cast.other);
     });
 

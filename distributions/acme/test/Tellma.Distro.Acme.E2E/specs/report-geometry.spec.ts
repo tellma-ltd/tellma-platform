@@ -99,14 +99,17 @@ async function openPivot(page: Page): Promise<Measured> {
  * Ends a flow: releases its held user writes and closes its page, then puts
  * the shared administrator's stored language back and reads it back, so a
  * locale write that got past the held routes as the page left cannot
- * outlive the flow.
+ * outlive the flow. The language goes back however the release ends.
  *
  * @param page - The flow's page.
  * @param language - The stored language as the flow found it.
  */
 async function endFlow(page: Page, language: string | null): Promise<void> {
-  await releaseUserWrites(page);
-  await restoreLanguage(page.context(), language);
+  try {
+    await releaseUserWrites(page);
+  } finally {
+    await restoreLanguage(page.context(), language);
+  }
 }
 
 test.describe('report geometry', () => {
@@ -202,9 +205,9 @@ test.describe('report geometry', () => {
     const loaded = await openPivot(page);
     const other: AcmeLanguage = lang === 'en' ? 'ar' : 'en';
     await switchLanguage(page, lang, other);
-    // The switch's locale write leaves 600 ms after it and is held, before the pin below can end
-    // the flow: a write still queued when the page leaves goes out with the page's departure, which
-    // can outrun the held routes and change the shared administrator's stored language.
+    // The switch's locale write leaves 600 ms after it and is held before the flow ends, so the
+    // flow's end meets the write in flight: the release leaves the page before it fails the write,
+    // or the app would take the failure for an offline server and send the write again as it goes.
     await expect
       .poll(() =>
         held.some((route) => new URL(route.request().url()).pathname.endsWith('/users/me/locale')),
