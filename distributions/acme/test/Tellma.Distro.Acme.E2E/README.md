@@ -355,6 +355,17 @@ the development host on `ACME_WEB` or with another worktree.
   `blockServiceWorkerOffChromium()` in its `describe`: Playwright neither reports nor routes the
   requests a worker carries in Firefox and WebKit, so the flow's routes and request records would
   miss them.
+- Playwright's WebKit on Windows now and then loses its network process in the middle of a flow
+  (3 of 43 local runs of `warm-launch.spec.ts`'s coded report flow; never seen on the Linux
+  runners, where CI runs WebKit). Every load in flight then fails with
+  "WebKit encountered an internal error", the browser's connections to the host are reset at once,
+  and the context's cookies, storage, service worker and its caches are gone, since a Playwright
+  context keeps them in that process alone. The app answers as it should when its session goes:
+  the next page's boot leaves for the sign-in, or the page shows the session-ended dialog. That is
+  a fault of the browser, so the flow fails rather than retries, and the page watch's report names
+  it under "The browser:" and lists the context's cookies by name, so the report shows the loss
+  rather than sending its reader after the session. A browser with a persistent profile, as a
+  user's Safari has, keeps its cookies and its worker on disk.
 - A flow that moves the browser's time zone does it per tab, with the DevTools protocol's
   `Emulation.setTimezoneOverride`, and brings the tab into view, as the device-zone flows do. A
   flow that changes a user's stored preferences runs its tests serially, and starts and ends with

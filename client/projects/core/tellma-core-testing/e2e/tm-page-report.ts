@@ -79,6 +79,47 @@ const MAX_LINE_CHARS = 300;
 const DEBUG_ENTRY = /^\[[0-9a-z]+\] /;
 
 /**
+ * The names of a context's cookies, each once and sorted, never their values,
+ * which may be credentials: a report shows by them whether the session's
+ * cookies were still there.
+ *
+ * @param cookies - The context's cookies.
+ * @returns The names, comma-separated, or `none`.
+ */
+export function tmCookieNames(cookies: readonly { readonly name: string }[]): string {
+  return [...new Set(cookies.map((cookie) => cookie.name))].sort().join(', ') || 'none';
+}
+
+/** A recorded load that WebKit failed with its own internal error, as the watch words a failed request. */
+const WEBKIT_INTERNAL_ERROR = /^failed \(WebKit encountered an internal error\): /;
+
+/**
+ * What a report says of the browser itself, from what the watch recorded.
+ *
+ * WebKit fails a load with its internal error when its web process loses its
+ * network process, which then fails every load in flight, or cannot hand the
+ * load to it. A Playwright context's cookies, storage and service worker
+ * registrations live in that process alone, so they go with it, and the
+ * next network process starts with none: the app then finds no session and
+ * signs in again or shows its session-ended dialog, which is its answer to
+ * the loss, not the loss's cause. The note names that, so a report does not
+ * send its reader after the session.
+ *
+ * @param events - Everything the watch recorded, oldest first.
+ * @returns The notes, one line each; none when nothing the browser did calls for one.
+ */
+export function tmBrowserNotes(events: readonly TmPageEvent[]): string[] {
+  const internal = events.find((event) => WEBKIT_INTERNAL_ERROR.test(event.text));
+  return internal === undefined
+    ? []
+    : [
+        `at ${(internal.at / 1_000).toFixed(3)}s WebKit failed a load with its internal error, as it fails the loads in flight when it loses its network process. ` +
+          "The context's cookies, storage and service worker registrations live in that process and go with it, " +
+          'so a sign-in page or a session-ended dialog after it is the app answering the loss of its session, not the cause.',
+      ];
+}
+
+/**
  * Shortens a text to one line of at most `max` characters: line breaks and
  * runs of spaces become one space, and a cut text ends with an ellipsis.
  *
@@ -610,7 +651,8 @@ function listedEvents(events: readonly TmPageEvent[]): readonly boolean[] {
 }
 
 /**
- * Writes the report: the page's state, the worker's state, the current
+ * Writes the report: the page's state, what the browser itself lost when
+ * the events show it ({@link tmBrowserNotes}), the worker's state, the current
  * document's requests still unanswered with how long each waited, apart from
  * the requests an earlier document left behind, and the events around each
  * new document with the latest ones.
@@ -624,6 +666,13 @@ export function tmPageReport(input: TmPageReportInput): string {
 
   // --- The page and the store now ---
   lines.push(...input.state.map((line) => `  ${tmOneLine(line)}`));
+
+  // --- The browser itself, when what the watch recorded shows it lost something the page relied on ---
+  // Each note keeps its full length: it is the report's first answer to why the page went wrong.
+  const notes = tmBrowserNotes(input.events);
+  if (notes.length > 0) {
+    lines.push('The browser:', ...notes.map((note) => `  ${note}`));
+  }
 
   // --- The service worker's own account, cut to a bounded size ---
   lines.push('The service worker (/ngsw/state):');

@@ -7,6 +7,8 @@ import {
   TM_DEVTOOLS_START,
   type TmDevtoolsEvent,
   type TmDevtoolsState,
+  tmBrowserNotes,
+  tmCookieNames,
   tmDevtoolsFailureLine,
   tmDevtoolsStep,
   tmOneLine,
@@ -295,6 +297,69 @@ describe('the page watch report', () => {
       '    0.900s navigation request: GET https://localhost/1',
       '    1.200s load',
     ]);
+  });
+
+  // --- What the browser itself lost ---
+  it('names each cookie once, sorted and without its value, and says none for no cookies', () => {
+    expect(
+      tmCookieNames([
+        { name: 'tellma.profile' },
+        { name: '__Host-tellma.session' },
+        { name: 'tellma.profile' },
+      ]),
+    ).toBe('__Host-tellma.session, tellma.profile');
+    expect(tmCookieNames([])).toBe('none');
+  });
+
+  it("notes a load WebKit failed with its internal error as the loss of its network process and the context's session", () => {
+    const events = [
+      { at: 47_569, text: 'navigation request: GET https://localhost/1/reports/a' },
+      {
+        at: 47_730,
+        text: 'failed (WebKit encountered an internal error): POST https://localhost/api/client-telemetry',
+      },
+      {
+        at: 47_731,
+        text: 'failed (WebKit encountered an internal error): GET https://localhost/manifest.webmanifest',
+      },
+    ];
+    const notes = tmBrowserNotes(events);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/^at 47\.730s WebKit failed a load with its internal error/);
+    expect(notes[0]).toContain('network process');
+    expect(notes[0]).toContain("The context's cookies, storage and service worker registrations");
+
+    // The report gives the note its own section after the page's state, uncut.
+    const report = tmPageReport({
+      elapsed: 60_000,
+      state: ['url: https://localhost/1/reports/a'],
+      worker: 'Driver state: NORMAL ((nominal))',
+      document: 0,
+      pending: [],
+      events,
+    }).split('\n');
+    expect(report.slice(0, 4)).toEqual([
+      'The page, 60.000s after the watch started:',
+      '  url: https://localhost/1/reports/a',
+      'The browser:',
+      `  ${notes[0]}`,
+    ]);
+  });
+
+  it('notes nothing of the browser for other failures, nor for a load cancelled by its page', () => {
+    expect(
+      tmBrowserNotes([
+        {
+          at: 1,
+          text: 'failed (Load request cancelled): POST https://localhost/1/api/web/inbox/summary',
+        },
+        { at: 2, text: 'failed (net::ERR_ABORTED): GET https://localhost/chunk.js' },
+        {
+          at: 3,
+          text: 'console.error: Failed to load resource: WebKit encountered an internal error',
+        },
+      ]),
+    ).toEqual([]);
   });
 
   it('keeps the latest events and the start of a long worker state, and says what it left out', () => {
