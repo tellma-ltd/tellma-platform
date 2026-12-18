@@ -386,6 +386,22 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-552 — Early integration: the next batch integrates while the current one is in CI (Ahmad, 2026-12-17)
+
+- **Context:** over PC-FB15..FB23 (16-17 December) batches spent 4.5-11.5 h held in the serial release queue (D-087). A clean release took about 1 h (merge and local checks 30-40 min, CI 23-31 min); each red CI added 45-60 min, and 13 reds took about 11 of the 23 h. About half the reds were flakes or provider outages.
+- **Ruling (Ahmad, in chat):** yes, start the next batch's integration while the current batch is in CI. This amends D-087's one-integration-at-a-time rule.
+- **How applied (the train holds two at most: a leader in CI and one follower):**
+  1. Once the leader's integrate commit is pushed and its CI is running, the next held batch (the follower) integrates: it merges origin/platform-core, then the leader's pushed pc branch head, runs the targeted local checks on the merged tree, and commits "PC-FBnn: integrate (after PC-FBmm)". Its CI starts on push.
+  2. The follower lands only after the leader has landed, and only on a green CI whose head contains the leader's landed head (`git merge-base --is-ancestor`). The usual land checks stay: the non-plans diff against origin/platform-core is empty after the merge, and platform-core is an ancestor.
+  3. If the leader lands unchanged, the follower's green CI counts, and it lands next.
+  4. If the leader takes CI-fix commits, the follower merges the leader's new head and needs a fresh CI. Failures in the follower's run that are absent from the leader's run are the follower's own, and its agent starts on them at once. A failure seen in both runs belongs to the leader.
+  5. If the leader is parked or reset instead of landing, the follower reverts the leader's merge with `git revert -m 1` (never a rewrite: the branch is published) and integrates again on origin/platform-core.
+  6. Exclusive resources and the serialized migrations (PROCESS §5.1) are unchanged: two batches that change the same EF model never ride one train.
+- **Also applied, no ruling needed:**
+  - Batches carry five items whenever five are ready, since a CI gate's cost does not depend on the item count.
+  - I start the CI-fix diagnosis when the first job fails, not when the whole run ends.
+  - New row PC-F250 splits the two CI jobs that set every run's length (`client` 26 min, `integration` 23 min, against 16-18 min for the Acme shards).
+
 ## D-551 — Spec amendments wait for one edit round at the end (Ahmad, 2026-12-17)
 
 - **Ruling (Ahmad, in chat):** record the spec edits separately; one major edit round at the end makes all spec deviations, D-549's included, once implementation is complete. No agent edits docs/ in the meantime (PROCESS §4 item 4 stands).
