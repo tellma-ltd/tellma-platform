@@ -334,3 +334,17 @@ remove.**
 - R1-4: fixed. `containerId` takes the last stdout line that is a full 64-hex id, else null (unit-tested: pull progress then id, CRLF, empty, notice line, short id); with no id the host removes by name and starts no reaper, saying why. The launcher's exit status is checked, so a refused order is logged at once rather than after 15 s.
 - R1-5: fixed. The drift flow checks the saved row has no marker before the language goes, then that its marker's icon is named with the filter-invalid reason (`The filter isn’t valid:` / `عامل التصفية غير صالح:`), besides the banner. The icon is matched as `tm-icon[role="img"]`, since its SVG is an image too.
 - R1-6: fixed. Tenant 11, "Acme Languages (Arabic)", administered alone by `languages-ar@localhost` (subject …029), across `AcmeDevelopmentPrincipals`, `AcmeSampleDataStep`, the dev users, `SampleDataTests` (new fact; the seed tenants hold none of the three own-tenant testers) and the READMEs; the flows pick tenant, tester and words by `lang` and lost their skip. Two things the Arabic run needed (deviation): the tenant is provisioned with Arabic as its only language (a new optional `|<languages>` field of `TELLMA_E2E_PROVISION`, passed to that provision run alone as a seed entry under the tenant's id), so the second language toggled is English; and the bootstrapped administrator's tenant preference is the distribution's first language, which outranks the account's, so each flow first stores the project's language in the tenant (`storeLanguage` takes an optional tenant) and checks `html[lang]`.
+
+## Integrate
+
+Follower in the merge train behind PC-FB25 (D-552). Merged origin/platform-core (d5d8626b: PC-FB24, PC-FB27, PC-FB26) as 70600e25, then the leader's pushed head origin/pc/PC-FB25 (4276fd6d9a7d931be31432097a740fafea19369f) as 102e5743.
+
+Conflicts: none; both merges were automatic. Checked by hand where the brief warned: the Acme e2e host, `playwright.config.ts`, `support/acme.ts`, `support/shell.ts` and `support/tenant-languages.ts` take no change from the merged branches; `support/search.ts` gains only a comment (the toolbar fold), and `region`, `isRead` and `errorState`'s locator, which the 412 flows use, are unchanged; the E2E README's two edits (the CSP paragraph, the reaper and languages paragraphs) are in different sections; sample data, seeds and dev users are untouched by the merged branches; ci.yml and nightly-tier.yml come from platform-core alone.
+
+Checks on the merged tree:
+- dotnet build Tellma.slnx: Build succeeded, no warnings.
+- dotnet format --verify-no-changes on Tellma.Distro.Acme and Tellma.Distro.Acme.IntegrationTests: clean.
+- AcmeSampleDataTests: 10 pass. SampleDataTests: 17 pass (LocalDB).
+- Acme E2E: lint, typecheck clean; `run test` (the host's unit tests, reaper included) 16 pass.
+- Client (PC-FB25's client files differ from platform-core): typecheck and lint pass.
+- Acme e2e, TELLMA_E2E_SQL=container, chromium and chromium-ar, --retries 0: updates-network, roles and settings 22 passed, 4 skipped (the language-scoped skips); tenant-languages --workers 1, 4 passed. No pc4 container left after either run.
