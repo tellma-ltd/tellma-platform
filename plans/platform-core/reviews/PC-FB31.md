@@ -368,3 +368,46 @@ slot's timing measurement needed a quiet machine:
 
 The checks above ran on a merge with 5a41b098. Its successor c5156861 changes only LEDGER.md and
 DECISIONS.md, so they stand for this merge.
+
+### CI fixes 1 (the exporter test saw another host's span)
+
+CI 50334975214 on 46d2b229 failed one test, only in build-test (ubuntu-latest):
+`ClientTelemetryRelayTests.An_exporter_sees_custom_events_and_warning_traces_under_the_item_s_trace_and_no_span`
+at `ClientTelemetryRelayTests.cs:254`. The recorder held a span
+`Microsoft.AspNetCore.Hosting.HttpRequestIn` for `GET /api/distribution-info`, under trace
+`4bf92f3577b34da6a3ce929d0e0e4736`. This batch changed no .NET code.
+
+**Cause: a test-isolation race.** It is not a product fault.
+
+- The test's `TelemetryRecorder` adds a processor to its own host's tracer provider. A tracer
+  provider hears ASP.NET Core's activities through an `ActivityListener`, and listeners are
+  process-wide: every listener matches every `Microsoft.AspNetCore` source in the process, so each
+  host's recorder also records the spans of every other host open in parallel.
+- `ObservabilityTests.A_request_runs_under_the_trace_its_traceparent_names` sends exactly that
+  request, `GET /api/distribution-info` with `traceparent 00-4bf92f35…-…-01`. That is the W3C
+  example trace id. In the CI log it finished just before the failure.
+- `ClientTelemetryRelayTests` used the same W3C id as its `OtherTraceId`, and its last assertion
+  says no span carries the items' trace ids. When the two classes ran in parallel, the other host's
+  span carried this test's id, and the assertion failed.
+
+**Fix, at the cause.**
+
+- The test makes its two trace ids at random (`ActivityTraceId.CreateRandom()`), with a comment
+  explaining why. A span under one of them can therefore only be its own host's, and the
+  "no span" assertion keeps its full meaning.
+- The item-activity assertion is unaffected. `ClientTelemetryWriter` makes those activities with
+  `new Activity(...)`, outside any `ActivitySource`, so no listener in any host hears them.
+- `TelemetryRecorder`'s XML doc now says that its spans include those of other hosts open in
+  parallel, and that a test asserts only on spans it can tell are its own. That stops the next
+  test that uses it from repeating the race.
+
+The class's other tests keep their constant ids: they assert on log records captured per host, not
+on spans.
+
+**Checks.**
+
+- `dotnet build` of `Tellma.Core.AspNetCore.Tests` in Release: "Build succeeded", 0 warnings.
+- `dotnet test` on that project in Release, with `--filter "FullyQualifiedName~Observability"`,
+  run seven times: 123 of 123 passed each time.
+- `dotnet format --verify-no-changes` on the project is clean.
+- No e2e and no full suite was run.

@@ -19,6 +19,12 @@ namespace Tellma.Core.AspNetCore.Tests.Infrastructure
     ///     record and every span the pipeline would export, since the pipeline reuses a record once its
     ///     processors return.
     /// </summary>
+    /// <remarks>
+    ///     A tracer provider hears ASP.NET Core's activities through an <see cref="ActivityListener" />,
+    ///     and every listener in the process hears every host's, so <see cref="Spans" /> also holds the
+    ///     spans of the other hosts a test run has open in parallel. A test asserts only on spans it
+    ///     can tell are its own, such as those under a trace id it made at random.
+    /// </remarks>
     internal sealed class TelemetryRecorder
     {
         /// <summary>The log records exported so far.</summary>
