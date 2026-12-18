@@ -15,14 +15,18 @@
  * runner shares one browser page between the files of a run, so a suite
  * that changes the page irreversibly — `test-csp` installs a Content
  * Security Policy, which can never be lifted — must not share a run with
- * anything else. A `test-<name>` target whose `include` names one file suffix
- * at any depth (the CSP target's `*.csp.spec.ts`) is skipped when the project
- * holds no such file.
+ * anything else. Nor may such files share a page with each other: a run
+ * gives each worker one page and hands it file after file once there are
+ * more files than workers, so `test-csp` sets the builder's `isolate`,
+ * which opens a fresh page for every file. A `test-<name>` target whose
+ * `include` names one file suffix at any depth (the CSP target's
+ * `*.csp.spec.ts`) is skipped when the project holds no such file.
  *
  * The CSP convention checks itself: a project that holds a `*.csp.spec.ts`
- * must exclude it from `test` and run it in `test-csp`, or the run fails —
- * so such a spec can neither leak its policy into the shared run nor be
- * silently skipped.
+ * must exclude it from `test` and run it in `test-csp` with `isolate` set,
+ * in its options and in every configuration, or the run fails — so such a
+ * spec can neither leak its policy into the shared run or into another CSP
+ * spec nor be silently skipped.
  *
  * Every target it runs must name `vitest-base.config.mjs` as its
  * `runnerConfig`, or the run fails: that file adds the watchdog that ends a
@@ -72,6 +76,17 @@ function includedSuffix(target) {
 
 const CSP_SPEC = '**/*.csp.spec.ts';
 
+/**
+ * Whether a target opens a fresh page for each of its files: the builder's
+ * `isolate` is set in its options and no configuration turns it off.
+ */
+function isolatesFiles(target) {
+  if (target.options?.isolate !== true) {
+    return false;
+  }
+  return Object.values(target.configurations ?? {}).every((options) => options.isolate !== false);
+}
+
 /** The runner configuration every unit-test target names, relative to the workspace root. */
 const RUNNER_CONFIG = 'vitest-base.config.mjs';
 
@@ -110,10 +125,12 @@ for (const [name, project] of Object.entries(projects)) {
   }
   if (hasSpecs(join(clientDir, project.root), '.csp.spec.ts')) {
     const excluded = project.architect.test.options?.exclude ?? [];
-    if (!excluded.includes(CSP_SPEC) || includedSuffix(project.architect['test-csp'] ?? {}) !== '.csp.spec.ts') {
+    const csp = project.architect['test-csp'] ?? {};
+    if (!excluded.includes(CSP_SPEC) || includedSuffix(csp) !== '.csp.spec.ts' || !isolatesFiles(csp)) {
       console.error(
         `[test] ${name} holds a *.csp.spec.ts, so its test target must exclude '${CSP_SPEC}' ` +
-          `and a test-csp target must include exactly '${CSP_SPEC}'.`,
+          `and a test-csp target must include exactly '${CSP_SPEC}' and set isolate to true, ` +
+          'so each such file runs in a page of its own.',
       );
       process.exit(1);
     }

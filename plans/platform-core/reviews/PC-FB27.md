@@ -414,3 +414,41 @@ Merged origin/platform-core (a13e3cd7, which carries PC-FB24) into pc/PC-FB27 (e
   - Acme E2E `outgoing-emails.spec details-files.spec users.spec admin-keyboard.spec`, chromium,
     firefox and webkit (Firefox and WebKit take the `@cross-engine` tests), `--repeat-each 2
     --retries 0 --workers 3`: 72 passed (chromium 40, firefox 16, webkit 16).
+
+## Integrate (CI fixes 1)
+
+CI run 50242138278 on 44844e07: `client-unit` (Ubuntu) and `client-windows` failed the same test,
+`core-ui:test-csp`'s `tm-icu.csp.spec.ts`, with an `EvalError` from Angular's JIT
+`compileNgModule`.
+
+**Cause.** The unit builder runs every target with Vitest's `isolate` off, so each worker keeps
+one page and runs file after file in it. A CSP `<meta>` can never be lifted. `test-csp` was meant
+to give each `*.csp.spec.ts` a page of its own, but that held only while there were no more files
+than workers. Before this batch there were three files. This batch's `tm-file-preview.csp.spec.ts`
+made four, and CI's 4-vCPU runners give Vitest three workers, so one page ran two CSP files.
+`tm-icu.csp.spec.ts` builds its TestBed module (JIT, `new Function`) before it applies its policy.
+In a page where an earlier file had already applied one, that build was refused. Locally, 20
+cores gave each file its own worker, so it passed. Reproduced from a clean `node_modules/.vite`:
+`ng run core-ui:test-csp` with Vitest's `maxWorkers` at 3 (temporary runner config, not
+committed) failed `tm-icu` and `tm-chart`; at 1 it failed three files.
+
+**Fix (test configuration only; no product code).** Every `test-csp` target in angular.json sets
+the builder's `isolate: true`, so Vitest opens a fresh page for each file. `scripts/test.mjs`'s
+self-check now also requires that flag on `test-csp`, in its options and not turned off by any
+configuration, and its header says why. The core-ui README says the same. The spec files' "a
+page of its own" comments are now true as written.
+
+**Checks.** Merged origin/platform-core (ae2c5d03, plans/ only) first.
+
+- `ng run core-ui:test-csp`, clean `.vite`, with the change: 4/4 passed at `maxWorkers` 3 and
+  at 1.
+- The CI step's order, from a clean `.vite` after `pnpm run build`: `pnpm run test` failed twice
+  locally in `core`, before reaching `core-ui`. The first time it was one unhandled NG0205
+  ("Injector has already been destroyed", from `tm-message-transpiler.ts`, during
+  `tm-share-dialog.spec.ts`; another slot's logs show the same error in `core`). The second time
+  seven files hit 4 s condition timeouts while other slots loaded the machine. Neither is in
+  anything this change touches, and CI's `core` passed (260 files). The targets `pnpm run test`
+  runs next, run the same way in its order: `core-testing` 86 passed, `core-ui` 2855 passed,
+  `core-ui:test-csp` 4 passed.
+- ESLint and `node --check` on `scripts/test.mjs`: clean. The flag check passes for all seven
+  `test-csp` targets, and fails with the flag removed or turned off by a configuration.
