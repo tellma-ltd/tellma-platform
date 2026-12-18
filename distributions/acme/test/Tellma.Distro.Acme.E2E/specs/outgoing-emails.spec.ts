@@ -26,16 +26,17 @@ import { settleRead } from '../support/search';
 // The outgoing email page's body viewer against the real app (spec 0032 §10.2, §13), over a routed
 // email whose HTML sets every trap. While its read is held, the body's place is held; once it
 // lands, the body shows in the sandboxed frame from a `blob:` URL. Both projects and Firefox and
-// WebKit (in English) run that much, over the email without its traps. Over the email with them,
-// the frame's document is then read in Chromium alone: its Arabic line decoded as UTF-8 though the
-// email declares no charset, its `cid:` image from the attachment's file, and nothing remote: no
-// image, no style sheet, no refresh and no script, the page hearing nothing from the frame. Its
-// `data:` font, which the frame's own policy admits, is refused by the app's policy, which applies
-// in the frame too: a known gap, pinned in a test of its own. A link with no target opens a new
-// tab and leaves the frame as it is. A link the email aims at the frame itself is refused by the
-// app's frame-src, so nothing remote loads there either: the frame shows the browser's error page,
-// then the viewer shows the document again without a history entry of its own, so Back returns to
-// the document once, for the click's own entry, then leaves the page, requesting nothing remote.
+// WebKit (in English) run that much, over the email without its traps, and then the frame's
+// document, over the email with them: its Arabic line decoded as UTF-8 though the email declares
+// no charset, its `cid:` image from the attachment's file, and nothing remote: no image, no style
+// sheet, no refresh and no script, the page hearing nothing from the frame. Its `data:` font shows:
+// the frame's own policy admits it, and so does the app's, which applies in the frame too. A link
+// with no target opens a new tab and leaves the frame as it is. A link the email aims at the frame
+// itself is refused by the app's frame-src, so nothing remote loads there either, and the frame
+// shows the email again: Chromium shows its error page first under the click's entry, then the
+// viewer shows the document again without an entry of its own; WebKit commits the document again
+// and Firefox keeps it, neither adding an entry. Back returns to the document once for each entry
+// the click added, then leaves the page, requesting nothing remote.
 // Unrouted, the real server's emails: the list, its filter for the emails that need attention,
 // and the development data's sample email, which waits pending, opened from its id: its state
 // badge, its message and delivery cards, its body in the frame with its `cid:` image read from
@@ -59,12 +60,29 @@ const PENDING: Readonly<Record<AcmeLanguage, string>> = {
 /** How long the flow watches for a refresh or a late remote load, in milliseconds. */
 const WATCH_MS = 2_000;
 
-/** Why Firefox and WebKit skip the frame's document: the app's policy applies inside it there. */
-const FRAME_DOCUMENT: Readonly<Record<string, string>> = {
-  firefox:
-    "the app's CSP applies inside the blob: email frame in this engine: its font-src refuses the email's data: font, and the frame's refused loads are reported against the app's policy",
-  webkit:
-    "the app's CSP applies inside the blob: email frame in this engine: its frame-ancestors 'none' refuses the frame's document",
+/** How an engine shows a link the email aims at its frame, which the app's frame-src refuses. */
+interface SelfLink {
+  /** The frame's navigations after the click, given the document's URL. */
+  readonly visits: (shown: string) => readonly string[];
+  /** The history entries the click adds. */
+  readonly entries: number;
+  /** The frame's navigations once Back has gone through those entries. */
+  readonly back: (shown: string) => readonly string[];
+}
+
+/** How each engine shows the refused link. */
+const SELF_LINK: Readonly<Record<string, SelfLink>> = {
+  // Its error page stands in for the refused one, then the viewer shows the document again; Back
+  // shows the document for the click's entry and the viewer shows it once more.
+  chromium: {
+    visits: (shown) => ['chrome-error://chromewebdata/', shown],
+    entries: 1,
+    back: (shown) => ['chrome-error://chromewebdata/', shown, shown, shown],
+  },
+  // The frame keeps its document, and the click adds no entry.
+  firefox: { visits: () => [], entries: 0, back: () => [] },
+  // The frame commits its document again, and the click adds no entry.
+  webkit: { visits: (shown) => [shown], entries: 0, back: (shown) => [shown] },
 };
 
 /** What a flow opened: the remote requests, the page before the email, and the email's frame. */
@@ -127,8 +145,7 @@ test.describe('the outgoing email page', () => {
     page,
     cast,
   }) => {
-    // Without the traps, so nothing in the frame's document is refused by the app's policy, which
-    // applies there in Firefox and WebKit.
+    // Without the traps, so nothing in the frame's document is refused.
     const { remote } = await openEmail(page, cast.admin, false);
     expect(remote(), 'the remote requests').toEqual([]);
   });
@@ -136,9 +153,7 @@ test.describe('the outgoing email page', () => {
   test('shows an HTML email in its sandboxed frame, its inline image resolved and nothing remote loaded @cross-engine', async ({
     page,
     cast,
-    browserName,
   }) => {
-    test.skip(browserName in FRAME_DOCUMENT, FRAME_DOCUMENT[browserName] ?? '');
     const { remote, frame } = await openEmail(page, cast.admin, true);
 
     // --- The frame's own policy, the one the suite's CSP watch knows as the frame's ---
@@ -184,7 +199,7 @@ test.describe('the outgoing email page', () => {
     cast,
     browserName,
   }) => {
-    test.skip(browserName in FRAME_DOCUMENT, FRAME_DOCUMENT[browserName] ?? '');
+    const engine = SELF_LINK[browserName]!;
     // A context of its own, with a policy watch of its own: the app's frame-src refuses the
     // remote page, and that one violation is the policy at work, which the suite's watch would
     // count against the flow.
@@ -210,8 +225,9 @@ test.describe('the outgoing email page', () => {
       });
       const depth = await page.evaluate(() => history.length);
       await body.locator('#self').click();
-      // The browser's own error page stands in for the refused one, then the email is back.
-      await expect.poll(() => visits).toEqual(['chrome-error://chromewebdata/', shown]);
+      // Refused, then the email is back as the engine shows it.
+      await expect.poll(() => watch.violations()).toHaveLength(1);
+      await expect.poll(() => visits).toEqual(engine.visits(shown!));
       await expect(frame).toHaveAttribute('src', shown!);
       await expect(body.locator('#greeting')).toHaveText(EMAIL_GREETING);
       await expect(body.locator('#remote-page')).toHaveCount(0);
@@ -224,14 +240,14 @@ test.describe('the outgoing email page', () => {
           source: '',
         },
       ]);
-      // The click's own entry, and none for the document shown again.
-      expect(await page.evaluate(() => history.length)).toBe(depth + 1);
+      // The click's own entry, if the engine adds one, and none for the document shown again.
+      expect(await page.evaluate(() => history.length)).toBe(depth + engine.entries);
 
-      // --- Back: the document again for the click's entry, then the page it came from ---
-      await page.evaluate(() => history.back());
-      await expect
-        .poll(() => visits)
-        .toEqual(['chrome-error://chromewebdata/', shown, shown, shown]);
+      // --- Back: the document again for each entry of the click's, then the page it came from ---
+      for (let entry = 0; entry < engine.entries; entry++) {
+        await page.evaluate(() => history.back());
+      }
+      await expect.poll(() => visits).toEqual(engine.back(shown!));
       await expect(body.locator('#greeting')).toHaveText(EMAIL_GREETING);
       expect(page.url()).toContain(`/outgoing-emails/${String(EMAIL_ID)}`);
       await page.goBack();
@@ -246,21 +262,13 @@ test.describe('the outgoing email page', () => {
   test("shows an HTML email's data: font, which the frame's own policy admits @cross-engine", async ({
     page,
     cast,
-    browserName,
   }) => {
-    test.skip(browserName in FRAME_DOCUMENT, FRAME_DOCUMENT[browserName] ?? '');
     await openEmail(page, cast.admin, true);
     const body = emailDocument(page);
     await expect(body.locator('#greeting')).toHaveText(EMAIL_GREETING);
 
-    // The frame inherits the app's policy beside its own, and the app's font-src refuses the
-    // email's data: font in every engine: whether the page is answered by the server or by the
-    // service worker, it runs under that policy. A known gap, pinned from the font's check so its
-    // fix shows; the steps above fail as usual.
-    test.fail(
-      true,
-      "The app's content security policy refuses an email's data: font in its frame.",
-    );
+    // The frame inherits the app's policy beside its own, whether the page is answered by the
+    // server or by the service worker, and both admit the email's data: font.
     await expect
       .poll(() =>
         body

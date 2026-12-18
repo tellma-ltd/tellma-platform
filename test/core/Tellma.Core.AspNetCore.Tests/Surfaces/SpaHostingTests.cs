@@ -200,8 +200,25 @@ namespace Tellma.Core.AspNetCore.Tests.Surfaces
 
             Assert.Contains("connect-src 'self';", policy, StringComparison.Ordinal);
             Assert.Contains("form-action 'self';", policy, StringComparison.Ordinal);
-            Assert.Contains("frame-ancestors 'none'", policy, StringComparison.Ordinal);
+            Assert.Contains("frame-ancestors 'self'", policy, StringComparison.Ordinal);
             Assert.Contains("require-trusted-types-for 'script'", policy, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void The_policy_without_its_variations_is_pinned_in_full()
+        {
+            // The whole text, pinned: a directive that widens or narrows shows here first. The app's
+            // own blob: frames inherit it, so it admits data: fonts and framing by the app itself;
+            // framing by any other origin stays refused.
+            IConfiguration configuration = new ConfigurationBuilder().Build();
+            string policy = SpaHosting.ContentSecurityPolicy(configuration, new IdentityHostOptions { Mode = IdentityMode.InProc });
+
+            Assert.Equal(
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                    + "font-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; frame-ancestors 'self'; "
+                    + "form-action 'self'; base-uri 'self'; object-src 'none'; worker-src 'self'; manifest-src 'self'; "
+                    + "require-trusted-types-for 'script'; trusted-types angular angular#bundler tellma",
+                policy);
         }
 
         [Theory]

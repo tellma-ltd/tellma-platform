@@ -5,7 +5,7 @@
 
 import { type BrowserContext, expect, type Page } from '@playwright/test';
 
-import { tmCspViolationCounts } from './tm-csp-scope';
+import { tmCountedCspViolations, type TmHeardCspViolation } from './tm-csp-scope';
 
 // The app-level e2e helpers (spec 0024 §13): what the boot script decided,
 // what the client store holds, a warm app, several tabs, and the content
@@ -263,8 +263,10 @@ export async function openTabs(
  * context's pages report, from the first script of every document on.
  * Violations of the policy an outgoing email's body frame carries in its
  * own document (`TM_EMAIL_FRAME_POLICY`) are left out: they are that
- * policy refusing what the email asks for. Every other violation in that
- * frame, and in any other frame, counts. A frame sandboxed without scripts
+ * policy refusing what the email asks for. So is a violation in that frame
+ * of a load that policy refused too, which an engine may report against
+ * the app's policy as well. Every other violation in that frame, and in
+ * any other frame, counts. A frame sandboxed without scripts
  * runs no script of the watch in some engines, Chromium among them, so
  * nothing it does is heard there. Install it before the first navigation.
  *
@@ -272,18 +274,11 @@ export async function openTabs(
  * @returns The watch.
  */
 export async function tmCspWatch(context: BrowserContext): Promise<TmCspWatch> {
-  const violations: TmCspViolation[] = [];
+  const heard: (TmCspViolation & TmHeardCspViolation)[] = [];
   await context.exposeBinding(
     '__tmCspViolation',
-    (
-      source,
-      { policy, ...violation }: Omit<TmCspViolation, 'page'> & { readonly policy: string },
-    ) => {
-      // The outgoing email page's body frame carries a policy of its own that refuses every remote
-      // load by design (spec 0032 §10.2): a violation of that policy there is the policy working.
-      if (tmCspViolationCounts(source.frame.url(), policy)) {
-        violations.push({ page: source.page?.url() ?? '', ...violation });
-      }
+    (source, violation: Omit<TmCspViolation, 'page'> & { readonly policy: string }) => {
+      heard.push({ page: source.page?.url() ?? '', frameUrl: source.frame.url(), ...violation });
     },
   );
   await context.addInitScript(() => {
@@ -296,5 +291,17 @@ export async function tmCspWatch(context: BrowserContext): Promise<TmCspWatch> {
       });
     });
   });
-  return { violations: () => [...violations] };
+  // The outgoing email page's body frame carries a policy of its own that refuses every remote
+  // load by design (spec 0032 §10.2): a violation of that policy there is the policy working, and
+  // so is the app's report of a load that policy refuses too. Which reports pair up is known only
+  // once both are heard, so the rule applies as the violations are read.
+  return {
+    violations: () =>
+      tmCountedCspViolations(heard).map(({ page, directive, blocked, source }) => ({
+        page,
+        directive,
+        blocked,
+        source,
+      })),
+  };
 }

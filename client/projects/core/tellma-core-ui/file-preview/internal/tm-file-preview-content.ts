@@ -5,8 +5,16 @@
 
 /// <reference types="@tellma/core-tools/lucide-icons" />
 
-import { Component, computed, ElementRef, inject, type OnDestroy, signal } from '@angular/core';
-import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
+import {
+  afterRenderEffect,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  type OnDestroy,
+  signal,
+  viewChild,
+} from '@angular/core';
 import CircleX from 'lucide/dist/esm/icons/circle-x.mjs';
 import FileText from 'lucide/dist/esm/icons/file-text.mjs';
 
@@ -63,8 +71,10 @@ const TEXT_CAP_BYTES = 1024 * 1024;
             @case ('pdf') {
               <!-- The browser's own viewer is trusted UI (print/download
                    chrome included); sandboxed iframes never render PDFs,
-                   so this frame is deliberately non-sandboxed. -->
-              <iframe class="tm-preview__frame" [src]="pdfUrl()" [title]="file.name"></iframe>
+                   so this frame is deliberately non-sandboxed. Its src is
+                   set on the element once it renders, never bound: see the
+                   constructor. -->
+              <iframe class="tm-preview__frame" #pdfFrame [title]="file.name"></iframe>
             }
             @case ('video') {
               <!-- No autoplay: playback starts on the user's play action. -->
@@ -153,7 +163,6 @@ export class ɵTmFilePreviewContent implements OnDestroy {
 
   /** The cards' glyph data: a failed load, and a kind with no viewer. */
   protected readonly glyphs = { error: CircleX, noPreview: FileText } as const;
-  private readonly sanitizer = inject(DomSanitizer);
   private readonly l10n = inject(TmL10n);
 
   protected readonly file = inject<TmPreviewFile>(TM_MODAL_DATA);
@@ -171,7 +180,8 @@ export class ɵTmFilePreviewContent implements OnDestroy {
     tmDetectPreviewKind(this.file.name, this.file.type),
   );
   protected readonly displayUrl = signal<string | null>(null);
-  protected readonly pdfUrl = signal<SafeResourceUrl | null>(null);
+  /** The PDF's object URL, which the frame shows once it renders; `null` before and for any other kind. */
+  private readonly pdfUrl = signal<string | null>(null);
   protected readonly downloadUrl = signal<string | null>(null);
   protected readonly text = signal('');
   protected readonly truncated = signal(false);
@@ -181,6 +191,8 @@ export class ɵTmFilePreviewContent implements OnDestroy {
   /** Aborted on close: the loader's fetch stops with the viewer. */
   private readonly teardown = new AbortController();
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  /** The PDF frame, while the PDF view shows. */
+  private readonly pdfFrame = viewChild<ElementRef<HTMLIFrameElement>>('pdfFrame');
 
   /** The kind the template renders — PDF needs the browser's own viewer. */
   protected readonly viewKind = computed<TmPreviewKind>(() => {
@@ -246,6 +258,21 @@ export class ɵTmFilePreviewContent implements OnDestroy {
 
   constructor() {
     void this.resolve();
+    // Points the PDF frame at its object URL once the frame renders. A `[src]`
+    // binding of a bypassed resource URL would go through Angular's own
+    // Trusted Types policy, which the app's allowlist refuses; an iframe's
+    // `src` is not a Trusted Types sink, and the URL is one this component
+    // minted from bytes it re-typed itself. Only a changed URL is set, since
+    // setting the same one again would reload the frame.
+    afterRenderEffect({
+      write: () => {
+        const frame = this.pdfFrame()?.nativeElement;
+        const url = this.pdfUrl();
+        if (frame !== undefined && url !== null && frame.getAttribute('src') !== url) {
+          frame.src = url;
+        }
+      },
+    });
   }
 
   ngOnDestroy(): void {
@@ -414,7 +441,7 @@ export class ɵTmFilePreviewContent implements OnDestroy {
         // matter what the bytes claim.
         const pdfBlob =
           blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
-        this.pdfUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.mintObjectUrl(pdfBlob)));
+        this.pdfUrl.set(this.mintObjectUrl(pdfBlob));
         break;
       }
       case 'video':
