@@ -37,6 +37,7 @@ import { page } from 'vitest/browser';
 
 import { TM_T17_DOCS, TM_TEST_SUB, tmAppRig, tmNavigate, tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { tmAxeViolations, tmUseTheme, tmUseTokens } from '../../src/routes/tm-axe.testing.util';
+import { tmAnimationsEnded } from '../../src/routes/tm-layout.testing.util';
 import { TM_DISPLAY_MEDIA, type TmDisplayMediaRequest, TmScreenCapture } from './tm-screen-capture';
 import { TmSupportDialog, ɵtmSupportTraceIds } from './tm-support-dialog';
 import { TM_SUPPORT_DUMP_MAX_BYTES } from './tm-support-dump';
@@ -361,7 +362,7 @@ describe('TmSupportDialog', () => {
       const rig = await setUp({ displayMedia });
       const dialog = await openDialog(rig);
       // The dialog's entrance animation ends first, so its box is final.
-      await Promise.all(document.getAnimations().map((animation) => animation.finished));
+      await tmAnimationsEnded();
       const before = dialogElement().getBoundingClientRect().toJSON();
       const slot = document.querySelector<HTMLElement>('.tm-support-dialog__slot')!;
       const [width, height] = [slot.offsetWidth, slot.offsetHeight];
@@ -934,6 +935,9 @@ describe('TmSupportDialog', () => {
       await page.viewport(390, 844);
       const rig = await setUp();
       await openDialog(rig);
+      // The box is read where the dialog rests: its entrance animation starts it scaled to 0.98, which on a
+      // loaded machine can still hold when the form shows (358 × 0.98 = 350.84 of a 358 px panel).
+      await tmAnimationsEnded();
       const box = dialogElement().getBoundingClientRect();
       expect(box.width).toBeGreaterThanOrEqual(390 * 0.9);
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);

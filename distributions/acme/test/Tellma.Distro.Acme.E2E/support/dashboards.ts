@@ -672,6 +672,56 @@ export async function holdRuns(
   };
 }
 
+// --- The assignments' times ---
+
+/** How long before a flow starts {@link pinAssignmentTimes} dates the assignments. */
+const ASSIGNED_HOURS_AGO = 2;
+
+/**
+ * Dates every open assignment the context's pages read in a tenant, to the
+ * user and by the user, two hours before the flow starts, newest first a
+ * second apart, so each reads "2h ago" for the rest of the flow. The seeded
+ * assignments are as old as the host, and a relative time a minute ticks
+ * past a digit or a unit ("9m ago", then "10m ago") changes its width,
+ * which a flow measuring the page's boxes and shifts would read as the
+ * layout moving. Install it before the first page of the flow reads the
+ * assignments.
+ *
+ * @param context - The context.
+ * @param tenantId - The tenant, 1 when omitted.
+ * @returns A promise that settles once the route is installed.
+ */
+export async function pinAssignmentTimes(context: BrowserContext, tenantId = 1): Promise<void> {
+  const newest = Date.now() - ASSIGNED_HOURS_AGO * 3_600_000;
+  // Each list keeps its order: its rows step back a second each from the pinned newest.
+  const pin = (rows: unknown): unknown =>
+    Array.isArray(rows)
+      ? rows.map((row: Record<string, unknown>, index) => ({
+          ...row,
+          assignedAt: new Date(newest - index * 1_000).toISOString(),
+        }))
+      : rows;
+  await context.route(
+    (url) => url.pathname === `/${tenantId}/api/web/assignments/summary`,
+    async (route) => {
+      const response = await route.fetch();
+      if (!response.ok()) {
+        await route.fulfill({ response });
+        return;
+      }
+      const summary = (await response.json()) as Record<string, unknown>;
+      await route.fulfill({
+        response,
+        json: {
+          ...summary,
+          latest: pin(summary['latest']),
+          latestByMe: pin(summary['latestByMe']),
+        },
+      });
+    },
+  );
+}
+
 // --- The parameter bar ---
 
 /**

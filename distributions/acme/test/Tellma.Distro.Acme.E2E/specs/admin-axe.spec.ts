@@ -158,7 +158,9 @@ async function scanRest(
 
   // --- The General tab: view mode, then a content language's confirmation and the step-up notice ---
   await page.goto(`/${ACME_TENANTS.sandbox}/settings/general`);
-  await expect(page.locator(DETAILS.edit)).toBeVisible();
+  // Edit shows disabled while the tab's record loads, then turns enabled with a colour transition: a scan
+  // started while it is still disabled finds no transition to wait for and reads it mid-change.
+  await expect(page.locator(DETAILS.edit)).toBeEnabled();
   await scan(page);
   await page.locator(DETAILS.edit).click();
   const panel = page.getByRole('tabpanel');

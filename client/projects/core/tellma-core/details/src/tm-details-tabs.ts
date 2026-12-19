@@ -31,7 +31,7 @@ import { TmTab, TmTabContent, TmTabGroup, TmTabLabel } from '@tellma/core-ui/tab
 import { type TmJson, TmLocalization } from '@tellma/core';
 
 import { TmDetailsCard, TmDetailsCardSection } from './tm-details-card';
-import { injectTmDetailsRecord, tmDevMode } from './tm-details-record';
+import { injectTmDetailsRecord } from './tm-details-record';
 import { TM_DETAILS_SCOPE, TmDetailsScope, ɵtmCollectionShowsError } from './tm-details-scope';
 
 // The record's tabs (spec 0031 §6.6), on the component library's
@@ -278,9 +278,10 @@ export class TmDetailsTabs implements OnInit, AfterViewInit {
    * card's own child render below the grid.
    */
   ngAfterViewInit(): void {
-    // The nearest field grid counts only when it is the tabs' own card's, not an outer card's.
+    // The nearest field grid counts only when it is the tabs' own card's, not an outer card's. It reads
+    // ngDevMode itself rather than tmDevMode(), so the production build drops the check and its message.
     const grid = this.#element.parentElement?.closest('.tm-details-card__grid');
-    if (this.#unsectioned && tmDevMode() && grid?.closest('tm-details-card') === this.#element.closest('tm-details-card')) {
+    if (this.#unsectioned && typeof ngDevMode !== 'undefined' && ngDevMode && grid?.closest('tm-details-card') === this.#element.closest('tm-details-card')) {
       throw new Error(
         'A tm-details-tabs inside a tm-details-card renders in its field grid: make it a child of the card, or mark the element around it tmDetailsCardSection.',
       );

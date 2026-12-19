@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { BrowserContext, Locator, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page, Request } from '@playwright/test';
 
 import { type AcmeLanguage, expect } from './acme';
 
@@ -418,6 +418,61 @@ export async function rendered(page: Page): Promise<void> {
         requestAnimationFrame(() => setTimeout(resolve, 0));
       }),
   );
+}
+
+/** How long no script may be on its way before {@link preloadLanded} takes a preload as landed. */
+const PRELOAD_QUIET_MS = 300;
+
+/**
+ * Runs an action that preloads a route at idle, such as the highlight's move
+ * onto a row, and waits until the preload has landed: the page has been idle
+ * once, which starts the preload, then no script it fetched is still on its
+ * way and none has started for {@link PRELOAD_QUIET_MS}, and the page has
+ * been idle once more, which evaluates the last of them. A route's chunks
+ * arrive in waves, each the imports of the one before, so a fixed number of
+ * idle periods can end between two waves on a loaded machine.
+ *
+ * @param page - The page.
+ * @param act - The action, such as a key press.
+ * @returns A promise that settles once the preload has landed.
+ */
+export async function preloadLanded(page: Page, act: () => Promise<void>): Promise<void> {
+  const idle = (): Promise<void> =>
+    page.evaluate(() => new Promise<void>((resolve) => requestIdleCallback(() => resolve())));
+  // --- The page's scripts on their way, and when the last one started or arrived ---
+  const pending = new Set<Request>();
+  let lastAt = Date.now();
+  const started = (request: Request): void => {
+    if (request.resourceType() === 'script') {
+      pending.add(request);
+      lastAt = Date.now();
+    }
+  };
+  const ended = (request: Request): void => {
+    if (pending.delete(request)) {
+      lastAt = Date.now();
+    }
+  };
+  page.on('request', started);
+  page.on('requestfinished', ended);
+  page.on('requestfailed', ended);
+  try {
+    await act();
+    // The preload's idle callback was queued first, so it has run, and sent its first imports, once this one has.
+    await idle();
+    lastAt = Math.max(lastAt, Date.now());
+    await expect
+      .poll(() => pending.size === 0 && Date.now() - lastAt >= PRELOAD_QUIET_MS, {
+        message: 'the preloaded scripts have landed',
+        intervals: [50],
+      })
+      .toBe(true);
+  } finally {
+    page.off('request', started);
+    page.off('requestfinished', ended);
+    page.off('requestfailed', ended);
+  }
+  await idle();
 }
 
 // --- Boxes ---

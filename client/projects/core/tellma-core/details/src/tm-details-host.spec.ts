@@ -510,6 +510,9 @@ describe('the details host', () => {
       // The skeleton sits on the title's line, so the h1 is as tall as the title it waits for.
       const title = document.querySelector<HTMLElement>('.tm-details__title')!;
       const waiting = title.getBoundingClientRect().height;
+      // A title drawn as its skeleton names nothing, so the band points no label at it until the name lands.
+      const band = document.querySelector<HTMLElement>('.tm-details__band')!;
+      expect(band.hasAttribute('aria-labelledby')).toBe(false);
       expect(await page.isProgressShown()).toBe(false);
       expect(await page.isBusy()).toBe(true);
       expect(await page.getStatus()).toBe('Loading');
@@ -520,6 +523,7 @@ describe('the details host', () => {
       pending[0]!.resolve(5);
       await tmSettleUntil(() => details.status() === 'ready', 'the read lands');
       expect(await page.getTitle()).toBe(nameOf(5));
+      expect(band.getAttribute('aria-labelledby')).toBe(title.id);
       expect(title.getBoundingClientRect().height).toBeCloseTo(waiting, 0);
       expect(await page.getStatus()).toBe('');
     });

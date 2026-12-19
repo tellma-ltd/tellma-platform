@@ -11,6 +11,7 @@ import {
   columnHeader,
   gridRows,
   highlighted,
+  preloadLanded,
   searchField,
   settleRead,
   settled,
@@ -126,14 +127,11 @@ test.describe('search feedback', () => {
     // --- Enter on the highlighted row: the details chrome, in the key's frame ---
     // The highlight from the field, which preloads the row's route; a click on a row would open it.
     await searchField(page).focus();
-    await page.keyboard.press('ArrowDown');
-    await expect(highlighted(page)).toHaveCount(1);
-    // The preload runs at idle: two idle periods let it start and its cached chunks land.
-    for (let idle = 0; idle < 2; idle++) {
-      await page.evaluate(
-        () => new Promise<void>((resolve) => requestIdleCallback(() => resolve())),
-      );
-    }
+    // The preload runs at idle, and its chunks arrive in waves: Enter waits until the last has landed.
+    await preloadLanded(page, async () => {
+      await page.keyboard.press('ArrowDown');
+      await expect(highlighted(page)).toHaveCount(1);
+    });
     await watchFrame(page, 'keydown', 'tm-details-host', { key: 'Enter' });
     await page.keyboard.press('Enter');
     const frame = await shownFrame(page, 'the details chrome');

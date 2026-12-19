@@ -16,6 +16,7 @@ import {
   deleteDashboards,
   headerSettled,
   holdRuns,
+  pinAssignmentTimes,
   recordTileRuns,
   saveSalesOverview,
   tilesSettled,
@@ -42,8 +43,9 @@ import { type Box, restoreLanguage, storedLanguage } from '../support/shell';
 // and 390 px in Arabic, and 1,920 px for the cap; the nightly tier every
 // width in both languages. Each flow saves "Sales overview" of its own,
 // refreshed every minute, and deletes it when it ends; the preference and
-// locale writes the page sends are held, and a switched language is put
-// back and read back.
+// locale writes the page sends are held, a switched language is put back
+// and read back, and the open assignments read as two hours old, so the
+// assignments tile's relative times keep their text as the clock moves.
 
 /** A report tile's status line, which holds its row before the first result. */
 const STATUS = `${DASHBOARD.tile} .tm-dashboard-tile__status`;
@@ -220,6 +222,8 @@ test.describe('the dashboard geometry', () => {
   test.beforeEach(async ({ page, cast }) => {
     // Unread until this flow reads it, so a failed read restores nothing.
     language = undefined;
+    // The assignments tile's relative times hold their text while the flow moves the clock on.
+    await pinAssignmentTimes(page.context());
     client = await openTenant(page, cast.admin);
     language = await storedLanguage(page.context());
     await holdUserWrites(page.context());

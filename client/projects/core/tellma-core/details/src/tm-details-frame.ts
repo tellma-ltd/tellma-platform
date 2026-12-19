@@ -366,7 +366,9 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
           }
         }
       </div>
-      <section #band class="tm-details__band" [class.tm-details__band--hatch]="page().hatch" [attr.aria-labelledby]="picker ? null : titleId" [attr.aria-busy]="controller.loud() ? 'true' : null">
+      <!-- The band is a region labelled by the title (spec 0031 §5.3) once the title has a name or a text: a title
+           drawn as its skeleton names nothing, and a section with no name is no region, so it then carries no label. -->
+      <section #band class="tm-details__band" [class.tm-details__band--hatch]="page().hatch" [attr.aria-labelledby]="picker || !(controller.title().parts || controller.title().text) ? null : titleId" [attr.aria-busy]="controller.loud() ? 'true' : null">
         @if (controller.status() === 'error') {
           <!-- The read's error state, with its way out to the list. -->
           <ng-container #errorSlot />

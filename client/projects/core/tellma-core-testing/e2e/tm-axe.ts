@@ -11,8 +11,11 @@ import { expect, type Frame, type Page } from '@playwright/test';
 
 /**
  * The axe-core static accessibility floor: one scan of the WCAG 2.1 A/AA
- * rule set over the page as it stands. Behavioral keyboard, focus and
- * announcement coverage lives in the dedicated specs.
+ * rule set over the page at rest, once every animation and transition that
+ * ends has ended (an endless one, such as a spinner's, is left running), so
+ * a dialog fading in or a button changing colour is rated as it rests.
+ * Behavioral keyboard, focus and announcement coverage lives in the
+ * dedicated specs.
  *
  * The scan runs axe-core directly inside the page rather than through
  * `AxeBuilder.analyze()`. That call re-injects the whole axe-core source on
@@ -72,8 +75,9 @@ export async function expectNoAxeViolations(page: Page, selector?: string): Prom
 }
 
 /**
- * Runs the axe-core scan over the page (or only inside `selector`) and
- * returns its violations, without asserting on them. Tests assert through
+ * Runs the axe-core scan over the page (or only inside `selector`), once
+ * the page's finite animations have ended, and returns its violations,
+ * without asserting on them. Tests assert through
  * {@link expectNoAxeViolations}; this form lets a test check what a scan
  * reports.
  */
@@ -91,6 +95,13 @@ export async function tmAxeViolations(
     if (axe === undefined) {
       throw new Error('axe-core is not loaded in this document.');
     }
+    // --- At rest: every finite animation and transition has ended (a spinner's or a sweep's never does) ---
+    // Mid-fade, a text is drawn lighter than it rests, and axe rates the colour as drawn: a dialog's
+    // entrance or a button's colour change caught part way fails contrast that holds at rest.
+    const ending = document
+      .getAnimations()
+      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
+    await Promise.all(ending.map((animation) => animation.finished.catch(() => undefined)));
     // Every element is scanned, a select's placeholder text among them: it reads at AA as any text does.
     const context = include === null ? document : { include: [...include] };
     const results = await axe.run(context, {
