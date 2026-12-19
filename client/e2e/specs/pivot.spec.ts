@@ -304,7 +304,13 @@ test.describe('the large cube', () => {
   //
   // A wheel step's frame is the pivot re-binding the row and cell elements of the rows and
   // columns it brings in (it creates none), then the style, layout and paint of what they show.
-  test('@perf @nightly scrolling the large cube runs no long task over 50 ms', async ({
+  //
+  // Quarantined: the frame sits at the limit on the CI runners. Run ten times in the nightly
+  // quarantine job, beside only its own repeats, it saw no long task; run once in the nightly
+  // battery, beside the battery's other tests on four projects, it saw one of 51 ms and passed on
+  // retry. A long-task observer reports only tasks over 50 ms, so the passing runs say nothing of
+  // how close they came; the step times it records are the margin's only measure.
+  test('@perf @nightly @quarantine scrolling the large cube runs no long task over 50 ms', async ({
     page,
     browserName,
   }) => {

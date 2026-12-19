@@ -68,6 +68,10 @@ local 10 of 10 as well, revert the one-line title change and the comment, and th
 without it. The branch's nightly dispatch (D-553) runs it in client-e2e, where it decides the
 verdict.
 
+**Fix1 (R1-2): the lift is held.** The branch's nightly dispatch 50538670363 ran the lifted test
+in client-e2e and it failed its first attempt with a 51 ms long task (passed on retry), so the
+test is `@quarantine` again; see the response to R1-2. PC-F267 stays open.
+
 ### PC-F272: the Windows acme-e2e job's long flows get a leg of their own
 
 **Measured** (the per-test durations of both nightlies' job logs, summed per file and per shard
@@ -183,3 +187,127 @@ The entry is still on the shared stash list; the orchestrator should drop exactl
 - The workflow: PyYAML parse, and the `--list` selection proof above.
 - No .NET project is touched, so no dotnet build, format or test ran; no client library, entry
   point or route changed, so no build, api:check, size:check or Acme Release build.
+
+## Review 1
+
+Reviewed commit 8850d549 by reading only (D-424: no builds or tests run). Read: the full diff;
+warm-launch.spec.ts around every lifted test and its parent's quarantine lines; pivot.spec.ts's
+scroll test; the whole acme-e2e-windows job and the file header of nightly-tier.yml; ci.yml's
+Acme PR leg; the Acme and client Playwright configs; scripts/e2e.mjs; CONTRIBUTING.md's nightly
+section; Playwright 1.61.1's grep and shard code (`_grepTitleWithTags`, `_collectGrepTitlePath`,
+`forceRegExp`, the pre-shard filters); the LEDGER rows PC-F223, F267, F272, F262 and the Flaky
+rows citing PC-F223 or PC-F141; D-547, D-550, D-553, D-565, D-568; spec 0024 §12-§14, 0025's warm
+launch rule and 0004 §16; PLAN.md §6-§7. CI: the push run 50538562994 was skipped; nightly
+dispatch 50538670363 on 8850d549 was in progress at review time (client-e2e-quarantine green;
+the four Windows jobs running under the expected names `shard 1/3` ... `long multi-tab flows`).
+
+Judgments on the brief's questions (none of these is a finding):
+
+- **PC-F223, which tests.** The parent (5c781370) has exactly six `@quarantine` tests in
+  warm-launch.spec.ts: :430, :470, the loop's two `list` tests (:532, the constant was
+  `report.kind === 'list'` only) and :592, :856. They match the six Flaky rows citing PC-F223
+  (LEDGER :480-482, :485-487) one to one, and every row records the chunk-loss signature
+  (ERR_ABORTED or a failed dynamic import, then the offline view or stalled requests). None is
+  left quarantined, and none was quarantined for anything else. The recovery reload covers lazy
+  section and page chunks as well as boot scripts (every chunk-loading host hands its lost module
+  to it), so the lifted tests' failure mode is the one 65c30f72 answers, and both nightlies ran
+  them 10 of 10 on both projects.
+- **PC-F223, which tier.** No test in the file carries `@nightly` or `@perf`; spec 0024 §14 names
+  `warm-launch.spec` as the PR-tier pin for the instant warm launch, and §13's table puts the Acme
+  flows in the PR tier. The Firefox and WebKit projects keep their `@cross-engine` grep, so the
+  lifted tests do not reach the Linux cross-engine run. Right tier for all six.
+- **PC-F223, what went with the quarantine.** Only the five quarantine comments and the
+  `quarantine` constant. The `${engines}` suffix still follows the no-shift title, and the coded
+  page's `@cross-engine` is unchanged. Nothing removed had another purpose.
+- **PC-F267.** The test bounds spec 0004 §16's own rule ("no long task > 50ms" while scrolling),
+  with no multiplier, as D-550 rules; it does not bound this machine's speed, though any wall-clock
+  long-task rule depends on the hardware it runs on, and no spec names a reference machine. D-550's
+  local 10 of 10 was met by PC-FB32 on the new code, and PC-FB32 R1-1's runner criterion is now met
+  30 of 30, so the lift follows the recorded criteria. See R1-2 for the margin.
+- **PC-F272, selection.** Playwright 1.61.1 builds the grep title from the root, the project name,
+  the file suite's title (the path relative to `testDir`, here the bare file name), the describe
+  titles, the title and the tags, joined by spaces, and applies `--grep` and `--grep-invert` before
+  sharding (`preOnlyTestFilters`). The shards' invert pattern is `@quarantine|<long>` and the long
+  leg's is `<long>` with `@quarantine` inverted, so over the non-quarantined tests the two
+  selections are exact complements: no test can be dropped or run twice, whatever the pattern
+  matches. I checked pwsh's expansion of the two matrix strings with this machine's pwsh 7.7.1
+  (`node -e` echoing argv): both reach node as one argument each, `\.` intact; e2e.mjs spawns
+  Playwright with `process.execPath` and no shell, so nothing re-parses `|` or `(`. The 17 tests are
+  multi-tab's 15, the soak's 1 and multi-tab-polling's 1, all in the English project (chromium-ar's
+  `testIgnore` lists the three files). The dispatch's per-leg counts will confirm 330/330/329/17.
+- **PC-F272, guards, names, timeouts.** The job's `if:` guard is unchanged and covers every
+  matrix leg. Job names keep `shard N/3` and add `long multi-tab flows`; artifact names are
+  `...-shard-1..3` and `...-long-flows`, unique in the run, and nothing outside plans/ reads them.
+  `matrix.smoke` is null on the shard legs, so the smoke runs on the long leg alone. Worst case on
+  the long leg is unchanged from shard 3's before (setup + 45 min global timeout + 15 min smoke <
+  75 min job). The header's trampoline and guard notes are untouched and still true; the selection
+  notes now describe four legs. CONTRIBUTING.md's two commands are the long leg and shard 1 with
+  the pattern written out, and they work as written in bash and pwsh.
+- **A leg versus a fourth shard.** Both cost four Windows runners. On the measured times the leg
+  gives a longest leg of about 18 min against about 24 for four shards, and it stops the long
+  files from following the test count. The leg is the better layout.
+- **The stash.** Stash commit 9d48f555's tree for warm-launch.spec.ts and pivot.spec.ts is
+  identical to the commit's; nightly-tier.yml differs only by comment rewraps made after the
+  restore; CONTRIBUTING.md is new after it. The parent of the stash is 5c781370, so nothing from
+  another branch came in. The commit holds no stray edit, and the untracked `zz-*` files are not in
+  it. The entry is still `stash@{0}` (for the orchestrator to drop by sha, as the notes say).
+- **AGENTS.md and PLAN.md §7.1.** No PC ids, decision ids or plans/ paths in comments, titles or
+  messages; no product code. The tests the change touches ran (the six lifted tests 60 of 60 at
+  CI's multiplier; the pivot test; the selection listing), as §7.1 item 4 asks.
+
+### Findings
+
+**R1-1 (minor). The long-flows pattern is not anchored to a whole file name.**
+`.github/workflows/nightly-tier.yml:470` (and the copies at `CONTRIBUTING.md:384-385`):
+`(hidden-leader-soak|multi-tab|multi-tab-polling)\.spec\.ts` matches anywhere in the grep title,
+case-insensitively (Playwright compiles a CLI grep with `gi`). A future file such as
+`hub-multi-tab.spec.ts` or `report-multi-tab.spec.ts`, or one under a subfolder named
+`multi-tab.spec.ts`, joins the long leg silently, and the comments say the leg takes exactly those
+three files. Since the shards use the exact complement, no test is ever lost or doubled; the cost
+is only an unplanned load on the leg whose length the comments promise is the soak's fixed quarter
+hour. The opposite case, a new long file that the pattern does not name, is inherent to a name
+list, and the comment on the job does not say to add one. Fix: anchor the file to its own title
+element, which Playwright joins with spaces:
+`(?:^| )(?:hidden-leader-soak|multi-tab|multi-tab-polling)\.spec\.ts(?: |$)` (no space occurs in
+the file names), mirror it in CONTRIBUTING.md, and add one sentence to the job's comment that a
+new long-running file is added to this pattern. Settling that the anchored form still selects 17
+needs a `--list`, which this review did not run.
+
+**R1-2 (minor). PC-F267's lift cites pass counts on the runners but not their margin.**
+`client/e2e/specs/pivot.spec.ts:307`, review file "PC-F267". The local runs here failed 0, 4 and
+3 of 10 with tasks of 51-61 ms on a machine about a quarter slower, so how far under 50 ms the
+runners stay is what decides whether 30 of 30 holds up. The test records every run's long tasks
+in the annotation "long tasks while scrolling (ms, sorted)" for exactly this, and the
+client-e2e-quarantine job uploads its report (`nightly-quarantine-e2e-report`, JSON included)
+whatever the outcome, so the margin of all 30 runner passes is on record but unread. The
+neighbours also change: in the quarantine job the test ran beside its own repeats in one
+project, while in client-e2e it runs beside the whole nightly battery on four projects, which is
+where it failed at 51 ms on the old code. Failure scenario: the runners' longest tasks sit at
+45-49 ms, the lift lands, and the nightly goes red at the next slow runner, re-opening PC-F267.
+Fix: read the two nightlies' and 50359290443's quarantine reports and write the per-run longest
+task (and the step medians) into the review file; if the longest tasks reach within a few ms of
+50, hold the lift for the orchestrator. The branch dispatch 50538670363 adds one run in the
+nightly's own neighbourhood. Settling this needs the artifacts, which a read-only review cannot
+fetch.
+
+### Responses
+
+- R1-1: fixed in fix1. `ACME_LONG_FLOWS` is now
+  `(?:^| )(?:hidden-leader-soak|multi-tab|multi-tab-polling)\.spec\.ts(?: |$)`, a whole file name
+  between the grep title's spaces, in nightly-tier.yml and both CONTRIBUTING.md commands; the
+  job's comment and CONTRIBUTING.md say a new long-running file joins the leg by adding its name.
+  `--list` with each leg's selection read from the YAML: 330 + 330 + 329 + 17 = 1006, the same 1006
+  tests the old three shards list, none on two legs; the long leg holds multi-tab's 15, the soak's
+  1 and multi-tab-polling's 1. A node check of the pattern: it takes the three names and refuses
+  `hub-multi-tab.spec.ts`, `sub/multi-tab.spec.ts` and `sub\multi-tab.spec.ts`.
+- R1-2: fixed in fix1 by holding the lift: the pivot scroll test is `@quarantine` again. The
+  margin read: in the client-e2e-quarantine reports of 50359290443, 50463549089 and 50528813461
+  (`nightly-quarantine-e2e-report`), all 30 runs recorded **no long task at all** (the observer
+  reports only tasks over 50 ms, so no longest task below 50 is on record); step medians 46.1-47.8
+  ms, step maxima 50.4-78.1 ms, idle floor about 31-32 ms. The branch dispatch 50538670363 had
+  completed its client-e2e job, **red on this test alone** (`nightly-client-e2e-report`: 430 tests,
+  429 expected, 1 flaky): chromium attempt 1 failed with one long task of **51 ms** (step median
+  46.4 ms), the retry passed with none. 51 is within 3 ms of 50, so per the orchestrator's rule
+  the quarantine is back, with a comment saying why. The lift, PC-F267, waits on a cheaper frame
+  or a ruling; the test's neighbourhood matters (alone in the quarantine job it never reached 50,
+  beside the battery it did).

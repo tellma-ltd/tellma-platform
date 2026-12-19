@@ -455,8 +455,11 @@ jobs:
   # worker and the other two files the other, about 15 minutes in all, and every other flow runs in
   # three shards of about 15 to 20 minutes each. The long leg selects the files by name with
   # `--grep` (Playwright matches it against the project, the file, the describe blocks and the
-  # title), and the shards leave them out with the same pattern in `--grep-invert`, so every flow
-  # runs on exactly one leg. Each leg's global timeout (45 minutes, the host's start included)
+  # title, joined by spaces, so the pattern takes a file's whole name between them and no other
+  # file whose name merely contains one), and the shards leave them out with the same pattern in
+  # `--grep-invert`, so every flow runs on exactly one leg. A new file whose flows run for many
+  # minutes joins the long leg by adding its name to the pattern, or the shard it falls to grows
+  # by its length. Each leg's global timeout (45 minutes, the host's start included)
   # leaves room for a much slower runner, and ends a run below the step's limit, so a run out of
   # time still stops on its own and writes its report, traces and errors for the upload below; a
   # job killed at its limit leaves none of them.
@@ -466,8 +469,9 @@ jobs:
     name: acme-e2e-windows (${{ matrix.leg }})
     timeout-minutes: 75
     env:
-      # The long multi-tab flows' files, as a Playwright grep pattern, written once for every leg.
-      ACME_LONG_FLOWS: '(hidden-leader-soak|multi-tab|multi-tab-polling)\.spec\.ts'
+      # The long multi-tab flows' files, as a Playwright grep pattern of whole file names,
+      # written once for every leg.
+      ACME_LONG_FLOWS: '(?:^| )(?:hidden-leader-soak|multi-tab|multi-tab-polling)\.spec\.ts(?: |$)'
     strategy:
       # Each leg gives its own verdict: one failing never cancels the others.
       fail-fast: false
