@@ -386,6 +386,21 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-569 — PC-FB36's implementer ran a git stash; the entry is left for Ahmad (2026-12-19)
+
+- PC-FB36's implementer put `git stash` at the end of a `--list` command by mistake, against D-444. That stashed its three edited files as 9d48f555 ("WIP on pc/PC-FB36: 5c781370") and reverted them. It restored them with `git restore --source=9d48f555 --worktree`, ran no other stash command, and committed 8850d549. The stash commit differs from 8850d549 only in nightly-tier.yml, which it edited after the restore.
+- The entry stays on the shared stash list. D-444 bars every git stash command, the orchestrator's included, so dropping it is Ahmad's to do. No agent may pop or apply it, and it holds nothing that is not on pc/PC-FB36.
+- PC-FB36's nightly dispatch 50538670363 runs on the impl head, alongside R1, to prove the new Windows legs (D-553).
+
+## D-568 — Triage of manual nightly 50528813461; PC-FB35 and PC-FB36 open (2026-12-19)
+
+- Manual nightly 50528813461 (D-567) on platform-core f42627c5 (code e0a2a4f3, PC-FB34 landed): every .NET, integration-windows, client and Linux acme-e2e job green, with no flaky test. multi-tab-polling.spec:89 passed on Linux and Windows, the first nightly with PC-FB34's fix.
+- acme-e2e-windows shard 1 failed on one test, nightly.spec:117 "a warm launch shows its chrome within 300 ms with the CPU slowed four times" @perf (chromium): both attempts missed, medians 760.8 and 764.7 ms against 600. That is PC-F263, already gathered for PC-FB35 (D-566). Shards 2 and 3 green, with no flaky test.
+- Shard 1 took 40.8 min of job (33.4 min of tests) and the previous nightly's took 40 min: PC-F262's trigger, in two nightlies running. Shard 1 holds the three slowest files: hidden-leader-soak (15.2 min), multi-tab (8.0 min) and multi-tab-polling (5.2 min). New fix row PC-F272: rebalance the Windows job.
+- acme-e2e-quarantine: 510 passed and 10 skipped (51 tests 10 of 10, settings.spec:276 skipped as before), no flaky test and no PC-F141-family failure. client-e2e-quarantine: the pivot scroll test 10 of 10. This is the second clean nightly after 65c30f72, so PC-F223's lifts and PC-F267's lift are due.
+- No sighting of PC-F158, F203, F246, F252, F253, F255, F257, F264, F265, F269, F270 or F271 in this run. PC-F252, F265, F270 and F271 stay in PC-FB35 on their earlier CI and dispatch sightings (D-566).
+- PC-FB35 opens in pc-1 with five fixes: PC-F252, F263, F265, F270 and F271. PC-FB36 opens in pc-2 with three: PC-F223's warm-launch lifts, PC-F267's pivot lift and PC-F272. The two batches share no file the briefs name. They run side by side, and whichever reaches integration second follows the first on the merge train (D-552). Both need a nightly dispatch on their branch before landing (D-553).
+
 ## D-567 — Nightlies dispatched on demand rather than waited for (2026-12-19)
 
 - Ahmad asked to expedite by triggering the nightlies on GitHub by hand instead of waiting for the scheduled run. The scheduled nightly is itself a `workflow_dispatch` of nightly-tier.yml on platform-core, sent by main's trampoline, so a manual `gh workflow run nightly-tier.yml --ref platform-core` is the same run and counts as a nightly for triage (PROCESS §5.3, D-548) and for every "N clean nightlies" condition, including the PC-F223 and PC-F267 lifts.
