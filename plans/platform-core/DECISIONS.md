@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-569 — PC-FB36's implementer ran a git stash; the entry is left for Ahmad (2026-12-19)
+
+- PC-FB36's implementer put `git stash` at the end of a `--list` command by mistake, against D-444. That stashed its three edited files as 9d48f555 ("WIP on pc/PC-FB36: 5c781370") and reverted them. It restored them with `git restore --source=9d48f555 --worktree`, ran no other stash command, and committed 8850d549. The stash commit differs from 8850d549 only in nightly-tier.yml, which it edited after the restore.
+- The entry stays on the shared stash list. D-444 bars every git stash command, the orchestrator's included, so dropping it is Ahmad's to do. No agent may pop or apply it, and it holds nothing that is not on pc/PC-FB36.
+- PC-FB36's nightly dispatch 50538670363 runs on the impl head, alongside R1, to prove the new Windows legs (D-553).
+
 ## D-568 — Triage of manual nightly 50528813461; PC-FB35 and PC-FB36 open (2026-12-19)
 
 - Manual nightly 50528813461 (D-567) on platform-core f42627c5 (code e0a2a4f3, PC-FB34 landed): every .NET, integration-windows, client and Linux acme-e2e job green, with no flaky test. multi-tab-polling.spec:89 passed on Linux and Windows, the first nightly with PC-FB34's fix.
