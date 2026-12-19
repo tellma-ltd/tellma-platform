@@ -13,7 +13,9 @@ import {
   hubLock,
   launchRealTabs,
   openTab,
+  recordSyncTriggers,
   recordSyncs,
+  syncTriggers,
   tabsShape,
   watchHub,
 } from '../support/tabs';
@@ -97,6 +99,7 @@ test.describe('realtime off', () => {
     try {
       const { context } = tabs;
       await realtimeOff(context);
+      await recordSyncTriggers(context);
       const syncs = recordSyncs(context, TENANT);
       const since = (at: number): SentSync[] => syncs.filter((sync) => sync.at > at);
       // Notes a phase's gaps between syncs in the report, passed or failed.
@@ -130,14 +133,16 @@ test.describe('realtime off', () => {
       note('leader gaps', visible.gaps);
       expect(visible.found, `the gaps: ${visible.gaps.join(', ')} ms`).toBe(true);
       expect(since(shown).every((sync) => sync.page === leader)).toBe(true);
-      // Before that, the cold entry synced once and the election added nothing: the leader's
-      // revalidation finds the cold entry's sync, even one still in flight as the tab is elected
-      // (spec 0025 §7.2 step 2). A second sync there would come 2 s later, at the throttle's end,
-      // and the first poll, timed from the election, under a minute after it.
-      expect(
-        syncs.length - since(shown).length,
-        'the syncs before the leader came to the front',
-      ).toBe(1);
+      // The election added no sync of its own: the leader's revalidation finds the cold entry's
+      // sync, even one still in flight as the tab is elected (spec 0025 §7.2 step 2). Such a sync
+      // would come 2 s after the election, at the throttle's end, before or after the phase's
+      // clock starts, and the first poll, timed from the election, under a minute after it. Its
+      // telemetry names it whichever way it falls, while a sync a reported tag starts, which a
+      // parallel flow may cause, names another trigger. Every batch holding the launch's syncs
+      // has been sent by now: a tab sends its queue within 30 s of an item.
+      const triggers = [...(await syncTriggers(leader)), ...(await syncTriggers(follower.page))];
+      expect(triggers, 'the triggers of the syncs the tabs completed').toContain('cold');
+      expect(triggers, 'the triggers of the syncs the tabs completed').not.toContain('leader');
 
       // --- Another tab in front: no tab of the tenant is visible, and nothing polls ---
       const blank = await tabs.newTab();

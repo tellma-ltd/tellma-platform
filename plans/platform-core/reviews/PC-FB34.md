@@ -82,20 +82,27 @@ Locally `shown` always came after it, so it stayed out and the test passed.
   at `performance.timeOrigin`, and the pagehide/freeze return test that it is dated at the return.
   `TmRecordingRefresher` (`tm-leader.testing.util.ts`) records `ɵrefreshSince` calls with their
   `since`.
-- E2E (`multi-tab-polling.spec.ts`): after the visible phase, the flow asserts that the context
-  sent exactly one sync before `shown` (the cold entry's), so the second sync fails the test
-  deterministically wherever it lands, not only when the runner's timing puts it inside the
-  window. The visible and follower phases' gaps are noted as annotations (`leader gaps`,
-  `follower gaps`) on every run, so the next triage reads them from a passing report too. Against
-  the build without the fix this run failed at the new assertion ("Expected: 1, Received: 2"). The
-  58 s floor and the rest of the flow are unchanged; nothing was widened.
+- E2E (`multi-tab-polling.spec.ts`): after the visible phase, the flow asserts that no sync the
+  tabs completed ran with the `leader` trigger, and that the cold entry's did (`cold`), from the
+  `tm.sync.completed` telemetry each tab sends (`recordSyncTriggers` and `syncTriggers` in
+  `support/tabs.ts`, read in the page as `recordLeaderAcquired` reads its events). With realtime
+  off and one election, a `leader` sync can only be the election's revalidation, so the second
+  sync fails the test whether it lands before or after the phase's clock starts, and a sync a
+  reported tag starts (a parallel flow moving a tenant-wide tag) is `header` and passes.
+  *Corrected in fix1 (R1-1, R1-2):* commit 1 asserted instead that exactly one sync was sent
+  before `shown`, and claimed it caught the second sync "wherever it lands". It did not: in CI's
+  ordering `shown` precedes that sync, the count stays 1, and only the 58 s floor remains. The
+  visible and follower phases' gaps are noted as annotations (`leader gaps`, `follower gaps`) on
+  every run, so the next triage reads them from a passing report too. Against the product without
+  the fix the flow fails at the new assertion (received `["cold", "leader", "poll"]`). The 58 s
+  floor and the rest of the flow are unchanged; nothing was widened.
 
 **PC-F155 (the Windows twin).** Not the same cause. PC-F155's two shapes were the follower phase's
 1 ms clock race (`:133`, one sync where two were expected; fixed in PC-FB12) and real tabs not
 hiding one another on the Windows runner (`:110`; PC-F224, fixed in PC-FB29 by opening tabs with
 `window.open`). Neither is a short gap. The second sync did happen on Windows too, on every run,
 but Windows' slower boot put `shown` after it, as locally, so it never entered the visible window;
-the new count assertion now covers both OSes.
+the trigger assertion now covers both OSes and both orderings.
 
 ### Deviations
 
@@ -110,11 +117,12 @@ the new count assertion now covers both OSes.
 
 ### Open risks
 
-- The e2e count assertion assumes the follower's warm launch sends no sync before `shown` (it
-  revalidates through the leader and through response headers whose tags it already holds). The
-  three recorded runs (one sync before the fix's second) and the five runs below agree; a header
-  that reports a moved tag in that window would now fail the flow at the count, with the count in
-  the message.
+- The e2e trigger assertion reads telemetry: it needs telemetry on (the `cold` check fails the
+  flow if no batch arrived, so it cannot pass vacuously) and the batches holding the launch's
+  syncs sent by the end of the visible phase, over a minute after the election (a tab hands its
+  queue over within 30 s of an item, and at once when hidden). A `leader` sync from another cause
+  would need realtime on (the catch-up on connect) or a second election, neither of which this
+  flow has.
 - `@tellma/core/leader` measures 4.10 KB against its 4.1 KB ceiling (size:check "ok"); the call
   site grew by a few bytes.
 - The test is `@nightly`, so CI's PR tier never runs it; landing needs a dispatch that runs it
@@ -127,7 +135,7 @@ the new count assertion now covers both OSes.
   stores no stamp, so the dated call still syncs).
 - The refresher refactor: `#refresh` must behave exactly as the old `refresh` for every existing
   caller (`requested` is now an argument, computed by `refresh` at the call).
-- The e2e count assertion's robustness on the Windows runner, where the flow's timing differs.
+- The e2e trigger assertion's reliance on telemetry batches (see Open risks).
 
 ### Local checks
 
@@ -136,10 +144,11 @@ All on Windows 11 (no Linux runner was available locally), chromium, with
 
 - E2E, before the fix: the scratch recording (3 runs, `--repeat-each 3 --retries 0 --workers 1`)
   as above; then `multi-tab-polling.spec.ts` with the new count assertion against the old build:
-  failed at the count, "Expected: 1, Received: 2" (reproduces the bug deterministically).
+  failed at the count, "Expected: 1, Received: 2" (commit 1's assertion, replaced in fix1).
 - E2E, with the fix: `multi-tab-polling.spec.ts --repeat-each 5 --retries 0 --workers 1`: 5 of 5
   passed (5.2-5.3 min each). Gaps, leader in front / follower in front: 60003 / 60187,
-  60013 / 59998, 60003 / 59992, 60016 / 60158, 60007 / 60193 ms. Each run's count was 1.
+  60013 / 59998, 60003 / 59992, 60016 / 60158, 60007 / 60193 ms. Each run's count was 1 (commit
+  1's assertion). Fix1's runs are under Responses.
 - E2E, the other multi-tab specs once (`--retries 0 --workers 1`): `multi-tab.spec.ts` (15),
   `hung-leader.spec.ts` (1) and `hidden-leader-soak.spec.ts` (1, 15.2 min): 17 of 17 passed.
 - Unit: `ng test core` on the three touched spec files first (110 passed); then the whole `core`
@@ -157,3 +166,168 @@ All on Windows 11 (no Linux runner was available locally), chromium, with
   (56; 55.68 before), searchRoute 120.91 (121), detailsRoute 92.63 (93).
 - Acme E2E `run lint` and `run typecheck`: passed.
 - No .NET source changed, so no dotnet build, format or test ran.
+
+## Review 1
+
+Reviewed commit 101073fc by reading only (D-424: no builds or tests run). Read: the diff; all of
+`tm-leadership.ts`; `tm-cache-refresher.ts` `refresh`, `#refresh`, `#join`, `#run` and `#sync`;
+the election's `seenSince` (`tm-leader-election.ts:151`, `:191`, `:332`); the touched unit specs;
+`multi-tab-polling.spec.ts` and its helpers (`recordSyncs`, `openTab`, `warmUp`, `signInAs`);
+spec 0025 §5.3, §7.1-§7.4 and §8.7; PC-108's deviation 3 and R1-4; the LEDGER rows PC-F268 and
+PC-F155; D-011, D-553 and D-565; PLAN.md §6-§7; WATCHLIST 0025; the SPEC-AMENDMENTS register; and
+the job log of nightly 50463549089 (`acme-e2e`). CI on pc/PC-FB34: the push run 50493733495 was
+skipped, and nightly dispatch 50493824356 was still in progress at review time.
+
+Judgments on the brief's questions (none of these is a finding):
+
+- **Diagnosis.** The product cause is shown locally: the recording, and the count assertion
+  failing at "Expected: 1, Received: 2" against the unfixed build. That the CI failures were this
+  sync is inferred, but the evidence supports it well. The failing attempt took 1.0 min (job log
+  line 2604). The flow waits for two syncs after `shown`, so two polls would need over two minutes.
+  The earlier of the two measured syncs therefore came within seconds of `shown`, and the later
+  one was the first poll (election + 60 s, from `#arm`'s `setTimeout`, which never fires early).
+  For a 57.5-57.9 s gap, something had to send a sync 2.1-2.5 s after the election, and after
+  `shown`. I found no other source:
+  - realtime is off, so there is no `#catchUp`;
+  - there is no membership boundary;
+  - a header-started run queued behind the cold sync ends at the re-check once the tags are held;
+  - the follower's warm launch does not sync.
+
+  The 2 s throttle, plus a slower cold answer on a loaded runner, explains the narrow band of three
+  sightings. The dispatch's new `leader gaps` annotation, or a trace, can confirm it. Agreed.
+- **`seenSince` in every case.** Without the change, the leader already skips its revalidation
+  when the store's sync stamp is in [`seenSince`, now] (PC-108 deviation 3 as amended). So dating
+  the call at `seenSince` changes the outcome only for a sync sent in [`seenSince`, call) that was
+  not yet stored at the call, which means one in flight.
+  - A failed or aborted sync stores no stamp, so the dated call still syncs.
+  - A sync from before a back-forward-cache restore or a freeze is stamped before `#returnedAt`,
+    so it does not count (`pagehide` also aborts this tab's syncs).
+  - A stamp ahead of the clock never counts (`#sentSince` requires `at <= now`).
+  - With a stored sync older than `seenSince` and nothing in flight, the re-check finds no stamp
+    after `since` and syncs, as §7.2 step 2 requires.
+  - Handover and a hung leader's steal behave as before, except that another tab's in-flight sync
+    sent since this page's load now counts. That is the same class of evidence the stored-stamp
+    test already accepts.
+  - A wall clock set back after the load makes `seenSince` later than now, and the call then
+    syncs, which is conservative.
+  - §8.7's polls and §8.4's catch-up keep `refresh`, dated at the call. No required sync is
+    suppressed.
+- **The seam.** It is right. Re-dating `refresh` by trigger would also re-date `#catchUp`'s
+  `'leader'` call (`tm-leadership.ts:475`), which must count only syncs after the reconnect. The
+  leadership cannot see another tab's in-flight sync, and the sync lock already orders the dated
+  call behind it. `ɵrefreshSince` has TSDoc. The goldens strip `ɵ` members (`api/core.api.md:441`
+  lists none, as for `ɵcacheChanged` and `ɵwriting`). Both new refresher tests would fail if the
+  call were dated at the call. The `#refresh` refactor preserves `refresh` exactly: `requested` is
+  still `#now()` in the same synchronous tick.
+- **PC-F155.** Agreed that it has a different cause. Its shapes were the 1 ms follower-phase race
+  and the Windows tabs that did not hide (PC-F224), and neither is a short gap. That row is done.
+- **Size.** `@tellma/core/leader` read 4.10 of 4.1 before this batch (the PC-FB33 snapshot), and
+  the call site adds a few bytes. The implementer's size:check passed. I did not re-measure, and
+  the integrate CI's size gate settles it. There is no headroom left: the next change to `/leader`
+  needs a ceiling decision.
+- **Deviation.** It is real and minimal. §5.3 step 3 dates a forced trigger at the call. §7.2 step
+  2 calls `refresh` unconditionally, and PC-108 deviation 3 already departs from that, with no
+  register row: SPEC-AMENDMENTS.md has no 0025 §7.2 row. Wording for the register: in §7.2 step
+  2, "calls `refresh(t, ['tenant'], 'leader')` unless the stored `sync.at` lies in [`seenSince`,
+  now], where `seenSince` is the page's load or its last return from the back-forward cache or a
+  freeze; the call counts any sync sent after `seenSince`, one in flight included, as its own". In
+  §5.3 step 3, add the exception "the election's revalidation is dated at `seenSince`, not at the
+  call".
+- **Candidate flake for the ledger.** `tm-support-dialog.spec.ts:933` "fills the screen below sm"
+  measured a width of 350.84 against `>= 351` (`390 * 0.9`) once, during the full parallel
+  `ng test core`. The file passed 46 of 46 alone. It is untouched here. The cause is not
+  investigated; one possibility is that the box is read before the dialog's layout settles under
+  load.
+- **AGENTS.md and PLAN §7.1 item 5.** Every new declaration has TSDoc. No PC ids, `plans/` paths
+  or spec references appear in TSDoc, test names or messages. The only spec citation is in an
+  inline comment in the e2e spec, which is allowed. Nothing is OS-specific.
+
+### Findings
+
+0 blocking, 0 major, 3 minor.
+
+**R1-1 (minor): the new count assertion misses the extra sync in the ordering CI hit, and the
+review file says it catches it "wherever it lands".**
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/multi-tab-polling.spec.ts:137-140`;
+`plans/platform-core/reviews/PC-FB34.md:84-88`.
+- **The gap.** The assertion counts only the syncs sent before `shown`. In the CI failures, `shown`
+  came before the election's extra sync, so the count is 1 with the bug present. Only the 58 s
+  floor at `:131` then catches it, and only while the gap stays under 58 s. Locally the gap was
+  58.016 s.
+- **Failure scenario.** A regression re-adds the election's sync, for example by a caller going
+  back to `refresh`, or by `#refresh` losing `requested`. On a fast runner, `shown` precedes that
+  sync and the gap comes out at 58.0-58.1 s. The nightly then passes with the bug present. The
+  unit tests in `tm-leadership.spec.ts:85`, `:116` and `tm-cache-refresher.spec.ts` would still
+  catch most such regressions, so this is a hole in the e2e guard only.
+- **Fix, either of two.**
+  - Assert the product rule independently of `shown`: no sync completed with the trigger `leader`
+    before the visible phase. The trigger is read from the `tm.sync.completed` telemetry the page
+    sends, as `pins.spec.ts:243-249` and `:291-299` do. A needless run emits none, and the cold
+    sync is `cold`.
+  - Or assert that the cold sync is the only sync within `POLL_MS - 2_000` of the first one:
+    `syncs.filter((s) => s.at < syncs[0]!.at + POLL_MS - 2_000)` has length 1. This holds with
+    the fix, because the first poll is at least 60 s after the election and the cold sync's request is
+    seen within a moment of the election, before or after it.
+
+  Then correct the review file's claim.
+
+**R1-2 (minor): an exact count is exposed to legitimate syncs that the rest of the flow tolerates,
+and it ran only with `--workers 1`.**
+`multi-tab-polling.spec.ts:137-140`; the open risk at `PC-FB34.md:113-116`.
+- **The exposure.** Before `shown`, the leader's cold-launch reads and leader-document reads, and
+  the follower's warm launch, all carry response tags. On CI the nightly runs with Playwright's
+  default worker count (`playwright.config.ts:67`) and `fullyParallel`. A concurrent flow that
+  moves a tenant-wide tag of tenant 1 (`settings`, or the `entities` composite) in those seconds
+  makes `observe` start a real `header` sync. The count is then 2 and the test fails, and under
+  D-011 that fails the job.
+- **Why it matters.** The flow was written to tolerate such syncs: `onePollApart` checks every
+  pair, "whatever other sync comes between them". The principal choice at `:111-112` only shields
+  `preferences`. The local runs, all `--workers 1`, cannot show this risk, and whether it occurs
+  can only be settled by nightly runs.
+- **Fix.** R1-1's telemetry option fixes both findings: count `leader`-triggered completions, not
+  all syncs. If the count stays, record in the review file that a header sync from a parallel flow
+  fails it, so triage can tell that case apart from a regression.
+
+**R1-3 (minor): the local list leaves out the e2e specs and client gates that cover the changed
+refresher path.**
+The commit message's Tests line; `PC-FB34.md:132-159`.
+- **What is missing.** PLAN §7.1 item 4 asks for the Chromium e2e specs that cover the touched
+  code, and for the touched package's `lint:test` and `docs:build`. `TmCacheRefresher.refresh`
+  was refactored, and the election revalidation runs on every launch. But only the four
+  multi-tab specs ran. `refresher.spec.ts`, which asserts the launch's sync and its abort, and
+  `pins.spec.ts`, which counts syncs after a launch with `refresherSettled`, cover this code and
+  were not run. `lint:test` and `docs:build` are not listed either. The new TSDoc's
+  `{@link TmCacheRefresher.refresh}` is the kind of link that `docs:build` resolves.
+- **Failure scenario.** A launch-path change in sync count or timing that these specs pin first
+  shows up in the integrate CI. Each red CI costs a 45-60 min round (D-552).
+- **Fix.** Run `refresher.spec.ts` and `pins.spec.ts` (chromium, `--retries 0`), `lint:test` and
+  `docs:build` in fix1, and list them. Or state in the review file that the integrate CI's PR
+  tier is relied on for them.
+
+### Responses
+
+- **R1-1:** fixed in fix1. `multi-tab-polling.spec.ts` no longer counts the syncs before `shown`.
+  It reads each tab's `tm.sync.completed` telemetry through the new `recordSyncTriggers` and
+  `syncTriggers` (`support/tabs.ts`), recorded in the page as `recordLeaderAcquired` records its
+  events. At the end of the visible phase it asserts `cold` is among the triggers (so it cannot
+  pass with no telemetry) and `leader` is not. With realtime off and one election, the only
+  `leader` sync is the election's revalidation, so the assertion holds whether `shown` falls
+  before or after that sync. I corrected the "wherever it lands" claim in the Tests bullet, the
+  PC-F155 paragraph, Open risks and Local checks. Against the product without the fix (the
+  election's call temporarily put back to `refresh`, the Acme client rebuilt), the flow failed at
+  the new assertion: `Expected value: not "leader"`, `Received array: ["cold", "leader", "poll"]`.
+  The change was then restored and the client rebuilt.
+- **R1-2:** fixed in fix1 by the same assertion. A `header` sync from a parallel flow moving a
+  tenant-wide tag names its own trigger and passes. The poll pairs still tolerate it, as before.
+- **R1-3:** fixed in fix1. These ran on the fixed build (Windows 11, chromium,
+  `TELLMA_E2E_SQL=container`, `TELLMA_E2E_WEBROOT`):
+  - `refresher.spec.ts` and `pins.spec.ts` (`--retries 0 --workers 1`): 7 of 7 passed.
+  - `multi-tab-polling.spec.ts --repeat-each 3 --retries 0 --workers 1`: 3 of 3 passed. Gaps,
+    leader in front / follower in front: 60010 / 60002, 60001 / 60002, 60001 / 59997 ms.
+  - In `client`: `pnpm run lint:test` passed (54 files, 618 tests), and `pnpm run docs:build`
+    passed (96 components).
+  - Acme E2E `lint` and `typecheck` passed.
+  - The Acme client Release build: 0 errors, 0 warnings. `initialJs` 243.70 KB (warn 244), and
+    `corePrimaryFirstFrame` 55.70 KB (limit 56).
+
+  Fix1 touches no product code and adds no deviation.

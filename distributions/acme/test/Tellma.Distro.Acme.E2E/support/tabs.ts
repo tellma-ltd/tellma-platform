@@ -561,6 +561,53 @@ export async function leaderAcquired(page: Page): Promise<readonly string[]> {
   }, TELEMETRY_WAIT_MS);
 }
 
+/** The window member the recording keeps each completed sync's trigger in. */
+interface SyncTriggersWindow {
+  /** The triggers of the syncs the tab completed, in the order its telemetry reported them. */
+  __acmeSyncTriggers?: string[];
+}
+
+/**
+ * Records, in every tab of a context, why each sync the tab completed ran:
+ * each `tm.sync.completed` timing's `trigger`, such as `cold`, `leader`,
+ * `poll` or `header`, read from the telemetry batches the app hands to
+ * `fetch`. A sync that ended at its re-check sends none. A tab hands its
+ * queue over within 30 s of an item, and at once when it is hidden.
+ * Install it before the context's first navigation, and read it with
+ * {@link syncTriggers}.
+ *
+ * @param context - The context.
+ * @returns A promise that settles once the recording is installed.
+ */
+export async function recordSyncTriggers(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const triggers: string[] = [];
+    (window as SyncTriggersWindow).__acmeSyncTriggers = triggers;
+    const fetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      // The app sends each batch as a JSON string.
+      if (url.pathname.endsWith('/api/client-telemetry') && typeof init?.body === 'string') {
+        for (const match of init.body.matchAll(/"tm\.sync\.completed"[^}]*"trigger":"([a-z]+)"/g)) {
+          triggers.push(match[1]!);
+        }
+      }
+      return fetch(input, init);
+    };
+  });
+}
+
+/**
+ * The triggers of the syncs a tab completed so far, as
+ * {@link recordSyncTriggers} read them from the batches the tab has sent.
+ *
+ * @param page - The tab.
+ * @returns The triggers, in order.
+ */
+export function syncTriggers(page: Page): Promise<readonly string[]> {
+  return page.evaluate(() => [...((window as SyncTriggersWindow).__acmeSyncTriggers ?? [])]);
+}
+
 // --- A browser of real tabs ---
 
 /** A Chromium whose pages are tabs of one window, shown and hidden as a user's are. */
