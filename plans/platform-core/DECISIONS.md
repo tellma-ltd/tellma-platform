@@ -386,6 +386,13 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-566 — PC-FB34's first dispatch; the next batch gathers PC-F252, F263, F270 with the quarantine lifts (2026-12-19)
+
+- pc/PC-FB34 nightly dispatch 50493824356 on impl 101073fc: multi-tab-polling.spec:89 passed first time on Linux (5.2 min) and on Windows (5.3 min). The batch's own test is therefore green on both OSes; fix1 changes only that test's assertion, so a second dispatch on PC-FB34's final head is still run before landing (D-553).
+- The dispatch's other failures are not this batch's: dashboard-geometry.spec:251 failed both attempts on Windows chromium with PC-F252's exact 0.0000132 shift (its first CI sighting, so PC-F252 becomes a fix); details-axe:148 (chromium-ar, Windows shards 1 and 2) and search-feedback:119 (@perf, chromium-ar, Linux) flaked again (PC-F263, now seen in four runs).
+- PC-F270 is new: a load-sensitive unit flake in tm-support-dialog.spec:933 seen by PC-FB34.
+- Rather than a batch per row, the next fix batch (PC-FB35) opens after the 2026-12-20 nightly with PC-F252, PC-F263, PC-F270 and, if that nightly is the second clean one after 65c30f72, the PC-F223 and PC-F267 quarantine lifts (five items, D-517).
+
 ## D-565 — Nightly triage of 50463549089; PC-FB34 opens for PC-F268 alone (2026-12-19)
 
 - Nightly 50463549089 on platform-core 62d63439 (the first carrying PC-FB25's 65c30f72 and PC-FB33): every .NET, integration-windows and client job green. All three acme-e2e-windows shards green with no failure and no flaky test (shard 1: 308 passed, 33.8 min of tests, 40 min of job, at PC-F262's trigger; shards 2 and 3: 25 and 29 min). acme-e2e-quarantine: 51 quarantined tests ran 10 of 10 on both projects (settings.spec:276 is skipped as before), including every warm-launch test PC-F223 names. client-e2e-quarantine: the pivot scroll test (PC-F267) 10 of 10.
