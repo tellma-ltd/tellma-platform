@@ -59,12 +59,13 @@ Locally `shown` always came after it, so it stayed out and the test passed.
 **The fix (product).**
 
 - `TmCacheRefresher` (`client/projects/core/tellma-core/src/state/sync/tm-cache-refresher.ts`):
-  `refresh` now runs through a private `#refresh(tenantId, docs, trigger, requested)`, and a new
-  internal `ɵrevalidate(tenantId, since)` dates the call at `since` instead of at the call.
-  *Changed in the integrate's CI fixes 1:* commit 1 named it `ɵrefreshSince(tenantId, docs,
-  trigger, since)` and left the stored-stamp check in the leader; see "Integrate CI fixes 1". Nothing else changes: the coalescing, the lock, the re-read, the throttle and the
-  other triggers' tests are as before. The `ɵ` member stays off the API golden (api:check passes
-  unchanged).
+  `refresh` now runs through a private `#refresh(tenantId, docs, trigger, requested)`. A new
+  internal `ɵrevalidate(tenantId, since)` dates the call at `since` instead of at the call, and
+  skips when a sync sent since `since` is stored. Nothing else changes: the coalescing, the lock,
+  the re-read, the throttle and the other triggers' tests are as before. The `ɵ` member stays off
+  the API golden (api:check passes unchanged). *Changed in the integrate's CI fixes 1:* commit 1
+  named it `ɵrefreshSince(tenantId, docs, trigger, since)` and left the stored-stamp check in the
+  leader; see "Integrate CI fixes 1".
 - `TmLeadership` (`client/projects/core/tellma-core/leader/src/tm-leadership.ts`): when the stored
   stamp does not show a sync since the page last came back (`seenSince`), the election's
   revalidation syncs `['tenant']` with the `leader` trigger, dated at `seenSince`; the stamp check
@@ -395,3 +396,124 @@ Measured after the change:
 - E2E (chromium, `--retries 0 --workers 1`, container SQL, the client just built):
   `multi-tab-polling.spec.ts` and `refresher.spec.ts`, 2 of 2 passed. Gaps: leader in front 60008 ms,
   follower in front 59996 ms.
+
+## Review CI fixes 1
+
+Reviewed commit 3cdc81fb by reading only (D-424: no builds or tests run). Read: the commit's diff
+and the previous shape (`git diff 4f2b7b2a..ad9948e4 -- client/`, which covers 101073fc and fix1);
+`TmCacheRefresher` `ɵrevalidate`, `refresh`, `#refresh`, `#partitionOf`, `#read`, `#syncDoc`,
+`#syncAt`, `#sentSince`, `#join` and `#run`'s re-check and throttle; the `TmLeadership`
+constructor; `TmLeaderElection.#granted` (`tm-leader-election.ts:326-336`, where `seenSince` and
+`term.partition` come from); `TmRecordingRefresher`; the refresher spec's `setUp`; every
+`refreshes`/`triggers` expectation in the leader specs; the golden `client/api/core.api.md:441-449`
+against the raw report `client/.artifacts/api/core.api.md:457`; and the size tables of CI
+50500846557 (`client-windows`). CI 50509024173 on 3cdc81fb was in progress at review time, and
+nightly dispatch 50509089169 queued.
+
+Judgments on the brief's questions (none of these is a finding):
+
+- **Equivalence with R1's shape.** The old leader skipped when `seenSince <= syncedAt <= now`;
+  `ɵrevalidate` skips when `at >= since && at <= #now()`. Same bounds, same untracked mirror read
+  (both inject `TmClientStore`; `#read` wraps `untracked`), same `TM_NOW` clock, read a few
+  statements later. Otherwise it calls `#refresh(t, ['tenant'], 'leader', since)`, exactly what
+  `ɵrefreshSince(t, ['tenant'], 'leader', seenSince)` did. It is synchronous up to `#join`, so its
+  order against the leader-document reads that follow is unchanged. Case by case:
+  - Cold launch, sync in flight: the stored stamp is older (or absent), so it queues on the lock
+    and ends at the re-check once the cold sync is stored, as in R1.
+  - Stored sync older than `since`, nothing in flight: pre-check fails, re-check
+    (`#sentSince(since)`) fails, so it syncs (§7.2 step 2).
+  - Stamp ahead of the clock: `at <= now` fails, so it syncs, after at most the 2 s throttle.
+  - Stamp exactly at `since`: skipped up front (inclusive), as the leader's `syncedAt < seenSince`
+    test did. The in-lock re-check stays strict (`since < at`), also as in R1; the asymmetry is
+    inherited and immaterial (`performance.timeOrigin` is fractional, a sync stamp is not).
+  - Failed or aborted sync: stores no stamp, so the older stamp fails the pre-check and it syncs.
+  - Back-forward cache or freeze: a new leadership gets `seenSince = #returnedAt`, so the page's
+    earlier sync fails the pre-check.
+  - Handover and a hung leader's steal: unchanged, since only where the check runs moved.
+  - Wall clock set back after the load (`since > now`): the pre-check cannot hold, so it syncs,
+    as before.
+  - No user or a destroyed app: `#partitionOf` is `null`, `at` is `-Infinity`, and `#refresh`
+    returns at its own `null` check; the old path reached the same `null` check.
+  The partition differs only in its source: `{ sub: profile.sub, tenantId }` instead of
+  `term.partition`. A user change ends the term, and the refresh path already used
+  `#partitionOf`, so the check now reads the partition the sync would write, which is if
+  anything more consistent.
+- **Other callers.** `ɵrevalidate` has one caller (`tm-leadership.ts:214`); `refresh` and
+  `#refresh` are untouched by this commit. The skip path takes no lock and emits no telemetry,
+  as the leader's skip did. `#catchUp`'s `refresh(t, ['tenant'], 'leader')` keeps its call-time
+  date. No lock-taking or ordering changes for anyone else.
+- **API and docs.** `ɵrevalidate` has TSDoc, accurate on both checks and on never rejecting (a
+  non-`cold` trigger gets `run.done.catch`). The raw report lists it, and the golden strips it
+  with the other `ɵ` members, so the goldens are unchanged. No PC ids, `plans/` paths or spec
+  references in TSDoc, test names or messages; the leader's `§7.2` citations are inline
+  comments. `TmRecordingRefresher.ɵrevalidate` has TSDoc. `untracked` and `ɵTmSyncDoc` are still
+  used elsewhere in `tm-leadership.ts`, so no import is left dangling.
+- **Tests.** Real. "adds no sync and takes no lock" fails without the pre-check through the
+  `locks.run` spy: the re-check alone would also send no sync, so the spy carries it. The
+  `exactly when` case fails if the bound became strict. The ahead-of-clock case fails without
+  `at <= now` (zero syncs). The warm-launch case pins the docs and trigger rather than the check,
+  as the review file says. The leader's tests now pin the call and its `since` (`performance.timeOrigin`,
+  then the return), which is the whole of the leader's remaining contract. No leader spec
+  depended on the fake refresher skipping. The only cross-seam guard of the skip is the nightly
+  e2e trigger assertion, as before this commit.
+- **Size.** Genuine. The leader loses the store read, the comparison and the four-argument
+  `\u0275`-escaped call, and gains a two-argument one. `@tellma/core` moves 57.28 (CI 50500846557's
+  figure, which corroborates the local fresh-build baseline) to 57.31 of 57.5, and Acme
+  `initialJs` 243.70 to 243.73 against its 244 warning, `corePrimaryFirstFrame` 55.72 of 56. Those
+  margins hold. The local `client/dist` (built 07:30) contains `ɵrevalidate` and no
+  `ɵrefreshSince`, so this time the measurement read the new code. `/leader` keeps 10 B of
+  headroom: R1's note stands, and the next change there needs a ceiling decision.
+- **Local checks.** Adequate for a behaviour-neutral move: the touched unit suites, the client
+  gates, the Acme Release build, and both e2e specs that cover the path. `pins.spec.ts` was not
+  rerun; nothing in its path changed behaviour, and the PR tier runs it.
+
+### Findings
+
+0 blocking, 0 major, 1 minor.
+
+**RC-1 (minor): a spliced line in the implementer notes.**
+`plans/platform-core/reviews/PC-FB34.md:64-67`. The "Changed in the integrate's CI fixes 1" note
+was inserted mid-paragraph: line 65 runs 175 characters and joins "see "Integrate CI fixes 1"" to
+"Nothing else changes: …" with no break. The bullet's opening sentence also says only that
+`ɵrevalidate` "dates the call at `since`", while it now also makes the stored-stamp skip (the
+next bullet says so). Fix: rewrap the bullet and add "and skips when a sync sent since `since` is
+stored" to its first sentence. Cosmetic; it does not hold the integrate.
+
+## Integrate CI fixes 2
+
+CI run 50509024173 on 3cdc81fb: `acme-client` (ubuntu-latest, shard 2), chromium,
+`pivot-rtl.spec.ts:122` failed its first attempt at line 167 (`expect(far).toBeGreaterThan(2)`,
+received 2) and passed on retry. This batch did not touch the pivot.
+
+**Root cause: the test read the focus before the grid rendered.**
+- The pivot handles each arrow key at once: it moves the active cell, which is a signal, and sets
+  the scroller's offset synchronously. The focus follows only after Angular renders (`moveTo` ->
+  `refocusAfterRender`, which uses `afterNextRender`).
+- The test confirmed `aria-colindex` 2 after the first press, pressed eight more times, and polled
+  `scrollLeft` (already set by the keydowns). It then read the focused cell's `aria-colindex`
+  once, with no wait.
+- On a loaded runner, input tasks can run ahead of the render. So that read can still see the
+  cell from the first press: 2 is exactly the column focus had before the eight presses.
+- Shown locally with a diag spec (not committed), over 12 runs at CPU x1 and x4. When the nine
+  keydowns run in one task, the focused element still reads `aria-colindex` 1 right after them,
+  and 6 (the row's end) two frames later. Pressed one by one, it reads 6 at the read.
+- 25 local runs of the original test at `--repeat-each 25` all passed, so the race needs CI's load
+  to show. The product behaves as specified: focus lands on the active cell in the frame after
+  the move. Lane reuse from PC-FB32 is not involved, since the read saw the column from before
+  the presses, not a reused cell's.
+
+**Fix (test only).** The read now waits for the focus to reach the column the presses lead to:
+`min(1 + 9, aria-colcount)`, the ninth column after the row header, or the row's last. It also
+asserts that the grid has columns past the second. This is stronger than before: it pins where
+the focus lands rather than only that it moved.
+
+**RC-1.** The spliced note in the implementer notes is rewrapped, and its first sentence now says
+that `ɵrevalidate` also skips when a sync sent since `since` is stored. The "Review CI fixes 1"
+section is committed as the reviewer wrote it.
+
+**Checks** (Windows 11, `--retries 0 --workers 1`, container SQL). The client is untouched, so it
+was not rebuilt and no unit suite applies.
+- Acme E2E `lint` and `typecheck` passed.
+- `pivot-rtl.spec.ts`, chromium and chromium-ar, `--repeat-each 10`: 80 of 80 passed.
+- `report-keyboard.spec.ts` "Enter on a pivot's value cell drills, and Back returns to its row",
+  chromium and chromium-ar, `--repeat-each 10`: 20 of 20 passed.

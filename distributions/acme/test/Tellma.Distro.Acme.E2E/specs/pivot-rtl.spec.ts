@@ -163,8 +163,13 @@ test.describe('pivot rtl', () => {
     expect(rtl ? scrolled < 0 : scrolled > 0, 'scrolled toward the end').toBe(true);
 
     // --- The arrow toward the start comes back one column ---
-    const far = Number(await focused(page).getAttribute('aria-colindex'));
-    expect(far).toBeGreaterThan(2);
+    // The focus follows the active cell once the grid renders, which can be
+    // after the presses and the scroll, so the check waits for it to reach
+    // the ninth column after the row header, or the row's last.
+    const columns = Number(await pivotGrid(page).getAttribute('aria-colcount'));
+    const far = Math.min(1 + 9, columns);
+    expect(far, 'the pivot has columns past the second').toBeGreaterThan(2);
+    await expect(focused(page)).toHaveAttribute('aria-colindex', String(far));
     await page.keyboard.press(rtl ? 'ArrowRight' : 'ArrowLeft');
     await expect(focused(page)).toHaveAttribute('aria-colindex', String(far - 1));
   });
