@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-570 — Triage of manual nightly 50547066223, after PC-FB36 landed (2026-12-19)
+
+- Manual nightly 50547066223 (D-567) on platform-core c2e537b7 (code 24a89946, PC-FB36 landed): every job green except acme-e2e-windows shard 2. Its only problem was one flaky test, details-axe.spec:148 (dark, chromium-ar): aria-prohibited-attr on a `section`, passed on retry. That is PC-F263 (c), which PC-FB35 is fixing, and its third sighting with this signature today (pc/PC-FB36 dispatch 50543877464 on chromium).
+- The four Windows legs finished in 18.7, 28.2, 27.0 and 27.1 min of job (PC-F272). Linux acme-e2e green, with the six lifted warm-launch tests. acme-e2e-quarantine: 390 passed, 10 skipped (the 39 tests still quarantined, 10 of 10). client-e2e-quarantine: the pivot scroll test 10 of 10 (PC-F267 stays held).
+- No sighting of PC-F158, F203, F246, F252, F253, F255, F257, F264, F265, F269, F270, F271 or F273. No new fix batch: PC-FB35 already holds every actionable row.
+
 ## D-569 — PC-FB36's implementer ran a git stash; the entry is left for Ahmad (2026-12-19)
 
 - PC-FB36's implementer put `git stash` at the end of a `--list` command by mistake, against D-444. That stashed its three edited files as 9d48f555 ("WIP on pc/PC-FB36: 5c781370") and reverted them. It restored them with `git restore --source=9d48f555 --worktree`, ran no other stash command, and committed 8850d549. The stash commit differs from 8850d549 only in nightly-tier.yml, which it edited after the restore.
