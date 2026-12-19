@@ -455,7 +455,7 @@ describe('TmCacheRefresher', () => {
       expect(rig.syncs()).toHaveLength(2);
     });
 
-    it('ends at the check a dated refresh that a sync in flight when it was called answered, sent after its date', async () => {
+    it("ends at the check the election's revalidation that a sync in flight when it was called answered, sent after its date", async () => {
       const rig = await setUp();
       const first = gate();
       rig.api.respond('client/sync', () => first.promise);
@@ -465,7 +465,7 @@ describe('TmCacheRefresher', () => {
 
       // Called 100 ms after that sync was sent, while it is in flight, and dated a second before it.
       await vi.advanceTimersByTimeAsync(100);
-      const dated = rig.refresher.ɵrefreshSince(17, ['tenant'], 'leader', NOW - 1_000);
+      const dated = rig.refresher.ɵrevalidate(17, NOW - 1_000);
       await flush();
       first.resolve(answer());
       await vi.advanceTimersByTimeAsync(3_000);
@@ -476,7 +476,7 @@ describe('TmCacheRefresher', () => {
       expect(rig.locks.held()).toEqual([]);
     });
 
-    it('syncs a dated refresh once the throttle ends when the sync in flight was sent before its date', async () => {
+    it("syncs the election's revalidation once the throttle ends when the sync in flight was sent before its date", async () => {
       const rig = await setUp();
       const first = gate();
       rig.api.respond('client/sync', () => first.promise);
@@ -484,7 +484,7 @@ describe('TmCacheRefresher', () => {
       await flush();
 
       await vi.advanceTimersByTimeAsync(100);
-      const dated = rig.refresher.ɵrefreshSince(17, ['tenant'], 'leader', NOW + 50);
+      const dated = rig.refresher.ɵrevalidate(17, NOW + 50);
       await flush();
       first.resolve(answer());
       rig.api.respond('client/sync', answer());
@@ -549,6 +549,47 @@ describe('TmCacheRefresher', () => {
       await flush();
       await cold;
       expect(rig.doc('settings')).toEqual(expect.objectContaining({ tag: 'S1', data: SETTINGS }));
+    });
+  });
+
+  describe("the election's revalidation", () => {
+    it('adds no sync and takes no lock when one sent since the page came back is stored, as after a cold entry', async () => {
+      const rig = await setUp({ at: NOW - 1_000 });
+      const run = vi.spyOn(rig.locks, 'run');
+      await rig.refresher.ɵrevalidate(17, NOW - 5_000);
+      await flush();
+
+      expect(rig.syncs()).toEqual([]);
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it('takes a stored sync sent exactly when the page came back as one sent since', async () => {
+      const rig = await setUp({ at: NOW - 5_000 });
+      const run = vi.spyOn(rig.locks, 'run');
+      await rig.refresher.ɵrevalidate(17, NOW - 5_000);
+
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it('syncs the tenant with the leader trigger when the stored sync is older than the page, as on a warm launch', async () => {
+      const rig = await setUp();
+      rig.api.respond('client/sync', answer());
+      await rig.refresher.ɵrevalidate(17, NOW - 5_000);
+      await flush();
+
+      expect(rig.syncs()).toHaveLength(1);
+      expect(items(rig, 'tm.sync.completed')).toEqual([expect.objectContaining({ trigger: 'leader' })]);
+    });
+
+    it('syncs the tenant when the stored sync is stamped ahead of the clock', async () => {
+      const rig = await setUp({ at: NOW + 3_600_000 });
+      rig.api.respond('client/sync', answer());
+      const done = rig.refresher.ɵrevalidate(17, NOW - 5_000);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await flush();
+      await done;
+
+      expect(rig.syncs()).toHaveLength(1);
     });
   });
 

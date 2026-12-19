@@ -346,21 +346,26 @@ export class TmCacheRefresher {
   }
 
   /**
-   * Syncs a tenant's cached documents as {@link TmCacheRefresher.refresh}
-   * does, except that a sync sent after `since`, rather than after the call,
-   * makes it unnecessary. Internal: the leader tab's revalidation on election
-   * calls it with the time the page last came back, so a sync the page sent
-   * since then, one still in flight among them, already did its work.
+   * Revalidates a tenant's cached documents as the leader tab does on
+   * election: it syncs them with the `leader` trigger as
+   * {@link TmCacheRefresher.refresh} does, unless a sync sent at or after
+   * `since`, stamped no later than now, is stored already. A sync sent after
+   * `since`, rather than after the call, also ends it at the re-check.
+   * Internal: the election calls it with the time the page last came back,
+   * so a sync the page sent since then, one still in flight among them,
+   * already did its work.
    *
    * @param tenantId - The tenant.
-   * @param docs - What the call is for.
-   * @param trigger - Why it syncs.
-   * @param since - The time a sync must have been sent after, in epoch milliseconds.
-   * @returns A promise that settles once the sync is stored, or once none was needed. It
-   *   rejects only for `cold`, as {@link TmCacheRefresher.refresh} does.
+   * @param since - The time the page last came back, in epoch milliseconds.
+   * @returns A promise that settles once the sync is stored, or once none was needed. It never
+   *   rejects; a failure is reported and left to the next trigger.
    */
-  ɵrefreshSince(tenantId: number, docs: readonly string[], trigger: TmSyncTrigger, since: number): Promise<void> {
-    return this.#refresh(tenantId, docs, trigger, since);
+  ɵrevalidate(tenantId: number, since: number): Promise<void> {
+    const partition = this.#partitionOf(tenantId);
+    // A warm launch's stored sync is older than the page, so it syncs; a
+    // stamp ahead of the clock, left by a clock set back, proves nothing.
+    const at = partition === null ? -Infinity : this.#syncAt(partition);
+    return at >= since && at <= this.#now() ? Promise.resolve() : this.#refresh(tenantId, ['tenant'], 'leader', since);
   }
 
   /** Starts or joins a refresh, which a sync sent after `requested` makes needless. */

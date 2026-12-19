@@ -188,10 +188,10 @@ export class TmRecordingRefresher {
     return this.onRefresh(trigger);
   }
 
-  /** Records a refresh that a sync sent after `since` makes needless. */
-  ɵrefreshSince(tenantId: number, docs: readonly string[], trigger: TmSyncTrigger, since: number): Promise<void> {
-    this.refreshes.push({ tenantId, docs, trigger, since });
-    return this.onRefresh(trigger);
+  /** Records the election's revalidation, as a `leader` refresh of the tenant dated at `since`. */
+  ɵrevalidate(tenantId: number, since: number): Promise<void> {
+    this.refreshes.push({ tenantId, docs: ['tenant'], trigger: 'leader', since });
+    return this.onRefresh('leader');
   }
 
   /** Records a `cache.changed`. */

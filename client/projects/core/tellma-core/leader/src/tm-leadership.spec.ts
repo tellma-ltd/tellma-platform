@@ -88,39 +88,21 @@ describe('TmLeadership', () => {
       expect(posted(tab, 'hub.status')).toEqual([{ type: 'hub.status', tenantId: 17, status: 'connecting', since: sentAt, leaderVisible: true, answers: null }]);
     });
 
-    it('adds no sync of its own when the page already saw one, as after a cold entry', async () => {
-      const sync: ɵTmSyncDoc = { at: Date.now(), entities: null, entityTags: {} };
-      await rig.store.put(TM_LEADER_T17, 'sync', { tag: null, savedAt: Date.now(), data: sync });
-      const tab = await leader({ noHub: true });
-      await tmUntil(() => rig.store.doc(TM_LEADER_T17, 'acme.tasks')() !== undefined);
-      expect(tab.refresher.refreshes).toEqual([]);
-      expect(reads('acme/jobs/summary').length).toBe(1);
-    });
-
     it.each([
       ['window', 'pagehide', 'pageshow'],
       ['document', 'freeze', 'resume'],
-    ] as const)('revalidates the tenant on a return after %s %s, though the page saw the last sync', async (target, away, back) => {
-      const sync: ɵTmSyncDoc = { at: Date.now(), entities: null, entityTags: {} };
-      await rig.store.put(TM_LEADER_T17, 'sync', { tag: null, savedAt: Date.now(), data: sync });
+    ] as const)('revalidates the tenant on a return after %s %s, dated at the return', async (target, away, back) => {
       const tab = await leader({ noHub: true });
-      expect(triggers(tab)).toEqual([]);
+      expect(triggers(tab)).toEqual(['leader']);
       tab.fire(target, away);
       await tmUntil(() => !tab.leader.isLeader());
       await tmAdvance(10_000);
       const returned = Date.now();
       tab.fire(target, back);
       await tmUntil(() => tab.leader.isLeader());
-      expect(triggers(tab)).toEqual(['leader']);
-      // Only a sync sent since the return answers it.
-      expect(tab.refresher.refreshes[0]?.since).toBe(returned);
-    });
-
-    it('revalidates the tenant when the last sync is stamped ahead of the clock', async () => {
-      const sync: ɵTmSyncDoc = { at: Date.now() + 3_600_000, entities: null, entityTags: {} };
-      await rig.store.put(TM_LEADER_T17, 'sync', { tag: null, savedAt: Date.now(), data: sync });
-      const tab = await leader({ noHub: true });
-      expect(triggers(tab)).toEqual(['leader']);
+      expect(triggers(tab)).toEqual(['leader', 'leader']);
+      // Only a sync sent since the return answers it, so the page's last one does not.
+      expect(tab.refresher.refreshes[1]?.since).toBe(returned);
     });
 
     it('stamps a read that lands late with its send time, so a later copy stored meanwhile wins', async () => {

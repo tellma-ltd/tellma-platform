@@ -206,16 +206,12 @@ export class TmLeadership {
     // (§7.2 step 4). A sync sent since the page last came back, such as a
     // cold entry's, already did, and another tab's sync since then left the
     // documents as fresh; so the leader adds no second sync to a cold launch.
-    // A stamp ahead of the clock, left by a clock set back, proves nothing.
-    // The stored stamp lags a sync still in flight: a cold entry's sync is
-    // often sent just before the election and stored after it. So the
-    // refresh is dated at the page's return rather than at the call: it
-    // queues behind that sync on the sync lock, and ends at the re-check once
-    // the sync is stored, instead of syncing again 2 s later.
-    const syncedAt = untracked(this.#store.doc<ɵTmSyncDoc>(partition, 'sync'))?.data.at ?? -Infinity;
-    if (syncedAt < seenSince || syncedAt > now) {
-      void this.#refresher.ɵrefreshSince(this.#t, ['tenant'], 'leader', seenSince);
-    }
+    // The refresher tests the stored stamp, and dates the refresh at the
+    // page's return rather than at the call: a cold entry's sync is often
+    // sent just before the election and stored after it, so the refresh
+    // queues behind it on the sync lock and ends at the re-check once it is
+    // stored, instead of syncing again 2 s later.
+    void this.#refresher.ɵrevalidate(this.#t, seenSince);
     this.#reads.forEach((reads) => this.#read(reads));
 
     // --- Realtime on or off: connect, or poll as `disabled` (§7.2 step 2, §8.7) ---

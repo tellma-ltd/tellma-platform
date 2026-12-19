@@ -60,13 +60,15 @@ Locally `shown` always came after it, so it stayed out and the test passed.
 
 - `TmCacheRefresher` (`client/projects/core/tellma-core/src/state/sync/tm-cache-refresher.ts`):
   `refresh` now runs through a private `#refresh(tenantId, docs, trigger, requested)`, and a new
-  internal `ɵrefreshSince(tenantId, docs, trigger, since)` dates the call at `since` instead of at
-  the call. Nothing else changes: the coalescing, the lock, the re-read, the throttle and the
+  internal `ɵrevalidate(tenantId, since)` dates the call at `since` instead of at the call.
+  *Changed in the integrate's CI fixes 1:* commit 1 named it `ɵrefreshSince(tenantId, docs,
+  trigger, since)` and left the stored-stamp check in the leader; see "Integrate CI fixes 1". Nothing else changes: the coalescing, the lock, the re-read, the throttle and the
   other triggers' tests are as before. The `ɵ` member stays off the API golden (api:check passes
   unchanged).
 - `TmLeadership` (`client/projects/core/tellma-core/leader/src/tm-leadership.ts`): when the stored
   stamp does not show a sync since the page last came back (`seenSince`), the election's
-  revalidation calls `ɵrefreshSince(t, ['tenant'], 'leader', seenSince)`. It then queues behind a
+  revalidation syncs `['tenant']` with the `leader` trigger, dated at `seenSince`; the stamp check
+  now runs in `ɵrevalidate`, and the leader calls `ɵrevalidate(t, seenSince)`. It then queues behind a
   sync in flight on the sync lock, and its re-check, after that sync is stored, finds it sent
   since `seenSince` and ends. A warm launch, a return from the back-forward cache or a freeze, and
   a stamp ahead of the clock still revalidate, as before.
@@ -76,11 +78,11 @@ Locally `shown` always came after it, so it stayed out and the test passed.
 - Refresher (`tm-cache-refresher.spec.ts`, "the sync lock"): "ends at the check a dated refresh
   that a sync in flight when it was called answered, sent after its date" (one sync), and "syncs
   a dated refresh once the throttle ends when the sync in flight was sent before its date" (two
-  syncs, the second at +2 s). The first fails when `ɵrefreshSince` dates the call at the call, as
-  `refresh` does (checked, then restored).
+  syncs, the second at +2 s). The first fails when the call is dated at the call, as `refresh`
+  does (checked, then restored). Both now call `ɵrevalidate`.
 - Leadership (`tm-leadership.spec.ts`): the election test now pins that the revalidation is dated
   at `performance.timeOrigin`, and the pagehide/freeze return test that it is dated at the return.
-  `TmRecordingRefresher` (`tm-leader.testing.util.ts`) records `ɵrefreshSince` calls with their
+  `TmRecordingRefresher` (`tm-leader.testing.util.ts`) records `ɵrevalidate` calls with their
   `since`.
 - E2E (`multi-tab-polling.spec.ts`): after the visible phase, the flow asserts that no sync the
   tabs completed ran with the `leader` trigger, and that the cold entry's did (`cold`), from the
@@ -109,7 +111,7 @@ the trigger assertion now covers both OSes and both orderings.
 1. Spec 0025 §7.2 step 2 has the leader call `refresh(t, ['tenant'], 'leader')` on election, and
    §5.3 step 3 ends a forced call only for a sync sent after the call. The election's revalidation
    is instead dated at the page's last return (`seenSince`: its load, or its return from the
-   back-forward cache or a freeze), through the internal `ɵrefreshSince`, so a sync sent since then,
+   back-forward cache or a freeze), through the internal `ɵrevalidate`, so a sync sent since then,
    one in flight at the election included, ends it. This completes PC-108's deviation 3 (no
    revalidation when the page already saw a sync), which had no row in the amendments register;
    §7.2 step 2 and §5.3 step 3 need the wording if it is accepted. `TmCacheRefresher`'s public
@@ -123,8 +125,9 @@ the trigger assertion now covers both OSes and both orderings.
   queue over within 30 s of an item, and at once when hidden). A `leader` sync from another cause
   would need realtime on (the catch-up on connect) or a second election, neither of which this
   flow has.
-- `@tellma/core/leader` measures 4.10 KB against its 4.1 KB ceiling (size:check "ok"); the call
-  site grew by a few bytes.
+- `@tellma/core/leader` measures 4188 B (4.09 KB) against its 4.1 KB (4198.4 B) ceiling, 10 B of
+  headroom; see "Integrate CI fixes 1". The 4.10 KB first reported here was measured on a stale
+  build.
 - The test is `@nightly`, so CI's PR tier never runs it; landing needs a dispatch that runs it
   green (D-553).
 
@@ -160,7 +163,9 @@ All on Windows 11 (no Linux runner was available locally), chromium, with
 - Client gates: `pnpm run lint`, `typecheck`, `typecheck:emitted`, `api:check` (unchanged
   goldens; the new member is `ɵ`), `size:check` ("bundle-size gate OK": `@tellma/core` 57.26 of
   57.5, `@tellma/core/leader` 4.10 of 4.1, `/details` 29.49 of 29.5, `/search` 31.92 of 32,
-  `/report-studio` 12.48 of 12.5): all passed.
+  `/report-studio` 12.48 of 12.5): all passed. *Corrected in the integrate's CI fixes 1:*
+  `api:check` and `size:check` read the packages' `dist/`, which was last built on 2026-12-18,
+  before this batch, so these two figures were the old code's; see "Integrate CI fixes 1".
 - Acme Release build (`pnpm --dir distributions/acme/src/Tellma.Distro.Acme.Client run build`):
   0 errors, 0 warnings; initialJs 243.71 (warn 244; 243.68 before), corePrimaryFirstFrame 55.70
   (56; 55.68 before), searchRoute 120.91 (121), detailsRoute 92.63 (93).
@@ -331,3 +336,62 @@ The commit message's Tests line; `PC-FB34.md:132-159`.
     `corePrimaryFirstFrame` 55.70 KB (limit 56).
 
   Fix1 touches no product code and adds no deviation.
+
+## Integrate CI fixes 1
+
+CI run 50500846557 on the integrate commit ad9948e4 failed `client` and `client-windows` at the
+bundle-size gate: `@tellma/core/leader` read 4.11 against its 4.1 ceiling.
+
+**Why the local checks passed.** `size:check` (and `api:check`) measure the packages' `dist/`,
+which CI rebuilds (`pnpm run build`) just before them. The slot's `client/dist/core` was last
+built on 2026-12-18, before this batch, and holds no `ɵrefreshSince`. So every local `size:check`
+in this batch measured the old code. The two sides used the same build inputs, line endings and
+rounding. After a fresh `pnpm run build`, the same gate here reads 4.11 "OVER BUDGET", as on CI.
+
+| | gzip bytes | KB, unrounded | reads as |
+|---|---|---|---|
+| Ceiling | 4198.4 | 4.1 | |
+| Before this batch (reconstructed from the measured bundle, with the old call put back) | 4194 | 4.0957 | 4.10 |
+| ad9948e4 (fresh local build; CI read the same) | 4207 | 4.1084 | 4.11 |
+| This fix | 4188 | 4.0898 | 4.09 |
+
+`ɵrefreshSince(this.#t, ['tenant'], 'leader', seenSince)` minifies to a `\u0275`-escaped name and
+a fourth argument: 13 bytes more than the old `refresh` call, against 4 bytes of headroom.
+
+**The fix.** The stored-stamp check moves from the leader into the refresher, which is in `.` and
+has room. `TmCacheRefresher.ɵrevalidate(tenantId, since)` replaces `ɵrefreshSince`:
+- It skips when a sync sent at or after `since`, stamped no later than now, is stored. This is the
+  check the leader made, with the same bounds, and it still takes no lock.
+- Otherwise it runs the `leader` refresh of `['tenant']`, dated at `since`, as before.
+- The leader's constructor only calls `ɵrevalidate(t, seenSince)`. Its behaviour is unchanged.
+
+Its tests moved with it:
+- From `tm-leadership.spec.ts` to `tm-cache-refresher.spec.ts`, under "the election's
+  revalidation":
+  - the cold-entry case: no sync, and no lock taken;
+  - a stamp exactly at `since`;
+  - the warm launch: a sync with the `leader` trigger;
+  - a stamp ahead of the clock.
+- The two dated tests now call `ɵrevalidate`.
+- The leader's tests now pin the call and its `since`, at the page's start and at a return.
+- The lock and boundary tests fail with the check removed (checked, then restored).
+
+Measured after the change:
+- `@tellma/core/leader`: 4188 B, 10 B under the ceiling.
+- `@tellma/core`: 57.31 of 57.5 (57.28 at ad9948e4 on a fresh build).
+
+**Checks** (Windows 11, after `pnpm run build`):
+- `size:check`: "bundle-size gate OK".
+- `lint`, `typecheck` and `api:check` (goldens unchanged) passed; `docs:build` passed.
+- The touched unit suites (refresher, leadership, election): 112 of 112.
+- Acme Release build: 0 errors, 0 warnings.
+
+  | Budget | Measured | Limit |
+  |---|---|---|
+  | `initialJs` | 243.73 | 244 (warn) |
+  | `corePrimaryFirstFrame` | 55.72 | 56 |
+  | `searchRoute` | 120.89 | 121 |
+  | `detailsRoute` | 92.61 | 93 |
+- E2E (chromium, `--retries 0 --workers 1`, container SQL, the client just built):
+  `multi-tab-polling.spec.ts` and `refresher.spec.ts`, 2 of 2 passed. Gaps: leader in front 60008 ms,
+  follower in front 59996 ms.
