@@ -1,0 +1,21 @@
+{
+  "root": "fixture.Widget",
+  "kind": "List",
+  "expected": [
+    {
+      "pointer": "/list/columns/0/display",
+      "code": "Report.DisplayIncompatible"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "list": {
+      "columns": [
+        {
+          "path": "Name",
+          "display": "currency"
+        }
+      ]
+    }
+  }
+}

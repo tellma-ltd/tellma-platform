@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { SignalLike, TmRowId } from '@tellma/core-ui/contracts';
+import type { SignalLike, TmCellEdit, TmRowId } from '@tellma/core-ui/contracts';
 
 import type { TmGridEngineColumn, TmGridRange, TmGridTreeOptions, TmRowCol } from './tm-grid-types';
 
@@ -66,7 +66,13 @@ export type TmGridNotice =
   | { readonly kind: 'moveIntoDescendantRejected' }
   | { readonly kind: 'editorCancelledRowRemoved' }
   | { readonly kind: 'rowsInserted'; readonly count: number }
-  | { readonly kind: 'rowsDeleted'; readonly count: number }
+  | {
+      readonly kind: 'rowsDeleted';
+      /** The rows removed, subtrees included. */
+      readonly count: number;
+      /** The selected rows kept because they may not be deleted. */
+      readonly kept: number;
+    }
   | { readonly kind: 'rowsMoved'; readonly count: number };
 
 /** The op kinds the history stack records (used in undo/redo announcements). */
@@ -98,7 +104,10 @@ export interface TmGridRevealTarget {
 
 /** The component-layer callbacks the engine reports through. */
 export interface TmGridEngineHost<T = unknown> {
-  /** The data writer; absent for a readonly data binding. */
+  /**
+   * The data writer; absent for a readonly data binding. The engine reads it
+   * at each operation, so a getter may follow a binding that changes.
+   */
   readonly writer?: TmGridModelWriter<T>;
   /** Semantic events to localize and announce. */
   onNotice?(notice: TmGridNotice): void;
@@ -120,6 +129,20 @@ export interface TmGridEngineOptions<T = unknown> {
   readonly editable: SignalLike<boolean>;
   /** Whether new rows can be created (a row factory is bound). */
   readonly canAddRows: SignalLike<boolean>;
+  /**
+   * Whether a row may be deleted; absent, every row may. A row it refuses
+   * stays when the selection around it is deleted. In a tree, deleting a row
+   * deletes its subtree, so a row with a refused descendant is not deletable
+   * either.
+   */
+  rowDeletable?(row: T): boolean;
+  /**
+   * The edits that follow from a cell write, such as clearing a value the
+   * new one rules out. Called for each cell an editor, a paste, a fill, a
+   * clear or a transaction changes, with the row as it was before; what it
+   * returns is written in the same undo step and is not passed back to it.
+   */
+  dependentEdits?(edit: TmCellEdit, row: T): readonly TmCellEdit[];
   /** The active locale (clipboard metadata + parse context). */
   readonly locale: SignalLike<string>;
   /** The active display calendar id (clipboard metadata + source hint). */

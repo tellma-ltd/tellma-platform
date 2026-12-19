@@ -1,0 +1,9 @@
+// Support requests stored from inside the app.
+// Backs the provider's "a customer reported a problem" alert: every committed submit counts one, so
+// any increase is a request for the support team to read over the admin surface. The counter
+// carries no tenant and no user; the request's number and its tenant are in the
+// SupportRequestSubmitted log record of the same minute.
+customMetrics
+| where name == "tellma.support.requests"
+| summarize requests = sum(valueSum) by bin(timestamp, 5m)
+| where requests > 0

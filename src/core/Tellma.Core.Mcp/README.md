@@ -1,0 +1,119 @@
+# Tellma.Core.Mcp
+
+The Tellma Tenant MCP server: one stateless Streamable HTTP MCP endpoint per tenant at
+`/{tenantId}/mcp`, built on the official MCP C# SDK, through which an agent (Claude, ChatGPT, Cursor,
+Codex) reads and changes a tenant's data under the signed-in user's own permissions. A distribution's web host
+composes it from its `composeWeb` delegate; the migrator never does, because the server adds no
+entity, securable or table.
+
+```csharp
+builder.AddTellma(AcmeComposition.Slug, AcmeComposition.Compose, tellma =>
+{
+    tellma.AddMcp();                                                   // the platform's tools
+    // tellma.AddMcp(m => m.ToolTypes.Add(typeof(CreditExposureTools)));  // plus a distribution's own
+});
+```
+
+`MapTellma` maps the endpoint among the tenant surfaces, and the distribution information document
+announces it as the `mcp` surface.
+
+## What a request goes through
+
+1. **The bearer.** The platform's `Tellma.Bearer` scheme validates the token. Its audience must be
+   exactly the tenant's resource, `{PublicOrigin}/{tenantId}/mcp`, so a token for another tenant or
+   for the public API is refused. A missing or invalid token answers 401 with
+   `WWW-Authenticate: Bearer resource_metadata="…"`, pointing the client at the tenant's
+   protected-resource metadata, from which it discovers the identity server; a token without the
+   `tellma_api` scope answers 403 `insufficient_scope`.
+2. **The origin.** A request without `Origin` (a native client) passes; a browser origin must be in
+   `Tellma:Mcp:AllowedOrigins` (`https://claude.ai` and `https://chatgpt.com` by default), or the
+   request is refused with 403. The endpoint answers no CORS preflight.
+3. **The tenant.** The tenant middleware binds the tenant and the principal as for any tenant
+   surface: an unknown tenant is 404.
+4. **The tool call.** The request filter runs the tenant's front door (the tenant's state, the
+   caller's membership, the request context) once per request, so a caller who is no active member
+   is refused as the web surface refuses them; it also refuses a service account, and runs
+   the tool in the request's cultures. Messages reach the model in `Tellma:Mcp:MessageLanguage`
+   (English by default) with Gregorian dates; display names stay in the user's content language.
+   Whatever a tool lets escape is mapped exactly as the web surface maps it and answered as an
+   `isError` result carrying the same `code`, `detail`, `errors` and `errorDetails`.
+
+The rate limit (`ToolCallsPerMinutePerUser` per tenant and subject) and the per-call timeout
+(`ToolTimeout`) are the host's own `mcp` policies, fed from these options.
+
+## The tools
+
+The tool list is static and the same for every caller; permissions are evaluated on every call and
+reported by `tellma_whoami`, never by hiding tools. Every input schema is a closed JSON Schema
+2020-12 object, and every tool declares `openWorldHint: false`.
+
+| Tool | Does |
+|---|---|
+| `tellma_whoami` | The caller, the tenant (with its category: live or sandbox), the permission matrix per entity, and the version tags. The only tool with an output schema and structured content. |
+| `tellma_describe` | The catalogue of entities (narrowed by `search`), or one entity's columns, navigations and the columns reachable through them, child collections, operations, actions with their argument schemas, and example filters. Entity descriptions are cached per tenant, entity and language under the tenant's settings tag. |
+| `tellma_query` | Rows of a stack or a child entity through the stack's service or the child query service, as a Markdown table or JSON objects, truncated row by row under `MaxToolResultChars`. |
+| `tellma_aggregate` | Grouped totals computed in the database. |
+| `tellma_get` | Whole records by id, each child collection cut to a window at every depth before any JSON is written, or one window of one record's collection. Each piece is written bounded by the room left, so the work follows what the result shows, never what was loaded, and the trailing lines always fit under `MaxToolResultChars`. |
+
+| `tellma_save` | Inserts and updates records of one stack, sent as JSON objects as `tellma_get` returns them, through the stack's save with its stamps always compared (`Concurrency=Check`, `Source=Agent`). A stale record is a `concurrency-conflict` the agent resolves by reading again. |
+| `tellma_delete` | Deletes records by id, all or nothing, or a tree's records with their descendants, only with a confirmation from a preview. |
+| `tellma_action` | Runs one of a stack's actions: `activate`, `deactivate`, an entity action (single-target by `id`, otherwise by `ids`), or an API action with its body in `input`. A destructive action is confirmed as a delete is. |
+
+The reserved names of `McpToolNames` are not served yet. A distribution's tool may not take the
+`tellma_` prefix; a startup check refuses one that does.
+
+## Write safety
+
+- **Refusals before any service call.** A stack whose agent exposure is read-only, or an action
+  whose own exposure is, answers `agent-read-only` for a save, a delete and every mutating action,
+  and `tellma_describe` flags exactly those actions as not served over MCP; a hidden stack or
+  action is answered as an unknown one. A sensitive operation (a user's save, invite or credentials, a role's save, the
+  general settings, a schedule's save) answers `sensitive-operation`: it is the web app's alone,
+  whatever the caller's grants. A read-only or frozen tenant refuses every write but an action
+  allowed there, as the web surface does.
+- **Confirmations.** A delete, a destructive action, or a call that raises a warning returns a
+  `confirmation` token, valid for `ConfirmationLifetime`, with a preview (the records' names and
+  count, and the descendants a tree delete takes) or the warnings; a preview is issued only to a
+  caller holding the operation's grant, so one without it is refused before any token or form. The
+  token is protected by the
+  host's data-protection ring and bound to the subject, the tenant, the tool, the entity, the
+  action, a SHA-256 of the ids and the call's canonical input, and `withDescendants`. It is
+  single-use per process: a bounded in-memory set of consumed tokens refuses a replay, while
+  another instance over the same ring accepts it once within its lifetime. A token for
+  another call, or one used or expired, answers `confirmation-invalid` with a fresh preview. A
+  valid token confirms the warnings it was issued for, and only those.
+- **Asking within the call.** A client that declares form elicitation and supports multi-round-trip
+  requests is asked to confirm a delete or destructive action within the call; the token travels
+  as the request's state, and a refusal deletes nothing.
+
+The resource `tellma://queryex/syntax` is the Queryex reference in Markdown
+([Resources/queryex-syntax.md](Resources/queryex-syntax.md)).
+
+## Layout
+
+| Folder | Holds |
+|---|---|
+| `Hosting/` | The route and its origin check, the server's identity and instructions, the front door's per-request decision, the request filters and the tool-name check. |
+| `Authentication/` | The bearer events that check the tenant audience (exactly one `aud` value, the tenant's resource) and write the MCP challenges. |
+| `Tools/` | The tools, their argument reader and schema builder, the entities they reach, the write gates and the confirmation flow the write tools share. |
+| `Describe/` | The catalogue and entity descriptions, and their cache. |
+| `Rendering/` | The row and record renderings under the character cap, the record shapes that name each collection to window, the bounded JSON writer that stops once its room is spent, and `ReportMarkdownWriter`, which writes a report's flat sheet as one table under a legend naming each header's path, display and calendar, every value in the invariant encoding (numbers ungrouped, ISO dates, an instant in the tenant's zone, a month as `2026-03` in its calendar, a name as its number). No tool calls it yet. |
+| `Observability/` | The `Tellma.Core.Mcp` meter (`tellma.mcp.tool.calls`, `tellma.mcp.tool.duration`, `tellma.mcp.result.chars`) and the log messages. |
+| `Confirmations/` | The confirmation tokens: issued, bound to a call, honoured once, and the canonical hash of a call's ids and input. |
+| `Resources/` | The Queryex syntax resource. |
+
+## Options (`Tellma:Mcp`)
+
+| Option | Default |
+|---|---|
+| `MaxToolResultChars` | 60,000 |
+| `DefaultTop` / `MaxTop` | 50 / 500 |
+| `DefaultChildTop` / `MaxChildTop` | 50 / 500 |
+| `MaxIdsPerCall` | 100 |
+| `MessageLanguage` | `en`; empty for the user's own |
+| `ToolCallsPerMinutePerUser` | 120 |
+| `ToolTimeout` | 60 seconds |
+| `ConfirmationLifetime` | 5 minutes |
+| `ListTtlMs` | 300,000 |
+| `AllowedOrigins` | `https://claude.ai`, `https://chatgpt.com` |
+| `ToolTypes` | none; set in code only |

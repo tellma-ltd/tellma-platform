@@ -3,12 +3,9 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Tellma.Identity.Data;
 using Tellma.Identity.IntegrationTests.Infrastructure;
+using Tellma.Identity.Migrations;
 
 namespace Tellma.Identity.IntegrationTests
 {
@@ -24,21 +21,10 @@ namespace Tellma.Identity.IntegrationTests
         [Fact]
         public async Task Initial_migration_creates_the_full_schema()
         {
-            string connectionString = await fixture.CreateDatabaseAsync("idmig");
-
-            // Mirror the runtime model configuration (schema version 3) exactly.
-            ServiceCollection services = new();
-            services.Configure<IdentityOptions>(TellmaIdentityModelDefaults.ConfigureStoreOptions);
-            await using ServiceProvider provider = services.BuildServiceProvider();
-
-            DbContextOptionsBuilder<TellmaIdentityDbContext> builder = new();
-            builder.UseSqlServer(connectionString, static sql => sql.MigrationsAssembly(TellmaIdentityConstants.MigrationsAssemblyName));
-            builder.UseApplicationServiceProvider(provider);
-
-            await using (TellmaIdentityDbContext context = new(builder.Options))
-            {
-                await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
-            }
+            // The migrator's entry, which builds the context exactly as the design-time factory
+            // does (schema version 3 included), against a database it creates itself.
+            string connectionString = fixture.ReserveDatabase("idmig");
+            await TellmaIdentityStore.MigrateAsync(connectionString, TestContext.Current.CancellationToken);
 
             await using SqlConnection connection = new(connectionString);
             await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -59,7 +45,7 @@ namespace Tellma.Identity.IntegrationTests
             foreach (string expected in (string[])
                 ["AspNetUsers", "AspNetUserPasskeys", "AspNetUserLogins", "AspNetUserTokens",
                  "OpenIddictApplications", "OpenIddictAuthorizations", "OpenIddictScopes", "OpenIddictTokens",
-                 "Sessions", "SessionClients", "SingleUseCodes", "TemporaryAccessPasses", "AuditEvents", "SsoTickets"])
+                 "Sessions", "SessionClients", "SessionClientAuthorizations", "SingleUseCodes", "TemporaryAccessPasses", "AuditEvents", "SsoTickets"])
             {
                 Assert.Contains(expected, tables);
             }
@@ -106,6 +92,77 @@ namespace Tellma.Identity.IntegrationTests
             Assert.Equal(
                 ["AuthorizationId", "ExpirationDate", "Status"],
                 includedColumns.OrderBy(static c => c, StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public async Task A_store_whose_migration_history_has_diverged_is_refused_and_left_as_it_was()
+        {
+            // A store migrated before its last migration was rewritten: the history names the old
+            // migration, which this engine does not carry, and lacks the rewritten one. Applying it
+            // would create objects that already exist; the store is refused before anything runs.
+            string connectionString = fixture.ReserveDatabase("iddiverged");
+            await TellmaIdentityStore.MigrateAsync(connectionString, TestContext.Current.CancellationToken);
+            await ExecuteAsync(
+                connectionString,
+                $"DELETE FROM [dbo].[__EFMigrationsHistory] WHERE [MigrationId] = N'{TellmaIdentityConstants.LatestMigration}'; "
+                + "INSERT INTO [dbo].[__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES (N'20000101000000_Rewritten', N'10.0.0');");
+            List<string> before = await HistoryAsync(connectionString);
+
+            InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => TellmaIdentityStore.MigrateAsync(connectionString, TestContext.Current.CancellationToken));
+
+            Assert.Contains("migration history has diverged", refused.Message, StringComparison.Ordinal);
+            Assert.Contains("20000101000000_Rewritten", refused.Message, StringComparison.Ordinal);
+            Assert.Contains(TellmaIdentityConstants.LatestMigration, refused.Message, StringComparison.Ordinal);
+            Assert.Equal(before, await HistoryAsync(connectionString));
+        }
+
+        [Fact]
+        public async Task A_store_that_is_ahead_of_the_engine_is_not_refused()
+        {
+            // A store behind the engine is the fresh one every migration starts from, above.
+            string connectionString = fixture.ReserveDatabase("idahead");
+            await TellmaIdentityStore.MigrateAsync(connectionString, TestContext.Current.CancellationToken);
+            List<string> current = await HistoryAsync(connectionString);
+
+            // Ahead: a later engine's migration is recorded beyond this one's last; there is nothing to apply.
+            await ExecuteAsync(
+                connectionString,
+                "INSERT INTO [dbo].[__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES (N'99991231235959_Future', N'10.0.0');");
+            await TellmaIdentityStore.MigrateAsync(connectionString, TestContext.Current.CancellationToken);
+
+            Assert.Equal([.. current, "99991231235959_Future"], await HistoryAsync(connectionString));
+        }
+
+        /// <summary>Runs a statement against the store.</summary>
+        /// <param name="connectionString">The store's connection string.</param>
+        /// <param name="statement">The statement.</param>
+        private static async Task ExecuteAsync(string connectionString, string statement)
+        {
+            await using SqlConnection connection = new(connectionString);
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using SqlCommand command = connection.CreateCommand();
+            command.CommandText = statement;
+            _ = await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        /// <summary>The store's recorded migrations, in id order.</summary>
+        /// <param name="connectionString">The store's connection string.</param>
+        /// <returns>The ids.</returns>
+        private static async Task<List<string>> HistoryAsync(string connectionString)
+        {
+            List<string> ids = [];
+            await using SqlConnection connection = new(connectionString);
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using SqlCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT [MigrationId] FROM [dbo].[__EFMigrationsHistory] ORDER BY [MigrationId];";
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+            while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+            {
+                ids.Add(reader.GetString(0));
+            }
+
+            return ids;
         }
     }
 }

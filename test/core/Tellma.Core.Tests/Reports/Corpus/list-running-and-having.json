@@ -1,0 +1,21 @@
+{
+  "root": "fixture.Widget",
+  "kind": "List",
+  "expected": [
+    {
+      "pointer": "/list/columns/0/running",
+      "code": "Report.UnknownMember"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "list": {
+      "columns": [
+        {
+          "path": "Name",
+          "running": true
+        }
+      ]
+    }
+  }
+}

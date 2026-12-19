@@ -1,0 +1,20 @@
+{
+  "root": "fixture.Nowhere",
+  "kind": "List",
+  "expected": [
+    {
+      "pointer": "",
+      "code": "Report.UnknownRoot"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "list": {
+      "columns": [
+        {
+          "path": "Name"
+        }
+      ]
+    }
+  }
+}

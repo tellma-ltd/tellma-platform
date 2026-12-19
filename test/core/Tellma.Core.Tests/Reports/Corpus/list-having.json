@@ -1,0 +1,21 @@
+{
+  "root": "fixture.Widget",
+  "kind": "List",
+  "expected": [
+    {
+      "pointer": "/list/having",
+      "code": "Report.HavingNotAllowed"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "list": {
+      "columns": [
+        {
+          "path": "Name"
+        }
+      ],
+      "having": "count() > 1"
+    }
+  }
+}

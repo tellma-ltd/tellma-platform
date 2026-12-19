@@ -6,6 +6,7 @@
 import { Component } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { page } from 'vitest/browser';
 
 import { provideTellmaUi } from '@tellma/core-ui';
 import { TmFilePreviewHarness } from '@tellma/core-ui-testing';
@@ -111,6 +112,34 @@ describe('TmFilePreview', () => {
     ref.close();
   });
 
+  it('sizes the download anchor exactly like the print button, touch size included', async () => {
+    const { fixture, preview } = await setup();
+    const sizeClasses = (element: Element): string[] =>
+      [...element.classList].filter((name) => /^tm-button--(sm|md|lg)$/.test(name));
+    const actions = (): [Element, Element] => [
+      content()!.querySelector('[data-tm-preview-action="print"]')!,
+      content()!.querySelector('[data-tm-preview-action="download"]')!,
+    ];
+    try {
+      await page.viewport(390, 800);
+      await vi.waitUntil(() => window.innerWidth === 390);
+      const ref = preview.open({ name: 'photo.png', type: 'image/png', source: await pngBlob() });
+      // Print appears once the image is ready; wait for both actions.
+      await until(
+        fixture,
+        () =>
+          content()?.querySelector('[data-tm-preview-action="print"]') != null &&
+          content()?.querySelector('[data-tm-preview-action="download"]') != null,
+      );
+      const [print, download] = actions();
+      expect(sizeClasses(print)).toEqual(['tm-button--lg']);
+      expect(sizeClasses(download)).toEqual(sizeClasses(print));
+      ref.close();
+    } finally {
+      await page.viewport(1280, 800);
+    }
+  });
+
   it('renders plain text escaped, capped at 1 MB with a notice', async () => {
     const { fixture, preview } = await setup();
     const payload = `<script>alert(1)</script>\n${'x'.repeat(2 * 1024 * 1024)}`;
@@ -160,7 +189,9 @@ describe('TmFilePreview', () => {
         type: 'application/pdf',
         source: new Blob(['<script>document.title="pwned"</script>'], { type: 'text/html' }),
       });
-      await until(fixture, () => content()?.querySelector('iframe.tm-preview__frame') !== null);
+      await until(fixture, () =>
+        Boolean(content()?.querySelector('iframe.tm-preview__frame')?.getAttribute('src')),
+      );
       const frameUrl = content()!.querySelector('iframe.tm-preview__frame')!.getAttribute('src')!;
       const served = await fetch(frameUrl).then((response) => response.blob());
       expect(served.type).toBe('application/pdf'); // re-wrapped, never text/html
@@ -246,7 +277,9 @@ describe('TmFilePreview', () => {
         type: 'application/pdf',
         source: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
       });
-      await until(fixture, () => content()?.querySelector('iframe.tm-preview__frame') !== null);
+      await until(fixture, () =>
+        Boolean(content()?.querySelector('iframe.tm-preview__frame')?.getAttribute('src')),
+      );
       const frame = content()!.querySelector('iframe.tm-preview__frame')!;
       expect(frame.hasAttribute('sandbox')).toBe(false); // sandboxed frames never render PDFs
       expect(frame.getAttribute('src')?.startsWith('blob:')).toBe(true);
@@ -352,7 +385,9 @@ describe('TmFilePreview', () => {
         size: 1024,
         source: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
       });
-      await until(fixture, () => content()?.querySelector('iframe.tm-preview__frame') !== null);
+      await until(fixture, () =>
+        Boolean(content()?.querySelector('iframe.tm-preview__frame')?.getAttribute('src')),
+      );
       expect(content()!.querySelector('.tm-preview__footer')).toBeNull();
       // Every other kind keeps it — the branch is the PDF's, not a removal.
       expect(content()!.querySelector('[data-tm-preview-action="download"]')).toBeNull();

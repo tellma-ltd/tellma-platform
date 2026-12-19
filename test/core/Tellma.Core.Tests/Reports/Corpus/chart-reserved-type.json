@@ -1,0 +1,24 @@
+{
+  "root": "fixture.Widget",
+  "kind": "Chart",
+  "expected": [
+    {
+      "pointer": "/chart/type",
+      "code": "Report.ChartTypeUnsupported"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "chart": {
+      "type": "treemap",
+      "dimensions": [
+        {
+          "path": "Kind"
+        }
+      ],
+      "measure": {
+        "expr": "count()"
+      }
+    }
+  }
+}

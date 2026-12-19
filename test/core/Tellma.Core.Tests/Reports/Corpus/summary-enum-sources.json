@@ -1,0 +1,59 @@
+{
+  "root": "fixture.Widget",
+  "kind": "Summary",
+  "expected": [
+    {
+      "pointer": "/summary/columns/0/format",
+      "code": "Report.EnumSourceInvalid"
+    },
+    {
+      "pointer": "/summary/columns/1/format/choices/1",
+      "code": "Report.ChoiceInvalid"
+    },
+    {
+      "pointer": "/summary/columns/2/format/enum",
+      "code": "Report.UnknownEnum"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "summary": {
+      "columns": [
+        {
+          "path": "Code",
+          "display": "enum",
+          "format": {
+            "enum": "fixture.WidgetKind",
+            "choices": [
+              {
+                "value": "a"
+              }
+            ]
+          }
+        },
+        {
+          "expr": "sum(Price)",
+          "display": "enum",
+          "format": {
+            "choices": [
+              {
+                "value": 1,
+                "label": "One"
+              },
+              {
+                "value": "one"
+              }
+            ]
+          }
+        },
+        {
+          "path": "Code",
+          "display": "enum",
+          "format": {
+            "enum": "fixture.Unknown"
+          }
+        }
+      ]
+    }
+  }
+}
