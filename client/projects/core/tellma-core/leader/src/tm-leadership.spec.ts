@@ -81,7 +81,8 @@ describe('TmLeadership', () => {
       const sentAt = Date.now();
       const tab = await leader({ noHub: true });
       await tmUntil(() => rig.store.doc(TM_LEADER_T17, 'acme.tasks')() !== undefined);
-      expect(tab.refresher.refreshes).toEqual([{ tenantId: 17, docs: ['tenant'], trigger: 'leader' }]);
+      // Dated at the page's start, so a sync the page sent before the election, still in flight, answers it.
+      expect(tab.refresher.refreshes).toEqual([{ tenantId: 17, docs: ['tenant'], trigger: 'leader', since: performance.timeOrigin }]);
       expect(reads('acme/jobs/summary').map((call) => call.options)).toEqual([expect.objectContaining({ background: true, tenantId: 17 })]);
       expect(rig.store.doc(TM_LEADER_T17, 'acme.jobs')()).toEqual({ tag: null, savedAt: sentAt, data: { running: false } });
       expect(posted(tab, 'hub.status')).toEqual([{ type: 'hub.status', tenantId: 17, status: 'connecting', since: sentAt, leaderVisible: true, answers: null }]);
@@ -107,9 +108,12 @@ describe('TmLeadership', () => {
       tab.fire(target, away);
       await tmUntil(() => !tab.leader.isLeader());
       await tmAdvance(10_000);
+      const returned = Date.now();
       tab.fire(target, back);
       await tmUntil(() => tab.leader.isLeader());
       expect(triggers(tab)).toEqual(['leader']);
+      // Only a sync sent since the return answers it.
+      expect(tab.refresher.refreshes[0]?.since).toBe(returned);
     });
 
     it('revalidates the tenant when the last sync is stamped ahead of the clock', async () => {

@@ -455,6 +455,51 @@ describe('TmCacheRefresher', () => {
       expect(rig.syncs()).toHaveLength(2);
     });
 
+    it('ends at the check a dated refresh that a sync in flight when it was called answered, sent after its date', async () => {
+      const rig = await setUp();
+      const first = gate();
+      rig.api.respond('client/sync', () => first.promise);
+      const inFlight = rig.refresher.refresh(17, ['tenant'], 'poll');
+      await flush();
+      expect(rig.syncs()).toHaveLength(1);
+
+      // Called 100 ms after that sync was sent, while it is in flight, and dated a second before it.
+      await vi.advanceTimersByTimeAsync(100);
+      const dated = rig.refresher.ɵrefreshSince(17, ['tenant'], 'leader', NOW - 1_000);
+      await flush();
+      first.resolve(answer());
+      await vi.advanceTimersByTimeAsync(3_000);
+      await flush();
+      await Promise.all([inFlight, dated]);
+
+      expect(rig.syncs()).toHaveLength(1);
+      expect(rig.locks.held()).toEqual([]);
+    });
+
+    it('syncs a dated refresh once the throttle ends when the sync in flight was sent before its date', async () => {
+      const rig = await setUp();
+      const first = gate();
+      rig.api.respond('client/sync', () => first.promise);
+      const before = rig.refresher.refresh(17, ['tenant'], 'poll');
+      await flush();
+
+      await vi.advanceTimersByTimeAsync(100);
+      const dated = rig.refresher.ɵrefreshSince(17, ['tenant'], 'leader', NOW + 50);
+      await flush();
+      first.resolve(answer());
+      rig.api.respond('client/sync', answer());
+      await vi.advanceTimersByTimeAsync(1_899);
+      await flush();
+      expect(rig.syncs()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await flush();
+      await Promise.all([before, dated]);
+
+      // The second is sent 2 s after the first, which was stamped at NOW.
+      expect(rig.syncs()).toHaveLength(2);
+      expect(rig.doc<TmSyncDoc>('sync')?.data.at).toBe(NOW + 2_000);
+    });
+
     it('syncs a cold call that a later-sent sync left without the document it lacks', async () => {
       // As two builds side by side: the other tab holds its own copy of the
       // settings, so its sync brings none.

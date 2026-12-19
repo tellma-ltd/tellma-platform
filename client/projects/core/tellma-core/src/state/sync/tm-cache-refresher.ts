@@ -342,11 +342,33 @@ export class TmCacheRefresher {
    *   left to the next trigger.
    */
   refresh(tenantId: number, docs: readonly string[], trigger: TmSyncTrigger): Promise<void> {
+    return this.#refresh(tenantId, docs, trigger, this.#now());
+  }
+
+  /**
+   * Syncs a tenant's cached documents as {@link TmCacheRefresher.refresh}
+   * does, except that a sync sent after `since`, rather than after the call,
+   * makes it unnecessary. Internal: the leader tab's revalidation on election
+   * calls it with the time the page last came back, so a sync the page sent
+   * since then, one still in flight among them, already did its work.
+   *
+   * @param tenantId - The tenant.
+   * @param docs - What the call is for.
+   * @param trigger - Why it syncs.
+   * @param since - The time a sync must have been sent after, in epoch milliseconds.
+   * @returns A promise that settles once the sync is stored, or once none was needed. It
+   *   rejects only for `cold`, as {@link TmCacheRefresher.refresh} does.
+   */
+  ɵrefreshSince(tenantId: number, docs: readonly string[], trigger: TmSyncTrigger, since: number): Promise<void> {
+    return this.#refresh(tenantId, docs, trigger, since);
+  }
+
+  /** Starts or joins a refresh, which a sync sent after `requested` makes needless. */
+  #refresh(tenantId: number, docs: readonly string[], trigger: TmSyncTrigger, requested: number): Promise<void> {
     const partition = this.#partitionOf(tenantId);
     if (partition === null) {
       return Promise.resolve();
     }
-    const requested = this.#now();
     const access = docs.includes('access');
     const lists = docs.filter((name) => name.startsWith(LIST)).map((name) => name.slice(LIST.length));
     // What makes the call needless, tested inside the lock. A cold call

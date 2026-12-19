@@ -89,7 +89,7 @@ test.describe('realtime off', () => {
   test('the leader polls every 60 s while one of its tabs is visible, and never while none is @nightly', async () => {
     test.setTimeout(12 * 60_000);
     // A failed wait on a tab's visibility reports each tab's window and visibility record first,
-    // and a run notes the tabs' shape as it ends.
+    // and a run notes each visible phase's gaps between syncs, and the tabs' shape as it ends.
     const origin = tmE2eHost().origin;
     const tabs = await launchRealTabs();
     // The flow's tabs, by name, as they open.
@@ -99,6 +99,10 @@ test.describe('realtime off', () => {
       await realtimeOff(context);
       const syncs = recordSyncs(context, TENANT);
       const since = (at: number): SentSync[] => syncs.filter((sync) => sync.at > at);
+      // Notes a phase's gaps between syncs in the report, passed or failed.
+      const note = (type: string, gaps: readonly number[]): void => {
+        test.info().annotations.push({ type, description: `${gaps.join(', ')} ms` });
+      };
 
       // --- The leader: the first tab; a follower opens in front of it ---
       const leader = context.pages()[0] ?? (await context.newPage());
@@ -123,8 +127,17 @@ test.describe('realtime off', () => {
         .poll(() => since(shown).length, { timeout: 2 * POLL_MS + 30_000, intervals: [1_000] })
         .toBeGreaterThanOrEqual(2);
       const visible = onePollApart(since(shown), POLL_MS - 2_000, POLL_MS + 6_000);
+      note('leader gaps', visible.gaps);
       expect(visible.found, `the gaps: ${visible.gaps.join(', ')} ms`).toBe(true);
       expect(since(shown).every((sync) => sync.page === leader)).toBe(true);
+      // Before that, the cold entry synced once and the election added nothing: the leader's
+      // revalidation finds the cold entry's sync, even one still in flight as the tab is elected
+      // (spec 0025 §7.2 step 2). A second sync there would come 2 s later, at the throttle's end,
+      // and the first poll, timed from the election, under a minute after it.
+      expect(
+        syncs.length - since(shown).length,
+        'the syncs before the leader came to the front',
+      ).toBe(1);
 
       // --- Another tab in front: no tab of the tenant is visible, and nothing polls ---
       const blank = await tabs.newTab();
@@ -144,6 +157,7 @@ test.describe('realtime off', () => {
         .toBeGreaterThanOrEqual(2);
       expect(since(returned)[0]!.at - returned).toBeLessThanOrEqual(5_000);
       const followed = onePollApart(since(returned), POLL_MS - 5_000, POLL_MS + 10_000);
+      note('follower gaps', followed.gaps);
       expect(followed.found, `the gaps: ${followed.gaps.join(', ')} ms`).toBe(true);
       // The hidden leader polls; the follower only asks it to.
       expect(since(returned).every((sync) => sync.page === leader)).toBe(true);

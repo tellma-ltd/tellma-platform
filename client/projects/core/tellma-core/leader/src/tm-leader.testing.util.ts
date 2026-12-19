@@ -170,8 +170,13 @@ export class TmRecordingRefresher {
   readonly partition = signal<TmTenantPartition | null>(TM_LEADER_T17);
   /** The routed tenant's partition, as the election reads it. */
   readonly ɵpartition: Signal<TmTenantPartition | null> = this.partition.asReadonly();
-  /** Every refresh asked for, oldest first. */
-  readonly refreshes: { readonly tenantId: number; readonly docs: readonly string[]; readonly trigger: TmSyncTrigger }[] = [];
+  /** Every refresh asked for, oldest first, with the time a dated one must find a sync sent after. */
+  readonly refreshes: {
+    readonly tenantId: number;
+    readonly docs: readonly string[];
+    readonly trigger: TmSyncTrigger;
+    readonly since?: number;
+  }[] = [];
   /** Every `cache.changed` handed over, oldest first. */
   readonly cacheChanges: { readonly tenantId: number; readonly event: TmCacheChangedEvent }[] = [];
   /** What each refresh does before it settles, such as storing a sync's time. */
@@ -180,6 +185,12 @@ export class TmRecordingRefresher {
   /** Records a refresh. */
   refresh(tenantId: number, docs: readonly string[], trigger: TmSyncTrigger): Promise<void> {
     this.refreshes.push({ tenantId, docs, trigger });
+    return this.onRefresh(trigger);
+  }
+
+  /** Records a refresh that a sync sent after `since` makes needless. */
+  ɵrefreshSince(tenantId: number, docs: readonly string[], trigger: TmSyncTrigger, since: number): Promise<void> {
+    this.refreshes.push({ tenantId, docs, trigger, since });
     return this.onRefresh(trigger);
   }
 
