@@ -386,6 +386,14 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-565 — Nightly triage of 50463549089; PC-FB34 opens for PC-F268 alone (2026-12-19)
+
+- Nightly 50463549089 on platform-core 62d63439 (the first carrying PC-FB25's 65c30f72 and PC-FB33): every .NET, integration-windows and client job green. All three acme-e2e-windows shards green with no failure and no flaky test (shard 1: 308 passed, 33.8 min of tests, 40 min of job, at PC-F262's trigger; shards 2 and 3: 25 and 29 min). acme-e2e-quarantine: 51 quarantined tests ran 10 of 10 on both projects (settings.spec:276 is skipped as before), including every warm-launch test PC-F223 names. client-e2e-quarantine: the pivot scroll test (PC-F267) 10 of 10.
+- acme-e2e (Linux) failed on its only flaky test, multi-tab-polling.spec:89 (passed on retry): a visible-tab gap of 57790 ms against the 58000 ms floor. That is PC-F268's third sighting (pc/PC-FB32 dispatch 50359290443 failed both attempts at 57902 and 57515 ms), so it gets a fix batch now.
+- No sighting of PC-F158, F203, F246, F252, F253, F255, F257, F263, F264, F265 or F269: they stay on watch.
+- PC-F223 needs two clean nightlies after 65c30f72 and this is the first, so the warm-launch quarantine stays until the next nightly; PC-F267 (pivot scroll) is lifted in the same batch, so it waits too.
+- PC-FB34 carries PC-F268 alone, in pc-3 (nothing else is actionable: every other open row is a watch, gated or waiting on the second clean nightly; D-559 is the precedent for a short batch). The test is @nightly, so landing needs a dispatch that runs it green (D-553).
+
 ## D-564 — PC-FB33 fix1: a new lazy chunk for Cancel, two e2e tenants kept (2026-12-18)
 
 - R1-4 needed Cancel to go Back when the studio was opened from the page it names. The logic did not fit in @tellma/core/details (29.49 of Ahmad's 29.5), so fix1 put it in a new lazy entry point, tm-details-back (0.41 KB), with its own 0.5 KB budget. Accepted: a new chunk with a budget at its measured size rounded up to 0.5 KB raises no existing ceiling (D-031 does not apply), and it loads only on Cancel.
