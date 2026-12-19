@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-567 — Nightlies dispatched on demand rather than waited for (2026-12-19)
+
+- Ahmad asked to expedite by triggering the nightlies on GitHub by hand instead of waiting for the scheduled run. The scheduled nightly is itself a `workflow_dispatch` of nightly-tier.yml on platform-core, sent by main's trampoline, so a manual `gh workflow run nightly-tier.yml --ref platform-core` is the same run and counts as a nightly for triage (PROCESS §5.3, D-548) and for every "N clean nightlies" condition, including the PC-F223 and PC-F267 lifts.
+- First manual nightly: 50528813461 on f42627c5 (code e0a2a4f3, PC-FB34 landed). Its triage runs when it completes, not at the next morning's cron; the 2026-12-20 cron triage is cancelled. PC-FB35 (PC-F252, F263, F265, F270, F271) and, if this run is the second clean one after 65c30f72, PC-FB36 (the PC-F223 and PC-F267 lifts) open from that triage.
+- From now on a platform-core nightly is dispatched after each landing, and whenever an evidence count is waiting on one, unless a platform-core nightly is already queued or running (the workflow's concurrency group queues a second run behind the first and never cancels). Each is triaged when it completes. The trampoline's scheduled run continues and is triaged the same way.
+
 ## D-566 — PC-FB34's first dispatch; the next batch gathers PC-F252, F263, F270 with the quarantine lifts (2026-12-19)
 
 - pc/PC-FB34 nightly dispatch 50493824356 on impl 101073fc: multi-tab-polling.spec:89 passed first time on Linux (5.2 min) and on Windows (5.3 min). The batch's own test is therefore green on both OSes; fix1 changes only that test's assertion, so a second dispatch on PC-FB34's final head is still run before landing (D-553).
