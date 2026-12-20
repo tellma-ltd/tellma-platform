@@ -202,12 +202,99 @@ export function tmStoredDocs(
   );
 }
 
+/** Where the page's service worker stands, as {@link tmAwaitControl} reads it. */
+type TmWorkerControl = 'controlled' | 'installing' | 'missed' | 'navigating';
+
+/** How long a document must stay uncontrolled under an activated worker before it counts as missed, in ms. */
+const MISSED_AFTER_MS = 1_000;
+
+/**
+ * Waits until a service worker controls the page. The check is polled by
+ * timer from the test, never by the page's animation frames, which a hidden
+ * tab does not get. A document whose navigation began while the worker was
+ * installing is never controlled: the worker's claim on activation skips a
+ * client that was not yet execution-ready, so that document stays
+ * uncontrolled for its whole life. When the worker is active and the page
+ * is still uncontrolled a moment later, the page is loaded again, once,
+ * and the new document, which the active worker answers, is waited on
+ * until the app runs in it. A failure after that reload says so.
+ *
+ * @param page - The page.
+ * @param timeout - How long the whole wait may take, in ms: the reload and
+ *   the reloaded document's start share it.
+ */
+async function tmAwaitControl(page: Page, timeout: number): Promise<void> {
+  const deadline = Date.now() + timeout;
+  let reloaded = false;
+  try {
+    await waitForControl();
+    if (reloaded) {
+      // Only what is left of the step's budget, at least a millisecond so that the poll reads once.
+      await expect
+        .poll(async () => (await tmPolledBootFacts(page)).state, {
+          timeout: Math.max(1, deadline - Date.now()),
+          message: 'the app runs in the reloaded page',
+        })
+        .toBe('run');
+    }
+  } catch (error) {
+    if (!reloaded) {
+      throw error;
+    }
+    const failure = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `The page was loaded again once, as the worker's activation left it uncontrolled. Then: ${failure}`,
+      { cause: error },
+    );
+  }
+
+  /** Polls the page's control until a worker controls it, reloading it once when the worker's activation missed it. */
+  async function waitForControl(): Promise<void> {
+    await expect
+      .poll(
+        async (): Promise<TmWorkerControl> => {
+          const control = await page
+            .evaluate(async (missedAfter): Promise<TmWorkerControl> => {
+              const container = navigator.serviceWorker;
+              const activated = async (): Promise<boolean> =>
+                (await container.getRegistration())?.active?.state === 'activated';
+              if (container.controller !== null) {
+                return 'controlled';
+              }
+              if (!(await activated())) {
+                return 'installing';
+              }
+              // The claim may still be on its way to this document: missed only if it is still uncontrolled after a moment.
+              await new Promise((resolve) => setTimeout(resolve, missedAfter));
+              return container.controller === null ? 'missed' : 'controlled';
+            }, MISSED_AFTER_MS)
+            .catch((error: unknown): TmWorkerControl => {
+              // A navigation destroyed the document the read ran in; any other failure is the poll's end.
+              if (ɵtmNavigationEnded(error)) {
+                return 'navigating';
+              }
+              throw error;
+            });
+          if (control === 'missed' && !reloaded) {
+            reloaded = true;
+            await page.reload({ waitUntil: 'commit' });
+            return 'navigating';
+          }
+          return control;
+        },
+        { timeout, message: 'the service worker controls the page' },
+      )
+      .toBe('controlled');
+  }
+}
+
 /**
  * Makes the app warm in the page's context: it opens `url` signed in, waits
  * until the service worker controls the page and holds every file of its
  * `shell` group, and until the client store holds the launch documents of
  * the tenant the URL enters (or the user's, at a tenantless URL). A later
- * launch then renders from the device alone, offline included.
+ * launch then renders from the device alone, offline included. A document
+ * the worker's activation did not take control of is loaded again, once.
  *
  * @param page - A page of a signed-in context.
  * @param url - Where the app opens; the tenant home of the user's landing when omitted.
@@ -220,9 +307,7 @@ export async function warmUp(page: Page, url = '/', timeout = WARM_UP_TIMEOUT_MS
   await expect.poll(async () => (await tmPolledBootFacts(page)).state, { timeout }).toBe('run');
 
   // --- The worker: it controls the page and has cached its whole shell group ---
-  await page.waitForFunction(() => navigator.serviceWorker?.controller != null, null, {
-    timeout,
-  });
+  await tmAwaitControl(page, timeout);
   await expect
     .poll(
       () =>

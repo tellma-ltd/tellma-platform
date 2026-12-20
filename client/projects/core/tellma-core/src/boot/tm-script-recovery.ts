@@ -42,7 +42,10 @@ import { tmParseJsonObject, tmReadItem, tmWriteItem, type TmStorageLike } from '
 // that reached the server and found no newer version) may reload; its
 // `disabled` (no worker) and `unreachable` show the offline view. The boot
 // side has no update check, so it reads the controlling worker and the
-// browser's online state itself.
+// browser's online state itself. When the bug lost the update service's own
+// chunk, whose check then answers `unreachable` without asking the worker,
+// the app reads those two facts too and probes the server past the worker,
+// which stands in for the verdict the check could not give.
 //
 // The guards. At most one automatic reload per tab within 30 s, kept in
 // session storage, so it never loops: a loss inside the window shows what

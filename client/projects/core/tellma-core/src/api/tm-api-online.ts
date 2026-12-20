@@ -12,7 +12,8 @@ import { TM_WORKER_BYPASS_HEADER } from './tm-api-wire';
 // browser says it is offline, or after a request failed at the network level.
 // A visible tab then probes `GET /health/live` every 5 s, backing off to
 // 30 s; any HTTP answer, even an error status, or the next request that gets
-// one, sets it true again. The offline banner reads it.
+// one, sets it true again. The offline banner reads it. The recovery reload
+// asks for one probe at once, before a reload no worker verdict backs.
 
 /** The first wait between probes, in milliseconds. */
 const FIRST_PROBE_MS = 5_000;
@@ -85,6 +86,25 @@ export class TmApiOnline {
     this.#cancel();
   }
 
+  /**
+   * Probes the server once, now, past the service worker. The result counts
+   * as a request's would: any answer ends an outage, and a failure starts
+   * one. Internal: the recovery reload asks it before a reload that no
+   * worker verdict backs.
+   *
+   * @returns Whether the probe route itself succeeded: an error status, or a
+   *   redirect such as a captive portal's, is no server that can serve the app.
+   */
+  async reach(): Promise<boolean> {
+    const response = await this.#send();
+    if (response) {
+      this.answered();
+    } else {
+      this.failed();
+    }
+    return !!response && response.ok && !response.redirected;
+  }
+
   /** Arms the next probe, unless one is armed or running, or no probe is due. */
   #schedule(): void {
     // After the app's end nothing is armed, so a probe in flight then that fails is the last.
@@ -117,28 +137,36 @@ export class TmApiOnline {
       return;
     }
     this.#probing = true;
+    const answered = (await this.#send()) !== null;
+    this.#probing = false;
+    if (answered) {
+      this.answered();
+    } else {
+      this.#delay = Math.min(this.#delay * 2, LAST_PROBE_MS);
+      this.#schedule();
+    }
+  }
+
+  /**
+   * Sends one probe request, which may hang for at most the probe's timeout.
+   *
+   * @returns The answer, of any status, or `null` when none came back.
+   */
+  async #send(): Promise<Response | null> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
-    let answered = false;
     try {
       // Past the service worker, which would answer a probe that finds no network with a 504 of its own.
-      await this.#host.fetch(PROBE_URL, {
+      return await this.#host.fetch(PROBE_URL, {
         credentials: 'same-origin',
         cache: 'no-store',
         headers: { [TM_WORKER_BYPASS_HEADER]: 'true' },
         signal: controller.signal,
       });
-      answered = true;
     } catch {
-      this.#delay = Math.min(this.#delay * 2, LAST_PROBE_MS);
+      return null;
     } finally {
       clearTimeout(timeout);
-      this.#probing = false;
-    }
-    if (answered) {
-      this.answered();
-    } else {
-      this.#schedule();
     }
   }
 }

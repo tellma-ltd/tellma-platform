@@ -28,11 +28,12 @@ describe('TM_SESSION_HOST', () => {
     expect(document.cookie).not.toContain('tellma.profile=');
   });
 
-  it("reads the document's language, and holds the window's session storage and address bar", () => {
+  it("reads the document's language, and holds the window's session storage, address bar and navigator", () => {
     document.documentElement.lang = 'ar';
     const host = TestBed.inject(TM_SESSION_HOST);
     expect(host.language()).toBe('ar');
     expect(host.sessionStorage).toBe(window.sessionStorage);
     expect(host.location).toBe(window.location);
+    expect(host.navigator).toBe(window.navigator);
   });
 });

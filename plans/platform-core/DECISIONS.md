@@ -386,6 +386,30 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-578 — Triage of manual nightly 50683391544, after PC-FB38 landed; PC-FB40 opened (2026-12-20)
+
+- Manual nightly 50683391544 (D-567) on platform-core f5e55694 (code 3f6e7e24, PC-FB38 landed): every job green except acme-e2e-windows shard 1, on one retried test, my-settings.spec:225 (chromium): after Edit on /2/me/profile, the ContactMobile input never appeared in 60 s. acme-e2e-quarantine 390 passed, 10 skipped; client-e2e-quarantine 10 of 10. nightly.spec:117 passed on Windows (median 540.2 ms). No warmUp controller stall on any leg: the first nightly evidence for PC-FB38's PC-F253 fix.
+- my-settings:225 is PC-F282's second sighting, on a second base and the other project, so it is acted on. PC-FB40 opens in pc-2 with PC-F282 and PC-F279 (signInAs's unblocked redirected landing, the only other actionable row). Two items, below D-517's five, because nothing else is actionable. PC-FB39 (pc-1, fix1) leads the merge train; PC-FB40 follows.
+- No sighting of PC-F158, F203, F246, F255, F257, F264, F269, F273, F275, F277, F280 or F281.
+
+## D-577 — PC-FB38 lands; D-576's regression aside corrected (2026-12-20)
+
+- PC-FB38 (PC-F253, PC-F276, PC-F277) landed by fast-forward at 3f6e7e24 after CI 50676583825, with no CI fixes. PC-F253's warm-up stall had two harness causes and no product defect. PC-F276 is a product fix: the studio showed "You're offline" online when the Chromium chunk bug took the update service's own chunk. Its recovery reload now runs after a reachability probe; R1-1 added the probe in fix1. That goes beyond 0024 §4.4's register row, so a refining row is added. PC-F277 stays a watch, on LocalDB write-stall evidence. Sizes after the merge: initialJs 243.85 against the 244 warn line, @tellma/core 57.32.
+- D-553: the integrate-head dispatch 50679418417 failed only nightly.spec:117 on Windows, on both attempts (medians 613.8 and 623.9 ms), with no retried test anywhere else. That is PC-F263 (a), unfixed by design and waiting for Ahmad's ruling (an open question since D-574). Its medians sit inside the range Windows has measured since the notice began (up to 764.7 ms), so nothing points at this batch. The batch's tests passed on every leg in both dispatches, including the real-tab flows. D-553 is met as in D-571.
+- Correction to D-576: PC-FB39's implementer showed PC-F278 is the test's own clock race, present before PC-FB37. The search grid never starts the editing preload. So updates-network:205 passing on PC-FB38's base was chance, not support for a regression.
+- New rows from the batch: PC-F279 (signInAs's scratch context does not block its redirected /tenants landing), PC-F281 (chunk-retry:136 under combined local load; watch), and PC-F257's second local sighting. PC-FB39 (pc-1, in fix1) now leads the merge train. A platform-core nightly is dispatched next (D-567).
+
+## D-576 — pc/PC-FB38's impl dispatch; PC-F273 joins PC-FB39 (2026-12-20)
+
+- pc/PC-FB38 dispatch 50665771902 (impl 39d53763, base 20910c88): every job green except Windows shards 2 and 3, each on one retried chromium-ar test outside the batch: attention-axe:86 (a stack of arrival toasts held 1, then 0, against 2; first sighting, new watch row PC-F280) and store-boot:96 (the same extra readwrite docs transaction before the chrome as in pc/PC-FB36 dispatch 50538670363). The batch's own tests passed on every leg, including the real-tab flows on the long leg; nightly.spec:117 passed (medians 530.7 and 526.0 ms). updates-network:205 passed on this base, which lacks PC-FB37, consistent with PC-FB39's regression lead.
+- store-boot:96 is PC-F273's second sighting, on a second base, so it is acted on. It joins PC-FB39 (pc-1) as its second item, since PC-FB39 is still in implementation and will be reviewed whole; adding it to PC-FB38 in fix1 would put product code past its only review. D-517's one commit and one review hold.
+
+## D-575 — Triage of manual nightly 50660684904, after PC-FB37 landed; PC-FB39 opened (2026-12-20)
+
+- Manual nightly 50660684904 (D-567) on platform-core 53628477 (code 8b0cd3ce, PC-FB37 landed): every job green except acme-e2e-windows shard 2, which failed updates-network.spec:205 on both attempts (the 412 page read's one retry not sent within 5 s after the clock passed 30 s; refused.count 1). acme-e2e-quarantine 390 passed, 10 skipped; client-e2e-quarantine the pivot 10 of 10. nightly.spec:117 passed on Windows (median 564.0 ms, one sample 760.8).
+- updates-network:205 is PC-F278's second sighting, both in the first two runs that contain PC-FB37, Windows only, on a grid page, and the test never failed before. That is treated as a likely regression rather than watched: PC-FB39 opens in pc-1 with PC-F278 alone (bisect 20910c88, 3440a947 and head on this Windows machine; keep PC-F275's fix). One item, below D-517's five, because a regression from a landed batch should not wait for others. PC-FB38 (pc-2) still leads the merge train; PC-FB39 follows.
+- No sighting of PC-F158, F203, F246, F253, F255, F257, F264, F269, F273, F275, F276 or F277 (PC-F253's family did not show tonight).
+
 ## D-574 — PC-FB37 lands; three rulings go to the register's open questions (2026-12-20)
 
 - PC-FB37 (PC-F275, PC-F267) landed at 8b0cd3ce, merging only the D-573 ledger snapshot (plans/) after CI 50654021148 on c12f57a1, with no CI fixes. PC-F275 is fixed at its cause, which was not PC-FB35's fix1: the grid's `./grid-editing` preload waited for idle, and a busy page never went idle before F2. A press or focus in an editable grid now starts the waiting preload. This goes beyond the register's "preloaded at idle", so a 0010 §C.11/§C.15 row is added (the architecture document already says so).
