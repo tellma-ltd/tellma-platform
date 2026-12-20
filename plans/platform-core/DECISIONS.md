@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-571 — PC-FB35 lands; its integrate-head dispatch had three retried tests outside the batch's fixes (2026-12-19)
+
+- PC-FB35 (PC-F252, F263 (b) and (c), F265, F270, F271) landed by fast-forward at 4d83168b after CI 50563728947. Its one integrate CI fix is test-only: SampleDataTests' sales-by-center pivot read the year of the latest invoice, and from 2026-12-20 UTC that is one of another test's lineless invoices in 2027, so the pivot was empty on every branch. It now reads the year of the latest invoice with lines; no product code, so no separate reviewer (PROCESS: only CI fixes that change product code need one).
+- D-553's dispatch on the integrate head (50566301434) went red on retried tests only: nightly.spec:117 on Windows shard 1 (median 643.0 ms against 600; PC-F263 (a), unfixed by design and waiting for Ahmad's ruling), multi-tab-polling:91 on Linux (warmUp's service-worker wait missed 60 s; logged on PC-F253) and admin-feedback:28 on Linux (the first F2 popup in frame 2 against 1; new watch row PC-F275). The batch's own tests (the axe harness and every axe battery, details host, support dialog, dashboard geometry, search-feedback) passed on all legs, and the impl dispatch 50553229688 was fully green, so D-553 is met. PC-F275 notes the one product change near its test (the details band's naming) so a recurrence is checked against it first.
+- The warm-launch notice works: the dispatch recorded medians of 417.8, 517.5 and 643.0 ms, the evidence for the PC-F263 (a) ruling. The relative-time shift R1-4 raised goes to Ahmad as PC-F274. A platform-core nightly is dispatched next (D-567).
+
 ## D-570 — Triage of manual nightly 50547066223, after PC-FB36 landed (2026-12-19)
 
 - Manual nightly 50547066223 (D-567) on platform-core c2e537b7 (code 24a89946, PC-FB36 landed): every job green except acme-e2e-windows shard 2. Its only problem was one flaky test, details-axe.spec:148 (dark, chromium-ar): aria-prohibited-attr on a `section`, passed on retry. That is PC-F263 (c), which PC-FB35 is fixing, and its third sighting with this signature today (pc/PC-FB36 dispatch 50543877464 on chromium).
