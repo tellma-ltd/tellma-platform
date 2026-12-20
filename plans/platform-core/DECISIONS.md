@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-575 — Triage of manual nightly 50660684904, after PC-FB37 landed; PC-FB39 opened (2026-12-20)
+
+- Manual nightly 50660684904 (D-567) on platform-core 53628477 (code 8b0cd3ce, PC-FB37 landed): every job green except acme-e2e-windows shard 2, which failed updates-network.spec:205 on both attempts (the 412 page read's one retry not sent within 5 s after the clock passed 30 s; refused.count 1). acme-e2e-quarantine 390 passed, 10 skipped; client-e2e-quarantine the pivot 10 of 10. nightly.spec:117 passed on Windows (median 564.0 ms, one sample 760.8).
+- updates-network:205 is PC-F278's second sighting, both in the first two runs that contain PC-FB37, Windows only, on a grid page, and the test never failed before. That is treated as a likely regression rather than watched: PC-FB39 opens in pc-1 with PC-F278 alone (bisect 20910c88, 3440a947 and head on this Windows machine; keep PC-F275's fix). One item, below D-517's five, because a regression from a landed batch should not wait for others. PC-FB38 (pc-2) still leads the merge train; PC-FB39 follows.
+- No sighting of PC-F158, F203, F246, F253, F255, F257, F264, F269, F273, F275, F276 or F277 (PC-F253's family did not show tonight).
+
 ## D-574 — PC-FB37 lands; three rulings go to the register's open questions (2026-12-20)
 
 - PC-FB37 (PC-F275, PC-F267) landed at 8b0cd3ce, merging only the D-573 ledger snapshot (plans/) after CI 50654021148 on c12f57a1, with no CI fixes. PC-F275 is fixed at its cause, which was not PC-FB35's fix1: the grid's `./grid-editing` preload waited for idle, and a busy page never went idle before F2. A press or focus in an editable grid now starts the waiting preload. This goes beyond the register's "preloaded at idle", so a 0010 §C.11/§C.15 row is added (the architecture document already says so).
