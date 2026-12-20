@@ -38,10 +38,11 @@
 #     Chromium; a dispatch with `visual-baselines` set first writes every baseline afresh on this
 #     Linux runner and uploads them as the `visual-baselines` artifact, to be committed.
 #   - The Acme browser suite: its @nightly and @perf gates on Linux, and every flow on Windows
-#     against LocalDB, in three shards, quarantined tests excluded; the PR tier runs the other flows
-#     on Linux.
-#   - The smoke of a clean clone (`pnpm run smoke`) on Windows against LocalDB, on the last shard's
-#     leg; the PR tier runs it on Linux.
+#     against LocalDB, quarantined tests excluded, in four legs: the long multi-tab flows (the
+#     hidden-leader soak, multi-tab and multi-tab-polling files) in one, and every other flow in
+#     three shards; the PR tier runs the other flows on Linux.
+#   - The smoke of a clean clone (`pnpm run smoke`) on Windows against LocalDB, on the long
+#     multi-tab flows' leg; the PR tier runs it on Linux.
 #   - Quarantined Playwright tests (@quarantine) run in jobs of their own, ten times each, and
 #     report per test whether they passed, flaked or failed: the showcase's in
 #     client-e2e-quarantine, on every engine, and the Acme browser suite's in acme-e2e-quarantine,
@@ -442,27 +443,56 @@ jobs:
   # every flow, nightly gates included, against LocalDB, in the two Chromium projects. The PR tier
   # runs it on Linux alone, and the Linux job above runs the Firefox and WebKit flows.
   #
-  # One runner can no longer hold the suite: its flows add up to over two hours on a runner's two
-  # workers, the 15-minute hidden-leader soak and the realtime-off polling flow's minutes among
-  # them, so one job ran out of its limit before the suite ended. So it runs as three Playwright
-  # shards on three legs in parallel, as the PR tier runs the Linux suite, each leg with the whole
-  # setup and its own host and LocalDB. The config is fullyParallel, so the shards split by test
-  # count, in the projects' order: the first takes the English project's long multi-tab flows and
-  # the soak, and so runs longest, about half an hour of flows against under twenty minutes for the
-  # others. Each shard's global timeout (45 minutes, the host's start included) leaves room for a
-  # runner a third again as slow, and ends a run below the step's limit, so a run out of time still
-  # stops on its own and writes its report, traces and errors for the upload below; a job killed at
-  # its limit leaves none of them.
+  # One runner cannot hold the suite: its flows take about two hours of worker time, over an hour
+  # on a runner's two workers, so one job ran out of its limit before the suite ended. So it runs
+  # on four legs in parallel, each with the whole setup and its own host and LocalDB. Playwright's
+  # shards split by test count, blind to a test's length, and three files hold over a fifth of the
+  # suite's time in 17 of its nearly 1,000 flows: the 15-minute hidden-leader soak, multi-tab
+  # (about 8 minutes) and multi-tab-polling (about 5). Sharded with the rest, all three fell to the
+  # first of three shards, which ran twice as long as the others (33 minutes of flows against 17
+  # and 22), and a fourth shard would still have kept the soak, multi-tab-polling and most of
+  # multi-tab together. So those three files run on a leg of their own, where the soak holds one
+  # worker and the other two files the other, about 15 minutes in all, and every other flow runs in
+  # three shards of about 15 to 20 minutes each. The long leg selects the files by name with
+  # `--grep` (Playwright matches it against the project, the file, the describe blocks and the
+  # title, joined by spaces, so the pattern takes a file's whole name between them and no other
+  # file whose name merely contains one), and the shards leave them out with the same pattern in
+  # `--grep-invert`, so every flow runs on exactly one leg. A new file whose flows run for many
+  # minutes joins the long leg by adding its name to the pattern, or the shard it falls to grows
+  # by its length. Each leg's global timeout (45 minutes, the host's start included)
+  # leaves room for a much slower runner, and ends a run below the step's limit, so a run out of
+  # time still stops on its own and writes its report, traces and errors for the upload below; a
+  # job killed at its limit leaves none of them.
   acme-e2e-windows:
     if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
-    # The shard in the job's name, so a run's list of jobs says which third failed.
-    name: acme-e2e-windows (shard ${{ matrix.shard }}/3)
+    # The leg in the job's name, so a run's list of jobs says which one failed.
+    name: acme-e2e-windows (${{ matrix.leg }})
     timeout-minutes: 75
+    env:
+      # The long multi-tab flows' files, as a Playwright grep pattern of whole file names,
+      # written once for every leg.
+      ACME_LONG_FLOWS: '(?:^| )(?:hidden-leader-soak|multi-tab|multi-tab-polling)\.spec\.ts(?: |$)'
     strategy:
-      # Each shard gives its own verdict: one failing never cancels the others.
+      # Each leg gives its own verdict: one failing never cancels the others.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        # Each leg's name; its Playwright selection, which the suite's step expands in PowerShell,
+        # so `$env:ACME_LONG_FLOWS` there is the pattern above; its report's artifact name; and,
+        # on the long leg alone, the smoke.
+        include:
+          - leg: shard 1/3
+            selection: --grep-invert "@quarantine|$env:ACME_LONG_FLOWS" --shard=1/3
+            artifact: shard-1
+          - leg: shard 2/3
+            selection: --grep-invert "@quarantine|$env:ACME_LONG_FLOWS" --shard=2/3
+            artifact: shard-2
+          - leg: shard 3/3
+            selection: --grep-invert "@quarantine|$env:ACME_LONG_FLOWS" --shard=3/3
+            artifact: shard-3
+          - leg: long multi-tab flows
+            selection: --grep "$env:ACME_LONG_FLOWS" --grep-invert "@quarantine"
+            artifact: long-flows
+            smoke: true
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -571,34 +601,37 @@ jobs:
             }
             Write-Output "The development certificate $($certificate.Thumbprint) is trusted."
           }
-      # This leg's shard of the suite, ended by its global timeout below the step's limit.
+      # This leg's flows, ended by its global timeout below the step's limit. PowerShell expands
+      # the leg's selection, which names the long flows' pattern from the job's environment.
       - name: Acme browser suite (Windows)
         timeout-minutes: 50
+        shell: pwsh
         env:
           TELLMA_E2E_SQL: localdb
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
-        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@quarantine" --shard=${{ matrix.shard }}/3 --global-timeout 2700000
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar ${{ matrix.selection }} --global-timeout 2700000
       # The smoke of a clean clone (`pnpm run smoke`) against LocalDB, over databases of its own:
       # migrate, the provisioning of a third tenant, the web host over the published app, and one
       # flow that signs the administrator in and opens search, details and the admin pages. The PR
       # tier runs it on Linux. It runs whenever the certificate step succeeded, even after the
-      # browser suite failed, so each gives its own verdict. It runs on the last shard's leg alone,
-      # one smoke per run, on the leg whose shard ends soonest (the first holds the long flows).
+      # browser suite failed, so each gives its own verdict. It runs on the long multi-tab flows'
+      # leg alone, one smoke per run: that leg's length is set by the soak's fixed quarter hour,
+      # while the shards' grow with the suite.
       - name: Acme smoke (Windows)
-        if: ${{ !cancelled() && matrix.shard == 3 && steps.trust.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.smoke && steps.trust.outcome == 'success' }}
         timeout-minutes: 15
         env:
           TELLMA_E2E_SQL: localdb
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
         run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/smoke.mjs --global-timeout 720000
-      # Each leg's own report, named for its shard: artifact names are unique within a run.
+      # Each leg's own report, named for its leg: artifact names are unique within a run.
       - name: Upload the Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: nightly-acme-e2e-windows-report-shard-${{ matrix.shard }}
+          name: nightly-acme-e2e-windows-report-${{ matrix.artifact }}
           path: distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts
           if-no-files-found: ignore
           # The report's folder is hidden, which the action skips unless told otherwise.

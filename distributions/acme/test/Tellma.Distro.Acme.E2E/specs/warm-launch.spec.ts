@@ -424,10 +424,7 @@ test.describe('warm launch', () => {
     await hold.release();
   });
 
-  // Quarantined as the reports page's no-shift test is: on the Linux runner, a route's chunk fetched
-  // through the fresh service worker sometimes fails to load (net::ERR_ABORTED) as a held launch
-  // opens, so the page shows the offline view and its title row never shows.
-  test("a role's page and the Invoicing settings tab show their title row, toolbar and labels within a second with every server request held @quarantine", async ({
+  test("a role's page and the Invoicing settings tab show their title row, toolbar and labels within a second with every server request held", async ({
     page,
     cast,
   }) => {
@@ -466,8 +463,7 @@ test.describe('warm launch', () => {
     await hold.release();
   });
 
-  // Quarantined: a section's chunk, fetched through the service worker, failed to load (a ChunkLoadError) during the held launches, in chromium-ar.
-  test('My settings, showing Profile, and its Language & region section with its values show within a second with every server request held @quarantine', async ({
+  test('My settings, showing Profile, and its Language & region section with its values show within a second with every server request held', async ({
     page,
     cast,
   }) => {
@@ -525,11 +521,6 @@ test.describe('warm launch, report pages', () => {
     { name: 'the reports page', kind: 'list' },
   ] as const) {
     for (const step of ['skeleton', 'shift'] as const) {
-      // The reports page's tests, its skeleton and its no-shift alike, are quarantined: on the Linux
-      // runner, a chunk the fresh service worker answers sometimes fails with net::ERR_ABORTED before
-      // any answer begins (a Chromium service-worker bug), and the page then stalls until the test
-      // times out.
-      const quarantine = report.kind === 'list' ? ' @quarantine' : '';
       // The coded page's no-shift test also runs in Firefox and WebKit: its action bar's swap from
       // stand-in to buttons rests on each engine's own style invalidation. Only Chromium reports
       // layout shifts, so the title row, the action bar's slot and its first button are also
@@ -538,8 +529,8 @@ test.describe('warm launch, report pages', () => {
       const engines = report.kind === 'coded' && step === 'shift' ? ' @cross-engine' : '';
       const title =
         step === 'skeleton'
-          ? `${report.name} shows its chrome and skeleton within a second with every server request held${quarantine}`
-          : `${report.name} draws its output in place of its skeleton with no shift${quarantine}${engines}`;
+          ? `${report.name} shows its chrome and skeleton within a second with every server request held`
+          : `${report.name} draws its output in place of its skeleton with no shift${engines}`;
       test(title, async ({ page, browserName }) => {
         const shiftsReported = browserName === 'chromium';
         await warmReportPage(page, report.kind, step, shiftsReported);
@@ -586,10 +577,7 @@ test.describe('warm launch, report pages', () => {
 
   // The reports page where its tabs take their menu-button form, from sm to md: the button's code
   // lands after the first render over a stand-in of its geometry, so nothing on the title row moves.
-  // Quarantined as the no-shift test above is: on the Linux runner, a chunk fetched through the
-  // fresh service worker sometimes fails to load (a ChunkLoadError), and every request of the page
-  // then stalls unanswered until the test times out.
-  test('the reports page, its tabs a menu button, draws its rows in place of its skeleton with no shift @quarantine', async ({
+  test('the reports page, its tabs a menu button, draws its rows in place of its skeleton with no shift', async ({
     page,
   }) => {
     await page.setViewportSize(TABS_MENU_VIEWPORT);
@@ -848,12 +836,9 @@ test.describe('warm launch, the report studio', () => {
   // asserted apart, below. The checks' problems badge, which a new report's empty definition
   // shows once they land, draws in the title row's end slot, so nothing in the body waits on it.
   for (const studio of ['edit', 'create'] as const) {
-    // The stored pivot's is quarantined as the reports page's no-shift test is: on the Linux runner,
-    // a chunk fetched through the fresh service worker sometimes fails to load (a ChunkLoadError) as
-    // the held launch opens, so the page shows the offline view and its title never shows.
     const title =
       studio === 'edit'
-        ? "the studio of a stored pivot draws its panel and its preview in place of the page's skeleton with no shift @quarantine"
+        ? "the studio of a stored pivot draws its panel and its preview in place of the page's skeleton with no shift"
         : 'the studio of a new report draws its panel and its preview with no shift';
     test(title, async ({ page }) => {
       const shifts = sourcesWhere(await warmStudio(page, studio), (source) => !inHeader(source));

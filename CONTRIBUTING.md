@@ -373,6 +373,20 @@ Then its `@cross-engine` flows in Firefox and WebKit, whose projects select thos
 node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project firefox --project webkit --grep-invert "@quarantine" --pass-with-no-tests
 ```
 
+On Windows, against LocalDB, the nightly tier runs every flow of the Acme browser suite in the two
+Chromium projects, its nightly gates included and the quarantined flows left out, on four legs side
+by side. The long multi-tab flows (the hidden-leader soak, multi-tab and multi-tab-polling files)
+run on one leg, chosen by their whole file names, since Playwright's shards split by test count and
+would put all three on one shard; every other flow runs in three shards, of which this is the first
+(`--shard=2/3` and `--shard=3/3` the others). A new file whose flows run for many minutes joins the
+long leg by adding its name to the pattern, `ACME_LONG_FLOWS` in `nightly-tier.yml`, and to these
+commands:
+
+```bash
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "(?:^| )(?:hidden-leader-soak|multi-tab|multi-tab-polling)\.spec\.ts(?: |$)" --grep-invert "@quarantine"
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@quarantine|(?:^| )(?:hidden-leader-soak|multi-tab|multi-tab-polling)\.spec\.ts(?: |$)" --shard=1/3
+```
+
 The quarantined tests, ten runs each:
 
 ```bash
