@@ -13,7 +13,10 @@ import { expect, type Frame, type Page } from '@playwright/test';
  * The axe-core static accessibility floor: one scan of the WCAG 2.1 A/AA
  * rule set over the page at rest, once every animation and transition that
  * ends has ended (an endless one, such as a spinner's, is left running), so
- * a dialog fading in or a button changing colour is rated as it rests.
+ * a dialog fading in or a button changing colour is rated as it rests. The
+ * wait covers the top document and every same-origin frame the scan
+ * includes, and is bounded: a finite animation still running after five
+ * seconds fails the scan with an error naming it.
  * Behavioral keyboard, focus and announcement coverage lives in the
  * dedicated specs.
  *
@@ -40,6 +43,14 @@ interface AxeWindow {
 
 /** The rule set every scan runs: WCAG 2.1 levels A and AA. */
 const WCAG_TAGS: readonly string[] = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+
+/**
+ * How long a scan waits, across all the frames it includes, for their finite
+ * animations and transitions to end, in milliseconds. The longest the code
+ * runs is a little over a second, so one still running past this is paused,
+ * repeats far too often, or has a duration set in the wrong unit.
+ */
+const SETTLE_TIMEOUT_MS = 5_000;
 
 /**
  * What one scan runs, as plain data the page receives. `include` is `null`
@@ -76,8 +87,8 @@ export async function expectNoAxeViolations(page: Page, selector?: string): Prom
 
 /**
  * Runs the axe-core scan over the page (or only inside `selector`), once
- * the page's finite animations have ended, and returns its violations,
- * without asserting on them. Tests assert through
+ * the finite animations of every frame it includes have ended, and returns
+ * its violations, without asserting on them. Tests assert through
  * {@link expectNoAxeViolations}; this form lets a test check what a scan
  * reports.
  */
@@ -85,7 +96,8 @@ export async function tmAxeViolations(
   page: Page,
   selector?: string,
 ): Promise<readonly TmAxeViolation[]> {
-  await loadAxe(page, selector);
+  const frames = await loadAxe(page, selector);
+  await animationsEnded(frames);
   const request: ScanRequest = {
     include: selector === undefined ? null : [selector],
     tags: WCAG_TAGS,
@@ -95,13 +107,6 @@ export async function tmAxeViolations(
     if (axe === undefined) {
       throw new Error('axe-core is not loaded in this document.');
     }
-    // --- At rest: every finite animation and transition has ended (a spinner's or a sweep's never does) ---
-    // Mid-fade, a text is drawn lighter than it rests, and axe rates the colour as drawn: a dialog's
-    // entrance or a button's colour change caught part way fails contrast that holds at rest.
-    const ending = document
-      .getAnimations()
-      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
-    await Promise.all(ending.map((animation) => animation.finished.catch(() => undefined)));
     // Every element is scanned, a select's placeholder text among them: it reads at AA as any text does.
     const context = include === null ? document : { include: [...include] };
     const results = await axe.run(context, {
@@ -126,6 +131,7 @@ export async function tmAxeViolations(
  * the scan's scope (the whole page, or the frames under `selector`),
  * evaluating its source only where it is not loaded yet: a reload or a
  * navigation starts a new document, which loads it again on its next scan.
+ * Returns those frames, the page's own first.
  *
  * The scan runs from the top document and reaches each frame through
  * axe-core's own frame messaging, which here answers only frames of the
@@ -133,8 +139,9 @@ export async function tmAxeViolations(
  * supported: one fails the scan with an error, rather than leave a partial
  * result. Frames outside the scope are left alone, whatever their origin.
  */
-async function loadAxe(page: Page, selector: string | undefined): Promise<void> {
+async function loadAxe(page: Page, selector: string | undefined): Promise<Frame[]> {
   const main = page.mainFrame();
+  const frames = [main];
   // `self.origin` is the document's origin: an about:blank or srcdoc frame
   // inherits its parent's, where `location.origin` would report "null".
   const origin = await main.evaluate(() => self.origin);
@@ -153,6 +160,65 @@ async function loadAxe(page: Page, selector: string | undefined): Promise<void> 
       );
     }
     await loadAxeInto(frame);
+    frames.push(frame);
+  }
+  return frames;
+}
+
+/**
+ * Waits until the finite animations and transitions of every one of
+ * `frames` have ended (a spinner's or a sweep's never does), within
+ * {@link SETTLE_TIMEOUT_MS} in all, and otherwise throws an error naming
+ * each one still running. Mid-fade, a text is drawn lighter than it rests,
+ * and axe rates the colour as drawn: a dialog's entrance or a button's
+ * colour change caught part way fails contrast that holds at rest.
+ */
+async function animationsEnded(frames: readonly Frame[]): Promise<void> {
+  const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+  for (const frame of frames) {
+    // Each frame's document has its own animations; the frames share one deadline.
+    const running = await frame.evaluate(async (timeout: number) => {
+      const ending = document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
+      // --- The race: every animation's end, which a cancelled one reaches by rejecting, against the bound ---
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const expired = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, Math.max(timeout, 0));
+      });
+      await Promise.race([
+        Promise.all(ending.map((animation) => animation.finished.catch(() => undefined))),
+        expired,
+      ]);
+      clearTimeout(timer);
+      // --- What still runs, as the error names it: the animation or the transition, then its target ---
+      return ending
+        .filter(
+          (animation) => animation.playState === 'running' || animation.playState === 'paused',
+        )
+        .map((animation) => {
+          const name =
+            'animationName' in animation
+              ? `animation ${String(animation.animationName)}`
+              : 'transitionProperty' in animation
+                ? `transition of ${String(animation.transitionProperty)}`
+                : `script animation ${animation.id || '(no id)'}`;
+          const effect = animation.effect as KeyframeEffect | null;
+          const target = effect?.target;
+          const element =
+            target === null || target === undefined
+              ? 'no element'
+              : `<${target.localName}${target.hasAttribute('class') ? ` class="${target.getAttribute('class')}"` : ''}>` +
+                (effect?.pseudoElement ? effect.pseudoElement : '');
+          return `${name} on ${element}${animation.playState === 'paused' ? ', paused' : ''}`;
+        });
+    }, deadline - Date.now());
+    if (running.length > 0) {
+      throw new Error(
+        `The animations at ${frame.url()} did not end within ${SETTLE_TIMEOUT_MS} ms, so the page cannot be scanned at rest: ` +
+          `${running.join('; ')}.`,
+      );
+    }
   }
 }
 

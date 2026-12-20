@@ -121,13 +121,66 @@ export function tmGapOf(container: Element, axis: TmLayoutAxis = 'inline'): numb
 }
 
 /**
+ * How long {@link tmAnimationsEnded} waits for the animations to end before
+ * it fails, in milliseconds. The longest the code runs is a little over a
+ * second, so one still running past this is paused, repeats far too often,
+ * or has a duration set in the wrong unit.
+ */
+export const TM_ANIMATIONS_TIMEOUT_MS = 5_000;
+
+/**
  * Waits until every animation that ends has ended (a spinner or a
  * skeleton's shimmer never does), so a surface that fades or slides in is
- * measured where it comes to rest.
+ * measured where it comes to rest: the page's own, and those of every
+ * same-origin frame under `within`, at any depth.
+ *
+ * @param within - Where the frames whose animations count lie; the whole page by default.
+ * @throws An error naming each animation still running after {@link TM_ANIMATIONS_TIMEOUT_MS}.
  */
-export async function tmAnimationsEnded(): Promise<void> {
-  const ending = document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
-  await Promise.all(ending.map((animation) => animation.finished.catch(() => undefined)));
+export async function tmAnimationsEnded(within: ParentNode = document): Promise<void> {
+  // --- The documents: the page's, then each same-origin frame's (a cross-origin frame has no document to read) ---
+  const documents: Document[] = [document];
+  const scopes: ParentNode[] = [within];
+  for (let index = 0; index < scopes.length; index++) {
+    for (const frame of Array.from(scopes[index]!.querySelectorAll('iframe'))) {
+      const inner = frame.contentDocument;
+      if (inner !== null) {
+        documents.push(inner);
+        scopes.push(inner);
+      }
+    }
+  }
+  const ending = documents
+    .flatMap((owner) => owner.getAnimations())
+    .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
+  // --- The race: every animation's end, which a cancelled one reaches by rejecting, against the bound ---
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, TM_ANIMATIONS_TIMEOUT_MS);
+  });
+  await Promise.race([Promise.all(ending.map((animation) => animation.finished.catch(() => undefined))), expired]);
+  clearTimeout(timer);
+  const running = ending.filter((animation) => animation.playState === 'running' || animation.playState === 'paused');
+  if (running.length > 0) {
+    throw new Error(`These animations did not end within ${TM_ANIMATIONS_TIMEOUT_MS} ms: ${running.map(describeAnimation).join('; ')}.`);
+  }
+}
+
+/** One running animation as {@link tmAnimationsEnded}'s error names it: the animation or the transition, then its target. */
+function describeAnimation(animation: Animation): string {
+  const name =
+    'animationName' in animation
+      ? `animation ${String(animation.animationName)}`
+      : 'transitionProperty' in animation
+        ? `transition of ${String(animation.transitionProperty)}`
+        : `script animation ${animation.id || '(no id)'}`;
+  const effect = animation.effect as KeyframeEffect | null;
+  const target = effect?.target ?? null;
+  const element =
+    target === null
+      ? 'no element'
+      : `<${target.localName}${target.hasAttribute('class') ? ` class="${target.getAttribute('class') ?? ''}"` : ''}>${effect?.pseudoElement ?? ''}`;
+  return `${name} on ${element}${animation.playState === 'paused' ? ', paused' : ''}`;
 }
 
 /**

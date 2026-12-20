@@ -7,6 +7,7 @@ import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 import axe from 'axe-core';
 
 import { tmSettle } from './tm-app.testing.util';
+import { tmAnimationsEnded } from './tm-layout.testing.util';
 
 // The accessibility rules as the unit specs run them, in either theme. Three
 // traps make a scan pass for the wrong reason. A page without the design
@@ -19,7 +20,8 @@ import { tmSettle } from './tm-app.testing.util';
 // its theme once the app has started, and the scan checks the theme still
 // holds. And an overlay that fades in reads, mid-fade, as a blend of its own
 // colours with what lies beneath it, so the scan waits for every animation
-// that ends.
+// that ends, the frames' under the scanned element among them, and fails
+// naming any still running after the wait's bound.
 
 /** The rules every surface is held to: WCAG 2.1, levels A and AA. */
 export const TM_WCAG_TAGS: readonly string[] = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
@@ -53,18 +55,19 @@ export function tmUseTheme(theme: TmTestTheme): void {
 /**
  * Runs the accessibility rules over an element at rest: after the app
  * settles and every animation that ends has ended (a spinner or a
- * skeleton's shimmer never does), and only while the design tokens colour
- * the page and the page is still in the theme the test put it in.
+ * skeleton's shimmer never does), the page's and those of the same-origin
+ * frames under the element, and only while the design tokens colour the
+ * page and the page is still in the theme the test put it in.
  *
  * @param root - The element the rules run over.
  * @param theme - The theme the page must be in when the rules run.
  * @returns The violations, one line each: the rule, then each node with why it fails.
+ * @throws An error naming each animation still running after five seconds.
  */
 export async function tmAxeViolations(root: Element, theme: TmTestTheme): Promise<string[]> {
   await tmSettle();
   // --- At rest: every finite animation finished; one cancelled meanwhile no longer runs ---
-  const ending = document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
-  await Promise.all(ending.map((animation) => animation.finished.catch(() => undefined)));
+  await tmAnimationsEnded(root);
   // --- Coloured by the tokens, in the test's theme, which nothing since has written over ---
   const html = document.documentElement;
   expect(getComputedStyle(html).getPropertyValue('--surface-page').trim(), 'the design tokens when the rules run').not.toBe('');

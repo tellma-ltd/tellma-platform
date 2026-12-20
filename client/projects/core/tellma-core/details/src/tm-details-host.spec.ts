@@ -495,7 +495,7 @@ describe('the details host', () => {
     expect(await page.isEnabled('edit')).toBe(true);
   });
 
-  it('renders the layout over an empty record while loading with nothing held: busy, with no bar, a title skeleton and Edit disabled', async () => {
+  it('renders the layout over an empty record while loading with nothing held: busy, with no bar, a title skeleton, the band named Loading and Edit disabled', async () => {
     // From lg New is on the toolbar, so the Actions menu holds only the record's actions, which wait for the read.
     await widen();
     await start();
@@ -510,9 +510,11 @@ describe('the details host', () => {
       // The skeleton sits on the title's line, so the h1 is as tall as the title it waits for.
       const title = document.querySelector<HTMLElement>('.tm-details__title')!;
       const waiting = title.getBoundingClientRect().height;
-      // A title drawn as its skeleton names nothing, so the band points no label at it until the name lands.
+      // A title drawn as its skeleton names nothing, so until the name lands the band, a region throughout, is named
+      // "Loading" rather than pointing its label at the title.
       const band = document.querySelector<HTMLElement>('.tm-details__band')!;
       expect(band.hasAttribute('aria-labelledby')).toBe(false);
+      expect(band.getAttribute('aria-label')).toBe('Loading');
       expect(await page.isProgressShown()).toBe(false);
       expect(await page.isBusy()).toBe(true);
       expect(await page.getStatus()).toBe('Loading');
@@ -524,6 +526,7 @@ describe('the details host', () => {
       await tmSettleUntil(() => details.status() === 'ready', 'the read lands');
       expect(await page.getTitle()).toBe(nameOf(5));
       expect(band.getAttribute('aria-labelledby')).toBe(title.id);
+      expect(band.hasAttribute('aria-label')).toBe(false);
       expect(title.getBoundingClientRect().height).toBeCloseTo(waiting, 0);
       expect(await page.getStatus()).toBe('');
     });

@@ -366,9 +366,9 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
           }
         }
       </div>
-      <!-- The band is a region labelled by the title (spec 0031 §5.3) once the title has a name or a text: a title
-           drawn as its skeleton names nothing, and a section with no name is no region, so it then carries no label. -->
-      <section #band class="tm-details__band" [class.tm-details__band--hatch]="page().hatch" [attr.aria-labelledby]="picker || !(controller.title().parts || controller.title().text) ? null : titleId" [attr.aria-busy]="controller.loud() ? 'true' : null">
+      <!-- The band is a region labelled by the title (spec 0031 §5.3). A title drawn as its skeleton names nothing, and
+           a section with no name is no region, so until the title has a name or a text the band is named "Loading". -->
+      <section #band class="tm-details__band" [class.tm-details__band--hatch]="page().hatch" [attr.aria-labelledby]="picker || untitled() ? null : titleId" [attr.aria-label]="!picker && untitled() ? text('loading') : null" [attr.aria-busy]="controller.loud() ? 'true' : null">
         @if (controller.status() === 'error') {
           <!-- The read's error state, with its way out to the list. -->
           <ng-container #errorSlot />
@@ -644,6 +644,12 @@ export class TmDetailsFrame implements OnInit {
 
   /** Whether the frame is the picker's Create or Edit page, in its modal: no header, and no document title. */
   protected readonly picker = this.controller.picker !== null;
+
+  /** Whether the title names nothing yet: it is drawn as its skeleton, with neither a name nor a text. */
+  protected readonly untitled = computed(() => {
+    const title = this.controller.title();
+    return !(title.parts || title.text);
+  });
 
   /** The page hatch's shape: whether the layout is one, and whether it edits and refreshes itself. */
   protected readonly page = this.controller.ɵpage;

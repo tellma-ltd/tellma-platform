@@ -134,6 +134,12 @@ test.describe('nightly gates', () => {
       type: 'warm chrome',
       description: `${shown.map(Math.round).join(', ')} ms`,
     });
+    // A GitHub workflow command, so the run's summary shows the median and its
+    // samples on every runner, passing or not.
+    if (process.env['CI']) {
+      const measure = `The warm launch's median is ${median(shown).toFixed(1)} ms (samples ${shown.map((at) => at.toFixed(1)).join(', ')} ms).`;
+      console.log(`::notice title=Warm launch median::${measure}`);
+    }
     expect(median(shown)).toBeLessThanOrEqual(WARM_CHROME_MS * ACME_PERF_MULTIPLIER);
   });
 });
