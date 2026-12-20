@@ -216,50 +216,75 @@ const MISSED_AFTER_MS = 1_000;
  * client that was not yet execution-ready, so that document stays
  * uncontrolled for its whole life. When the worker is active and the page
  * is still uncontrolled a moment later, the page is loaded again, once,
- * and the new document, which the active worker answers, is waited on.
+ * and the new document, which the active worker answers, is waited on
+ * until the app runs in it. A failure after that reload says so.
  *
  * @param page - The page.
- * @param timeout - How long the wait may take, in ms, the reload included.
+ * @param timeout - How long the whole wait may take, in ms: the reload and
+ *   the reloaded document's start share it.
  */
 async function tmAwaitControl(page: Page, timeout: number): Promise<void> {
+  const deadline = Date.now() + timeout;
   let reloaded = false;
-  await expect
-    .poll(
-      async (): Promise<TmWorkerControl> => {
-        const control = await page
-          .evaluate(async (missedAfter): Promise<TmWorkerControl> => {
-            const container = navigator.serviceWorker;
-            const activated = async (): Promise<boolean> =>
-              (await container.getRegistration())?.active?.state === 'activated';
-            if (container.controller !== null) {
-              return 'controlled';
-            }
-            if (!(await activated())) {
-              return 'installing';
-            }
-            // The claim may still be on its way to this document: missed only if it is still uncontrolled after a moment.
-            await new Promise((resolve) => setTimeout(resolve, missedAfter));
-            return container.controller === null ? 'missed' : 'controlled';
-          }, MISSED_AFTER_MS)
-          .catch((error: unknown): TmWorkerControl => {
-            // A navigation destroyed the document the read ran in; any other failure is the poll's end.
-            if (ɵtmNavigationEnded(error)) {
-              return 'navigating';
-            }
-            throw error;
-          });
-        if (control === 'missed' && !reloaded) {
-          reloaded = true;
-          await page.reload({ waitUntil: 'commit' });
-          return 'navigating';
-        }
-        return control;
-      },
-      { timeout, message: 'the service worker controls the page' },
-    )
-    .toBe('controlled');
-  if (reloaded) {
-    await expect.poll(async () => (await tmPolledBootFacts(page)).state, { timeout }).toBe('run');
+  try {
+    await waitForControl();
+    if (reloaded) {
+      // Only what is left of the step's budget, at least a millisecond so that the poll reads once.
+      await expect
+        .poll(async () => (await tmPolledBootFacts(page)).state, {
+          timeout: Math.max(1, deadline - Date.now()),
+          message: 'the app runs in the reloaded page',
+        })
+        .toBe('run');
+    }
+  } catch (error) {
+    if (!reloaded) {
+      throw error;
+    }
+    const failure = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `The page was loaded again once, as the worker's activation left it uncontrolled. Then: ${failure}`,
+      { cause: error },
+    );
+  }
+
+  /** Polls the page's control until a worker controls it, reloading it once when the worker's activation missed it. */
+  async function waitForControl(): Promise<void> {
+    await expect
+      .poll(
+        async (): Promise<TmWorkerControl> => {
+          const control = await page
+            .evaluate(async (missedAfter): Promise<TmWorkerControl> => {
+              const container = navigator.serviceWorker;
+              const activated = async (): Promise<boolean> =>
+                (await container.getRegistration())?.active?.state === 'activated';
+              if (container.controller !== null) {
+                return 'controlled';
+              }
+              if (!(await activated())) {
+                return 'installing';
+              }
+              // The claim may still be on its way to this document: missed only if it is still uncontrolled after a moment.
+              await new Promise((resolve) => setTimeout(resolve, missedAfter));
+              return container.controller === null ? 'missed' : 'controlled';
+            }, MISSED_AFTER_MS)
+            .catch((error: unknown): TmWorkerControl => {
+              // A navigation destroyed the document the read ran in; any other failure is the poll's end.
+              if (ɵtmNavigationEnded(error)) {
+                return 'navigating';
+              }
+              throw error;
+            });
+          if (control === 'missed' && !reloaded) {
+            reloaded = true;
+            await page.reload({ waitUntil: 'commit' });
+            return 'navigating';
+          }
+          return control;
+        },
+        { timeout, message: 'the service worker controls the page' },
+      )
+      .toBe('controlled');
   }
 }
 

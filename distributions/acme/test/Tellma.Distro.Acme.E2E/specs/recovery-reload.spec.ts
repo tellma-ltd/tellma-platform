@@ -17,7 +17,10 @@ import { expect, test } from '../support/acme';
 // signature behind a live worker that controls the page: it drops from the
 // worker's caches the chunks the document has not loaded yet, and aborts the
 // worker's own fetch of each, so the worker answers the page's request with
-// a failure while its update check still reaches the server.
+// a failure while its update check still reaches the server. A second
+// flow loses the update service's own entry point with a page's chunks, as
+// the bug can: the check then cannot ask the worker, and a probe past the
+// worker finds the server in reach, so the document still reloads once.
 
 /** The window with the mark the test sets on a document. */
 interface AcmeRecoveryWindow {
@@ -37,6 +40,12 @@ interface AcmeRecoveryMark {
 
 /** The path of a JavaScript chunk the build emits. */
 const CHUNK = /^\/chunk-[^/]+\.js$/;
+
+/** A new report's studio, whose layout comes from the worker's on-demand chunks. */
+const STUDIO = '/1/reports/new?root=acme.Customer';
+
+/** An event name only the update service's entry point holds, which finds its file. */
+const UPDATES_MARKER = 'tm.sw.register-failed';
 
 /**
  * Moves the app to an address through the router, as a link would, with no link to find.
@@ -90,6 +99,41 @@ function dropUnloadedChunks(page: Page): Promise<number> {
     }
     return dropped;
   }, CHUNK.source);
+}
+
+/**
+ * Drops from the worker's caches every on-demand chunk and the update
+ * service's entry point, which a new document then asks the worker for.
+ *
+ * @param page - A page the worker controls.
+ * @returns How many on-demand chunks, and how many update entry points, were dropped.
+ */
+function dropStudioAndUpdates(page: Page): Promise<{ onDemand: number; updates: number }> {
+  return page.evaluate(
+    async ({ pattern, marker }) => {
+      const chunk = new RegExp(pattern);
+      const dropped = { onDemand: 0, updates: 0 };
+      for (const name of (await caches.keys()).filter((key) => key.includes(':assets:'))) {
+        const cache = await caches.open(name);
+        for (const request of await cache.keys()) {
+          if (!chunk.test(new URL(request.url).pathname)) {
+            continue;
+          }
+          // The on-demand group's chunks all go; of the shell's, only the one with the marker.
+          const kind = name.includes(':assets:on-demand:')
+            ? 'onDemand'
+            : (await (await cache.match(request))?.text())?.includes(marker)
+              ? 'updates'
+              : null;
+          if (kind !== null && (await cache.delete(request))) {
+            dropped[kind]++;
+          }
+        }
+      }
+      return dropped;
+    },
+    { pattern: CHUNK.source, marker: UPDATES_MARKER },
+  );
 }
 
 test.describe('the recovery reload', () => {
@@ -159,5 +203,52 @@ test.describe('the recovery reload', () => {
     expect(await page.evaluate(() => (window as AcmeRecoveryWindow).__acmeBeforeRecovery)).toBe(
       true,
     );
+  });
+
+  test("reloads once when the update service's entry point is lost with a page's chunks, while a probe past the worker reaches the server", async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.admin);
+    await warmUp(page, '/tenants');
+    await warmUp(page, '/1');
+    // The studio once, so the device has seen its chunks; then a new document of it, below.
+    await page.goto(STUDIO);
+    const picker = page.locator('tm-path-picker li[role="treeitem"]');
+    await expect(picker.first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(await recoveryMark(page)).toBeNull();
+
+    // --- The worker's fetch of each dropped chunk fails with ERR_ABORTED until the reload starts ---
+    let failing = true;
+    const aborted: string[] = [];
+    await page.context().route(
+      (url) => CHUNK.test(url.pathname),
+      (route: Route) => {
+        if (!failing) {
+          return route.fallback();
+        }
+        aborted.push(route.request().url());
+        return route.abort('aborted');
+      },
+    );
+    const dropped = await dropStudioAndUpdates(page);
+    expect(dropped.onDemand).toBeGreaterThan(0);
+    expect(dropped.updates).toBe(1);
+    // The studio's own document is the first navigation; the reload is the second.
+    let navigations = 0;
+    page.on('request', (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+        navigations++;
+        failing = navigations < 2;
+      }
+    });
+    await page.goto(STUDIO, { waitUntil: 'commit' });
+
+    // --- One reload, which lands on the studio, its picker drawn ---
+    await expect(picker.first()).toBeVisible();
+    expect(navigations).toBe(2);
+    expect(aborted.length).toBeGreaterThan(1);
+    await expect.poll(() => recoveryMark(page)).toMatchObject({ kind: 'lazy', sent: true });
   });
 });

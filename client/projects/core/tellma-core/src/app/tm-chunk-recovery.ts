@@ -6,6 +6,7 @@
 import { inject, Injectable, type Injector, untracked } from '@angular/core';
 
 import { TmApi } from '../api/tm-api';
+import { TmApiOnline } from '../api/tm-api-online';
 import { TM_API_UPDATES, TM_UPDATES_LOAD } from '../api/tm-api-seams';
 import { tmReadRecoveryMark, tmRecoveryAllowed, TM_RECOVERY_KEY, type TmLostScript, type TmRecoveryMark } from '../boot/tm-script-recovery';
 import { TmPageContexts } from '../context/tm-page-contexts';
@@ -19,8 +20,9 @@ import { tmIsChunkError } from './tm-chunk-error';
 // Chromium bug: what it is, its guards and when to remove it are explained
 // once, in boot/tm-script-recovery.ts. Here a route's or a page's chunk that
 // failed to load reloads the document once, when the worker's update check
-// found no newer version (or the bug lost the check's own code), and only
-// while nothing a reload would lose is at stake; and the next document
+// found no newer version (or the bug lost the check's own code while a
+// probe past the worker still reaches the server), and only while nothing a
+// reload would lose is at stake; and the next document
 // reports the reload once it shows its page, or loses a chunk first.
 
 /** How soon after a recovery reload's mark a document must have started to be that reload's own. */
@@ -59,9 +61,10 @@ export class TmChunkRecovery {
    * Loads the document again after a chunk failed to load, when the guards
    * allow: the failure is a module's, no write is in flight, neither the page
    * nor a dialog over it holds unsaved changes, and no recovery reload ran in
-   * this tab within the window. The caller passes a kind only when the
-   * browser is online and a worker controls the page: one that has just
-   * reached the server, or one whose update check lost its own code. Either way, a
+   * this tab within the window. The caller passes a kind only when a worker
+   * controls the page and the server is in reach: the worker has just
+   * reached it, or, when the update check lost its own code, a probe past
+   * the worker did. Either way, a
    * reload that started this document and has not been reported is reported
    * as not loaded.
    *
@@ -113,20 +116,23 @@ export class TmChunkRecovery {
 
 /**
  * Whether the update check answered `unreachable` only because its own code
- * did not load, while the browser is online and a worker controls the page:
- * the update service's chunk failed as a module does, so the check never
- * asked the worker. Loading the chunk again answers at once, since the
- * browser keeps a module that failed to load as failed.
+ * did not load, on a page a worker controls, with the server in reach: the
+ * update service's chunk failed as a module does, so the check never asked
+ * the worker; loading the chunk again answers at once, since the browser
+ * keeps a module that failed to load as failed. A probe past the worker then
+ * stands in for the worker's verdict that the server answers, so a down
+ * server or a degraded worker keeps the offline view.
  *
  * @param injector - An injector of the app.
- * @returns True when the check's own code was lost on a page a worker serves.
+ * @returns True when the check's own code was lost and the server answers.
  */
-async function tmUpdatesLost(injector: Injector): Promise<boolean> {
+async function tmUpdatesLostInReach(injector: Injector): Promise<boolean> {
   const nav = injector.get(TM_SESSION_HOST).navigator;
   if (!nav.onLine || !nav.serviceWorker?.controller) {
     return false;
   }
-  return injector.get(TM_UPDATES_LOAD)().then(() => false, tmIsChunkError);
+  const lost = await injector.get(TM_UPDATES_LOAD)().then(() => false, tmIsChunkError);
+  return lost && (await injector.get(TmApiOnline).reach());
 }
 
 /**
@@ -136,8 +142,9 @@ async function tmUpdatesLost(injector: Injector): Promise<boolean> {
  * if the recovery's guards allow (a workaround for a Chromium bug,
  * explained in boot/tm-script-recovery.ts), and the promise then never
  * settles; so does it when the update service's own chunk failed to load
- * on a page a worker serves while the browser is online, as the bug loses
- * that chunk too. Else, as with no worker or no server in reach, `offline`.
+ * on a page a worker serves, as the bug loses that chunk too, and a probe
+ * past the worker finds the server in reach. Else, as with no worker or no
+ * server in reach, `offline`.
  *
  * @param injector - An injector of the app.
  * @param error - What the load rejected with.
@@ -156,7 +163,7 @@ export async function tmChunkFailure(injector: Injector, error: unknown, kind: '
   }
   // The bug loses only a script the worker answers: `disabled` (no worker) and `unreachable` keep the offline view.
   // `none` means the controlling worker has just reached the server, so the browser is online. An `unreachable`
-  // whose cause is the update service's own lost chunk is no verdict on the server: the boot side's scope decides.
-  const eligible = update === 'none' || (update === 'unreachable' && (await tmUpdatesLost(injector)));
+  // whose cause is the update service's own lost chunk is no verdict on the server: a probe past the worker decides.
+  const eligible = update === 'none' || (update === 'unreachable' && (await tmUpdatesLostInReach(injector)));
   return injector.get(TmChunkRecovery).reload(error, eligible && kind) ? NEVER : 'offline';
 }

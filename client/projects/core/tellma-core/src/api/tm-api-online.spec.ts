@@ -93,6 +93,34 @@ describe('TmApiOnline', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('probes at once when asked, past the worker, and counts the result as a call would', async () => {
+    const { host, online } = setUp();
+    const reached = online.reach();
+    expect(probes(host)).toEqual(['/health/live']);
+    expect(host.last().init).toMatchObject({ cache: 'no-store', headers: { 'ngsw-bypass': 'true' } });
+    host.last().fail();
+    expect(await reached).toBe(false);
+    expect(online.online()).toBe(false);
+
+    // The outage's own probe follows 5 s later; asked again before then, an error status ends it, but is no success.
+    const again = online.reach();
+    host.last().answer(tmAnswer(503));
+    expect(await again).toBe(false);
+    expect(online.online()).toBe(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(host.requests).toHaveLength(2);
+
+    // Only the route's own success is: a redirected answer, as a captive portal gives, is not.
+    const portal = online.reach();
+    const redirected = tmAnswer(200);
+    Object.defineProperty(redirected, 'redirected', { value: true });
+    host.last().answer(redirected);
+    expect(await portal).toBe(false);
+    const live = online.reach();
+    host.last().answer(tmAnswer(200));
+    expect(await live).toBe(true);
+  });
+
   it('ends the outage at the next answer of any call', async () => {
     const { host, online } = setUp();
     online.failed();
