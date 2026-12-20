@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-573 — Triage of scheduled nightly 50601784934; PC-FB38 opened for the warm-up stall (2026-12-20)
+
+- The trampoline's scheduled nightly 50601784934 ran on platform-core 20910c88 (code 4d83168b) while the machine was restarting. Every Linux job, dotnet, integration and the quarantine jobs were green: acme-e2e-quarantine and client-e2e-quarantine clean, the pivot scroll test 10 of 10, nightly.spec:117 passed on Windows (medians 385.6 and 524.8 ms). All four Windows acme-e2e legs went red, each on one retried test: dashboard-journeys:536 (shard 1) and hidden-leader-soak:45 (long leg), both warmUp's wait for the service worker to control the page missing 60 s; warm-launch:862 (shard 2, the new report's studio never listed its fields in 15 s); keyboard-only:285 chromium-ar (shard 3, the import dialog stayed on its file step 5 s after setFiles).
+- The warm-up stall is PC-F253's row, which waited for CI evidence: it now has four CI sightings across Linux and Windows (also pc/PC-FB35 dispatch 50566301434 and older nightly 50258697605), so it is acted on. PC-FB38 opens in pc-2 with PC-F253 (root-cause the worker not controlling the page; no timeout lengthening) and the two first sightings as PC-F276 and PC-F277, which may be the same load family and are cheaper to judge alongside it than to watch apart. Three items, below D-517's five, because no other row is actionable.
+- PC-FB37 integrated meanwhile (c12f57a1, CI 50654021148 green, no CI fixes); its integrate-head dispatch 50656689565 is the D-553 gate. PC-FB38 follows it in the merge train (D-552). No sighting of PC-F158, F203, F246, F255, F257, F264, F269, F273 or F275.
+
 ## D-572 — Triage of manual nightly 50569767456, after PC-FB35 landed; PC-FB37 opened (2026-12-19)
 
 - Manual nightly 50569767456 (D-567) on platform-core de817d0b (code 4d83168b, PC-FB35 landed): every job green except two. acme-e2e-windows shard 1 failed only nightly.spec:117, on both attempts (warm-launch medians 667.4 and 600.4 ms against 600; Linux's was 505.9 ms): PC-F263 (a), waiting for Ahmad's ruling. Linux acme-e2e had one retried test, admin-feedback.spec:28 on chromium-ar (filter popup in frame 2 against 1).
