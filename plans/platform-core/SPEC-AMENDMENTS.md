@@ -44,6 +44,7 @@ The exclusions at the end record what the sweep judged owes no spec edit, and wh
 | 0034 §12.9, §13 | In create mode the title row holds a disabled Preview beside Save and Cancel from the first frame, until the studio's own Preview takes its place. On the edit page Share is likewise held from the first frame and never removed: disabled until the record and model load, then disabled with its reason when the user may not share (no shift for any user). | D-562 (PC-F256 b), D-564, PC-FB33 R1-2 | PC-FB33 |
 | 0024 §12 (Appendix A) | The levels after PC-FB30's savings: Acme initialJs warn 244, corePrimaryFirstFrame 56, @tellma/core ceiling and cap 57.5 (the measured figure rounded up to the next 0.5 KB); the new lazy @tellma/core/details back-navigation chunk is budgeted at 0.5 KB. | D-562, D-564 | PC-FB33 |
 | 0025 §7.2 step 2, §5.3 step 3 | On election the leader revalidates the tenant document only when no sync sent since the page last loaded or returned (and stamped no later than now) is stored; when one is in flight, the election's call waits for it instead of forcing a second sync, and is dated at the page's last return rather than at the call. This completes PC-108's deviation 3, which had no row; the refresher's public contract is unchanged. | PC-FB34 deviation 1 (PC-F268), PC-108 dev 3 | PC-FB34 |
+| 0010 §C.11, §C.15 | The `./grid-editing` preload: still started at idle once a grid is editable, and also started at once, if still waiting, by a press inside the grid or focus arriving in it, so a busy page's first key does not wait for an idle moment before the code is fetched | D-574 | PC-F275 (done) |
 
 ## Swept from decisions before 2026-12-17 (D-551)
 
@@ -644,10 +645,13 @@ whether that row is an edit or a fix item; those rows are listed after each ques
 
 - **D-192 / D-194** (0018 §6.3; 0024 §13): Confirm that Development binds the e2e principals to seeded subjects instead of inviting them. Rows that wait on it: 0018 §6.3 (and 0024 §13)
 - **D-101 (PC-151)** (0023 §13; 0005 §16): Keep the keydown-to-paint exemption for date-range and date-time Alt+ArrowDown, or un-defer the popup? Rows that wait on it: 0023 §13 ("Instant feedback")
+- **D-574 (PC-F263 (a))** (0025 warm launch; 0024's CPU multiplier): nightly.spec:117's warm launch at 4x CPU slowdown has a 600 ms bound (300 x 2). Since the median was first printed, Windows failed both attempts twice (nightlies 50528813461, medians 760.8 and 764.7 ms, and 50569767456, 667.4 and 600.4 ms) and passed only on retry twice (600.8 and 643.0 ms first); other Windows runs land near 400-525 ms, and Linux stays under about 510 ms. Give Windows its own multiplier, take a launch-CPU performance item, or amend the bound? Rows that wait on it: none
+- **D-574 (PC-F267)** (0024 long-task rule; 0034 the pivot): the large-cube scroll test passes 10 of 10 on the runners' quarantine job every night but saw a 51 ms long task once in the full client run, and 54 ms locally after PC-FB37's cheaper cells. Lift the quarantine on the runners' evidence, or hold it for a deeper change? Rows that wait on it: none
 
 ### Other
 
 - **D-525 (6)** (0028 §4.1; 0021): With Acme's assign cap gone, is a product cap or a digest email wanted? Rows that wait on it: none
+- **D-574 (PC-F274)** (0023 §2 reserved space; 0035 §18 zero shift; 0028 §10.5 relative times): a relative time that gains a digit ("9m ago" to "10m ago") shifts its end-aligned row: the home tile 6.86 px (measured), the bell and tray rows about 6.9 px (estimated); start-aligned lines do not move. Reserve the width, align the times to the start, accept the shift, or another option from the PC-FB35 review? Rows that wait on it: none
 
 ## Answered since
 

@@ -271,6 +271,25 @@ function pointerPress(target: Element): void {
   target.dispatchEvent(new PointerEvent('pointerup', init));
 }
 
+/**
+ * A finger landing on `target`: the pointerdown alone, as a touch press
+ * sends it before its click, so no focus has moved yet.
+ */
+function touchDown(target: Element): void {
+  const rect = target.getBoundingClientRect();
+  target.dispatchEvent(
+    new PointerEvent('pointerdown', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      pointerType: 'touch',
+      isPrimary: true,
+      clientX: rect.x + rect.width / 2,
+      clientY: rect.y + rect.height / 2,
+    }),
+  );
+}
+
 /** The dblclick event alone, at the centre of `target`. */
 function dblclickOnly(target: Element): void {
   const rect = target.getBoundingClientRect();
@@ -423,6 +442,61 @@ describe('tm-grid on-demand editing code', () => {
     fixture.componentInstance.readonly.set(false);
     await stable(fixture);
     expect(loader.calls()).toBe(1);
+  });
+
+  // A busy page can hold its idle callbacks back past the user's first key;
+  // a press in the grid, or focus arriving in it, starts the waiting preload.
+  // The press is a finger's, before its click: it moves no focus, so it
+  // starts the preload on its own, apart from the focus that may follow.
+  for (const reach of ['press', 'focus'] as const) {
+    it(`a ${reach} in the grid starts the preload still waiting for idle, once`, async () => {
+      // The browser stays busy: no idle callback ever runs.
+      const idle = vi.spyOn(window, 'requestIdleCallback').mockReturnValue(1);
+      try {
+        const loader = countingLoader();
+        const fixture = create(EditHost, loader.load);
+        await settle(fixture);
+        expect(idle).toHaveBeenCalled();
+        expect(loader.calls()).toBe(0);
+        const scroller = scrollerOf(fixture);
+
+        if (reach === 'press') {
+          touchDown(cellAt(scroller, 1, 0));
+          expect(scroller.contains(document.activeElement)).toBe(false);
+        } else {
+          scroller.focus();
+        }
+        expect(loader.calls()).toBe(1);
+        await stable(fixture);
+        expect(
+          (fixture.nativeElement as HTMLElement).querySelector('tm-grid-status-bar'),
+        ).not.toBeNull();
+
+        // The code is in place: further presses and focus ask for nothing.
+        byId(fixture, 'outside-input').focus();
+        pointerPress(cellAt(scroller, 2, 0));
+        scroller.focus();
+        await stable(fixture);
+        expect(loader.calls()).toBe(1);
+      } finally {
+        idle.mockRestore();
+      }
+    });
+  }
+
+  it('a press outside the grid leaves its preload waiting for idle', async () => {
+    const idle = vi.spyOn(window, 'requestIdleCallback').mockReturnValue(1);
+    try {
+      const loader = countingLoader();
+      const fixture = create(EditHost, loader.load);
+      await settle(fixture);
+      pointerPress(byId(fixture, 'outside-save'));
+      byId(fixture, 'outside-input').focus();
+      await settle(fixture);
+      expect(loader.calls()).toBe(0);
+    } finally {
+      idle.mockRestore();
+    }
   });
 
   it('a key typed while the code loads opens a focused draft input; the editor takes over its text and caret', async () => {

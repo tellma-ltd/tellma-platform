@@ -314,6 +314,38 @@ function laneAxis<K>(
   };
 }
 
+/**
+ * Whether a cell's text is cut short. A label clips itself as a scroll
+ * container, so its scroll width passes its box once its text is cut. The
+ * cell clips the rest with `overflow: clip`, which makes it no scroll
+ * container (one per cell made every scroll frame dearer), and an engine
+ * may then report no scroll width past its box (Firefox reports none), so
+ * a header's content row is read by its own scroll width, and a value's
+ * text is set in the probe: styled like a value cell, padding and rule
+ * included, and given the cell's weight, the probe's box is the width the
+ * text needs uncut. Both boxes are read as fractional rects in the same
+ * geometry, so a value that fits by a fraction of a pixel stays uncut, and
+ * one short by a fraction is cut, at any zoom.
+ */
+function isCut(cell: HTMLElement, probe: HTMLElement): boolean {
+  const label = cell.querySelector<HTMLElement>('.tm-pivot__label');
+  if (label !== null) {
+    return label.scrollWidth > label.clientWidth;
+  }
+  const content = cell.querySelector<HTMLElement>('.tm-pivot__content');
+  if (content !== null) {
+    return content.scrollWidth > content.clientWidth;
+  }
+  // A value cell holds its text alone (none when empty, which fits).
+  probe.style.fontWeight = getComputedStyle(cell).fontWeight;
+  probe.textContent = cell.textContent;
+  const needed = probe.getBoundingClientRect().width;
+  probe.textContent = '';
+  probe.style.fontWeight = '';
+  // A hundredth of a pixel absorbs rounding in the rects alone.
+  return needed > cell.getBoundingClientRect().width + 0.01;
+}
+
 /** Reads a px length custom property, or the fallback. */
 function cssPx(style: CSSStyleDeclaration, name: string, fallback: number): number {
   const value = Number.parseFloat(style.getPropertyValue(name));
@@ -1823,8 +1855,7 @@ export class TmPivot {
    */
   private attachTooltip(element: HTMLElement, pointer: PointerEvent | null): ɵTmTooltipController | null {
     const refused = element.classList.contains('tm-pivot__value--refused');
-    const cutElement = element.querySelector<HTMLElement>('.tm-pivot__label') ?? element;
-    const cut = cutElement.scrollWidth > cutElement.clientWidth;
+    const cut = isCut(element, this.probe().nativeElement);
     const full = (element.textContent ?? '').replace(/\s+/g, ' ').trim();
     const refusal = refused ? untracked(this.translate('pivot.notActivatable')) : null;
     const text = refusal !== null ? (cut ? `${full}\n${refusal}` : refusal) : cut ? full : null;
