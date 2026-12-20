@@ -214,8 +214,10 @@ type TmSettingView =
       color: var(--text-secondary);
     }
 
+    /* The hint sits close under its value box, as tm-form-field's does, so Edit moves nothing below it. */
     .tm-setting-field__hint {
       margin: 0;
+      margin-block-start: calc(var(--space-1) / 2 - var(--tm-setting-field-label-gap));
       color: var(--text-secondary);
       font-size: var(--field-hint-font-size);
       line-height: var(--leading-snug);

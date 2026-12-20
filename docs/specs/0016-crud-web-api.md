@@ -1400,7 +1400,7 @@ interface an exception could implement:
 | `TenantStateException(Code, Detail)` | 409 | the `Code`: `tenant-registration-refused`, `tenant-illegal-transition`, `tenant-location-refused` | `detail` is `Detail` verbatim |
 | `CountMismatchException(Expected, Actual)` | 409 | `count-mismatch` | `arguments.expected`, `arguments.actual` |
 | `LimitExceededException(Limit, Actual, Maximum)` | 413 | `limit-exceeded` | `arguments.limit` (a `LimitNames` value of spec 0015 §14.1, or a feature's code), `.actual`, `.maximum` |
-| `ValidationException(Errors)` | 422 | `validation` | `errors[]` (§7.3) |
+| `ValidationException(Errors)` | 422 | `validation` | `errors[]` (§7.3); `arguments.scope`: `fields` when an error's path names a property, else `records` (each error refuses a row, a target or the request as a whole), which the title and detail select on |
 | `ImportException(Errors, TotalErrors, CommittedRowRanges)` | 422 | `validation` | `errors[]` items carrying `sheet`, `row`, `column`, `header`, `property`, `code`, `arguments` (§7.3); `errorDetails.totalErrors`, `errorDetails.committedRowRanges` |
 | `BlobRejectedException(Code, Arguments)` | by code: 413 `Blob.TooLarge`, 415 `Blob.UnsupportedType`, 404 `Blob.UnknownKind`, 411 `Blob.LengthRequired`, 422 otherwise | `blob-rejected` | `errors[]` with `path = "body"` and the blob code |
 | `PartialFailureException(Code, Results, Failed)` | 502 | `partial-failure` | `errorDetails.results` (the partial results), `errorDetails.failed[]` |

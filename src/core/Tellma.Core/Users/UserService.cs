@@ -8,6 +8,7 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Access;
+using Tellma.Core.Crud.Details;
 
 namespace Tellma.Core.Users
 {
@@ -184,14 +185,26 @@ namespace Tellma.Core.Users
             }
         }
 
-        /// <summary>Why a row refuses an ability: the system user refuses every one.</summary>
+        /// <summary>
+        ///     Why a row refuses an ability: the system user refuses every one, and the caller's own
+        ///     active row refuses its deactivation, which the access rules refuse too.
+        /// </summary>
         /// <param name="row">The row.</param>
         /// <param name="ability">The ability.</param>
         /// <returns>The reason's code, such as <c>Users.SystemUserImmutable</c>, whose resource is the code with <c>.</c> as <c>_</c>; or null.</returns>
         protected override string? RefuseOnRecord(TUser row, string ability)
         {
             ArgumentNullException.ThrowIfNull(row);
-            return row.Id == WellKnownIds.SystemUserId ? AccessCodes.SystemUserImmutable : base.RefuseOnRecord(row, ability);
+            if (row.Id == WellKnownIds.SystemUserId)
+            {
+                return AccessCodes.SystemUserImmutable;
+            }
+
+            // The activation ability is both directions: an active row's is Deactivate, which a caller may not do to themselves.
+            bool own = row.Id == _dependencies.Accessor.Current.UserId;
+            return own && row.IsActive && string.Equals(ability, RecordAbilities.Activate, StringComparison.Ordinal)
+                ? AccessCodes.CannotDeactivateSelf
+                : base.RefuseOnRecord(row, ability);
         }
 
         /// <summary>The invite's rules for one target.</summary>

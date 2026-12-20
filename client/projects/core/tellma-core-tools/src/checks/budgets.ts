@@ -203,7 +203,13 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // the shared rule): the search entry point went from 31.45 to 31.99 KB,
   // and the fixture's build measured the route at 120.11. The level is that
   // measure rounded up to the next 0.5 KB.
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 120.5 },
+  // Raised to 121 KB by the product owner on 2026-12-20 for the third round
+  // of human testing: enums shown as text unless a badge's tones are given,
+  // an empty picture's image placeholder in the value view, inputs in the
+  // app's direction, hints close under their box and links themed by
+  // default. The fixture's build measured the route at 120.62 (120.11
+  // before). The level is that measure rounded up to the next 0.5 KB.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 121 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details
