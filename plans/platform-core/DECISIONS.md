@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-578 — Triage of manual nightly 50683391544, after PC-FB38 landed; PC-FB40 opened (2026-12-20)
+
+- Manual nightly 50683391544 (D-567) on platform-core f5e55694 (code 3f6e7e24, PC-FB38 landed): every job green except acme-e2e-windows shard 1, on one retried test, my-settings.spec:225 (chromium): after Edit on /2/me/profile, the ContactMobile input never appeared in 60 s. acme-e2e-quarantine 390 passed, 10 skipped; client-e2e-quarantine 10 of 10. nightly.spec:117 passed on Windows (median 540.2 ms). No warmUp controller stall on any leg: the first nightly evidence for PC-FB38's PC-F253 fix.
+- my-settings:225 is PC-F282's second sighting, on a second base and the other project, so it is acted on. PC-FB40 opens in pc-2 with PC-F282 and PC-F279 (signInAs's unblocked redirected landing, the only other actionable row). Two items, below D-517's five, because nothing else is actionable. PC-FB39 (pc-1, fix1) leads the merge train; PC-FB40 follows.
+- No sighting of PC-F158, F203, F246, F255, F257, F264, F269, F273, F275, F277, F280 or F281.
+
 ## D-577 — PC-FB38 lands; D-576's regression aside corrected (2026-12-20)
 
 - PC-FB38 (PC-F253, PC-F276, PC-F277) landed by fast-forward at 3f6e7e24 after CI 50676583825, with no CI fixes. PC-F253's warm-up stall had two harness causes and no product defect. PC-F276 is a product fix: the studio showed "You're offline" online when the Chromium chunk bug took the update service's own chunk. Its recovery reload now runs after a reachability probe; R1-1 added the probe in fix1. That goes beyond 0024 §4.4's register row, so a refining row is added. PC-F277 stays a watch, on LocalDB write-stall evidence. Sizes after the merge: initialJs 243.85 against the 244 warn line, @tellma/core 57.32.
