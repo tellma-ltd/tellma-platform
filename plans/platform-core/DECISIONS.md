@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-572 — Triage of manual nightly 50569767456, after PC-FB35 landed; PC-FB37 opened (2026-12-19)
+
+- Manual nightly 50569767456 (D-567) on platform-core de817d0b (code 4d83168b, PC-FB35 landed): every job green except two. acme-e2e-windows shard 1 failed only nightly.spec:117, on both attempts (warm-launch medians 667.4 and 600.4 ms against 600; Linux's was 505.9 ms): PC-F263 (a), waiting for Ahmad's ruling. Linux acme-e2e had one retried test, admin-feedback.spec:28 on chromium-ar (filter popup in frame 2 against 1).
+- admin-feedback:28 is PC-F275's second sighting in a row, on both projects across the two runs, and it was never seen before PC-FB35's fix1, which changed the details band's naming on the page the test drives. That is a likely regression, so it is acted on now rather than watched: PC-FB37 opens in pc-1 with PC-F275 (bisect 1f20b517, b1708ecd and head first; fix the product, not the bound) and PC-F267 (profile and cheapen the pivot's scroll frame, or bring the evidence for a ruling). Two items, below D-517's five, because no other row is actionable: the rest are watch rows, gated, or waiting for Ahmad.
+- acme-e2e-quarantine: 390 passed, 10 skipped. client-e2e-quarantine: the pivot scroll test 10 of 10. The SampleDataTests date fix holds (dotnet and integration jobs green on 2026-12-20 UTC). No sighting of PC-F158, F203, F246, F253, F255, F257, F264, F269 or F273.
+
 ## D-571 — PC-FB35 lands; its integrate-head dispatch had three retried tests outside the batch's fixes (2026-12-19)
 
 - PC-FB35 (PC-F252, F263 (b) and (c), F265, F270, F271) landed by fast-forward at 4d83168b after CI 50563728947. Its one integrate CI fix is test-only: SampleDataTests' sales-by-center pivot read the year of the latest invoice, and from 2026-12-20 UTC that is one of another test's lineless invoices in 2027, so the pivot was empty on every branch. It now reads the year of the latest invoice with lines; no product code, so no separate reviewer (PROCESS: only CI fixes that change product code need one).
