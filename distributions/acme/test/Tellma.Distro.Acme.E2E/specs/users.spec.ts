@@ -240,7 +240,9 @@ test.describe('users', () => {
     await expect(menu).toBeVisible();
     const deactivate = menu.locator('.tm-menu__item').filter({ hasText: words.deactivate });
     await expect(deactivate).toHaveAttribute('aria-disabled', 'true');
-    await expect(deactivate.locator('.tm-menu__description')).toHaveText(words.cannotDeactivateSelf);
+    await expect(deactivate.locator('.tm-menu__description')).toHaveText(
+      words.cannotDeactivateSelf,
+    );
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
   });
