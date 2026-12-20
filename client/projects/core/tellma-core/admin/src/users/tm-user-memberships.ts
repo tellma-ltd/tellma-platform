@@ -69,8 +69,8 @@ const MAX_ROWS = 12;
 /** The longest wait a timer takes; a boundary further out is waited for in steps. */
 const LONGEST_WAIT = 86_400_000;
 
-/** The window editor's pane. */
-const POPUP: TmGridEditorPopup = { minWidth: 360 };
+/** The window editor's pane: wide enough for Ends' durations on one line, in English and in Arabic, with no scrolling. */
+const POPUP: TmGridEditorPopup = { minWidth: 440 };
 
 /** The editing entry point's editable columns, once loaded. */
 type TmEditableColumnFor = typeof import('@tellma/core/entity-editing').tmEditableGridColumnFor;
@@ -196,10 +196,18 @@ function startOf(row: unknown): string | null {
       color: var(--text-secondary);
     }
 
+    /* The hint under the grid, with the room the fields have from the card's edges. */
     .tm-user-memberships__hint {
-      margin: var(--space-2) 0 0;
+      margin: 0;
+      padding: var(--space-3) var(--space-8);
       color: var(--text-secondary);
       font-size: var(--text-sm);
+    }
+
+    @container (width < 576px) {
+      .tm-user-memberships__hint {
+        padding: var(--space-2) var(--card-body-padding);
+      }
     }
 
     /* The edit side's failed load, over the grid's status band: the message in the error colour, then Try again. */

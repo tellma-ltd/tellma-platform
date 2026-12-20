@@ -53,6 +53,8 @@ interface TmTestField {
   readonly property: TmValueDescriptor | TmPropertyDescriptor | TmNavigationDescriptor;
   /** The starting value. */
   readonly value: unknown;
+  /** An enum's values the editor does not offer. */
+  readonly omit?: readonly string[];
 }
 
 /** The fields under test, set before the host is created. */
@@ -68,7 +70,7 @@ let creating = false;
   template: `
     @for (entry of fields; track entry.name) {
       <tm-form-field [label]="entry.name" [attr.data-testid]="entry.name">
-        <tm-value-editor [property]="entry.property" [field]="fieldOf(entry.name)" [create]="create" [path]="entry.name" />
+        <tm-value-editor [property]="entry.property" [field]="fieldOf(entry.name)" [create]="create" [path]="entry.name" [omitValues]="entry.omit ?? []" />
       </tm-form-field>
     }
   `,
@@ -227,9 +229,9 @@ describe('tm-value-editor', () => {
       expect(await (await formField(loader, 'code')).getLabelText()).toBe('code');
     });
 
-    it('edits a slot in its content direction', async () => {
+    it("edits a slot in the app's direction, not its content's", async () => {
       const { fixture } = await start((entities) => [{ name: 'name2', property: entities.get('acme.Customer').property('Name2')!, value: 'أكمي' }]);
-      expect((fixture.nativeElement.querySelector('[data-testid="name2"] input') as HTMLInputElement).dir).toBe('rtl');
+      expect((fixture.nativeElement.querySelector('[data-testid="name2"] input') as HTMLInputElement).dir).toBe('');
     });
 
     it('edits an integer as a number', async () => {
@@ -315,6 +317,23 @@ describe('tm-value-editor', () => {
       expect(host.model()['active']).toBe(true);
       const due = await inField(loader, 'due', TmDatePickerHarness);
       expect(await due.getText()).not.toBe('');
+    });
+
+    it('offers no omitted enum value, unless the field already holds it', async () => {
+      const property = (entities: TmEntities): TmPropertyDescriptor => entities.get('acme.Customer').property('CustomerType')!;
+      const { loader } = await start((entities) => [
+        { name: 'fresh', property: property(entities), value: 'Retail', omit: ['wholesale-trade'] },
+        { name: 'held', property: property(entities), value: 'wholesale-trade', omit: ['wholesale-trade'] },
+      ]);
+      const texts = async (name: string): Promise<string[]> => {
+        const select = await inField(loader, name, TmSelectHarness);
+        await select.open();
+        const options = await Promise.all((await select.getOptions()).map((option) => option.getText()));
+        await select.close();
+        return options;
+      };
+      expect(await texts('fresh')).toEqual(['Retail']);
+      expect(await texts('held')).toHaveLength(2);
     });
 
     it('edits an enum in a select, in the enum’s order, and a list of them in a multi-select', async () => {

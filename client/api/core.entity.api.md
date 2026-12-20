@@ -315,12 +315,14 @@ export class TmValue {
     constructor();
     protected readonly asIs: (src: string) => string;
     protected readonly checkIcon: lucide.IconNode;
+    protected readonly imageIcon: lucide.IconNode;
     readonly property: InputSignal<TmColumnPlan | TmPathResolution | TmValueDescriptor>;
     protected readonly size: i0.Signal<number>;
     readonly surface: InputSignal<TmValueStyle>;
+    readonly tones: InputSignal<TmBadgeTones | null>;
     readonly value: InputSignal<unknown>;
     protected readonly view: i0.Signal<TmValueView>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmValue, "tm-value", never, { "property": { "alias": "property"; "required": true; "isSignal": true; }; "value": { "alias": "value"; "required": false; "isSignal": true; }; "surface": { "alias": "surface"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmValue, "tm-value", never, { "property": { "alias": "property"; "required": true; "isSignal": true; }; "value": { "alias": "value"; "required": false; "isSignal": true; }; "surface": { "alias": "surface"; "required": false; "isSignal": true; }; "tones": { "alias": "tones"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmValue, never>;
 }
 

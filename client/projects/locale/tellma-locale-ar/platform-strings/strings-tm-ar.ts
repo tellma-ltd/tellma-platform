@@ -160,6 +160,7 @@ export const TM_STRINGS_AR: TmStringTree = {
     yes: 'نعم',
     no: 'لا',
     file: 'ملف',
+    noImage: 'لا توجد صورة',
     chooseFile: `${imperative('اختر', 'اختاري')} ملفًا`,
     fileTooLarge: 'هذا الملف كبير جدًا. الحد الأقصى هو {max}.',
     fileType: 'هذا النوع من الملفات غير مقبول.',

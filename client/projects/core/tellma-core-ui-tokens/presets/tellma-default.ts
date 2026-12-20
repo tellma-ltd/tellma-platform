@@ -511,13 +511,14 @@ export const tmTokensDefault: TmTokens = {
       spinnerSize: '20px',
     },
     // tm-card: a framed block under an optional heading. Card fill, a
-    // hairline, radius md, no shadow. The header is a 33px band (8px
+    // subtle hairline (the page header's bottom line's), radius md, no
+    // shadow. The header is a 33px band (8px
     // padding around a 17px line of 13px semibold text), or 51px with the
     // 18px subtitle line, whatever the card holds. The error dot sits in a
     // box every card with `invalid` bound reserves.
     card: {
       bg: '{surface.card}',
-      border: '{border.default}',
+      border: '{border.subtle}',
       radius: '{radius.md}',
       headerPaddingX: '11px',
       headerPaddingY: '8px',

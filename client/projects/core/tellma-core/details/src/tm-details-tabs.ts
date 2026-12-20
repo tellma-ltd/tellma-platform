@@ -162,14 +162,19 @@ export class TmDetailsTab {
     }
 
     .tm-details-tabs__label {
+      position: relative;
       display: inline-flex;
       align-items: center;
       gap: var(--space-1);
     }
 
-    /* The error dot's reserved box: painted only while the tab holds an error, so it never moves the label. */
+    /* The error dot: past the label's end, in the tab's own padding, so the label sits centred in its tab and the
+       dot moves nothing when it shows. It is painted only while the tab holds an error. */
     .tm-details-tabs__dot {
-      flex: none;
+      position: absolute;
+      inset-block-start: 50%;
+      inset-inline-start: calc(100% + var(--space-1));
+      translate: 0 -50%;
       inline-size: var(--card-dot-size);
       block-size: var(--card-dot-size);
       border-radius: var(--radius-full);

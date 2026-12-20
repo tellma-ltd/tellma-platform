@@ -140,7 +140,6 @@ export class TmValueEditor {
     protected readonly boolField: _angular_core.Signal<FieldTree<boolean>>;
     protected readonly chooseLabel: _angular_core.Signal<string>;
     protected clear(): void;
-    protected readonly contentDir: _angular_core.Signal<"ltr" | "rtl" | null>;
     protected readonly control: ɵTmFormFieldDelegate;
     readonly create: InputSignalWithTransform<boolean, unknown>;
     protected readonly dateField: _angular_core.Signal<FieldTree<string | null>>;
@@ -154,11 +153,13 @@ export class TmValueEditor {
     protected readonly fileLabel: _angular_core.Signal<string | null>;
     protected readonly idField: _angular_core.Signal<FieldTree<TmId | null>>;
     protected readonly idsField: _angular_core.Signal<FieldTree<readonly TmId[]>>;
-    protected readonly imageSize = 72;
+    readonly imageHeight: InputSignal<number>;
+    readonly imageWidth: InputSignal<number>;
     protected readonly kind: _angular_core.Signal<ɵTmEditorKind>;
     protected readonly maxLength: _angular_core.Signal<number | null>;
     protected readonly minScale: _angular_core.Signal<number>;
     protected readonly numberField: _angular_core.Signal<FieldTree<number | null>>;
+    readonly omitValues: InputSignal<readonly string[]>;
     protected onFiles(selection: TmFileSelection): void;
     protected onImage(edit: TmImageEdit | null): Promise<void>;
     protected readonly options: _angular_core.Signal<{
@@ -181,7 +182,7 @@ export class TmValueEditor {
     protected readonly textField: _angular_core.Signal<FieldTree<string>>;
     protected readonly uploading: _angular_core.WritableSignal<boolean>;
     protected readonly writable: _angular_core.Signal<boolean>;
-    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmValueEditor, "tm-value-editor", never, { "property": { "alias": "property"; "required": true; "isSignal": true; }; "field": { "alias": "field"; "required": true; "isSignal": true; }; "path": { "alias": "path"; "required": false; "isSignal": true; }; "create": { "alias": "create"; "required": false; "isSignal": true; }; "blob": { "alias": "blob"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmValueEditor, "tm-value-editor", never, { "property": { "alias": "property"; "required": true; "isSignal": true; }; "field": { "alias": "field"; "required": true; "isSignal": true; }; "path": { "alias": "path"; "required": false; "isSignal": true; }; "create": { "alias": "create"; "required": false; "isSignal": true; }; "blob": { "alias": "blob"; "required": false; "isSignal": true; }; "imageWidth": { "alias": "imageWidth"; "required": false; "isSignal": true; }; "imageHeight": { "alias": "imageHeight"; "required": false; "isSignal": true; }; "omitValues": { "alias": "omitValues"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmValueEditor, never>;
 }
 

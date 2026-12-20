@@ -144,7 +144,6 @@ describe('a role membership window', () => {
     it.each([
       ['1h', '2026-11-20T10:07:00+03:00'],
       ['4h', '2026-11-20T13:07:00+03:00'],
-      ['8h', '2026-11-20T17:07:00+03:00'],
       ['1d', '2026-11-21T09:07:00+03:00'],
       ['1w', '2026-11-27T09:07:00+03:00'],
     ] as const)('writes the %s duration after a Now start', (end, endsAt) => {

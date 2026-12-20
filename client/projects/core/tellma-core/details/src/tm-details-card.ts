@@ -63,7 +63,10 @@ import { TM_DETAILS_SCOPE, TmDetailsScope } from './tm-details-scope';
     '[class.tm-details-card--half]': "width() === 'half'",
   },
   styles: `
+    /* The card declares how wide its field grid may grow, so a page can set another width on the card. */
     .tm-details-card {
+      --tm-details-fields-max-width: 960px;
+
       display: block;
       min-inline-size: 0;
     }
@@ -77,12 +80,21 @@ import { TM_DETAILS_SCOPE, TmDetailsScope } from './tm-details-scope';
       overflow: auto;
     }
 
-    /* The field grid: 10 × 18 px gaps and the card's body padding. */
+    /* The field grid: 10 × 18 px gaps and the card's body padding; from sm, 24 px above and below and 32 px at
+       the sides, so a notice over the band's top never covers the first labels. Its columns stop widening at
+       the card's --tm-details-fields-max-width (960 px for both), so a wide monitor does not stretch a label from its value. */
     .tm-details-card__grid {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       gap: 10px 18px;
+      max-inline-size: var(--tm-details-fields-max-width);
       padding: var(--card-body-padding);
+    }
+
+    @container (width >= 576px) {
+      .tm-details-card__grid {
+        padding: var(--space-6) var(--space-8);
+      }
     }
 
     .tm-details-card__grid:empty {
@@ -127,6 +139,28 @@ import { TM_DETAILS_SCOPE, TmDetailsScope } from './tm-details-scope';
 
     .tm-details-card__grid:empty + tm-details-tabs {
       border-block-start: none;
+    }
+
+    /* A tab's panel starts under the tab strip's line, and clips what reaches past its edges. The shown panel is a
+       block formatting context, so a margin that pulls its first box up is clipped, not collapsed through it. */
+    .tm-details-card tm-details-tabs .tm-tab-group__panel {
+      padding-block-start: 0;
+      overflow: clip;
+    }
+
+    .tm-details-card tm-details-tabs .tm-tab-group__panel:not([inert]) {
+      display: flow-root;
+    }
+
+    /* A grid in a tab fills the panel: square corners, and its top and side borders pushed under the strip's line
+       and the card's edges, where the panel clips them, so no line is drawn twice. Its bottom border stays, over
+       what follows it. */
+    .tm-details-card .tm-tab-group__panel tm-grid.tm-grid {
+      --tm-grid-radius: 0;
+
+      margin-block-start: calc(-1 * var(--border-width));
+      margin-inline: calc(-1 * var(--border-width));
+      block-size: calc(100% + var(--border-width));
     }
   `,
   template: `

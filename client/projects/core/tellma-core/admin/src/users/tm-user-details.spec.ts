@@ -11,7 +11,7 @@ import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { TmApiError, type TmJsonObject, TmPageContexts, type TmSecurableMetadata } from '@tellma/core';
-import { ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
+import { TmDetailsKit, TmFieldGroup, ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
 import { TmEntityActions, type TmEntityActionOutcome } from '@tellma/core/entity';
 import { type TmFakeApiCall, type TmFakeDetails, TmFieldHarness, TmMembershipsHarness, tmFakeDetails } from '@tellma/core-testing';
 import { TM_NOW } from '@tellma/core-ui';
@@ -84,6 +84,16 @@ class TmTestUserHost {
   /** The record's injector. */
   readonly injector = input.required<Injector>();
 }
+
+/** A layout of Kind, an enum the declaration leaves as text, and State, which it lists among its badges. */
+@Component({
+  selector: 'tm-test-user-enums',
+  imports: [TmDetailsKit],
+  hostDirectives: [TmFieldGroup],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<tm-field path="Kind" /><tm-field path="State" />`,
+})
+class TmTestUserEnums {}
 
 /** What a spec drives once the layout renders. */
 interface TmTestRendered {
@@ -226,7 +236,7 @@ describe('the user page', () => {
   }
 
   describe('the layout', () => {
-    it('puts the Roles, Sign-in and Access tabs inside the card, below the fields', async () => {
+    it('puts the Roles, Sign-in, Access and Signature tabs inside the card, below the fields', async () => {
       await start();
       const rendered = await render();
       const card: HTMLElement = rendered.fixture.nativeElement.querySelector('tm-details-card');
@@ -234,7 +244,7 @@ describe('the user page', () => {
       expect(card.querySelector('tm-user-tabs tm-details-tabs')).not.toBeNull();
       const tabs = await rendered.loader.getHarness(TmTabGroupHarness);
       const labels = await Promise.all((await tabs.getTabs()).map((tab) => tab.getLabel()));
-      expect(labels.slice(1).map((label) => label.trim())).toEqual(['Sign-in', 'Access']);
+      expect(labels.slice(1).map((label) => label.trim())).toEqual(['Sign-in', 'Access', 'Signature']);
       expect(await (await tabs.getSelectedTab())!.getLabel()).toBe(labels[0]);
     });
 
@@ -246,50 +256,75 @@ describe('the user page', () => {
       expect(labels.map((label) => label.trim())).not.toContain('Access');
     });
 
-    it("shows a person's contact, locale and signature fields, the email locked once invited", async () => {
+    it("shows a person's contact and locale fields, the signature in its own tab, the email locked once invited", async () => {
       await start();
       const rendered = await render();
-      const paths = await Promise.all((await rendered.loader.getAllHarnesses(TmFieldHarness)).map((field) => field.getPath()));
-      expect(paths).toEqual(
-        expect.arrayContaining(['ImageId', 'Name', 'Kind', 'Email', 'ContactEmail', 'ContactMobile', 'Gender', 'PreferredLanguage', 'PreferredDigits', 'SignatureId']),
-      );
+      const paths = async (): Promise<string[]> => Promise.all((await rendered.loader.getAllHarnesses(TmFieldHarness)).map((field) => field.getPath()));
+      const fields = await paths();
+      expect(fields.slice(0, 3)).toEqual(['Name', 'ImageId', 'Kind']);
+      expect(fields).toEqual(expect.arrayContaining(['Email', 'ContactEmail', 'ContactMobile', 'Gender', 'PreferredLanguage', 'PreferredDigits']));
+      expect(fields).not.toContain('SignatureId');
+      await (await rendered.loader.getHarness(TmTabGroupHarness)).selectTab('Signature');
+      expect(await paths()).toContain('SignatureId');
       await edit(rendered);
       const email = await rendered.loader.getHarness(TmFieldHarness.with({ path: 'Email' }));
       expect(await email.isLocked()).toBe(true);
       expect(await email.getHint()).toBe("Sign-in email. It can't change after the invitation is sent.");
     });
 
-    it('shows a service account its image, name and kind only', async () => {
+    it('shows a service account its name, image and kind only, and no Signature tab', async () => {
       await start();
       const rendered = await render(user({ kind: 'Service', state: null, email: null, subject: 'svc-7' }));
       const paths = await Promise.all((await rendered.loader.getAllHarnesses(TmFieldHarness)).map((field) => field.getPath()));
       // The audit card's fields follow the user's own.
-      expect(paths.filter((path) => !/^(Created|Modified)/u.test(path))).toEqual(['ImageId', 'Name', 'Kind']);
+      expect(paths.filter((path) => !/^(Created|Modified)/u.test(path))).toEqual(['Name', 'ImageId', 'Kind']);
+      const labels = await Promise.all((await (await rendered.loader.getHarness(TmTabGroupHarness)).getTabs()).map((tab) => tab.getLabel()));
+      expect(labels.map((label) => label.trim())).not.toContain('Signature');
     });
 
-    it('shows an empty signature as a dash on no paper', async () => {
+    it('shows an empty signature as a dash on its empty 480 by 220 paper', async () => {
       await start();
       const rendered = await render();
+      await (await rendered.loader.getHarness(TmTabGroupHarness)).selectTab('Signature');
       const signature: HTMLElement = rendered.fixture.nativeElement.querySelector('tm-signature-field');
-      expect(signature.querySelector('.tm-signature-field__paper')).toBeNull();
-      expect(signature.textContent).toContain('—');
+      const paper = signature.querySelector('.tm-signature-field__paper--empty') as HTMLElement;
+      expect(paper.textContent?.trim()).toBe('—');
+      // The paper is 480 wide, or as wide as the tab allows on a narrower screen.
+      const { width, height } = paper.getBoundingClientRect();
+      expect([width, height]).toEqual([Math.min(480, paper.parentElement!.clientWidth), 220]);
     });
 
-    it('draws a signature on its 240 by 80 paper, in the paper colour', async () => {
+    it('draws a signature on its 480 by 220 paper, in its own tab, in the paper colour', async () => {
       await start();
       const paper = 'rgb(1, 2, 3)';
       document.documentElement.style.setProperty('--surface-paper', paper);
       try {
         const rendered = await render(user({ signatureId: 31 }));
+        await (await rendered.loader.getHarness(TmTabGroupHarness)).selectTab('Signature');
         const box = rendered.fixture.nativeElement.querySelector('tm-signature-field .tm-signature-field__paper') as HTMLElement;
         expect(box.querySelector('img')!.getAttribute('src')).toBe('/17/blobs/user-signature/31');
         expect(box.querySelector('img')!.getAttribute('alt')).toBe('Signature');
         const { width, height } = box.getBoundingClientRect();
-        expect([width, height]).toEqual([240, 80]);
+        expect([width, height]).toEqual([Math.min(480, box.parentElement!.clientWidth), 220]);
         expect(getComputedStyle(box).backgroundColor).toBe(paper);
       } finally {
         document.documentElement.style.removeProperty('--surface-paper');
       }
+    });
+  });
+
+  describe('the enums', () => {
+    it('shows an enum as text, and one the declaration lists among its badges as a badge in its tone', async () => {
+      await start();
+      const rendered = await render(user({ state: 'Joined' }), TmTestUserEnums);
+      await tmSettleUntil(() => rendered.fixture.nativeElement.querySelector('[data-tm-field="State"] tm-badge') !== null, 'the state renders');
+      const kind: HTMLElement = rendered.fixture.nativeElement.querySelector('[data-tm-field="Kind"]');
+      expect(kind.querySelector('tm-badge')).toBeNull();
+      // The rig's string pack has no enum labels, so the label is its key: Individual's, as text.
+      expect(kind.querySelector('.tm-field__box')?.textContent?.trim()).toMatch(/Individual$/u);
+      const state: HTMLElement = rendered.fixture.nativeElement.querySelector('[data-tm-field="State"] tm-badge');
+      expect(state.textContent?.trim()).toMatch(/Joined$/u);
+      expect(state.getAttribute('data-tone')).toBe('success');
     });
   });
 

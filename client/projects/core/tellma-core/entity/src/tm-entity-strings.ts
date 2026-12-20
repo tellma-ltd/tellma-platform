@@ -23,6 +23,8 @@ export const ɵTM_VALUE_STRINGS_EN = {
   yes: 'Yes',
   no: 'No',
   file: 'File',
+  // An empty picture's placeholder, as assistive technology names it.
+  noImage: 'No picture',
   chooseFile: 'Choose a file',
   fileTooLarge: 'This file is too large. The limit is {max}.',
   fileType: "This type of file isn't accepted.",

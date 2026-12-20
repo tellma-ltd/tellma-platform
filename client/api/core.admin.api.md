@@ -332,6 +332,10 @@ export class TmSignatureField {
     constructor();
     protected readonly alt: i0.Signal<string>;
     readonly labelKey: InputSignal<string | undefined>;
+    protected readonly paper: {
+        readonly width: 480;
+        readonly height: 220;
+    };
     readonly path: InputSignal<string>;
     protected srcOf(value: unknown): string | null;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmSignatureField, "tm-signature-field", never, { "path": { "alias": "path"; "required": true; "isSignal": true; }; "labelKey": { "alias": "labelKey"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
@@ -366,6 +370,7 @@ export class TmUserFields {
     constructor();
     protected readonly emailLocked: i0.Signal<boolean>;
     protected readonly individual: i0.Signal<boolean>;
+    protected readonly systemOnly: readonly string[];
     static ɵcmp: i0.ɵɵComponentDeclaration<TmUserFields, "tm-user-fields", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmUserFields, never>;
 }
@@ -434,7 +439,7 @@ export class TmUserSignIn {
 export class TmUserStateBadge {
     constructor();
     protected readonly shown: i0.Signal<{
-        tone: _tellma_core_ui_badge.TmBadgeTone;
+        tone: _tellma_core_ui_types_tellma_core_ui_badge.TmBadgeTone;
         text: string;
     } | null>;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmUserStateBadge, "tm-user-state-badge", never, {}, {}, never, never, true, never>;
@@ -446,6 +451,7 @@ export class TmUserTabs {
     constructor();
     protected readonly canSeeAccess: i0.Signal<boolean>;
     protected readonly details: i1.TmDetailsContext<_tellma_core.TmJsonObject>;
+    protected readonly individual: i0.Signal<boolean>;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmUserTabs, "tm-user-tabs", never, {}, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmUserTabs, never>;
 }

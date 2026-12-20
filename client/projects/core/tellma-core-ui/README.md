@@ -95,7 +95,10 @@ package name from its one stylesheet):
   as a global sheet; skipping these leaves buttons, text/number/search
   inputs, description lists and drop targets unstyled. The
   authoritative list is `package.json`'s `"tellma".docs.globalStyles`, keyed
-  by the entry point that needs it.
+  by the entry point that needs it;
+- `styles/tm-link.css`, which puts every hyperlink on the theme (the link
+  ink at medium weight, underlined on hover) unless its component styles
+  it, so no link shows the browser's own blue.
 
 Icons draw from data, not from a font or a sprite. The library registers no
 icon names: register the ones the application uses once, importing each

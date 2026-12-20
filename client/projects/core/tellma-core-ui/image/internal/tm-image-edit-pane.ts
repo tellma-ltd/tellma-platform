@@ -121,8 +121,11 @@ export class ɵTmImageEditPane {
 
   /** Emits the normalized fit on every committed adjustment. */
   readonly fitCommitted = output<TmImageFit>();
-  /** The Done affordance — the host leaves the fitting state. */
-  readonly done = output<void>();
+  /**
+   * The Done affordance — the host leaves the fitting state. It carries the
+   * fit the pane shows, which the host keeps as the preview's crop.
+   */
+  readonly done = output<TmImageFit>();
 
   protected readonly maxZoom = MAX_ZOOM;
   /** The Done button's check, drawn at the pane's heavier stroke. */
@@ -341,12 +344,14 @@ export class ɵTmImageEditPane {
    * Done flushes any pending debounced adjustment BEFORE reporting —
    * wheel/keyboard tweaks inside the debounce window must not be
    * discarded with the pane (the keyboard path is the accessible one).
+   * It then reports the fit on show, so the host never falls back to an
+   * older one.
    */
   protected onDone(): void {
     if (this.commitTimer !== undefined) {
       this.commit();
     }
-    this.done.emit();
+    this.done.emit(this.currentFit());
   }
 
   // ---- internals ----

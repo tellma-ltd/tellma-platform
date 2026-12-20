@@ -80,7 +80,7 @@ export interface TmMembershipWindowWords {
 export type TmWindowStart = 'now' | 'at';
 
 /** How the editor's Ends is chosen: a duration after the start, or a date and time. */
-export type TmWindowEnd = '1h' | '4h' | '8h' | '1d' | '1w' | 'custom';
+export type TmWindowEnd = '1h' | '4h' | '1d' | '1w' | 'custom';
 
 /** The editor's choices. */
 export interface TmWindowDraft {
@@ -106,7 +106,6 @@ const HOUR = 60 * MINUTE;
 export const TM_WINDOW_DURATIONS: Readonly<Record<Exclude<TmWindowEnd, 'custom'>, number>> = {
   '1h': HOUR,
   '4h': 4 * HOUR,
-  '8h': 8 * HOUR,
   '1d': 24 * HOUR,
   '1w': 7 * 24 * HOUR,
 };

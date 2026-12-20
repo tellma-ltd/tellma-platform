@@ -217,7 +217,7 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
               <tm-skeleton class="tm-details__title-skeleton" width="14rem" />
           }
         </h1>
-        <!-- The badges, each in a box of its own: Active or Inactive, then Unsaved changes. -->
+        <!-- The badges, each in a box of its own: Active or Inactive, the layout's extras, then Unsaved changes. -->
         @if (activity(); as state) {
           <span tmPageTitleExtra class="tm-details__badge">
             @if (state === 'loading') {
@@ -229,15 +229,16 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
             }
           </span>
         }
+        <!-- The layout's title extras, after Active, each in a box of its own. -->
+        @for (extra of controller.record()?.titleExtras() ?? []; track extra) {
+          <span tmPageTitleExtra class="tm-details__badge"><ng-container [ngTemplateOutlet]="extra" /></span>
+        }
         @if (mode() !== 'view') {
-          <!-- Kept in edit and create mode and shown while dirty, so the first keystroke moves nothing. -->
+          <!-- Always the last badge, kept in edit and create mode and shown while dirty: its hidden box ends the row,
+               where it leaves no gap between badges, and the first keystroke moves nothing. -->
           <span tmPageTitleExtra class="tm-details__badge" [class.tm-details__badge--hidden]="!dirty()">
             <tm-badge tone="warning" dot>{{ text('unsaved') }}</tm-badge>
           </span>
-        }
-        <!-- The layout's title extras, after the badges, each in a box of its own. -->
-        @for (extra of controller.record()?.titleExtras() ?? []; track extra) {
-          <span tmPageTitleExtra class="tm-details__badge"><ng-container [ngTemplateOutlet]="extra" /></span>
         }
 
         <!-- The layout's header end leads the title row's end slot, its own elements the slot's items, so while it draws
@@ -430,6 +431,28 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       background: transparent;
     }
 
+    /* A compact header, as the search page's: its controls are all small, so each row is their height and the
+       padding is tighter, 84 px for both rows, the same height as the search page's; the toolbar's buttons and
+       the pager read at 12 px. */
+    .tm-details tm-page-header {
+      --tm-page-header-row-size: var(--field-height-sm);
+      --page-header-padding-y: var(--space-2);
+      --page-header-padding-narrow: var(--space-2) var(--page-header-padding-x);
+      --button-font-size-sm: var(--text-xs);
+    }
+
+    .tm-details tm-page-header tm-pager {
+      --field-font-size-sm: var(--text-xs);
+    }
+
+    /* The crumb reads as the list page's title, in its size and weight and at its place, so the entity's plural
+       label stays put from the list to a record. The selector outweighs the page header's own for its crumb link. */
+    .tm-details .tm-page-header [tmPageBack].tm-details__crumb {
+      font-size: var(--page-header-title-font-size);
+      font-weight: var(--weight-semibold);
+      line-height: var(--page-header-title-line-height);
+    }
+
     /* The title's placeholder sits on the title's line, so the h1 keeps one full line's height until the title lands. Its
        selector outweighs the skeleton's own encapsulated line display (its shape attribute and its host attribute), which
        would make the h1 as short as its bar. */
@@ -438,8 +461,11 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       vertical-align: middle;
     }
 
-    /* A badge's box keeps its place while its badge hides, so the title row never moves. */
-    .tm-details__badge {
+    /* A badge's box keeps its place while its badge hides, so the title row never moves. A layout's own element
+       in the box, such as a badge's component, is a flex box too, so its badge stands centred on the row as the
+       frame's own do rather than on a text line's baseline. */
+    .tm-details__badge,
+    .tm-details__badge > * {
       display: inline-flex;
       align-items: center;
     }
@@ -453,7 +479,15 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       display: contents;
     }
 
-    .tm-details__pager:empty {
+    /* The pager's place: a flex box, so the pager stands centred on the row beside Refresh rather than on a text
+       line's baseline. With no pager, or one that is not drawn, it is gone, gap and all, so Refresh ends the row. */
+    .tm-details__pager {
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .tm-details__pager:empty,
+    .tm-details__pager:has(> .tm-details-pager--hidden) {
       display: none;
     }
 

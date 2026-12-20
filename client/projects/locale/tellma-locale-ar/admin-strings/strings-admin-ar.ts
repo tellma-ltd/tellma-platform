@@ -242,7 +242,6 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       endTime: 'وقت الانتهاء',
       hour1: 'ساعة',
       hours4: '4 ساعات',
-      hours8: '8 ساعات',
       day1: 'يوم',
       week1: 'أسبوع',
       custom: 'مخصص',

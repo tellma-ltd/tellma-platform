@@ -390,13 +390,14 @@ describe('TmEntityPickers', () => {
       expect(pickers().binding('acme.Currency').itemLabelParts({ id: 1, code: 'USD' })).toEqual(['USD']);
     });
 
-    it('describes a tree’s rows by their parent, and shows one line for a target with nothing to describe', async () => {
+    it('shows one line, the display name, for a target that declares no description, a tree included', async () => {
       const rig = await tmEntityRig(SYSTEM);
-      rig.api.respond('centers/query', serve([{ id: 5, code: 'B-1', parent: { id: 1, code: 'B' } }]));
+      rig.api.respond('centers/query', serve([{ id: 5, code: 'B-1' }]));
       const centers = pickers().binding('gl.Center');
-      const { items } = (await centers.search('', new AbortController().signal)) as TmSearchPage;
-      expect(bodies(rig, 'centers/query')[0]!['select']).toBe('Id,Parent.Id,Parent.Code,Code');
-      expect(centers.itemDescription!(items[0]!)).toBe('B');
+      await centers.search('', new AbortController().signal);
+      // Neither the natural keys nor a tree's parent are read for a second line no one declared.
+      expect(bodies(rig, 'centers/query')[0]!['select']).not.toContain('Parent');
+      expect(centers.itemDescription).toBeUndefined();
       expect(pickers().binding('acme.Customer').itemDescription).toBeUndefined();
     });
 

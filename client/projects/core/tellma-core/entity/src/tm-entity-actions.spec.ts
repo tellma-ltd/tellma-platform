@@ -584,7 +584,7 @@ describe('TmEntityActions', () => {
       expect(callsTo(rig, 'customers/hold')[0]!.body).toEqual({ ids: [1], arguments: { notify: false } });
     });
 
-    it("labels a multilingual argument's twins by language, directs each input, and sends no twin beyond the tenant's languages", async () => {
+    it("labels a multilingual argument's twins by language, lays each input in the app's direction, and sends no twin beyond the tenant's languages", async () => {
       const { rig, actions } = await start(DECLARATIONS, { languages: 2, actions: [RETITLE] });
       rig.api.respond('customers/retitle', () => {
         throw invalid({ path: 'arguments.title2.text', code: 'Format', message: 'Not a valid title.' });
@@ -597,7 +597,7 @@ describe('TmEntityActions', () => {
       const fields = [...top().querySelectorAll('tm-form-field')];
       expect(fields.map((field) => field.querySelector('label')?.textContent?.trim() ?? field.textContent?.trim())).toEqual(['Title (En)', 'Title (ع)']);
       // The Arabic twin's input is right-to-left on an English page.
-      expect([...top().querySelectorAll('input')].map((input) => input.getAttribute('dir'))).toEqual(['ltr', 'rtl']);
+      expect([...top().querySelectorAll('input')].map((input) => input.getAttribute('dir'))).toEqual([null, null]);
 
       // The body carries the admitted slots only, and an error the form cannot place reads the twin's label.
       await click('Retitle');

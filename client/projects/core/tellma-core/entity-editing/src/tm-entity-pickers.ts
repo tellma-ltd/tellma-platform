@@ -381,22 +381,9 @@ export class TmEntityPickers {
     const slots = twins.length > 0 ? twins.map(term) : sourceProperty ? [term(sourceProperty)] : [];
     const prefixProperty = rule.prefix === undefined ? undefined : descriptor.property(rule.prefix);
     const prefix = prefixProperty ? term(prefixProperty) : null;
-    const shown = new Set([...slots.map((slot) => slot.name.toLowerCase()), ...(prefix ? [prefix.name.toLowerCase()] : [])]);
-    const inName = (name: string): boolean => {
-      const property = descriptor.property(name);
-      return shown.has(name.toLowerCase()) || (rule.multilingual && property?.multilingual?.group.toLowerCase() === rule.source.toLowerCase());
-    };
 
-    // --- The description: the declared paths, else the natural keys the name does not show and a tree's parent ---
-    let paths: readonly string[];
-    if (declaration?.description === false) {
-      paths = [];
-    } else if (declaration?.description !== undefined) {
-      paths = declaration.description;
-    } else {
-      const parent = descriptor.capabilities.has('tree') ? descriptor.navigations.find((navigation) => navigation.target === descriptor.name && navigation.name === 'Parent') : undefined;
-      paths = [...descriptor.naturalKeys.filter((key) => !inName(key)), ...(parent ? [parent.name] : [])];
-    }
+    // --- The description: the declared paths, else none, so a row is its display name alone unless its entity asks for a second line ---
+    const paths: readonly string[] = declaration?.description || [];
     const injector = this.#injector;
     const plan = tmSelectPlan(descriptor, paths, this.#names.select(descriptor.name), { injector });
 

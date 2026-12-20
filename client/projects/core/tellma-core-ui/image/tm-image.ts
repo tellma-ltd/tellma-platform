@@ -146,7 +146,7 @@ interface FittingSession {
           [boxHeight]="height()"
           [initialFit]="session.initialFit"
           (fitCommitted)="onFitCommitted($event)"
-          (done)="onFitDone()"
+          (done)="onFitDone($event)"
         />
       }
     } @else {
@@ -743,17 +743,23 @@ export class TmImage {
     this.imageChange.emit({ blob: session?.pickedBlob ?? null, fit });
   }
 
-  /** Closes the fit pane, keeping a picked file as the local preview. */
-  protected onFitDone(): void {
+  /**
+   * Closes the fit pane, keeping a picked file as the local preview, cropped
+   * by the fit the pane showed. The remembered fit cannot stand for it: the
+   * edit the pane committed can come back as a new `src` (a host that
+   * uploads each fit, as the details editor does), and a new `src` forgets
+   * the fit.
+   *
+   * @param fit - The fit the pane showed when Done was pressed.
+   */
+  protected onFitDone(fit: TmImageFit): void {
     const session = untracked(this.fitting);
     if (session === null) {
       return;
     }
     this.fitting.set(null);
+    this.lastCommittedFit = fit;
     if (session.pickedBlob !== null) {
-      const fit =
-        this.lastCommittedFit ??
-        tmCoverFit(session.width, session.height, untracked(this.width), untracked(this.height));
       this.discardPreview();
       this.preview.set({
         url: session.url,

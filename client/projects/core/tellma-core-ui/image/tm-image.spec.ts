@@ -403,6 +403,32 @@ describe('tm-image', () => {
     expect(query(fixture, '.tm-image__crop-view img')?.getAttribute('alt')).toBe('Agent avatar');
   });
 
+  it("Done shows the fit the pane shows, even after the host's upload changed the image's source", async () => {
+    setupFetcher();
+    const fixture = TestBed.createComponent(Host);
+    const host = fixture.componentInstance;
+    host.mode.set('edit');
+    await fixture.whenStable();
+    await until(fixture, () => query(fixture, '[data-tm-image-action="replace"]') !== null);
+    await pickFile(fixture, await pngBlob(200, 100));
+
+    // Move the crop off the centre; the commit is debounced.
+    const surface = query<HTMLElement>(fixture, '.tm-image__crop')!;
+    surface.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await fixture.whenStable();
+    const shown = query<HTMLImageElement>(fixture, '.tm-image__crop-img')!.style.transform;
+
+    // The host uploads each committed fit, which hands the box a new source.
+    host.src.set('/img/agent-7-uploaded');
+    host.etag.set('v2');
+    await fixture.whenStable();
+
+    query<HTMLButtonElement>(fixture, '.tm-image__edit-bar button')!.click();
+    await until(fixture, () => query(fixture, '.tm-image__crop-view') !== null);
+    expect(query<HTMLImageElement>(fixture, '.tm-image__crop-view img')!.style.transform).toBe(shown);
+  });
+
   it('re-fitting an existing image fetches the ORIGINAL and emits blob: null', async () => {
     const control = setupFetcher();
     const fixture = TestBed.createComponent(Host);

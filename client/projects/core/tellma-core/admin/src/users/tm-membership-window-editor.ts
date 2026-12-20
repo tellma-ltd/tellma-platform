@@ -43,7 +43,6 @@ const KEEP_NONE: TmCellEditorHost = { register: () => undefined };
 const ENDS: readonly { readonly value: TmWindowEnd; readonly key: string }[] = [
   { value: '1h', key: 'hour1' },
   { value: '4h', key: 'hours4' },
-  { value: '8h', key: 'hours8' },
   { value: '1d', key: 'day1' },
   { value: '1w', key: 'week1' },
   { value: 'custom', key: 'custom' },
@@ -56,7 +55,7 @@ const ENDS: readonly { readonly value: TmWindowEnd; readonly key: string }[] = [
  *
  * @example
  * ```html
- * <tm-grid-column key="endsAt" [editorPopup]="{ minWidth: 360 }">
+ * <tm-grid-column key="endsAt" [editorPopup]="{ minWidth: 440 }">
  *   <tm-membership-window-editor *tmGridEditor="let value; row as row; readonly as readonly"
  *     [startsAt]="row?.startsAt ?? null" [endsAt]="value" [readonly]="readonly" [write]="write(row)" />
  * </tm-grid-column>

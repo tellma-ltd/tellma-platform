@@ -6,7 +6,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import type { TmColumnPlan, TmJson, TmPathResolution, TmPlanRow, TmValueDescriptor } from '@tellma/core';
+import type { TmBadgeTones, TmColumnPlan, TmJson, TmPathResolution, TmPlanRow, TmValueDescriptor } from '@tellma/core';
 import { TmAvatar } from '@tellma/core-ui/avatar';
 import { TmImage } from '@tellma/core-ui/image';
 
@@ -23,7 +23,7 @@ import type { TmValueStyle } from './tm-formats';
 /** One value under test. */
 @Component({
   imports: [TmValue],
-  template: `<tm-value [property]="property()" [value]="value()" [surface]="surface()" />`,
+  template: `<tm-value [property]="property()" [value]="value()" [surface]="surface()" [tones]="tones()" />`,
 })
 class TmValueHost {
   /** What the value is. */
@@ -32,6 +32,8 @@ class TmValueHost {
   readonly value = signal<unknown>(null);
   /** The surface. */
   readonly surface = signal<TmValueStyle>('details');
+  /** An enum's badge tones, or `null` for text. */
+  readonly tones = signal<TmBadgeTones | null>(null);
 }
 
 /** A started host. */
@@ -105,20 +107,31 @@ describe('tm-value', () => {
     expect((await show(flag, true)).textContent?.trim()).toBe('Yes');
   });
 
-  it('shows a guid mono and a slot in its content direction', async () => {
+  it("shows a guid mono, and a slot in the app's direction rather than its content's", async () => {
     const { show, rig } = await start();
     const guid = await show({ type: 'guid', nullable: false }, '0b4f2a');
     expect(guid.querySelector('.tm-value__mono')?.textContent).toBe('0b4f2a');
     const slot = await show(rig.entities.get('acme.Customer').property('Name2')!, 'أكمي');
-    expect(slot.querySelector('span')?.getAttribute('dir')).toBe('rtl');
+    expect(slot.querySelector('span')?.getAttribute('dir')).toBeNull();
   });
 
-  it('shows an enum value, or each of a list, as a badge', async () => {
+  it('shows an enum value as its label, and a list of them as a list, in text', async () => {
     const { show } = await start();
     const single = await show({ type: 'enum', nullable: false, enum: 'acme.CustomerType' }, 'Retail');
-    expect([...single.querySelectorAll('tm-badge')].map((badge) => badge.textContent?.trim())).toEqual(['Retail']);
+    expect(single.querySelector('tm-badge')).toBeNull();
+    expect(single.textContent?.trim()).toBe('Retail');
     const list = await show({ type: 'enum', nullable: false, enum: 'acme.CustomerType', array: true }, ['Retail', 'Retail']);
-    expect(list.querySelectorAll('tm-badge').length).toBe(2);
+    expect(list.querySelector('tm-badge')).toBeNull();
+    expect(list.textContent?.trim()).toMatch(/^Retail.+Retail$/u);
+  });
+
+  it('shows an enum value, or each of a list, as a badge in its tone when given the tones', async () => {
+    const { show, fixture } = await start();
+    fixture.componentInstance.tones.set({ Retail: 'success' });
+    const single = await show({ type: 'enum', nullable: false, enum: 'acme.CustomerType' }, 'Retail');
+    expect([...single.querySelectorAll('tm-badge')].map((badge) => [badge.textContent?.trim(), badge.getAttribute('data-tone')])).toEqual([['Retail', 'success']]);
+    const list = await show({ type: 'enum', nullable: false, enum: 'acme.CustomerType', array: true }, ['Retail', 'wholesale-trade']);
+    expect([...list.querySelectorAll('tm-badge')].map((badge) => badge.getAttribute('data-tone'))).toEqual(['success', 'neutral']);
   });
 
   it('links a related row by its display name when the user may open it', async () => {
@@ -173,6 +186,21 @@ describe('tm-value', () => {
     await show(plan.columns[0]!, rowOf(plan, [1, 88, '']), 'grid');
     expect(image().src()).toBe('/17/blobs/customer-image/88');
     expect((await show(plan.columns[0]!, rowOf(plan, [1, null, null]), 'grid')).querySelector('tm-image')).toBeNull();
+  });
+
+  it("shows no picture as the picture's empty box with the image glyph on a details view, and a blank cell in a grid", async () => {
+    const { show, rig } = await start();
+    const property = rig.entities.get('acme.Customer').property('ImageId')!;
+    const details = await show(property, null);
+    const box = details.querySelector('.tm-value__no-image') as HTMLElement;
+    expect(box.getAttribute('role')).toBe('img');
+    expect(box.getAttribute('aria-label')).toBe('No picture');
+    expect(box.querySelector('tm-icon')).not.toBeNull();
+    const { width, height } = box.getBoundingClientRect();
+    expect([width, height]).toEqual([90, 90]);
+    const grid = await show(property, null, 'grid');
+    expect(grid.querySelector('.tm-value__no-image')).toBeNull();
+    expect(grid.textContent?.trim()).toBe('');
   });
 
   it('links a file by its name, downloading it', async () => {

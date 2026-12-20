@@ -10,10 +10,14 @@ import { TmDetailsKit, TmFieldGroup } from '@tellma/core/details';
 import { tmRegisterAdminStrings } from '../tm-admin-strings';
 
 // A user's signature (spec 0032 §4.7): the kit's image field, whose view
-// draws the image on a fixed light paper box, 240 × 80 px with a 1 px
+// draws the image on a fixed light paper box, 480 × 220 px with a 1 px
 // border, the paper token in both themes, so dark ink stays visible in the
-// dark theme. An empty signature shows a dash. Edit mode keeps the kit's
-// image editor.
+// dark theme. An empty signature shows the empty paper with a dash on it,
+// so the tab keeps its shape. Edit mode keeps the kit's
+// image editor, in a box of the paper's size.
+
+/** The paper's size, which the editor's box takes too. */
+const PAPER = { width: 480, height: 220 } as const;
 
 /** The blob kind a user's signature is stored under. */
 const SIGNATURE_KIND = 'user-signature';
@@ -39,13 +43,18 @@ const SIGNATURE_KIND = 'user-signature';
       align-items: center;
       justify-content: center;
       box-sizing: border-box;
-      inline-size: 240px;
+      inline-size: 480px;
       max-inline-size: 100%;
-      block-size: 80px;
+      block-size: 220px;
       border: var(--border-width) solid var(--border-default);
       border-radius: var(--radius-sm);
       background: var(--surface-paper);
       overflow: hidden;
+    }
+
+    /* The paper stays light in the dark theme too, so its dash takes a fixed grey that reads on it in both. */
+    .tm-signature-field__paper--empty {
+      color: var(--grey-500);
     }
 
     .tm-signature-field__paper img {
@@ -55,13 +64,13 @@ const SIGNATURE_KIND = 'user-signature';
     }
   `,
   template: `
-    <tm-field [path]="path()" [labelKey]="labelKey()">
-      <!-- View: the image on the paper, or a dash -->
+    <tm-field [path]="path()" [labelKey]="labelKey()" [imageSize]="paper">
+      <!-- View: the image on the paper, or a dash on the empty paper -->
       <ng-template tmFieldView let-value>
         @if (srcOf(value); as src) {
           <span class="tm-signature-field__paper"><img [src]="src" [alt]="alt()" /></span>
         } @else {
-          <span>—</span>
+          <span class="tm-signature-field__paper tm-signature-field__paper--empty">—</span>
         }
       </ng-template>
     </tm-field>
@@ -76,6 +85,9 @@ export class TmSignatureField {
 
   /** The label's key; the navigation's label when omitted. */
   readonly labelKey: InputSignal<string | undefined> = input<string | undefined>(undefined);
+
+  /** The paper's size, which the editor's box takes too. */
+  protected readonly paper = PAPER;
 
   /** The image's text alternative. */
   protected readonly alt = computed(() => this.#l10n.ɵtext('tm.admin.users.signature')());
