@@ -386,6 +386,11 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-576 — pc/PC-FB38's impl dispatch; PC-F273 joins PC-FB39 (2026-12-20)
+
+- pc/PC-FB38 dispatch 50665771902 (impl 39d53763, base 20910c88): every job green except Windows shards 2 and 3, each on one retried chromium-ar test outside the batch: attention-axe:86 (a stack of arrival toasts held 1, then 0, against 2; first sighting, new watch row PC-F280) and store-boot:96 (the same extra readwrite docs transaction before the chrome as in pc/PC-FB36 dispatch 50538670363). The batch's own tests passed on every leg, including the real-tab flows on the long leg; nightly.spec:117 passed (medians 530.7 and 526.0 ms). updates-network:205 passed on this base, which lacks PC-FB37, consistent with PC-FB39's regression lead.
+- store-boot:96 is PC-F273's second sighting, on a second base, so it is acted on. It joins PC-FB39 (pc-1) as its second item, since PC-FB39 is still in implementation and will be reviewed whole; adding it to PC-FB38 in fix1 would put product code past its only review. D-517's one commit and one review hold.
+
 ## D-575 — Triage of manual nightly 50660684904, after PC-FB37 landed; PC-FB39 opened (2026-12-20)
 
 - Manual nightly 50660684904 (D-567) on platform-core 53628477 (code 8b0cd3ce, PC-FB37 landed): every job green except acme-e2e-windows shard 2, which failed updates-network.spec:205 on both attempts (the 412 page read's one retry not sent within 5 s after the clock passed 30 s; refused.count 1). acme-e2e-quarantine 390 passed, 10 skipped; client-e2e-quarantine the pivot 10 of 10. nightly.spec:117 passed on Windows (median 564.0 ms, one sample 760.8).
