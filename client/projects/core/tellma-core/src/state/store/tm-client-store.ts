@@ -16,6 +16,7 @@ import {
   type Signal,
   type WritableSignal,
 } from '@angular/core';
+import { NavigationEnd, Router } from '@angular/router';
 import { Observable } from 'rxjs';
 
 import { TM_NOW } from '../../app/tm-now';
@@ -562,9 +563,9 @@ export class TmClientStore {
    * readonly transaction: a warm
    * launch's only store access. A boot record that names no user, or another
    * user, sweeps every user's data first. Then it records the user in the
-   * boot record, and once the app has rendered, at idle, sweeps the user's
-   * other sessions. A storage fault never stops the app: the tab runs in
-   * memory instead, cold. Internal.
+   * boot record, and once the first navigation has ended and its page has
+   * rendered, at idle, sweeps the user's other sessions. A storage fault
+   * never stops the app: the tab runs in memory instead, cold. Internal.
    *
    * @param tenantId - The tenant of the path the app starts on, or `null`.
    * @returns A promise that resolves once the documents are mirrored; it never rejects.
@@ -620,13 +621,40 @@ export class TmClientStore {
       settle();
     }
 
-    // At idle after the first render, the user's other sessions go.
+    // At idle after the launch's page first renders, the user's other
+    // sessions go. The app's own first render comes before the page's: the
+    // routed shell is a chunk of its own, and an idle moment while it loads
+    // would put this write ahead of the chrome, which a warm launch renders
+    // after its one readonly read alone (spec 0025 §2.6, §15). So the wait
+    // starts once the first navigation has ended, and its render is the page's.
+    const router = this.#injector.get(Router);
+    if (router.navigated) {
+      this.#sweepOthersAtIdle(profile.sh);
+    } else {
+      const navigation = router.events.subscribe((event) => {
+        if (event instanceof NavigationEnd) {
+          navigation.unsubscribe();
+          this.#sweepOthersAtIdle(profile.sh);
+        }
+      });
+      // An app that ends before its first navigation does leaves nothing waiting.
+      this.#injector.get(DestroyRef).onDestroy(() => navigation.unsubscribe());
+    }
+  }
+
+  /**
+   * Sweeps the user's other sessions at the browser's first idle moment
+   * after the next render.
+   *
+   * @param sessionHandle - The current session's handle, whose partition stays.
+   */
+  #sweepOthersAtIdle(sessionHandle: string): void {
     afterNextRender(
       () => {
         // An app that ended before its idle moment sweeps nothing: its injector is gone.
         const sweep = (): void => {
           if (!this.#ended) {
-            void this.sweep({ sessionOtherThan: profile.sh }).catch((error: unknown) =>
+            void this.sweep({ sessionOtherThan: sessionHandle }).catch((error: unknown) =>
               this.#telemetry.error(error, { where: 'tm-client-store' }),
             );
           }

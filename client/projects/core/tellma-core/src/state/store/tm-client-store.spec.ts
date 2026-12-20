@@ -5,6 +5,7 @@
 
 import { ApplicationRef, createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import type { MockInstance } from 'vitest';
 
 import { tmDeleteExpiredUser } from '../../boot/tm-boot-expiry';
@@ -1049,7 +1050,7 @@ describe('TmClientStore', () => {
       expect(transactions()).toEqual(['readonly']);
     });
 
-    it("sweeps the user's other sessions at idle after the first render", async () => {
+    it("sweeps the user's other sessions at idle after the first navigation's render", async () => {
       const { store } = setUp();
       await tmWriteRawRecords([
         ...warmRecords(),
@@ -1058,7 +1059,8 @@ describe('TmClientStore', () => {
       store.boot.patch({ sub: FARAH });
       const idle = holdIdleCallbacks();
       await store.ɵstart(17);
-      // Nothing is swept until the app renders and the browser is idle.
+      // Nothing is swept until the first navigation ends, its page renders and the browser is idle.
+      await TestBed.inject(Router).navigateByUrl('/');
       TestBed.inject(ApplicationRef).tick();
       await vi.waitFor(() => expect(idle).toHaveLength(1));
       expect((await tmReadRawKeys()).filter(([p]) => p.startsWith('u:0b4f/s'))).toHaveLength(4);
@@ -1068,6 +1070,45 @@ describe('TmClientStore', () => {
           ['u:0b4f/ssh-0b4f', 'tree:/17/centers@1'],
         ]),
       );
+    });
+
+    it('waits for the first navigation to end: a render before it, while the routed page still loads, starts no wait', async () => {
+      const { store } = setUp();
+      await tmWriteRawRecords([
+        ...warmRecords(),
+        { p: 'u:0b4f/ssh-0b4f', n: 'tree:/17/centers@1', tag: null, savedAt: NOW, data: [] },
+      ]);
+      store.boot.patch({ sub: FARAH });
+      const idle = holdIdleCallbacks();
+      const transactions = spyTransactions();
+      await store.ɵstart(17);
+
+      // The app renders before the routed page's code has arrived; the browser is idle meanwhile.
+      TestBed.inject(ApplicationRef).tick();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(idle).toEqual([]);
+      expect(transactions()).toEqual(['readonly']);
+
+      // The navigation ends and its page renders: now the idle moment sweeps.
+      await TestBed.inject(Router).navigateByUrl('/');
+      TestBed.inject(ApplicationRef).tick();
+      await vi.waitFor(() => expect(idle).toHaveLength(1));
+      idle[0]!({ didTimeout: false, timeRemaining: () => 50 });
+      await vi.waitFor(() => expect(transactions()).toEqual(['readonly', 'readwrite']));
+    });
+
+    it('sweeps once the next render comes when the first navigation ended before the boot step', async () => {
+      const { store } = setUp();
+      await tmWriteRawRecords([
+        ...warmRecords(),
+        { p: 'u:0b4f/ssh-0b4f', n: 'tree:/17/centers@1', tag: null, savedAt: NOW, data: [] },
+      ]);
+      store.boot.patch({ sub: FARAH });
+      const idle = holdIdleCallbacks();
+      await TestBed.inject(Router).navigateByUrl('/');
+      await store.ɵstart(17);
+      TestBed.inject(ApplicationRef).tick();
+      await vi.waitFor(() => expect(idle).toHaveLength(1));
     });
 
     it('sweeps nothing, and reports nothing, when the app ends before its idle moment', async () => {
@@ -1080,6 +1121,7 @@ describe('TmClientStore', () => {
       const idle = holdIdleCallbacks();
       const errors = vi.spyOn(telemetry, 'error');
       await store.ɵstart(17);
+      await TestBed.inject(Router).navigateByUrl('/');
       TestBed.inject(ApplicationRef).tick();
       await vi.waitFor(() => expect(idle).toHaveLength(1));
 

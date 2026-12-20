@@ -23,6 +23,7 @@ import {
   serveNewerVersion,
   workerVersions,
 } from '../support/attention';
+import { recordTelemetry, sentTelemetry } from '../support/reports';
 import { gridRows, isRead, region } from '../support/search';
 
 // The updates and network flows (spec 0024 §13). The hung request is the
@@ -210,6 +211,7 @@ test.describe('updates and network', () => {
     const words = OUTDATED_TEXT[lang];
     // The page's timers run on a clock the flow moves, so the retry's 30 s pass at once.
     await page.clock.install();
+    const sent = await recordTelemetry(page.context());
     await page.goto('/1');
     await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
     const refused = await refuseReads(page, OLDER_BUILD);
@@ -222,8 +224,26 @@ test.describe('updates and network', () => {
     await first;
     await expect(region(page)).toHaveAttribute('aria-busy', 'true');
 
+    // --- The page judges the refusal and schedules its one retry ---
+    // The answer reaching the network is not the page handling it: the page
+    // judges the builds (with a chunk it loads then) and only then starts the
+    // 30 s, a moment later, longer on a busy machine. The clock moves only
+    // once the page has reported the retry, and from the time it did, so a
+    // late start cannot fall after the first move and push the retry past it.
+    const scheduled = await sentTelemetry(
+      page,
+      sent,
+      'tm.api.retry',
+      1,
+      (item) => item.properties['reason'] === 'server-outdated',
+    );
+    expect(scheduled, 'retries scheduled').toHaveLength(1);
+    const due = Date.parse(scheduled[0]!.at) + 30_000;
+
     // --- Short of the 30 s, still the one read, still loading, and no error shown ---
-    await page.clock.fastForward(28_000);
+    const short = due - 2_000 - (await page.evaluate(() => Date.now()));
+    expect(short, 'the wait left once the retry is scheduled, less 2 s').toBeGreaterThan(0);
+    await page.clock.fastForward(short);
     await realWait(1_000);
     expect(refused.count, 'reads before the retry is due').toBe(1);
     await expect(errorState(page)).toHaveCount(0);
