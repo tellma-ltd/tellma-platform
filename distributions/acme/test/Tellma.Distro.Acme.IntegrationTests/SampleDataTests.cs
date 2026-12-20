@@ -1201,8 +1201,13 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 member = checked((int)Assert.Single(user.Ids));
             }
 
-            // --- What the year of the latest posting adds up to, from the tenant's own rows ---
-            int year = await ScalarAsync<int>(db, "SELECT YEAR(MAX([PostingDate])) FROM [acme].[SalesInvoices];");
+            // --- What the year of the latest posted line adds up to, from the tenant's own rows ---
+            // The year of a line's invoice, not of any invoice: other tests of the class save invoices without lines,
+            // up to twelve days ahead, so from 20 December the latest invoice can fall in a year with no line to pivot.
+            int year = await ScalarAsync<int>(db, """
+                SELECT YEAR(MAX([I].[PostingDate]))
+                FROM [acme].[SalesInvoiceLines] AS [L] JOIN [acme].[SalesInvoices] AS [I] ON [I].[Id] = [L].[InvoiceId];
+                """);
             string expected = await ScalarAsync<string>(db, string.Create(CultureInfo.InvariantCulture, $"""
                 SELECT CONCAT(FORMAT(SUM([L].[Amount]), '0.0000', 'en-US'), '|', COUNT(*))
                 FROM [acme].[SalesInvoiceLines] AS [L] JOIN [acme].[SalesInvoices] AS [I] ON [I].[Id] = [L].[InvoiceId]
