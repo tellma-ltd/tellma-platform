@@ -362,3 +362,150 @@ mutation.**
 - e2e proof, the Acme Release build of the fix1 tree, `--retries 0 --repeat-each 20`:
   updates-network.spec.ts whole and store-boot.spec.ts whole, chromium and chromium-ar, 6
   workers: **320 of 320 passed**.
+
+## Review 2
+
+Reviewed fix1 c88f378f (`git diff 66707572 c88f378f`) and the implementer's responses by reading
+only. Nothing was run (D-424), and no CI run on fix1 can be cited.
+
+Verified and not findings:
+- **R1-3, the hook's moment.** `TmPageVisits.ɵstart(firstPage)` fires once (`pending = undefined`),
+  in the render after the latest navigation settles. The router loads lazy route chunks before
+  activation, so after a successful first navigation that render holds the tenant shell. A
+  redirect's cancel is dropped by the `id === this.#latest` check. `store.ɵsweepOthers()` runs
+  first in the idle `load`, behind `alive`. That is 0024 §4.3's first render (initial navigation,
+  then `tm-app`, the shell, the route host, the page), so PC-F273's property holds. The provide-tellma
+  redirect and chunk-loading test pins "not before the page lands", and the mutation table shows it
+  fails when the sweep moves to the app's own first render.
+- **Dropping the 0025 §2.6 deviation is justified.** "At idle after first render" already means
+  0024 §4.3's first render, and the code now matches it. No register row is needed.
+- **Once per app, and in every boot path.** The hook and `#othersOf` are each one-shot. Every path
+  boots a fresh app and runs both once: tenantless routes (`/tenants`, the `/` launch page), an
+  offline launch served from the worker's cache, a warm launch, and a recovery reload (a new
+  document). A bfcache return is not a new app and does not sweep again, which is correct.
+- **No sweep before the session is recorded.** `ɵstart` runs inside an app initializer and sets
+  `#othersOf` synchronously before its promise resolves. Every render, and so every
+  `afterNextRender` and idle step of the hook, comes after bootstrap, which waits for the
+  initializers. This holds with blocking initial navigation too: a cancel during the initializers
+  still waits for a render.
+- **Cases where the sweep never runs, all intended.** No user, a storage fault in the boot step, an
+  app ended before idle, or an app that never bootstraps (the boot page's load-failed path). The
+  impl commit's risk of a tab that never sweeps is gone.
+- **The departure from R1-4 is sound.** A first navigation that a guard cancels or that errors
+  renders no chrome. So 0025 §2.6's "at idle after first render" and §15's one readonly read before
+  the chrome are not at stake, and PC-F273's test covers the successful warm launch only. This
+  also restores what the code did before PC-FB39 for such launches. The `it.each` tests pin one
+  call after the settled navigation and none after a later successful one. They do not assert
+  "not before that render" in the failure case, but the shared hook and the redirect test cover
+  that ordering.
+- **In-app guard paths are harmless.** `tmSessionGuard` returning `false` with the cookie gone or
+  changed lets the idle sweep reach only the boot user's other sessions (`TmSession.profile` keeps
+  its `sub` on `changed`). On `missing` it runs beside the expiry path's `session-ended` sweep,
+  which deletes a superset.
+- **R1-2, exact on both sides.** `pauseAt(due - 1_000)` fires every timer due by 29 s once, then
+  holds the clock. `runFor(2_000)` fires every timer due by 31 s. The poll then waits on a held
+  clock. The flow passes only for a wait in (29 s, 31 s], and the 35/10/45 s mutations fit that.
+  `at` and the timer's arming share one synchronous step.
+- **Sizes and seams.**
+  - `api/core.api.md` lists TmClientStore's public members only, and no `ɵ` member (`ɵstart` is
+    absent too), so `ɵsweepOthers` leaves api:check clean.
+  - The TSDoc of `ɵsweepOthers` and `#othersOf` describes the behaviour, marks it Internal and
+    cites no spec. The spec citations are in inline comments only.
+  - The in-memory test store is the real `TmClientStore` over a memory host, so no fake has to
+    gain the member.
+  - 57.31 / 57.22 (budget row at default gzip / cap row at gzip 9) both fall below the impl's
+    57.38 / 57.28 once the `Router` and `afterNextRender` imports go, and both are under 57.5. The
+    growth over the PC-FB37 base cannot be settled without a build.
+- **R1-5:** docs:build, lint:test and tokens:check are now listed as run.
+
+### Findings
+
+**R2-1 (minor): the 2 s verdict bound is calibrated on this machine only, and its stated rationale
+overclaims.** `distributions/acme/test/Tellma.Distro.Acme.E2E/specs/updates-network.spec.ts:46-52,
+255-256`.
+- **CI calibration.** The bound covers the `tm-api-verdict` chunk fetch, which the page makes when
+  the first 412 arrives. Nothing loads it before then; `ɵprefetchContracts` loads the Contracts
+  chunk. The two Windows CI sightings show this step running later than the old flow's tiny gap.
+  They do not show how much later: anywhere from about 0.1 s to several seconds fits the page
+  watch. The worker family on the same runners (PC-F253, PC-F277) has stalled for seconds. The
+  72 ms maximum was measured locally, so a 2 s real-time bound in a PR-tier flow could turn the
+  old flake into a new, clearer one on those runners. PLAN.md §6 also puts timing-sensitive
+  assertions in `@perf` with a CI multiplier. This bound is functional rather than a budget, which
+  is a defensible reading, but the commit message does not say so.
+- **The rationale.** In the e2e the update check reaches the worker, which answers promptly
+  (`none`). So a regression that asked the worker before the ordered verdict would usually pass
+  under 2 s; only a worker that waits out the full 3 s cap is caught. The TSDoc also says a verdict
+  that waited "for an idle moment" would take longer. Under `page.clock.install()`,
+  `requestIdleCallback` is faked too. As far as I know Playwright's fake fires it within about
+  50 ms of page time, so an idle-deferred verdict would probably pass. Only a mutation run can
+  settle that.
+- **Suggested fix.** Word the TSDoc to what the bound catches: a verdict that waits out the
+  worker's 3 s cap, or a multi-second stall. Then either log `judged` on the pc/PC-FB39 nightly's
+  Windows legs before relying on 2 s, or widen it to about 2.5 s, which still sits under the 3 s
+  cap once the evaluate's lag is counted. Also state in the commit that the bound is functional,
+  not `@perf`.
+
+**R2-2 (minor; needs a run to confirm): with the clock held at 29 s, the page cannot render, so
+the "no error shown" and `aria-busy` checks there cannot see a change made during the jump.**
+`updates-network.spec.ts:263-268`. The app is zoneless (`bootstrap-tellma.ts:51`). Its change
+detection is scheduled through `setTimeout`/`requestAnimationFrame`, which the installed clock
+fakes. `pauseAt` fires the app's own timers due by 29 s, but the render any of them schedules
+waits until `runFor`. The reads count still works, because the retry's `fetch` needs no timer;
+the 10 s mutation shows that. But a product that showed the error state from a timer before 29 s,
+and still retried once at 30 s, would pass both 29 s DOM checks, and nothing after `resume()`
+tells that early state apart. Suggested fix: hold the clock a little earlier and run it up to
+29 s, for example `pauseAt(due - 1_500)` then `runFor(500)`. Timers due by 29 s and the renders
+they schedule then complete before the checks, and the 29 s side stays exact.
+
+### Verdict
+
+0 blocking, 0 major, 2 minor. fix1 answers R1-1 to R1-5. The R1-3 redesign is correct, conforms
+to 0024 §4.3 and 0025 §2.6, and is better than the impl commit's: one definition of the first
+page's render, and no tab that never sweeps. fix1 is acceptable to integrate. R2-1 and R2-2 are
+test-strength points that can go to a watch row or a later batch; neither puts PC-F273 or PC-F278
+at risk.
+
+### Responses
+
+Fix2 answers both findings. The commit is "PC-FB39: fix2 (R2-1, R2-2)", and the change is in
+the test only.
+
+**R2-1: fixed; the bound is now 2.5 s, and CI records the gap.**
+- **The bound.** `VERDICT_BOUND_MS` goes from 2 s to 2.5 s. The local loaded maximum is 72 ms,
+  so 2.5 s gives a slow Windows runner seconds for the `tm-api-verdict` chunk to load. It is a
+  functional check, not a `@perf` budget: it fails a verdict held up for seconds and passes a
+  short wait.
+- **The TSDoc and the inline comment** now say only that. The 3 s worker-cap reason and the
+  "or for an idle moment" claim are gone. I did not run a mutation for the idle case, so the
+  comment makes no claim about it.
+- **The CI notice.** The test now writes the gap as an annotation (`412 verdict gap`, in ms). In
+  CI it also prints `::notice title=412 verdict gap::The older build's 412 was judged <n> ms
+  after it reached the page (<project>).`, following nightly.spec's warm-launch notice. The
+  notice is printed before the bound is asserted, so every leg records the gap, passing or not.
+
+**R2-2: fixed.**
+- **The change.** The flow holds the clock at 28.5 s (`pauseAt(due - 1_500)`), then runs it to
+  29 s (`runFor(500)`), then waits 1 s of real time. Only then come the one-read, "no error
+  shown" and `aria-busy` checks. A change a timer made by 29 s is therefore rendered before the
+  checks look, and the 29 s side stays exact. The 31 s side is unchanged.
+- **Mutations rerun against this test, chromium x2 each, `--retries 0`:**
+
+  | Retry wait in the build | Result |
+  |---|---|
+  | 35 s | 2 of 2 fail at "the one retry, by 31 s" |
+  | 10 s | 2 of 2 fail at "reads before the retry is due" |
+  | 45 s | 2 of 2 fail at "the one retry, by 31 s" |
+
+**updates-network.spec.ts whole, at the fix1 webroot (the product is unchanged since fix1):**
+- **The run:** chromium and chromium-ar, `--retries 0 --repeat-each 20`, 6 workers. 271 of 280
+  passed.
+- **Where the 9 failures were.** All 9 fell in three bursts: repeat 4 on chromium, and repeats 7
+  and 17 on chromium-ar. In 8 of them the test timed out in its own warm-up, at "the service
+  worker cached its shell group", with the page still on `/tenants`; the ninth timed out without
+  a step message, in the same repeat-7 burst. None reached the clock section that this fix
+  changes. Each page watch shows the same thing: the worker's `ngsw.json` fetch unanswered for
+  25 s, and a 5.4 s chrome on the tenants page.
+- **Why:** another worktree's e2e host was running on the machine at the same time; `docker ps`
+  showed a second e2e container besides this run's. That is the worker-stall family that
+  PC-FB38's warm-up harness addresses, and this branch did not have it yet. Integration brings it
+  in, and the run on the merged tree is the proof for fix2 as well.

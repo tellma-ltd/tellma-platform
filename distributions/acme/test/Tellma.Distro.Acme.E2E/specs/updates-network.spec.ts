@@ -45,11 +45,12 @@ const OLDER_BUILD = '0.0.1+0000000';
 
 /**
  * The most page time, in ms, from an older build's refusal reaching the page
- * to its retry being scheduled. A verdict that comes at once takes tens of
- * ms, loading its code included, even on a busy machine; one that waited out
- * the worker's 3 s cap, or for an idle moment, would take longer.
+ * to its retry being scheduled. A verdict that comes at once takes tens of ms
+ * on a developer machine, loading its code included; the bound leaves a slow
+ * runner seconds for that load. It is a functional check, not a timing
+ * budget: it fails a verdict held up for seconds, and a short wait passes it.
  */
-const VERDICT_BOUND_MS = 2_000;
+const VERDICT_BOUND_MS = 2_500;
 
 /** The page's words for a read refused as outdated, in a project's language. */
 interface OutdatedText {
@@ -249,18 +250,27 @@ test.describe('updates and network', () => {
     );
     expect(scheduled, 'retries scheduled').toHaveLength(1);
     const scheduledAt = Date.parse(scheduled[0]!.at);
-    // The verdict on an older build comes at once (spec 0024 §5.6): no wait
-    // on the worker or for idle before the retry is scheduled. The bound
-    // leaves room for the verdict's chunk to load on a busy machine.
+    // The verdict on an older build comes at once (spec 0024 §5.6). The
+    // bound leaves room for the verdict's chunk to load on a busy machine.
     const judged = scheduledAt - refusedAt;
+    test.info().annotations.push({ type: '412 verdict gap', description: `${judged} ms` });
+    // A GitHub workflow command, so the run's summary shows the gap on every
+    // runner, passing or not.
+    if (process.env['CI']) {
+      const measure = `The older build's 412 was judged ${judged} ms after it reached the page (${test.info().project.name}).`;
+      console.log(`::notice title=412 verdict gap::${measure}`);
+    }
     expect(judged, 'ms from the refusal to the retry scheduled').toBeLessThan(VERDICT_BOUND_MS);
     const due = scheduledAt + 30_000;
 
     // --- At 29 s, still the one read, still loading, and no error shown ---
-    // The clock stops there, so the waits below cannot move it on.
-    const short = due - 1_000 - (await page.evaluate(() => Date.now()));
-    expect(short, 'the wait left once the retry is scheduled, less 1 s').toBeGreaterThan(0);
-    await page.clock.pauseAt(due - 1_000);
+    // The clock stops at 28.5 s, so the waits below cannot move it on, and
+    // runs on to 29 s: the app's renders are timers too, so a change a timer
+    // made by 29 s is on screen for the checks.
+    const short = due - 1_500 - (await page.evaluate(() => Date.now()));
+    expect(short, 'the wait left once the retry is scheduled, less 1.5 s').toBeGreaterThan(0);
+    await page.clock.pauseAt(due - 1_500);
+    await page.clock.runFor(500);
     await realWait(1_000);
     expect(refused.count, 'reads before the retry is due').toBe(1);
     await expect(errorState(page)).toHaveCount(0);
