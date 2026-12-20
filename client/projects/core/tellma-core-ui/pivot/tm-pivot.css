@@ -56,14 +56,16 @@
 
 /* ---- Cells ---- */
 
+/* A plain cell is neither positioned nor a scroll container: either would
+   give each cell a layer of its own, and a scroll step brings in hundreds
+   of cells. It clips its text with `overflow: clip` (the ellipsis holds),
+   and only the cells that anchor a rule are positioned (below). */
 .tm-pivot__cell {
-  /* Anchors the total rules and the resize handle. */
-  position: relative;
   box-sizing: border-box;
   block-size: var(--tm-pivot-row-height);
   padding-block: 0;
   padding-inline: var(--pivot-cell-padding-x);
-  overflow: hidden;
+  overflow: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: start;
@@ -190,6 +192,13 @@
 .tm-pivot__spacer {
   position: relative;
   padding: 0;
+}
+
+/* A total's rule anchors on its cell; a header's resize handle anchors on
+   its sticky header cell. */
+.tm-pivot__rule-block,
+.tm-pivot__rule-inline {
+  position: relative;
 }
 
 /* ---- Sticky leading columns ---- */

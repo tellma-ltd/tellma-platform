@@ -314,6 +314,36 @@ function laneAxis<K>(
   };
 }
 
+/**
+ * Whether a cell's text is cut short. A label clips itself as a scroll
+ * container, so its scroll width passes its box once its text is cut. The
+ * cell clips the rest with `overflow: clip`, which makes it no scroll
+ * container (one per cell made every scroll frame dearer), and an engine
+ * may then report no scroll width past its box (Firefox reports none), so
+ * its content is measured instead: a header's content row by its own scroll
+ * width, and a value's text, an inline box, by its width against the
+ * cell's content box.
+ */
+function isCut(cell: HTMLElement): boolean {
+  const label = cell.querySelector<HTMLElement>('.tm-pivot__label');
+  if (label !== null) {
+    return label.scrollWidth > label.clientWidth;
+  }
+  const content = cell.querySelector<HTMLElement>('.tm-pivot__content');
+  if (content !== null) {
+    return content.scrollWidth > content.clientWidth;
+  }
+  const text = cell.querySelector<HTMLElement>('.tm-pivot__text');
+  if (text === null) {
+    return false;
+  }
+  const style = getComputedStyle(cell);
+  const room =
+    cell.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+  // Half a pixel of slack: the box widths are fractional, the client width whole.
+  return text.getBoundingClientRect().width > room + 0.5;
+}
+
 /** Reads a px length custom property, or the fallback. */
 function cssPx(style: CSSStyleDeclaration, name: string, fallback: number): number {
   const value = Number.parseFloat(style.getPropertyValue(name));
@@ -1823,8 +1853,7 @@ export class TmPivot {
    */
   private attachTooltip(element: HTMLElement, pointer: PointerEvent | null): ɵTmTooltipController | null {
     const refused = element.classList.contains('tm-pivot__value--refused');
-    const cutElement = element.querySelector<HTMLElement>('.tm-pivot__label') ?? element;
-    const cut = cutElement.scrollWidth > cutElement.clientWidth;
+    const cut = isCut(element);
     const full = (element.textContent ?? '').replace(/\s+/g, ' ').trim();
     const refusal = refused ? untracked(this.translate('pivot.notActivatable')) : null;
     const text = refusal !== null ? (cut ? `${full}\n${refusal}` : refusal) : cut ? full : null;

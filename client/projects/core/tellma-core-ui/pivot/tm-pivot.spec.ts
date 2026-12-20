@@ -352,6 +352,22 @@ describe('tm-pivot', () => {
       expect(subtotal.color).toBe(colorOf(resolved('--text-strong')));
     });
 
+    it('leaves a plain cell unpositioned and no scroll container, and positions only the cells that anchor a rule', async () => {
+      // A positioned cell, or one that is a scroll container, costs every
+      // scroll frame a layer of its own for each cell it brings in.
+      const { pivot, element } = await setup((h) => h.expandedColumns.set(new Set([1])));
+      const cell = async (row: string, column: number) =>
+        getComputedStyle(
+          cellAt(element, await (await pivot.getValueCell(row, column)).getRow(), 2 + column),
+        );
+      const leaf = await cell('Riyadh', 0);
+      expect(leaf.position).toBe('static');
+      expect([leaf.overflowX, leaf.overflowY]).toEqual(['clip', 'clip']);
+      // The total row's and the total column's cells anchor their rules.
+      expect((await cell('Total', 0)).position).toBe('relative');
+      expect((await cell('Riyadh', 4)).position).toBe('relative');
+    });
+
     it('rows are 30px tall at the default size and follow the size ladder', async () => {
       const { fixture, host, element } = await setup();
       const row = () => element.querySelector('tbody tr[role="row"]')!.getBoundingClientRect().height;
@@ -1440,7 +1456,12 @@ describe('tm-pivot', () => {
       await pivot.press('ArrowRight');
       await fixture.whenStable();
       const cell = cellAt(element, 2, 2);
-      expect(cell.scrollWidth).toBeGreaterThan(cell.clientWidth);
+      // The text runs past the cell, which clips it.
+      const text = cell.querySelector('.tm-pivot__text')!;
+      expect(text.getBoundingClientRect().right).toBeGreaterThan(
+        cell.getBoundingClientRect().right,
+      );
+      expect(getComputedStyle(cell).overflowX).toBe('clip');
       expect(cell.textContent!.trim()).toBe(full);
       const panel = document.querySelector('.tm-tooltip__panel');
       expect(panel?.textContent?.trim()).toBe(full);
