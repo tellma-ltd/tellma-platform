@@ -51,6 +51,9 @@ export class TmFakeSessionHost implements TmSessionHost {
     reload: (): void => void this.reloads++,
   };
 
+  /** Whether the browser is online, and the service worker that controls the page: online, with one. */
+  readonly navigator: { onLine: boolean; serviceWorker?: { controller: unknown } } = { onLine: true, serviceWorker: { controller: {} } };
+
   /** The document's language. */
   lang = 'ar';
 

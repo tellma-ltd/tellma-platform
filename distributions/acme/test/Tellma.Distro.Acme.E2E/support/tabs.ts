@@ -716,8 +716,13 @@ export async function launchRealTabs(): Promise<RealTabs> {
     const context = browser.contexts()[0]!;
     const csp = await tmCspWatch(context);
     await recordVisibility(context);
-    // The window's first tab, which the browser opened at its start.
-    const first = context.pages()[0] ?? (await context.newPage());
+    // The window's first tab, which the browser opens at its start. On a busy machine it may not
+    // be attached yet when the endpoint opens: a page opened then through the DevTools protocol
+    // would race it, leaving two tabs of which either may end up in front. So the flow waits for
+    // that tab, and brings it to the front, so it starts visible.
+    const first =
+      context.pages()[0] ?? (await context.waitForEvent('page', { timeout: LAUNCH_TIMEOUT_MS }));
+    await first.bringToFront();
     return {
       browser,
       context,

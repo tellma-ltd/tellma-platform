@@ -7,7 +7,7 @@ import { createEnvironmentInjector, DestroyRef, EnvironmentInjector, Injector, s
 import { TestBed } from '@angular/core/testing';
 import { provideTellmaTesting, TmFakeApi, TmFakeTelemetry } from '@tellma/core-testing';
 
-import { TM_API_UPDATES, type TmApiUpdateCheck } from '../api/tm-api-seams';
+import { TM_API_UPDATES, TM_UPDATES_LOAD, type TmApiUpdateCheck, type TmUpdatesModule } from '../api/tm-api-seams';
 import { TM_RECOVERY_KEY, TM_RECOVERY_WINDOW_MS, tmReadRecoveryMark } from '../boot/tm-script-recovery';
 import type { TmPageContext } from '../context/tm-page-context';
 import { TmPageContexts } from '../context/tm-page-contexts';
@@ -29,12 +29,14 @@ async function settles(promise: Promise<unknown>): Promise<boolean> {
 }
 
 /**
- * Configures an app with the real recovery over a fake browser.
+ * Configures an app with the real recovery over a fake browser: online,
+ * with a worker controlling the page.
  *
  * @param update - What the worker's update check answers.
- * @returns The fake browser, whose reloads and session storage the test reads.
+ * @param load - What loading the update service's entry point settles with; it loads when omitted.
+ * @returns The fake browser, whose reloads, session storage and navigator the test reads and sets.
  */
-function rig(update: TmApiUpdateCheck = 'none'): TmFakeSessionHost {
+function rig(update: TmApiUpdateCheck = 'none', load: () => Promise<TmUpdatesModule | null> = () => Promise.resolve(null)): TmFakeSessionHost {
   const host = new TmFakeSessionHost();
   TestBed.configureTestingModule({
     providers: [
@@ -43,6 +45,7 @@ function rig(update: TmApiUpdateCheck = 'none'): TmFakeSessionHost {
       { provide: TmChunkRecovery, useClass: TmChunkRecovery },
       { provide: TM_SESSION_HOST, useValue: host },
       { provide: TM_API_UPDATES, useValue: { check: () => Promise.resolve(update) } },
+      { provide: TM_UPDATES_LOAD, useValue: load },
     ],
   });
   return host;
@@ -98,6 +101,30 @@ describe('the recovery reload of a chunk that failed to load', () => {
     async (update) => {
       const host = rig(update);
       expect(await tmChunkFailure(injector(), LOST, 'route')).toBe('offline');
+      expect(host.reloads).toBe(0);
+      expect(tmReadRecoveryMark(host.sessionStorage)).toBeNull();
+    },
+  );
+
+  it("reloads once when the update service's own chunk was lost too, on a page a worker serves while online", async () => {
+    const host = rig('unreachable', () => Promise.reject(LOST));
+    const shown = tmChunkFailure(injector(), LOST, 'lazy');
+    expect(await settles(shown)).toBe(false);
+    expect(host.reloads).toBe(1);
+    expect(tmReadRecoveryMark(host.sessionStorage)).toEqual({ at: expect.any(Number), kind: 'lazy' });
+  });
+
+  it.each<[string, (host: TmFakeSessionHost) => void, () => Promise<TmUpdatesModule | null>]>([
+    ['the browser is offline', (host) => (host.navigator.onLine = false), () => Promise.reject(LOST)],
+    ['no worker controls the page', (host) => (host.navigator.serviceWorker = { controller: null }), () => Promise.reject(LOST)],
+    ['the browser has no service workers', (host) => delete host.navigator.serviceWorker, () => Promise.reject(LOST)],
+    ['the update service failed to load for another reason', () => undefined, () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])(
+    "shows offline, with no reload, when the update service's chunk did not load and %s",
+    async (_case, arrange, load) => {
+      const host = rig('unreachable', load);
+      arrange(host);
+      expect(await tmChunkFailure(injector(), LOST, 'lazy')).toBe('offline');
       expect(host.reloads).toBe(0);
       expect(tmReadRecoveryMark(host.sessionStorage)).toBeNull();
     },
