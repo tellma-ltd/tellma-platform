@@ -271,6 +271,25 @@ function pointerPress(target: Element): void {
   target.dispatchEvent(new PointerEvent('pointerup', init));
 }
 
+/**
+ * A finger landing on `target`: the pointerdown alone, as a touch press
+ * sends it before its click, so no focus has moved yet.
+ */
+function touchDown(target: Element): void {
+  const rect = target.getBoundingClientRect();
+  target.dispatchEvent(
+    new PointerEvent('pointerdown', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      pointerType: 'touch',
+      isPrimary: true,
+      clientX: rect.x + rect.width / 2,
+      clientY: rect.y + rect.height / 2,
+    }),
+  );
+}
+
 /** The dblclick event alone, at the centre of `target`. */
 function dblclickOnly(target: Element): void {
   const rect = target.getBoundingClientRect();
@@ -427,6 +446,8 @@ describe('tm-grid on-demand editing code', () => {
 
   // A busy page can hold its idle callbacks back past the user's first key;
   // a press in the grid, or focus arriving in it, starts the waiting preload.
+  // The press is a finger's, before its click: it moves no focus, so it
+  // starts the preload on its own, apart from the focus that may follow.
   for (const reach of ['press', 'focus'] as const) {
     it(`a ${reach} in the grid starts the preload still waiting for idle, once`, async () => {
       // The browser stays busy: no idle callback ever runs.
@@ -440,7 +461,8 @@ describe('tm-grid on-demand editing code', () => {
         const scroller = scrollerOf(fixture);
 
         if (reach === 'press') {
-          pointerPress(cellAt(scroller, 1, 0));
+          touchDown(cellAt(scroller, 1, 0));
+          expect(scroller.contains(document.activeElement)).toBe(false);
         } else {
           scroller.focus();
         }

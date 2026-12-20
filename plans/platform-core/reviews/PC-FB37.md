@@ -184,3 +184,140 @@ one), so the runners may well show it under 50 ms; that is for a ruling (see Ope
 - That no absolutely positioned descendant of a body cell relied on the cell's
   `position: relative` (the rules' pseudo-elements are covered by the rule classes; the resize
   handle lives in sticky header cells only).
+
+## Review 1
+
+Reviewed commit 724e650f by reading the diff, the touched tests and the specs (no builds or tests
+run, per D-424; the pc/PC-FB37 CI run 50589917913 was skipped and nightly dispatch 50590000829 was
+still in progress, so neither is cited).
+
+Verified and not raised: PC-F275's root cause holds on the evidence. The failure is already there
+before fix1 (9 of 80), the late runs share one signature (the chunk fetched after F2), and the
+2 s-timeout idle preload cannot be relied on in the ~150 ms between landing and F2. `hurryPreload()`
+starts at most one load (`loadEditing` guards on `editing`/`editingRequested`/`destroyed` and
+clears `cancelPreload`, which also releases the preload's pending task). Nothing runs after
+destroy (listeners removed, `onDestroy` cancels the preload, `installEditing` checks
+`destroyed`). It is a no-op on a grid with no preload scheduled (read-only, no popup column) or
+with the code already in. It is per host, so nested grids hurry both host chains harmlessly, and
+it adds no static import. In the pivot CSS, the sticky rules keep winning over the new
+`.tm-pivot__rule-*` rule (`.tm-pivot__header-row > th` is more specific, and `.tm-pivot__sticky`
+comes later). `inset-inline-start` is only bound on sticky cells. The resize handle lives only in
+header-row `th` (always sticky). No code reads cell offsets. The bundle growth is the two new
+members only, with nothing trimmed elsewhere. The quarantine comment matches the measured
+numbers and holds no PC ids or plans/ paths. TSDoc is on both new members.
+
+### Findings
+
+**R1-1 (major): `isCut()`'s value branch is untested outside Chromium, and is likely wrong in
+WebKit.** `client/projects/core/tellma-core-ui/pivot/tm-pivot.ts:336-344`. Spec 0034 §6.2 says a
+value that does not fit is cut with the ellipsis and keeps its full text in the cell's tooltip.
+The new check compares the `.tm-pivot__text` span's `getBoundingClientRect().width` with the
+cell's content box. That only works if the engine keeps the inline box's full geometry after
+`text-overflow: ellipsis` truncates it. Chromium does: the unit test at `tm-pivot.spec.ts:1459`
+runs in `chromiumHeadless` only. Firefox should too, since its ellipsis is paint-time. WebKit's
+modern inline layout truncates the display boxes at the ellipsis (the box's visual width is cut
+to the visible part), so the span's rect would be no wider than the room. `isCut` would then
+return false, and a cut value would get no tooltip in Safari. The batch moved off the old
+`scrollWidth` test precisely because the engines disagree, yet no committed test runs the new
+path in Firefox or WebKit: `pivot.spec.ts` has no `@cross-engine` test, and the notes say only
+the ellipsis, not the tooltip, was checked per engine on a scratch page.
+*Fix:* measure the text's natural width in an engine-independent way. The component's own probe
+(`.tm-pivot__probe`, already styled like a value cell) can be used: set its text and the cell's
+computed `font-weight`, then compare its width with the cell's border-box width. Then add an
+`@cross-engine` e2e that hovers a cut value and an uncut one in the pivot story and asserts the
+tooltip. Whether WebKit really drops the tooltip today can only be settled by running that test.
+
+**R1-2 (minor): the new cut test mixes a snapped `clientWidth` with fractional rects, so
+exact-fit values can show a tooltip at zoom.** `tm-pivot.ts:341-344`. Chromium's `clientWidth`
+is pixel-snapped against the box's position (`round(x + w) - round(x)`), so it can be up to ~0.8
+px under the true width. The probe gives columns `ceil`ed widths (`tm-pivot.ts:1965`), so a
+column's widest value fits with less than 1 px to spare. At a fractional zoom, or a fractional
+sticky offset, a value shown in full can then compare as cut and get a tooltip. The reverse also
+happens: a value cut by under ~0.5 px shows the ellipsis and no tooltip. The old
+`scrollWidth > clientWidth` snapped both sides on the same basis.
+*Fix:* derive the room from fractional geometry (`cell.getBoundingClientRect().width` less the
+computed borders and padding) and keep only a small epsilon, or fold this into R1-1's probe
+comparison. Only a zoomed run can settle it.
+
+**R1-3 (minor): the press test does not pin the `pointerdown` call site.**
+`client/projects/core/tellma-core-ui/grid/tm-grid-lazy-editing.spec.ts:431-461` and
+`grid-core.ts:2076-2078`. A mouse press on a cell calls `requestFocusActive()`, which focuses the
+cell synchronously (`grid-core.ts:5727-5740`). That fires `focusin`, which hurries the preload on
+its own. With the `pointerdown` branch deleted, both `press` and `focus` variants would still
+pass, by my reading (the notes only report emptying `hurryPreload()` as a whole). So the
+`pointerdown` site, the one that matters when a press moves no focus (a checkbox cell's mouse
+press, which calls `preventDefault`, or a touch press before its click), is untested.
+*Fix:* make the press case one that moves no focus, for example a mouse press on a
+`[data-tm-checkcell]` cell or a `pointerType: 'touch'` press, and assert one load before any
+`focusin`. Or drop the `pointerdown` site if it is judged redundant.
+
+**R1-4 (minor): the PR-tier Chromium e2e specs that cover the touched code were not run
+(PLAN.md §7.1 item 4).** The commit lists `admin-feedback.spec.ts` (Acme), the pivot scroll test,
+and the nightly battery filtered to `@nightly|@cross-engine|@perf|@visual`. That filter excludes
+the untagged tests that cover this change most directly:
+- `client/e2e/specs/pivot.spec.ts`: axe floor, "each look draws from its tokens, the total
+  ruled", the refused-cell tooltip, sticky columns and the keyboard;
+- the pivot story in `additions-axe.spec.ts`;
+- `grid-lazy-editing.spec.ts` and `grid-popup-editor.spec.ts`: the preload now starts on the
+  `activateCell` click instead of at idle.
+
+Each test's outcome should not change, but none was shown. CI is the gate, so the risk is a red
+integrate rather than a silent regression.
+*Fix:* run those specs on chromium at the final tree and list them in the commit message.
+
+**R1-5 (minor): ARCHITECTURE.md overstates the guarantee.** `ARCHITECTURE.md:841`, the new
+clause "so a busy page's first key does not wait for the code". The fix removes the idle wait,
+not the fetch. The notes' own open risk says a press-to-key gap shorter than the fetch still
+shows the popup late.
+*Fix:* reword it to something like "so a busy page's first key does not wait for an idle
+moment".
+
+### Responses
+
+- **R1-1: fixed** (fix1). The value branch of `isCut()` now measures the text in the pivot's own
+  probe, as suggested: the probe (styled like a value cell, padding and rule included) gets the
+  cell's computed weight and text, and its box is compared with the cell's box, both as
+  `getBoundingClientRect()` widths. The engine's ellipsis no longer enters the check at all.
+  Evidence on the old check, for the record: the scratch page of the impl measured the cut span's
+  rect at its full width in WebKit too (153.0 px in a 148 px cell, as Chromium and Firefox), so
+  the impl's check held there; it is replaced anyway, since the probe needs no such assumption.
+  New `@cross-engine` e2e in `client/e2e/specs/pivot.spec.ts`, "cut values": on the pivot story,
+  a value shown in full (Malaz, January) gets no tooltip on focus; after a drag narrows the
+  measure's columns to their 64 px least (asserted below what the value needs, read from a range
+  while it showed in full), focus coming back shows its full text in the tooltip, and so does a
+  hover. Chromium, Firefox and WebKit: 30 of 30 at `--repeat-each 10 --workers 10`, and the whole
+  pivot.spec.ts on the three projects 21 of 21. While writing it, the test first failed under load
+  (4 of 8 once in Chromium): an instrumented run showed that two arrow keys pressed before the
+  first one's focus landed collapse into no focus change at all (focus never leaves the cell, so
+  no focus event re-attaches the tooltip); the test now waits for focus to leave before coming
+  back, and checks the no-tooltip case after the page settles, where the cut case's tooltip is
+  already there (asserted with no wait), so the negative is not vacuous.
+- **R1-2: fixed** (fix1), with R1-1: both sides of the comparison are fractional rects in the same
+  geometry, with 0.01 px of slack. Four unit tests in `tm-pivot.spec.ts` set the measure's width
+  to what the text needs (read from the probe at the pivot's zoom) plus or minus 0.3 px, at CSS
+  zoom 1 and 1.25: a value 0.3 px roomier gets no tooltip, one 0.3 px short gets its full text.
+  Run against the impl's check (snapped `clientWidth`, 0.5 px slack), two of the four fail (short
+  by 0.3 px at zoom 1: no tooltip; roomier by 0.3 px at zoom 1.25: a tooltip); all four pass now.
+- **R1-3: fixed** (fix1). The press variant is now a finger's: a `pointerdown` alone with
+  `pointerType: 'touch'`, as a touch press sends it before its click, and the test asserts no
+  focus moved into the grid before it asserts the one load. With the `pointerdown` call site in
+  `grid-core.ts` removed, that test fails (1 of 28: "a press in the grid starts the preload still
+  waiting for idle, once"); restored, 28 of 28.
+- **R1-4: done.** On chromium at the fix1 tree, production build: `pivot.spec.ts` 19 passed (the
+  quarantined scroll test left out), `additions-axe.spec.ts` 132 passed (the pivot story's scans
+  among them), `grid-lazy-editing.spec.ts` 10 passed, `grid-popup-editor.spec.ts` 22 passed;
+  `report-visual.spec.ts` 24 skipped by its own rule (its baselines are CI's Linux runner's, and it
+  compares on Linux only), so the nightly visual job is its run. Listed in the commit message.
+- **R1-5: fixed** (fix1). ARCHITECTURE.md now says the press or focus starts the preload at once
+  "so a busy page's first key does not wait for an idle moment before the code is fetched".
+
+Checks at the fix1 tree: client lint, typecheck, typecheck:emitted clean; `ng test core-ui` 2882 of
+2882 (before the last trim below; the pivot file again after it, 63 of 63); `pnpm run build` then
+`size:check` OK: @tellma/core 57.22 of 57.5, /details 29.45 of 29.5, /search 31.92 of 32,
+@tellma/core-ui/grid 41.77 of 41.8, @tellma/core-ui/pivot 14.99 of 15. The first fix1 build put
+the pivot at 15.00, over its ceiling; the value branch now reads the cell's own text (a value cell
+holds its text alone) instead of querying the text span, which brought it back to 14.99. No
+ceiling raised.
+`api:check` clean. Acme Release build: initialJs 243.74 (warn 244), searchRoute 120.92 of 121,
+detailsRoute 92.68 of 93, corePrimaryFirstFrame 55.74 of 56; 0 errors, 0 warnings; Acme unit 42
+of 42. No Acme or .NET file changed. PC-F267's quarantine stays, as ruled.

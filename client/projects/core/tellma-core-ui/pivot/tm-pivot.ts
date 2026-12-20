@@ -320,11 +320,14 @@ function laneAxis<K>(
  * cell clips the rest with `overflow: clip`, which makes it no scroll
  * container (one per cell made every scroll frame dearer), and an engine
  * may then report no scroll width past its box (Firefox reports none), so
- * its content is measured instead: a header's content row by its own scroll
- * width, and a value's text, an inline box, by its width against the
- * cell's content box.
+ * a header's content row is read by its own scroll width, and a value's
+ * text is set in the probe: styled like a value cell, padding and rule
+ * included, and given the cell's weight, the probe's box is the width the
+ * text needs uncut. Both boxes are read as fractional rects in the same
+ * geometry, so a value that fits by a fraction of a pixel stays uncut, and
+ * one short by a fraction is cut, at any zoom.
  */
-function isCut(cell: HTMLElement): boolean {
+function isCut(cell: HTMLElement, probe: HTMLElement): boolean {
   const label = cell.querySelector<HTMLElement>('.tm-pivot__label');
   if (label !== null) {
     return label.scrollWidth > label.clientWidth;
@@ -333,15 +336,14 @@ function isCut(cell: HTMLElement): boolean {
   if (content !== null) {
     return content.scrollWidth > content.clientWidth;
   }
-  const text = cell.querySelector<HTMLElement>('.tm-pivot__text');
-  if (text === null) {
-    return false;
-  }
-  const style = getComputedStyle(cell);
-  const room =
-    cell.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
-  // Half a pixel of slack: the box widths are fractional, the client width whole.
-  return text.getBoundingClientRect().width > room + 0.5;
+  // A value cell holds its text alone (none when empty, which fits).
+  probe.style.fontWeight = getComputedStyle(cell).fontWeight;
+  probe.textContent = cell.textContent;
+  const needed = probe.getBoundingClientRect().width;
+  probe.textContent = '';
+  probe.style.fontWeight = '';
+  // A hundredth of a pixel absorbs rounding in the rects alone.
+  return needed > cell.getBoundingClientRect().width + 0.01;
 }
 
 /** Reads a px length custom property, or the fallback. */
@@ -1853,7 +1855,7 @@ export class TmPivot {
    */
   private attachTooltip(element: HTMLElement, pointer: PointerEvent | null): ɵTmTooltipController | null {
     const refused = element.classList.contains('tm-pivot__value--refused');
-    const cut = isCut(element);
+    const cut = isCut(element, this.probe().nativeElement);
     const full = (element.textContent ?? '').replace(/\s+/g, ' ').trim();
     const refusal = refused ? untracked(this.translate('pivot.notActivatable')) : null;
     const text = refusal !== null ? (cut ? `${full}\n${refusal}` : refusal) : cut ? full : null;

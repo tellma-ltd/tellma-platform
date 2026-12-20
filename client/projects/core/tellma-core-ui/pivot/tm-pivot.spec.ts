@@ -1473,6 +1473,45 @@ describe('tm-pivot', () => {
       expect(copy.clipboardData!.getData('text/plain')).toBe(full);
     });
 
+    // A value is cut when its column is narrower than the text needs, by however little: one
+    // that fits by a fraction of a pixel shows whole and needs no tooltip, one short by a
+    // fraction shows the ellipsis and needs it, at a fractional zoom as at none.
+    for (const zoom of [1, 1.25]) {
+      for (const [by, cut] of [
+        [0.3, false],
+        [-0.3, true],
+      ] as const) {
+        it(`gives a value ${cut ? 'short' : 'roomier'} by ${Math.abs(by)} px ${cut ? 'its full text as a tooltip' : 'no tooltip'} (zoom ${zoom})`, async () => {
+          const full = '-1,234,567,890,123.45 and a note';
+          const { fixture, element, host, pivot } = await setup((h) =>
+            h.model.set(cube({ text: () => full }).model),
+          );
+          element.style.zoom = String(zoom);
+          await settle(fixture);
+          // The width the text needs uncut, padding and rule included, in CSS px: the probe,
+          // styled like a value cell, given the cell's weight, at the pivot's zoom.
+          const probe = element.querySelector<HTMLElement>('.tm-pivot__probe')!;
+          probe.style.fontWeight = getComputedStyle(cellAt(element, 2, 2)).fontWeight;
+          probe.textContent = full;
+          const needed = probe.getBoundingClientRect().width / zoom;
+          probe.textContent = '';
+          probe.style.fontWeight = '';
+          host.widths.set({ measures: [needed + by] });
+          await settle(fixture);
+          await pivot.press('ArrowRight');
+          await pivot.press('ArrowRight');
+          await fixture.whenStable();
+          expect(document.activeElement).toBe(cellAt(element, 2, 2));
+          const panel = document.querySelector('.tm-tooltip__panel');
+          if (cut) {
+            expect(panel?.textContent?.trim()).toBe(full);
+          } else {
+            expect(panel).toBeNull();
+          }
+        });
+      }
+    }
+
     it('gives a refused cell no link, a tooltip and description of why, and announces it on Enter', async () => {
       const refusal = 'Only the finest cells open their rows in this report.';
       const { fixture, element, host, pivot, announce } = await setup((h) =>
