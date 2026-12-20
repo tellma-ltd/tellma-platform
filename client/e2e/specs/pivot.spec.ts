@@ -222,6 +222,68 @@ test.describe('the keyboard', () => {
   });
 });
 
+// A value its column cuts keeps its full text in its tooltip, and one shown in full has none,
+// in every engine: an engine's ellipsis must not hide the cut from the check (spec 0034 §6.2).
+test.describe('cut values', () => {
+  test('@cross-engine a value a narrowed column cuts shows its full text in its tooltip; one shown in full shows none', async ({
+    page,
+  }) => {
+    await open(page, 'pivot');
+    const cell = valueCell(page, 'Malaz', 0);
+    const panel = page.locator('.tm-tooltip__panel');
+
+    // Section: at its fitted width the value shows in full, so focus gives it no tooltip: none
+    // is there once the page settles, where the cut value's below shows by then.
+    await rowHeader(page, 'Malaz').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(cell).toBeFocused();
+    await appStable(page);
+    await expect(panel).toHaveCount(0);
+    const text = (await cell.textContent())!.trim();
+    // What the value needs uncut, read while it shows in full: its text, padding and rule.
+    const needed = await cell.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element.querySelector('.tm-pivot__text')!);
+      const style = getComputedStyle(element);
+      return (
+        range.getBoundingClientRect().width +
+        Number.parseFloat(style.paddingLeft) +
+        Number.parseFloat(style.paddingRight) +
+        Number.parseFloat(style.borderRightWidth)
+      );
+    });
+
+    // Section: drag the measure's columns to their least width, which cuts the value.
+    const handle = pivot(page).locator('[data-tm-resize="m0"]').first();
+    const box = (await handle.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x - 300, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+    // The pointer leaves the pivot: a cell under it would take the one tooltip a hover gives.
+    await page.mouse.move(1, 1);
+    await expect
+      .poll(() => cell.evaluate((element) => element.getBoundingClientRect().width))
+      .toBeLessThan(needed - 1);
+    await appStable(page);
+
+    // Section: focus coming back to the cut value shows its full text; so does a hover. Focus
+    // must leave first: a second key before the first one's focus lands only moves it back.
+    await page.keyboard.press('ArrowLeft');
+    await expect(cell).not.toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(cell).toBeFocused();
+    await appStable(page);
+    await expect(panel).toHaveText(text, { timeout: 1 });
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await rowHeader(page, 'Malaz').hover();
+    await cell.hover();
+    await expect(panel).toHaveText(text);
+  });
+});
+
 test.describe('the clipboard', () => {
   test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
   useExclusiveClipboard();
@@ -304,12 +366,17 @@ test.describe('the large cube', () => {
   //
   // A wheel step's frame is the pivot re-binding the row and cell elements of the rows and
   // columns it brings in (it creates none), then the style, layout and paint of what they show.
+  // A plain cell is neither positioned nor a scroll container, so those cells bring no layers of
+  // their own to that work.
   //
-  // Quarantined: the frame sits at the limit on the CI runners. Run ten times in the nightly
+  // Quarantined: the frame sits near the limit under load. Run ten times in the nightly
   // quarantine job, beside only its own repeats, it saw no long task; run once in the nightly
   // battery, beside the battery's other tests on four projects, it saw one of 51 ms and passed on
-  // retry. A long-task observer reports only tasks over 50 ms, so the passing runs say nothing of
-  // how close they came; the step times it records are the margin's only measure.
+  // retry. The cells' cheaper layers took a local run of twenty, two at a time, from three
+  // failures (long tasks up to 74 ms) to none, and a local battery's from thirty long tasks up to
+  // 87 ms to nine up to 54 ms: fewer and shorter, but not yet under the limit there. A long-task
+  // observer reports only tasks over 50 ms, so the passing runs say nothing of how close they
+  // came; the step times it records are the margin's only measure.
   test('@perf @nightly @quarantine scrolling the large cube runs no long task over 50 ms', async ({
     page,
     browserName,

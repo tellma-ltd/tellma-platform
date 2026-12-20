@@ -2073,6 +2073,8 @@ export class ɵTmGridCore<T>
       if (event.target instanceof Node && !deps.host.contains(event.target)) {
         this.lastOutsidePointerDown = Date.now();
         this.gridOwnsFocus = false; // the user is interacting outside the grid
+      } else if (event.target instanceof Node) {
+        this.hurryPreload(); // a press inside: the next key may need the editing code
       }
     };
     const onDocumentFocusIn = (event: Event): void => {
@@ -2082,6 +2084,11 @@ export class ɵTmGridCore<T>
       this.overlayFocus = target instanceof Element && this.inOverlay(target) ? target : null;
       if (target instanceof Element) {
         this.trackHeaderFocus(target);
+      }
+      // Focus arriving in the grid (a press, Tab, or code) may be followed at
+      // once by a key that needs the editing code.
+      if (target instanceof Element && deps.host.contains(target)) {
+        this.hurryPreload();
       }
       // Focus that moved on to the page cancels a still-pending focus
       // request: the next render must not pull it back. (A drop to <body>
@@ -5224,6 +5231,19 @@ export class ɵTmGridCore<T>
       (idle ? cancelIdleCallback : clearTimeout)(handle as number);
       removeTask();
     };
+  }
+
+  /**
+   * Starts a preload still waiting for idle at once, when the user reaches
+   * for the grid (a press inside it, or focus arriving in it): a busy page
+   * can hold its idle callbacks back past the first F2 or keystroke, which
+   * would then wait a frame or more for the code. A grid with no preload
+   * waiting (one that needs no editing code, or has it) is left as it is.
+   */
+  private hurryPreload(): void {
+    if (this.cancelPreload !== null) {
+      this.loadEditing(); // cancels the waiting preload itself
+    }
   }
 
   /**
