@@ -168,9 +168,10 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
         requests.ɵstart();
       }
       // After the first page's render: the recent pages' visit count, the
-      // leader election and the worker's updates; at idle, the Contracts
-      // chunk, which the HTTP layer keeps, the telemetry pipeline, the paint
-      // metrics, the device-zone check and the support host.
+      // leader election and the worker's updates; at idle, the sweep of the
+      // user's other sessions, the Contracts chunk, which the HTTP layer
+      // keeps, the telemetry pipeline, the paint metrics, the device-zone
+      // check and the support host.
       // An app torn down before either moment starts nothing.
       let alive = true;
       inject(DestroyRef).onDestroy(() => (alive = false));
@@ -211,6 +212,10 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
           if (!alive) {
             return;
           }
+          // The sweep of the user's other sessions writes, so it waits for
+          // this moment: a warm launch renders its chrome after the boot
+          // step's one readonly read alone (spec 0025 §2.6, §15).
+          store.ɵsweepOthers();
           const api = injector.get(TmApi);
           if (api instanceof TmHttpApi) {
             api.ɵprefetchContracts();
