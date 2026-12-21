@@ -386,6 +386,18 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-594 — PC-FB42 landed at 724d5ab1; the queue is drained (2026-12-21)
+
+- **The final dispatch.** Dispatch 50789474035 on integrate c17f4bb6 was red only in Windows shard 2. There, warm-launch.spec:580 (the reports page) hit its 60 s timeout and passed on retry. The page watch shows every request to the host unanswered for about 55 s: page and worker requests alike, `/bff/user` and `distribution-info` included. So the whole host stalled; the page did not hang. This is a first sighting, filed as #115 under D-582's third rule, with #62 and #44 named as candidates. PC-FB42's only product change, RC-1's `reloading` flag, applies only after a load failure, and none happened here. All other jobs passed. Windows warm medians were 577.1 and 468.4 ms.
+- **Landed.** PC-FB42 is in platform-core at 724d5ab1, which closes PC-F288, PC-F104 and PC-FB39's RC-1 to RC-3.
+- **The queue is drained.** Every category-1 batch has landed: PC-FB39, PC-FB40, PC-FB41 and PC-FB42. No pc slot holds work. What is left of category 1 follows D-583's end sequence and waits on the owner:
+  1. PC-HT03, when the owner says it is ready;
+  2. PC-F289, the .github clean-up;
+  3. the spec round over SPEC-AMENDMENTS.md;
+  4. PC-F290, the move of plans/ to tellma-platform-archive.
+
+  A platform-core nightly is dispatched on the drained head.
+
 ## D-593 — PC-FB41 landed at eaa71f73 (2026-12-21)
 
 - **The final dispatch.** Dispatch 50768817917 on integrate 32a4b0c2 passed all 13 jobs. Windows warm medians were 386.1 and 350.8 ms.
