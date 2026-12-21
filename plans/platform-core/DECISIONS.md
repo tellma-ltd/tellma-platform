@@ -386,6 +386,13 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-589 — Triage of PC-FB42's impl dispatch 50739264197 (2026-12-20)
+
+- **my-settings.spec:347, Windows shards 1 and 3, chromium and chromium-ar: failed both attempts.** This is PC-FB42's own new flow, "a Language & region change re-renders every tab with one request". Besides the users/me/locale write it saw users/me/preferences/set, and on chromium-ar two client-telemetry posts. When the serial block retried, my-settings.spec:315, which PC-FB42 moved onto the shared helpers, timed out waiting for a locale write. The batch's own tests caused this, so it is category 1 and goes into PC-FB42's fix1. The agent must root-cause it: a product write would make the flow's promise wrong, and in that case the test must not be loosened.
+- **studio-overlay.spec:46, Windows shard 2: flaky.** `tm-studio-checks` was not attached within 5 s of opening a new report. This is #30, the report studio opening slowly on Windows (D-582), so I added the sighting there as a comment. PC-FB42 does not touch the studio.
+- **pivot.spec:380 in client-e2e-quarantine: flaky.** PC-FB42's base predates PC-FB40, which takes the test out of quarantine. PC-FB40's own impl dispatch ran it green in the blocking client-e2e job. I watch it in PC-FB40's final dispatch 50753365075 and on platform-core after the land.
+- **Warm medians:** 438.6 and 495.8 ms. On this base the bound is still the old one.
+
 ## D-588 — Triage of PC-FB41's impl dispatch 50734119970 (2026-12-20)
 
 - **Linux WebKit.** The acme-e2e job ran expression-editor.spec:377 on webkit and it passed, so PC-F287 is proven on Linux WebKit with the skip removed. The rest of that job was green.
