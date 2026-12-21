@@ -386,6 +386,23 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-593 — PC-FB41 landed at eaa71f73 (2026-12-21)
+
+- **The final dispatch.** Dispatch 50768817917 on integrate 32a4b0c2 passed all 13 jobs. Windows warm medians were 386.1 and 350.8 ms.
+- **Landed.** PC-FB41 is in platform-core at eaa71f73, which closes PC-F283 to PC-F287.
+- **Budgets after the land:**
+
+  | Budget | Now | Limit |
+  |---|---|---|
+  | initialJs | 243.96 | 244, warns |
+  | corePrimaryFirstFrame | 55.93 | 56 |
+  | @tellma/core | 57.46 | 57.5 |
+  | tm-action-dialog chunk | 4.24 | 4.25 |
+
+  Every limit is within 0.07 KB.
+- **Next.** PC-FB42, the last batch in category 1, gets its integrate step (D-552). A platform-core nightly follows PC-FB42's land rather than this one, so the runners are not doubled up.
+- **A mislabelled snapshot.** Snapshot 8816f782 carries this entry's title but holds only the PC-FB41 row's integrate-step update. A `git pull` refused to run over that unstaged edit, which stopped the write before it, and the commit went ahead anyway. That commit is published, so it stays as it is, and the next snapshot holds this entry.
+
 ## D-592 — Triage of platform-core nightly 50758685741, after PC-FB40 (2026-12-21)
 
 - **Result.** 12 of 13 jobs passed. Windows warm medians were 359.9 and 497.3 ms against the 1,000 ms bound, so PC-F263 holds on platform-core. The pivot scroll test passed out of quarantine (PC-F267). The test at recovery-reload.spec:208 (#111) did not recur.
