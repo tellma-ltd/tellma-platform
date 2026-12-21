@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-588 — Triage of PC-FB41's impl dispatch 50734119970 (2026-12-20)
+
+- **Linux WebKit.** The acme-e2e job ran expression-editor.spec:377 on webkit and it passed, so PC-F287 is proven on Linux WebKit with the skip removed. The rest of that job was green.
+- **Windows shard 3:** updates-network.spec:205 was flaky. That is PC-F278. PC-FB39 fixed it, but PC-FB41's impl base predates PC-FB39, so nothing more is needed. The integrate merge brings the fix in.
+- **Windows shard 2:** attention-axe.spec:86, the dark arrival-toast stack, was flaky. Its watch row, PC-F280, moved to GitHub as #32 (D-582). This is its second sighting, added there as a comment. Nothing here suggests PC-FB41 caused it: PC-FB41 does not touch the toasts or the attention surfaces.
+
 ## D-587 — Triage of platform-core nightly 50733087932, after PC-FB39 landed (2026-12-20)
 
 Two jobs were red: integration-windows, and acme-e2e-windows shard 1. Everything else was green. Warm-launch medians on Windows were 501.6, 533.8 and 637.9 ms.
