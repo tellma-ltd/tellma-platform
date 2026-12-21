@@ -57,7 +57,7 @@ export function ɵtmDetailsFollow<T>(
           controller.refresh({ quiet: true });
           return;
         }
-        // --- A new record has nothing stored to follow; an edit keeps its working copy over a new base (spec 0031 §9.1) ---
+        // --- A new record has nothing stored to follow; an edit keeps its working copy over a new base (spec 0031 §3.1) ---
         // The record completes the new base, as it completes every read: the stored record omits null members, and a
         // working copy that lacked one would lose that member's field, so its editor would show read-only.
         const rebased = mode === 'edit' ? source.rebase!(base!) : null;

@@ -519,10 +519,11 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
 
   /**
    * Gives an edit a new base, with every writable member present, as a
-   * move of the source's stored record does: a clean edit's working copy
-   * follows it, so the edit stays clean and every field keeps its editor; an
-   * edited copy stays as it is. Internal: the follow of the source's
-   * `changes` calls it.
+   * move of the source's stored record does. The new base is the server
+   * copy too, so a Cancel shows it and the next Edit saves against its
+   * stamp. A clean edit's working copy follows it, so the edit stays clean
+   * and every field keeps its editor; an edited copy stays as it is.
+   * Internal: the follow of the source's `changes` calls it.
    *
    * @param base - The new base, wire-shaped: the wire omits null members.
    */
@@ -532,6 +533,8 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
     if (untracked(this.model) === untracked(this.base)) {
       this.model.set(complete);
     }
+    // The stored record moved: the server copy is the new row, whether or not the copy was edited.
+    this.entity.set(complete);
     this.base.set(complete);
   }
 

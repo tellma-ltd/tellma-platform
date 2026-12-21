@@ -511,6 +511,39 @@ describe('the My settings hub', () => {
       expect(document.querySelector('[data-tm-field="ContactMobile"] .tm-field__lock')).toBeNull();
     });
 
+    it('shows the moved row on a Cancel after a locale change rebased the edit, and the next Edit saves with its stamp', async () => {
+      await start();
+      await open('/17/me/profile', 'Profile');
+      await landed();
+      // The server refuses any stamp but the row's current one, which the locale write moves.
+      let current = STAMP;
+      rig.api.respond('users/me/locale', () => {
+        current = LATER;
+        return { preferredRegion: 'GB', modifiedAt: LATER, preferencesTag: 'P2' };
+      });
+      checkStamp(() => current);
+
+      // --- Edit, the session menu's switch while the edit is clean, then Cancel ---
+      await (await profile()).click('edit');
+      await tmSettleUntil(() => record().mode() === 'edit', 'edit mode');
+      TestBed.inject(TmLocalization).setLocale({ region: 'GB' });
+      await tmSettleUntil(() => record().base()?.modifiedAt === LATER, 'the edit rebases');
+      await (await profile()).click('cancel');
+      await tmSettleUntil(() => record().mode() === 'view', 'view mode');
+      // The page shows the moved row, not the one the edit started from.
+      expect([record().model().modifiedAt, record().model().preferredRegion]).toEqual([LATER, 'GB']);
+
+      // --- Edit again, change a field and Save: the save sends the moved row's stamp ---
+      await (await profile()).click('edit');
+      await tmSettleUntil(() => record().mode() === 'edit', 'edit mode again');
+      record().model.update((model) => ({ ...model, contactMobile: '+966500000000' }));
+      await tmSettle();
+      await (await profile()).click('save');
+      await tmSettleUntil(() => record().mode() === 'view', 'the save lands');
+      expect(calls('users/me/save').map((call) => (call.body as { readonly modifiedAt: string }).modifiedAt)).toEqual([LATER]);
+      expect(document.querySelector('tm-modal-shell')).toBeNull();
+    });
+
     it('resumes a draft after a reload over a locale change with the new stamp, so Save meets no conflict', async () => {
       await reloadWithDraft({ preferredRegion: 'GB', modifiedAt: LATER });
       checkStamp(() => LATER);

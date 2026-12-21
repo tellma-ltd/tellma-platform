@@ -19,7 +19,7 @@ action, the hub's connection and a second `client/sync` after Edit; the passing 
 before Edit and had no second sync. The dispatch sighting (50678845389, shard 3, chromium-ar)
 also entered edit mode (`tm.details.edit` and `tm.action.invoked` in its page watch).
 
-So the stored `me` document moved after a clean Edit. The details follow (spec 0031 §9.1's
+So the stored `me` document moved after a clean Edit. The details follow (spec 0031 §3.1's
 rebase) then set the clean working copy to the source's rebased row, as the stored document holds
 it. The wire omits null members, so that row lacks `contactMobile`, `gender` and the other null
 members. Signal Forms builds no field for a member the model lacks, and `TmField` shows a field
@@ -34,7 +34,9 @@ change, turns every empty field read-only until Cancel and Edit again.
 **Fix:**
 - `client/projects/core/tellma-core/details/src/tm-details-record.ts`: a new internal
   `ɵrebase(base)` completes the new base as every read is completed, moves a clean working copy
-  with it (so the edit stays clean), and keeps an edited copy.
+  with it (so the edit stays clean), and keeps an edited copy. From fix1 it also moves the server
+  copy (`entity`) to the completed base, so a Cancel shows the moved row and the next Edit saves
+  against its stamp.
 - `client/projects/core/tellma-core/details/src/tm-details-follow.ts`: the follow calls it,
   instead of setting `model` and `base` to the raw row.
 - `client/projects/core/tellma-core/admin/src/me/tm-me-hub.spec.ts`: "keeps every field editable
@@ -65,8 +67,8 @@ show Edit, no Save and no lock, and their page watch records no `tm.details.edit
 `tm.action.invoked` for every action it finds, refused ones included, and returns without it only
 when it finds none. The rebase cannot cause this (it runs in edit mode only). It did not recur in
 40 more runs with tracing on, and the 1-worker before run had 0 of 40, so its cause is not
-established. Neither CI sighting is this kind. It should be its own item, with a trace on its next
-sighting.
+established. Neither CI sighting is this kind. It is filed as a GitHub issue, with this evidence
+and a request for a trace on its next sighting.
 
 ### PC-F279: the landing's own requests are answered, so the scratch context boots no app
 
@@ -177,15 +179,17 @@ battery on this evidence is for the orchestrator.
    four times. The gate now bounds it at 500 ms, an interim on Ahmad's ruling (D-580, D-581),
    until https://github.com/tellma-ltd/tellma-platform/issues/20 brings it back to 300 ms.
 
-None for the others: the rebase now completes the record as spec 0031 §9.1's other paths already
+None for the others: the rebase now completes the record as spec 0031 §3.1's other paths already
 do; PC-F279 and PC-F257 are test-only.
 
 ### Open risks
 
-- The dropped Edit press above: 2 of 120 chromium-ar runs after the fix, cause not established.
+- The dropped Edit press above: 2 of 120 chromium-ar runs after the fix, cause not established;
+  filed as a GitHub issue.
 - The Chromium focusout on removal is a class: any spec that ends with focus in a picker holding
   settled typed text can raise the same NG0205 at teardown. Only the share dialog's teardown is
-  changed here; a shared teardown helper would cover the rest.
+  changed here; a shared teardown helper would cover the rest. Issue
+  https://github.com/tellma-ltd/tellma-platform/issues/109 covers it.
 - The pivot's frame sits near the 50 ms limit under load (an earlier local battery saw tasks up to
   54 ms, and this machine, busy with other worktrees' suites, failed it 8 of 8), so without the
   quarantine it can fail the nightly battery.
@@ -219,3 +223,148 @@ do; PC-F279 and PC-F257 are test-only.
 | The client nightly quarantine job's command and summary, with no quarantined test | exit 0 and 0 |
 | pivot.spec.ts:380 locally | 0 of 8 (see PC-F267) |
 | nightly.spec.ts warm launch | not run (a nightly @perf gate on CI runners) |
+
+## Review 1
+
+Reviewed commit 572afbe8 by reading only (D-424: no builds, tests or e2e run). CI evidence: the push
+run 50733077074 was skipped, and the nightly dispatch 50733216860 was still queued when this review
+was written. So no runner evidence exists yet for any item. The test-adequacy and run claims below
+are judged from the diff and the implementer's local records.
+
+Verified without a finding:
+- **PC-F282 diagnosis.** `edit()` sets `base` to `entity` (tm-details-controller.ts:1061), which
+  `land()` completed (tm-details-record.ts:482), so a clean edit has `model === base`. The Profile
+  source's `rebase` (tm-me-source.ts:216-219) returns the stored `me.user` itself, and
+  `sameProfile` treats an absent member as `null`, so it accepts the completed base. The old follow
+  then set `model` to that wire-shaped row, which has no `contactMobile`. `land`, `start` and
+  `ɵrestore` all complete their rows (tm-details-record.ts:482, 498, 514); the rebase was the only
+  path that did not. `ɵrebase` makes the same identity test the old follow made
+  (`untracked(model) === untracked(base)`), keeps a dirty copy, and has one caller. Only
+  tm-me-source.ts has a `rebase`. A dirty rebase during a pending save, or under the 409 dialog,
+  behaves as before: the body and stamp were already taken, and the only difference is a completed
+  base. The new me-hub test fails on the old follow at `toBeNull()` (`model.contactMobile` is
+  `undefined`), as the notes say. The dirty branch is still covered by the existing test at
+  tm-me-hub.spec.ts:457.
+- **The dropped Edit press is not caused by this change.** `ɵrebase` is reached only when
+  `mode === 'edit'` (tm-details-follow.ts:63), and the view-mode branch (`refresh({ quiet: true })`)
+  is unchanged. The registry records `tm.action.invoked` for every action it finds, a refused one
+  included (tm-page-registry.ts:307-321). The ring keeps sampled items (tm-telemetry-pipeline.ts:476),
+  so the missing item does mean the press reached no registered action. PC-F279 changes only the
+  scratch context. The counts don't show a change either. On chromium-ar the after runs had 2 of
+  80 and the before runs 0 of 40, and that split arises by chance about 44% of the time (2 of 120
+  overall against 0 of 80, about 36%). See R1-2 for where it goes.
+- **PC-F279.** Redirected navigations never reach the route, and the form_post to
+  `/bff/signin-oidc` is a navigation that falls through. Requests from the identity pages carry an
+  `/id/...` frame URL and fall through. Service-worker requests are excluded before
+  `request.frame()`, which would throw for them. The `startsWith('http')` guard covers
+  `about:blank`. The landing's scripts are all external (`tm-boot.js`, `main`), so a 204 runs
+  none. The cookie check after the round trip (tm-sign-in.ts:181-191) would still catch a sign-in
+  starved of a real answer. The 46-62 to 0 count is sound for what it measures: every landing
+  request is now answered by the route, and the host log shows none reached the server.
+- **PC-F257.** In the app, TRANSLOCO_TRANSPILER comes from `provideTellmaUi` at the root
+  (provide-tellma-ui.ts:95), and TmModal opens with no injector. Two orders are possible. If the
+  DOM goes before the views are cleaned up, the picker's focusout runs while it and the root
+  injector are alive, and its destroy then drops the async part through the epoch bump
+  (tm-entity-picker.ts:1227-1239). If the views are cleaned up first, the template's `(focusout)`
+  listener (tm-entity-picker.ts:246) is already removed. Either way no product path reaches a
+  destroyed injector. Only TestBed destroys the environment injector before the views, so a
+  test-side fix is enough. The blur and settle hide nothing: a settle that never finishes throws,
+  and no error is filtered.
+- **PC-F263 (a).** The assertion is kept at `WARM_CHROME_MS * ACME_PERF_MULTIPLIER` = 500 x 2. The
+  retitle, the header comment, the TSDoc and the notice all say 500 ms. The TSDoc cites no spec.
+  The issue #20 URL sits in an inline comment only. No other file names "within 300 ms".
+- **PC-F267.** The tag is gone, and no client test is tagged `@quarantine` any more. The job runs
+  `--pass-with-no-tests` (nightly-tier.yml:737) and is `continue-on-error`. The summary writes "No
+  test is quarantined." for an empty report (e2e-quarantine-summary.mjs:183). The test now runs in
+  the blocking nightly client battery, where the notes' local 0 of 8 under heavy load says it may
+  fail. That is the ruling's accepted risk, and the nightly decides.
+- **Budgets and rules.** No size, cap or budget file is in the diff. No PC id, `plans/` path,
+  decision id or spec citation appears in any added TSDoc, test name or message. `ɵrebase`,
+  `LANDING_STUB` and `fromLanding` have TSDoc. Nothing is platform-specific.
+
+### Findings
+
+**R1-1 (minor, pre-existing): Cancel after a rebase shows the pre-move server copy, and the next
+Edit's Save meets a 409.** `ɵrebase` (tm-details-record.ts:529-536) moves `base`, and `model` when
+it is clean, but leaves `entity` at the server copy from before the move. The follow has already
+consumed the move (`watched = value`, tm-details-follow.ts:55).
+- Cancel sets `model` to `entity` and returns to view mode (tm-details-controller.ts:1120,
+  1140-1141). The follow then sees no new value and re-reads nothing.
+- The next Edit takes that stale `entity` as its base (tm-details-controller.ts:1061). The Profile
+  save sends `base.modifiedAt` (tm-me-source.ts:184), which is the old stamp.
+
+Scenario on /2/me/profile: Edit, switch the calendar from the session menu, Cancel, Edit, change a
+field, Save. The server refuses the old stamp, and the user gets "This record changed while you
+were editing" for their own locale write. The old follow behaved the same way, so this change
+neither causes nor worsens it. Under D-582 it goes to a GitHub issue. It may also be ruled part of
+PC-F282's rebase fix, since both are about what a rebase moves. If so, the fix is to have
+`ɵrebase` also set `entity` to the completed new base: the stored record moved, so the server copy
+is the new row in both the clean and the dirty case. A me-hub test would cover it: Edit, locale
+switch, Cancel, Edit, change, Save, and the save sends `LATER`.
+
+**R1-2 (minor): The dropped Edit press is pre-existing and belongs in a GitHub issue, not in "its
+own item".** The notes (reviews/PC-FB40.md, "A second, separate failure", and the first Open
+risk) say it "should be its own item". D-582 forbids new rows and new watches: anything new that a
+category-1 change did not cause goes to a GitHub issue. The checks above show this change did not
+cause it. File the issue with the evidence:
+- 2 of 120 chromium-ar runs, 1 worker under a CPU burner, after the fix; 0 of 40 before.
+- The snapshots show view mode, with no `tm.details.edit` and no `tm.action.invoked`.
+- The one path that runs in view mode at that moment is the follow's quiet re-read, after the
+  second `client/sync` moves `me` right after `landed`.
+- Ask for a trace on the next sighting.
+
+Also fix the notes' wording, so the orchestrator does not open a ledger row for it. The second Open
+risk (the focusout-on-removal class in other specs) is likewise new and not caused here, so it is a
+GitHub issue too.
+
+**R1-3 (minor, register): The 0025 register row for the interim bound does not name the 0024 §12
+gate it changes.** SPEC-AMENDMENTS.md:49 (live) is keyed "0025 (the instant-warm-launch goal;
+with 0024's CPU multiplier)". The 300 ms figure the gate enforces is in 0024 §12's gates table
+(docs/specs/0024-client-app-foundation.md:2134: "warm chrome ≤ 300 ms in Playwright with 4× CPU
+throttling"). The commit's Deviations and the notes cite 0024 §12. If the spec round follows the
+row as keyed, it may edit 0025 and leave 0024 §12's table at 300 ms, which would contradict the
+code. Suggested fix (the orchestrator's file): key the row "0024 §12 (the nightly gates row; with
+0025's instant warm launch)", or add a 0024 §12 row with the same text.
+
+**R1-4 (minor, records): The commit's Spec coverage cites "0031 §9.1 (rebase)", but the rebase rule
+is 0031 §3.1.** The rule is the "Rebase" bullet at docs/specs/0031-details-page.md:235-237, under
+"### 3.1 Routes, sources and instances". The register already keys its refinement as "0031 §3.1
+("Rebase")" (SPEC-AMENDMENTS.md:432). §9.1 is the concurrency dialog. The notes repeat "spec 0031
+§9.1's rebase" in "Deviations". The pre-existing inline comment at tm-details-follow.ts:60 says
+"(spec 0031 §9.1)", in the hunk this change edits. Suggested fix: cite §3.1 in the integrate
+commit's Spec coverage and in the notes, and make the inline comment "(spec 0031 §3.1)".
+
+### Responses
+
+**R1-1: fixed.** `ɵrebase` (tm-details-record.ts) now sets `entity` to the completed base as well
+as `base`, whether or not the working copy was edited; a clean copy still follows by reference, and
+an edited copy stays as it is. The completed base is the one value all three hold, so the dirty
+check, a Cancel and the next Edit agree. New me-hub test: "shows the moved row on a Cancel after a
+locale change rebased the edit, and the next Edit saves with its stamp". It presses Edit, moves the
+row through the session menu's locale write, presses Cancel and checks the page shows the moved
+row (`modifiedAt` LATER, region GB), then presses Edit, changes the mobile number and saves against
+a server that refuses any stamp but LATER, and checks the save sent LATER with no conflict dialog.
+With the `entity` line removed it fails at the Cancel check (`expected [ …(2) ] to deeply equal
+[ …(2) ]`); with it, the file passes 23 of 23.
+
+**R1-2: notes updated, no code change.** "A second, separate failure" and the first Open risk now
+say the dropped Edit press is filed as a GitHub issue, and no longer that it should be its own
+item. The second Open risk (the focusout-on-removal class) points at
+https://github.com/tellma-ltd/tellma-platform/issues/109.
+
+**R1-3: no change here.** The orchestrator fixes the register row.
+
+**R1-4: fixed.** The inline comment at tm-details-follow.ts:60 now reads "(spec 0031 §3.1)", and
+both of the notes' citations (the PC-F282 cause and "Deviations") cite §3.1. The impl commit is
+published and unchanged; the integrate commit's Spec coverage cites 0031 §3.1.
+
+**Fix1 checks (local):**
+
+| Check | Result |
+|---|---|
+| `pnpm run lint`, `pnpm run typecheck` | pass |
+| `ng test core`, details/src, admin/src/me and sharing/src | 403 of 403 (22 files) |
+| Mutation: the `entity` line removed, tm-me-hub.spec.ts | the new test fails at the Cancel check; 22 others pass |
+| `pnpm run build`, `pnpm run size:check` | pass; @tellma/core 57.32 of 57.5, @tellma/core/details 29.48 of 29.5 |
+| Acme Release budget build | 0 errors, 0 warnings; initialJs 243.86 (warn 244), corePrimaryFirstFrame 55.84 of 56, searchRoute 120.92 of 121, detailsRoute 92.69 of 93 |
+| my-settings.spec.ts, chromium and chromium-ar, `--retries 0 --repeat-each 10 --workers 1`, fix1 webroot | 120 of 120 passed |
