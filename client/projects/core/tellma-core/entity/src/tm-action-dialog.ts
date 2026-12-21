@@ -71,7 +71,8 @@ import {
 // argument errors land on the dialog's form by the error-path walk (§8.5),
 // a step-up goes to the error presenter, which asks before it signs in again
 // (spec 0032 §4.3), and every other failure lists in an alert atop the
-// dialog, with the call's reference. A partial failure that carries results
+// dialog, with the call's reference, headed as the presenter words the error
+// (spec 0024 §11) once its chunk loads, else in the dialog's own words. A partial failure that carries results
 // counts as a run, since the server kept them (spec 0018 §3.3). A history
 // move closes the dialog once the page has moved, unless a run is in flight
 // or the dialog's guard keeps it. Its strings ship here, under
@@ -560,17 +561,41 @@ export class ɵTmActionDialog {
     if (error instanceof TmApiError && error.kind === 'validation' && items.length === 0 && onFields > 0) {
       return;
     }
+    // The server's answer is worded as the error table words it everywhere else (spec 0024 §11), by
+    // the presenter's chunk, which loads only now; the dialog's own words stand in should it fail to
+    // load, and for a failure that is not the server's answer.
+    const view =
+      error instanceof TmApiError
+        ? await import('@tellma/core/errors').then(
+            (errors) => this.#injector.get(errors.TmErrorPresenter).describe(error, { kind: 'action', entity }),
+            () => null,
+          )
+        : null;
+    this.#failure.set({
+      ...(view === null ? this.#localText(error, problem) : { heading: view.title, detail: view.message }),
+      items,
+      traceId: error instanceof TmApiError ? error.traceId : '',
+      code: error instanceof TmApiError ? error.code : 'error',
+    });
+  }
+
+  /**
+   * A failure's heading and detail in the dialog's own words: the problem's
+   * title and detail, else a generic heading.
+   *
+   * @param error - The failure.
+   * @param problem - Its problem; `null` for none.
+   * @returns The heading and detail, which follow the language.
+   */
+  #localText(error: unknown, problem: TmApiError['problem']): Pick<TmShownFailure, 'heading' | 'detail'> {
     const text = problem === null ? null : this.#serverText.problem(problem);
     const offline = error instanceof TmApiError && error.kind === 'offline';
     // A write whose answer never came may have gone through: it is worded apart from one never sent.
     const words = offline ? (error.code === 'outcome-unknown' ? 'tm.actionDialog.outcomeUnknown' : 'tm.errors.offline') : null;
     const failed = this.#localization.ɵtext('tm.actionDialog.failed');
-    this.#failure.set({
+    return {
       heading: words !== null ? this.#localization.ɵtext(`${words}.title`) : computed(() => text?.().title ?? failed()),
       detail: words !== null ? this.#localization.ɵtext(`${words}.message`) : computed(() => text?.().detail ?? ''),
-      items,
-      traceId: error instanceof TmApiError ? error.traceId : '',
-      code: error instanceof TmApiError ? error.code : 'error',
-    });
+    };
   }
 }

@@ -17,6 +17,31 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
         /// <summary>The test's cancellation.</summary>
         private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+        /// <summary>
+        ///     The options of a client that declares form elicitation and answers every form it is
+        ///     shown, recording each question.
+        /// </summary>
+        /// <param name="asked">Receives each form's message, in the order the forms came.</param>
+        /// <param name="answer">The answer to give at the moment a form comes: <c>accept</c> or <c>decline</c>.</param>
+        /// <returns>The options.</returns>
+        public static McpClientOptions AnsweringForms(List<string?> asked, Func<string> answer)
+        {
+            ArgumentNullException.ThrowIfNull(asked);
+            ArgumentNullException.ThrowIfNull(answer);
+            return new McpClientOptions
+            {
+                Capabilities = new ClientCapabilities { Elicitation = new ElicitationCapability { Form = new FormElicitationCapability() } },
+                Handlers = new McpClientHandlers
+                {
+                    ElicitationHandler = (request, _) =>
+                    {
+                        asked.Add(request?.Message);
+                        return ValueTask.FromResult(new ElicitResult { Action = answer() });
+                    },
+                },
+            };
+        }
+
         /// <summary>Calls a tool with arguments written as a JSON object, and asserts it succeeded.</summary>
         /// <param name="client">The client.</param>
         /// <param name="tool">The tool.</param>

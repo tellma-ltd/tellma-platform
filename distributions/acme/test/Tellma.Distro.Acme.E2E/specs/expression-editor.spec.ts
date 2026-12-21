@@ -29,9 +29,8 @@ import { shownFrame, watchFrame } from '../support/shell';
 // column editor's path tree drops into the expression at the caret, is
 // spaced where it would run into a name, and takes one native undo step to
 // take back, spaces and all. The drop runs in Chromium, Firefox and WebKit,
-// since each implements a text drop and its undo itself, but not yet in
-// WebKit on Linux, whose drag runs through its own platform layer and has
-// not been checked. The column editor is the page that hosts the tree beside
+// on every platform, since each engine implements a text drop and its undo
+// itself. The column editor is the page that hosts the tree beside
 // an editor, the expression form's; its column changes are held from the
 // user's stored preferences. The problems flow, quarantined, records what
 // could close the Filters popup's editor, which a failure reports first.
@@ -377,14 +376,7 @@ test.describe('expression editor', () => {
 
   test('a field dragged from the path tree drops at the caret, and one undo takes it back @cross-engine', async ({
     page,
-    browserName,
   }) => {
-    // Checked in WebKit's Windows build only: Linux WebKit drags through its own platform
-    // layer, which may cancel or undo the editor's drop otherwise, so it stays skipped there.
-    test.fixme(
-      browserName === 'webkit' && process.platform === 'linux',
-      'not yet checked in WebKit on Linux',
-    );
     await settleSearch(page, 'customers', () => page.goto('/1/customers'));
     const editor = await openColumnEditor(page);
     const parts = await openExpressionForm(editor);

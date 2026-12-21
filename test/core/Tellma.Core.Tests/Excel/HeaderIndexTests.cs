@@ -102,7 +102,7 @@ namespace Tellma.Core.Tests.Excel
         {
             using ExportScope scope = new(composition.Services, "en", "en", "ar");
             using ImportKit kit = new(composition.Services);
-            HeaderIndexCache cache = new();
+            HeaderIndexCache cache = kit.HeaderCache();
 
             HeaderIndex parent = cache.Headers(kit.Entity<Widget>(), collection: null, scope.Context);
 
@@ -128,7 +128,7 @@ namespace Tellma.Core.Tests.Excel
             using ImportKit kit = new(composition.Services);
             ImportCollection parts = ImportPaths.Collections(kit.Entity<Widget>())[0];
 
-            HeaderIndex index = new HeaderIndexCache().Headers(parts.Collection.Child, parts.Collection, scope.Context);
+            HeaderIndex index = kit.HeaderCache().Headers(parts.Collection.Child, parts.Collection, scope.Context);
 
             Assert.Equal("Widget.Id", Match(index, "Widget.Id").Path);
             Assert.Equal("Widget.Id", Match(index, "WidgetId").Path);

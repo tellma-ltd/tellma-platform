@@ -812,6 +812,8 @@ describe('the user page', () => {
       });
       await openInvite([7]);
       await choose(inviteLabel());
+      // The alert shows once the error presenter's code has loaded.
+      await tmSettleUntil(() => modals().at(-1)!.querySelector('.tm-action-dialog__failure') !== null, 'the alert shows');
       expect(modals().at(-1)!.querySelector('.tm-action-dialog__failure')?.textContent).toContain('Huda has already joined.');
       expect(dialogText()).toContain('Invite Huda?');
       expect(telemetry('tm.admin.users.invite')).toEqual([{ count: '1', outcome: 'invalid' }]);
@@ -894,7 +896,7 @@ describe('the user page', () => {
       });
       await openInvite([7]);
       await choose(inviteLabel());
-      expect(modals().at(-1)!.querySelector('.tm-action-dialog__failure')).not.toBeNull();
+      await tmSettleUntil(() => modals().at(-1)!.querySelector('.tm-action-dialog__failure') !== null, 'the alert shows');
       expect(telemetry('tm.admin.users.invite')).toEqual([{ count: '1', outcome: 'error' }]);
     });
   });

@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Globalization;
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
@@ -12,6 +13,7 @@ using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.IntegrationTests.Access;
 using Tellma.Core.IntegrationTests.Crud;
 using Tellma.Core.IntegrationTests.Data;
+using Tellma.Core.Localization;
 using Tellma.Core.Testing.Blobs;
 using Tellma.Testing.Entities;
 
@@ -21,8 +23,9 @@ namespace Tellma.Core.IntegrationTests.Excel
     ///     The two tenant databases of <see cref="ConnectDatabase" /> for the synchronous import, with
     ///     the first tenant seeded once: widgets <see cref="FirstWidget" /> on, each with a code
     ///     <c>X</c> and its number, the first two, the seventh, the twelfth and the fourteenth with
-    ///     parts and notes; and four root nodes. The instance keeps uploads in memory and its log in a
-    ///     fake collector, caps a synchronous import at <see cref="MaxSynchronousRows" /> rows, and
+    ///     parts and notes; and four root nodes. The instance offers English and Arabic, keeps uploads
+    ///     in memory and its log in a fake collector, caps a synchronous import at
+    ///     <see cref="MaxSynchronousRows" /> rows, and
     ///     carries the widget's save probe and a validator that asks to confirm a widget named
     ///     <see cref="WarnedName" />. Each test seeds its own caller and works on rows of its own.
     /// </summary>
@@ -96,6 +99,8 @@ namespace Tellma.Core.IntegrationTests.Excel
                 {
                     _ = services.AddInMemoryBlobs();
                     _ = services.AddFakeLogging();
+                    // Arabic is offered, so a tenant whose secondary language it is imports its words.
+                    _ = services.Replace(ServiceDescriptor.Singleton(new LanguageDeclaration(["en", "ar"], [])));
                     _ = services.AddSingleton(Probe);
                     _ = services.Configure<ExcelOptions>(static options => options.MaxSynchronousImportRows = MaxSynchronousRows);
                 },

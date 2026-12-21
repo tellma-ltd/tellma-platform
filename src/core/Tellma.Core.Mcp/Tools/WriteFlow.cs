@@ -177,15 +177,24 @@ namespace Tellma.Core.Mcp.Tools
                 McpToolOutcome.Confirm);
         }
 
-        /// <summary>Whether a call's client can put a form to its user and be asked for it within the call.</summary>
+        /// <summary>
+        ///     Whether a call's client can put a form to its user and be asked for it within the call:
+        ///     the request itself declares form elicitation, and the call can carry an input request.
+        /// </summary>
         /// <param name="request">The protocol request.</param>
         /// <returns>True when it can.</returns>
         public static bool Elicits(RequestContext<CallToolRequestParams> request)
         {
             ArgumentNullException.ThrowIfNull(request);
+
+            // Spec 0016 decision 16, under the stateless transport (§11.1): a client declares its
+            // capabilities on each request's _meta, which the SDK reads into the request's message
+            // context. The server's own ClientCapabilities is the initialize handshake's, which a
+            // stateless server never has, so it is only the fallback of a handshake-era session.
+            ClientCapabilities? capabilities = request.JsonRpcRequest.Context?.ClientCapabilities ?? request.Server?.ClientCapabilities;
             return request.Server is McpServer server
                 && server.IsMrtrSupported
-                && server.ClientCapabilities?.Elicitation?.Form is not null;
+                && capabilities?.Elicitation?.Form is not null;
         }
 
         /// <summary>

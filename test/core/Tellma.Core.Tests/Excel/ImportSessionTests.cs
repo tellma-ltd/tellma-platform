@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Errors;
@@ -20,8 +21,9 @@ namespace Tellma.Core.Tests.Excel
     ///     export: the uniqueness of row keys within the file, the links of child rows at every depth,
     ///     the per-owner counts, the self-reference order and its cycles, the order's fingerprint, the
     ///     binding of new rows within a chunk and across chunks, the completeness of a child sheet
-    ///     over stored children, the coordinate map, the cap on the errors reported, and the chunks a
-    ///     background import saves its rows in.
+    ///     over stored children, the coordinate map, the cap on the errors reported, the chunks a
+    ///     background import saves its rows in, and the words a boolean cell reads as in each of the
+    ///     import's languages.
     /// </summary>
     /// <param name="composition">The fixture model with its labels, composed once for the class.</param>
     public sealed class ImportSessionTests(FixtureLabelsComposition composition) : IClassFixture<FixtureLabelsComposition>, IDisposable
@@ -437,6 +439,41 @@ namespace Tellma.Core.Tests.Excel
             _kit.Dispose();
         }
 
+        [Fact]
+        public async Task A_boolean_cell_reads_yes_and_no_in_the_tenants_languages_and_english_and_refuses_another_languages_words()
+        {
+            using ExportScope scope = new(composition.Services, "en", "en", "ar");
+            byte[] template = await _kit.ExportAsync<Role>(scope.Context, rows: 0);
+            ImportPlan plan = await _kit.InspectAsync<Role>(template, scope.Context);
+            string roles = plan.Sheets[0].Sheet;
+
+            // --- A tenant of English and Arabic: each language's Yes and No, in any case and padding, beside the invariant words and a real boolean ---
+            byte[] workbook = WorkbookEdits.WithRows(
+                template,
+                plan,
+                (roles, [RoleRow("R-1", "نعم"), RoleRow("R-2", " لا "), RoleRow("R-3", "YES"), RoleRow("R-4", "no"), RoleRow("R-5", true), RoleRow("R-6", "false")]));
+            ExcelImportSession<Role> session = await _kit.ParseAsync<Role>(workbook, scope.Context);
+            ExcelChunk<Role> chunk = session.Resolve(0, 5, NoLookups, [], NoCommitted);
+            Assert.Empty(chunk.Errors);
+            Assert.Equal(
+                [("R-1", true), ("R-2", false), ("R-3", true), ("R-4", false), ("R-5", true), ("R-6", false)],
+                chunk.Entities.Select(static role => (role.Code, role.IsPublic)));
+
+            // --- Amharic's Yes reads only where Amharic is a tenant language, and Arabic's only where Arabic is ---
+            byte[] words = WorkbookEdits.WithRows(template, plan, (roles, [RoleRow("R-7", "አዎ"), RoleRow("R-8", "نعم")]));
+            ImportException arabic = await Assert.ThrowsAsync<ImportException>(() => _kit.ParseAsync<Role>(words, scope.Context));
+            ImportException amharic = await Assert.ThrowsAsync<ImportException>(() => _kit.ParseAsync<Role>(words, ImportKit.Tenant(scope, languages: ["en", "am"])));
+            string column = plan.Sheets[0].Columns.Single(static planned => planned.Path == nameof(Role.IsPublic)).Column;
+            Assert.Equal((ExcelErrorCodes.ImportInvalidCell, 2, column), Refusal(Assert.Single(arabic.Errors)));
+            Assert.Equal((ExcelErrorCodes.ImportInvalidCell, 3, column), Refusal(Assert.Single(amharic.Errors)));
+
+            // The refused cell's code, row and column.
+            static (string Code, int Row, string? Column) Refusal(ImportError error)
+            {
+                return (error.Code, error.Row!.Value, error.Column);
+            }
+        }
+
         /// <summary>A node row.</summary>
         /// <param name="id">The sheet identity; blank when null.</param>
         /// <param name="code">The code.</param>
@@ -450,6 +487,20 @@ namespace Tellma.Core.Tests.Excel
                 ["Code"] = code,
                 ["Name"] = $"Node {code}",
                 ["Parent.Code"] = parent,
+            };
+        }
+
+        /// <summary>A new role row.</summary>
+        /// <param name="code">The code, which the name repeats.</param>
+        /// <param name="isPublic">Whether the role is public: a boolean, or text for the import to read.</param>
+        /// <returns>The row by path.</returns>
+        private static Dictionary<string, object?> RoleRow(string code, object isPublic)
+        {
+            return new(StringComparer.Ordinal)
+            {
+                ["Code"] = code,
+                ["Name"] = $"Role {code}",
+                ["IsPublic"] = isPublic,
             };
         }
 

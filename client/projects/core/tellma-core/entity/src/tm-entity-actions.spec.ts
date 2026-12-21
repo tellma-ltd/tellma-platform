@@ -16,6 +16,7 @@ import {
   type TmEntityActionDeclaration,
   type TmEntitiesChunk,
   type TmJsonObject,
+  type TmStringTree,
 } from '@tellma/core';
 import { TmPageContextHarness, tmTestEntities, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
@@ -191,12 +192,12 @@ interface TmActionsTest {
  * customers.
  *
  * @param declarations - The customer's action declarations.
- * @param options - The tenant's number of content languages, one when omitted, and the test's own actions, none when omitted.
+ * @param options - The tenant's number of content languages, one when omitted; the test's own actions, none when omitted; and the platform's Arabic strings, none when omitted.
  * @returns The test.
  */
 async function start(
   declarations: readonly TmEntityActionDeclaration<'acme.Customer'>[] = DECLARATIONS,
-  options: { readonly languages?: 1 | 2 | 3; readonly actions?: readonly TmActionMetadata[] } = {},
+  options: { readonly languages?: 1 | 2 | 3; readonly actions?: readonly TmActionMetadata[]; readonly arabic?: TmStringTree } = {},
 ): Promise<TmActionsTest> {
   invite = null;
   const rig = await tmEntityRig({
@@ -204,6 +205,7 @@ async function start(
     chunk: acmeChunk(options.actions),
     actions: declarations,
     ...(options.languages !== undefined && { languages: options.languages }),
+    ...(options.arabic !== undefined && { tmStrings: { ar: options.arabic } }),
   });
   TestBed.inject(TmDisplayNames).remember('acme.Customer', [
     { id: 1, name: 'Bayt Foods' },
@@ -523,7 +525,8 @@ describe('TmEntityActions', () => {
       const modal = top();
       expect(modal.querySelector('tm-form-field')!.textContent).toContain('Must be at most 1,000,000.');
       const alert = modal.querySelector('tm-alert')!.textContent!;
-      expect(alert).toContain('The request has errors');
+      // A refusal the error table does not list reads as the error presenter words it.
+      expect(alert).toContain("Couldn't complete this");
       expect(alert).toContain('Cedar Mills: The customer is blocked.');
       expect(alert).not.toContain('Must be at most');
 
@@ -569,7 +572,8 @@ describe('TmEntityActions', () => {
       await tmSettleUntil(() => top().querySelector('tm-alert') !== null);
       expect(field()).not.toContain('Must be at most');
       const alert = top().querySelector('tm-alert')!;
-      expect(alert.textContent).toContain('Something went wrong on our side');
+      expect(alert.textContent).toContain('Something went wrong');
+      expect(alert.textContent).toContain("Acme couldn't finish this.");
       expect(alert.querySelector('tm-reference')!.textContent).toContain('trace-9');
     });
 
@@ -712,10 +716,10 @@ describe('TmEntityActions', () => {
       await tmSettle();
       expect(top().querySelector('tm-alert')).toBeNull();
 
-      // Any other failure lists in the alert atop the dialog.
+      // Any other failure lists in the alert atop the dialog, worded as the error table words it.
       expect(await context.run({ message: 'Hi' }, { keepOpen: true, rethrow: ['partial-failure'] })).toBeNull();
       await tmSettleUntil(() => top().querySelector('tm-alert') !== null);
-      expect(top().querySelector('tm-alert')!.textContent).toContain('Something went wrong on our side');
+      expect(top().querySelector('tm-alert')!.textContent).toContain("Acme couldn't finish this.");
 
       // Closed with its X, the dialog still reports the run that succeeded, so the page re-reads.
       top().querySelector<HTMLButtonElement>('.tm-modal__close')!.click();
@@ -824,6 +828,31 @@ describe('TmEntityActions', () => {
       expect(alert.textContent).toContain("You're offline");
       expect(alert.textContent).not.toContain("We couldn't confirm this");
       expect(alert.querySelector('tm-reference')!.textContent).toContain('trace-8');
+    });
+
+    it("words the server's failure as the error table does, in the language the user switches to, with the call's reference", async () => {
+      const { rig, actions } = await start(DECLARATIONS, { languages: 2, arabic: { errors: { server: { title: 'حدث خطأ ما', message: 'تعذر إكمال هذا.' } } } });
+      rig.api.respond('customers/invite', () => {
+        throw serverError('trace-5');
+      });
+      void actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+
+      expect(await invite!.run({ message: 'Hi' }, { keepOpen: true })).toBeNull();
+      await tmSettleUntil(() => top().querySelector('tm-alert') !== null);
+      const alert = (): HTMLElement => top().querySelector('tm-alert')!;
+      // The table's words, not the problem's own title.
+      expect(alert().textContent).toContain("Acme couldn't finish this.");
+      expect(alert().textContent).not.toContain('on our side');
+
+      // The alert follows a switch of language as it stands, its reference unchanged.
+      const l10n = TestBed.inject(TmLocalization);
+      l10n.setLanguage('ar');
+      await tmSettleUntil(() => alert().textContent!.includes('حدث خطأ ما'), 'the alert rewords in Arabic');
+      expect(alert().textContent).toContain('تعذر إكمال هذا.');
+      expect(alert().querySelector('tm-reference')!.textContent).toContain('trace-5');
+      l10n.setLanguage('en');
+      await tmSettleUntil(() => document.documentElement.dir === 'ltr', 'English applies again');
     });
 
     it("asks its guard before the close button, Escape and the backdrop close it, never before close(), and drops a null guard", async () => {

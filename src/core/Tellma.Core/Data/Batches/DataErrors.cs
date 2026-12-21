@@ -46,6 +46,12 @@ namespace Tellma.Core.Data.Batches
         /// <summary>The informational "statement has been terminated" that follows many errors, never the cause.</summary>
         private const int StatementTerminated = 3621;
 
+        /// <summary>
+        ///     The generic "login failed" a refused login carries beside the error that says why, such as
+        ///     4060 for a database the login cannot open; the server sends the two in either order.
+        /// </summary>
+        private const int LoginFailed = 18456;
+
         /// <summary>The fields of every error an exception carries, in the order the server raised them.</summary>
         /// <param name="exception">The provider's exception.</param>
         /// <returns>The errors; one built from the exception itself when it carries none.</returns>
@@ -61,7 +67,8 @@ namespace Tellma.Core.Data.Batches
 
         /// <summary>
         ///     The error that caused a failure: the first error above informational severity other than
-        ///     "the statement has been terminated", else the first error.
+        ///     "the statement has been terminated" and a refused login's generic "login failed"; else
+        ///     that "login failed"; else the first error.
         /// </summary>
         /// <param name="errors">The errors, in order; at least one.</param>
         /// <returns>The primary error.</returns>
@@ -69,15 +76,26 @@ namespace Tellma.Core.Data.Batches
         {
             ArgumentNullException.ThrowIfNull(errors);
             ArgumentOutOfRangeException.ThrowIfZero(errors.Count);
+            SqlErrorInfo? loginFailed = null;
             foreach (SqlErrorInfo error in errors)
             {
-                if (error.Class > 10 && error.Number != StatementTerminated)
+                if (error.Class <= 10 || error.Number == StatementTerminated)
                 {
-                    return error;
+                    continue;
                 }
+
+                // A refused login's account is the specific error beside the generic one, wherever the
+                // server put it: [18456, 4060] is a database the login cannot open, as [4060, 18456] is.
+                if (error.Number == LoginFailed)
+                {
+                    loginFailed ??= error;
+                    continue;
+                }
+
+                return error;
             }
 
-            return errors[0];
+            return loginFailed ?? errors[0];
         }
     }
 
@@ -149,7 +167,10 @@ namespace Tellma.Core.Data.Batches
 
             // A transient number is the server's own account of the failure, even when it ends the
             // session: Azure SQL raises throttling (40501, 10928, 10929) at severity 20, and the
-            // server rolled the batch back, so it is re-run as reported rather than probed.
+            // server rolled the batch back, so it is re-run as reported rather than probed. Spec 0012
+            // §6.4 lists the numbers with no order: a refused login's generic 18456 is never the
+            // primary error beside one of them, so 4060 or 40613 counts on either side of it. A
+            // transient number after another cause still does not, since that cause would recur.
             if (ReportedTransientNumbers.Contains(SqlErrorInfo.Primary(errors).Number))
             {
                 return FailureKind.Reported;
