@@ -32,7 +32,8 @@ namespace Tellma.Core.Tests.Localization
     ///     satellite complete, the region names generated for exactly the catalogued regions, a
     ///     title for every problem code, a message for every validation and refusal code and for every
     ///     query diagnostic, and the
-    ///     server-only resources' email notification text.
+    ///     server-only resources' email notification text and each shipped language's words for a
+    ///     boolean.
     /// </summary>
     public sealed partial class CoreResourcesTests
     {
@@ -186,15 +187,14 @@ namespace Tellma.Core.Tests.Localization
         public void The_server_only_resources_hold_the_platform_emails_as_well_formed_icu_messages(string culture)
         {
             // The neutral set and the Arabic satellite each hold exactly the email channel's and the
-            // welcome email's subjects and bodies and the test message's, and each renders from its
-            // named arguments.
-            ResourceManager resources = new("Tellma.Core.Resources.ServerStrings", typeof(ServerStrings).Assembly);
-            ResourceSet? set = resources.GetResourceSet(CultureInfo.GetCultureInfo(culture), createIfNotExists: true, tryParents: false);
-            Assert.NotNull(set);
-            var entries = set.Cast<DictionaryEntry>().ToDictionary(static entry => (string)entry.Key, static entry => (string)entry.Value!, StringComparer.Ordinal);
+            // welcome email's subjects and bodies and the test message's, beside a boolean's words,
+            // and each email renders from its named arguments.
+            Dictionary<string, string> entries = ServerEntries(culture);
 
             Assert.Equal(
                 [
+                    "Boolean_No",
+                    "Boolean_Yes",
                     "Email_Notification_Html",
                     "Email_Notification_Subject",
                     "Email_Notification_Text",
@@ -206,7 +206,7 @@ namespace Tellma.Core.Tests.Localization
                 ],
                 entries.Keys.Order(StringComparer.Ordinal));
             MessageFormatter formatter = ProductionFormatter(CultureInfo.GetCultureInfo(culture.Length == 0 ? "en" : culture));
-            Assert.All(entries, entry =>
+            Assert.All(entries.Where(static entry => entry.Key.StartsWith("Email_", StringComparison.Ordinal)), entry =>
             {
                 Assert.DoesNotContain('\'', entry.Value);
                 string rendered = formatter.FormatMessage(entry.Value, new Dictionary<string, object?>
@@ -224,6 +224,18 @@ namespace Tellma.Core.Tests.Localization
         }
 
         [Theory]
+        [InlineData("", "Yes", "No")]
+        [InlineData("ar", "نعم", "لا")]
+        [InlineData("am", "አዎ", "አይ")]
+        public void Every_shipped_language_words_a_boolean_in_the_server_only_resources(string culture, string yes, string no)
+        {
+            // The words an import reads a boolean cell's text by, one pair per shipped language.
+            Dictionary<string, string> entries = ServerEntries(culture);
+
+            Assert.Equal((yes, no), (entries["Boolean_Yes"], entries["Boolean_No"]));
+        }
+
+        [Theory]
         [InlineData("", BlobTelemetryTagValues.AttachExpired, "This file expired. Choose it again.")]
         [InlineData("", BlobTelemetryTagValues.AttachMissing, "This file expired. Choose it again.")]
         [InlineData("", BlobTelemetryTagValues.AttachKind, "This file can’t be attached. Upload it again.")]
@@ -237,6 +249,17 @@ namespace Tellma.Core.Tests.Localization
             MessageFormatter formatter = ProductionFormatter(CultureInfo.GetCultureInfo(culture.Length == 0 ? "en" : culture));
 
             Assert.Equal(expected, formatter.FormatMessage(message, new Dictionary<string, object?> { [BlobAttachments.ReasonArgument] = reason }));
+        }
+
+        /// <summary>The server-only resources of one culture, without its parents'.</summary>
+        /// <param name="culture">The culture; empty for the neutral English set.</param>
+        /// <returns>The keys and their values.</returns>
+        private static Dictionary<string, string> ServerEntries(string culture)
+        {
+            ResourceManager resources = new("Tellma.Core.Resources.ServerStrings", typeof(ServerStrings).Assembly);
+            ResourceSet? set = resources.GetResourceSet(CultureInfo.GetCultureInfo(culture), createIfNotExists: true, tryParents: false);
+            Assert.NotNull(set);
+            return set.Cast<DictionaryEntry>().ToDictionary(static entry => (string)entry.Key, static entry => (string)entry.Value!, StringComparer.Ordinal);
         }
 
         /// <summary>The entries of one culture's resources alone, without its parents'.</summary>

@@ -439,7 +439,7 @@ namespace Tellma.Core.Tests.Excel
             using ExportScope scope = new(composition.Services, "en", "en");
             byte[] workbook = new SyntheticWorkbook(Producer.Excel, RawSheet.OfText("Data", ["Code"], ["W-1"])).Build();
             using var reader = WorkbookReader.Open(new MemoryStream(workbook, writable: false), new WorkbookLimits(1 << 24, 1 << 26, 1 << 24, 100_000), _kit.Scratch, TestContext.Current.CancellationToken);
-            ImportMapper mapper = new(_kit.Entity<Widget>(), StackLimits.Default, new ExcelOptions(), scope.Context, new HeaderIndexCache());
+            ImportMapper mapper = new(_kit.Entity<Widget>(), StackLimits.Default, new ExcelOptions(), scope.Context, _kit.HeaderCache());
             using CancellationTokenSource source = new();
             source.Cancel();
 

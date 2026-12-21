@@ -885,7 +885,8 @@ string Core shows, keyed `PascalCase_Underscored`:
 | Query language | `Queryex_<code>` for every diagnostic code |
 
 `Strings.resx` reaches the browser through the string pack; `Resources/ServerStrings.resx` holds text
-only the server renders and is empty so far.
+only the server renders: the platform's emails, and `Boolean_Yes` and `Boolean_No`, the words an
+Excel import reads a boolean cell's text by in each candidate language.
 
 The region names come from CLDR, never by hand: after the pinned culture data changes, regenerate
 them with a Node.js that bundles CLDR 48 (Node 24):
@@ -3278,7 +3279,8 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   a day off), an editable `DateTimeOffset` as ISO 8601 text with its offset, and characters XML cannot
   hold as `_xHHHH_` escapes. Decoding goes by the mapped property's type: a serial in either date
   system (serial 60 and below refused), ISO 8601 text, the manifest calendar's and the request
-  calendar's text, the invariant and localized boolean words, choices by stored value or label.
+  calendar's text, the invariant boolean words and Yes and No in the request's language, the tenant's
+  languages and English, choices by stored value or label.
 - **Number formats.** `#,##0` and `#,##0.00…` in the display shape, `0` and `0.00…` in the editable
   one; dates as the culture's short date pattern, cleaned as the calendar systems clean it, behind the
   locale tag `[$-CCLLLL]` (the Windows calendar id, none for Gregorian and `17` for Umm al-Qura; the
@@ -3473,7 +3475,7 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
 | `Support/` | `SupportRequestService` and `SupportRequestServiceDependencies`; internally the submit's shape rules and derived values, the self-scope criteria, the model configuration, the administrators' notice, the instrument, the log events and the composition step that binds `Tellma:Support` ([Support requests](#support-requests)). |
 | `Client/` | Internally: the client entity model, its data types, the action arguments' fields and schema, the declarations writer and the client-asset contributor; and `ClientSyncService`, the `client/sync` route. |
 | `Localization/` | `LanguageCatalog`, `LanguageDeclaration`, `LocalizationNegotiator`, `ValueSetRegistry`, `IcuStringLocalizerFactory`, `ConventionalStringKeys`; internally the catalogue's data, the declaration's resolution, the `Accept-Language` reader, the negotiated cultures, the pinned culture data with its reader, writer and generator source, the localizer's resource reader, ICU renderer, calendar formatter, argument reader and missing-key telemetry, the string-pack composer with its resource sources and client-asset contributor, the label provider, the label key chains, the named enums, the key conventions and the name humanizer. |
-| `Resources/` | `Strings.resx`, Core's shared resources (English), with its `ar` and `am` satellites and the `Strings` marker; `ServerStrings.resx`, the server-only resources (the email notification's subject and bodies), with its `ar` satellite and its marker. |
+| `Resources/` | `Strings.resx`, Core's shared resources (English), with its `ar` and `am` satellites and the `Strings` marker; `ServerStrings.resx`, the server-only resources (the emails' subjects and bodies, and a boolean's words), with its `ar` and `am` satellites and its marker. |
 
 ## Tests
 

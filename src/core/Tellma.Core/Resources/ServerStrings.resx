@@ -54,4 +54,11 @@ Keep this email: its link takes you back to {tenantName} whenever you need it.</
 
 Email notifications reach you at this address. You choose which notifications you receive by email in your notification settings.</value>
   </data>
+  <!-- The words a boolean reads as: an import accepts a boolean cell's text in each of its languages -->
+  <data name="Boolean_Yes" xml:space="preserve">
+    <value>Yes</value>
+  </data>
+  <data name="Boolean_No" xml:space="preserve">
+    <value>No</value>
+  </data>
 </root>

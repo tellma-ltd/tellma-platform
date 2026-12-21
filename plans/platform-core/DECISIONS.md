@@ -386,6 +386,101 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-593 — PC-FB41 landed at eaa71f73 (2026-12-21)
+
+- **The final dispatch.** Dispatch 50768817917 on integrate 32a4b0c2 passed all 13 jobs. Windows warm medians were 386.1 and 350.8 ms.
+- **Landed.** PC-FB41 is in platform-core at eaa71f73, which closes PC-F283 to PC-F287.
+- **Budgets after the land:**
+
+  | Budget | Now | Limit |
+  |---|---|---|
+  | initialJs | 243.96 | 244, warns |
+  | corePrimaryFirstFrame | 55.93 | 56 |
+  | @tellma/core | 57.46 | 57.5 |
+  | tm-action-dialog chunk | 4.24 | 4.25 |
+
+  Every limit is within 0.07 KB.
+- **Next.** PC-FB42, the last batch in category 1, gets its integrate step (D-552). A platform-core nightly follows PC-FB42's land rather than this one, so the runners are not doubled up.
+- **A mislabelled snapshot.** Snapshot 8816f782 carries this entry's title but holds only the PC-FB41 row's integrate-step update. A `git pull` refused to run over that unstaged edit, which stopped the write before it, and the commit went ahead anyway. That commit is published, so it stays as it is, and the next snapshot holds this entry.
+
+## D-592 — Triage of platform-core nightly 50758685741, after PC-FB40 (2026-12-21)
+
+- **Result.** 12 of 13 jobs passed. Windows warm medians were 359.9 and 497.3 ms against the 1,000 ms bound, so PC-F263 holds on platform-core. The pivot scroll test passed out of quarantine (PC-F267). The test at recovery-reload.spec:208 (#111) did not recur.
+- **Windows shard 3, chromium-ar: entity-language-switch.spec:88 was flaky.** On the first attempt the session menu did not open within 5 s of the button press. This is the first sighting, and it is filed as #114 under D-582's third rule. It may be the same class as #110. PC-FB40's only change near it is the my-settings `ɵrebase` fix, which does not touch the shell's session menu, so I do not attribute it to PC-FB40.
+
+## D-591 — PC-FB40 landed at ba0c0b4c (2026-12-21)
+
+- **The final dispatch.** Dispatch 50753365075 on integrate 8b08d781 was red only in integration-windows. There, `SampleDataTests.The_sample_sales_representative_signs_in_and_joins_with_the_sales_grants` got a 503 dependency-unavailable after 3.6 s on its first tenant request. That is the LocalDB stall on the Windows runner, #62, and I added this sighting there as a comment. PC-FB40 changes no .NET code: outside plans/ it touches only client code and Acme's e2e support. Every other job passed. Windows warm medians were 608.5 and 489.7 ms, against the new 1,000 ms bound. The pivot scroll test passed in the blocking client-e2e job.
+- **Landed.** PC-FB40 is in platform-core at ba0c0b4c, which closes PC-F282, PC-F279, PC-F257, PC-F263 and PC-F267. A platform-core nightly is dispatched, and PC-FB41 gets its integrate step (D-552).
+
+## D-590 — PC-FB42 fix1 accepted; two new items filed (2026-12-21)
+
+- **Fix1 9327b1fb.** It fixes R1-1 to R1-5 and R1-7.
+  - **R1-1:** the bidi check now reads every workbook part, number formats included. A local mutation, an RLM in the date format, failed it on both projects.
+  - **R1-2:** two new testers, `elsewhere-en` and `elsewhere-ar`, keep every block within the identity engine's 5 sign-in codes an hour, even across a retry.
+  - **R1-5:** Excel and relative-time rows were added.
+- **No Review 2.** Review 1 had one major finding, no blocking ones, and fix1 rewrote under a third of the batch. So §4.4's triggers are not met, and the final dispatch on the integrate head (D-553) checks the result.
+- **D-589's failure: the test setup caused it, not the product.** The extra `preferences/set` was the writer tab's own recently-visited write for `me/region`: the page counts as a visit after 2 s on screen and is written 2 s later. The flow now awaits that write before it opens the other tabs. It also sets aside later writes that only touch `nav.recent`, checking that their count matches, and leaves out client telemetry as other flows do. `tmIsServerPath` is a public core-testing export, so it stays unchanged. The left-over state in 315 is fixed: the flow now picks against `aria-selected`. The result was 40/40 at `--repeat-each 10 --retries 0 --workers 1`.
+- **R1-6 kept its shape, with a written reason.** Moving the GL recording needs a `@tellma/module-gl/testing` entry point. ARCHITECTURE.md says a pack's client code lives in its own package, so this does not match, and the owner must decide. It is filed as #112 under D-582's third rule, and the batch integrates as it stands.
+- **An extra `client/sync` was seen once.** Before the fix, two preference writes from one tab overlapped and one extra sync appeared. It was not traced, and 0025's out-of-order allowance may explain it. It is filed as #113.
+- **Other points.** The fixture-build budget test timing out under local load is added to #45. RC-3's second half needs nothing more: the 0024 §4.3 register row (D-585) already names the boot side's scope and the shared guard.
+
+## D-589 — Triage of PC-FB42's impl dispatch 50739264197 (2026-12-20)
+
+- **my-settings.spec:347, Windows shards 1 and 3, chromium and chromium-ar: failed both attempts.** This is PC-FB42's own new flow, "a Language & region change re-renders every tab with one request". Besides the users/me/locale write it saw users/me/preferences/set, and on chromium-ar two client-telemetry posts. When the serial block retried, my-settings.spec:315, which PC-FB42 moved onto the shared helpers, timed out waiting for a locale write. The batch's own tests caused this, so it is category 1 and goes into PC-FB42's fix1. The agent must root-cause it: a product write would make the flow's promise wrong, and in that case the test must not be loosened.
+- **studio-overlay.spec:46, Windows shard 2: flaky.** `tm-studio-checks` was not attached within 5 s of opening a new report. This is #30, the report studio opening slowly on Windows (D-582), so I added the sighting there as a comment. PC-FB42 does not touch the studio.
+- **pivot.spec:380 in client-e2e-quarantine: flaky.** PC-FB42's base predates PC-FB40, which takes the test out of quarantine. PC-FB40's own impl dispatch ran it green in the blocking client-e2e job. I watch it in PC-FB40's final dispatch 50753365075 and on platform-core after the land.
+- **Warm medians:** 438.6 and 495.8 ms. On this base the bound is still the old one.
+
+## D-588 — Triage of PC-FB41's impl dispatch 50734119970 (2026-12-20)
+
+- **Linux WebKit.** The acme-e2e job ran expression-editor.spec:377 on webkit and it passed, so PC-F287 is proven on Linux WebKit with the skip removed. The rest of that job was green.
+- **Windows shard 3:** updates-network.spec:205 was flaky. That is PC-F278. PC-FB39 fixed it, but PC-FB41's impl base predates PC-FB39, so nothing more is needed. The integrate merge brings the fix in.
+- **Windows shard 2:** attention-axe.spec:86, the dark arrival-toast stack, was flaky. Its watch row, PC-F280, moved to GitHub as #32 (D-582). This is its second sighting, added there as a comment. Nothing here suggests PC-FB41 caused it: PC-FB41 does not touch the toasts or the attention surfaces.
+
+## D-587 — Triage of platform-core nightly 50733087932, after PC-FB39 landed (2026-12-20)
+
+Two jobs were red: integration-windows, and acme-e2e-windows shard 1. Everything else was green. Warm-launch medians on Windows were 501.6, 533.8 and 637.9 ms.
+- **nightly.spec:117, warm launch (Windows chromium):** flaky. The old 600 ms bound is still on platform-core. PC-FB40 item 4 raises it to 1,000 ms (D-581), so nothing more is needed.
+- **recovery-reload.spec:208 (Windows chromium):** flaky, first sighting. The reload and the recovery held (2 navigations, picker visible), but `aborted.length` was 1, not more than 1. It is a test-count race in PC-FB38's new flow, and nothing shows that PC-FB39's startup reload caused it: the guard is shared and the mark is kind lazy. A new flake outside category 1 goes to GitHub, as #111 (D-582).
+- **integration-windows, TenantStateTests frozen read-only:** a SQL post-login timeout (14,010 ms) during AcmeHost's catalog wait. It is the known LocalDB stall, so I added a comment to #62.
+
+## D-586 — PC-FB40 Review 1: the stale server copy stays in the batch; the dropped Edit press goes to GitHub (2026-12-20)
+
+- R1 found 0 blocking, 0 major and 4 minor issues. The PC-F282 diagnosis holds, `ɵrebase` is safe, and the PC-F279, PC-F257, PC-F263 (a) and PC-F267 changes hold. No budget or cap moved.
+- **R1-1.** `ɵrebase` does not move `entity`, the server copy. On Profile: Edit, then a `me` move, then Cancel reverts to the pre-move copy, and the next Edit's Save sends the old stamp and gets a 409. It predates the batch, but it is the same rebase PC-F282 fixes and the same flow. So I count it as part of PC-F282, a category-1 item finishing its own fix, not a new item (D-582). It is fixed in fix1 with a me-hub test.
+- **R1-2.** The dropped Edit press (my-settings:225: view mode after Edit, no action telemetry; 2 of 120 local runs) is pre-existing in the reviewer's judgement, so it goes to GitHub as #110. The shared teardown risk is already #109.
+- **R1-3.** The register's warm-launch row now names 0024 §12's gates table as well as 0025.
+- **R1-4.** The impl commit's message cites 0031 §9.1 for the rebase rule; it should be §3.1. Published history stays as it is, and fix1 corrects the inline comment and the notes.
+- fix1 then integrates, as the train leader now that PC-FB39 has landed.
+
+## D-585 — PC-FB39 landed (2026-12-20)
+
+- PC-FB39 landed on platform-core at 02b43956. That commit adds the RC review file and merges platform-core's plans-only snapshots. Its product head is fe9d632b:
+  - impl 66707572;
+  - fix1 c88f378f;
+  - fix2 d7757bb3, the 412 verdict gap notice (12 ms on CI);
+  - integrate 7c191f19;
+  - CI fixes 1 9e4838ec and CI fixes 2 fe9d632b (D-584).
+- CI 50725524313 was green. The final nightly dispatch, 50728872488, was green on all 13 jobs. Warm-launch medians: 224.8 ms on Linux and 435.8 ms on Windows.
+- PC-F278 (the 412 retry test's clock) and PC-F273 (the store sweep's timing) are done.
+- No register row for the store sweep: fix1 dropped the 0025 §2.6 deviation as conformance with 0024 §4.3. The register gains the CI fix's 0024 §4.3 load-failure row.
+- PC-F257's second local sighting is with PC-FB40. RC-1 to RC-3 are with PC-FB42.
+- A platform-core nightly is dispatched after the landing (D-567).
+
+## D-584 — PC-FB39's CI fixes reviewed; their minors go to PC-FB42 (2026-12-20)
+
+- **The CI fixes.** PC-FB39's integrate CI failed twice before it went green on fe9d632b (CI 50725524313). Both fixes change product code:
+  - CI fixes 1 (9e4838ec): session.spec.ts:217 lost a Core chunk and a string pack to the Chromium service-worker abort on a new /signed-out document. The startup (tm-app-init.ts) now reloads once, under the boot side's scope and the shared once-per-tab-in-30-s guard, before load-failed shows.
+  - CI fixes 2 (fe9d632b): the boot script's `tmRecoverLostScript` goes back to its original form. The boot-template budget test had failed at 3232 B against 3225.6 B.
+- **The review.** Under PROCESS, a product-code CI fix needs a reviewer, so R1's reviewer ran an RC review: 0/0/3, acceptable to land.
+  - The reload cannot loop and fires only before first render.
+  - Telemetry is kept, the boot script is unchanged, and no cap or budget moved.
+  - Headroom after the batch: @tellma/core 57.46 of 57.5, initialJs 243.95 (warns at 244), corePrimaryFirstFrame 55.92 of 56.
+- **The minors.** RC-1 (the second lost load draws load-failed over the reloading document), RC-2 (three missing negative tests) and RC-3 (name the startup in the recovery file's scope paragraph) are findings on a category-1 change. Under D-582 they belong to that item, and they don't justify holding a green, accepted batch for a fourth implementer round. They join PC-FB42 (pc-4, still in implementation, reviewed whole) as item 3, after PC-FB39 lands.
+- **The deviation.** At landing, the register gains a 0024 §4.3 row, worded per RC-3: on a worker-served page while online, a Core or string load lost as a module reloads the document once before load-failed shows. The reload uses the boot side's scope (no update check) and the shared recovery guard.
+- **PC-F257.** A second local sighting during PC-FB39's integrate. It is already in PC-FB40.
+
 ## D-583 — The end sequence; spec edits stay on platform-core and with me (2026-12-20)
 
 Ahmad, verbatim: "Don't delete plans/ just yet, 1. First there will be one final PC-HT03 to go in as well after you drain your queue 2. After that we will clean up the temporary changes to .github files 3. After that we will update all the spec files to match the implementation 4. Then we move `plans/` to tellma-platform-archive. I see you created issues for the spec edits, those we will do in `platform-core` before we merge to `main` and you still own them, so they don't need to go on GitHub issues." Then: "I will let you know when PC-HT03 is ready".

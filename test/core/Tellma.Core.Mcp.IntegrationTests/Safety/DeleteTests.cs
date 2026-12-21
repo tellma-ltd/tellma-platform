@@ -13,8 +13,9 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
     ///     The confirmed delete: a call without a confirmation previews and deletes nothing; a
     ///     confirmation issued for other records is refused with a fresh preview; the right one
     ///     deletes; spent, it confirms nothing again; a hand-made one is refused as malformed with a
-    ///     fresh preview; a tree's descendants are counted in the preview and go with it; and a member
-    ///     who may not delete, whether or not they may save, is refused before any preview.
+    ///     fresh preview; a tree's descendants are counted in the preview and go with it; a member
+    ///     who may not delete, whether or not they may save, is refused before any preview; and a
+    ///     client that declares form elicitation is asked within the call, deleting only on accept.
     /// </summary>
     /// <param name="deployment">The deployment.</param>
     [Collection(McpSuite.Name)]
@@ -130,6 +131,29 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
             Assert.Equal(center, McpCalls.Id(refused["preview"]!["records"]![0]!["id"]));
             Assert.NotNull(refused["preview"]!["confirmation"]);
             Assert.Equal(1, await CountAsync(client, center));
+        }
+
+        [Fact]
+        public async Task A_client_that_declares_forms_is_asked_within_the_call_and_deletes_only_on_accept()
+        {
+            List<string?> asked = [];
+            string answer = "decline";
+            await using McpClient client = await deployment.ConnectAsync(options: McpCalls.AnsweringForms(asked, () => answer));
+            long center = (await CentersAsync(client, "MCP-DEL-F", 1, deployment.RootCenter))[0];
+            string arguments = $$"""{"entity":"gl.Center","ids":[{{center}}]}""";
+
+            // --- Declined: the question is put within the call, with no preview or token, and nothing is deleted ---
+            string declined = await McpCalls.CallAsync(client, McpToolNames.Delete, arguments);
+            Assert.Equal(["Delete 1 record(s) of `gl.Center`?"], asked);
+            Assert.Contains("declined", declined, StringComparison.Ordinal);
+            Assert.DoesNotContain("confirmation", declined, StringComparison.Ordinal);
+            Assert.Equal(1, await CountAsync(client, center));
+
+            // --- Accepted: the record is deleted within the same call ---
+            answer = "accept";
+            _ = await McpCalls.CallAsync(client, McpToolNames.Delete, arguments);
+            Assert.Equal(2, asked.Count);
+            Assert.Equal(0, await CountAsync(client, center));
         }
 
         /// <summary>Saves new sale centers under a parent.</summary>

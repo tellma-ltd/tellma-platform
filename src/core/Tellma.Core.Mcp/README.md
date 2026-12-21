@@ -84,7 +84,8 @@ The reserved names of `McpToolNames` are not served yet. A distribution's tool m
   valid token confirms the warnings it was issued for, and only those.
 - **Asking within the call.** A client that declares form elicitation and supports multi-round-trip
   requests is asked to confirm a delete or destructive action within the call; the token travels
-  as the request's state, and a refusal deletes nothing.
+  as the request's state, and a refusal deletes nothing. The stateless transport has no
+  `initialize` handshake, so the capability is read from the request's own `_meta`.
 
 The resource `tellma://queryex/syntax` is the Queryex reference in Markdown
 ([Resources/queryex-syntax.md](Resources/queryex-syntax.md)).
