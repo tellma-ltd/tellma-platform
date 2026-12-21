@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-595 — Triage of platform-core nightly 50795500573 on the drained head (2026-12-21)
+
+- **Result.** 12 of 13 jobs passed on head 13abb818, with every category-1 batch landed. The one Windows warm median printed was 772.9 ms, against the 1,000 ms bound.
+- **Windows shard 1 never ran a test.** The e2e host's `dotnet provision` failed during the 14 s post-login stall in LocalDB, so Playwright's webServer could not start. That is #62, and I added this sighting there. It is a runner fault, and nothing in the product is implicated.
+- **Next.** The drain is complete. What is left waits on the owner: PC-HT03 (D-583).
+
 ## D-594 — PC-FB42 landed at 724d5ab1; the queue is drained (2026-12-21)
 
 - **The final dispatch.** Dispatch 50789474035 on integrate c17f4bb6 was red only in Windows shard 2. There, warm-launch.spec:580 (the reports page) hit its 60 s timeout and passed on retry. The page watch shows every request to the host unanswered for about 55 s: page and worker requests alike, `/bff/user` and `distribution-info` included. So the whole host stalled; the page did not hang. This is a first sighting, filed as #115 under D-582's third rule, with #62 and #44 named as candidates. PC-FB42's only product change, RC-1's `reloading` flag, applies only after a load failure, and none happened here. All other jobs passed. Windows warm medians were 577.1 and 468.4 ms.
