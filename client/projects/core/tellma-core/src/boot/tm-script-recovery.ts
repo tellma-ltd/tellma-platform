@@ -26,7 +26,8 @@ import { tmParseJsonObject, tmReadItem, tmWriteItem, type TmStorageLike } from '
 // kind names where the loss is heard:
 //   - boot: tm-boot.js; the main bundle finds no boot result (bootstrapTellma);
 //   - main: the main bundle or a module it imports; tm-boot.js hears the module
-//     script's error event (tmRecoverStartScripts below);
+//     script's error event (tmRecoverStartScripts below), and the startup's
+//     initializers a Core chunk or string pack they import (tm-app-init.ts);
 //   - route: a route's chunk, on the document's first or a later navigation
 //     (TmNavigationFailure in tm-app.ts, and the route host);
 //   - lazy: a chunk inside a page (the chunk-error views, through tmChunkFailure).
@@ -143,13 +144,16 @@ export function tmRecoveryAllowed(storage: TmStorageLike | null, kind: TmLostScr
  * @param host - The browser.
  * @param storage - The tab's session storage, or `null` when the browser refuses it.
  * @param kind - The kind of script that was lost.
+ * @returns Whether the document is reloading.
  */
-export function tmRecoverLostScript(host: TmRecoveryHost, storage: TmStorageLike | null, kind: TmLostScript): void {
+export function tmRecoverLostScript(host: TmRecoveryHost, storage: TmStorageLike | null, kind: TmLostScript): boolean {
   const nav = host.navigator;
   // No optional chaining: the boot script targets older engines.
-  if (nav.onLine && nav.serviceWorker && nav.serviceWorker.controller && tmRecoveryAllowed(storage, kind, Date.now())) {
+  const reloads = !!(nav.onLine && nav.serviceWorker && nav.serviceWorker.controller && tmRecoveryAllowed(storage, kind, Date.now()));
+  if (reloads) {
     host.location.reload();
   }
+  return reloads;
 }
 
 /**

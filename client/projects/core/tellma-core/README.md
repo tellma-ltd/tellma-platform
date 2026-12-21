@@ -742,7 +742,9 @@ A navigation whose chunk does not load, such as a shell's, asks the service work
 and shows `client-outdated` or `offline` over the outlet. With no newer version to blame, a
 document whose first navigation failed this way, and that is no reload itself, reloads once on its
 own (a tab that lands on the signed-out page while the browser clears its cache for the sign-out
-loses a fetch of its shell); the reload's own failure shows `offline` and Try again.
+loses a fetch of its shell); the reload's own failure shows `offline` and Try again. A Core chunk
+or string pack that the startup loses this way, on a page a service worker serves, reloads the
+document once in the same way before the boot page's `load-failed` shows.
 
 The route table is fixed: `/` (the launch redirect), `/tenants`, `/signed-out`, and under `/{t}`
 the home, `settings`, `me`, `list/{segment}`, `reports/{key}`, the features' pages, and an

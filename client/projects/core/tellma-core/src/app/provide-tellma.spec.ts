@@ -35,6 +35,8 @@ import { tmFeature } from '../declarations/tm-feature';
 import { tmEntity } from '../entity/tm-entity-declaration';
 import { TM_CLIENT_METADATA, TmClientMetadataStore } from '../metadata/tm-client-metadata';
 import type { TmMetadataLoaders } from '../metadata/tm-metadata-loaders';
+import { TM_SESSION_HOST } from '../session/tm-session-host';
+import { TmFakeSessionHost } from '../session/tm-session.testing.util';
 import { TM_LEADER_DOCUMENTS } from '../state/leader/tm-leader-documents';
 import { TmClientStore } from '../state/store/tm-client-store';
 import { TM_STORE_EXTRA_FORMATS } from '../state/store/tm-doc-formats';
@@ -210,6 +212,44 @@ describe('the startup sequence', () => {
     // The app never starts under the boot page.
     await new Promise((resolve) => setTimeout(resolve));
     expect(started).toBe(false);
+  });
+
+  it('loads the document again once, before the boot page, when the startup loses its Core chunk as a module', async () => {
+    const host = new TmFakeSessionHost();
+    const lost = (): Promise<never> => Promise.reject(new TypeError('Failed to fetch dynamically imported module: /chunk-core.js'));
+    const metadata: TmMetadataLoaders = { ...loaders, core: lost };
+
+    // The first loss, on a page a worker serves while online: the document loads again, with no boot page.
+    const first = bootResult();
+    void start(metadata, [
+      { provide: TM_BOOT_RESULT, useValue: first },
+      { provide: TM_SESSION_HOST, useValue: host },
+    ]);
+    await vi.waitFor(() => expect(host.reloads).toBe(1));
+    expect(first.showPage).not.toHaveBeenCalled();
+    TestBed.resetTestingModule();
+
+    // The reloaded document loses it too, inside the guard's window: the boot page shows, and nothing reloads.
+    const second = bootResult();
+    void start(metadata, [
+      { provide: TM_BOOT_RESULT, useValue: second },
+      { provide: TM_SESSION_HOST, useValue: host },
+    ]);
+    await vi.waitFor(() => expect(second.showPage).toHaveBeenCalledWith('load-failed', expect.any(Function)));
+    expect(host.reloads).toBe(1);
+  });
+
+  it('shows the boot page at once when no worker serves the page that lost its Core chunk', async () => {
+    const host = new TmFakeSessionHost();
+    delete host.navigator.serviceWorker;
+    const boot = bootResult();
+    const lost = (): Promise<never> => Promise.reject(new TypeError('Failed to fetch dynamically imported module: /chunk-core.js'));
+    void start({ ...loaders, core: lost }, [
+      { provide: TM_BOOT_RESULT, useValue: boot },
+      { provide: TM_SESSION_HOST, useValue: host },
+    ]);
+    await vi.waitFor(() => expect(boot.showPage).toHaveBeenCalledWith('load-failed', expect.any(Function)));
+    expect(host.reloads).toBe(0);
   });
 
   it('drops a trailing slash from the document address before the first navigation', async () => {

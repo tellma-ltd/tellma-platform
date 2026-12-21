@@ -509,3 +509,83 @@ the test only.
   showed a second e2e container besides this run's. That is the worker-stall family that
   PC-FB38's warm-up harness addresses, and this branch did not have it yet. Integration brings it
   in, and the run on the merged tree is the proof for fix2 as well.
+
+## Integrate
+
+Merged origin/platform-core fa7fce47 (PC-FB38's integrate and the ledger snapshots) into the
+branch, with no conflicts; the merge commit is "PC-FB39: integrate".
+
+**Local checks on the merged tree:** all passed except one e2e timeout, which is under "e2e" below.
+
+| Check | Result |
+|---|---|
+| `pnpm run build`, then size:check | `@tellma/core` 57.42, cap (gzip 9) 57.33, both against 57.5 |
+| api:check, lint, typecheck | all exit 0 |
+| Acme E2E lint and typecheck | pass |
+| Unit: the store, startup, page-visits and chunk-recovery specs | 128 of 128 |
+| Acme Release budgets | initialJs 243.87 (warn 244), searchRoute 120.93 (121), detailsRoute 92.68 (93), corePrimaryFirstFrame 55.84 (56) |
+
+- **e2e:** updates-network.spec.ts and store-boot.spec.ts whole, chromium and chromium-ar,
+  `--retries 0 --repeat-each 20`: 319 of 320.
+  - The older-build flow passed 40 of 40, and store-boot 40 of 40.
+  - The one failure was the offline-banner flow (updates-network.spec.ts:402), which this
+    batch does not touch. It timed out at its banner check while another worktree's e2e host
+    loaded the machine; its tests were taking close to 60 s at the time.
+
+### CI fixes 1
+
+**The failure:** CI 50702988531 on 7c191f19, the acme-client (ubuntu-latest, 3) shard.
+- **Which test:** session.spec.ts:217 on chromium-ar, "sign-out across three tabs". It passed
+  on retry, and a flaky test fails the job.
+- **What it showed:** one tab sat on `/signed-out` showing the boot page's `load-failed`
+  ("Couldn't start Acme", with Try again), not the signed-out heading.
+
+**Root cause (the CI page watch, extracted from the report):**
+- **What happened:** the tab's new `/signed-out` document loaded at 6.852 s. At 6.885 s it lost
+  two chunks: `net::ERR_ABORTED`, no answer begun, 0 bytes received. The page was online, and a
+  worker controlled it.
+- **Which chunks:** only the startup initializers' `failed()` shows `load-failed`, so the lost
+  chunks were the Core chunk or a string pack.
+- **The known shape:** this is the PC-200 shape (D-514). The browser applies the logout's
+  `Clear-Site-Data` while the other tabs load the signed-out page. PC-200's reload-once covers
+  a route chunk on a first navigation. The startup's own imports had no recovery, so the tab
+  stayed on the boot page.
+- **Not this batch's change:** the store's sweep does not run on `/signed-out` (no user), and
+  PC-FB38 did not touch this path.
+
+**Fix (product code):**
+- **What it does:** a Core chunk or string pack that the startup loses as a module
+  (`tmIsChunkError`) now goes through the recovery reload, kind `main`, before the boot page
+  shows. That uses `tmRecoverLostScript` with its usual scope (online, a controlling worker) and
+  its guard (one reload per tab in 30 s).
+- **What still shows the boot page:** a second loss inside the window does, as before, and so
+  does a page with no worker or offline.
+- **Supporting changes:** `tmRecoverLostScript` now returns whether the document is reloading.
+  The recovery header's list of where a `main` loss is heard, and the core README, say so.
+- **Unit tests in `provide-tellma.spec.ts`:**
+  - the first loss reloads, with no boot page;
+  - the reloaded document's second loss shows `load-failed` and does not reload;
+  - with no worker, the boot page shows at once.
+- **Sizes:** `@tellma/core` 57.45, cap 57.36, both against 57.5.
+
+**Deviation:** 0024 §4.3, "Load failure": "A Core or string load that rejects shows the boot
+page with reason `load-failed`". A load lost as a module, on a page a worker serves while online,
+now first reloads once (the 0024 §4.4 recovery reload, kind `main`). It shows the boot page as
+before inside the guard's window, or with no worker. It needs a register row beside the 0024
+§4.4 row that D-514 shaped.
+
+**Local checks for the fix:**
+
+| Check | Result |
+|---|---|
+| lint, typecheck, build, size:check, api:check, docs:build | all exit 0 |
+| Unit: the startup, boot, bootstrap, app and chunk-recovery specs | 9 files, 128 tests |
+| Acme Release budgets | initialJs 243.91 (warn 244), corePrimaryFirstFrame 55.90 (56), searchRoute 120.93 (121), detailsRoute 92.67 (93) |
+
+- **e2e:** session.spec.ts:217, chromium and chromium-ar, `--retries 0 --repeat-each 25`: 46 of
+  50.
+  - No run showed the CI symptom: no boot page, and no tab left on `/signed-out`.
+  - All 4 failures were a different, earlier step (line 232): one of the other tabs still on
+    `/1`, with no signing-out overlay within 5 s.
+  - Two other worktrees' e2e hosts were running on the machine, and each test took 40 to 60 s.
+    This fix does not reach that step: the tab never left its page. CI is the check for it.
