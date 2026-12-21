@@ -20,7 +20,7 @@ import { TmApi } from '../api/tm-api';
 import { TM_UPDATES_LOAD } from '../api/tm-api-seams';
 import { TmHttpApi } from '../api/tm-http-api';
 import { TM_BOOT_RESULT } from '../boot/tm-boot-result';
-import { tmRecoverLostScript } from '../boot/tm-script-recovery';
+import { tmRecoveryAllowed } from '../boot/tm-script-recovery';
 import { TmPageContexts } from '../context/tm-page-contexts';
 import { TmDeviceZone } from '../l10n/tm-device-zone';
 import { TmLocalization } from '../l10n/tm-localization';
@@ -120,10 +120,16 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
             throw error;
           }
           // A module the worker answered may be lost to a Chromium bug, which
-          // a new document escapes: the recovery reload runs once when its
-          // scope and guard allow (boot/tm-script-recovery.ts), and only then
-          // does the boot page show.
-          if (!(tmIsChunkError(error) && tmRecoverLostScript(host, host.sessionStorage, 'main'))) {
+          // a new document escapes: the recovery reload runs once, in the
+          // scope and under the guard of the boot side's tmRecoverLostScript
+          // (boot/tm-script-recovery.ts), online with a controlling worker;
+          // otherwise the boot page shows. That function is not reused: it
+          // returns nothing, and an answer would grow the boot script past
+          // its budget.
+          const nav = host.navigator;
+          if (tmIsChunkError(error) && nav.onLine && nav.serviceWorker?.controller && tmRecoveryAllowed(host.sessionStorage, 'main', Date.now())) {
+            host.location.reload();
+          } else {
             boot.showPage('load-failed', () => document.location.reload());
           }
           return NEVER;

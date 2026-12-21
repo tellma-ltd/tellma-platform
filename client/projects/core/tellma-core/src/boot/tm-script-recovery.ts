@@ -144,16 +144,13 @@ export function tmRecoveryAllowed(storage: TmStorageLike | null, kind: TmLostScr
  * @param host - The browser.
  * @param storage - The tab's session storage, or `null` when the browser refuses it.
  * @param kind - The kind of script that was lost.
- * @returns Whether the document is reloading.
  */
-export function tmRecoverLostScript(host: TmRecoveryHost, storage: TmStorageLike | null, kind: TmLostScript): boolean {
+export function tmRecoverLostScript(host: TmRecoveryHost, storage: TmStorageLike | null, kind: TmLostScript): void {
   const nav = host.navigator;
   // No optional chaining: the boot script targets older engines.
-  const reloads = !!(nav.onLine && nav.serviceWorker && nav.serviceWorker.controller && tmRecoveryAllowed(storage, kind, Date.now()));
-  if (reloads) {
+  if (nav.onLine && nav.serviceWorker && nav.serviceWorker.controller && tmRecoveryAllowed(storage, kind, Date.now())) {
     host.location.reload();
   }
-  return reloads;
 }
 
 /**

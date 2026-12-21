@@ -589,3 +589,30 @@ before inside the guard's window, or with no worker. It needs a register row bes
     `/1`, with no signing-out overlay within 5 s.
   - Two other worktrees' e2e hosts were running on the machine, and each test took 40 to 60 s.
     This fix does not reach that step: the tab never left its page. CI is the check for it.
+
+### CI fixes 2
+
+**The failure:** CI 50717760157 on 9e4838ec. Two jobs failed, client and client-windows, both at
+`lint:test`.
+- **Which test:** `tools/tests/boot-template.spec.mts`, "stays within 3.15 KB gzip with the
+  platform English strings": 3232 bytes against 3225.6.
+- **Root cause:** CI fixes 1 made `tmRecoverLostScript` return an answer. The boot script
+  bundles that function, so the change grew it past its budget.
+- **The rest of the run:** every acme-client shard passed, including the sign-out flow's shard.
+
+**Fix (product code):**
+- `tmRecoverLostScript` is back to its original form, so the boot script is unchanged.
+- The startup applies the same scope and guard itself (online, a controlling worker,
+  `tmRecoveryAllowed` for kind `main`), with an inline comment pointing to the boot side.
+- Behaviour and tests are unchanged from CI fixes 1, and the boot budget is not raised.
+- `@tellma/core` 57.46, cap 57.37, both against 57.5.
+
+**Local checks for the fix:**
+
+| Check | Result |
+|---|---|
+| Unit: the startup, boot, bootstrap, app and chunk-recovery specs | 9 files, 128 tests |
+| typecheck, build, size:check | all exit 0 |
+| eslint on the changed files | exit 0 |
+| `lint:test` | 54 files, 618 tests, the boot-template size test included |
+| Acme Release budgets | initialJs 243.95 (warn 244), corePrimaryFirstFrame 55.92 (56), searchRoute 120.92 (121), detailsRoute 92.67 (93) |
