@@ -424,6 +424,97 @@ Ahmad, verbatim: "We also need to wrap up this project, drain the queue in prepa
   - D-483: the MVP gate's Tellma.gate.pcb.acme.* and Tellma.dev.pcb.acme.* LocalDB databases.
 - I no longer own the filed items. Their ledger rows close as "moved to GitHub issue #n".
 
+**Addendum: the issues filed (2026-12-20).** All 88 were posted (#21 to #108). Each run-record key maps to its issue:
+
+- PC-F158: #21
+- PC-F203: #22
+- PC-F90: #23
+- PC-F246: #24
+- PC-F248: #25
+- PC-F249: #26
+- PC-F255: #27
+- PC-F260: #28
+- PC-F264: #29
+- PC-F269: #30
+- PC-F277: #31
+- PC-F280: #32
+- PC-F281: #33
+- merge-task: Landlock on App Service Linux: #34
+- merge-task: staging PDF worker diagnostics: #35
+- merge-task: manual screen-reader pass of rich menus: #36
+- deferred: Excel import real-producer corpus and manual Excel check: #37
+- deferred: Acme CI smoke deployment: #38
+- deferred: live Azure SignalR suite: #39
+- deferred: Azure staging smokes (0024 §12, 0025 §14, 0030 §19): #40
+- deferred: MCP live suite: #41
+- PLAN §9: brand mark designer check: #42
+- merge-task: human-testing guide home: #43
+- quarantine-lifts: Chromium chunk-abort family: #44
+- flaky-watch: client unit and tooling tests under local load: #45
+- flaky-watch: e2e tests under local load: #46
+- flaky-watch: .NET tests under load: #47
+- flaky: InvitationDeliveryStatusApiTests delivered invitation: #48
+- flaky: Acme studio-keyboard CI red: #49
+- flaky: Acme unit step hang on Windows CI: #50
+- flaky: Firefox details editor stored picture load failure: #51
+- flaky: details-save.spec:152 second context input: #52
+- watch: WebKit axe color-contrast on the menu story trigger: #53
+- D-486: attention-jobs fixmes waiting on test fixtures: #54
+- D-464: hook-added child row can reuse a sent row's error path: #55
+- D-557: browse-tree root read slower after the inactive-ancestor conjunct: #56
+- D-526: unread --tree-spinner-slot token: #57
+- D-306: cold-launch LCP over the 4 s budget: #58
+- D-291: per-feature lazy Arabic strings: #59
+- D-197: client/sync settings are 'any value' in the OpenAPI document: #60
+- D-139/D-143/D-179: three once-seen local load flakes: #61
+- D-153: LocalDB stall levers for the Windows integration job: #62
+- D-162/D-155: chart Arabic-text fix unverified in real Safari: #63
+- D-202: Arabic strings want a native speaker's review: #64
+- D-055: refresh tokens keep a moved distribution's old audience: #65
+- review PC-211 dev 1: #66
+- review PC-201 dev 13: #67
+- review PC-119 R2-2 (429 jitter): #68
+- review PC-088 R2-4 (user action races): #69
+- OQ group Budgets and ceilings: #70
+- OQ group Security and sessions: #71
+- OQ group Data and APIs: #72
+- OQ group UI and wording: #73
+- OQ group Tests and tooling: #74
+- OQ group Other: #75
+- spec 0002: #76
+- spec 0003: #77
+- spec 0004: #78
+- spec 0005: #79
+- spec 0006: #80
+- spec 0007: #81
+- spec 0008: #82
+- spec 0010: #83
+- spec 0011: #84
+- spec 0012: #85
+- spec 0013: #86
+- spec 0014: #87
+- spec 0015: #88
+- spec 0016: #89
+- spec 0017: #90
+- spec 0018: #91
+- spec 0019: #92
+- spec 0020: #93
+- spec 0021: #94
+- spec 0022: #95
+- spec 0023: #96
+- spec 0024: #97
+- spec 0025: #98
+- spec 0026: #99
+- spec 0027: #100
+- spec 0028: #101
+- spec 0029: #102
+- spec 0030: #103
+- spec 0031: #104
+- spec 0032: #105
+- spec 0033: #106
+- spec 0034: #107
+- spec 0035: #108
+
 ## D-581 — PC-F263 (a): a raised bound, not a lifted one (2026-12-20)
 
 - Ahmad corrected D-580's reading: "Sorry I meant higher limit instead, go for something that comfortably fits the current windows run duration, so that we continue to catch regressions until the performance item is addressed."
