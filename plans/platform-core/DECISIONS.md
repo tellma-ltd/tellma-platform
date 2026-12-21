@@ -386,6 +386,15 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-586 — PC-FB40 Review 1: the stale server copy stays in the batch; the dropped Edit press goes to GitHub (2026-12-20)
+
+- R1 found 0 blocking, 0 major and 4 minor issues. The PC-F282 diagnosis holds, `ɵrebase` is safe, and the PC-F279, PC-F257, PC-F263 (a) and PC-F267 changes hold. No budget or cap moved.
+- **R1-1.** `ɵrebase` does not move `entity`, the server copy. On Profile: Edit, then a `me` move, then Cancel reverts to the pre-move copy, and the next Edit's Save sends the old stamp and gets a 409. It predates the batch, but it is the same rebase PC-F282 fixes and the same flow. So I count it as part of PC-F282, a category-1 item finishing its own fix, not a new item (D-582). It is fixed in fix1 with a me-hub test.
+- **R1-2.** The dropped Edit press (my-settings:225: view mode after Edit, no action telemetry; 2 of 120 local runs) is pre-existing in the reviewer's judgement, so it goes to GitHub as #110. The shared teardown risk is already #109.
+- **R1-3.** The register's warm-launch row now names 0024 §12's gates table as well as 0025.
+- **R1-4.** The impl commit's message cites 0031 §9.1 for the rebase rule; it should be §3.1. Published history stays as it is, and fix1 corrects the inline comment and the notes.
+- fix1 then integrates, as the train leader now that PC-FB39 has landed.
+
 ## D-585 — PC-FB39 landed (2026-12-20)
 
 - PC-FB39 landed on platform-core at 02b43956. That commit adds the RC review file and merges platform-core's plans-only snapshots. Its product head is fe9d632b:
