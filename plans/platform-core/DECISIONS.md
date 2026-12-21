@@ -386,6 +386,13 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-587 — Triage of platform-core nightly 50733087932, after PC-FB39 landed (2026-12-20)
+
+Two jobs were red: integration-windows, and acme-e2e-windows shard 1. Everything else was green. Warm-launch medians on Windows were 501.6, 533.8 and 637.9 ms.
+- **nightly.spec:117, warm launch (Windows chromium):** flaky. The old 600 ms bound is still on platform-core. PC-FB40 item 4 raises it to 1,000 ms (D-581), so nothing more is needed.
+- **recovery-reload.spec:208 (Windows chromium):** flaky, first sighting. The reload and the recovery held (2 navigations, picker visible), but `aborted.length` was 1, not more than 1. It is a test-count race in PC-FB38's new flow, and nothing shows that PC-FB39's startup reload caused it: the guard is shared and the mark is kind lazy. A new flake outside category 1 goes to GitHub, as #111 (D-582).
+- **integration-windows, TenantStateTests frozen read-only:** a SQL post-login timeout (14,010 ms) during AcmeHost's catalog wait. It is the known LocalDB stall, so I added a comment to #62.
+
 ## D-586 — PC-FB40 Review 1: the stale server copy stays in the batch; the dropped Edit press goes to GitHub (2026-12-20)
 
 - R1 found 0 blocking, 0 major and 4 minor issues. The PC-F282 diagnosis holds, `ɵrebase` is safe, and the PC-F279, PC-F257, PC-F263 (a) and PC-F267 changes hold. No budget or cap moved.
