@@ -6,7 +6,7 @@
 import { type Page } from '@playwright/test';
 import { expectNoAxeViolations } from '@tellma/core-testing/e2e';
 
-import { ADMIN_TEXT } from '../support/admin';
+import { ADMIN_TEXT, permissionCell } from '../support/admin';
 import { ACME_TENANTS, type AcmeLanguage, type AcmeText, expect, test } from '../support/acme';
 import { DETAILS, firstRow, landed, openTenant } from '../support/details';
 import { animationsFinished } from '../support/entity';
@@ -140,7 +140,7 @@ async function scanRest(
   await landed(page);
   const permissions = page.locator('tm-role-permissions');
   await scan(page);
-  await permissions.locator('[role="row"]').nth(1).locator('[role="gridcell"]').nth(3).click();
+  await (await permissionCell(permissions.locator('[role="row"]').nth(1), 'filter')).click();
   await page.keyboard.press('F2');
   await expect(page.locator('[data-tm-popup]')).toBeVisible();
   await scan(page);

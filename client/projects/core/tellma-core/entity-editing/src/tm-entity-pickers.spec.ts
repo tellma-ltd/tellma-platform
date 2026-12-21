@@ -8,6 +8,8 @@ import { TestBed } from '@angular/core/testing';
 import { TmApiError, TmEntities, type TmDataType, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
 import type { TmFakeApiCall } from '@tellma/core-testing';
 import type { TmEntityPickerPage } from '@tellma/core-ui/entity-picker';
+import { TmModal, type TmModalRef } from '@tellma/core-ui/modal';
+import type { TmEntityPickerContext } from '@tellma/core/entity';
 import { tmSearchNormalize } from '@tellma/core/search-normalize';
 
 import { TM_DISPLAY_NAME_GOLDEN as golden } from '../../src/entity/tm-display-name-golden.testing.util';
@@ -427,20 +429,53 @@ describe('TmEntityPickers', () => {
       const filter = signal<string | null>(null);
       const binding = pickers().binding('acme.Customer', { filter });
       expect(binding.createLabel).toBe('New customer…');
-      expect(binding.advancedSearch).toMatchObject({ component: TmLazyPickerPage, size: 'lg', context: { entity: 'acme.Customer', filter: null, kind: 'search' } });
-      expect(binding.create).toMatchObject({ title: 'New customer', context: { kind: 'create' } });
-      expect(binding.edit).toMatchObject({ context: { kind: 'edit' } });
+      // Each page in a large modal whose body has no padding, so the page runs to its edges.
+      const flush = 'tm-modal-panel--flush';
+      expect(binding.advancedSearch).toMatchObject({
+        component: TmLazyPickerPage,
+        size: 'lg',
+        panelClass: flush,
+        context: { entity: 'acme.Customer', filter: null, kind: 'search' },
+      });
+      expect(binding.create).toMatchObject({ title: 'New customer', panelClass: flush, context: { kind: 'create' } });
+      expect(binding.edit).toMatchObject({ panelClass: flush, context: { kind: 'edit' } });
       expect(config(binding.edit).title).toBeUndefined();
+      // Only advanced search's context carries Create, as its New.
+      expect([config(binding.create).context, config(binding.edit).context]).not.toContainEqual(expect.objectContaining({ create: expect.anything() }));
 
       // The context is read when the picker launches the page.
       filter.set("Code = '1'");
-      expect(config(binding.advancedSearch).context).toEqual({ entity: 'acme.Customer', filter: "Code = '1'", kind: 'search' });
+      expect(config(binding.advancedSearch).context).toEqual({ entity: 'acme.Customer', filter: "Code = '1'", kind: 'search', create: expect.any(Function) });
+    });
+
+    it("runs advanced search's New as the picker's Create, in a modal of its own, giving back the saved record's pick", async () => {
+      await tmEntityRig(SYSTEM);
+      const binding = pickers().binding('acme.Customer', { filter: signal("Code = '1'") });
+      const create = (config(binding.advancedSearch).context as TmEntityPickerContext).create!;
+      const pick = { id: 99, label: 'C-099 - Zed', item: { id: 99 } };
+      const outcome = (closed: unknown): TmModalRef<unknown> => ({ closed: Promise.resolve(closed) }) as unknown as TmModalRef<unknown>;
+      const open = vi.spyOn(TestBed.inject(TmModal), 'open').mockReturnValueOnce(outcome({ via: 'api', value: pick }));
+
+      await expect(create('Zed')).resolves.toEqual(pick);
+      expect(open).toHaveBeenCalledWith(TmLazyPickerPage, {
+        size: 'lg',
+        title: 'New customer',
+        panelClass: 'tm-modal-panel--flush',
+        data: { query: 'Zed', context: { entity: 'acme.Customer', filter: "Code = '1'", kind: 'create' } },
+      });
+
+      // A Create page dismissed, or closed with nothing, gives back no pick.
+      open.mockReturnValueOnce(outcome({ via: 'escape' })).mockReturnValueOnce(outcome({ via: 'api', value: null }));
+      await expect(create('Zed')).resolves.toBeNull();
+      await expect(create('Zed')).resolves.toBeNull();
     });
 
     it('offers no Create when turned off, no Edit to a multi-picker, and neither for a target with no details page', async () => {
       await tmEntityRig({ ...SYSTEM, pickers: { 'gl.Center': { create: false } } });
       const off = pickers().binding('acme.Customer', { create: false });
       expect([off.create, off.createLabel, off.edit === undefined]).toEqual([undefined, undefined, false]);
+      // Nor does advanced search offer it as its New.
+      expect((config(off.advancedSearch).context as TmEntityPickerContext).create).toBeUndefined();
       const declared = pickers().binding('gl.Center');
       expect([declared.create, declared.edit === undefined]).toEqual([undefined, false]);
       expect(pickers().binding('acme.Customer', { multiple: true }).edit).toBeUndefined();

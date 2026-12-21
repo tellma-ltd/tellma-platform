@@ -252,7 +252,7 @@ export class TmValue {
   /** The value as the wire sends it; for a select plan's column, the row. */
   readonly value: InputSignal<unknown> = input<unknown>(null);
 
-  /** The surface: a details view shows "—" for no value and a larger thumbnail; a grid shows nothing. */
+  /** The surface: a details view shows "–" for no value and the image itself; a grid shows nothing and a thumbnail. */
   readonly surface: InputSignal<TmValueStyle> = input<TmValueStyle>('details');
 
   /**
@@ -493,8 +493,11 @@ export class TmValue {
       return kind === 'image' && style === 'details' ? { kind: 'noImage', label: this.#localization.ɵtext('tm.value.noImage')() } : this.#none(style);
     }
     if (kind === 'image') {
-      // The thumbnail is asked for only when the blob lists it.
-      const thumb = policy.thumbnail && (blob.variants ?? '').split(',').some((variant) => variant.trim() === 'thumb');
+      // A grid cell asks for the thumbnail, and only when the blob lists it. A details view asks for the image
+      // itself: its box is larger than a small kind's thumbnail on a dense screen (an avatar's is 96 pixels, the box
+      // 90 CSS pixels, 135 device pixels at 1.5×), and the image editor that Edit shows loads the same image.
+      const thumb =
+        style === 'grid' && policy.thumbnail && (blob.variants ?? '').split(',').some((variant) => variant.trim() === 'thumb');
       return { kind: 'image', src: this.#urls.blob(policy.kind, blob.id, thumb ? { variant: 'thumb' } : undefined), alt };
     }
     return {
@@ -533,7 +536,7 @@ export class TmValue {
   }
 
   /**
-   * No value: empty in a grid, "—" in a details view.
+   * No value: empty in a grid, "–" in a details view.
    *
    * @param style - The surface.
    * @returns The view.

@@ -191,7 +191,7 @@ export class TmCopyButtonHarness extends ComponentHarness {
 export class TmCounterHarness extends ComponentHarness {
     getPlacement(): Promise<'inline' | 'overlay'>;
     getText(): Promise<string>;
-    getTone(): Promise<'accent' | 'attention' | 'neutral'>;
+    getTone(): Promise<'accent' | 'attention' | 'neutral' | 'subtle'>;
     static hostSelector: string;
     isHiddenFromAssistiveTechnology(): Promise<boolean>;
     isShown(): Promise<boolean>;

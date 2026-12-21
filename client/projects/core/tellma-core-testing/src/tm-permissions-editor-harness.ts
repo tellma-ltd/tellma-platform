@@ -9,8 +9,8 @@ import { TmGridCellHarness, type TmGridEditorPopupHarness, TmGridHarness } from 
 import { TmExpressionEditorHarness } from './tm-expression-editor-harness';
 
 // The harnesses of @tellma/core/admin's role page: `tm-role-permissions`, a
-// role's permissions as a tm-grid of a status marker, Resource, Action,
-// Filter and Notes, with a "Who has this" link at each row's end and a
+// role's permissions as a tm-grid of a status marker (drawn only while
+// some row has one), Resource, Action, Filter and Notes, with a "Who has this" link at each row's end and a
 // banner over the permissions that grant nothing; and `tm-role-members`,
 // the role's members as a read-only grid with its search and lines. The
 // grids themselves are driven through the component library's grid harness.
@@ -18,8 +18,8 @@ import { TmExpressionEditorHarness } from './tm-expression-editor-harness';
 /** A column of the permissions grid. */
 export type TmPermissionsColumn = 'status' | 'resource' | 'action' | 'filter' | 'notes';
 
-/** The columns of the permissions grid: each name's index. */
-const COLUMNS: Readonly<Record<TmPermissionsColumn, number>> = { status: 0, resource: 1, action: 2, filter: 3, notes: 4 };
+/** The columns of the permissions grid, in their order while the status column is drawn. */
+const COLUMNS: readonly TmPermissionsColumn[] = ['status', 'resource', 'action', 'filter', 'notes'];
 
 /**
  * The selector of a rendered body cell.
@@ -69,7 +69,7 @@ export class TmPermissionsEditorHarness extends ComponentHarness {
    * @returns The text, trimmed.
    */
   async getCellText(row: number, column: TmPermissionsColumn): Promise<string> {
-    return (await (await this.getGrid()).getCellText(row, COLUMNS[column])).trim();
+    return (await (await this.getGrid()).getCellText(row, await this.#index(column))).trim();
   }
 
   /**
@@ -79,7 +79,7 @@ export class TmPermissionsEditorHarness extends ComponentHarness {
    * @returns The text, or `null` when the row shows no marker.
    */
   async getStatus(row: number): Promise<string | null> {
-    const marker = await this.locatorForOptional(`${cellAt(row, COLUMNS.status)} .tm-role-permissions__marker tm-icon`)();
+    const marker = await this.locatorForOptional(`${cellAt(row, await this.#index('status'))} .tm-role-permissions__marker tm-icon`)();
     return marker === null ? null : ((await marker.getAttribute('aria-label')) ?? (await marker.text())).trim();
   }
 
@@ -90,7 +90,7 @@ export class TmPermissionsEditorHarness extends ComponentHarness {
    * @returns Whether it is.
    */
   async isStatusError(row: number): Promise<boolean> {
-    const marker = await this.locatorForOptional(`${cellAt(row, COLUMNS.status)} .tm-role-permissions__marker`)();
+    const marker = await this.locatorForOptional(`${cellAt(row, await this.#index('status'))} .tm-role-permissions__marker`)();
     return marker !== null && (await marker.hasClass('tm-role-permissions__marker--error'));
   }
 
@@ -107,12 +107,13 @@ export class TmPermissionsEditorHarness extends ComponentHarness {
    * @returns Whether it does.
    */
   async isSensitive(row: number): Promise<boolean> {
-    return (await this.locatorForOptional(`${cellAt(row, COLUMNS.action)} .tm-role-permissions__sensitive`)()) !== null;
+    return (await this.locatorForOptional(`${cellAt(row, await this.#index('action'))} .tm-role-permissions__sensitive`)()) !== null;
   }
 
   /** The cells that show an error, in row and column order. */
   async getErrorCells(): Promise<TmPermissionErrorCell[]> {
-    const names = Object.keys(COLUMNS) as TmPermissionsColumn[];
+    // Without the status column, the columns after it move one place back.
+    const names = (await this.#statusShown()) ? COLUMNS : COLUMNS.slice(1);
     const cells = await this.locatorForAll(TmGridCellHarness)();
     const found: TmPermissionErrorCell[] = [];
     for (const cell of cells) {
@@ -131,7 +132,7 @@ export class TmPermissionsEditorHarness extends ComponentHarness {
    * @returns Whether it is.
    */
   async isReadonly(row: number, column: TmPermissionsColumn): Promise<boolean> {
-    const cell = await this.locatorFor(cellAt(row, COLUMNS[column]))();
+    const cell = await this.locatorFor(cellAt(row, await this.#index(column)))();
     return (await cell.getAttribute('aria-readonly')) === 'true';
   }
 
@@ -143,7 +144,7 @@ export class TmPermissionsEditorHarness extends ComponentHarness {
    * @returns The choices, with whether each is disabled.
    */
   async getChoices(row: number, column: 'resource' | 'action'): Promise<{ readonly label: string; readonly disabled: boolean }[]> {
-    await (await this.getGrid()).openEditor(row, COLUMNS[column], 'enter');
+    await (await this.getGrid()).openEditor(row, await this.#index(column), 'enter');
     const root = this.documentRootLocatorFactory();
     const rows = await root.locatorForAll('.tm-option__row')();
     const labels = await root.locatorForAll(CHOICE_LABEL)();
@@ -165,7 +166,7 @@ export class TmPermissionsEditorHarness extends ComponentHarness {
    * @param label - The choice's label, such as "Customers" or "All actions".
    */
   async pick(row: number, column: 'resource' | 'action', label: string): Promise<void> {
-    await (await this.getGrid()).openEditor(row, COLUMNS[column], 'enter');
+    await (await this.getGrid()).openEditor(row, await this.#index(column), 'enter');
     for (const choice of await this.documentRootLocatorFactory().locatorForAll(CHOICE_LABEL)()) {
       if ((await choice.text()).trim() === label) {
         await choice.click();
@@ -184,7 +185,7 @@ export class TmPermissionsEditorHarness extends ComponentHarness {
    */
   async openFilter(row: number, via: 'enter' | 'f2' = 'enter'): Promise<TmGridEditorPopupHarness> {
     const grid = await this.getGrid();
-    await grid.openEditor(row, COLUMNS.filter, via);
+    await grid.openEditor(row, await this.#index('filter'), via);
     const pane = await grid.getEditorPopup();
     if (pane === null) {
       throw new Error(`Row ${row}'s Filter pane did not open.`);
@@ -221,6 +222,24 @@ export class TmPermissionsEditorHarness extends ComponentHarness {
   async getWhoHasThis(row: number): Promise<{ readonly href: string; readonly label: string } | null> {
     const link = await this.locatorForOptional(`[data-tm-endcell][data-row="${row}"] a[href]`)();
     return link === null ? null : { href: (await link.getAttribute('href')) ?? '', label: (await link.getAttribute('aria-label')) ?? (await link.text()).trim() };
+  }
+
+  /** Whether the status column is drawn: some row has a marker, so its hidden header renders. */
+  async #statusShown(): Promise<boolean> {
+    return (await this.locatorForOptional('.tm-role-permissions__hidden')()) !== null;
+  }
+
+  /**
+   * A column's index in the grid as it renders now. The status column is
+   * drawn only while some row has a marker, and while it is not, the
+   * status column has no index: its cells are matched by none.
+   *
+   * @param column - The column.
+   * @returns The index; `-1` for the status column while it is not drawn.
+   */
+  async #index(column: TmPermissionsColumn): Promise<number> {
+    const index = COLUMNS.indexOf(column);
+    return (await this.#statusShown()) ? index : index - 1;
   }
 }
 

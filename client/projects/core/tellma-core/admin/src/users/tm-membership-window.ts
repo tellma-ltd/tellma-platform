@@ -190,19 +190,29 @@ export function tmNextWindowBoundary(windows: Iterable<Partial<TmMembershipWindo
 
 /**
  * The editor's choices for a stored window: Permanent for one with no
- * bound, else Time-limited with both bounds as they are, the start `at`
- * its stored instant and the end `custom`, so reopening a window writes it
- * back unchanged. A Permanent window that turns Time-limited starts Now and
- * lasts an hour.
+ * bound, else Time-limited with the start `at` its stored instant and the
+ * end the duration that separates the two bounds when it is one the editor
+ * offers, else `custom` with the stored end. Either way reopening a window
+ * writes it back unchanged: a duration counts from the stored start, not
+ * from the reopening. A Permanent window that turns Time-limited starts Now
+ * and lasts an hour.
  *
  * @param window - The stored window.
  * @returns The choices.
  */
 export function tmWindowDraft(window: TmMembershipWindowValue): TmWindowDraft {
   const limited = window.startsAt !== null || window.endsAt !== null;
-  return limited
+  if (!limited) {
+    return { limited, start: 'now', startsAt: null, end: '1h', endsAt: null };
+  }
+  // The duration a window chosen as "4 hours" was written with: the end exactly that long after the start.
+  const start = ɵtmReadInstant(window.startsAt);
+  const end = ɵtmReadInstant(window.endsAt);
+  const span = start === null || end === null ? null : end - start;
+  const duration = (Object.keys(TM_WINDOW_DURATIONS) as Exclude<TmWindowEnd, 'custom'>[]).find((key) => TM_WINDOW_DURATIONS[key] === span);
+  return duration === undefined
     ? { limited, start: 'at', startsAt: window.startsAt, end: 'custom', endsAt: window.endsAt }
-    : { limited, start: 'now', startsAt: null, end: '1h', endsAt: null };
+    : { limited, start: 'at', startsAt: window.startsAt, end: duration, endsAt: null };
 }
 
 /**

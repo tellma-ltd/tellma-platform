@@ -45,7 +45,7 @@ import { ɵinjectTmMembershipWindowWords } from './tm-membership-window-words';
 
 // A user's role memberships (spec 0032 §4.1): one editable grid over the
 // record's `roleMemberships`, read-only in view mode, with spec 0031 §6.4's
-// height rule (between 4 and 12 rows, plus the placeholder row, the header
+// height rule (between 6 and 12 rows, plus the placeholder row, the header
 // and the status band, set when the record lands), registered as the
 // record's collection once its rows render, with its place, so a failed
 // save's summary opens the tab and reveals a row. Its columns are Role,
@@ -60,8 +60,9 @@ const COLLECTION = 'RoleMemberships';
 /** The roles a membership may name: active, and not public, since a public role takes no members. */
 const MEMBER_ROLES = 'IsActive = true and IsPublic = false';
 
+// Six, more than spec 0031 §6.4's four: a user's roles are read together.
 /** The fewest body rows the frame shows. */
-const MIN_ROWS = 4;
+const MIN_ROWS = 6;
 
 /** The most body rows the frame shows before the grid scrolls inside. */
 const MAX_ROWS = 12;

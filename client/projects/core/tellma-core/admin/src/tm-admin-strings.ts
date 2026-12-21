@@ -47,6 +47,8 @@ export const TM_ADMIN_STRINGS_EN = {
     roleHint: "Public roles apply to everyone and don't need members.",
     // The signature image's text alternative, and its tab's label.
     signature: 'Signature',
+    // The empty signature box's text alternative.
+    noSignature: 'No signature',
     // The tabs beside Roles, whose label is the collection's.
     signIn: 'Sign-in',
     access: 'Access',

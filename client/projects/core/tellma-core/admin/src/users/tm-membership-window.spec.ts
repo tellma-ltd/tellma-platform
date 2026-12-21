@@ -171,6 +171,16 @@ describe('a role membership window', () => {
       expect(tmWindowWrites(draft, COMMIT, ZONE)).toEqual(stored);
     });
 
+    it('reopens a window whose end is a duration after its start as that duration, counted from the stored start', () => {
+      const stored = { startsAt: '2026-12-01T08:00:00+03:00', endsAt: '2026-12-01T12:00:00+03:00' };
+      const draft = tmWindowDraft(stored);
+      expect(draft).toEqual({ limited: true, start: 'at', startsAt: stored.startsAt, end: '4h', endsAt: null });
+      expect(tmWindowWrites(draft, COMMIT, ZONE)).toEqual(stored);
+      // A week, and an open start, which has no span to read.
+      expect(tmWindowDraft({ startsAt: stored.startsAt, endsAt: '2026-12-08T08:00:00+03:00' }).end).toBe('1w');
+      expect(tmWindowDraft({ startsAt: null, endsAt: stored.endsAt }).end).toBe('custom');
+    });
+
     it('opens a permanent window as Permanent, which turns Time-limited from Now for an hour', () => {
       expect(tmWindowDraft({ startsAt: null, endsAt: null })).toEqual({ limited: false, start: 'now', startsAt: null, end: '1h', endsAt: null });
     });

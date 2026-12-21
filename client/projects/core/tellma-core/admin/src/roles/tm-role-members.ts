@@ -158,6 +158,9 @@ function rowsOf(extra: TmJson | undefined): readonly Readonly<Record<string, TmJ
     /* The frame: the header, the rows shown, the scroller's border and the status band. */
     .tm-role-members__frame {
       box-sizing: border-box;
+      /* A grid item of the host's column, so its width is the column's, and the grid scrolls its columns inside it
+         rather than widening the tab past a narrow screen's edge. */
+      min-inline-size: 0;
       block-size: calc(var(--grid-row-height) * (var(--tm-role-members-rows) + 1) + 2 * var(--border-width) + var(--grid-status-height));
     }
 
@@ -166,8 +169,11 @@ function rowsOf(extra: TmJson | undefined): readonly Readonly<Record<string, TmJ
       block-size: 100%;
     }
 
+    /* The search over the grid, with the room the fields have from the card's edges; the grid runs to them. */
     .tm-role-members__search {
       max-inline-size: 320px;
+      margin-block-start: var(--space-3);
+      margin-inline-start: var(--space-8);
     }
 
     /* A member: the avatar, then the name. */
@@ -189,10 +195,37 @@ function rowsOf(extra: TmJson | undefined): readonly Readonly<Record<string, TmJ
       color: var(--text-secondary);
     }
 
+    /* The lines under the grid, with the room the fields have from the card's edges, and as much below the last as
+       the gap above it. */
     .tm-role-members__line {
       margin: 0;
+      padding-inline: var(--space-8);
       color: var(--text-secondary);
       font-size: var(--text-sm);
+    }
+
+    .tm-role-members__line:last-child {
+      padding-block-end: var(--space-3);
+    }
+
+    /* A line in the grid's place (a public role's, or one whose members the reader may not read): the room a tab
+       with no grid has. */
+    .tm-role-members__line:only-child {
+      padding-block: var(--space-6);
+    }
+
+    @container (width < 576px) {
+      .tm-role-members__search {
+        margin-inline-start: var(--card-body-padding);
+      }
+
+      .tm-role-members__line {
+        padding-inline: var(--card-body-padding);
+      }
+
+      .tm-role-members__line:only-child {
+        padding-block: var(--card-body-padding);
+      }
     }
   `,
   template: `

@@ -49,6 +49,7 @@ import {
   TmTelemetry,
   TmTitleStrategy,
   TmUrls,
+  ɵtmScrollReach,
 } from '@tellma/core';
 import ChevronDown from 'lucide/dist/esm/icons/chevron-down.mjs';
 import CircleCheck from 'lucide/dist/esm/icons/circle-check.mjs';
@@ -260,7 +261,9 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
           <div tmPageToolbar class="tm-details__group">
             @if (writes()) {
               @if (mode() === 'view') {
-                <!-- A hatch that edits on its own route has no Edit here (spec 0031 §3.7). -->
+                <!-- A hatch that edits on its own route has no Edit here (spec 0031 §3.7). Narrower than sm, Edit is
+                     its icon alone, named by its label, so the toolbar fits a phone. One element at every width, so
+                     the focus Save and Cancel return to it survives the header's first measure. -->
                 @if (!page().edit) {
                   <button
                     #editButton
@@ -271,9 +274,13 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
                     [disabled]="!editEnabled() && !controller.editReason()"
                     [disabledReason]="controller.editReason()"
                     [pending]="running().has(ids().edit)"
+                    [attr.aria-label]="sm() ? null : text('edit')"
                     (click)="invoke(ids().edit)"
                   >
-                    <tm-icon name="pencil" />{{ text('edit') }}
+                    <tm-icon name="pencil" />
+                    @if (sm()) {
+                      {{ text('edit') }}
+                    }
                   </button>
                 }
                 <!-- Below lg, New moves into the Actions menu's first group (spec 0031 §5.2). -->
@@ -333,8 +340,10 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
                 <tm-icon name="refresh-cw" />
               </button>
             }
+            <!-- Narrower than sm the pager is not drawn: the toolbar has no room for it on a phone, where the list is
+                 a step back away. -->
             <span class="tm-details__pager">
-              @if (paging(); as pager) {
+              @if (sm() && paging(); as pager) {
                 <ng-container *ngComponentOutlet="pager.component; inputs: { paging: pager }" />
               }
             </span>
@@ -418,17 +427,12 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
     }
 
     /* In the picker's modal: a flex item of the page's column, which the modal's body bounds, so the band's height is
-       definite: a size container takes none from its content. The modal's body pads it. */
+       definite: a size container takes none from its content. The body has no padding, so the band's grey, its
+       padding and its rule run to the modal's edges as they run to the page's, and the status strip overlays the
+       band's padding, never a card's fields. */
     .tm-details--picker {
       flex: 1 1 auto;
       block-size: auto;
-    }
-
-    .tm-details--picker .tm-details__band {
-      --tm-details-band-padding: 0;
-
-      border-block-start: none;
-      background: transparent;
     }
 
     /* A compact header, as the search page's: its controls are all small, so each row is their height and the
@@ -534,9 +538,12 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       white-space: nowrap;
     }
 
-    /* The band: a size container, so the aside can be as tall as its visible height. */
+    /* The band: a size container, so the aside can be as tall as its visible height. Its top padding is the status
+       strip's height, so a notice or an error summary overlays only the padding, never the first card, and no box
+       moves when one shows. */
     .tm-details__band {
       --tm-details-band-padding: var(--page-header-padding-x);
+      --tm-details-strip-size: 36px;
 
       container: tm-details-band / size;
       display: flex;
@@ -545,11 +552,19 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       gap: 10px;
       min-block-size: 0;
       padding: var(--tm-details-band-padding);
+      padding-block-start: max(var(--tm-details-band-padding), var(--tm-details-strip-size));
       overflow: auto;
       border-block-start: var(--border-width) solid var(--border-subtle);
       background: var(--surface-subtle);
-      scroll-padding-block-start: 36px;
+      scroll-padding-block-start: var(--tm-details-strip-size);
       scrollbar-gutter: stable;
+    }
+
+    /* As a tab stop, which it is only while it scrolls with nothing in it the keyboard reaches, the band shows the
+       keyboard's focus inside its edge. */
+    .tm-details__band:focus-visible {
+      outline: var(--focus-ring-width) solid var(--focus-ring-color);
+      outline-offset: calc(-1 * var(--focus-ring-width));
     }
 
     /* Narrower than sm: a 44 px strip and 10 px padding. */
@@ -560,8 +575,7 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
 
       .tm-details__band {
         --tm-details-band-padding: var(--page-header-padding-narrow);
-
-        scroll-padding-block-start: 44px;
+        --tm-details-strip-size: 44px;
       }
     }
 
@@ -569,6 +583,8 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
        height, and scrolls it when it is taller. */
     .tm-details__band.tm-details__band--hatch {
       --tm-details-band-padding: 0;
+
+      padding-block-start: 0;
     }
 
     .tm-details__hatch {
@@ -738,6 +754,9 @@ export class TmDetailsFrame implements OnInit {
   /** Whether every button is labelled: the header reaches `xl`. */
   protected readonly wide = computed(() => this.width() >= TM_BREAKPOINTS.xl);
 
+  /** Whether Edit is labelled and the pager drawn: the header reaches `sm`; below it, Edit is its icon alone. */
+  protected readonly sm = computed(() => this.width() >= TM_BREAKPOINTS.sm);
+
   /** Whether New stays on the toolbar: the header reaches `lg`; below it, New is in the Actions menu. */
   protected readonly lg = computed(() => this.width() >= TM_BREAKPOINTS.lg);
 
@@ -897,6 +916,16 @@ export class TmDetailsFrame implements OnInit {
       const observer = new ResizeObserver(([entry]) => this.width.set(entry?.contentRect.width ?? element.clientWidth));
       observer.observe(element);
       destroyRef.onDestroy(() => observer.disconnect());
+    });
+
+    // --- The band is a tab stop while it scrolls with nothing in it the keyboard reaches ---
+    // WCAG 2.1.1: a read-only record taller than the band, its cards holding text alone, gives the keyboard no other
+    // way to scroll it. The band is no focus target otherwise, so a click inside it focuses nothing.
+    effect((onCleanup) => {
+      const band = this.band()?.nativeElement;
+      if (band !== undefined) {
+        onCleanup(ɵtmScrollReach(band, null));
+      }
     });
 
     // --- The aside column's scroll is remembered with the record's (spec 0031 §6.7) ---

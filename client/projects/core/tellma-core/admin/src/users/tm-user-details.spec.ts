@@ -213,6 +213,18 @@ describe('the user page', () => {
   }
 
   /**
+   * Closes the open Period pane with Escape, from its first choice, writing nothing.
+   *
+   * @param rendered - The rendering.
+   */
+  async function cancelPane(rendered: TmTestRendered): Promise<void> {
+    rendered.fixture.nativeElement
+      .querySelector('[data-tm-popup] input[type="radio"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tmSettle();
+  }
+
+  /**
    * Undoes the grid's last change with Mod+Z on its active cell.
    *
    * @param rendered - The rendering.
@@ -244,7 +256,7 @@ describe('the user page', () => {
       expect(card.querySelector('tm-user-tabs tm-details-tabs')).not.toBeNull();
       const tabs = await rendered.loader.getHarness(TmTabGroupHarness);
       const labels = await Promise.all((await tabs.getTabs()).map((tab) => tab.getLabel()));
-      expect(labels.slice(1).map((label) => label.trim())).toEqual(['Sign-in', 'Access', 'Signature']);
+      expect(labels.slice(1).map((label) => label.trim())).toEqual(['Signature', 'Sign-in', 'Access']);
       expect(await (await tabs.getSelectedTab())!.getLabel()).toBe(labels[0]);
     });
 
@@ -282,13 +294,15 @@ describe('the user page', () => {
       expect(labels.map((label) => label.trim())).not.toContain('Signature');
     });
 
-    it('shows an empty signature as a dash on its empty 480 by 220 paper', async () => {
+    it('shows an empty signature as the empty image box, 480 by 220, with the image glyph', async () => {
       await start();
       const rendered = await render();
       await (await rendered.loader.getHarness(TmTabGroupHarness)).selectTab('Signature');
       const signature: HTMLElement = rendered.fixture.nativeElement.querySelector('tm-signature-field');
       const paper = signature.querySelector('.tm-signature-field__paper--empty') as HTMLElement;
-      expect(paper.textContent?.trim()).toBe('—');
+      expect(paper.getAttribute('role')).toBe('img');
+      expect(paper.getAttribute('aria-label')).toBe('No signature');
+      expect(paper.querySelector('tm-icon')).not.toBeNull();
       // The paper is 480 wide, or as wide as the tab allows on a narrower screen.
       const { width, height } = paper.getBoundingClientRect();
       expect([width, height]).toEqual([Math.min(480, paper.parentElement!.clientWidth), 220]);
@@ -427,19 +441,27 @@ describe('the user page', () => {
       expect(memberships(rendered)[0]).toMatchObject({ startsAt: null, endsAt: null });
     });
 
-    it('reopens a stored window as Custom, and Permanent clears both bounds', async () => {
+    it('reopens a stored window as its duration or as Custom, and Permanent clears both bounds', async () => {
       await start();
       const rendered = await render();
       await edit(rendered);
       const grid = await rendered.loader.getHarness(TmMembershipsHarness);
 
+      // An hour from 14:00 reopens as 1 hour from that start.
       await grid.openPeriod(2);
+      const hour = await grid.getWindowEditor();
+      expect(await hour.getBounds()).toEqual({ starts: 'Date and time', ends: '1 hour' });
+      expect(await hour.getDateTimeFields()).toHaveLength(1);
+      await cancelPane(rendered);
+
+      // Eighteen days is no duration the editor offers, so it reopens as Custom.
+      await grid.openPeriod(1);
       const editor = await grid.getWindowEditor();
       expect(await editor.getBounds()).toEqual({ starts: 'Date and time', ends: 'Custom' });
       expect(await editor.getDateTimeFields()).toHaveLength(2);
       await editor.choose('Permanent');
       await commitPane(rendered);
-      expect(memberships(rendered)[2]).toMatchObject({ startsAt: null, endsAt: null });
+      expect(memberships(rendered)[1]).toMatchObject({ startsAt: null, endsAt: null });
     });
 
     it('adds a time-limited membership from the placeholder row, the undo removing it', async () => {

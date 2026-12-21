@@ -47,7 +47,7 @@ export const TM_ABOUT_DIALOG_STRINGS_EN = {
   /** The second tab's label. */
   diagnostics: 'Diagnostics',
   /** A version that is not known. */
-  unknown: '—',
+  unknown: '–',
   /** The alert while the server runs a newer build. */
   serverNewer: 'The server runs {server}. Reload to update.',
   /** Reload's accessible name while it gets the update, its failure, and the way past a worker that keeps failing. */

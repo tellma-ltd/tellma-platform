@@ -434,6 +434,12 @@ describe('the role page', () => {
       expect(choices.map((choice) => choice.label)).toEqual(['All resources', 'Settings: General', 'Customers']);
       expect(choices[0]!.disabled).toBe(true);
       expect(choices.slice(1).every((choice) => !choice.disabled)).toBe(true);
+
+      // Labels alone: the list is the cell's width, so no raw name shows beside a label. With no row marked, the
+      // status column is not drawn and Resource is the first column.
+      await (await grid.getGrid()).openEditor(3, 0, 'enter');
+      expect([document.querySelectorAll('.tm-permission-choice-editor__label').length, document.querySelectorAll('.tm-permission-choice-editor__description').length]).toEqual([3, 0]);
+      await (await grid.getGrid()).pressKeys(TestKey.ESCAPE);
     });
 
     it("offers the resource's actions, then \"All actions\"", async () => {
@@ -572,10 +578,12 @@ describe('the role page', () => {
   });
 
   describe('the problems', () => {
-    it('counts the stored permissions that grant nothing, marks each, and drops a row once it changes', async () => {
+    it('counts the stored permissions that grant nothing, marks each, and drops a row once it changes, and the status column with the last mark', async () => {
       await start();
       const rendered = await render();
       const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      const headers = async (): Promise<string[]> => (await (await grid.getGrid()).getHeaderTexts()).map((header) => header.trim());
+      expect(await headers()).toEqual(['Status', 'Core_Permission_Resource', 'Core_Permission_Action', 'Core_Permission_Filter', 'Core_Permission_Notes']);
       expect(await grid.getDriftBanner()).toBe("1 permission isn't in effect. Fix or remove it.");
       expect(await grid.getStatus(2)).toBe('This resource no longer exists.');
       expect(await grid.isStatusError(2)).toBe(false);
@@ -587,6 +595,8 @@ describe('the role page', () => {
       await tmSettle();
       expect(await grid.getDriftBanner()).toBeNull();
       expect(await grid.getStatus(2)).toBeNull();
+      // No row is marked, so the status column is not drawn.
+      expect(await headers()).toEqual(['Core_Permission_Resource', 'Core_Permission_Action', 'Core_Permission_Filter', 'Core_Permission_Notes']);
     });
 
     it('counts a read once, not again when Edit then Cancel returns to view mode, nor when the tab renders again', async () => {

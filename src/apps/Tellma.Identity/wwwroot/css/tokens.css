@@ -150,6 +150,8 @@
     --counter-overlay-offset: -4px;
     --counter-neutral-bg: var(--text-secondary);
     --counter-neutral-text: var(--surface-card);
+    --counter-subtle-bg: var(--surface-sunken);
+    --counter-subtle-text: var(--text-secondary);
     --counter-accent-bg: var(--color-primary);
     --counter-accent-text: var(--color-on-primary);
     --counter-attention-bg: var(--error);
@@ -748,6 +750,8 @@
     --counter-halo: var(--surface-card);
     --counter-neutral-bg: var(--text-secondary);
     --counter-neutral-text: var(--surface-card);
+    --counter-subtle-bg: var(--surface-sunken);
+    --counter-subtle-text: var(--text-secondary);
     --counter-accent-bg: var(--color-primary);
     --counter-accent-text: var(--color-on-primary);
     --counter-attention-bg: var(--error);

@@ -435,7 +435,11 @@ export class TmDetailsActions implements OnInit {
         const name = record?.[json] === false ? 'activate' : 'deactivate';
         const visible = descriptor.actions.find((action) => action.name === name)?.declaration?.visible;
         const userId = launch.docs.me()?.user.id;
-        return visible === undefined || record === undefined || (userId !== undefined && visible(record as never, { userId })) ? name : null;
+        // A `visible` that judges the record waits for it, so the menu never offers what the record then takes away.
+        if (visible === undefined) {
+          return name;
+        }
+        return record !== undefined && userId !== undefined && visible(record as never, { userId }) ? name : null;
       });
       this.#follow(which, (name, destroyRef) =>
         register(
@@ -480,7 +484,11 @@ export class TmDetailsActions implements OnInit {
     const offered = computed(
       () => {
         const record = controller.record()?.entity();
-        return entityActions.offered(entity, record === undefined ? {} : { record });
+        // Before the record arrives, an action whose `visible` judges the record waits for it: offering it at
+        // once would show every such action while the record loads, then take away those it hides.
+        return record === undefined
+          ? entityActions.offered(entity).filter((action) => action.declaration?.visible === undefined)
+          : entityActions.offered(entity, { record });
       },
       { equal: (a, b) => a.length === b.length && a.every((action, index) => action === b[index]) },
     );

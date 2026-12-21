@@ -6,6 +6,7 @@
 import { type Locator, type Page } from '@playwright/test';
 
 import { ACME_TENANTS, expect, test } from '../support/acme';
+import { permissionCell } from '../support/admin';
 import { DETAILS, firstRow, landed, openTenant } from '../support/details';
 
 // The stock admin pages right to left at a phone's, a tablet's and a small
@@ -119,7 +120,7 @@ test.describe('the stock admin pages right to left at narrow widths', () => {
       await expectFits(page, 'the Sales role');
       await checkPopup(
         page,
-        permissions.nth(1).locator('[role="gridcell"]').nth(3),
+        await permissionCell(permissions.nth(1), 'filter'),
         "a Filter cell's popup",
       );
       await page.getByRole('tab').nth(1).click();

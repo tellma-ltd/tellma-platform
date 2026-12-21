@@ -49,6 +49,11 @@
   display: none;
 }
 
+:host([data-tone='subtle']) {
+  --tm-counter-bg: var(--counter-subtle-bg);
+  --tm-counter-text: var(--counter-subtle-text);
+}
+
 :host([data-tone='accent']) {
   --tm-counter-bg: var(--counter-accent-bg);
   --tm-counter-text: var(--counter-accent-text);

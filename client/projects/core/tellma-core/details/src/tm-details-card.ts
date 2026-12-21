@@ -154,12 +154,13 @@ import { TM_DETAILS_SCOPE, TmDetailsScope } from './tm-details-scope';
 
     /* A grid in a tab fills the panel: square corners, and its top and side borders pushed under the strip's line
        and the card's edges, where the panel clips them, so no line is drawn twice. Its bottom border stays, over
-       what follows it. */
+       what follows it. The grid's own width is the panel's, so it widens by both borders to reach under each edge. */
     .tm-details-card .tm-tab-group__panel tm-grid.tm-grid {
       --tm-grid-radius: 0;
 
       margin-block-start: calc(-1 * var(--border-width));
       margin-inline: calc(-1 * var(--border-width));
+      inline-size: calc(100% + 2 * var(--border-width));
       block-size: calc(100% + var(--border-width));
     }
   `,

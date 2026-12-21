@@ -196,7 +196,7 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
                           @switch (cell.kind) {
                             @case ('none') {
                               <!-- A channel-only type never shows in the app. -->
-                              <span class="tm-notification-settings__dash" aria-hidden="true">—</span>
+                              <span class="tm-notification-settings__dash" aria-hidden="true">–</span>
                               <span class="tm-notification-settings__hidden">{{ cellName(row, index) }}: {{ text('settings.noInbox') }}</span>
                             }
                             @case ('locked') {

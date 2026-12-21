@@ -829,6 +829,12 @@ describe("the details page's layout kit", () => {
 
       expect((rendered.fixture.nativeElement as HTMLElement).querySelector('tm-details-card')).toBeNull();
     });
+
+    it('renders nothing for a new record, which has no creator or modifier until it is saved', async () => {
+      const rendered = await render(TmTestAuditLayout, { mode: 'create', record: undefined });
+
+      expect((rendered.fixture.nativeElement as HTMLElement).querySelector('tm-details-card')).toBeNull();
+    });
   });
 
   describe('development errors', () => {

@@ -214,7 +214,7 @@ export class TmDetailsTab {
                 <span class="tm-details-tabs__name">{{ errorName(tab) }}</span>
               }
               @if (tab.count() !== null) {
-                <tm-counter [value]="tab.count()" />
+                <tm-counter tone="subtle" [value]="tab.count()" />
               }
               <span class="tm-details-tabs__dot" [class.tm-details-tabs__dot--on]="tab.invalid()" aria-hidden="true"></span>
             </span>

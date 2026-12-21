@@ -156,7 +156,7 @@ export const TM_STRINGS_AR: TmStringTree = {
     download: 'تنزيل',
   },
   value: {
-    none: '—',
+    none: '–',
     yes: 'نعم',
     no: 'لا',
     file: 'ملف',

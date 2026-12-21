@@ -187,6 +187,12 @@ export class TmUserFields {
       <tm-details-tab id="roles" collection="RoleMemberships">
         <ng-template tmDetailsTabContent><tm-user-memberships /></ng-template>
       </tm-details-tab>
+      <!-- A person's signature, at the size it is drawn on paper, beside the memberships -->
+      @if (individual()) {
+        <tm-details-tab id="signature" labelKey="tm.admin.users.signature">
+          <ng-template tmDetailsTabContent><div class="tm-user-tabs__padded"><tm-signature-field path="Signature" /></div></ng-template>
+        </tm-details-tab>
+      }
       <tm-details-tab id="sign-in" labelKey="tm.admin.users.signIn">
         <ng-template tmDetailsTabContent><div class="tm-user-tabs__padded"><tm-user-sign-in /></div></ng-template>
       </tm-details-tab>
@@ -194,12 +200,6 @@ export class TmUserFields {
       @if (canSeeAccess()) {
         <tm-details-tab id="access" labelKey="tm.admin.users.access">
           <ng-template tmDetailsTabContent><div class="tm-user-tabs__padded"><tm-user-access [user]="details.id()" /></div></ng-template>
-        </tm-details-tab>
-      }
-      <!-- A person's signature, at the size it is drawn on paper -->
-      @if (individual()) {
-        <tm-details-tab id="signature" labelKey="tm.admin.users.signature">
-          <ng-template tmDetailsTabContent><div class="tm-user-tabs__padded"><tm-signature-field path="Signature" /></div></ng-template>
         </tm-details-tab>
       }
     </tm-details-tabs>

@@ -36,6 +36,8 @@ export const TM_DETAILS_STRINGS_AR: TmStringTree = {
     unsaved: 'تغييرات غير محفوظة',
     loading: 'جارٍ التحميل',
     editing: 'تعديل {name}',
+    // The angle quotation mark mirrors in right-to-left text, so it points from the entity to the record.
+    pickerTitle: '{entity} › {record}',
     saved: 'تم الحفظ',
     uploadsFailed: 'لم يُحفظ شيء: تعذّر رفع ملف.',
     refreshFailed: 'تعذّر تحديث هذا السجل. تغييراتك محفوظة.',

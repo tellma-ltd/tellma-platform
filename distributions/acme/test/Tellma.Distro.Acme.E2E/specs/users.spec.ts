@@ -27,8 +27,8 @@ import { animationsFinished } from '../support/entity';
 // sample data's New user, with a scheduled and an ended membership, checks
 // the sample's Invited user's delivery, which no email backs, and changes
 // that user's notification settings through Preferences, none of which
-// needs a step-up; on its own record, Deactivate is disabled with the
-// server's reason. The auditor, who may only read users, meets a user with
+// needs a step-up; on its own record, Deactivate and Delete are disabled with the
+// server's reasons. The auditor, who may only read users, meets a user with
 // no Access tab, and Edit disabled. Nightly, the steward grants the expiring
 // auditor, a reader of users whose record no other flow edits, the Auditors
 // role for a minute and a half, and that user's Edit on a customer disables
@@ -96,6 +96,10 @@ interface UsersText {
   readonly deactivate: string;
   /** The server's reason a user may not deactivate themselves. */
   readonly cannotDeactivateSelf: string;
+  /** The Delete action. */
+  readonly delete: string;
+  /** The server's reason a user may not delete themselves. */
+  readonly cannotDeleteSelf: string;
 }
 
 /** The words in each language, as the server's labels and the admin strings word them. */
@@ -107,6 +111,8 @@ const USERS_TEXT: Readonly<Record<AcmeLanguage, UsersText>> = {
     scheduledFrom: 'Scheduled from',
     deactivate: 'Deactivate',
     cannotDeactivateSelf: 'You can’t deactivate yourself.',
+    delete: 'Delete',
+    cannotDeleteSelf: 'You can’t delete yourself.',
   },
   ar: {
     individual: 'فرد',
@@ -115,6 +121,8 @@ const USERS_TEXT: Readonly<Record<AcmeLanguage, UsersText>> = {
     scheduledFrom: 'مجدولة من',
     deactivate: 'إلغاء التفعيل',
     cannotDeactivateSelf: 'لا يمكنك إلغاء تنشيط حسابك.',
+    delete: 'حذف',
+    cannotDeleteSelf: 'لا يمكنك حذف حسابك.',
   },
 };
 
@@ -228,7 +236,7 @@ test.describe('users', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  test("the administrator's own record disables Deactivate with the server's reason", async ({
+  test("the administrator's own record disables Deactivate and Delete with the server's reasons", async ({
     page,
     cast,
     lang,
@@ -243,6 +251,9 @@ test.describe('users', () => {
     await expect(deactivate.locator('.tm-menu__description')).toHaveText(
       words.cannotDeactivateSelf,
     );
+    const remove = menu.locator('.tm-menu__item').filter({ hasText: words.delete });
+    await expect(remove).toHaveAttribute('aria-disabled', 'true');
+    await expect(remove.locator('.tm-menu__description')).toHaveText(words.cannotDeleteSelf);
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
   });

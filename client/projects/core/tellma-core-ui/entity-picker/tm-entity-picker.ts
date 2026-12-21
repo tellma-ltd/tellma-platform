@@ -2550,6 +2550,7 @@ export class TmEntityPicker<T, Id extends TmEntityId = TmEntityId>
       component: Type<unknown>;
       size?: TmModalSize;
       title?: string;
+      panelClass?: string;
       context?: unknown;
     } = typeof page === 'function' ? { component: page } : page;
     const text = this.currentText();
@@ -2604,6 +2605,7 @@ export class TmEntityPicker<T, Id extends TmEntityId = TmEntityId>
       const ref = this.modal.open<PageOutcome<Id, T>>(config.component, {
         size,
         title: config.title ?? untracked(this.translate(titleKey)),
+        ...(config.panelClass !== undefined ? { panelClass: config.panelClass } : {}),
         data,
       });
       this.openModal = ref;

@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { ACME_TENANTS, expect, test } from '../support/acme';
+import { permissionCell } from '../support/admin';
 import { DETAILS, firstRow, landed, openTenant } from '../support/details';
 import { shownFrame, watchFrame } from '../support/shell';
 
@@ -37,7 +38,7 @@ test.describe('admin feedback', () => {
 
     // --- F2 on a Filter cell, in view mode: its popup, read-only ---
     const permissions = page.locator('tm-role-permissions');
-    await permissions.locator('[role="row"]').nth(1).locator('[role="gridcell"]').nth(3).click();
+    await (await permissionCell(permissions.locator('[role="row"]').nth(1), 'filter')).click();
     await watchFrame(page, 'keydown', '[data-tm-popup]', { key: 'F2' });
     await page.keyboard.press('F2');
     frames['filter popup'] = await shownFrame(page, "the Filter cell's popup, the page's first");

@@ -310,8 +310,10 @@ describe('the details picker page', () => {
     await openCustomer();
     await create('Zed Trading');
 
-    expect(document.querySelector('.tm-modal-panel--lg tm-details-picker-page')).not.toBeNull();
-    expect(await (await root().getHarness(TmModalHarness)).getTitle()).toBe('New customer');
+    // A large modal whose body has no padding, so the page's grey band runs to its edges.
+    expect(document.querySelector('.tm-modal-panel--lg.tm-modal-panel--flush tm-details-picker-page')).not.toBeNull();
+    // The title reads as the page's crumb and title.
+    expect(await (await root().getHarness(TmModalHarness)).getTitle()).toBe('Customers › New customer');
     // The page shows no header of its own, and the typed text is a default, not a change.
     expect(document.querySelector('tm-details-picker-page tm-page-header')).toBeNull();
     expect([picked()!.details.model()['name'], picked()!.details.dirty()]).toEqual(['Zed Trading', false]);
@@ -382,7 +384,9 @@ describe('the details picker page', () => {
     await openCustomer();
     await edit(7);
     await tmSettleUntil(() => picked()?.details.mode() === 'edit' && picked()?.details.status() === 'ready', 'the record opens in edit mode');
-    expect(await (await root().getHarness(TmModalHarness)).getTitle()).toBe(rig.names.of('acme.Customer', (customer(7)['entities'] as TmJsonObject[])[0]!)());
+    expect(await (await root().getHarness(TmModalHarness)).getTitle()).toBe(
+      `Customers › ${rig.names.of('acme.Customer', (customer(7)['entities'] as TmJsonObject[])[0]!)()}`,
+    );
 
     picked()!.details.update((model) => ({ ...model, name: 'Renamed 7' }));
     await tmSettle();

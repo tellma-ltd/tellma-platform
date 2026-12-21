@@ -481,6 +481,16 @@ describe("the details page's record actions", () => {
       expect(await menu.getLinkHref('New')).toContain(TestBed.inject(TmUrls).create('acme.Customer'));
     });
 
+    it('show Edit as its icon alone below sm, named by its label', async () => {
+      await browser.viewport(500, 900);
+      await start();
+      await openCustomer(5);
+      await tmSettleUntil(() => document.querySelector('.tm-details__edit')?.textContent?.trim() === '', 'the header measures below sm');
+      const edit = document.querySelector<HTMLButtonElement>('.tm-details__edit')!;
+      expect(edit.getAttribute('aria-label')).toBe('Edit');
+      expect(edit.querySelector('tm-icon')).not.toBeNull();
+    });
+
     it("keep New on the toolbar below lg, and say why the trigger is disabled, when the actions' code cannot load", async () => {
       await browser.viewport(800, 900);
       await start();
@@ -608,6 +618,24 @@ describe("the details page's record actions", () => {
       const groups = await menu.getGroups();
       expect(await Promise.all(groups.map((group) => group.getItemLabels()))).toEqual([['Clone'], ['Invite', 'Run now'], ['Delete']]);
       expect(await invoke('details.deactivate')).toEqual({ outcome: 'refused', reason: 'not-found' });
+    });
+
+    it("offer an action the declaration's visible judges only once the record arrives", async () => {
+      const answers: ((value: unknown) => void)[] = [];
+      await start({ actions: [...DECLARATIONS, { name: 'archive', visible: () => true }] }, () => new Promise((resolve) => answers.push(resolve)));
+      await rig.router.navigateByUrl('/17/customers/5');
+      await tmSettleUntil(() => answers.length === 1 && document.querySelector('tm-details-actions') !== null, 'the read is sent and the actions load');
+
+      // While the record loads, an action with no visible waits disabled; one whose visible reads the record is not offered.
+      expect(await invoke(SET_CREDIT_LIMIT)).toEqual({ outcome: 'refused', reason: 'disabled' });
+      expect(await invoke('acme.customer.archive')).toEqual({ outcome: 'refused', reason: 'not-found' });
+
+      answers[0]!(customer(5));
+      await tmSettleUntil(() => TmTestActionsLayout.latest?.details.status() === 'ready', 'the customer lands');
+      const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmDetailsPageHarness);
+      const menu = await page.openActions();
+      const labels = (await Promise.all((await menu.getGroups()).map((group) => group.getItemLabels()))).flat();
+      expect(labels).toContain('Archive');
     });
 
     it('disable every other record action while one write runs, and enable them once it ends', async () => {

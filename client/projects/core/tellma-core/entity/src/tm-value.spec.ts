@@ -91,7 +91,7 @@ describe('tm-value', () => {
     expect((await show({ type: 'decimal', nullable: true, scale: 2 }, '1234567890123456789.5')).textContent?.trim()).toBe(
       '1,234,567,890,123,456,789.50',
     );
-    expect((await show({ type: 'decimal', nullable: true, scale: 2 }, null)).textContent?.trim()).toBe('—');
+    expect((await show({ type: 'decimal', nullable: true, scale: 2 }, null)).textContent?.trim()).toBe('–');
     expect((await show({ type: 'decimal', nullable: true, scale: 2 }, null, 'grid')).textContent?.trim()).toBe('');
   });
 
@@ -186,6 +186,15 @@ describe('tm-value', () => {
     await show(plan.columns[0]!, rowOf(plan, [1, 88, '']), 'grid');
     expect(image().src()).toBe('/17/blobs/customer-image/88');
     expect((await show(plan.columns[0]!, rowOf(plan, [1, null, null]), 'grid')).querySelector('tm-image')).toBeNull();
+  });
+
+  it('shows the image itself, not its thumbnail, on a details view', async () => {
+    const { show, fixture, rig } = await start();
+    const plan = TestBed.runInInjectionContext(() => tmSelectPlan(rig.entities.get('acme.Customer'), ['Image']));
+    await show(plan.columns[0]!, rowOf(plan, [1, 88, 'thumb']));
+    const image = fixture.debugElement.query(By.directive(TmImage)).componentInstance as TmImage;
+    expect(image.src()).toBe('/17/blobs/customer-image/88');
+    expect(image.width()).toBe(90);
   });
 
   it("shows no picture as the picture's empty box with the image glyph on a details view, and a blank cell in a grid", async () => {

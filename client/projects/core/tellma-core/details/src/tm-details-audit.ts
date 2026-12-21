@@ -13,7 +13,8 @@ import { TmField } from './tm-field';
 // of the audit columns the entity has, each a read-only field, so the
 // creator and the last modifier render as links and the instants in the
 // display zone with its label, as tm-value renders them. An entity without
-// audit columns gets nothing.
+// audit columns gets nothing, and neither does a new record, which has no
+// creator or modifier until it is saved.
 
 /** The audit columns, in the card's order: each navigation, then its instant. */
 const AUDIT: readonly string[] = ['CreatedBy', 'CreatedAt', 'ModifiedBy', 'ModifiedAt'];
@@ -21,7 +22,7 @@ const AUDIT: readonly string[] = ['CreatedBy', 'CreatedAt', 'ModifiedBy', 'Modif
 /**
  * The record's "Audit info" card, collapsed: who created and last modified
  * the record, and when. One line in a layout; nothing on an entity without
- * audit columns.
+ * audit columns, nor in create mode, before the record has any of them.
  *
  * @example
  * ```html
@@ -46,9 +47,12 @@ const AUDIT: readonly string[] = ['CreatedBy', 'CreatedAt', 'ModifiedBy', 'Modif
 export class TmDetailsAudit {
   readonly #record = injectTmDetailsRecord();
 
-  /** The audit columns the entity has, as navigations or properties. */
+  /** The audit columns the entity has, as navigations or properties; none in create mode, where all are empty. */
   protected readonly paths: Signal<readonly string[]> = computed(() => {
     const descriptor = this.#record.descriptor;
+    if (this.#record.mode() === 'create') {
+      return [];
+    }
     return AUDIT.filter((name) => descriptor.navigation(name) !== undefined || descriptor.property(name) !== undefined);
   });
 }

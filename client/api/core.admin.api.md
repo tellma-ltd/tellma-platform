@@ -331,7 +331,9 @@ export function tmSettingsSource(category: Signal<string | undefined>): TmDetail
 export class TmSignatureField {
     constructor();
     protected readonly alt: i0.Signal<string>;
+    protected readonly imageIcon: lucide.IconNode;
     readonly labelKey: InputSignal<string | undefined>;
+    protected readonly none: i0.Signal<string>;
     protected readonly paper: {
         readonly width: 480;
         readonly height: 220;

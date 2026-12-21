@@ -407,7 +407,11 @@ export const tmTokensDefault: TmTokens = {
     // parent's block-start, inline-end corner inside a halo of the surface
     // they sit on (`--counter-halo` is the one variable a host sets, to its
     // bar colour); inline counters reserve two digits in the component CSS.
-    // Every fill carries text at 4.5:1 or more in both schemes.
+    // Every fill carries text at 4.5:1 or more in both schemes. The subtle
+    // tone is the quiet one, a sunken fill under secondary ink, for a count
+    // beside a label (a tab's rows), which should never read as a call for
+    // attention from across the screen; the neutral tone stays solid, for a
+    // count that is news (the app bar's trays).
     counter: {
       height: '16px',
       minWidth: '16px',
@@ -418,6 +422,8 @@ export const tmTokensDefault: TmTokens = {
       overlayOffset: '-4px',
       neutralBg: '{text.secondary}',
       neutralText: '{surface.card}',
+      subtleBg: '{surface.sunken}',
+      subtleText: '{text.secondary}',
       accentBg: '{action.primary}',
       accentText: '{action.onPrimary}',
       attentionBg: '{status.error.fg}',

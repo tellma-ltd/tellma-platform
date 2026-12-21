@@ -4,6 +4,8 @@
 // LICENSE file in the root directory of this source tree.
 
 import { InjectionToken, type Type } from '@angular/core';
+import type { TmEntityPick } from '@tellma/core-ui/entity-picker';
+import type { TmId, TmJsonObject } from '@tellma/core';
 
 // The contract between the picker page that an entity picker opens (spec
 // 0029 §14.4) and the page families that fill it: what the page is opened
@@ -23,6 +25,15 @@ export interface TmEntityPickerContext {
   readonly filter: string | null;
   /** Advanced search, a new record, or the chosen record's details. */
   readonly kind: 'search' | 'create' | 'edit';
+  /**
+   * Advanced search's New: opens the picker's Create page over the search
+   * page, as the picker's own Create does. Absent on the other kinds, and
+   * while the picker offers no Create.
+   *
+   * @param query - The text the new record's name opens with.
+   * @returns The saved record's pick, or `null` when the page closed without one.
+   */
+  readonly create?: (query: string) => Promise<TmEntityPick<TmId, TmJsonObject> | null>;
 }
 
 /**

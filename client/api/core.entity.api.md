@@ -129,6 +129,7 @@ export class TmEntityActions {
 
 // @public
 export interface TmEntityPickerContext {
+    readonly create?: (query: string) => Promise<TmEntityPick<TmId, TmJsonObject> | null>;
     readonly entity: string;
     readonly filter: string | null;
     readonly kind: 'create' | 'edit' | 'search';

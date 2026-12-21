@@ -197,6 +197,7 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       emailHint: 'بريد تسجيل الدخول. لا يمكن تغييره بعد إرسال الدعوة.',
       roleHint: 'الأدوار العامة تنطبق على الجميع ولا تحتاج إلى أعضاء.',
       signature: 'التوقيع',
+      noSignature: 'لا يوجد توقيع',
       signIn: 'تسجيل الدخول',
       access: 'الصلاحيات',
       notInvited: 'لم تُرسل إليه دعوة بعد.',

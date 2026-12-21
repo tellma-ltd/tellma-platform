@@ -183,7 +183,7 @@ interface TmReportsEmpty {
       <tm-grid-column key="Owner" [header]="header('Owner')" [value]="valueOf('Owner')" [readonly]="true" [width]="200">
         <ng-template tmGridDisplay let-row="row">
           @if (standard(row)) {
-            <span aria-hidden="true">—</span>
+            <span aria-hidden="true">–</span>
           } @else {
             <span class="tm-reports-page-body__owner">
               <tm-avatar size="xs" decorative [name]="text(row, 'Owner')" [colorKey]="ownerKey(row)" />

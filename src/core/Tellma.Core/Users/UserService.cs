@@ -187,7 +187,8 @@ namespace Tellma.Core.Users
 
         /// <summary>
         ///     Why a row refuses an ability: the system user refuses every one, and the caller's own
-        ///     active row refuses its deactivation, which the access rules refuse too.
+        ///     row refuses its deletion and, while active, its deactivation, which the access rules
+        ///     refuse too.
         /// </summary>
         /// <param name="row">The row.</param>
         /// <param name="ability">The ability.</param>
@@ -200,11 +201,14 @@ namespace Tellma.Core.Users
                 return AccessCodes.SystemUserImmutable;
             }
 
-            // The activation ability is both directions: an active row's is Deactivate, which a caller may not do to themselves.
+            // A caller may neither delete their own row nor deactivate it. The activation ability is both directions:
+            // an active row's is Deactivate.
             bool own = row.Id == _dependencies.Accessor.Current.UserId;
-            return own && row.IsActive && string.Equals(ability, RecordAbilities.Activate, StringComparison.Ordinal)
-                ? AccessCodes.CannotDeactivateSelf
-                : base.RefuseOnRecord(row, ability);
+            return own && string.Equals(ability, RecordAbilities.Delete, StringComparison.Ordinal)
+                ? AccessCodes.CannotDeleteSelf
+                : own && row.IsActive && string.Equals(ability, RecordAbilities.Activate, StringComparison.Ordinal)
+                    ? AccessCodes.CannotDeactivateSelf
+                    : base.RefuseOnRecord(row, ability);
         }
 
         /// <summary>The invite's rules for one target.</summary>

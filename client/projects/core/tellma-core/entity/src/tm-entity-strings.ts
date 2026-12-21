@@ -19,7 +19,7 @@ import type { TmStringTree } from '@tellma/core';
  * entry point registers them.
  */
 export const ɵTM_VALUE_STRINGS_EN = {
-  none: '—',
+  none: '–',
   yes: 'Yes',
   no: 'No',
   file: 'File',

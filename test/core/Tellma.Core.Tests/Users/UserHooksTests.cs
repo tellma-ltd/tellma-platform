@@ -164,7 +164,7 @@ namespace Tellma.Core.Tests.Users
         }
 
         [Fact]
-        public void The_callers_own_active_row_refuses_its_deactivation_and_nothing_else()
+        public void The_callers_own_row_refuses_its_deletion_and_its_deactivation_and_nothing_else()
         {
             _kit.EnterContext();
             User own = UsersKit.Individual(UsersKit.CallerId, "Me");
@@ -172,9 +172,12 @@ namespace Tellma.Core.Tests.Users
             inactive.IsActive = false;
 
             Assert.Equal(AccessCodes.CannotDeactivateSelf, _kit.Hooks.RefuseOnRecord(own, "activate"));
+            Assert.Equal(AccessCodes.CannotDeleteSelf, _kit.Hooks.RefuseOnRecord(own, "delete"));
+            Assert.Equal(AccessCodes.CannotDeleteSelf, _kit.Hooks.RefuseOnRecord(inactive, "delete"));
             Assert.Null(_kit.Hooks.RefuseOnRecord(own, "save"));
             Assert.Null(_kit.Hooks.RefuseOnRecord(inactive, "activate"));
             Assert.Null(_kit.Hooks.RefuseOnRecord(UsersKit.Individual(9, "Ada"), "activate"));
+            Assert.Null(_kit.Hooks.RefuseOnRecord(UsersKit.Individual(9, "Ada"), "delete"));
         }
 
         [Fact]
