@@ -200,11 +200,15 @@ A token's audience is exactly its named resources — for a machine token (`Mach
 for `client_credentials` and token exchange) and an interactive one (`TellmaPrincipalFactory`)
 alike; without one, a BFF's token carries its origin, and any other token its scopes' platform
 audiences (`urn:tellma:control-plane`, `urn:tellma:identity`). A machine token with `tellma_api`
-always needs a resource. One token for a distribution is valid in one place: a machine request that
-names a distribution's resource (an origin of the list, or a tenant resource under one) may name no
-other resource, and an interactive request naming one may neither ask for `tellma_identity` nor
-name a resource of a second distribution (resources of one distribution combine freely); all are
-`invalid_target`. The token endpoint checks resources only after OpenIddict has verified the
+always needs a resource. A tenant's MCP resource (`<origin>/<tenant id>/mcp`) is always a token's only
+audience: a request naming one beside any other resource, its own distribution's origin and another
+tenant's included, is refused at every endpoint and for every grant, a stored grant's included. A
+grant for the origin still narrows to one tenant's resource at a time, and a stored grant that holds
+such a pair is redeemed only by naming one of the two. A resource named twice counts once. Beyond
+that, one token for a distribution is valid in one place: a machine request that names a
+distribution's resource (an origin of the list, or a tenant resource under one) may name no other
+resource, and an interactive request naming one may neither ask for `tellma_identity` nor name a
+resource of a second distribution. All are `invalid_target`. The token endpoint checks resources only after OpenIddict has verified the
 presented grant (PKCE, presenter, redirect URI), so a stolen code cannot probe its resources. The control plane therefore asks for one token per distribution, naming its
 origin, and one without a resource for the identity server's own APIs.
 
@@ -248,8 +252,21 @@ before the session ended answers with the signed-out page (a sign-out) or the si
 failed antiforgery check. A store that cannot answer fails the request rather than admit an
 unchecked session. A cookie without a session identifier, which the engine never issues, is
 refused the same way. A static asset is served without the check, since it reads nothing of the
-user; every other request that authenticates the cookie costs one read of the session store (in
-the standalone host, every request that carries it; in-proc, only the engine's own endpoints).
+user; every other request that authenticates the cookie costs one read of the session store: in
+the standalone host, every request that carries it; in-proc, only requests under the path base.
+
+The cookie's reach follows the hosting shape. A standalone authority issues `tellma.identity.sso`
+for its whole origin. An in-proc one shares the distribution's origin, and its sign-in is the
+host's default scheme, so it issues `tellma.identity.sso.inproc` for the path base (`/id`) alone and
+reads it there alone (`PathBoundCookieManager`): a request to the distribution's own API, pages or
+hub reads neither the user nor the session, whatever cookies the browser sends. The name differs
+because earlier in-proc engines issued `tellma.identity.sso` for the whole origin: a browser holding
+both sends both to the engine, and of two cookies of one name the framework reads one. The old
+cookie is never read in-proc, and the engine's next answer deletes it
+(`RootSsoCookieCleanupMiddleware`), so a user who held one signs in once more. Cookies ignore
+ports, so on `localhost` an in-proc host also deletes the cookie of a standalone authority run
+beside it.
+
 Before the engine applies its migrations (`Seed:ApplyMigrations`), and before the migrator's
 entry does, a store whose migration history has diverged from the engine's (it records a migration
 the engine does not carry while the engine has migrations to apply) is refused, and nothing is

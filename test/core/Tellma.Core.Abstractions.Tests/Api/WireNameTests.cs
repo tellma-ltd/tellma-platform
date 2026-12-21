@@ -66,6 +66,7 @@ namespace Tellma.Core.Abstractions.Tests.Api
                     [nameof(TellmaRatePolicies.User)] = "tellma-user",
                     [nameof(TellmaRatePolicies.Tenant)] = "tellma-tenant",
                     [nameof(TellmaRatePolicies.Anonymous)] = "tellma-anonymous",
+                    [nameof(TellmaRatePolicies.Login)] = "tellma-login",
                     [nameof(TellmaRatePolicies.Export)] = "tellma-export",
                     [nameof(TellmaRatePolicies.Import)] = "tellma-import",
                     [nameof(TellmaRatePolicies.Reports)] = "tellma-reports",

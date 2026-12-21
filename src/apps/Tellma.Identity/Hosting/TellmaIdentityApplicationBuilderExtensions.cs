@@ -18,7 +18,8 @@ namespace Tellma.Identity.Hosting
         /// <summary>
         ///     Adds the engine's middleware: request localization (honoring <c>ui_locales</c>),
         ///     security headers on identity responses, and — standalone only — status-code
-        ///     re-execution to the error page (an in-proc host owns its own error handling).
+        ///     re-execution to the error page (an in-proc host owns its own error handling), or —
+        ///     in-proc only — the removal of a sign-in cookie issued for the host's whole origin.
         ///     Call before <c>UseAuthentication</c>/<c>UseAuthorization</c>, which the host owns.
         /// </summary>
         /// <param name="app">The application pipeline.</param>
@@ -35,6 +36,12 @@ namespace Tellma.Identity.Hosting
                 // Renders OpenIddict error pass-through (and any bare status code) through the
                 // engine's error page.
                 app.UseStatusCodePagesWithReExecute("/error");
+            }
+            else
+            {
+                // The sign-in cookie an earlier engine issued for the host's whole origin goes with
+                // the engine's next answer.
+                app.UseMiddleware<RootSsoCookieCleanupMiddleware>();
             }
 
             // The offered set, not everything shipped: narrowing the languages a deployment

@@ -177,7 +177,21 @@ namespace Tellma.Identity.Hosting
             string prefix = options.PathBase;
             services.ConfigureApplicationCookie(cookie =>
             {
-                cookie.Cookie.Name = TellmaIdentityConstants.SsoCookieName;
+                if (options.Mode == TellmaIdentityDeploymentMode.InProc)
+                {
+                    // The engine shares the distribution's origin, and this scheme is the default one
+                    // (AddIdentity's choice), so the host authenticates it on every request. The cookie
+                    // is sent to the engine's path base alone, and read there alone, so a request to the
+                    // distribution's own API reads neither the user nor the session from the store.
+                    cookie.Cookie.Name = TellmaIdentityConstants.InProcSsoCookieName;
+                    cookie.Cookie.Path = prefix;
+                    cookie.CookieManager = new PathBoundCookieManager(prefix);
+                }
+                else
+                {
+                    cookie.Cookie.Name = TellmaIdentityConstants.SsoCookieName;
+                }
+
                 cookie.Cookie.HttpOnly = true;
                 cookie.Cookie.SameSite = SameSiteMode.Lax;
                 cookie.Cookie.SecurePolicy = options.Development.AllowInsecureHttp

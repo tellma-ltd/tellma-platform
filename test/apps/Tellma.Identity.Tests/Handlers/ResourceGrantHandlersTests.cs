@@ -67,6 +67,27 @@ namespace Tellma.Identity.Tests.Handlers
             Assert.Equal(Errors.InvalidTarget, widening.Error);
         }
 
+        [Theory]
+        [InlineData(GrantTypes.AuthorizationCode)]
+        [InlineData(GrantTypes.DeviceCode)]
+        [InlineData(GrantTypes.RefreshToken)]
+        public async Task A_stored_grant_request_yields_no_token_for_a_tenant_s_resource_and_another(string grantType)
+        {
+            // The origin grant covers both, one at a time.
+            ValidateTokenRequestContext pair = TokenRequest(grantType, Origin, Origin + "/17/mcp");
+            SetStoredPrincipal(pair, grantType, GrantPrincipal(Origin));
+            await HandleAsync(pair);
+            Assert.True(pair.IsRejected);
+            Assert.Equal(Errors.InvalidTarget, pair.Error);
+
+            // A grant that already holds both would carry them over when the request names neither.
+            ValidateTokenRequestContext whole = TokenRequest(grantType);
+            SetStoredPrincipal(whole, grantType, GrantPrincipal(Origin, Origin + "/17/mcp"));
+            await HandleAsync(whole);
+            Assert.True(whole.IsRejected);
+            Assert.Equal(Errors.InvalidTarget, whole.Error);
+        }
+
         [Fact]
         public async Task A_stored_grant_request_without_its_stored_principal_is_refused()
         {
