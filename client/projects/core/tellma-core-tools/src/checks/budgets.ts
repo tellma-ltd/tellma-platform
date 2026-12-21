@@ -290,7 +290,16 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // 89.17, as the details entry point measured 28.92 against its last noted
   // 28.72 (+0.20 KB). The level is that measure rounded up to the next
   // 0.5 KB, within 1.25 times the route's specified 80 KB.
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 89.5 },
+  // Raised from 89.5 KB to 90 KB by the product owner on 2026-12-20 (Ahmad)
+  // for the human-testing fixes to the details page: the picker modal's
+  // title and band, the Audit info card held back in create mode, the band
+  // that reserves the status strip's height and joins the tab order while
+  // it scrolls with nothing focusable, and Edit drawn as its icon alone with
+  // no pager on a phone. The fixture's build measured the route at 89.63 on
+  // CI, a local Release build of Acme at 93.91 against its own 94. The level
+  // is that measure rounded up to the next 0.5 KB, within 1.25 times the
+  // route's specified 80 KB.
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 90 },
   // Raised from 170 KB to 200 KB, a deviation against the 170 KB spec 0024
   // §12 sets for the engine, pending the product owner's ruling. No build
   // reached the engine until the coded reports' route joined the route
