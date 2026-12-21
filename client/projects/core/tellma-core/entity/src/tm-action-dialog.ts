@@ -11,6 +11,7 @@ import {
   DestroyRef,
   ErrorHandler,
   inject,
+  InjectionToken,
   Injector,
   signal,
   type Signal,
@@ -98,6 +99,17 @@ export interface ɵTmEntityEditingModule {
   /** A labelled value editor, one per generated argument. */
   readonly ɵTmValueFormField: Type<unknown>;
 }
+
+/**
+ * Loads the error presenter's entry point, which words a failure and asks
+ * before a step-up. Internal: the default loads the lazy entry point; a test
+ * provides a loader that fails, as an offline load or a deploy that removed
+ * the chunk would.
+ */
+export const ɵTM_ACTION_DIALOG_ERRORS = new InjectionToken<() => Promise<typeof import('@tellma/core/errors')>>('TmActionDialogErrors', {
+  providedIn: 'root',
+  factory: () => () => import('@tellma/core/errors'),
+});
 
 /** The kind of a server error placed on a dialog's field. */
 const SERVER_ERROR = 'tm.server';
@@ -295,6 +307,7 @@ export class ɵTmActionDialog {
   readonly #serverText = inject(TmServerText);
   readonly #names = inject(TmDisplayNames);
   readonly #entities = inject(TmEntities);
+  readonly #errors = inject(ɵTM_ACTION_DIALOG_ERRORS);
   readonly #running = signal(false);
   readonly #failure = signal<TmShownFailure | null>(null);
 
@@ -477,7 +490,7 @@ export class ɵTmActionDialog {
       // --- Spec 0032 §4.3: a step-up asks before it signs in again, coming back to the page; an ended session has its own dialog ---
       if (api?.kind === 'step-up' || api?.kind === 'unauthenticated') {
         // The presenter shows it over the dialog, which stays as it was; the alert does, should its code fail to load.
-        const errors = await import('@tellma/core/errors').catch(() => null);
+        const errors = await this.#errors().catch(() => null);
         if (errors !== null) {
           void this.#injector.get(errors.TmErrorPresenter).present(api, { kind: 'action', entity });
           return null;
@@ -566,7 +579,7 @@ export class ɵTmActionDialog {
     // load, and for a failure that is not the server's answer.
     const view =
       error instanceof TmApiError
-        ? await import('@tellma/core/errors').then(
+        ? await this.#errors().then(
             (errors) => this.#injector.get(errors.TmErrorPresenter).describe(error, { kind: 'action', entity }),
             () => null,
           )

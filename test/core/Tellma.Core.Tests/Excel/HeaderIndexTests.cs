@@ -143,6 +143,51 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal(["ar", "en"], HeaderIndexCache.Cultures(scope.Context).Select(static culture => culture.Language));
         }
 
+        [Theory]
+        [InlineData("en")]
+        [InlineData("ar")]
+        public void A_word_one_language_reads_as_yes_and_another_as_no_reads_as_neither_whichever_comes_first(string reader)
+        {
+            // English's Yes is Arabic's No here, in another case; Amharic's Yes repeats it after the clash.
+            FakeBooleanLocalizers localizers = new(new Dictionary<string, (string Yes, string No)>
+            {
+                ["en"] = ("Yes", "No"),
+                ["ar"] = ("Ja", "YES"),
+                ["am"] = ("yes", "Nein"),
+            });
+            using ExportScope scope = new(composition.Services, reader, "en", "ar", "am");
+
+            IReadOnlyDictionary<string, bool> labels = new HeaderIndexCache(localizers).BooleanLabels(scope.Context);
+
+            Assert.False(labels.ContainsKey("Yes"));
+            Assert.Equal(
+                [("Ja", true), ("Nein", false), ("No", false)],
+                labels.OrderBy(static label => label.Key, StringComparer.Ordinal).Select(static label => (label.Key, label.Value)));
+        }
+
+        [Fact]
+        public void A_booleans_words_are_cached_per_language_list_and_each_list_reuses_its_own()
+        {
+            using ExportScope scope = new(composition.Services, "en", "en", "ar");
+            using ImportKit kit = new(composition.Services);
+            HeaderIndexCache cache = kit.HeaderCache();
+            ExcelContext arabic = scope.Context;
+            ExcelContext amharic = ImportKit.Tenant(scope, languages: ["en", "am"]);
+
+            IReadOnlyDictionary<string, bool> first = cache.BooleanLabels(arabic);
+            IReadOnlyDictionary<string, bool> second = cache.BooleanLabels(amharic);
+
+            // Each list holds its own languages' words and not the other's.
+            Assert.True(first["نعم"]);
+            Assert.False(first.ContainsKey("አዎ"));
+            Assert.True(second["አዎ"]);
+            Assert.False(second.ContainsKey("نعم"));
+
+            // The same list, from another context of it, reads the cached words.
+            Assert.Same(first, cache.BooleanLabels(ImportKit.Tenant(scope, tenantId: 8, languages: ["en", "ar"])));
+            Assert.Same(second, cache.BooleanLabels(amharic));
+        }
+
         /// <summary>A header's unique match.</summary>
         /// <param name="index">The index.</param>
         /// <param name="header">The header.</param>

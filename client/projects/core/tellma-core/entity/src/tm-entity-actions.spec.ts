@@ -5,7 +5,7 @@
 
 import { Location } from '@angular/common';
 import { SpyLocation } from '@angular/common/testing';
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, type Provider } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import {
@@ -24,6 +24,7 @@ import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { TmConfirmations } from './tm-confirmations';
+import { ɵTM_ACTION_DIALOG_ERRORS } from './tm-action-dialog';
 import { ɵtmActionBody } from './tm-action-run';
 import { injectTmActionDialog, ɵtmLoad, TmEntityActions, type TmActionDialogContext, type TmEntityActionOutcome } from './tm-entity-actions';
 
@@ -192,12 +193,17 @@ interface TmActionsTest {
  * customers.
  *
  * @param declarations - The customer's action declarations.
- * @param options - The tenant's number of content languages, one when omitted; the test's own actions, none when omitted; and the platform's Arabic strings, none when omitted.
+ * @param options - The tenant's number of content languages, one when omitted; the test's own actions, none when omitted; the platform's Arabic strings, none when omitted; and the test's own providers, none when omitted.
  * @returns The test.
  */
 async function start(
   declarations: readonly TmEntityActionDeclaration<'acme.Customer'>[] = DECLARATIONS,
-  options: { readonly languages?: 1 | 2 | 3; readonly actions?: readonly TmActionMetadata[]; readonly arabic?: TmStringTree } = {},
+  options: {
+    readonly languages?: 1 | 2 | 3;
+    readonly actions?: readonly TmActionMetadata[];
+    readonly arabic?: TmStringTree;
+    readonly providers?: readonly Provider[];
+  } = {},
 ): Promise<TmActionsTest> {
   invite = null;
   const rig = await tmEntityRig({
@@ -206,6 +212,7 @@ async function start(
     actions: declarations,
     ...(options.languages !== undefined && { languages: options.languages }),
     ...(options.arabic !== undefined && { tmStrings: { ar: options.arabic } }),
+    ...(options.providers !== undefined && { providers: options.providers }),
   });
   TestBed.inject(TmDisplayNames).remember('acme.Customer', [
     { id: 1, name: 'Bayt Foods' },
@@ -819,7 +826,8 @@ describe('TmEntityActions', () => {
       await tmSettleUntil(() => top().querySelector('tm-alert') !== null);
       let alert = top().querySelector('tm-alert')!;
       expect(alert.textContent).toContain("We couldn't confirm this");
-      expect(alert.textContent).toContain('Check whether it went through');
+      // The error presenter's words, which name the app.
+      expect(alert.textContent).toContain('before Acme answered');
       expect(alert.querySelector('tm-reference')!.textContent).toContain('trace-7');
 
       expect(await invite!.run({ message: 'Hi' })).toBeNull();
@@ -828,6 +836,35 @@ describe('TmEntityActions', () => {
       expect(alert.textContent).toContain("You're offline");
       expect(alert.textContent).not.toContain("We couldn't confirm this");
       expect(alert.querySelector('tm-reference')!.textContent).toContain('trace-8');
+    });
+
+    it("words a failure in the dialog's own words when the error presenter's code cannot load", async () => {
+      const failed = new TmApiError({ kind: 'offline', code: 'not-sent', message: 'chunk load failed' });
+      const { rig, actions } = await start(DECLARATIONS, { providers: [{ provide: ɵTM_ACTION_DIALOG_ERRORS, useValue: () => Promise.reject(failed) }] });
+      const answers = [
+        new TmApiError({ kind: 'offline', code: 'outcome-unknown', traceId: 'trace-7' }),
+        serverError('trace-5'),
+      ];
+      rig.api.respond('customers/invite', () => {
+        throw answers.shift()!;
+      });
+      void actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+
+      // An unknown outcome: the dialog's own pair, with the reference.
+      expect(await invite!.run({ message: 'Hi' }, { keepOpen: true })).toBeNull();
+      await tmSettleUntil(() => top().querySelector('tm-alert') !== null);
+      let alert = top().querySelector('tm-alert')!;
+      expect(alert.textContent).toContain('before the action finished');
+      expect(alert.textContent).not.toContain('before Acme answered');
+      expect(alert.querySelector('tm-reference')!.textContent).toContain('trace-7');
+
+      // A server error: the problem's own title, with the reference.
+      expect(await invite!.run({ message: 'Hi' }, { keepOpen: true })).toBeNull();
+      await tmSettleUntil(() => top().querySelector('tm-alert')!.textContent!.includes('on our side'), 'the alert shows the problem');
+      alert = top().querySelector('tm-alert')!;
+      expect(alert.textContent).not.toContain("Acme couldn't finish this.");
+      expect(alert.querySelector('tm-reference')!.textContent).toContain('trace-5');
     });
 
     it("words the server's failure as the error table does, in the language the user switches to, with the call's reference", async () => {
