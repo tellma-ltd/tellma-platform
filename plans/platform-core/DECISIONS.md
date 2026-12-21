@@ -386,6 +386,13 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-581 — PC-F263 (a): a raised bound, not a lifted one (2026-12-20)
+
+- Ahmad corrected D-580's reading: "Sorry I meant higher limit instead, go for something that comfortably fits the current windows run duration, so that we continue to catch regressions until the performance item is addressed."
+- The new figure: WARM_CHROME_MS goes from 300 to 500, so the CI bound is 1,000 ms (x2). That is about 30% above the worst Windows median seen (764.7 ms, nightly 50528813461) and about twice Linux's (under about 510 ms). It is the smallest round figure with that headroom.
+- The test keeps its assertion and prints the median against the bound. An inline comment points at issue #20, where the bound comes back down to 300.
+- PC-FB40's implementer has the correction for item 4. Issue #20 now says the bound is raised to 500 ms in the meantime, and closes when the bound goes back to 300. The 0025 register row now records the interim bound.
+
 ## D-580 — Ahmad's rulings on D-574's three questions; PC-F263 (a) and PC-F267 join PC-FB40 (2026-12-20)
 
 Ahmad's rulings, verbatim:
