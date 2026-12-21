@@ -72,6 +72,37 @@ Earlier runs, before the last fixes, failed in four ways:
 - Acme's `my-center-details.spec.ts` needs the center Acme's own declaration extends with a manager. Its new `withAcmeManager(chunk)` adds `ManagerId` and `Manager` to the module's real `gl.Center`, the way Acme's extension does.
 - No product file and no Acme product file changed.
 
+### Item 3: PC-FB39's review CI-fix minors (RC-1 to RC-3)
+
+These joined the batch after PC-FB39 landed (D-582, D-584). origin/platform-core at 02b43956 was merged first, cleanly.
+
+- **RC-1** (`tm-app-init.ts`):
+  - The startup initializer keeps a `reloading` flag. Once a loss has reloaded the document, any later `failed()` still emits `tm.boot.load-failed`, but returns `NEVER` without drawing `load-failed`.
+  - A new test loses the Core chunk and the English string pack as modules together. It asserts both telemetry events, one reload and no `showPage`.
+  - Without the flag, the test fails: run once with the guard removed, then restored.
+- **RC-2** (`provide-tellma.spec.ts`):
+  - An `it.each` covers three cases: offline, a non-module rejection (`new Error('boom')`), and a refused session storage (`sessionStorage` `null`, as `TM_SESSION_HOST` gives it when the browser throws). Each shows `load-failed` with no reload.
+  - In the offline and refused-storage cases, the test also runs the boot side's `tmRecoverLostScript` over the same host, which reloads nothing either. That shows the two sites decide alike.
+  - The boot side hears only a module script's error event, so the non-module case has no boot-side counterpart.
+- **RC-3** (`tm-script-recovery.ts`):
+  - "The scope" now names the startup's initializers as the second site with the boot side's scope and guard. It says they copy `tmRecoverLostScript`'s condition by hand, and that a change to the scope changes both.
+  - The initializer's own comment says the same from its side.
+  - The finding's other half, rewording PC-FB39's deviation in its register row, is in SPEC-AMENDMENTS.md, which I may not edit. It is passed to the orchestrator.
+- **Budgets after RC-1**, measured after `pnpm run build`:
+
+| Budget | Before | After | Limit |
+|---|---|---|---|
+| @tellma/core | 57.46 | 57.48 | 57.5 |
+| @tellma/core cap (gzip 9) | - | 57.40 | 57.5 |
+| Acme initialJs | 243.95 | 243.97 | 244 warn |
+| corePrimaryFirstFrame | 55.92 | 55.95 | 56 |
+| searchRoute | - | 120.93 | 121 |
+| detailsRoute | - | 92.66 | 93 |
+| /details | - | 29.45 | 29.5 |
+| /search | - | 31.92 | 32 |
+
+  All fit, but @tellma/core now has 0.02 KB of headroom and initialJs 0.03 KB.
+
 **Deviations:**
 1. PC-F104 adds a public test API option (`TmTestEntitiesOptions`, golden approved) and a fourth fixture (gl-entities.json). It also touches module-gl's and Acme's specs. It is still mechanical, but larger than "rename the key". Renaming only would have left the module's own specs testing a center with a Manager.
 2. Tellma.Core.Tests references Tellma.Module.Gl, so the gl fixture is recorded from the real module.
@@ -86,8 +117,11 @@ Earlier runs, before the last fixes, failed in four ways:
 - The cross-tab flow depends on the writer staying leader. If a later change hands leadership to the newest tab, the flow will see one sync, which the spec allows.
 - `readWorkbookText` handles zip32 archives only, stored or deflated, with no data descriptors. That covers the server's exports, but not zip64.
 
+- @tellma/core has 0.02 KB of headroom and Acme initialJs 0.03 KB, so the next change to the core primary will not fit.
+
 **Examine hardest:**
 - `tmTestEntities({ gl: true })`'s swap (tm-test-entities.ts): segment uniqueness and name order.
 - The new C# fixture fact, and whether recording `gl.*` from Core.Tests is the right home.
 - The cross-tab flow's leader assumption.
 - The signed-out-elsewhere flow's origin counting: one `elsewhere`, n−1 `other-tab`.
+- RC-1's flag sits in the initializer's closure. It is set only on the reload branch, and it is checked after the `boot === null` rethrow, so a test app without a boot page still sees the error.

@@ -112,6 +112,9 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
       const metadata = inject(TmClientMetadataStore);
       const l10n = inject(TmLocalization);
       const host = inject(TM_SESSION_HOST);
+      // Set once a loss has reloaded the document: the current document stays until the new one
+      // commits, so a second loss, such as a string pack lost with the Core chunk, draws nothing over it.
+      let reloading = false;
       const failed =
         (chunk: string) =>
         (error: unknown): Promise<never> => {
@@ -119,15 +122,20 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
           if (boot === null) {
             throw error;
           }
+          if (reloading) {
+            return NEVER;
+          }
           // A module the worker answered may be lost to a Chromium bug, which
           // a new document escapes: the recovery reload runs once, in the
           // scope and under the guard of the boot side's tmRecoverLostScript
           // (boot/tm-script-recovery.ts), online with a controlling worker;
           // otherwise the boot page shows. That function is not reused: it
           // returns nothing, and an answer would grow the boot script past
-          // its budget.
+          // its budget. So the condition below is its copy: a change to the
+          // scope there changes it here too.
           const nav = host.navigator;
           if (tmIsChunkError(error) && nav.onLine && nav.serviceWorker?.controller && tmRecoveryAllowed(host.sessionStorage, 'main', Date.now())) {
+            reloading = true;
             host.location.reload();
           } else {
             boot.showPage('load-failed', () => document.location.reload());

@@ -30,6 +30,7 @@ import { TmHttpApi } from '../api/tm-http-api';
 import { TM_ATTENTION_DOCUMENTS } from '../attention/tm-attention-documents';
 import { TmBanners } from '../attention/tm-banners';
 import { TM_BOOT_RESULT } from '../boot/tm-boot-result';
+import { tmRecoverLostScript } from '../boot/tm-script-recovery';
 import type { TmBootResult } from '../boot/tm-boot-types';
 import { tmFeature } from '../declarations/tm-feature';
 import { tmEntity } from '../entity/tm-entity-declaration';
@@ -250,6 +251,66 @@ describe('the startup sequence', () => {
     ]);
     await vi.waitFor(() => expect(boot.showPage).toHaveBeenCalledWith('load-failed', expect.any(Function)));
     expect(host.reloads).toBe(0);
+  });
+
+  it('loads the document again once, and draws nothing over it, when the startup loses both its Core chunk and a string pack', async () => {
+    const host = new TmFakeSessionHost();
+    const boot = bootResult();
+    const lost = (file: string) => (): Promise<never> => Promise.reject(new TypeError(`Failed to fetch dynamically imported module: /${file}`));
+    void start({ ...loaders, core: lost('chunk-core.js'), strings: { en: lost('chunk-en.js') } }, [
+      { provide: TM_BOOT_RESULT, useValue: boot },
+      { provide: TM_SESSION_HOST, useValue: host },
+    ]);
+
+    // Both losses are heard; the first reloads, and the second leaves the reloading document as it is.
+    await vi.waitFor(() =>
+      expect(
+        TestBed.inject(TmFakeTelemetry)
+          .recent()
+          .filter((item) => item.name === 'tm.boot.load-failed')
+          .map((item) => item.props),
+      ).toEqual(expect.arrayContaining([{ chunk: 'core' }, { chunk: 'strings' }])),
+    );
+    expect(host.reloads).toBe(1);
+    expect(boot.showPage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: 'the browser is offline',
+      host: (host: TmFakeSessionHost): void => void (host.navigator.onLine = false),
+      error: new TypeError('Failed to fetch dynamically imported module: /chunk-core.js'),
+      bootSide: true,
+    },
+    {
+      name: 'the Core chunk failed some other way than as a lost module',
+      host: (): void => undefined,
+      error: new Error('boom'),
+      // The boot side hears only a module script's error event, never an error of this kind.
+      bootSide: false,
+    },
+    {
+      name: 'the browser refuses session storage, so nothing could stop a loop',
+      host: (host: TmFakeSessionHost): void => void Object.defineProperty(host, 'sessionStorage', { value: null }),
+      error: new TypeError('Failed to fetch dynamically imported module: /chunk-core.js'),
+      bootSide: true,
+    },
+  ])('shows the boot page and loads nothing again when $name', async ({ host: shape, error, bootSide }) => {
+    const host = new TmFakeSessionHost();
+    shape(host);
+    const boot = bootResult();
+    void start({ ...loaders, core: () => Promise.reject(error) }, [
+      { provide: TM_BOOT_RESULT, useValue: boot },
+      { provide: TM_SESSION_HOST, useValue: host },
+    ]);
+    await vi.waitFor(() => expect(boot.showPage).toHaveBeenCalledWith('load-failed', expect.any(Function)));
+    expect(host.reloads).toBe(0);
+
+    // The boot side, over the same browser, reloads nothing either when it hears a lost module.
+    if (bootSide) {
+      tmRecoverLostScript(host, host.sessionStorage, 'main');
+      expect(host.reloads).toBe(0);
+    }
   });
 
   it('drops a trailing slash from the document address before the first navigation', async () => {

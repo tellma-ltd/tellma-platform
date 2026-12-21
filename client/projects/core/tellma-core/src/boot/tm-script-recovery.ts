@@ -43,7 +43,12 @@ import { tmParseJsonObject, tmReadItem, tmWriteItem, type TmStorageLike } from '
 // that reached the server and found no newer version) may reload; its
 // `disabled` (no worker) and `unreachable` show the offline view. The boot
 // side has no update check, so it reads the controlling worker and the
-// browser's online state itself. When the bug lost the update service's own
+// browser's online state itself. The startup's initializers, whose Core
+// chunk or string pack was lost before the update service could load, are
+// the second site with the boot side's scope and guard: they copy
+// tmRecoverLostScript's condition by hand (tm-app-init.ts), since it returns
+// nothing and an answer would grow the boot script past its budget. A change
+// to the scope changes both. When the bug lost the update service's own
 // chunk, whose check then answers `unreachable` without asking the worker,
 // the app reads those two facts too and probes the server past the worker,
 // which stands in for the verdict the check could not give.
