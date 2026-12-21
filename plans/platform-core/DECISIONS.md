@@ -386,6 +386,24 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-583 — The end sequence; spec edits stay on platform-core and with me (2026-12-20)
+
+Ahmad, verbatim: "Don't delete plans/ just yet, 1. First there will be one final PC-HT03 to go in as well after you drain your queue 2. After that we will clean up the temporary changes to .github files 3. After that we will update all the spec files to match the implementation 4. Then we move `plans/` to tellma-platform-archive. I see you created issues for the spec edits, those we will do in `platform-core` before we merge to `main` and you still own them, so they don't need to go on GitHub issues." Then: "I will let you know when PC-HT03 is ready".
+
+**The order from here:**
+1. Drain category 1: PC-FB39 to PC-FB42.
+2. PC-HT03, when Ahmad says it is ready.
+3. The .github clean-up: PC-F289, moved behind PC-HT03 (it was PC-FB43).
+4. The spec round: every spec brought in line with the implementation, from the register.
+5. plans/ moves to the tellma-platform-archive repository.
+
+**What changes:**
+- **PC-F290.** It becomes step 5, the move. plans/ is not deleted.
+- **The spec round is mine, on platform-core.** It is category 1 by Ahmad's instruction. D-582 had filed it on GitHub. PROCESS's "no agent edits docs/" holds until step 4 begins; then the round edits docs/specs.
+- **Issues closed** as not planned, each with a comment saying the edits are made on platform-core: the 33 spec issues (#76 to #108); #57 (spec 0023's tree spinner slot and its unread token); and #67 (spec 0034's report-card example).
+- **Register rows added** for #57 and #67, so the round carries them.
+- **The question issues stay open.** The six open-question issues (#70 to #75) were reworded so they no longer point at spec issues. A ruling on one of them may add a row to the register.
+
 ## D-582 — Wrap-up: the frozen category-1 list; everything else goes to GitHub issues (2026-12-20)
 
 Ahmad, verbatim: "We also need to wrap up this project, drain the queue in preparation for merging `platform-core` to `main`, and post the remaining work on GitHub issues: 1. Enumerate every item that is currently in progress or is unblocked and immediately actionable, those stays with you till completion 2. Every item waiting on a future event or an answer from me, goes to GitHub issues now, and you no longer own them. 3. Every item that shows up later while you're fixing #1 goes to GitHub issues as well. The first category should not grow after it has been decided."
