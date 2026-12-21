@@ -4,10 +4,8 @@
 // LICENSE file in the root directory of this source tree.
 
 import {
-  afterNextRender,
   computed,
   DestroyRef,
-  DOCUMENT,
   inject,
   Injectable,
   Injector,
@@ -208,9 +206,14 @@ export class TmClientStore {
   readonly #bus = inject(TmTabBus);
   readonly #telemetry = inject(TmTelemetry);
   readonly #now = inject(TM_NOW);
-  readonly #window = inject(DOCUMENT).defaultView;
   // Whether the app has ended, so work it left for its idle moment does nothing.
   #ended = false;
+  /**
+   * The session whose user's other sessions the startup sweeps after the
+   * first page's render: set by the boot step once it has read a signed-in
+   * user's data, and cleared by that one sweep.
+   */
+  #othersOf: string | null = null;
   // Extra formats are exact names, so they join the fixed ones in one table.
   readonly #formats: Readonly<Record<string, number>> = { ...inject(TM_STORE_FORMATS), ...inject(TM_STORE_EXTRA_FORMATS) };
 
@@ -562,9 +565,9 @@ export class TmClientStore {
    * readonly transaction: a warm
    * launch's only store access. A boot record that names no user, or another
    * user, sweeps every user's data first. Then it records the user in the
-   * boot record, and once the app has rendered, at idle, sweeps the user's
-   * other sessions. A storage fault never stops the app: the tab runs in
-   * memory instead, cold. Internal.
+   * boot record, and leaves the user's other sessions for the startup to
+   * sweep after the first page's render. A storage fault never stops the
+   * app: the tab runs in memory instead, cold. Internal.
    *
    * @param tenantId - The tenant of the path the app starts on, or `null`.
    * @returns A promise that resolves once the documents are mirrored; it never rejects.
@@ -620,25 +623,29 @@ export class TmClientStore {
       settle();
     }
 
-    // At idle after the first render, the user's other sessions go.
-    afterNextRender(
-      () => {
-        // An app that ended before its idle moment sweeps nothing: its injector is gone.
-        const sweep = (): void => {
-          if (!this.#ended) {
-            void this.sweep({ sessionOtherThan: profile.sh }).catch((error: unknown) =>
-              this.#telemetry.error(error, { where: 'tm-client-store' }),
-            );
-          }
-        };
-        if (this.#window?.requestIdleCallback) {
-          this.#window.requestIdleCallback(sweep);
-        } else {
-          setTimeout(sweep);
-        }
-      },
-      { injector: this.#injector },
-    );
+    // The user's other sessions go later, when the startup calls
+    // ɵsweepOthers at idle after the first page's render (spec 0024 §4.3):
+    // a warm launch renders its chrome after its one readonly read alone
+    // (spec 0025 §2.6, §15).
+    this.#othersOf = profile.sh;
+  }
+
+  /**
+   * Sweeps the signed-in user's other sessions, once: the first call after a
+   * boot step that read the user's data sweeps, and any other call does
+   * nothing, as it does for a launch with no user, one whose boot step met a
+   * storage fault, and an app that has ended. Internal: the app's startup
+   * calls it at idle after the first page's render.
+   */
+  ɵsweepOthers(): void {
+    const sessionHandle = this.#othersOf;
+    this.#othersOf = null;
+    // An app that ended before its idle moment sweeps nothing: its injector is gone.
+    if (sessionHandle !== null && !this.#ended) {
+      void this.sweep({ sessionOtherThan: sessionHandle }).catch((error: unknown) =>
+        this.#telemetry.error(error, { where: 'tm-client-store' }),
+      );
+    }
   }
 
   /**

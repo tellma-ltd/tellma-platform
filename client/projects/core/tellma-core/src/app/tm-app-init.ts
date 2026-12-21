@@ -20,6 +20,7 @@ import { TmApi } from '../api/tm-api';
 import { TM_UPDATES_LOAD } from '../api/tm-api-seams';
 import { TmHttpApi } from '../api/tm-http-api';
 import { TM_BOOT_RESULT } from '../boot/tm-boot-result';
+import { tmRecoveryAllowed } from '../boot/tm-script-recovery';
 import { TmPageContexts } from '../context/tm-page-contexts';
 import { TmDeviceZone } from '../l10n/tm-device-zone';
 import { TmLocalization } from '../l10n/tm-localization';
@@ -31,12 +32,14 @@ import { TmAppRequestLog, TmRequestLog } from '../requests/tm-request-log';
 import { TmPageFocus } from '../routes/tm-page-focus';
 import { TmLaunchTimer } from '../routes/tm-route-host';
 import { TmSession } from '../session/tm-session';
+import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { TmSessionPaths } from '../session/tm-session-paths';
 import { TmPreferences } from '../state/prefs/tm-preferences';
 import { TmClientStore } from '../state/store/tm-client-store';
 import { TmSupport } from '../support/tm-support';
 import { TmUrls } from '../urls/tm-urls';
 import type { TmAppConfig } from './tm-app-config';
+import { tmIsChunkError } from './tm-chunk-error';
 
 // The startup sequence's initializers (spec 0024 §4.3), in parallel: the
 // Core chunk; the boot language's string pack and client tables, and
@@ -45,7 +48,9 @@ import type { TmAppConfig } from './tm-app-config';
 // documents are in, the language and calendar they resolve to load too, so
 // the first frame shows them and never another first. None awaits the API,
 // so a warm launch has no network wait. A chunk or boot-language load that
-// fails shows the boot page `load-failed`, and the app never starts. Beside
+// fails shows the boot page `load-failed`, and the app never starts; one lost
+// as a module, on a page a worker serves, first loads the document again
+// once, the recovery reload (boot/tm-script-recovery.ts). Beside
 // them, the router wiring: the routed tenant's `lastTenantId`, focus after
 // navigation and the launch's timing; the session's cross-tab paths; after
 // the first page's render, the entry points of the recent pages, the leader
@@ -106,6 +111,7 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
       const telemetry = inject(TmTelemetry);
       const metadata = inject(TmClientMetadataStore);
       const l10n = inject(TmLocalization);
+      const host = inject(TM_SESSION_HOST);
       const failed =
         (chunk: string) =>
         (error: unknown): Promise<never> => {
@@ -113,7 +119,19 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
           if (boot === null) {
             throw error;
           }
-          boot.showPage('load-failed', () => document.location.reload());
+          // A module the worker answered may be lost to a Chromium bug, which
+          // a new document escapes: the recovery reload runs once, in the
+          // scope and under the guard of the boot side's tmRecoverLostScript
+          // (boot/tm-script-recovery.ts), online with a controlling worker;
+          // otherwise the boot page shows. That function is not reused: it
+          // returns nothing, and an answer would grow the boot script past
+          // its budget.
+          const nav = host.navigator;
+          if (tmIsChunkError(error) && nav.onLine && nav.serviceWorker?.controller && tmRecoveryAllowed(host.sessionStorage, 'main', Date.now())) {
+            host.location.reload();
+          } else {
+            boot.showPage('load-failed', () => document.location.reload());
+          }
           return NEVER;
         };
 
@@ -168,9 +186,10 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
         requests.ɵstart();
       }
       // After the first page's render: the recent pages' visit count, the
-      // leader election and the worker's updates; at idle, the Contracts
-      // chunk, which the HTTP layer keeps, the telemetry pipeline, the paint
-      // metrics, the device-zone check and the support host.
+      // leader election and the worker's updates; at idle, the sweep of the
+      // user's other sessions, the Contracts chunk, which the HTTP layer
+      // keeps, the telemetry pipeline, the paint metrics, the device-zone
+      // check and the support host.
       // An app torn down before either moment starts nothing.
       let alive = true;
       inject(DestroyRef).onDestroy(() => (alive = false));
@@ -211,6 +230,10 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
           if (!alive) {
             return;
           }
+          // The sweep of the user's other sessions writes, so it waits for
+          // this moment: a warm launch renders its chrome after the boot
+          // step's one readonly read alone (spec 0025 §2.6, §15).
+          store.ɵsweepOthers();
           const api = injector.get(TmApi);
           if (api instanceof TmHttpApi) {
             api.ɵprefetchContracts();

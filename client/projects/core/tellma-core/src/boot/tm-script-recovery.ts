@@ -26,7 +26,8 @@ import { tmParseJsonObject, tmReadItem, tmWriteItem, type TmStorageLike } from '
 // kind names where the loss is heard:
 //   - boot: tm-boot.js; the main bundle finds no boot result (bootstrapTellma);
 //   - main: the main bundle or a module it imports; tm-boot.js hears the module
-//     script's error event (tmRecoverStartScripts below);
+//     script's error event (tmRecoverStartScripts below), and the startup's
+//     initializers a Core chunk or string pack they import (tm-app-init.ts);
 //   - route: a route's chunk, on the document's first or a later navigation
 //     (TmNavigationFailure in tm-app.ts, and the route host);
 //   - lazy: a chunk inside a page (the chunk-error views, through tmChunkFailure).

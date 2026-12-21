@@ -35,7 +35,10 @@ import { tmFeature } from '../declarations/tm-feature';
 import { tmEntity } from '../entity/tm-entity-declaration';
 import { TM_CLIENT_METADATA, TmClientMetadataStore } from '../metadata/tm-client-metadata';
 import type { TmMetadataLoaders } from '../metadata/tm-metadata-loaders';
+import { TM_SESSION_HOST } from '../session/tm-session-host';
+import { TmFakeSessionHost } from '../session/tm-session.testing.util';
 import { TM_LEADER_DOCUMENTS } from '../state/leader/tm-leader-documents';
+import { TmClientStore } from '../state/store/tm-client-store';
 import { TM_STORE_EXTRA_FORMATS } from '../state/store/tm-doc-formats';
 import { TM_STATE_PARTS } from '../state/tm-state-parts';
 import { provideTellma, tmAppConfigOf } from './provide-tellma';
@@ -211,6 +214,44 @@ describe('the startup sequence', () => {
     expect(started).toBe(false);
   });
 
+  it('loads the document again once, before the boot page, when the startup loses its Core chunk as a module', async () => {
+    const host = new TmFakeSessionHost();
+    const lost = (): Promise<never> => Promise.reject(new TypeError('Failed to fetch dynamically imported module: /chunk-core.js'));
+    const metadata: TmMetadataLoaders = { ...loaders, core: lost };
+
+    // The first loss, on a page a worker serves while online: the document loads again, with no boot page.
+    const first = bootResult();
+    void start(metadata, [
+      { provide: TM_BOOT_RESULT, useValue: first },
+      { provide: TM_SESSION_HOST, useValue: host },
+    ]);
+    await vi.waitFor(() => expect(host.reloads).toBe(1));
+    expect(first.showPage).not.toHaveBeenCalled();
+    TestBed.resetTestingModule();
+
+    // The reloaded document loses it too, inside the guard's window: the boot page shows, and nothing reloads.
+    const second = bootResult();
+    void start(metadata, [
+      { provide: TM_BOOT_RESULT, useValue: second },
+      { provide: TM_SESSION_HOST, useValue: host },
+    ]);
+    await vi.waitFor(() => expect(second.showPage).toHaveBeenCalledWith('load-failed', expect.any(Function)));
+    expect(host.reloads).toBe(1);
+  });
+
+  it('shows the boot page at once when no worker serves the page that lost its Core chunk', async () => {
+    const host = new TmFakeSessionHost();
+    delete host.navigator.serviceWorker;
+    const boot = bootResult();
+    const lost = (): Promise<never> => Promise.reject(new TypeError('Failed to fetch dynamically imported module: /chunk-core.js'));
+    void start({ ...loaders, core: lost }, [
+      { provide: TM_BOOT_RESULT, useValue: boot },
+      { provide: TM_SESSION_HOST, useValue: host },
+    ]);
+    await vi.waitFor(() => expect(boot.showPage).toHaveBeenCalledWith('load-failed', expect.any(Function)));
+    expect(host.reloads).toBe(0);
+  });
+
   it('drops a trailing slash from the document address before the first navigation', async () => {
     history.replaceState(history.state, '', '/17/centers/?q=x#top');
     await start(loaders);
@@ -351,6 +392,7 @@ describe('the startup sequence', () => {
       { provide: TM_RECENTS_LOAD, useValue: recents },
       { provide: TmApi, useExisting: TmHttpApi },
     ]);
+    const sweep = vi.spyOn(TestBed.inject(TmClientStore), 'ɵsweepOthers');
     // The first navigation is redirected by a guard, then waits for its page's chunk.
     let land: ((page: Type<unknown>) => void) | undefined;
     const router = TestBed.inject(Router);
@@ -368,6 +410,7 @@ describe('the startup sequence', () => {
     expect(leader).not.toHaveBeenCalled();
     expect(recents).not.toHaveBeenCalled();
     expect(contracts).not.toHaveBeenCalled();
+    expect(sweep).not.toHaveBeenCalled();
 
     // The page lands, and the render after it starts the work.
     land!(TmBlankPage);
@@ -377,5 +420,45 @@ describe('the startup sequence', () => {
     await vi.waitFor(() => expect(electionsCreated).toBe(1));
     expect(recentsCreated).toBe(1);
     await vi.waitFor(() => expect(contracts).toHaveBeenCalledTimes(1));
+    expect(sweep).toHaveBeenCalledOnce();
+  });
+
+  it("sweeps the user's other sessions at idle after the first page's render, and not on later navigations", async () => {
+    await start(loaders);
+    const sweep = vi.spyOn(TestBed.inject(TmClientStore), 'ɵsweepOthers');
+    expect(sweep).not.toHaveBeenCalled();
+
+    await firstPage();
+    TestBed.tick();
+    await vi.waitFor(() => expect(sweep).toHaveBeenCalledOnce());
+
+    // Each later navigation renders its page, and the sweep stays the one.
+    const router = TestBed.inject(Router);
+    for (const url of ['/second', '/third']) {
+      await router.navigateByUrl(url);
+      TestBed.tick();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(sweep).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['a guard cancels', { canActivate: [() => false], component: TmBlankPage }],
+    ['fails to load its page', { loadComponent: () => Promise.reject(new TypeError('Failed to fetch dynamically imported module')) }],
+  ])("sweeps the user's other sessions once, after its render, when the first navigation %s", async (_, route) => {
+    await start(loaders);
+    const sweep = vi.spyOn(TestBed.inject(TmClientStore), 'ɵsweepOthers');
+    const router = TestBed.inject(Router);
+    router.resetConfig([{ path: 'first', ...route }, { path: '**', component: TmBlankPage }]);
+    // The navigation settles without a page; the render after it is the first page's.
+    await router.navigateByUrl('/first').catch(() => undefined);
+    TestBed.tick();
+    await vi.waitFor(() => expect(sweep).toHaveBeenCalledOnce());
+
+    // A later navigation that ends on a page sweeps no more.
+    await router.navigateByUrl('/second');
+    TestBed.tick();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sweep).toHaveBeenCalledOnce();
   });
 });
