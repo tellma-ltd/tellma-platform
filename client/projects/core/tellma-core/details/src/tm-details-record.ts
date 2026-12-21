@@ -518,6 +518,24 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   }
 
   /**
+   * Gives an edit a new base, with every writable member present, as a
+   * move of the source's stored record does: a clean edit's working copy
+   * follows it, so the edit stays clean and every field keeps its editor; an
+   * edited copy stays as it is. Internal: the follow of the source's
+   * `changes` calls it.
+   *
+   * @param base - The new base, wire-shaped: the wire omits null members.
+   */
+  ɵrebase(base: T): void {
+    const complete = this.#complete(base);
+    // A clean edit follows its base by reference, so it stays clean.
+    if (untracked(this.model) === untracked(this.base)) {
+      this.model.set(complete);
+    }
+    this.base.set(complete);
+  }
+
+  /**
    * The related rows of the last read or save, as they came. Internal: the host remembers them in the snapshot.
    *
    * @returns The rows by entity name.

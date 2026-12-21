@@ -489,6 +489,28 @@ describe('the My settings hub', () => {
       expect(document.querySelector('tm-modal-shell')).toBeNull();
     });
 
+    it('keeps every field editable when a locale change rebases an edit nothing has changed yet', async () => {
+      await start();
+      await open('/17/me/profile', 'Profile');
+      await landed();
+      rig.api.respond('users/me/locale', () => ({ preferredRegion: 'GB', modifiedAt: LATER, preferencesTag: 'P2' }));
+      // The mobile number's editor, which the stored row leaves empty: the wire omits its member.
+      const mobile = (): HTMLInputElement | null => document.querySelector<HTMLInputElement>('[data-tm-field="ContactMobile"] input');
+      expect(Object.hasOwn(TestBed.inject(TmLaunchCache).docs.me()!.user, 'contactMobile')).toBe(false);
+
+      await (await profile()).click('edit');
+      await tmSettleUntil(() => record().mode() === 'edit' && mobile() !== null, 'edit mode, with the mobile number editable');
+
+      // The session menu's switch, before any change: the clean edit follows the moved row.
+      TestBed.inject(TmLocalization).setLocale({ region: 'GB' });
+      await tmSettleUntil(() => record().base()?.modifiedAt === LATER, 'the edit rebases');
+      await tmSettle();
+      expect(record().dirty()).toBe(false);
+      expect(record().model().contactMobile).toBeNull();
+      expect(mobile()).not.toBeNull();
+      expect(document.querySelector('[data-tm-field="ContactMobile"] .tm-field__lock')).toBeNull();
+    });
+
     it('resumes a draft after a reload over a locale change with the new stamp, so Save meets no conflict', async () => {
       await reloadWithDraft({ preferredRegion: 'GB', modifiedAt: LATER });
       checkStamp(() => LATER);
