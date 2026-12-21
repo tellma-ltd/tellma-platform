@@ -386,6 +386,11 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-592 — Triage of platform-core nightly 50758685741, after PC-FB40 (2026-12-21)
+
+- **Result.** 12 of 13 jobs passed. Windows warm medians were 359.9 and 497.3 ms against the 1,000 ms bound, so PC-F263 holds on platform-core. The pivot scroll test passed out of quarantine (PC-F267). The test at recovery-reload.spec:208 (#111) did not recur.
+- **Windows shard 3, chromium-ar: entity-language-switch.spec:88 was flaky.** On the first attempt the session menu did not open within 5 s of the button press. This is the first sighting, and it is filed as #114 under D-582's third rule. It may be the same class as #110. PC-FB40's only change near it is the my-settings `ɵrebase` fix, which does not touch the shell's session menu, so I do not attribute it to PC-FB40.
+
 ## D-591 — PC-FB40 landed at ba0c0b4c (2026-12-21)
 
 - **The final dispatch.** Dispatch 50753365075 on integrate 8b08d781 was red only in integration-windows. There, `SampleDataTests.The_sample_sales_representative_signs_in_and_joins_with_the_sales_grants` got a 503 dependency-unavailable after 3.6 s on its first tenant request. That is the LocalDB stall on the Windows runner, #62, and I added this sighting there as a comment. PC-FB40 changes no .NET code: outside plans/ it touches only client code and Acme's e2e support. Every other job passed. Windows warm medians were 608.5 and 489.7 ms, against the new 1,000 ms bound. The pivot scroll test passed in the blocking client-e2e job.
