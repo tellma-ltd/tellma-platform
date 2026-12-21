@@ -46,6 +46,11 @@ The exclusions at the end record what the sweep judged owes no spec edit, and wh
 | 0025 §7.2 step 2, §5.3 step 3 | On election the leader revalidates the tenant document only when no sync sent since the page last loaded or returned (and stamped no later than now) is stored; when one is in flight, the election's call waits for it instead of forcing a second sync, and is dated at the page's last return rather than at the call. This completes PC-108's deviation 3, which had no row; the refresher's public contract is unchanged. | PC-FB34 deviation 1 (PC-F268), PC-108 dev 3 | PC-FB34 |
 | 0010 §C.11, §C.15 | The `./grid-editing` preload: still started at idle once a grid is editable, and also started at once, if still waiting, by a press inside the grid or focus arriving in it, so a busy page's first key does not wait for an idle moment before the code is fetched | D-574 | PC-F275 (done) |
 | 0024 §4.4 | The recovery reload also runs when the update check answers `unreachable` because its own chunk was lost, provided the browser is online, a service worker controls the page, and one `/health/live` probe sent past the worker answers 2xx without a redirect; the other guards stand (one per tab per window, no unsaved changes, no write in flight). Unlike `none`, this path does not prove the worker healthy or that the Chromium bug lost the chunk, so a degraded worker in front of an answering server, or a non-Chromium browser, may cost one needless reload | D-577 | PC-F276 (done) |
+| 0024 §12 (the nightly gates table's warm-launch row) and 0025 (the instant-warm-launch goal) | The warm launch's chrome target at a 4x CPU slowdown is raised from 300 ms to an interim 500 ms (1,000 ms on CI with the multiplier), sized to today's Windows runners, until a performance item brings the launch back under 300 ms (GitHub issue tellma-ltd/tellma-platform#20) | D-580, D-581 | PC-F263 (PC-FB40, pending) |
+| 0035 §18 (with 0023 §2 and 0028 §10.5) | The zero-layout-shift rule gains a third exception: a relative time whose text gains or loses a digit ("9m ago" to "10m ago") may shift its end-aligned row | D-580 | none (no code change) |
+| 0023 §8.2 (with 0023 §2.2) | The tree's spinner takes the twisty's place, so the reserved spinner slot goes: drop it from the spec, and in the same round drop the unread `--tree-spinner-slot` token (tellma-default.ts tree.spinnerSlot, its tokens.spec pin and the Identity tokens.css mirror); `--tiles-spinner-slot` stays, as tiles still read it | D-526, D-583 | the spec round (was GitHub #57) |
+| 0034 §2.1 (and §14, §15) | The Customer sales card example binds `details.id()`, not `details.entity()?.id ?? null` (the TSDoc example in tm-report-host.ts copies the old form and changes with it); and, if accepted, §15's RTL row and §14's pivot-sticky widths are worded to what PC-201 built (Arabic at four widths on four surfaces; host widths rather than viewport widths) | PC-201 devs 5, 12, 13; D-583 | the spec round (was GitHub #67) |
+| 0024 §4.3 ("Load failure"; with §4.4) | On a page a service worker serves while online, a Core or string-pack load lost as a module (the Chromium abort §4.4 recovers for route chunks) reloads the document once before load-failed shows. It uses the boot side's scope (online, a controlling worker; no update check) and the shared once-per-tab-in-30-s recovery guard, so a second loss in the window shows load-failed | D-584, D-585 | PC-FB39 (done; RC-1 to RC-3 in PC-FB42) |
 
 ## Swept from decisions before 2026-12-17 (D-551)
 
@@ -646,16 +651,15 @@ whether that row is an edit or a fix item; those rows are listed after each ques
 
 - **D-192 / D-194** (0018 §6.3; 0024 §13): Confirm that Development binds the e2e principals to seeded subjects instead of inviting them. Rows that wait on it: 0018 §6.3 (and 0024 §13)
 - **D-101 (PC-151)** (0023 §13; 0005 §16): Keep the keydown-to-paint exemption for date-range and date-time Alt+ArrowDown, or un-defer the popup? Rows that wait on it: 0023 §13 ("Instant feedback")
-- **D-574 (PC-F263 (a))** (0025 warm launch; 0024's CPU multiplier): nightly.spec:117's warm launch at 4x CPU slowdown has a 600 ms bound (300 x 2). Since the median was first printed, Windows failed both attempts twice (nightlies 50528813461, medians 760.8 and 764.7 ms, and 50569767456, 667.4 and 600.4 ms) and passed only on retry twice (600.8 and 643.0 ms first); other Windows runs land near 400-525 ms, and Linux stays under about 510 ms. Give Windows its own multiplier, take a launch-CPU performance item, or amend the bound? Rows that wait on it: none
-- **D-574 (PC-F267)** (0024 long-task rule; 0034 the pivot): the large-cube scroll test passes 10 of 10 on the runners' quarantine job every night but saw a 51 ms long task once in the full client run, and 54 ms locally after PC-FB37's cheaper cells. Lift the quarantine on the runners' evidence, or hold it for a deeper change? Rows that wait on it: none
 
 ### Other
 
 - **D-525 (6)** (0028 §4.1; 0021): With Acme's assign cap gone, is a product cap or a digest email wanted? Rows that wait on it: none
-- **D-574 (PC-F274)** (0023 §2 reserved space; 0035 §18 zero shift; 0028 §10.5 relative times): a relative time that gains a digit ("9m ago" to "10m ago") shifts its end-aligned row: the home tile 6.86 px (measured), the bell and tray rows about 6.9 px (estimated); start-aligned lines do not move. Reserve the width, align the times to the start, accept the shift, or another option from the PC-FB35 review? Rows that wait on it: none
 
 ## Answered since
 
+- D-266 (a) (the warm-launch figure): by D-580 and D-581, with GitHub issue #20.
+- D-574's three questions (PC-F263 (a), PC-F267, PC-F274): by D-580.
 - D-530, D-524, D-518, D-482, D-496, D-514, D-477 (2), D-481 and D-537: by D-549. D-537's spec sections stand, so it owes no edit.
 - D-538 and D-539, and D-506's `/details` part: by D-541.
 - D-554 (PC-F170) and D-555 (PC-F256): by D-562.

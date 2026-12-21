@@ -23,6 +23,7 @@ import {
   serveNewerVersion,
   workerVersions,
 } from '../support/attention';
+import { recordTelemetry, sentTelemetry } from '../support/reports';
 import { gridRows, isRead, region } from '../support/search';
 
 // The updates and network flows (spec 0024 §13). The hung request is the
@@ -41,6 +42,15 @@ const NEWER_BUILD = '999.0.0+0000000';
 
 /** The build an older server reports, as during a slot swap: below every released version. */
 const OLDER_BUILD = '0.0.1+0000000';
+
+/**
+ * The most page time, in ms, from an older build's refusal reaching the page
+ * to its retry being scheduled. A verdict that comes at once takes tens of ms
+ * on a developer machine, loading its code included; the bound leaves a slow
+ * runner seconds for that load. It is a functional check, not a timing
+ * budget: it fails a verdict held up for seconds, and a short wait passes it.
+ */
+const VERDICT_BOUND_MS = 2_500;
 
 /** The page's words for a read refused as outdated, in a project's language. */
 interface OutdatedText {
@@ -210,6 +220,7 @@ test.describe('updates and network', () => {
     const words = OUTDATED_TEXT[lang];
     // The page's timers run on a clock the flow moves, so the retry's 30 s pass at once.
     await page.clock.install();
+    const sent = await recordTelemetry(page.context());
     await page.goto('/1');
     await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
     const refused = await refuseReads(page, OLDER_BUILD);
@@ -220,18 +231,56 @@ test.describe('updates and network', () => {
     );
     await page.goto('/1/customers?view=grid');
     await first;
+    // The page's time once the refusal has reached it.
+    const refusedAt = await page.evaluate(() => Date.now());
     await expect(region(page)).toHaveAttribute('aria-busy', 'true');
 
-    // --- Short of the 30 s, still the one read, still loading, and no error shown ---
-    await page.clock.fastForward(28_000);
+    // --- The page judges the refusal at once and schedules its one retry ---
+    // The answer reaching the network is not the page handling it: the page
+    // judges the builds (with a chunk it loads then) and only then starts the
+    // 30 s, a moment later, longer on a busy machine. The clock moves only
+    // once the page has reported the retry, and from the time it did, so a
+    // late start cannot fall after the first move and push the retry past it.
+    const scheduled = await sentTelemetry(
+      page,
+      sent,
+      'tm.api.retry',
+      1,
+      (item) => item.properties['reason'] === 'server-outdated',
+    );
+    expect(scheduled, 'retries scheduled').toHaveLength(1);
+    const scheduledAt = Date.parse(scheduled[0]!.at);
+    // The verdict on an older build comes at once (spec 0024 §5.6). The
+    // bound leaves room for the verdict's chunk to load on a busy machine.
+    const judged = scheduledAt - refusedAt;
+    test.info().annotations.push({ type: '412 verdict gap', description: `${judged} ms` });
+    // A GitHub workflow command, so the run's summary shows the gap on every
+    // runner, passing or not.
+    if (process.env['CI']) {
+      const measure = `The older build's 412 was judged ${judged} ms after it reached the page (${test.info().project.name}).`;
+      console.log(`::notice title=412 verdict gap::${measure}`);
+    }
+    expect(judged, 'ms from the refusal to the retry scheduled').toBeLessThan(VERDICT_BOUND_MS);
+    const due = scheduledAt + 30_000;
+
+    // --- At 29 s, still the one read, still loading, and no error shown ---
+    // The clock stops at 28.5 s, so the waits below cannot move it on, and
+    // runs on to 29 s: the app's renders are timers too, so a change a timer
+    // made by 29 s is on screen for the checks.
+    const short = due - 1_500 - (await page.evaluate(() => Date.now()));
+    expect(short, 'the wait left once the retry is scheduled, less 1.5 s').toBeGreaterThan(0);
+    await page.clock.pauseAt(due - 1_500);
+    await page.clock.runFor(500);
     await realWait(1_000);
     expect(refused.count, 'reads before the retry is due').toBe(1);
     await expect(errorState(page)).toHaveCount(0);
     await expect(region(page)).toHaveAttribute('aria-busy', 'true');
 
-    // --- Past the 30 s, the one retry; its refusal is shown ---
-    await page.clock.fastForward(3_000);
-    await expect.poll(() => refused.count, { message: 'the one retry' }).toBe(2);
+    // --- By 31 s, the one retry, with the clock stopped there; its refusal is shown ---
+    await page.clock.runFor(2_000);
+    await expect.poll(() => refused.count, { message: 'the one retry, by 31 s' }).toBe(2);
+    // From here the clock passes on its own again.
+    await page.clock.resume();
     const state = errorState(page);
     await expect(state.getByText(words.beingUpdated)).toBeVisible();
     const retry = state.getByRole('button', { name: words.tryAgain });
