@@ -423,6 +423,7 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-F299 | #71 item 8b | in batch PC-FB46 (D-596) | | | Write always implies Read, bespoke criteria included |
 | PC-F300 | #71 item 7 | in batch PC-FB46 (D-596) | | | Sensitive-Read assurance within a save |
 | PC-F301 | #72 item 46a, #73 item 7, #72 item 40 | in progress as PC-ML01 (pc-4, D-596) | | | Numbered multilingual slots, with a virtual logical field |
+| PC-F302 | GitHub issue #112 (option 2) | in progress with PC-ML01 (pc-4, own commit after stage 1; D-597) | | | The GL client test recording moves from @tellma/core-testing to @tellma/module-gl/testing; tmTestEntities takes recordings through a generic option |
 ## Batch reviews (one per phase)
 
 | Batch | Phase | Status | Commit | Findings |

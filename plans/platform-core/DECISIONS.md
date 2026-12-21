@@ -386,6 +386,18 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-597 — The naming change's five defaults are approved, and the GL test recording moves to its pack (Ahmad, 2026-12-21)
+
+- **Naming (PC-ML01).** Ahmad: "For the naming change, I agree with your defaults." So:
+  1. Permission criteria may not use the virtual logical field (`Name`), only the numbered slots.
+  2. The tenant's own name is numbered too, in the catalog, the tenant list and `/me`.
+  3. Report and dashboard labels become `label1`, `label2` and `label3`.
+  4. A raw report expression may group by the logical field, and the docs say what that means.
+  5. At a size limit, savings come first; then the agent stops and asks.
+  Stage 2 no longer waits for him, only for stage 1 and PC-FB44 to PC-FB46 to land.
+- **#112, option 2.** The GL recording moves to a new entry point, `@tellma/module-gl/testing`. `tmTestEntities` takes recordings through a generic option, with explicit replacement of conflicting fixtures and clear errors on unexpected duplicates. A pack owns its reusable fixtures, and a testing entry point is optional.
+- **Where it is built.** He asked for it now. It is PC-F302, done by PC-ML01's agent as a separate commit after stage 1, because stage 2 regenerates the same recording. One review and one CI run cover both. #112 stays open until it lands.
+
 ## D-596 — Ahmad's answers on the question issues, and a six-hour window for the work they cause (2026-12-21)
 
 - **The rulings.** Ahmad answered every open question on GitHub issues #43, #58, #59, #65, #66 and #68 to #75. A read-only workflow checked each ruling against the code at 0ba9ad66 (156 entries). 29 are built as ruled, 43 need only a spec edit, and 84 need some code. Every spec and ARCHITECTURE.md edit owed is a register row under "From Ahmad's rulings of 2026-12-21".
