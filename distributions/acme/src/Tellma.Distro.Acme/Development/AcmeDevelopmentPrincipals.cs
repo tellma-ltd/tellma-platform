@@ -127,6 +127,23 @@ namespace Tellma.Distro.Acme.Development
             "session-ar@localhost", "00000000-0000-0000-0000-000000000011", "Arabic Session Tester", "مختبرة الجلسات");
 
         /// <summary>
+        ///     A member of the <c>Sales</c> role in every development tenant whose sessions only the English
+        ///     end-to-end flow that signs out in another browser uses: that sign-out ends every session the
+        ///     identity session started, and the email codes its next sign-in asks for are its own, so the
+        ///     session testers' flows keep theirs.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal ElsewhereEnglish = new(
+            "elsewhere-en@localhost", "00000000-0000-0000-0000-000000000032", "Elsewhere Tester", "مختبر الخروج عن بعد");
+
+        /// <summary>
+        ///     A member of the <c>Sales</c> role in every development tenant whose sessions only the Arabic
+        ///     end-to-end flow that signs out in another browser uses; the end-to-end setup sets its account
+        ///     to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal ElsewhereArabic = new(
+            "elsewhere-ar@localhost", "00000000-0000-0000-0000-000000000033", "Arabic Elsewhere Tester", "مختبرة الخروج عن بعد");
+
+        /// <summary>
         ///     A member of the <c>Administrator</c> role in every development tenant whom only the English
         ///     end-to-end flows of the administration pages sign in as: a user's, a role's and the
         ///     general settings' saves ask it for a passkey, which each flow's own browser registers, so
@@ -261,6 +278,7 @@ namespace Tellma.Distro.Acme.Development
             SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, TabsTester, SessionEnglish, SessionArabic,
             StewardEnglish, StewardArabic, AuditorEnglish, AuditorArabic, AssignerEnglish, AssigneeEnglish, AssignerArabic, AssigneeArabic,
             ExpiringEnglish, ExpiringArabic, AccessTester, StateTester, LanguagesTester, LanguagesTesterArabic, ImportsTester, ImportsTesterArabic,
+            ElsewhereEnglish, ElsewhereArabic,
         ];
     }
 

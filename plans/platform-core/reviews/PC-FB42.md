@@ -125,3 +125,303 @@ These joined the batch after PC-FB39 landed (D-582, D-584). origin/platform-core
 - The cross-tab flow's leader assumption.
 - The signed-out-elsewhere flow's origin counting: one `elsewhere`, n−1 `other-tab`.
 - RC-1's flag sits in the initializer's closure. It is set only on the reload branch, and it is checked after the `boot === null` rethrow, so a test app without a boot page still sees the error.
+
+## Review 1
+
+Reviewed the batch's own diff, `git diff 02b43956 2506dae6` (bd2b9aa6 and 2506dae6, without the
+merge 18c4ee02's incoming changes), by reading only. Nothing was built or run (D-424).
+
+Verified and not findings:
+- **RC-1.** `reloading` is set only on the branch that calls `location.reload()`, and is read after
+  the `boot === null` rethrow. So a later loss returns `NEVER` only once the document is already
+  reloading. If the reload never commits, the page stays as it would after a single loss before
+  RC-1 (that also returns `NEVER`), so RC-1 adds no new way to hide `load-failed`.
+  - The new test would fail without the flag. Both telemetry events are emitted before the
+    decision, and `showPage` runs in the same call, so the `waitFor` cannot pass before a wrong
+    `showPage`. The second call then fails `tmRecoveryAllowed`, since the mark is inside the window.
+- **RC-2.** The three `it.each` cases are real negatives. With `nav.onLine`, `tmIsChunkError` or
+  the null-storage guard removed, each one reloads and fails. `TmFakeSessionHost` is online with a
+  controller by default, so the offline case tests only the offline condition. The boot-side calls
+  run on the same host and also reload nothing. The non-module case rightly has no boot-side
+  counterpart.
+- **RC-3.** The scope paragraph and the initializer's comment now name each other. Only comments
+  changed in `tm-script-recovery.ts`, so the boot script is byte-for-byte the same.
+- **Budgets.** No `package.json`, `angular.json`, budget or cap file changes anywhere in the batch.
+  RC-1's only product bytes are the flag, in `tm-app-init.ts`. No bytes moved elsewhere.
+- **PC-F104, the swap.** `tmTestEntities({ gl: true })` drops every `test.` item and adds
+  gl-entities.json's three lists:
+  - Nothing left in the recording points to `test.Center` or `test.CenterType`: only the
+    centers' own `Parent` does, and `acme.Customer`'s `ServedCustomerType` names
+    `acme.CustomerType`.
+  - So one entity holds `centers`.
+  - `byName` uses ordinal order, as the server's `StringComparer.Ordinal` does.
+  - The new spec pins all three, plus copy independence.
+- **PC-F104, the fixtures.** core-entities.json and entities-chunk.json differ only by the renamed
+  keys. `test.Center` keeps its place, last, as `gl.Center` was. gl-entities.json is the Golden
+  helper's `ToJsonString(Indented)` shape, and the C# facts compare all four fixtures on every CI
+  run, so a hand edit would fail CI. Acme's `withAcmeManager` matches the ManagerId and Manager
+  members the real Acme build writes (generated `entities-*.json`: `Gl_Center_ManagerId`, `foreignKeyOf`,
+  `ownership`).
+- **PC-F104, which center each spec means.** Core specs cannot see the module, so `test.Center` is
+  right for all of them. Notification and job keys such as `gl.center.flagged` stay plain strings.
+  The only readers of the real center (module-gl's test app, Acme's centers and invoice specs) now
+  read `{ gl: true }`, and no other Acme or module spec reads `tmTestEntities` with a center. The
+  two hand fixes are correct, not loosened:
+  - tm-merge's sorted list is the same set in ordinal order.
+  - `'TEST.center'` still varies the case of both the schema and the name.
+- **The project reference.** Tellma.Core.Tests already reached Tellma.Module.Gl through
+  Tellma.Testing.Entities, which references it for the `gl.Centers` fixture table. So the direct
+  reference adds no new edge, and ARCHITECTURE.md restricts only references from test/ into
+  distributions/.
+- **The zone-label patch is live.** Nothing in Acme's seed sets Riyadh. Without the patched
+  `preferredTimeZone`, the display zone would be the tenant's or the device's, and `PLUS_THREE`
+  could not match. So the 10/10 runs show the route reached the sync, the worker included.
+- **patchJson's disposed-response catch.** Only `route.fetch()`'s "Response has been disposed"
+  is swallowed, which happens only when the page cancels the request or the context closes. A
+  non-JSON body or any other error still throws. The swallowed route is left unhandled, which
+  matters only for a request that no one waits for.
+- **The leader choice in the cross-tab flow** is a fair reading. tm-cache-refresher.ts:456-462
+  says only the tab's own writes are known, so a leader that hears another tab's write races that
+  tab's adoption, and 0025 §9.5 allows that race to cost one sync (R1-3 covers the test's gap).
+- **AGENTS rules.**
+  - No PC, decision or finding ids and no `plans/` paths outside plans/; the only spec citations
+    are in inline comments.
+  - Every new declaration (TS, and the C# helper) has TSDoc or XML docs.
+  - The core-testing and Acme E2E READMEs are updated.
+  - No platform-specific paths or commands.
+
+### Findings
+
+**R1-1 (major): the bidi-free export check cannot fail on an exported date, and its "dates in it"
+assertion passes on any number.**
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/bidi-free.spec.ts:110-111`,
+`support/workbook.ts:150-158`.
+- **What happens:** With the Gregorian calendar (both projects), a grid export writes PostingDate
+  as a serial number. Its visible form comes from a custom number format,
+  `NumberFormatBuilder.DateFormat(culture, calendar)` (`ColumnEncoding.cs:243`), stored as the
+  `formatCode` attribute of `xl/styles.xml`.
+  - `readWorkbookText` reads only the text nodes of the worksheets and of sharedStrings.xml.
+    So it never sees styles.xml, nor any attribute.
+  - Format-code literals render in Excel, so a format code carrying CLDR's U+200F between the
+    Arabic date parts would put a bidi control in every exported date the user sees, and the test
+    would still pass.
+  - That is the most likely place for this rule to break: CLDR's Arabic short date pattern carries
+    the mark, and spec 0024 §7.9 lists exports by name.
+  - `cells.some((cell) => DIGIT.test(cell))` is true for any `<v>` value: a serial, a decimal or a
+    shared-string index. So it does not show that dates were exported, as the notes claim
+    ("It has dates in it").
+- **The fix:** Scan every XML part of the archive, decoded, attributes included:
+  - at least `xl/styles.xml`, the worksheets, sharedStrings.xml and any manifest part;
+  - for example, a `readWorkbookParts` that returns each part's decoded text, with no part
+    allowed to match `BIDI_CONTROLS`.
+  Then assert that the export holds a date. Either find a custom `numFmt` whose code holds date
+  tokens on the PostingDate column's style, or compare against the grid's copied date.
+
+**R1-2 (minor): the new signed-out-elsewhere flow uses up the session tester's sign-in codes, so a
+CI retry of the serial block can no longer recover from a late failure.**
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/session-sign-out.spec.ts:420-471`.
+- **The budget:** `EmailCodeService.MaxCodesPerUserPerHour` is 5, and the e2e host raises only
+  the per-address cap. On a fresh CI host, one pass of the block now asks for 4 codes, where it
+  asked for 3:
+  - 245's first sign-in;
+  - 428, after 378's sign-out;
+  - 480, after this flow's sign-out;
+  - 525.
+- **The failure scenario:** CI runs with `retries: 1`, and a serial block retries whole. Say a pass
+  fails after line 450's sign-out, for example a slow hub delivery in `allSignedOut(tabs)`: that
+  pass has used 2 codes, the retry needs 4 (245, 428, 480 and 525), and the retry runs out at 525.
+  - A failure in 473 after its sign-out runs out the same way.
+  - With the old order, every late failure's retry stayed within 5.
+  - So a recoverable flake becomes a hard red in the PR tier and on the Windows nightly legs.
+  - Locally, two full runs within an hour now fail (3 codes a run in steady state, against 2).
+- **The fix:** Give this flow its own principal per project, seeded like `cast.session`, so it
+  draws on its own 5 codes. Or, if that is out of scope for the wrap-up, record the limit in the
+  file header and in the ledger's flaky watch, so a red retry here is read as the code cap.
+
+**R1-3 (minor): the "one request" assertion runs before the cache refresher could have sent its
+sync, so a late sync would pass unseen.**
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/my-settings.spec.ts:379-385`.
+- **What happens:** `expect(sent.filter(tmIsServerPath))` runs as soon as the other tabs' dates
+  change. Those changes follow the writer's adoption. A leader refresh that is not needless waits
+  out the 2 s throttle (tm-cache-refresher.ts, step 4) before its `client/sync`. So a regression
+  in the leader's needless check, or in the hub tag the write moves, could send the sync after the
+  assertion.
+  - The run that saw one sync with a later writer only shows that this ordering caught it once.
+  - support/tabs.ts already has `refresherSettled(page, tenantId, paths)`: no sync lock held or
+    queued, then 2.5 s with no request. It is for exactly this.
+- **The fix:** Call `await refresherSettled(page, 1, sent)` before the assertion.
+  - Optionally, pin the race 0025 §9.5 allows rather than only avoiding it: a second pass whose
+    writer is not the leader, asserting the locale write plus at most one `client/sync`.
+
+**R1-4 (minor): the forbidden dialogs' messages are checked only for the permission label, so a
+wrong message passes.** `distributions/acme/test/Tellma.Distro.Acme.E2E/specs/language-errors.spec.ts:84, 323-325`.
+- **What happens:** The test checks only that each message contains the permission label:
+  - For `restricted-path`, it checks that the message contains `Customers` (`العملاء`). Spec
+    0024 §11's message is "It needs full “{resource}: Read” access…", but a message naming
+    “Customers: Create and edit”, or the no-grant message, also contains that word.
+  - For `no-grant` and `outside-filter`, both check only for "Customers: Create and edit", so
+    swapping their messages fails nothing. The titles are checked exactly, so the dialog is right
+    in title only.
+- **The fix:** Assert each reason's whole message, per language, as the string packs word it, with
+  `toHaveText(…, { exact: true })` as the titles are. Or at least assert `Customers: Read` for
+  `restricted-path` and each reason's distinguishing sentence.
+
+**R1-5 (minor): the zone-labels flow covers three of §7.8's rows, one dropped row is cheap now,
+and its comment on London's summer time is wrong.**
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/language-errors.spec.ts:94, 411, 413-470`.
+- **Dropped rows:** Spec 0024 §13 asks for labels "present or absent per §7.8's table". Deviation
+  4 leaves out:
+  - the `tm-relative-time` tooltip (label) and relative time itself (no label);
+  - wall-clock `datetime` values;
+  - server text and Excel.
+
+  Excel is now a few lines: this batch's own `readWorkbookText` (with R1-1's attribute scan) can
+  check that an exported CreatedAt column carries no `GMT` or `غرينتش`, in the cells or the
+  number format. The relative-time pair needs only a page that shows one, such as the audit card
+  if it has one.
+- **The comment:** "three hours behind it all year: neither keeps summer time now" (lines 94 and
+  411) is false. Europe/London keeps BST (UTC+1) from late March to late October, so it is 2 hours
+  behind Riyadh then. The assertions still hold all year, since `PLUS_THREE` is the display zone's
+  offset and the offsets always differ. But the comment invites a later change that relies on a
+  fixed 3-hour gap.
+- **The fix:** Add the Excel check, and the relative-time pair if a page shows one. Otherwise
+  carry the omissions to the register as part of deviation 4. Reword the comment: Riyadh is UTC+3
+  all year, London UTC+0 or +1, so the offsets differ in every season.
+
+**R1-6 (minor; an ARCHITECTURE.md misalignment to flag): `@tellma/core-testing`'s public API now
+names a module.** `client/projects/core/tellma-core-testing/src/tm-test-entities.ts:38-46`,
+`fixtures/entity-model/gl-entities.json`, `client/api/core-testing.api.md`.
+- **What happens:** `TmTestEntitiesOptions.gl` and the GL recording live in the core-layer test
+  kit. ARCHITECTURE.md says a pack's client code lives in the pack's package ("The Centers pages
+  ship in `@tellma/module-gl` because `Center` is a GL entity"). The core kit's API then grows a
+  flag per module (`{ gl, sales, … }`), and core-testing must be re-recorded and re-approved
+  whenever a module's entities change.
+- **The fix:** Either:
+  - export the module's recording from `@tellma/module-gl` (a testing entry beside its test app),
+    with a generic `tmTestEntities({ replace: recording })` seam in core-testing;
+  - or keep it, and have the orchestrator add a line to ARCHITECTURE.md's `@tellma/core-testing`
+    row saying the kit carries the reference module's recording.
+
+**R1-7 (minor): the tests-run lists leave out some tests the change touches (PLAN.md §7.1 items 2
+and 4).** Commit messages of bd2b9aa6 and 2506dae6, and the notes' repeat table.
+- **The refactored flows:** Two existing flows were refactored onto shared helpers, but neither is
+  listed as run:
+  - my-settings.spec.ts's 'regional-formats: a region change re-formats a date the app already
+    shows', now on `regionWhoseDateDiffers`;
+  - layout-shift.spec.ts's 'a cold entry keeps its page stable…', now on `unexpectedShifts`.
+
+  The repeat table lists only the eight new flows, and a `--grep` on one test of a serial block
+  runs that test alone.
+- **The client gates:**
+  - bd2b9aa6 adds a public declaration to core-testing but lists no `docs:build`.
+  - 2506dae6 changes `provide-tellma.spec.ts` but lists no `lint:test` and no `docs:build`.
+- **The .NET build:** bd2b9aa6 adds a project reference but builds only Tellma.Core.Tests, not
+  `Tellma.slnx` once at the end.
+- **The fix:** In the next round, run the two refactored flows on chromium and chromium-ar, plus
+  docs:build and lint:test for core and core-testing, and the solution build. Then list them.
+  Otherwise, name the pc/PC-FB42 CI run that covers them.
+
+### Responses
+
+**R1-1: fixed.**
+- `support/workbook.ts`:
+  - `readWorkbookText` is gone.
+  - `readWorkbookParts(path)` decodes every `.xml` and `.rels` part of the archive: each text node, CDATA section and attribute value, with character references decoded and the byte order mark dropped. That covers styles.xml's `formatCode`, the sheets, the hidden `_tellma` manifest sheet, the workbook, the relationships and `[Content_Types].xml`.
+  - `readWorkbookCells(path)` returns the first sheet's cells, each with the number format code its style applies, through `cellXfs` and `numFmts`. It handles shared, inline and numeric cells.
+  - Both match elements with or without a namespace prefix: the app's export writes `<x:c>`, `<x:numFmt>` and so on, and its parts start with a BOM.
+  - `isDateFormat` and `isDateTimeFormat` read a format code's tokens, without its locale tag, quoted literals or escapes.
+- `bidi-free.spec.ts`:
+  - The export must hold at least 3 numeric cells shown through a date format, each a serial after 2000. Measured: 20 cells, `[$-0809]dd/mm/yyyy` on chromium and `[$-0401]d/m/yyyy` on chromium-ar.
+  - Then no text or attribute of any part may match `BIDI_CONTROLS`. A failure names the part and the text.
+- **The mutation proof (recorded here, then reverted).**
+  - `NumberFormatBuilder.DateFormat` was changed locally to `DateCode(culture).Replace("/", "/\u200F", StringComparison.Ordinal)`.
+  - The flow then failed on both projects, at the parts assertion: `xl/styles.xml: "[$-0809]dd/‏mm/‏yyyy"` and `xl/styles.xml: "[$-0401]d/‏m/‏yyyy"`. The date-cell assertion still passed, so the reader found the format and only the bidi check failed. Log: PC-FB42-fix1-mutation.log.
+  - Reverted with `git checkout`. The solution was built again ("Build succeeded", 0 warnings), and the next runs passed.
+
+**R1-2: fixed, with a principal of its own per project.**
+- New seed principals:
+  - `elsewhere-en@localhost` (`…0032`) and `elsewhere-ar@localhost` (`…0033`), both `Sales`. They are in `AcmeDevelopmentPrincipals` (and in `Individuals`), the web host's `DevUsers`, the sample-data step's individuals, `SampleDataTests`' list and both READMEs.
+  - The step version is 10, so a kept tenant at 9 gains them on its next migrate. That happened on this slot's kept pc4 databases.
+- E2E side:
+  - `ACME_PRINCIPALS.elsewhereEn` and `elsewhereAr`, with `elsewhereAr` in `ACME_ARABIC_READERS` before the pin keeper.
+  - A new cast member, `cast.elsewhere`.
+  - The flow moved out of the serial block into its own `describe('signed out elsewhere')`.
+  - The file header and the E2E README record the code budget.
+- **The counts, per pass:**
+
+  | Principal | Fresh host | Kept host | Worst retry |
+  |---|---|---|---|
+  | Session tester's block | 3 codes: line 245's first sign-in, the kept-cookie flow's first sign-in after the telemetry flow's sign-out, and its final sign-in again (as before this batch) | 2 | A late failure after a sign-out has used at most 2, and the retry needs 3, so 5 at most: within the cap of 5 |
+  | Elsewhere tester | 1 (its first sign-in; the other browser reuses the kept identity sign-in) | 1, or 0 when global setup's sign-in is still kept | 1 + 1 = 2 |
+
+  The Arabic project's global setup asks each kept-sign-in-ended principal for one more code, so `session-ar` and `elsewhere-ar` can reach 4 and 3.
+- Web.Tests, which checks that `Individuals` equals the seeded `DevUsers`: 81 passed. `SampleDataTests` is Integration and was built, not run.
+
+**R1-3: fixed, and it uncovered the nightly failure's cause.**
+- `refresherSettled(page, 1, sent)` now runs before the assertion.
+- **Root cause of the coordinator's nightly failure** (dispatch 50739264197, `preferences/set` and, on chromium-ar, two `client-telemetry` requests):
+  - `preferences/set` is the writer tab's own recents write, not a write the pick causes. Recents count `/1/me/region` as a visit once it has shown for 2 s, and write the `nav.recent` write-behind key 2 s after that.
+  - A diagnostic run logged the body `{"items":[{"key":"nav.recent","value":"[{\"p\":\"me/region\",…}]"}]}`. It was sent about 1.3 s after the pick, about 4 s after the page opened, with its own `cache.changed preferences` event.
+  - On a slow host the pick lands inside that 4 s.
+  - In isolated runs (`--workers 1`) before the fix, one `client/sync` also showed in the settle window, in 2 of 2 first attempts: the leader syncing again after the two preference writes' hub events and adoptions interleaved. I did not trace it to the line: the likeliest cause is the out-of-order adoption that 0025 §9.5's refresher already expects ("the next header repairs it"). After the visit write was moved before the pick, it never showed in 60 serial runs: 20 at repeat-5, then 40 at repeat-10. So I read it as a cost of the two writes overlapping, not as a request the locale change itself needs. A product change to make overlapping writes from one tab cost no sync would be a separate item.
+  - So the "one request" promise holds for the change. The flow now does three things:
+    - It records visit writes from the start, and waits for the region page's own visit write before it opens the other tabs.
+    - It sets aside any later write whose items are all `nav.recent`. It also checks that the number of `preferences/set` requests equals the number of such visit writes.
+    - It excludes `/api/client-telemetry`, as `session-sign-out` and `support.spec.ts` treat telemetry separately. A tab sends a batch as it hides, and the batch carries no data.
+  - `tmIsServerPath` is unchanged: it is a public core-testing export used by many flows, and telemetry is a server path.
+- **The knock-on in 315, confirmed and fixed.**
+  - `regionWhoseDateDiffers` picked the first region whose date differs from the default's region. When a failed attempt left that region picked, the retry's pick equalled the current value, which writes nothing: "No users/me/locale write came back within 30 s". My own `--workers 1` run reproduced this, 8 times after one failure.
+  - It now reads the selected option (`aria-selected`) and compares against that region's date, so a retried block picks a region that differs from the one left behind. `resetLocaleField` then puts the default back.
+- This was exercised: the diagnostic run after the failed `--workers 1` run started with the region still left picked, and passed.
+- The optional second pass, a writer that is not the leader, is not added. The flow keeps the leader writer, and the allowed race stays undocumented by a test.
+
+**R1-4: fixed.** Each reason's whole message is asserted with `toHaveText`, per language, as the string packs word it for the arguments:
+- the Access tab's permission names;
+- `Customers: Read` for `restricted-path`;
+- the Arabic imperative's base form, since the editor's account has no gender.
+
+**R1-5: fixed.**
+- **Excel.** The zone flow exports the `Code,CreatedAt` customers grid. It checks the following:
+  - The instants are numeric cells shown through a date-and-time format. Measured: 56 cells on chromium-ar, `[$-0401]d/m/yyyy h:mm:ss AM/PM`.
+  - No text or attribute of any part matches `GMT` or `غرينتش`.
+- **Relative time.** These can be checked without a clock race, because the assertions are about the label, not the text:
+  - The administrator (who reads users in both projects) opens the sample invited user's Sign-in tab.
+  - The `tm-relative-time` text must be non-empty and carry no label.
+  - Its accessible description, the tooltip's absolute time, must match `PLUS_THREE`.
+- **The comments** now say that Riyadh is GMT+3 all year and London GMT or GMT+1, so the offsets differ in every season.
+- **Still not covered:**
+  - wall-clock `datetime` values: no Acme entity has one;
+  - server text: no server-written instant text is reachable from the grid or details pages.
+
+  Both stay under deviation 4.
+
+**R1-6: kept the current shape, and why.**
+- `@tellma/module-gl` has two entry points, `.` and `./centers`. Both ship and are budgeted (`tellma.budgetsInKb` in its package.json), and both have api-extractor goldens.
+- Its test app, `src/tm-gl.testing.util.ts`, is an internal file that only its own specs import by relative path. It is not exported.
+- The recording has a second reader outside the module: Acme's client specs (`sales-invoice-details.spec.ts`, `my-center-details.spec.ts`), which can reach module-gl only through a package entry point.
+- So moving `gl-entities.json` into module-gl would need either:
+  - a new entry point, `@tellma/module-gl/testing` (an ng-package.json, a golden, a budget row and a README section), shipped in the published package; or
+  - a new package, `@tellma/module-gl-testing`, as core-testing and core-ui-testing are for their layers.
+- The brief's rule for that case is to keep the shape.
+- A generic `{ replace: recording }` seam in core-testing alone would still need the recording exported from somewhere, so it would only move the module's name from an option to an export.
+- ARCHITECTURE.md was not edited. This is the misalignment to resolve (see decisions).
+
+**R1-7: run and recorded.** The table below includes the runs for R1-1 to R1-5.
+
+| Check | Result |
+|---|---|
+| `dotnet build Tellma.slnx` | "Build succeeded", 0 warnings, 0 errors (twice: before and after the mutation revert) |
+| `dotnet format --verify-no-changes` (Acme, and the Acme integration tests) | no changes; only the workspace-load notice |
+| Acme Web.Tests, PR tier | 81 passed |
+| `docs:build` | OK, 96 components, no generated file changed |
+| `lint:test` | 54 files, 618 tests passed |
+| Acme E2E lint and typecheck | clean |
+| `a region change re-formats a date…` (refactored) | `--repeat-each 5 --workers 1`: 5/5 per project; within the repeat-10 below |
+| `a cold entry keeps its page stable…` (refactored) | `--repeat-each 5`: 5/5 per project |
+| bidi export, forbidden reasons, zone labels | `--repeat-each 5`: 5/5 per project |
+| cross-tab one request, and 315 | `--repeat-each 10 --retries 0 --workers 1`: 40/40 (10 per flow per project), after the fix; the same command before it failed the cross-tab flow's first attempt on both projects |
+| signed out elsewhere, and the session tester's block | the whole file once on both projects: 14/14; the elsewhere flow also passed 2/2 in each earlier full pass of the changed flows |
+| zone labels on firefox and webkit | `--repeat-each 2`: 4/4 |
+
+- **Why `--workers 1` for the auditor's flows.** `--repeat-each` runs the copies of a serial block in parallel workers. Those copies share the one auditor principal and its stored region, so they interfere: my default-worker run failed 5 of 20 that way. CI runs the block once per project, so serial runs are the faithful timing.
+- No client product code changed in fix1, so the budgets were not measured again. Each budget stays at the last measurement: @tellma/core is 57.48 of 57.5.

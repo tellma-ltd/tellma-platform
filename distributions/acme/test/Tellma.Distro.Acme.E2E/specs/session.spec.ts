@@ -31,7 +31,7 @@ import { SHELL_TEXT, openSessionMenu, shownFrame, watchFrame } from '../support/
 // the other tabs on a new session, another user signing in from the
 // session-ended dialog, and a sign-out across three tabs. The flows that end
 // the identity session, signed out elsewhere among them, are
-// session-sign-out.spec.ts's, with the session tester.
+// session-sign-out.spec.ts's, with the session and elsewhere testers.
 
 /** The busy overlay while it shows. */
 const ACTIVE_OVERLAY = '.tm-busy-overlay--active';
@@ -305,5 +305,5 @@ test.describe('session', () => {
 
   // The step-up save, the sign-outs that meet a save or a dirty tab, and a
   // sign-out elsewhere reaching every tab are session-sign-out.spec.ts's,
-  // with the session tester: each ends the identity session.
+  // with the session and elsewhere testers: each ends the identity session.
 });

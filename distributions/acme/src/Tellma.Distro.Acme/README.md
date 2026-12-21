@@ -52,8 +52,10 @@ In Development only, `migrate` writes into each seed tenant, through the stacks 
   (`UserReaders`), whose own preferences the browser suite's flows change, the two expiring
   auditors `expiring-en@localhost` and `expiring-ar@localhost` (`UserReaders`), whose user record
   only the browser suite's nightly expiry flow edits, the access tester `access@localhost`
-  (`Sales`), whose memberships only the browser suite's flows over several tabs change, in
-  tenant 2 only `sandbox@localhost` (`Sales`), and the service account "Acme Integration"
+  (`Sales`), whose memberships only the browser suite's flows over several tabs change, the two
+  elsewhere testers `elsewhere-en@localhost` and `elsewhere-ar@localhost` (`Sales`), whom only the
+  browser suite's flow that signs out in another browser signs in, so the email codes its sign-ins
+  ask for leave the session testers' alone, in tenant 2 only `sandbox@localhost` (`Sales`), and the service account "Acme Integration"
   (`Sales`, no credentials until a test issues them); a tenant provisioned as 9, the browser
   suite's state tests' tenant, holds the state tester `state@localhost` (`Administrator`) as its
   only individual instead, so no other principal's sign-in lists it, and a tenant provisioned as

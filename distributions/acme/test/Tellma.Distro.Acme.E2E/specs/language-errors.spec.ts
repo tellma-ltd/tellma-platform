@@ -20,12 +20,15 @@ import {
   DETAILS_CUSTOMERS,
   enterEdit,
   field,
+  firstRow,
   landed,
   openTenant,
 } from '../support/details';
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import { columnHeader, gridRows } from '../support/search';
 import { SHELL_TEXT, openSessionMenu, sessionButton } from '../support/shell';
+import { exportByMenu, TRANSFER_TEXT } from '../support/transfer';
+import { isDateTimeFormat, readWorkbookCells, readWorkbookParts } from '../support/workbook';
 
 // The language, formats and errors flows (spec 0024 §13), and the zone
 // labels (§7.8). A language switch runs from the session menu and re-renders
@@ -34,7 +37,8 @@ import { SHELL_TEXT, openSessionMenu, sessionButton } from '../support/shell';
 // Language & region and never written, writes a number in Latin digits and
 // starts its date picker's weeks on Sunday; and with the device in London
 // against a Riyadh display zone, an instant carries the zone's offset where
-// the table says, and a date never does. A Language & region change
+// the table says (a relative time's tooltip among them), and a date, a
+// relative time's text and the grid's export never do. A Language & region change
 // re-rendering every tab with one request writes the user's own preference,
 // so it is my-settings.spec.ts's, among the auditor's flows that change and
 // put back its own preferences one at a time.
@@ -53,15 +57,13 @@ interface ForbiddenCase {
   readonly args: Readonly<Record<string, string>>;
   /** The dialog's title, by language, as the app's string packs word it for these arguments. */
   readonly title: Readonly<Record<AcmeLanguage, string>>;
-  /** The permission the dialog's message names, by language, as the Access tab names it. */
-  readonly names: Readonly<Record<AcmeLanguage, string>>;
+  /**
+   * The dialog's whole message, by language, as the app's string packs word it for these
+   * arguments: the permission as the Access tab names it, and the Arabic imperative's base form,
+   * since the editor's account names no gender.
+   */
+  readonly message: Readonly<Record<AcmeLanguage, string>>;
 }
-
-/** The customer's Save permission, as the Access tab names it in each language. */
-const CUSTOMERS_SAVE: Readonly<Record<AcmeLanguage, string>> = {
-  en: 'Customers: Create and edit',
-  ar: 'العملاء: إنشاء وتعديل',
-};
 
 /** One refusal per reason: a save without the permission, outside its filter, and through a path the user may not read. */
 const FORBIDDEN: readonly ForbiddenCase[] = [
@@ -69,19 +71,28 @@ const FORBIDDEN: readonly ForbiddenCase[] = [
     reason: 'no-grant',
     args: { resource: 'acme.Customer', action: 'Save' },
     title: { en: "You don't have permission for this", ar: 'ليست لديك صلاحية لذلك' },
-    names: CUSTOMERS_SAVE,
+    message: {
+      en: 'It needs “Customers: Create and edit”. Ask your administrator to grant it.',
+      ar: 'يتطلب ذلك صلاحية «العملاء: إنشاء وتعديل». اطلب من المسؤول منحها لك.',
+    },
   },
   {
     reason: 'outside-filter',
     args: { resource: 'acme.Customer', action: 'Save' },
     title: { en: "Your access doesn't cover this record", ar: 'صلاحياتك لا تشمل هذا السجل' },
-    names: CUSTOMERS_SAVE,
+    message: {
+      en: 'Your “Customers: Create and edit” permission covers only some records. Ask your administrator if you need this one.',
+      ar: 'صلاحية «العملاء: إنشاء وتعديل» لديك تشمل بعض السجلات فقط. اطلب من المسؤول إن كنت بحاجة إلى هذا السجل.',
+    },
   },
   {
     reason: 'restricted-path',
     args: { resource: 'acme.Customer', action: 'Read', path: 'CreditLimit' },
     title: { en: "You can't see Credit limit here", ar: 'لا يمكنك رؤية حد الائتمان هنا' },
-    names: { en: 'Customers', ar: 'العملاء' },
+    message: {
+      en: 'It needs full “Customers: Read” access. Ask your administrator to grant it.',
+      ar: 'يتطلب ذلك صلاحية «العملاء: قراءة» كاملة. اطلب من المسؤول منحها لك.',
+    },
   },
 ];
 
@@ -91,7 +102,10 @@ const AMOUNT = { wire: '1234567.8900', shown: '1,234,567.89' } as const;
 /** The Arabic language's name on Language & region, and the Digits field's name once the page is in Arabic. */
 const ARABIC = { language: 'العربية', digits: 'الأرقام' } as const;
 
-/** The display zone the zone-label flow gives the user, and the device's zone, three hours behind it all year. */
+/**
+ * The display zone the zone-label flow gives the user, and the device's zone: Riyadh is three hours
+ * ahead of GMT all year and London none or one, so their offsets differ in every season.
+ */
 const ZONES = { display: 'Asia/Riyadh', device: 'Europe/London' } as const;
 
 /** A GMT offset label of three hours ahead, in Latin or Arabic-Indic digits, as either language writes it. */
@@ -99,6 +113,9 @@ const PLUS_THREE = /(?:GMT|غرينتش)\+(?:3|٣)(?![0-9٠-٩:])/u;
 
 /** Any GMT offset label, as either language writes it. */
 const ANY_OFFSET = /GMT|غرينتش/u;
+
+/** The sample invited user, whose sign-in tab says when the invitation went, as a relative time. */
+const INVITED_USER = 'invited-user@example.com';
 
 /**
  * Answers an API route of every tab of a context with the server's own
@@ -320,8 +337,8 @@ test.describe('language, formats and errors', () => {
       await page.locator(DETAILS.save).click();
       const dialog = page.getByRole('alertdialog', { name: refusal.title[lang], exact: true });
       await expect(dialog, refusal.reason).toBeVisible();
-      await expect(dialog.locator('.tm-error-dialog__message'), refusal.reason).toContainText(
-        refusal.names[lang],
+      await expect(dialog.locator('.tm-error-dialog__message'), refusal.reason).toHaveText(
+        refusal.message[lang],
       );
       await stop();
 
@@ -408,7 +425,8 @@ test.describe('time zones', () => {
   // The device-zone prompt's flows are in device-zone.spec.ts.
   // Chromium warms the app up and keeps the worker; Firefox and WebKit boot it cold without one.
   blockServiceWorkerOffChromium();
-  // The device three hours behind the display zone, all year: neither keeps summer time now.
+  // The device in another offset than the display zone in every season: Riyadh keeps GMT+3 all
+  // year, and London GMT or, in summer, GMT+1.
   test.use({ timezoneId: ZONES.device });
 
   test('zone-labels: labels present or absent with the device in London against a Riyadh preference @cross-engine', async ({
@@ -416,7 +434,7 @@ test.describe('time zones', () => {
     cast,
     lang,
     browserName,
-  }) => {
+  }, testInfo) => {
     // A cold boot without the worker, and a grid's first paint, take longer off Chromium.
     test.slow(browserName !== 'chromium');
     // The user prefers Riyadh's time on this device's reads: the sync's envelope says so, and
@@ -453,6 +471,20 @@ test.describe('time zones', () => {
       expect(text).not.toMatch(ANY_OFFSET);
     }
 
+    // --- The grid's export: its instants are dates and times, and no part of it carries a label ---
+    const download = await exportByMenu(page, TRANSFER_TEXT[lang].exportGrid);
+    expect(await download.failure()).toBeNull();
+    const file = testInfo.outputPath('customers.xlsx');
+    await download.saveAs(file);
+    const instantCells = (await readWorkbookCells(file)).filter(
+      (cell) => cell.numeric && isDateTimeFormat(cell.format),
+    );
+    expect(instantCells.length, 'the exported instants').toBeGreaterThan(0);
+    const labelled = [...(await readWorkbookParts(file))].flatMap(([name, texts]) =>
+      texts.filter((text) => ANY_OFFSET.test(text)).map((text) => `${name}: ${text}`),
+    );
+    expect(labelled).toEqual([]);
+
     // --- A date column: neither its header nor its cells carry a label ---
     await page.goto('/1/sales-invoices?view=grid&cols=SerialNumber,PostingDate');
     const dates = columnHeader(page, 'PostingDate');
@@ -465,5 +497,21 @@ test.describe('time zones', () => {
     for (const text of await dateCells.allInnerTexts()) {
       expect(text).not.toMatch(ANY_OFFSET);
     }
+
+    // --- A relative time: its text carries no label, and its tooltip's absolute time the zone's ---
+    // The administrator reads users in both projects; the app is left before the user changes.
+    await page.goto('about:blank');
+    await signInAs(page, cast.admin);
+    await page.goto('/1/users');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const [invited] = await firstRow(page, client, 'users', 'Id', `Email = '${INVITED_USER}'`);
+    await page.goto(`/1/users/${String(invited)}`);
+    await landed(page);
+    // The second tab is the user's sign-in: when the invitation went.
+    await page.getByRole('tab').nth(1).click();
+    const relative = page.locator('tm-user-sign-in tm-relative-time time').first();
+    await expect(relative).not.toHaveText('');
+    expect(await relative.innerText()).not.toMatch(ANY_OFFSET);
+    await expect(relative).toHaveAccessibleDescription(PLUS_THREE);
   });
 });

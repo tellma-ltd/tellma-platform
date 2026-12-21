@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type Locator, type Page } from '@playwright/test';
+import { type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { openTabs, tmIsServerPath } from '@tellma/core-testing/e2e';
 
 import { droppedTo } from '../support/admin';
@@ -16,7 +16,7 @@ import {
 } from '../support/acme';
 import { DETAILS, field, firstRow, landed, latinDigits, openTenant } from '../support/details';
 import { openSessionMenu, pinnedBar } from '../support/shell';
-import { recordPaths } from '../support/tabs';
+import { recordPaths, refresherSettled } from '../support/tabs';
 
 // My settings against the real server (spec 0032 §8, §14): the steward
 // saves a field of its own profile, whose save sends the members a member
@@ -58,6 +58,39 @@ const SCHEDULED_FROM: Readonly<Record<AcmeLanguage, string>> = {
   en: 'Scheduled from',
   ar: 'مجدولة من',
 };
+
+/** The path of the client's telemetry batches. */
+const TELEMETRY = '/api/client-telemetry';
+
+/** The path of the user's own preference writes. */
+const PREFERENCES_WRITE = '/1/api/web/users/me/preferences/set';
+
+/**
+ * Records, from now on, the context's tabs' preference writes that set the
+ * recently visited pages alone: a tab counts a page it shows for 2 s as a
+ * visit and writes the list behind, whatever else the tab does meanwhile.
+ *
+ * @param context - The context.
+ * @returns The writes' bodies, as they are sent.
+ */
+function recordVisitWrites(context: BrowserContext): string[] {
+  const writes: string[] = [];
+  // The recents' write-behind key, spec 0025 §13: a write that sets nothing else.
+  context.on('request', (request) => {
+    const body = request.postData();
+    if (
+      request.serviceWorker() === null &&
+      new URL(request.url()).pathname === PREFERENCES_WRITE &&
+      body !== null
+    ) {
+      const { items = [] } = JSON.parse(body) as { items?: { key?: string }[] };
+      if (items.length > 0 && items.every((item) => item.key === 'nav.recent')) {
+        writes.push(body);
+      }
+    }
+  });
+  return writes;
+}
 
 /**
  * Waits for the next write of the user's own language and region, failing
@@ -166,9 +199,17 @@ async function regionWhoseDateDiffers(
       .filter((line) => line !== '');
   const sampleDate = (option: string): string =>
     lines(option).slice(1).join(' ').split(' · ')[1] ?? '';
-  // The first option is the default, which names the region it stands for: that region's own option has its date.
+  // The region shown: the selected option, unless that is the first, the default, which names the
+  // region it stands for, whose own option has its date. An earlier run that failed before its reset
+  // may have left another region picked: the date shown is then that region's.
+  const selected = await options.evaluateAll((all) =>
+    all.findIndex((option) => option.getAttribute('aria-selected') === 'true'),
+  );
   const name = /\((.+)\)/u.exec(texts[0] ?? '')?.[1];
-  const mine = texts.find((option, index) => index > 0 && lines(option)[0] === name) ?? '';
+  const mine =
+    selected > 0
+      ? (texts[selected] ?? '')
+      : (texts.find((option, index) => index > 0 && lines(option)[0] === name) ?? '');
   const index = texts.findIndex(
     (option, at) => at > 0 && sampleDate(option) !== '' && sampleDate(option) !== sampleDate(mine),
   );
@@ -354,8 +395,16 @@ test.describe('my settings', () => {
       // --- This tab on Language & region first, so it stays the leader that hears the write's hub event ---
       // The leader waits for its own write's result and adopts it, so the event costs no sync. A write
       // from a tab that is not the leader races the leader's refresh for the sync lock, and may cost one.
+      const visits = recordVisitWrites(page.context());
       await page.goto('/1/me/region');
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      // The page counts as a visit once it has shown for 2 s, and its write goes 2 s after that: it goes
+      // before the pick, so its hub event and adoption never interleave with the locale write's.
+      await expect
+        .poll(() => visits.some((body) => body.includes('me/region')), {
+          timeout: WRITE_TIMEOUT_MS,
+        })
+        .toBe(true);
 
       // --- Two more tabs on a page with a date: the sample New user's scheduled membership ---
       const others = await openTabs(page.context(), 2, `/1/users/${String(user)}`);
@@ -372,6 +421,7 @@ test.describe('my settings', () => {
       const { options, region } = await regionWhoseDateDiffers(page);
       // Every request any tab sends from the pick on, the worker's own fetches aside.
       const sent = recordPaths(page.context());
+      const visitsBefore = visits.length;
       const written = nextLocaleWrite(page, 'the region pick');
       await options.nth(region.index).click();
       expect(await written).toBe(200);
@@ -382,7 +432,19 @@ test.describe('my settings', () => {
           .poll(() => date.innerText(), `tab ${String(index + 2)}`)
           .not.toBe(before[index]);
       }
-      expect(sent.filter(tmIsServerPath)).toEqual(['/1/api/web/users/me/locale']);
+      // A sync the leader's refresher would send waits out its throttle first, so the count waits too.
+      // Another visit's write, of a tab shown again, is the recents' own, whatever the pick does, and
+      // a telemetry batch, which a tab sends as it hides, carries no data: the count sets both aside.
+      await refresherSettled(page, 1, sent);
+      expect(
+        sent
+          .filter(tmIsServerPath)
+          .filter((path) => path !== PREFERENCES_WRITE && path !== TELEMETRY),
+      ).toEqual(['/1/api/web/users/me/locale']);
+      expect(
+        sent.filter((path) => path === PREFERENCES_WRITE).length,
+        'preference writes other than visits',
+      ).toBe(visits.length - visitsBefore);
       for (const tab of others) {
         await tab.close();
       }

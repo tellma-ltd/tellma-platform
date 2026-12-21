@@ -10,8 +10,9 @@ import { deflateRawSync, inflateRawSync } from 'node:zlib';
 // text as inline strings and numbers as numbers, with nothing else in the
 // package (no styles, no shared strings), which is all an import reads. The
 // package is a zip archive of deflated parts, written here so the suite takes
-// no dependency for it. And the text of a workbook the app downloads: its
-// sheets' and shared strings' text, read from the archive the same way.
+// no dependency for it. And what a workbook the app downloads holds, read
+// from the archive the same way: every part's text and attribute values, and
+// its first sheet's cells with the number format each one's style applies.
 
 /** A cell's value: text, or a number. */
 export type WorkbookCell = string | number;
@@ -139,27 +140,224 @@ function columnName(index: number): string {
   return name;
 }
 
-/**
- * Reads the text a workbook holds: every text node of its worksheets and of
- * its shared strings, character references decoded, so a flow can check
- * what an exported cell says character by character.
- *
- * @param path - The workbook's file.
- * @returns The texts, in the parts' order and each part's document order.
- */
-export async function readWorkbookText(path: string): Promise<readonly string[]> {
-  const parts = unzip(await readFile(path));
-  const names = [...parts.keys()].filter(
-    (name) => name === 'xl/sharedStrings.xml' || /^xl\/worksheets\/[^/]+\.xml$/u.test(name),
-  );
-  return names.flatMap((name) => {
-    const part = parts.get(name)!.toString('utf8');
-    return [...part.matchAll(/>([^<]+)</gu)].map((match) => unescape(match[1]!));
-  });
+/** A cell of a workbook's first sheet, as the file stores it. */
+export interface WorkbookStoredCell {
+  /** The cell's reference, such as `B2`. */
+  readonly ref: string;
+  /** The value: a string cell's text, or a number as the file spells it. */
+  readonly value: string;
+  /** Whether the file stores the value as a number. */
+  readonly numeric: boolean;
+  /** The number format code the cell's style applies: `General` when it names none. */
+  readonly format: string;
 }
 
 /**
- * Decodes the character references an XML text node may hold.
+ * An element name's optional namespace prefix in a pattern: the app's export
+ * writes its parts' elements under a prefix (`<x:c>`), a hand-made workbook
+ * writes them under none.
+ */
+const PREFIX = '(?:[\\w.-]+:)?';
+
+/**
+ * A pattern of an element of a spreadsheet part, prefixed or not.
+ *
+ * @param source - The pattern, `@` standing for each element name's prefix.
+ * @param flags - The pattern's flags.
+ * @returns The pattern.
+ */
+function element(source: string, flags: string): RegExp {
+  return new RegExp(source.replaceAll('@', PREFIX), flags);
+}
+
+/** The built-in number formats a workbook's styles may name by id alone, by id. */
+const BUILT_IN_FORMATS: Readonly<Record<number, string>> = {
+  0: 'General',
+  1: '0',
+  2: '0.00',
+  3: '#,##0',
+  4: '#,##0.00',
+  9: '0%',
+  10: '0.00%',
+  14: 'mm-dd-yy',
+  22: 'm/d/yy h:mm',
+  49: '@',
+};
+
+/**
+ * Reads every XML part of a workbook, so a flow can check what any of it
+ * says character by character: each part's text nodes and attribute values,
+ * character references decoded. A sheet's cells, its shared strings, its
+ * styles' number format codes (which Excel renders around a date's digits)
+ * and the package's manifests are all among them.
+ *
+ * @param path - The workbook's file.
+ * @returns Each part's texts in document order, by the part's name.
+ */
+export async function readWorkbookParts(
+  path: string,
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  const parts = new Map<string, readonly string[]>();
+  for (const [name, bytes] of unzip(await readFile(path))) {
+    if (/\.(?:xml|rels)$/u.test(name)) {
+      parts.set(name, xmlTexts(decode(bytes)));
+    }
+  }
+  return parts;
+}
+
+/**
+ * Reads the cells of a workbook's first sheet, each with the number format
+ * its style applies: a date the file stores as a serial number shows as a
+ * date only through its format code.
+ *
+ * @param path - The workbook's file.
+ * @returns The cells, in the sheet's order.
+ */
+export async function readWorkbookCells(path: string): Promise<readonly WorkbookStoredCell[]> {
+  const parts = unzip(await readFile(path));
+  const text = (name: string): string => {
+    const bytes = parts.get(name);
+    return bytes === undefined ? '' : decode(bytes);
+  };
+
+  // --- The shared strings: each item's runs, joined ---
+  const shared = [
+    ...text('xl/sharedStrings.xml').matchAll(element('<@si\\b[^>]*>([\\s\\S]*?)</@si>', 'gu')),
+  ].map((item) => runs(item[1]!));
+
+  // --- The styles: each cell format's number format code, custom or built in ---
+  const styles = text('xl/styles.xml');
+  const custom = new Map(
+    [...styles.matchAll(element('<@numFmt\\b[^>]*>', 'gu'))].map((tag) => {
+      const attrs = attributes(tag[0]);
+      return [Number(attrs.get('numFmtId')), attrs.get('formatCode') ?? ''] as const;
+    }),
+  );
+  const cellFormats =
+    element('<@cellXfs\\b[^>]*>([\\s\\S]*?)</@cellXfs>', 'u').exec(styles)?.[1] ?? '';
+  const formats = [...cellFormats.matchAll(element('<@xf\\b[^>]*>', 'gu'))].map((tag) => {
+    const id = Number(attributes(tag[0]).get('numFmtId') ?? '0');
+    return custom.get(id) ?? BUILT_IN_FORMATS[id] ?? `built-in ${String(id)}`;
+  });
+
+  // --- The first sheet's cells: shared, inline or numeric, each with its style's format ---
+  const sheet = [...parts.keys()]
+    .filter((name) => /^xl\/worksheets\/[^/]+\.xml$/u.test(name))
+    .sort()[0];
+  if (sheet === undefined) {
+    throw new Error('The workbook has no worksheet.');
+  }
+  return [...text(sheet).matchAll(element('<@c\\b([^>]*?)(?:/>|>([\\s\\S]*?)</@c>)', 'gu'))].map(
+    (cell) => {
+      const attrs = attributes(cell[1]!);
+      const body = cell[2] ?? '';
+      const type = attrs.get('t');
+      const stored = unescape(element('<@v>([^<]*)</@v>', 'u').exec(body)?.[1] ?? '');
+      const value =
+        type === 's' ? (shared[Number(stored)] ?? '') : type === 'inlineStr' ? runs(body) : stored;
+      return {
+        ref: attrs.get('r') ?? '',
+        value,
+        numeric: type === undefined || type === 'n',
+        format: formats[Number(attrs.get('s') ?? '0')] ?? 'General',
+      };
+    },
+  );
+}
+
+/**
+ * The tokens of a number format code: the code without its locale tag,
+ * quoted literals and escaped characters, which show as they are.
+ *
+ * @param code - The format code.
+ * @returns What is left, its tokens.
+ */
+function formatTokens(code: string): string {
+  return code.replace(/\[[^\]]*\]|"[^"]*"|\\./gu, '');
+}
+
+/**
+ * Whether a number format code shows a date: it holds a day and a year token.
+ *
+ * @param code - The format code.
+ * @returns Whether it formats a date.
+ */
+export function isDateFormat(code: string): boolean {
+  const tokens = formatTokens(code);
+  return /d/iu.test(tokens) && /y/iu.test(tokens);
+}
+
+/**
+ * Whether a number format code shows a date and a time: it holds a day, a
+ * year and an hour token.
+ *
+ * @param code - The format code.
+ * @returns Whether it formats a date and a time.
+ */
+export function isDateTimeFormat(code: string): boolean {
+  return isDateFormat(code) && /h/iu.test(formatTokens(code));
+}
+
+/**
+ * A part's text: UTF-8, without the byte order mark the app's export starts each part with.
+ *
+ * @param bytes - The part's bytes.
+ * @returns Its text.
+ */
+function decode(bytes: Buffer): string {
+  return bytes.toString('utf8').replace(/^\uFEFF/u, '');
+}
+
+/**
+ * The texts an XML part holds: every text node, CDATA section and attribute
+ * value, decoded, in document order.
+ *
+ * @param part - The part's XML.
+ * @returns The texts.
+ */
+function xmlTexts(part: string): string[] {
+  const texts: string[] = [];
+  for (const [token, cdata] of part.matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>|<[^>]*>|[^<]+/gu)) {
+    if (cdata !== undefined) {
+      texts.push(cdata);
+    } else if (token.startsWith('<')) {
+      texts.push(...attributes(token).values());
+    } else if (token.trim() !== '') {
+      texts.push(unescape(token));
+    }
+  }
+  return texts;
+}
+
+/**
+ * A tag's attributes, their values decoded.
+ *
+ * @param tag - The tag, or the attribute list inside it.
+ * @returns The values, by attribute name.
+ */
+function attributes(tag: string): Map<string, string> {
+  return new Map(
+    [...tag.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)].map(
+      (match) => [match[1]!, unescape(match[2] ?? match[3] ?? '')] as const,
+    ),
+  );
+}
+
+/**
+ * The text of a string item's runs: its `<t>` elements, joined.
+ *
+ * @param item - The item's XML.
+ * @returns The text.
+ */
+function runs(item: string): string {
+  return [...item.matchAll(element('<@t\\b[^>]*>([^<]*)</@t>', 'gu'))]
+    .map((run) => unescape(run[1]!))
+    .join('');
+}
+
+/**
+ * Decodes the character references an XML text node or attribute value may hold.
  *
  * @param text - The text, as the part spells it.
  * @returns The text.

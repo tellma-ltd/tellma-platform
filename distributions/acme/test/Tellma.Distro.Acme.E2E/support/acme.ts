@@ -60,6 +60,13 @@ export const ACME_PRINCIPALS = {
   /** An administrator of every development tenant whose sessions only the Arabic flows that sign out or step up use; its account reads Arabic. */
   sessionAr: 'session-ar@localhost',
   /**
+   * A sales representative in every development tenant whose sessions only the English flow that
+   * signs out in another browser uses, so the email codes its sign-ins ask for are its own.
+   */
+  elsewhereEn: 'elsewhere-en@localhost',
+  /** The Arabic flow's elsewhere tester, a sales representative in every development tenant; its account reads Arabic. */
+  elsewhereAr: 'elsewhere-ar@localhost',
+  /**
    * An administrator of every development tenant whom only the English admin flows that step up
    * and save users, roles and settings sign in as, so no other flow's session or pages see them.
    */
@@ -100,7 +107,7 @@ export const ACME_TENANTS = { live: 1, sandbox: 2 } as const;
 /**
  * The principals whose accounts read Arabic, the Arabic project's user,
  * other user, editor, administrator, session tester, steward, auditor, expiring auditor,
- * assignment flows' approvers, languages tester, imports tester and pin keeper: the run's global setup sets their
+ * assignment flows' approvers, languages tester, imports tester, elsewhere tester and pin keeper: the run's global setup sets their
  * language, since the development seed creates every account in English.
  * The English project's casts never sign them in; the flows that choose
  * their own language (the responsive checks, the right-to-left boot) sign in
@@ -120,6 +127,7 @@ export const ACME_ARABIC_READERS = [
   ACME_PRINCIPALS.farahAr,
   ACME_PRINCIPALS.languagesAr,
   ACME_PRINCIPALS.importsAr,
+  ACME_PRINCIPALS.elsewhereAr,
   // The pin keeper stays last, after every reader a cast names by position, so
   // a reader added for another cast takes the next position without moving it.
   ACME_PRINCIPALS.pinsAr,
@@ -154,6 +162,13 @@ export interface AcmeCast {
    */
   readonly session: string;
   /**
+   * The elsewhere tester, a sales representative of every tenant whose account reads the
+   * project's language: the one principal the flow that signs out in another browser signs in as.
+   * Each sign-out costs the next sign-in an email code, of the few the identity engine sends a user
+   * an hour, so that flow's codes leave the session tester's flows theirs.
+   */
+  readonly elsewhere: string;
+  /**
    * The steward, an administrator of tenants 1 and 2 whose account reads the project's language:
    * the one principal the admin flows step up as, with a passkey of its own, to save users, roles
    * and the General settings, so their step-ups and saves leave every other flow's session alone.
@@ -174,7 +189,7 @@ export interface AcmeCast {
 
 /**
  * Each project's cast. The Arabic project's user, other user, editor,
- * administrator, session tester, steward, auditor, expiring auditor and pin keeper are the accounts that read
+ * administrator, session tester, elsewhere tester, steward, auditor, expiring auditor and pin keeper are the accounts that read
  * Arabic. The English
  * project's other user is the sandbox tester, the one other account that
  * keeps English, and its editor is the administrator; the sandbox tester
@@ -189,6 +204,7 @@ const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
     admin: ACME_PRINCIPALS.admin,
     pins: ACME_PRINCIPALS.pinsEn,
     session: ACME_PRINCIPALS.sessionEn,
+    elsewhere: ACME_PRINCIPALS.elsewhereEn,
     steward: ACME_PRINCIPALS.stewardEn,
     auditor: ACME_PRINCIPALS.auditorEn,
     expiring: ACME_PRINCIPALS.expiringEn,
@@ -201,6 +217,7 @@ const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
     admin: ACME_ARABIC_READERS[3],
     pins: ACME_PRINCIPALS.pinsAr,
     session: ACME_ARABIC_READERS[4],
+    elsewhere: ACME_PRINCIPALS.elsewhereAr,
     steward: ACME_ARABIC_READERS[5],
     auditor: ACME_ARABIC_READERS[6],
     expiring: ACME_ARABIC_READERS[7],

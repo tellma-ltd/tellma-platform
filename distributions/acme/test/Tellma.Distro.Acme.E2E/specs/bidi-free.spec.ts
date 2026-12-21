@@ -10,13 +10,15 @@ import { expect, removeWebLocks, test } from '../support/acme';
 import { BIDI_CONTROLS, gridRows, settleSearch } from '../support/entity';
 import { pressUntilFocused, searchField } from '../support/search';
 import { exportByMenu, TRANSFER_TEXT } from '../support/transfer';
-import { readWorkbookText } from '../support/workbook';
+import { isDateFormat, readWorkbookCells, readWorkbookParts } from '../support/workbook';
 
 // Bidi-free text (spec 0024 §14): no text the app writes holds a
 // bidirectional control character; direction comes from markup. Both
 // projects run it, so the Arabic one checks the texts in Arabic: a date and
-// a grid range copied from a grid, and the cells of the grid's export, among
-// them. A copied display name is display-name-bidi.spec.ts's.
+// a grid range copied from a grid, and every part of the grid's export,
+// among them. The export stores a Gregorian date as a serial number, which
+// Excel shows through its style's number format code, so the codes are
+// checked with the cells. A copied display name is display-name-bidi.spec.ts's.
 
 /** Any digit, Latin or Arabic-Indic, as a date in either language writes it. */
 const DIGIT = /[0-9٠-٩]/u;
@@ -101,13 +103,26 @@ test.describe('bidi-free', () => {
     }
     expect(range).not.toMatch(BIDI_CONTROLS);
 
-    // --- The grid's export: every cell's text, the dates among them ---
+    // --- The grid's export: its posting dates are dates, each shown through a date format ---
     const download = await exportByMenu(page, TRANSFER_TEXT[lang].exportGrid);
     expect(await download.failure()).toBeNull();
     const file = testInfo.outputPath('sales-invoices.xlsx');
     await download.saveAs(file);
-    const cells = await readWorkbookText(file);
-    expect(cells.some((cell) => DIGIT.test(cell))).toBe(true);
-    expect(cells.filter((cell) => BIDI_CONTROLS.test(cell))).toEqual([]);
+    const dates = (await readWorkbookCells(file)).filter(
+      (cell) => cell.numeric && isDateFormat(cell.format),
+    );
+    expect(dates.length, 'the date cells').toBeGreaterThanOrEqual(3);
+    for (const date of dates) {
+      // A serial number of a day in this century: 36526 is 1 January 2000.
+      expect(Number(date.value), date.ref).toBeGreaterThan(36526);
+    }
+
+    // --- Every part of it, the date formats among them: no text node or attribute holds a control ---
+    const marked = [...(await readWorkbookParts(file))].flatMap(([name, texts]) =>
+      texts
+        .filter((text) => BIDI_CONTROLS.test(text))
+        .map((text) => `${name}: ${JSON.stringify(text)}`),
+    );
+    expect(marked).toEqual([]);
   });
 });

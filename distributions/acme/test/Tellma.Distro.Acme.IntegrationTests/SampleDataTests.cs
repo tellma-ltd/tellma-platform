@@ -210,6 +210,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     AcmeDevelopmentPrincipals.ExpiringEnglish,
                     AcmeDevelopmentPrincipals.ExpiringArabic,
                     AcmeDevelopmentPrincipals.AccessTester,
+                    AcmeDevelopmentPrincipals.ElsewhereEnglish,
+                    AcmeDevelopmentPrincipals.ElsewhereArabic,
                 ];
                 if (tenant == Sandbox)
                 {

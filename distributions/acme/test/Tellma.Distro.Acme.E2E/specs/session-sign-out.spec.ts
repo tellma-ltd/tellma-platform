@@ -39,7 +39,11 @@ import { watchHub } from '../support/tabs';
 // the leader's hub, which signs them all out with no question (spec 0024
 // §8.5). A sign-out ends every session the identity session started, so
 // each project's flows sign in as its own session tester, whom no other
-// flow signs in, one at a time.
+// flow signs in, one at a time; the sign-out in another browser signs in as
+// the project's elsewhere tester instead. Each sign-out costs the next
+// sign-in an email code, and the identity engine sends a user at most five
+// an hour: the session tester's block asks for three on a fresh host, so a
+// retry after a late failure stays within the five.
 //
 // A sign-out ends the identity session too, and the identity engine refuses
 // that session's cookie wherever a browser kept it: the suite's kept sign-in
@@ -417,59 +421,6 @@ test.describe('session sign-out and step-up', () => {
     expect(order.indexOf('telemetry')).toBeLessThan(order.indexOf('logout'));
   });
 
-  test('signed out elsewhere: the sign-out reaches every tab', async ({
-    page,
-    cast,
-    lang,
-    text,
-    newContext,
-  }) => {
-    // --- Here: three tabs of the tester, the leader among them connected to the hub ---
-    await signInAs(page, cast.session);
-    const hubs = [watchHub(page)];
-    await page.goto('/1');
-    await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
-    for (const tab of await openTabs(page.context(), 2, '/1')) {
-      // Each tab's watch starts at its first navigation's end: a tab that leads later opens its connection then.
-      hubs.push(watchHub(tab));
-    }
-    const tabs = hubs.map((hub) => hub.page);
-    await expect
-      .poll(() => hubs.some((hub) => hub.connected()), { timeout: HUB_CONNECT_MS })
-      .toBe(true);
-
-    // --- Elsewhere: another browser signed in from the same identity sign-in signs out ---
-    // The kept identity sign-in gives both browsers' app sessions one identity session, which
-    // the other browser's sign-out ends: the server ends this browser's sessions with it and
-    // tells their hub connections.
-    const elsewhere = await newContext();
-    const other = await elsewhere.newPage();
-    await signInAs(other, cast.session);
-    await other.goto('/1');
-    await expect(other.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
-    await signOut(other, lang);
-    await allSignedOut([other], text);
-
-    // --- Every tab here signs out, with no question and no session-ended dialog ---
-    await allSignedOut(tabs, text);
-    for (const tab of tabs) {
-      await expect(sessionEndedDialog(tab)).toHaveCount(0);
-    }
-    expect(
-      (await page.context().cookies()).some((cookie) => cookie.name === 'tellma.profile'),
-      'the profile cookie is gone',
-    ).toBe(false);
-
-    // --- The leader heard it from the server, and told the other tabs ---
-    const ends = (await Promise.all(tabs.map(keptSessionEnd))).map((end) => JSON.stringify(end));
-    const heard = (origin: string): number =>
-      ends.filter((end) => end === JSON.stringify({ event: 'signed-out', origin })).length;
-    expect(heard('elsewhere'), `the tabs' kept session ends: ${ends.join(', ')}`).toBe(1);
-    expect(heard('other-tab'), `the tabs' kept session ends: ${ends.join(', ')}`).toBe(
-      tabs.length - 1,
-    );
-  });
-
   test("after a sign-out, the ended session's kept identity cookie asks for a sign-in, and the tester signs in again", async ({
     browser,
     page,
@@ -525,5 +476,65 @@ test.describe('session sign-out and step-up', () => {
     await signInAs(page, cast.session);
     await page.goto('/1');
     await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
+  });
+});
+
+test.describe('signed out elsewhere', () => {
+  // Its tester's sign-outs end only its own sessions, and its sign-ins' email codes are its own, so
+  // it runs beside the session tester's block. The leader's hub connection is the flow's subject,
+  // not the worker.
+  blockServiceWorker();
+
+  test('signed out elsewhere: the sign-out reaches every tab', async ({
+    page,
+    cast,
+    lang,
+    text,
+    newContext,
+  }) => {
+    // --- Here: three tabs of the elsewhere tester, the leader among them connected to the hub ---
+    await signInAs(page, cast.elsewhere);
+    const hubs = [watchHub(page)];
+    await page.goto('/1');
+    await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
+    for (const tab of await openTabs(page.context(), 2, '/1')) {
+      // Each tab's watch starts at its first navigation's end: a tab that leads later opens its connection then.
+      hubs.push(watchHub(tab));
+    }
+    const tabs = hubs.map((hub) => hub.page);
+    await expect
+      .poll(() => hubs.some((hub) => hub.connected()), { timeout: HUB_CONNECT_MS })
+      .toBe(true);
+
+    // --- Elsewhere: another browser signed in from the same identity sign-in signs out ---
+    // The kept identity sign-in gives both browsers' app sessions one identity session, which
+    // the other browser's sign-out ends: the server ends this browser's sessions with it and
+    // tells their hub connections.
+    const elsewhere = await newContext();
+    const other = await elsewhere.newPage();
+    await signInAs(other, cast.elsewhere);
+    await other.goto('/1');
+    await expect(other.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
+    await signOut(other, lang);
+    await allSignedOut([other], text);
+
+    // --- Every tab here signs out, with no question and no session-ended dialog ---
+    await allSignedOut(tabs, text);
+    for (const tab of tabs) {
+      await expect(sessionEndedDialog(tab)).toHaveCount(0);
+    }
+    expect(
+      (await page.context().cookies()).some((cookie) => cookie.name === 'tellma.profile'),
+      'the profile cookie is gone',
+    ).toBe(false);
+
+    // --- The leader heard it from the server, and told the other tabs ---
+    const ends = (await Promise.all(tabs.map(keptSessionEnd))).map((end) => JSON.stringify(end));
+    const heard = (origin: string): number =>
+      ends.filter((end) => end === JSON.stringify({ event: 'signed-out', origin })).length;
+    expect(heard('elsewhere'), `the tabs' kept session ends: ${ends.join(', ')}`).toBe(1);
+    expect(heard('other-tab'), `the tabs' kept session ends: ${ends.join(', ')}`).toBe(
+      tabs.length - 1,
+    );
   });
 });
