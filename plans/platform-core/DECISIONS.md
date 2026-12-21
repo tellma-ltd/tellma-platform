@@ -386,6 +386,18 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-590 — PC-FB42 fix1 accepted; two new items filed (2026-12-21)
+
+- **Fix1 9327b1fb.** It fixes R1-1 to R1-5 and R1-7.
+  - **R1-1:** the bidi check now reads every workbook part, number formats included. A local mutation, an RLM in the date format, failed it on both projects.
+  - **R1-2:** two new testers, `elsewhere-en` and `elsewhere-ar`, keep every block within the identity engine's 5 sign-in codes an hour, even across a retry.
+  - **R1-5:** Excel and relative-time rows were added.
+- **No Review 2.** Review 1 had one major finding, no blocking ones, and fix1 rewrote under a third of the batch. So §4.4's triggers are not met, and the final dispatch on the integrate head (D-553) checks the result.
+- **D-589's failure: the test setup caused it, not the product.** The extra `preferences/set` was the writer tab's own recently-visited write for `me/region`: the page counts as a visit after 2 s on screen and is written 2 s later. The flow now awaits that write before it opens the other tabs. It also sets aside later writes that only touch `nav.recent`, checking that their count matches, and leaves out client telemetry as other flows do. `tmIsServerPath` is a public core-testing export, so it stays unchanged. The left-over state in 315 is fixed: the flow now picks against `aria-selected`. The result was 40/40 at `--repeat-each 10 --retries 0 --workers 1`.
+- **R1-6 kept its shape, with a written reason.** Moving the GL recording needs a `@tellma/module-gl/testing` entry point. ARCHITECTURE.md says a pack's client code lives in its own package, so this does not match, and the owner must decide. It is filed as #112 under D-582's third rule, and the batch integrates as it stands.
+- **An extra `client/sync` was seen once.** Before the fix, two preference writes from one tab overlapped and one extra sync appeared. It was not traced, and 0025's out-of-order allowance may explain it. It is filed as #113.
+- **Other points.** The fixture-build budget test timing out under local load is added to #45. RC-3's second half needs nothing more: the 0024 §4.3 register row (D-585) already names the boot side's scope and the shared guard.
+
 ## D-589 — Triage of PC-FB42's impl dispatch 50739264197 (2026-12-20)
 
 - **my-settings.spec:347, Windows shards 1 and 3, chromium and chromium-ar: failed both attempts.** This is PC-FB42's own new flow, "a Language & region change re-renders every tab with one request". Besides the users/me/locale write it saw users/me/preferences/set, and on chromium-ar two client-telemetry posts. When the serial block retried, my-settings.spec:315, which PC-FB42 moved onto the shared helpers, timed out waiting for a locale write. The batch's own tests caused this, so it is category 1 and goes into PC-FB42's fix1. The agent must root-cause it: a product write would make the flow's promise wrong, and in that case the test must not be loosened.
