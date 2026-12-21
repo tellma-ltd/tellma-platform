@@ -34,8 +34,8 @@ namespace Tellma.Core.Crud.Actions
     // pipeline's own statements under the fresh grants and replays the rest (§5.1). The groups the
     // tasks enlisted (§13.3) sit around the action's statements: the BeforeHost ones ahead of the
     // stack's own writes, the AfterHost ones after its participants, and the access guards join
-    // once the batch is composed, over every table any statement of it writes. The method's Persisted completes once the batch committed,
-    // before the post-commit phase (§13.2), whose groups' part follows the action's own.
+    // once the batch is composed, over every table any statement of it writes. A method awaiting the context's
+    // PersistAsync resumes once the batch committed, before the post-commit phase (§13.2), whose groups' part follows the action's own.
     /// <summary>One action of one stack: the persist, its translation and its post-commit phase.</summary>
     internal sealed partial class ActionRun<TEntity, TKey>
     {
@@ -148,11 +148,14 @@ namespace Tellma.Core.Crud.Actions
         // Spec 0015 §8's rule for a committed write: once the action committed, nothing answers it
         // with an error a caller might retry into a second commit. A method answering no value of its
         // own that fails after the commit is logged, and the action answers its ids; a method
-        // answering a value has no other answer to give, so its failure is raised. A write a task
-        // composed after reading Persisted, and the persist committed without, is an authoring bug
+        // answering a value has no other answer to give, so the caller learns that the action
+        // committed and its result was lost, whatever the method failed with. A write a task
+        // composed after a flow of it awaited the persist, and the persist committed without, is an authoring bug
         // and never answered as success: it is logged and raised for every action.
         /// <summary>Raises, or logs, what failed after the action committed.</summary>
         /// <param name="failed">The method's failure after the commit; null when it returned.</param>
+        /// <exception cref="CommittedResultLostException">The method answers a value of its own, and failed before it could.</exception>
+        /// <exception cref="InvalidOperationException">A task composed a write the persist committed without.</exception>
         private void RaiseAfterCommit(ExceptionDispatchInfo? failed)
         {
             // --- A write the persist committed without ---
@@ -174,12 +177,19 @@ namespace Tellma.Core.Crud.Actions
                 return;
             }
 
-            if (OwnResult)
+            if (!OwnResult)
+            {
+                CrudLog.ActionMethodFailedAfterCommit(Services.Logger, _method?.Name ?? _descriptor.Name, Resource, OperationName, traceId, failed.SourceException);
+                return;
+            }
+
+            if (!CommittedResults.IsLostBy(failed.SourceException, _cancellationToken))
             {
                 failed.Throw();
             }
 
-            CrudLog.ActionMethodFailedAfterCommit(Services.Logger, _method?.Name ?? _descriptor.Name, Resource, OperationName, traceId, failed.SourceException);
+            CrudLog.CommittedResultLost(Services.Logger, _method?.Name ?? _descriptor.Name, Resource, OperationName, traceId, failed.SourceException);
+            throw new CommittedResultLostException(failed.SourceException);
         }
 
         // Spec 0015 §11.2 step 4, in this order on every entry; compose performs no I/O, and the
@@ -193,7 +203,7 @@ namespace Tellma.Core.Crud.Actions
         /// <exception cref="StaleContextException">On a re-entry, what the validators read moved, or the permission set moved under a group they validated.</exception>
         private async ValueTask ComposePersistAsync(ConnectedUser user, IDataBatch batch)
         {
-            // --- Every entry is abandoned unsent when a task composed after reading Persisted, a flow
+            // --- Every entry is abandoned unsent when a task composed after awaiting the persist, a flow
             // that left the rounds failed, or a task reported an error once the rounds ended ---
             Persisting(batch);
             ThrowIfReleasedFlowFailed();
@@ -373,7 +383,7 @@ namespace Tellma.Core.Crud.Actions
             }
         }
 
-        /// <summary>Completes the method's Persisted and waits for the method to return.</summary>
+        /// <summary>Resumes a method waiting for its persist and waits for the method to return.</summary>
         /// <returns>The method's failure after the commit; null when it returned, or for a built-in action.</returns>
         private async Task<ExceptionDispatchInfo?> ResumeMethodAsync()
         {
@@ -400,8 +410,8 @@ namespace Tellma.Core.Crud.Actions
         // target ids; its failure never answers the committed action with an error a caller might
         // retry: it is logged, and the action answers its ids alone. A method waiting for its persist
         // resumes, though the lost batch completed none of the results it appended; a failure that
-        // follows is logged as any failure after a commit, and raised only by a method answering a
-        // value of its own.
+        // follows is treated as any failure after a commit, which costs a method answering a value
+        // of its own that value.
         /// <summary>Answers an action whose commit the probe proved, then runs its post-commit phase.</summary>
         /// <returns>The method's own result, or the target ids and, when asked and the read answered, the rows.</returns>
         private async Task<object?> AfterProvenCommitAsync()
@@ -440,7 +450,7 @@ namespace Tellma.Core.Crud.Actions
             await AfterPersistAsync(committed: null).ConfigureAwait(false);
 
             // --- The answer: a method answering a value of its own has none to give once it failed,
-            // so its failure is raised; any other action committed, and its ids answer it ---
+            // so the caller learns the result was lost; any other action's ids answer it ---
             RaiseAfterCommit(failed);
             _partial?.Throw();
             return OwnResult ? _result : answered && composition is not null ? composition.Complete() : IdsOnly();
@@ -466,8 +476,8 @@ namespace Tellma.Core.Crud.Actions
                 Entities = _targets,
 
                 // The rows the emitter saved carry the batch's stamp; an update-only action's rows are
-                // stamped in SQL, so it reports the clock at the commit.
-                Stamp = _saved is { Receipt.IsCompleted: true } saved ? saved.Receipt.Value.Stamp : Services.Time.GetUtcNow(),
+                // stamped in SQL, and a lost response leaves the receipt unread, so neither reports one.
+                Stamp = _saved is { Receipt.IsCompleted: true } saved ? saved.Receipt.Value.Stamp : null,
                 Context = Services.Accessor.Current,
                 VersionTags = TagsAfter(committed),
                 UserVersionTags = committed?.UserVersionTags,

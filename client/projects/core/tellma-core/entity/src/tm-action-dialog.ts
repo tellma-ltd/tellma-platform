@@ -74,7 +74,9 @@ import {
 // (spec 0032 §4.3), and every other failure lists in an alert atop the
 // dialog, with the call's reference, headed as the presenter words the error
 // (spec 0024 §11) once its chunk loads, else in the dialog's own words. A partial failure that carries results
-// counts as a run, since the server kept them (spec 0018 §3.3). A history
+// counts as a run, since the server kept them (spec 0018 §3.3). An action
+// that committed and lost its result closes the dialog, whose form would
+// run it again, and its opener shows the error. A history
 // move closes the dialog once the page has moved, unless a run is in flight
 // or the dialog's guard keeps it. Its strings ship here, under
 // `tm.actionDialog`, since only this chunk reads them. A generated form's
@@ -128,8 +130,8 @@ interface TmActionDialogData {
   readonly component: Type<unknown> | null;
   /** The generated form's labelled value editor; `null` with a declared dialog. */
   readonly field: Type<unknown> | null;
-  /** The outcome of the last run the server kept, a success or a partial failure's results, which a dismissal still reports. */
-  readonly ran: { outcome: TmEntityActionOutcome | null };
+  /** The outcome of the last run the server kept, a success or a partial failure's results, which a dismissal still reports; and the error of one that committed and lost its result. */
+  readonly ran: { outcome: TmEntityActionOutcome | null; lost?: TmApiError };
   /** The declared dialog's guard on the user's ways of closing it; `null` for none. */
   readonly guard: { check: (() => boolean | Promise<boolean>) | null };
 }
@@ -193,7 +195,7 @@ function json(value: unknown): string {
  * @param options - The initial arguments and request options.
  * @param editing - A generated form's editors, already loading; loaded here when absent.
  * @returns The outcome the dialog closed with, else that of its last run the server kept; `null` when nothing ran.
- * @throws TmApiError of kind `offline` when a declared dialog's code, or a generated form's editors, cannot load.
+ * @throws TmApiError of kind `offline` when a declared dialog's code, or a generated form's editors, cannot load; the error of a run that committed and lost its result.
  */
 export async function ɵtmOpenActionDialog(
   injector: Injector,
@@ -227,6 +229,9 @@ export async function ɵtmOpenActionDialog(
     closeOnNavigation: false,
   });
   const result = await ref.closed;
+  if (ran.lost) {
+    throw ran.lost;
+  }
   // A dismissal, or a close with no outcome, after a run that stayed open still reports that run.
   return (result.via === 'api' ? result.value : null) ?? ran.outcome;
 }
@@ -450,9 +455,11 @@ export class ɵTmActionDialog {
   async #run<A>(args: A, options: TmActionDialogRunOptions<A>): Promise<TmEntityActionOutcome | null> {
     const { entity, ids } = this.data;
     // The action sent: the dialog's own, or another of the entity's that the run names.
-    const named = options.action === undefined ? undefined : this.#entities.get(entity).actions.find((candidate) => candidate.name === options.action);
-    const action = named ?? this.data.action;
+    const action = this.#entities.get(entity).actions.find((candidate) => candidate.name === options.action) ?? this.data.action;
     let sent: readonly TmId[] = options.ids ?? ids;
+    // What the dialog reports, whether this run closes it or a later close without an outcome does:
+    // the run's outcome, or what the dialog reports in its place.
+    const keep = (outcome: TmEntityActionOutcome): TmEntityActionOutcome => (this.data.ran.outcome = options.report?.(outcome) ?? outcome);
     // Every error of the last run clears as this one starts.
     this.#failure.set(null);
     this.#placed.set({});
@@ -463,11 +470,9 @@ export class ɵTmActionDialog {
       );
       // A declined warning keeps the dialog open, as it was; a success is reported however the dialog closes.
       if (outcome.kind !== 'declined') {
-        // What the dialog reports, whether this run closes it or a later close without an outcome
-        // does: the run's, or what the dialog reports in its place.
-        this.data.ran.outcome = options.report?.(outcome) ?? outcome;
+        const kept = keep(outcome);
         if (!options.keepOpen) {
-          this.#ref.close(this.data.ran.outcome);
+          this.#ref.close(kept);
         }
       }
       return outcome;
@@ -476,8 +481,14 @@ export class ɵTmActionDialog {
       const api = error instanceof TmApiError ? error : null;
       const kept = api?.kind === 'partial-failure' ? (api.problem?.['errorDetails'] as { readonly results?: TmJson } | null | undefined)?.results : null;
       if (Array.isArray(kept) && kept.length > 0) {
-        const partial: TmEntityActionOutcome = { kind: 'own', result: kept };
-        this.data.ran.outcome = options.report?.(partial) ?? partial;
+        keep({ kind: 'own', result: kept });
+      }
+      // --- A commit whose result was lost: the dialog closes rather than offer the run again, and the opener shows it ---
+      if (api?.code === 'committed-result-lost') {
+        this.data.ran.lost = api;
+        options.failed?.(error);
+        this.#ref.close(null);
+        return null;
       }
       if (api !== null && options.rethrow?.includes(api.kind)) {
         throw error;
@@ -496,7 +507,7 @@ export class ɵTmActionDialog {
           return null;
         }
       }
-      await this.#show(error, options.form as FieldTree<unknown> | undefined, args as Readonly<Record<string, unknown>>, sent, action);
+      await this.#show(api, options.form as FieldTree<unknown> | undefined, args as Readonly<Record<string, unknown>>, sent, action);
       return null;
     } finally {
       this.#running.set(false);
@@ -507,21 +518,20 @@ export class ɵTmActionDialog {
    * Shows a failed run: its argument errors on the form's fields, the rest
    * in the alert.
    *
-   * @param error - The failure.
+   * @param api - The server's failure; `null` for the app's own error.
    * @param tree - The form the argument errors land on.
    * @param args - The arguments the run sent, whose values the generated form's errors are recorded for.
    * @param sent - The rows the last send carried, which a row error's index points into.
    * @param action - The action the run sent, whose fields its argument errors name.
    */
   async #show(
-    error: unknown,
+    api: TmApiError | null,
     tree: FieldTree<unknown> | undefined,
     args: Readonly<Record<string, unknown>>,
     sent: readonly TmId[],
     action: TmEntityActionDescriptor,
   ): Promise<void> {
     const { entity } = this.data;
-    const problem = error instanceof TmApiError ? error.problem : null;
     const generated = this.data.component === null;
     const placed: ValidationError.WithFieldTree[] = [];
     const recorded: Record<string, TmPlacedError[]> = {};
@@ -531,7 +541,7 @@ export class ɵTmActionDialog {
       label === null ? message : computed(() => this.#localization.ɵtext('tm.actionDialog.item', { label: label(), message: message() })());
 
     // --- Each validation item: on its field, else listed with what it names ---
-    const errors = problem?.['errors'];
+    const errors = api?.problem?.['errors'];
     for (const item of Array.isArray(errors) ? (errors as readonly TmProblemError[]) : []) {
       const path = typeof item['path'] === 'string' ? tmSplitErrorPath(item['path']) : null;
       if (path?.[0] === 'arguments') {
@@ -570,25 +580,24 @@ export class ɵTmActionDialog {
     }
 
     // --- The alert: the problem's title and detail, unless every error is on a field ---
-    const onFields = placed.length + Object.keys(recorded).length;
-    if (error instanceof TmApiError && error.kind === 'validation' && items.length === 0 && onFields > 0) {
+    if (api?.kind === 'validation' && items.length === 0 && placed.length + Object.keys(recorded).length > 0) {
       return;
     }
     // The server's answer is worded as the error table words it everywhere else (spec 0024 §11), by
     // the presenter's chunk, which loads only now; the dialog's own words stand in should it fail to
     // load, and for a failure that is not the server's answer.
     const view =
-      error instanceof TmApiError
+      api !== null
         ? await this.#errors().then(
-            (errors) => this.#injector.get(errors.TmErrorPresenter).describe(error, { kind: 'action', entity }),
+            (errors) => this.#injector.get(errors.TmErrorPresenter).describe(api, { kind: 'action', entity }),
             () => null,
           )
         : null;
     this.#failure.set({
-      ...(view === null ? this.#localText(error, problem) : { heading: view.title, detail: view.message }),
+      ...(view === null ? this.#localText(api) : { heading: view.title, detail: view.message }),
       items,
-      traceId: error instanceof TmApiError ? error.traceId : '',
-      code: error instanceof TmApiError ? error.code : 'error',
+      traceId: api?.traceId ?? '',
+      code: api?.code ?? 'error',
     });
   }
 
@@ -596,15 +605,14 @@ export class ɵTmActionDialog {
    * A failure's heading and detail in the dialog's own words: the problem's
    * title and detail, else a generic heading.
    *
-   * @param error - The failure.
-   * @param problem - Its problem; `null` for none.
+   * @param api - The server's failure; `null` for the app's own error.
    * @returns The heading and detail, which follow the language.
    */
-  #localText(error: unknown, problem: TmApiError['problem']): Pick<TmShownFailure, 'heading' | 'detail'> {
-    const text = problem === null ? null : this.#serverText.problem(problem);
-    const offline = error instanceof TmApiError && error.kind === 'offline';
+  #localText(api: TmApiError | null): Pick<TmShownFailure, 'heading' | 'detail'> {
+    const text = api?.problem ? this.#serverText.problem(api.problem) : null;
+    const offline = api?.kind === 'offline';
     // A write whose answer never came may have gone through: it is worded apart from one never sent.
-    const words = offline ? (error.code === 'outcome-unknown' ? 'tm.actionDialog.outcomeUnknown' : 'tm.errors.offline') : null;
+    const words = offline ? (api.code === 'outcome-unknown' ? 'tm.actionDialog.outcomeUnknown' : 'tm.errors.offline') : null;
     const failed = this.#localization.ɵtext('tm.actionDialog.failed');
     return {
       heading: words !== null ? this.#localization.ɵtext(`${words}.title`) : computed(() => text?.().title ?? failed()),

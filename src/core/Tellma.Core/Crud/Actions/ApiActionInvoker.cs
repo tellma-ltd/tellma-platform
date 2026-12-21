@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Extensions.DependencyInjection;
+using System.Diagnostics;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Errors;
@@ -11,6 +12,7 @@ using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Access;
 using Tellma.Core.Crud.Enlistment;
 using Tellma.Core.Crud.Save;
+using Tellma.Core.Crud.Validation;
 using Tellma.Core.Data;
 
 namespace Tellma.Core.Crud.Actions
@@ -43,6 +45,7 @@ namespace Tellma.Core.Crud.Actions
         /// <exception cref="BadRequestException">The action takes a body, and none was sent.</exception>
         /// <exception cref="ValidationException">An annotation of the body failed.</exception>
         /// <exception cref="DependencyUnavailableException">A round trip exhausted its retries, or may have committed without a way to tell.</exception>
+        /// <exception cref="CommittedResultLostException">The action's frame committed, and the method or an interceptor then failed.</exception>
         public async Task<object?> InvokeAsync(ApiActionDescriptor action, object? body, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(action);
@@ -78,8 +81,21 @@ namespace Tellma.Core.Crud.Actions
             operations.Name(method.Owner, action.Name);
             object?[] arguments = ArgumentsOf(method, request, cancellationToken);
             var frame = OpenWriteFrame.ForApiAction(writes, action, method, cancellationToken);
-            return await DataAccessTranslation.RunAsync(() => frame.RunAsync(
-                () => Intercepted(action, request, () => ActionInvoker.InvokeAsync(method.Method, handler, arguments), cancellationToken))).ConfigureAwait(false);
+            try
+            {
+                return await DataAccessTranslation.RunAsync(() => frame.RunAsync(
+                    () => Intercepted(action, request, () => ActionInvoker.InvokeAsync(method.Method, handler, arguments), cancellationToken))).ConfigureAwait(false);
+            }
+            catch (Exception failure) when (frame.IsCommitted && !frame.RefusedLate && CommittedResults.IsLostBy(failure, cancellationToken))
+            {
+                // Spec 0015 §8's rule for a committed write: whatever failed after the frame's persist
+                // committed, the caller learns the action succeeded, never an error it would answer by
+                // running it again. Work the method added too late was refused and is lost, so that
+                // authoring bug stays loud. A batch the method commits on its own is not the frame's,
+                // so a failure after one is raised as it is.
+                CrudLog.CommittedResultLost(writes.Logger, method.Method.Name, method.Owner, $"action:{action.Name}", Activity.Current?.TraceId.ToString(), failure);
+                throw new CommittedResultLostException(failure);
+            }
         }
 
         /// <summary>The body the method takes: none for an action without a request type, else one of that type.</summary>

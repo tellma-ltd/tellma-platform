@@ -102,6 +102,23 @@ async function setUp(support?: boolean): Promise<TmPresenterRig> {
   };
 }
 
+/** An action known to have committed whose result was lost, as the server words it. */
+function resultLost(): TmApiError {
+  return new TmApiError({
+    kind: 'server',
+    status: 500,
+    code: 'committed-result-lost',
+    traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+    problem: {
+      code: 'committed-result-lost',
+      status: 500,
+      instance: '4bf92f3577b34da6a3ce929d0e0e4736',
+      title: 'Done, but the result couldn’t be shown',
+      detail: 'The action succeeded. Refresh the page.',
+    },
+  });
+}
+
 /** A `forbidden` refusal with the server's arguments. */
 function forbidden(args: Record<string, string>): TmApiError {
   return new TmApiError({
@@ -190,6 +207,8 @@ describe('TmErrorPresenter', () => {
         ['retry'],
       ]);
       expect(text(new TmApiError({ kind: 'server', status: 500 }))[0]).toBe('Something went wrong');
+      const lost = presenter.describe(resultLost(), { kind: 'action' });
+      expect([lost.tone, lost.message(), lost.actions()]).toEqual(['warning', 'The action succeeded. Refresh the page.', ['close']]);
       expect(text(new TmApiError({ kind: 'not-found', status: 404 }))[0]).toBe("This record doesn't exist or you can't see it");
       expect(text(new TmApiError({ kind: 'bad-request', status: 400 }))).toEqual(["Couldn't complete this", '', ['close']]);
       const items = presenter.describe(
@@ -240,6 +259,20 @@ describe('TmErrorPresenter', () => {
       await presented;
       expect(retry).toHaveBeenCalledOnce();
       expect(TestBed.inject(TmPageContexts).overlays()).toEqual([]);
+    });
+
+    it('says a commit whose result was lost succeeded, reports it, and offers no Try again even with a retry', async () => {
+      const { presenter, dialog, fakeTelemetry } = await setUp();
+      const retry = vi.fn();
+      const error = resultLost();
+      const presented = presenter.present(error, { kind: 'action', retry });
+
+      expect(dialog.open).toMatchObject({ message: 'The action succeeded. Refresh the page.', reference: '4bf92f3577b34da6a3ce929d0e0e4736' });
+      expect(dialog.open?.primary?.label).not.toBe('Try again');
+      expect(fakeTelemetry.errors()).toEqual([error]);
+      dialog.answer('primary');
+      await presented;
+      expect(retry).not.toHaveBeenCalled();
     });
 
     it('offers Copy diagnostics in the 5xx dialog, and Report this problem when support is on, each leaving the dialog open', async () => {

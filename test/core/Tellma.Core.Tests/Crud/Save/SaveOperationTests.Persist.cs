@@ -696,7 +696,7 @@ namespace Tellma.Core.Tests.Crud.Save
             _persistence.AfterCommit = (participant, outcome) =>
             {
                 after.Add(participant);
-                Assert.Equal(default, outcome.Stamp);
+                Assert.Null(outcome.Stamp);
                 return Task.CompletedTask;
             };
             TimeoutException dropped = new("The read's connection dropped too.");

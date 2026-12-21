@@ -235,17 +235,17 @@ public static class EnlistmentExtensions
     public static Task<EnlistedSave<TTarget>> EnlistSaveAsync<TTarget>(this IEnlists<TTarget> writer, IWriteHost host, IReadOnlyList<TTarget> rows, EnlistSaveOptions? options = null)
 
 public sealed record EnlistmentOutcome : IEquatable<EnlistmentOutcome>
-    public DateTimeOffset Stamp { get; init; }
+    public DateTimeOffset? Stamp { get; init; }
     public UserVersionTagSnapshot? UserVersionTags { get; init; }
     public VersionTagSnapshot VersionTags { get; init; }
     public bool Equals(EnlistmentOutcome? other)
-    public ctor(DateTimeOffset Stamp, VersionTagSnapshot VersionTags, UserVersionTagSnapshot? UserVersionTags)
+    public ctor(DateTimeOffset? Stamp, VersionTagSnapshot VersionTags, UserVersionTagSnapshot? UserVersionTags)
     public override bool Equals(object? obj)
     public override int GetHashCode()
     public override string ToString()
     public static bool op_Equality(EnlistmentOutcome? left, EnlistmentOutcome? right)
     public static bool op_Inequality(EnlistmentOutcome? left, EnlistmentOutcome? right)
-    public void Deconstruct(out DateTimeOffset Stamp, out VersionTagSnapshot VersionTags, out UserVersionTagSnapshot? UserVersionTags)
+    public void Deconstruct(out DateTimeOffset? Stamp, out VersionTagSnapshot VersionTags, out UserVersionTagSnapshot? UserVersionTags)
 
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = true)]
 public sealed class EntityActionAttribute : Attribute
@@ -419,7 +419,7 @@ public abstract class PersistContext<TEntity>
 
 public abstract class PersistOutcome<TEntity>
     public UserVersionTagSnapshot? UserVersionTags { get; init; }
-    public required DateTimeOffset Stamp { get; init; }
+    public required DateTimeOffset? Stamp { get; init; }
     public required IReadOnlyList<TEntity> Entities { get; init; }
     public required RequestContext Context { get; init; }
     public required VersionTagSnapshot VersionTags { get; init; }

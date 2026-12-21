@@ -70,6 +70,7 @@ namespace Tellma.Core.AspNetCore.Tests.Problems
             ["import"] = static () => new ImportException([new ImportError("Centers", 4, "C", "Code", "Code", "Validation.Required", new Dictionary<string, object?>())], 7, [new RowRange(1, 3)]),
             ["blob-too-large"] = static () => new BlobRejectedException(BlobRejectedException.TooLarge, new Dictionary<string, object?> { [BlobRejectedException.MaxBytesArgument] = 1024 }),
             ["partial"] = static () => new PartialFailureException("partial-failure", new[] { "sent" }, ["email"]),
+            ["result-lost"] = static () => new CommittedResultLostException(new InvalidOperationException("The read after the commit failed.")),
             ["stale"] = static () => new StaleContextException([new VersionTagDependency(VersionTagNames.Settings, VersionTag.New(), VersionTagMismatchPolicy.Rerun)]),
             ["dependency"] = static () => new DependencyUnavailableException("database", TimeSpan.FromSeconds(5), inner: null),
             ["imaging"] = static () => new ImageProcessingBusyException(TimeSpan.FromSeconds(3)),
@@ -106,6 +107,7 @@ namespace Tellma.Core.AspNetCore.Tests.Problems
                 { "import", 422, "validation" },
                 { "blob-too-large", 413, "blob-rejected" },
                 { "partial", 502, "partial-failure" },
+                { "result-lost", 500, "committed-result-lost" },
                 { "stale", 503, "stale-context" },
                 { "dependency", 503, "dependency-unavailable" },
                 { "imaging", 503, "dependency-unavailable" },
@@ -189,6 +191,21 @@ namespace Tellma.Core.AspNetCore.Tests.Problems
 
             Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("errorDetails").ValueKind);
             Assert.Equal("gl.Center", body.RootElement.GetProperty("arguments").GetProperty("resource").GetString());
+        }
+
+        [Fact]
+        public async Task A_commit_whose_result_was_lost_says_it_succeeded_and_never_when_to_retry()
+        {
+            TellmaTestHost host = fixture.Started;
+
+            using HttpResponseMessage response = await ThrowAsync(host, "result-lost");
+            Problem problem = await Problem.ReadAsync(response);
+
+            // --- Its own words, not the internal error's, and none of the failure's ---
+            Assert.Null(response.Headers.RetryAfter);
+            Assert.Equal("Done, but the result couldn’t be shown", problem.Document.GetProperty("title").GetString());
+            Assert.StartsWith("The action succeeded.", problem.Document.GetProperty("detail").GetString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("The read after the commit failed.", problem.Document.GetRawText(), StringComparison.Ordinal);
         }
 
         [Theory]

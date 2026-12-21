@@ -365,7 +365,9 @@ namespace Tellma.Core.Crud.Delete
             DeletePersistOutcome<TEntity, TKey> outcome = new()
             {
                 Entities = [],
-                Stamp = Services.Time.GetUtcNow(),
+
+                // A delete stamps no row.
+                Stamp = null,
                 Context = Services.Accessor.Current,
                 VersionTags = TagsAfter(committed),
                 UserVersionTags = committed?.UserVersionTags,

@@ -284,6 +284,17 @@ function serverError(traceId: string): TmApiError {
   });
 }
 
+/** An action that committed and lost its result. */
+function resultLost(): TmApiError {
+  return new TmApiError({
+    kind: 'server',
+    status: 500,
+    code: 'committed-result-lost',
+    traceId: 'trace-9',
+    problem: { code: 'committed-result-lost', status: 500, instance: 'trace-9', title: 'Done, but the result couldn’t be shown' },
+  });
+}
+
 /**
  * A 422 naming errors.
  *
@@ -677,6 +688,22 @@ describe('TmEntityActions', () => {
       expect(callsTo(rig, 'customers/archive')[0]!.body).toEqual({ ids: [1, 2] });
     });
 
+    it('closes over a commit whose result was lost, for its opener to show, so its form never runs the action again', async () => {
+      const { rig, actions } = await start();
+      const lost = resultLost();
+      rig.api.respond('customers/set-credit-limit', () => {
+        throw lost;
+      });
+      const opened = actions.dialog('acme.Customer', 'set-credit-limit', [77], { arguments: { creditLimit: '100' } });
+      const rejected = expect(opened).rejects.toBe(lost);
+      await tmSettleUntil(() => modals().length === 1 && top().querySelector('input') !== null, 'the dialog opens');
+
+      await click('Set credit limit');
+      await rejected;
+      await tmSettleUntil(() => modals().length === 0, 'the dialog closes');
+      expect(callsTo(rig, 'customers/set-credit-limit')).toHaveLength(1);
+    });
+
     it('refuses an action whose arguments no dialog can take', async () => {
       const { actions } = await start();
       await expect(actions.dialog('acme.Customer', 'merge', [1])).rejects.toThrowError(/needs a declared dialog/);
@@ -974,6 +1001,33 @@ describe('TmEntityActions', () => {
 
       await expect(invite!.run({ message: 'Hi' }, options)).rejects.toMatchObject({ kind: 'partial-failure' });
       expect(failures).toHaveLength(1);
+    });
+
+    it('closes over a commit whose result was lost, whatever the run asked, telling failed and dropping the guard', async () => {
+      const { rig, actions } = await start();
+      const lost = resultLost();
+      const answers: (() => unknown)[] = [
+        () => ({ invited: 1 }),
+        () => {
+          throw lost;
+        },
+      ];
+      rig.api.respond('customers/invite', () => answers.shift()!());
+      const opened = actions.dialog('acme.Customer', 'invite', [1]);
+      const rejected = expect(opened).rejects.toBe(lost);
+      await tmSettleUntil(() => invite !== null);
+      const failures: unknown[] = [];
+      const guard = vi.fn(() => false);
+      invite!.guard(guard);
+
+      // Even after a run the dialog would report, and with the kind among those it rethrows.
+      const options = { keepOpen: true, rethrow: ['server'] as const, failed: (error: unknown) => failures.push(error) };
+      expect(await invite!.run({ message: 'Hi' }, options)).toEqual({ kind: 'own', result: { invited: 1 } });
+      expect(await invite!.run({ message: 'Hi' }, options)).toBeNull();
+      await rejected;
+      await tmSettleUntil(() => modals().length === 0, 'the dialog closes');
+      expect(failures).toEqual([lost]);
+      expect(guard).not.toHaveBeenCalled();
     });
 
     it('reports the results a partial failure carries however the dialog closes, and nothing for one that carries none', async () => {

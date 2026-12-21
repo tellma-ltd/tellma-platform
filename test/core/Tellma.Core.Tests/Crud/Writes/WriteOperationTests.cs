@@ -199,6 +199,9 @@ namespace Tellma.Core.Tests.Crud.Writes
             Assert.IsType<DeleteSpec<PwTicket>.ByIds>(Assert.Single(_rig.Script.Batches[1].Of(ScriptedKind.Delete)).Statement);
             DeletePersistOutcome<PwTicket, int> outcome = Assert.IsType<DeletePersistOutcome<PwTicket, int>>(Assert.Single(_hooks.Outcomes));
             Assert.Equal([2, 1], outcome.DeletedIds);
+
+            // --- A delete stamps no row, so its outcome names no stamp ---
+            Assert.Null(outcome.Stamp);
         }
 
         [Fact]

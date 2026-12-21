@@ -67,7 +67,7 @@ namespace Tellma.Core.Users
                 // invitation error), so it writes nothing; the guarded statement after it is the write.
                 context.Update(new Dictionary<string, object?>(StringComparer.Ordinal) { [nameof(User.LastInviteError)] = null });
                 _ = ComposeClientSwap(context.Batch, account.Id, previous, client.ClientId, request.Now);
-                await context.Persisted.ConfigureAwait(false);
+                await context.PersistAsync().ConfigureAwait(false);
             }
             catch (Exception failure)
             {

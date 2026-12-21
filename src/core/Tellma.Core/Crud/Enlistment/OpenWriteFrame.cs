@@ -88,6 +88,12 @@ namespace Tellma.Core.Crud.Enlistment
         /// <summary>Whether the work asked to persist, so it enlists nothing more.</summary>
         private volatile bool _persisting;
 
+        /// <summary>Whether the frame's own persist batch committed.</summary>
+        private volatile bool _committed;
+
+        /// <summary>Whether a write or a statement was refused because the frame had persisted.</summary>
+        private volatile bool _refusedLate;
+
         /// <summary>The pipeline operations nested in the frame that are composing.</summary>
         private int _nested;
 
@@ -145,6 +151,12 @@ namespace Tellma.Core.Crud.Enlistment
 
         /// <inheritdoc />
         public override bool IsComposing => false;
+
+        /// <summary>Whether the frame's own persist batch committed, by its answer or by the probe that followed a lost one.</summary>
+        public bool IsCommitted => _committed;
+
+        /// <summary>Whether a write or a statement was refused because the frame had persisted, so work its author meant to keep is lost.</summary>
+        public bool RefusedLate => _refusedLate;
 
         /// <summary>Opens the frame of an API action, which persists itself.</summary>
         /// <param name="services">The scope's write services.</param>
@@ -298,6 +310,7 @@ namespace Tellma.Core.Crud.Enlistment
         {
             if (_rounds is null || _persisting || Rounds.IsClosed)
             {
+                _refusedLate = _persisting;
                 throw new InvalidOperationException(
                     $"The class {writer.Name} enlisted a write with {Operation} after it persisted. An open frame admits enlistment until its PersistAsync.");
             }

@@ -714,6 +714,30 @@ describe("the search page's selection bar and bulk actions", () => {
       expect(events(rig, 'tm.search.bulk')).toEqual([{ action: 'acme.customer.refresh-terms', count: '2-10', outcome: 'ok' }]);
     });
 
+    it('clear the selection and read the page again over a commit whose result was lost, announcing no success', async () => {
+      const announce = vi.spyOn(LiveAnnouncer.prototype, 'announce').mockResolvedValue(undefined);
+      onTestFinished(() => announce.mockRestore());
+      const { api, page, rig } = await openWithActions();
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+      const stale = vi.spyOn(TestBed.inject(TmPageState), 'markStale');
+      const lost = new TmApiError({ kind: 'server', status: 500, code: 'committed-result-lost' });
+      api.respond('customers/refresh-terms', () => {
+        throw lost;
+      });
+      await select(page, 0, 1);
+      const before = calls(api, 'customers/query').length;
+
+      await run(page, 'Refresh terms');
+      await tmSettleUntil(() => calls(api, 'customers/query').length === before + 1, 'the page reads again');
+      await tmSettleUntil(() => present.mock.calls.length === 1, 'the failure shows');
+      expect(present).toHaveBeenCalledWith(lost, { kind: 'action', entity: 'acme.Customer' });
+      expect(await page.getSelectionText()).toBeNull();
+      expect(stale).toHaveBeenCalledWith({ tenantId: TestBed.inject(TmUrls).tenantId(), entity: 'acme.Customer' });
+      expect(announce).not.toHaveBeenCalledWith(expect.stringContaining('Refresh terms'), 'polite');
+      expect(events(rig, 'tm.search.bulk')).toEqual([{ action: 'acme.customer.refresh-terms', count: '2-10', outcome: 'error' }]);
+    });
+
     it('ask a destructive one\'s default question first, "Run “Archive” on 2 items?"', async () => {
       const { api, page, rig } = await openWithActions();
       api.respond('customers/archive', null);

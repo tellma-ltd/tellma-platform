@@ -74,6 +74,9 @@ namespace Tellma.Core.Tests.Crud.Writes
             Assert.Equal([BatchPurpose.Validate, BatchPurpose.Persist], _rig.Script.Batches.Select(static batch => batch.Purpose));
             Assert.Equal(2, _rig.Script.RoundTrips);
             Assert.True((bool)Assert.IsType<UpdateSpec<PwTicket>.ByIds>(Assert.Single(_rig.Script.Batches[1].Of(ScriptedKind.Update)).Statement).Assignments[nameof(PwTicket.IsActive)]!);
+
+            // --- The updated rows are stamped in the database, so the outcome names no stamp ---
+            Assert.Null(Assert.Single(_hooks.Outcomes).Stamp);
         }
 
         [Fact]
@@ -199,7 +202,7 @@ namespace Tellma.Core.Tests.Crud.Writes
         // --- The method and its persist ---
 
         [Fact]
-        public async Task A_method_awaiting_Persisted_parks_while_round_trip_2_is_sent_and_then_reads_the_results_of_its_appends()
+        public async Task A_method_awaiting_its_persist_parks_while_round_trip_2_is_sent_and_then_reads_the_results_of_its_appends()
         {
             RawResult answered = new([]);
             _ = _rig.Script.OnSql(_ => answered);
@@ -220,7 +223,7 @@ namespace Tellma.Core.Tests.Crud.Writes
                 await context.Loader.LoadAsync();
                 BatchResult<RawResult> appended = context.Batch.Sql($"SELECT {"closed"};", SqlOptions.None);
                 context.Update(new Dictionary<string, object?> { [nameof(PwTicket.Name)] = "closed" });
-                await context.Persisted;
+                await context.PersistAsync();
                 resumed = true;
                 read = appended.Value;
             };
@@ -234,14 +237,128 @@ namespace Tellma.Core.Tests.Crud.Writes
             Assert.Equal([BatchPurpose.Validate, BatchPurpose.Persist], _rig.Script.Batches.Select(static batch => batch.Purpose));
         }
 
+        // The four things a flow composes or reports, each as a method does it.
+        /// <summary>The writes and the error a method may still make while it holds a wait it has not awaited.</summary>
+        public static TheoryData<string> Compositions => ["save", "update", "append", "error"];
+
+        [Theory]
+        [MemberData(nameof(Compositions))]
+        public async Task What_a_method_composes_after_obtaining_the_wait_and_awaiting_another_system_belongs_to_the_action(string composition)
+        {
+            bool? sentBefore = null;
+            _hooks.Close = async context =>
+            {
+                await context.Loader.LoadAsync();
+
+                // --- The wait is obtained first, then another system answers slowly ---
+                PersistAwaitable persisted = context.PersistAsync();
+                Assert.False(persisted.GetAwaiter().IsCompleted);
+                await Task.Delay(TimeSpan.FromMilliseconds(150), Token);
+                sentBefore = _rig.Script.Batches.Any(static batch => batch.Purpose == BatchPurpose.Persist);
+                ComposeOn(context, composition);
+                await persisted;
+            };
+
+            Task<EntitiesResult<PwTicket>> run = TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token));
+
+            // --- An error abandons the action unsent; a write is in the one persist batch ---
+            if (composition == "error")
+            {
+                ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => run);
+                Assert.Equal(["Ids[0] Pw.Late"], Lines(refused));
+                Assert.All(_rig.Script.Batches, static batch => Assert.Equal(BatchPurpose.Validate, batch.Purpose));
+                Assert.Empty(_hooks.Outcomes);
+            }
+            else
+            {
+                Assert.Equal([1L], (await run).Ids);
+                ScriptedBatch persist = Assert.Single(_rig.Script.Batches, static batch => batch.Purpose == BatchPurpose.Persist);
+                Assert.True(persist.IsExecuted);
+                _ = Assert.Single(persist.Of(composition switch { "save" => ScriptedKind.Save, "update" => ScriptedKind.Update, _ => ScriptedKind.Sql }));
+                _ = Assert.Single(_hooks.Outcomes);
+            }
+
+            Assert.Equal(false, sentBefore);
+            Assert.DoesNotContain(_rig.Services.GetFakeLogCollector().GetSnapshot(), static record => record.Id.Name == "ActionComposedAfterPersisted");
+        }
+
+        [Theory]
+        [MemberData(nameof(Compositions))]
+        public async Task What_a_hook_composes_after_obtaining_the_wait_and_awaiting_another_system_belongs_to_the_action(string composition)
+        {
+            _hooks.ValidateAction = async (_, context) =>
+            {
+                await context.Loader.LoadAsync();
+                PersistAwaitable persisted = context.PersistAsync();
+                await Task.Delay(TimeSpan.FromMilliseconds(150), Token);
+                ComposeOn(context, composition);
+                await persisted;
+            };
+
+            Task<EntitiesResult<PwTicket>> run = TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token));
+
+            if (composition == "error")
+            {
+                _ = await Assert.ThrowsAsync<ValidationException>(() => run);
+                Assert.DoesNotContain(_rig.Script.Batches, static batch => batch.Purpose == BatchPurpose.Persist);
+            }
+            else
+            {
+                _ = await run;
+                ScriptedBatch persist = Assert.Single(_rig.Script.Batches, static batch => batch.Purpose == BatchPurpose.Persist);
+                _ = Assert.Single(persist.Of(composition switch { "save" => ScriptedKind.Save, "update" => ScriptedKind.Update, _ => ScriptedKind.Sql }));
+            }
+        }
+
         [Fact]
-        public async Task A_task_that_reads_Persisted_before_a_load_is_refused_at_the_load_and_the_action_sends_no_persist()
+        public async Task A_method_holding_the_wait_may_still_load_and_one_never_awaiting_it_persists_when_it_returns()
         {
             _hooks.Close = async context =>
             {
-                Task persisted = context.Persisted;
+                PersistAwaitable persisted = context.PersistAsync();
                 await context.Loader.LoadAsync();
-                await persisted;
+                context.Update(new Dictionary<string, object?> { [nameof(PwTicket.Name)] = context.Entities[0].Name });
+                _ = persisted;
+            };
+
+            EntitiesResult<PwTicket> closed = await TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token));
+
+            Assert.Equal([1L], closed.Ids);
+            Assert.Equal([BatchPurpose.Validate, BatchPurpose.Persist], _rig.Script.Batches.Select(static batch => batch.Purpose));
+            _ = Assert.Single(_rig.Script.Batches[1].Of(ScriptedKind.Update));
+        }
+
+        [Fact]
+        public async Task Two_flows_of_a_method_awaiting_the_persist_both_resume_once_it_committed()
+        {
+            int resumed = 0;
+            _hooks.Close = async context =>
+            {
+                await context.Loader.LoadAsync();
+                context.Update(new Dictionary<string, object?> { [nameof(PwTicket.Name)] = "closed" });
+                await Task.WhenAll(ResumeAsync(context), ResumeAsync(context));
+            };
+
+            _ = await TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token));
+
+            Assert.Equal(2, resumed);
+            _ = Assert.Single(_rig.Script.Batches[1].Of(ScriptedKind.Update));
+
+            async Task ResumeAsync(ActionContext<PwTicket, int> context)
+            {
+                await context.PersistAsync();
+                _ = Interlocked.Increment(ref resumed);
+            }
+        }
+
+        [Fact]
+        public async Task A_method_loading_beside_a_child_flow_that_awaits_the_persist_is_refused_at_the_load_and_the_action_sends_no_persist()
+        {
+            _hooks.Close = async context =>
+            {
+                Task child = WaitAsync(context);
+                await context.Loader.LoadAsync();
+                await child;
             };
 
             InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -253,35 +370,56 @@ namespace Tellma.Core.Tests.Crud.Writes
         }
 
         [Fact]
-        public async Task A_task_that_reads_Persisted_and_then_composes_is_refused_and_the_action_is_abandoned_unsent()
+        public async Task Awaiting_the_persist_while_another_flow_of_the_task_is_parked_at_a_load_is_refused_and_the_action_sends_no_persist()
         {
-            int attempt = 0;
+            InvalidOperationException? seen = null;
+            _hooks.Close = async context =>
+            {
+                Task load = context.Loader.LoadAsync();
+                try
+                {
+                    await context.PersistAsync();
+                }
+                catch (InvalidOperationException refusal)
+                {
+                    seen = refusal;
+                    throw;
+                }
+
+                await load;
+            };
+
+            InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token)));
+
+            Assert.Contains("while another of its flows was waiting", refused.Message, StringComparison.Ordinal);
+            Assert.Same(refused, seen);
+            Assert.DoesNotContain(_rig.Script.Batches, static batch => batch.Purpose == BatchPurpose.Persist);
+        }
+
+        [Theory]
+        [MemberData(nameof(Compositions))]
+        public async Task A_method_composing_beside_a_child_flow_that_awaits_the_persist_abandons_the_action_unsent(string composition)
+        {
             _hooks.Close = async context =>
             {
                 await context.Loader.LoadAsync();
-                Task persisted = context.Persisted;
-                switch (++attempt)
-                {
-                    case 1:
-                        context.Update(new Dictionary<string, object?> { [nameof(PwTicket.Name)] = "late" });
-                        break;
-                    case 2:
-                        context.Save([context.Entities[0]]);
-                        break;
-                    default:
-                        _ = context.Batch.Sql($"SELECT {"late"};", SqlOptions.None);
-                        break;
-                }
-
-                await persisted;
+                Task child = WaitAsync(context);
+                ComposeOn(context, composition);
+                await child;
             };
 
-            // --- An update, a save, an append: each refused, and nothing persists ---
-            for (int run = 0; run < 3; run++)
+            Task<EntitiesResult<PwTicket>> run = TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token));
+
+            // --- A write is refused where it is composed; an error fails the action as any does ---
+            if (composition == "error")
             {
-                InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
-                    () => TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token)));
-                Assert.Contains("read Persisted and then composed more", refused.Message, StringComparison.Ordinal);
+                _ = await Assert.ThrowsAsync<ValidationException>(() => run);
+            }
+            else
+            {
+                InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => run);
+                Assert.Contains("awaited PersistAsync and then composed more", refused.Message, StringComparison.Ordinal);
             }
 
             Assert.All(_rig.Script.Batches, static batch => Assert.Equal(BatchPurpose.Validate, batch.Purpose));
@@ -289,9 +427,9 @@ namespace Tellma.Core.Tests.Crud.Writes
         }
 
         [Fact]
-        public async Task A_write_composed_after_reading_Persisted_and_awaiting_the_persist_itself_is_raised_after_the_commit_whichever_flow_composed_it()
+        public async Task A_write_or_an_error_from_a_flow_beside_one_that_awaits_the_persist_is_raised_after_the_commit_that_went_without_it()
         {
-            // The late flows await the persist batch's execution, not Persisted: they compose once it was sent.
+            // The late flows await the persist batch's execution: they compose once it was sent.
             TaskCompletionSource sent = new(TaskCreationOptions.RunContinuationsAsynchronously);
             _ = _rig.Script.OnExecute((batch, cancellationToken) =>
             {
@@ -302,70 +440,60 @@ namespace Tellma.Core.Tests.Crud.Writes
 
                 return Task.CompletedTask;
             });
-            Dictionary<string, object?> late = new() { [nameof(PwTicket.Name)] = "late" };
+            const string Refused = "awaited PersistAsync and then composed more";
 
-            // --- The method itself, the service's hook, and a child flow of the method nobody awaits ---
-            Func<ActionContext<PwTicket, int>, Task>[] methods =
+            // --- The method beside a waiting child, the service's hook beside one, a child of the
+            // waiting method nobody awaits, and the method reporting an error ---
+            (Func<ActionContext<PwTicket, int>, Task> Close, Func<string, ActionContext<PwTicket, int>, Task>? Hook, string Message)[] runs =
             [
-                async context =>
+                (context => LateAsync(context, "update"), null, Refused),
+                (static _ => Task.CompletedTask, (_, context) => LateAsync(context, "update"), Refused),
+                (async context =>
                 {
                     await context.Loader.LoadAsync();
-                    Task persisted = context.Persisted;
-                    await sent.Task;
-                    context.Update(late);
-                    await persisted;
-                },
-                static _ => Task.CompletedTask,
-                async context =>
-                {
-                    await context.Loader.LoadAsync();
-                    Task persisted = context.Persisted;
                     TaskCompletionSource composed = new(TaskCreationOptions.RunContinuationsAsynchronously);
                     _ = Task.Run(async () =>
                     {
                         try
                         {
                             await sent.Task;
-                            context.Update(late);
+                            ComposeOn(context, "update");
                         }
                         finally
                         {
                             _ = composed.TrySetResult();
                         }
                     });
-                    await persisted;
+                    await context.PersistAsync();
                     await composed.Task;
-                },
-            ];
-            Func<string, ActionContext<PwTicket, int>, Task>?[] hooks =
-            [
-                null,
-                async (_, context) =>
-                {
-                    await context.Loader.LoadAsync();
-                    Task persisted = context.Persisted;
-                    await sent.Task;
-                    context.Update(late);
-                    await persisted;
-                },
-                null,
+                }, null, Refused),
+                (context => LateAsync(context, "error"), null, "reported a validation error after the validation rounds ended"),
             ];
 
-            // --- Each: the persist committed without the write, and the refusal is raised, never success ---
-            for (int run = 0; run < methods.Length; run++)
+            // --- Each: the persist committed without it, and it is raised, never success ---
+            for (int run = 0; run < runs.Length; run++)
             {
                 sent = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                (_hooks.Close, _hooks.ValidateAction) = (methods[run], hooks[run]);
+                (_hooks.Close, _hooks.ValidateAction, string message) = runs[run];
 
                 InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
                     () => TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token)));
 
-                Assert.Contains("read Persisted and then composed more", refused.Message, StringComparison.Ordinal);
+                Assert.Contains(message, refused.Message, StringComparison.Ordinal);
                 Assert.Equal(run + 1, _hooks.Outcomes.Count);
                 Assert.Equal(run + 1, _rig.Services.GetFakeLogCollector().GetSnapshot().Count(static record => record.Id.Name == "ActionComposedAfterPersisted" && record.Level == LogLevel.Error));
             }
 
-            Assert.Equal(3, _rig.Script.Batches.Count(static batch => batch.Purpose == BatchPurpose.Persist && batch.IsExecuted));
+            Assert.Equal(4, _rig.Script.Batches.Count(static batch => batch.Purpose == BatchPurpose.Persist && batch.IsExecuted));
+
+            async Task LateAsync(ActionContext<PwTicket, int> context, string composition)
+            {
+                await context.Loader.LoadAsync();
+                Task child = WaitAsync(context);
+                await sent.Task;
+                ComposeOn(context, composition);
+                await child;
+            }
         }
 
         [Fact]
@@ -377,8 +505,8 @@ namespace Tellma.Core.Tests.Crud.Writes
             Task? both = null;
             _hooks.ValidateAction = (action, context) =>
             {
-                // A hook that is no async method: it reads Persisted, then answers two flows that both fault.
-                _ = context.Persisted;
+                // A hook that is no async method: a flow of it awaits the persist, and it answers two that both fault.
+                _ = WaitAsync(context);
                 both = Task.WhenAll(FailAsync(release.Task, first), FailAsync(release.Task, second));
                 return both;
             };
@@ -405,7 +533,7 @@ namespace Tellma.Core.Tests.Crud.Writes
         }
 
         [Fact]
-        public async Task Persisted_read_during_the_rounds_from_a_flow_that_carries_no_task_context_is_refused_rather_than_never_leaving_them()
+        public async Task Awaiting_the_persist_during_the_rounds_from_a_flow_that_carries_no_task_context_is_refused_rather_than_never_leaving_them()
         {
             _hooks.Close = async context =>
             {
@@ -413,7 +541,7 @@ namespace Tellma.Core.Tests.Crud.Writes
                 Task read;
                 using (ExecutionContext.SuppressFlow())
                 {
-                    read = Task.Run(() => context.Persisted);
+                    read = Task.Run(() => WaitAsync(context));
                 }
 
                 await read;
@@ -428,14 +556,14 @@ namespace Tellma.Core.Tests.Crud.Writes
         }
 
         [Fact]
-        public async Task A_void_method_failing_after_the_commit_is_logged_and_the_action_answers_its_ids_while_a_value_method_failing_raises()
+        public async Task A_void_method_failing_after_the_commit_is_logged_and_the_action_answers_its_ids_while_a_value_method_loses_its_result()
         {
             InvalidOperationException late = new("The method failed after the commit.");
             _hooks.Close = async context =>
             {
                 await context.Loader.LoadAsync();
                 context.Update(new Dictionary<string, object?> { [nameof(PwTicket.Name)] = "closed" });
-                await context.Persisted;
+                await context.PersistAsync();
                 throw late;
             };
 
@@ -445,20 +573,82 @@ namespace Tellma.Core.Tests.Crud.Writes
             FakeLogRecord logged = Assert.Single(_rig.Services.GetFakeLogCollector().GetSnapshot(), static record => record.Id.Name == "ActionMethodFailedAfterCommit");
             Assert.Equal((LogLevel.Error, late), (logged.Level, logged.Exception));
 
-            // --- A value of its own: nothing else answers it, so its failure is raised ---
+            // --- A value of its own: nothing else answers it, so the caller learns the action committed ---
             _hooks.Count = async context =>
             {
-                await context.Persisted;
+                await context.PersistAsync();
                 throw late;
             };
-            InvalidOperationException raised = await Assert.ThrowsAsync<InvalidOperationException>(
+            CommittedResultLostException lost = await Assert.ThrowsAsync<CommittedResultLostException>(
                 () => TicketsAsync(tickets => tickets.ExecuteActionAsync<int>(PipelineWriteModel.Count, [1], null, new ActionOptions(), Token)));
-            Assert.Same(late, raised);
+            Assert.Same(late, lost.InnerException);
             Assert.Equal(2, _hooks.Outcomes.Count);
+            logged = Assert.Single(_rig.Services.GetFakeLogCollector().GetSnapshot(), static record => record.Id.Name == "CommittedResultLost");
+            Assert.Equal((LogLevel.Error, late), (logged.Level, logged.Exception));
+        }
+
+        [Theory]
+        [InlineData("invalid")]
+        [InlineData("busy")]
+        [InlineData("timeout")]
+        public async Task A_value_methods_failure_after_the_commit_never_reads_as_one_the_caller_may_answer_by_sending_again(string kind)
+        {
+            Exception failure = kind switch
+            {
+                "invalid" => new ValidationException([new ValidationError(ValidationPath.Root, "Pw.Late", new Dictionary<string, object?>())]),
+                "busy" => new DependencyUnavailableException("email", TimeSpan.FromSeconds(5), inner: null),
+                _ => new TaskCanceledException("The remote call timed out."),
+            };
+            _hooks.Count = async context =>
+            {
+                await context.PersistAsync();
+                throw failure;
+            };
+
+            CommittedResultLostException lost = await Assert.ThrowsAsync<CommittedResultLostException>(
+                () => TicketsAsync(tickets => tickets.ExecuteActionAsync<int>(PipelineWriteModel.Count, [1], null, new ActionOptions(), Token)));
+
+            Assert.Same(failure, lost.InnerException);
+            _ = Assert.Single(_hooks.Outcomes);
         }
 
         [Fact]
-        public async Task A_method_awaiting_Persisted_sees_the_failure_that_kept_the_persist_from_running()
+        public async Task A_value_methods_failure_before_the_commit_is_raised_as_it_is()
+        {
+            InvalidOperationException early = new("The method failed before it persisted.");
+            _hooks.Count = async context =>
+            {
+                await context.Loader.LoadAsync();
+                throw early;
+            };
+
+            InvalidOperationException raised = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => TicketsAsync(tickets => tickets.ExecuteActionAsync<int>(PipelineWriteModel.Count, [1], null, new ActionOptions(), Token)));
+
+            Assert.Same(early, raised);
+            Assert.Empty(_hooks.Outcomes);
+        }
+
+        [Fact]
+        public async Task A_caller_who_cancels_after_the_commit_meets_its_own_cancellation()
+        {
+            using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            _hooks.Count = async context =>
+            {
+                await context.PersistAsync();
+                await caller.CancelAsync();
+                caller.Token.ThrowIfCancellationRequested();
+                return 1;
+            };
+
+            _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => TicketsAsync(tickets => tickets.ExecuteActionAsync<int>(PipelineWriteModel.Count, [1], null, new ActionOptions(), caller.Token)));
+
+            _ = Assert.Single(_hooks.Outcomes);
+        }
+
+        [Fact]
+        public async Task A_method_awaiting_its_persist_sees_the_failure_that_kept_the_persist_from_running()
         {
             Exception? seen = null;
             _hooks.ValidateAction = static (_, context) =>
@@ -471,7 +661,7 @@ namespace Tellma.Core.Tests.Crud.Writes
                 await context.Loader.LoadAsync();
                 try
                 {
-                    await context.Persisted;
+                    await context.PersistAsync();
                 }
                 catch (ValidationException failure)
                 {
@@ -502,7 +692,7 @@ namespace Tellma.Core.Tests.Crud.Writes
                 await context.Loader.LoadAsync();
                 try
                 {
-                    await context.Persisted;
+                    await context.PersistAsync();
                 }
                 catch (ValidationException)
                 {
@@ -541,6 +731,36 @@ namespace Tellma.Core.Tests.Crud.Writes
             Assert.Single(_hooks.Outcomes);
         }
 
+        /// <summary>A flow of its own that awaits the action's persist, beside whatever its caller does next.</summary>
+        /// <param name="context">The action's context.</param>
+        /// <returns>A task that completes once the persist committed.</returns>
+        private static async Task WaitAsync(ActionContext<PwTicket, int> context)
+        {
+            await context.PersistAsync();
+        }
+
+        /// <summary>Composes one write, or reports one error, on an action's context.</summary>
+        /// <param name="context">The action's context, its targets loaded.</param>
+        /// <param name="composition">Which: <c>save</c>, <c>update</c>, <c>append</c> or <c>error</c>.</param>
+        private static void ComposeOn(ActionContext<PwTicket, int> context, string composition)
+        {
+            switch (composition)
+            {
+                case "save":
+                    context.Save([context.Entities[0]]);
+                    break;
+                case "update":
+                    context.Update(new Dictionary<string, object?> { [nameof(PwTicket.Name)] = "late" });
+                    break;
+                case "append":
+                    _ = context.Batch.Sql($"SELECT {"late"};", SqlOptions.None);
+                    break;
+                default:
+                    context.Errors.Add(ValidationPath.Root.Property("Ids").Index(0), "Pw.Late");
+                    break;
+            }
+        }
+
         // --- A commit whose response was lost ---
 
         [Fact]
@@ -558,7 +778,7 @@ namespace Tellma.Core.Tests.Crud.Writes
                 await context.Loader.LoadAsync();
                 BatchResult<RawResult> appended = context.Batch.Sql($"SELECT {"closed"};", SqlOptions.None);
                 context.Update(new Dictionary<string, object?> { [nameof(PwTicket.Name)] = "closed" });
-                await context.Persisted;
+                await context.PersistAsync();
                 _ = appended.Value;
             };
             EntitiesResult<PwTicket> closed = await TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [2, 1], null, new ActionOptions(), Token));
@@ -598,18 +818,25 @@ namespace Tellma.Core.Tests.Crud.Writes
         }
 
         [Fact]
-        public async Task A_proven_commit_raises_the_failure_of_a_method_answering_a_value_of_its_own_and_an_unproven_one_asks_the_caller_to_reload()
+        public async Task A_proven_commit_says_the_result_of_a_method_answering_a_value_of_its_own_is_lost_and_an_unproven_one_asks_the_caller_to_reload()
         {
             FailPersist(new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), CommitVerdict.Committed));
             _hooks.Count = async context =>
             {
                 BatchResult<RawResult> appended = context.Batch.Sql($"SELECT {"counted"};", SqlOptions.None);
-                await context.Persisted;
+                await context.PersistAsync();
                 return appended.Value.ResultSets.Count;
             };
 
-            // --- The method has no value to answer with once it failed ---
-            _ = await Assert.ThrowsAsync<InvalidOperationException>(
+            // --- The method has no value to answer with once it failed, and the action committed ---
+            CommittedResultLostException lost = await Assert.ThrowsAsync<CommittedResultLostException>(
+                () => TicketsAsync(tickets => tickets.ExecuteActionAsync<int>(PipelineWriteModel.Count, [1], null, new ActionOptions(), Token)));
+            _ = Assert.IsType<InvalidOperationException>(lost.InnerException);
+            _ = Assert.Single(_hooks.Outcomes);
+
+            // --- The same method whose commit nothing proved: the outcome is unknown, never a lost result ---
+            FailPersist(new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), CommitVerdict.Unknown));
+            _ = await Assert.ThrowsAsync<DependencyUnavailableException>(
                 () => TicketsAsync(tickets => tickets.ExecuteActionAsync<int>(PipelineWriteModel.Count, [1], null, new ActionOptions(), Token)));
             _ = Assert.Single(_hooks.Outcomes);
 
@@ -640,7 +867,7 @@ namespace Tellma.Core.Tests.Crud.Writes
                 SqlIdentifier users = context.Batch.Tvp<IdList>([new() { Id = 7 }]);
                 BatchResult<RawResult> appended = context.Batch.Sql($"SELECT [Id] FROM {users};", new SqlOptions(userIds: users));
                 context.Update(new Dictionary<string, object?> { [nameof(PwTicket.Name)] = "closed" });
-                await context.Persisted;
+                await context.PersistAsync();
                 read = appended.Value;
             };
             int contributed = 0;

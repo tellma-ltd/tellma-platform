@@ -25,7 +25,7 @@ namespace Tellma.Core.Crud.Enlistment
     /// <param name="operation">The <c>crud.operation</c> the write runs as, such as <c>save</c>.</param>
     /// <param name="confirmations">The operation's confirmation frame.</param>
     /// <param name="source">Who the write is recorded as coming from.</param>
-    /// <param name="composeGuard">Refuses an enlistment from a flow that may compose no more, such as an action's task that read Persisted; null when none does.</param>
+    /// <param name="composeGuard">Refuses an enlistment from a flow that may compose no more, such as an action's task that awaits its persist; null when none does.</param>
     /// <param name="action">The entity action the write runs, which names the frame's operation; null for a save or a delete.</param>
     internal sealed class PipelineFrame(
         SaveOperation services,

@@ -53,6 +53,8 @@ namespace Tellma.Core.Jobs
         // timeout surfaces as one too, and mapping it to a release would requeue the job at once
         // with its attempt uncounted, for ever. And once the host is stopping, anything the handler
         // throws is the stop's echo (a lost connection, an ambiguous commit), so it ends the same way.
+        // A handler's own verdict stands even then, and so does an action's proven commit whose result
+        // was lost: the items fail rather than run again what committed.
         /// <summary>Classifies what an invocation threw.</summary>
         /// <param name="exception">What the handler threw; null when it returned.</param>
         /// <param name="cancelled">Whether a token the worker handed the invocation was cancelled: an item's, the batch's or the scope's.</param>
@@ -64,6 +66,7 @@ namespace Tellma.Core.Jobs
             {
                 null => Returned,
                 JobFailedException failed => new(JobEndingKind.Failed, new JobOutcomeError(failed.Error.Code, failed.ArgumentsJson, null), null, failed),
+                CommittedResultLostException => new(JobEndingKind.Failed, new JobOutcomeError(JobErrorCodes.CommittedResultLost, null, null), null, exception),
                 ValidationException invalid => Invalid(invalid),
                 ConfirmationRequiredException required => new(JobEndingKind.ConfirmationRequired, null, required.Requests, required),
                 OperationCanceledException when cancelled || hostStopping => new(JobEndingKind.Cancelled, null, null, exception),

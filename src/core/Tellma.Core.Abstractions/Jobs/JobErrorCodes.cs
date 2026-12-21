@@ -21,6 +21,13 @@ namespace Tellma.Core.Abstractions.Jobs
         /// </summary>
         public const string Internal = "Jobs.Internal";
 
+        /// <summary>
+        ///     An action the handler ran is known to have committed, and its result was lost; the job is
+        ///     not retried, since a new attempt would run the action again. The error carries no
+        ///     arguments, and its trace id finds the logged exception.
+        /// </summary>
+        public const string CommittedResultLost = "Jobs.CommittedResultLost";
+
         /// <summary>The job was stopped: a cancel was requested, or retention stopped a job that waited too long.</summary>
         public const string Cancelled = "Jobs.Cancelled";
 

@@ -1152,6 +1152,34 @@ describe("the details page's record actions", () => {
       expect(calls('customers/archive')[0]!.body).toEqual({ ids: [5] });
     });
 
+    it('reads the record again over a commit whose result was lost, at once or from a dialog, and presents it with no retry', async () => {
+      await start();
+      const page = await openCustomer(5);
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+      const stale = vi.spyOn(TestBed.inject(TmPageState), 'markStale');
+      const lost = new TmApiError({ kind: 'server', status: 500, code: 'committed-result-lost' });
+      const fail = (): never => {
+        throw lost;
+      };
+      rig.api.respond('customers/run-now', fail);
+      rig.api.respond('customers/invite', fail);
+
+      // --- At once ---
+      await (await page.openActions()).clickItem('Run now');
+      await tmSettleUntil(() => present.mock.calls.length === 1 && calls('customers/get').length === 2 && !actionsDisabled(), 'the failure shows over a new read');
+      expect(present).toHaveBeenCalledWith(lost, { kind: 'action', entity: 'acme.Customer' });
+      expect(stale).toHaveBeenCalledWith({ tenantId: 17, entity: 'acme.Customer' });
+
+      // --- From a dialog, which closes first ---
+      await (await page.openActions()).clickItem('Invite');
+      await tmSettleUntil(() => invite !== null, 'the declared dialog opens');
+      expect(await invite!.run({ message: 'Hi' })).toBeNull();
+      await tmSettleUntil(() => present.mock.calls.length === 2 && calls('customers/get').length === 3, 'the failure shows over a new read');
+      expect(modals()).toEqual([]);
+      expect(telemetry('tm.details.action').map((event) => event['outcome'])).toEqual(['error', 'error']);
+    });
+
     it('toasts the job an action started, with the lists marked stale', async () => {
       await start();
       const page = await openCustomer(5);

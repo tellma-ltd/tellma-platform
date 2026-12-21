@@ -337,7 +337,7 @@ namespace Tellma.Core.Crud.Validation
                 if (participant.Leaving)
                 {
                     stray = new InvalidOperationException(
-                        $"LoadAsync was awaited by the task '{participant.Name}' after it left the validation rounds to wait for the persist. Await every load before reading Persisted.");
+                        $"LoadAsync was awaited by the task '{participant.Name}' after it left the validation rounds to wait for the persist. Await every load before awaiting PersistAsync.");
                     _lateFailure ??= stray;
                 }
                 else if (participant.State == ParticipantState.Completed || _finished)
@@ -392,7 +392,7 @@ namespace Tellma.Core.Crud.Validation
                 if (participant.Leaving)
                 {
                     stray = new InvalidOperationException(
-                        $"The task '{participant.Name}' awaited the action's validation after it left the validation rounds to wait for the persist. Await the validation before reading Persisted.");
+                        $"The task '{participant.Name}' awaited the action's validation after it left the validation rounds to wait for the persist. Await the validation before awaiting PersistAsync.");
                     _lateFailure ??= stray;
                 }
                 else if (participant.State == ParticipantState.Completed || _finished)

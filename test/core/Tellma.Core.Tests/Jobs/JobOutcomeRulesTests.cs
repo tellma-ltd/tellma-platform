@@ -67,6 +67,18 @@ namespace Tellma.Core.Tests.Jobs
             Assert.Equal(JobEndingKind.Failed, JobEnding.Of(new JobFailedException(new JobError("Acme.Closed")), cancelled: false, hostStopping: true).Kind);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void An_action_that_committed_and_lost_its_result_fails_the_job_rather_than_run_again(bool hostStopping)
+        {
+            var lost = JobEnding.Of(new CommittedResultLostException(new InvalidOperationException("The read failed.")), cancelled: false, hostStopping);
+
+            Assert.Equal(JobEndingKind.Failed, lost.Kind);
+            JobOutcome outcome = Decide(Item(), lost);
+            Assert.Equal((JobOutcomeKind.Failed, JobErrorCodes.CommittedResultLost, TraceId), (outcome.Kind, outcome.ErrorCode, outcome.ErrorTraceId));
+        }
+
         [Fact]
         public void A_validation_failure_records_its_first_error_with_its_arguments()
         {

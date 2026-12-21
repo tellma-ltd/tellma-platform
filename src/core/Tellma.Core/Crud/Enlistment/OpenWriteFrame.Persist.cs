@@ -84,10 +84,10 @@ namespace Tellma.Core.Crud.Enlistment
             _rounds.Close(complete: true);
             ValidationOutcome.Raise(staleStamp: null, _errors, _confirmations!);
 
-            // --- Nothing enlisted and no statement of the work's own: nothing to send, and no stamp
-            // but the frame's clock; else the groups, on the job's batch or one of their own ---
+            // --- Nothing enlisted and no statement of the work's own: nothing to send, and so no
+            // stamp; else the groups, on the job's batch or one of their own ---
             return _rounds.Groups.Count == 0 && !HasStatements
-                ? new EnlistmentOutcome(_services.Time.GetUtcNow(), _run.Tags(committed: null), UserVersionTags: null)
+                ? new EnlistmentOutcome(Stamp: null, _run.Tags(committed: null), UserVersionTags: null)
                 : _completion is IDataBatch completion
                     ? await AppendAsync(completion).ConfigureAwait(false)
                     : await SendAsync().ConfigureAwait(false);
@@ -140,7 +140,7 @@ namespace Tellma.Core.Crud.Enlistment
         }
 
         /// <summary>Sends every group in one persist batch, then runs their post-commit phase.</summary>
-        /// <returns>The batch's stamp and the version tags after its bumps.</returns>
+        /// <returns>The batch's stamp, when one is known, and the version tags after its bumps.</returns>
         /// <exception cref="Abstractions.Tenancy.TenantUnavailableException">The tenant's state admits no persist.</exception>
         private async Task<EnlistmentOutcome> SendAsync()
         {
@@ -176,23 +176,25 @@ namespace Tellma.Core.Crud.Enlistment
                 throw;
             }
 
-            // --- The commit: each group's post-commit phase, in the order the batch composed them ---
+            // --- The commit, which a failure of the work after it no longer undoes: each group's
+            // post-commit phase, in the order the batch composed them ---
+            _committed = true;
             _services.Accessor.Current.ApplyCultures();
             await AfterGroupsCommitAsync(outcome).ConfigureAwait(false);
 
             // --- The stamp a save statement of the batch reported. A batch of deletes alone stamped no
-            // row, and a commit whose response was lost reported none: the frame's clock stands in,
-            // as the outcome's contract says, never mistaken for a stored stamp ---
-            DateTimeOffset stamp = Rounds.Groups.Select(static group => group.Stamp).FirstOrDefault(static stamp => stamp is not null) ?? _services.Time.GetUtcNow();
+            // row, and a commit whose response was lost reported none: the outcome then has none,
+            // since a clock reading would pass for a concurrency token no stored row carries ---
+            DateTimeOffset? stamp = Rounds.Groups.Select(static group => group.Stamp).FirstOrDefault(static stamp => stamp is not null);
             return new EnlistmentOutcome(stamp, _run.Tags(outcome), outcome?.UserVersionTags);
         }
 
         // Spec 0015 §13.3 and spec 0020 §3.1: the job's completion batch carries the outcomes first,
         // then the groups, and commits only while the lease holds. The batch's stamp is not known
-        // until the worker sent it, so the outcome is the frame's own clock and the tags it last saw.
+        // until the worker sent it, so the outcome has none, beside the tags the frame last saw.
         /// <summary>Appends every group to a job's completion batch.</summary>
         /// <param name="completion">The completion batch.</param>
-        /// <returns>The provisional outcome: the frame's clock, and the tenant's last-seen tags.</returns>
+        /// <returns>The provisional outcome: no stamp, and the tenant's last-seen tags.</returns>
         private async Task<EnlistmentOutcome> AppendAsync(IDataBatch completion)
         {
             // The worker composes the batch for the run-as user; the groups ask no grant of their own.
@@ -213,7 +215,7 @@ namespace Tellma.Core.Crud.Enlistment
                 completion.Limits = limits;
             }
 
-            return new EnlistmentOutcome(_services.Time.GetUtcNow(), _run.Tags(committed: null), UserVersionTags: null);
+            return new EnlistmentOutcome(Stamp: null, _run.Tags(committed: null), UserVersionTags: null);
         }
 
         /// <summary>Composes the persist batch: every group, on the first entry live and on a re-entry recomposed and replayed.</summary>

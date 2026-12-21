@@ -1948,33 +1948,39 @@ no row and every id is not found.
   batch exists: its table-valued parameters and declared tables are named by the recording
   (`ReservedSqlNames.RecordingPrefix`, `@tm_rec<n>_…`) and keep those names wherever the recording
   lands, one recording's per batch, while an append that answers at once from its batch (a raw save or delete, a cache read) is
-  `InvalidOperationException`. `ActionContext.Persisted` holds the method until the persist
-  committed and then answers what its appends read: the task that read it leaves the rounds once
-  the thread leaves the reading flow's context, and from the read on it composes nothing (a load,
-  a save, an update or an append is `InvalidOperationException`, and one raised before the flow
-  stops running fails the rounds, so nothing is sent). Every such refusal is recorded on the run,
-  whichever flow raised it: one recorded before the persist is sent abandons the action, and one
-  recorded after it (a flow that awaited something else before composing) is logged
-  (`ActionComposedAfterPersisted`) and raised once the action committed, for every action. A read
-  of `Persisted` during the rounds from a flow that carries no task's context is refused, and a
+  `InvalidOperationException`. `await context.PersistAsync()` holds the method until the persist
+  committed, after which its appends answer what they read. Only the suspension on that await tells
+  the pipeline the task has finished composing: calling `PersistAsync()`, or holding its awaitable
+  while another system answers, signals nothing, so what the flow then writes or reports belongs to
+  the action. The waiting task leaves the rounds once the thread leaves its flows' context, and from
+  the suspension on it composes nothing: a load, a save, an update or an append from another of its
+  flows, such as a method running beside a child flow that waits, is `InvalidOperationException`,
+  and one raised before the thread leaves fails the rounds, so nothing is sent. Every such refusal
+  is recorded on the run, whichever flow raised it: one recorded before the persist is sent abandons
+  the action, and one recorded after it is logged (`ActionComposedAfterPersisted`) and raised once
+  the action committed, for every action. Awaiting it during the rounds from a flow that carries no
+  task's context is refused, and a
   released flow faulted with several exceptions abandons the action with the first it holds. The hook's and
   the components' released flows are awaited after the commit, as the method is, and a failure of
   theirs then is logged (`ActionTaskFailedAfterCommit`). When the action fails instead, every released
   flow, the method's included, resumes with the failure and is awaited before the action raises
   it, so work a flow does on the failure (undoing a remote call) finishes inside the operation and
   its scope; the action's failure is raised whatever the flows threw. A `PartialFailure` the method throws is
-  rethrown once its persist committed. Any other failure of the method after the commit is raised
-  only when the method answers a value of its own; otherwise it is logged
-  (`ActionMethodFailedAfterCommit`) and the action answers its ids. The outcome's stamp is the one the rows `Save` marked carry, else the
-  clock at the commit. A re-entered persist re-runs the hooks and components in memory under round
-  trip 1's verdicts and replays the recordings; the method is never re-invoked.
+  rethrown once its persist committed. Any other failure of the method after the commit is logged
+  (`ActionMethodFailedAfterCommit`) and the action answers its ids; a method answering a value of
+  its own has no other answer, so the caller gets a `CommittedResultLostException`, which wraps the
+  failure and which nothing retries, whatever the failure was (`CommittedResultLost` logs it). Only
+  the caller's own cancellation is raised as it is. The outcome's stamp is the one the rows `Save`
+  marked carry, else null, as a delete's always is. A re-entered persist re-runs the hooks and
+  components in memory under round trip 1's verdicts and replays the recordings; the method is never
+  re-invoked.
 - **A commit whose response was lost**: one the executor's probe proved answers a delete with the
   rows it was asked to delete and an action with its ids (and, when asked, the rows read back by a
   plain read). A failure of that read is logged (`ProvenCommitReadFailed`), and one of a method
   reading a result the lost batch never answered is treated as any failure after a commit; neither
-  answers the committed write with an error a caller might retry, except that a method answering a
-  value of its own has none to give, so its failure is raised. Any other ambiguous end is `DependencyUnavailableException`
-  (`database`, one second).
+  answers the committed write with an error a caller might retry: a method answering a value of its
+  own has none to give, so its caller gets a `CommittedResultLostException`. Any other ambiguous end
+  is `DependencyUnavailableException` (`database`, one second).
 
 ### Write frames and enlisted writes
 
@@ -2039,23 +2045,26 @@ tenant, in a job that runs on one and in a provisioning step, refused in any oth
   and sends every group in one persist batch (none enlisted: no round trip). Every composition of
   that batch decides an API action's securable again for the user it is composed for, so a
   re-entry for a caller who lost it is `ForbiddenException` (`NoGrant`) and nothing commits. Its
-  outcome's stamp is the one the batch's saves stamped; a batch that saved no row, a commit whose
-  response was lost and a job's frame report the frame's clock instead, which no stored row
-  carries. Work that returns with groups it never persisted is `InvalidOperationException`, and
-  nothing is sent. A job's frame
+  outcome's stamp is the one the batch's saves stamped; null for a batch that saved no row, for a
+  commit whose response was lost and for a job's frame, never a clock reading. Work that returns
+  with groups it never persisted is `InvalidOperationException`, and nothing is sent. A job's frame
   appends its groups to the completion batch the worker composes, after the outcome statement, and
-  runs their post-commit phase once the worker reports the commit. A provisioning step runs inside
-  a frame of its own, opened by `IProvisioningFrameOpener` around the step's creation and run.
-  The platform's own work may add raw, declared-write statements to an open frame through the
-  internal `IOpenWriteStatements.OnPersist` (the injected host implements it): the batch carries
-  them after every group, under the caller's authority and ahead of the access guards, recorded on
-  its first composition and replayed on a re-entry, as a front-door save's `OnPersist` is.
+  runs their post-commit phase once the worker reports the commit. A provisioning step runs inside a
+  frame of its own, opened by `IProvisioningFrameOpener` around the step's creation and run. The
+  platform's own work may add raw, declared-write statements to an open frame through the internal
+  `IOpenWriteStatements.OnPersist` (the injected host implements it): the batch carries them after
+  every group, under the caller's authority and ahead of the access guards, recorded on its first
+  composition and replayed on a re-entry, as a front-door save's `OnPersist` is.
 - **`IApiActionInvoker`** accepts only the registry's own `ApiActionDescriptor` instance, resolves
   the handler for each request, requires the action's securable (or, for a member-only action, a
   connected member; the system scope passes), walks the body's annotations at the body's own member
   paths (no body where one is declared is `BadRequestException`), names the scope's operation after
   the action, and runs the method inside the action's open frame through every
-  `IApiActionInterceptor`, the first registered outermost.
+  `IApiActionInterceptor`, the first registered outermost. A failure of the method or an interceptor
+  after the frame's own persist committed is a `CommittedResultLostException` that wraps it, except
+  a `PartialFailure`, the caller's own cancellation, and the failure of a method whose late write the
+  frame refused. A batch the method commits on its own is not the frame's, and a failure after one is
+  raised as it is.
 - **Stack table ownership.** `StackTableOwners` maps every root and child table of every stack to
   it, for the batch's append-time check: a statement appended through `IDataBatch`'s public members
   whose declared writes include a stack's table outside the appender's authority is

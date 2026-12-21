@@ -109,7 +109,7 @@ namespace Tellma.Core.Users
             }
 
             // --- Phase 4: the commit, then the statement's mismatches ---
-            await context.Persisted.ConfigureAwait(false);
+            await context.PersistAsync().ConfigureAwait(false);
             HashSet<int> mismatched = written is null ? [] : Mismatched(written.Value);
 
             // --- The membership hints of the users who gained a subject (post-commit, best effort) ---
