@@ -37,7 +37,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/tenant-state.ts  # the state tests' tenant, and its state set through the Migrator as an operator would
 ├── support/tenant-languages.ts # the languages tests' tenants, one per project, whose content languages their flows alone change
 ├── support/tenant-imports.ts # the imports tests' tenants, one per project, which alone hold their flows' ten thousand customers
-├── support/workbook.ts      # writes a one-sheet workbook of plain cells, as the import flows' large files are
+├── support/workbook.ts      # writes a one-sheet workbook of plain cells, as the import flows' large files are, and reads a downloaded one's text
 ├── support/reports.ts       # the report pages' and the studio's texts, parts, saves, drags, menus, runs and telemetry
 ├── support/dashboards.ts    # the dashboard pages' texts, parts and editor; saved dashboards; tile runs held, failed and recorded
 ├── smoke/                   # the smoke's flow and the tenant it provisions

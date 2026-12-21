@@ -77,7 +77,7 @@ function page(over: Partial<ɵTmSearchPage> = {}): ɵTmSearchPage {
   const held = over.result ?? result(under);
   const shown: TmSearchShown = { form: under.tree, rows: [row(1), row(2)], matches: [], context: new Set(), set: held.set };
   return {
-    entity: 'gl.Center',
+    entity: 'test.Center',
     query: { q: 'jed' },
     canonical: CANONICAL,
     key: held.key,

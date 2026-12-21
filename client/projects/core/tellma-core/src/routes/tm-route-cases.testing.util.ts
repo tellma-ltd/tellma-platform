@@ -70,7 +70,7 @@ export const TM_ROUTE_CASES: readonly TmRouteCase[] = [
     routed: host('search', { segment: 'sales-invoice-lines' }, 'list'),
     described: tenant('list', '/list/sales-invoice-lines', { entity: 'acme.SalesInvoiceLine' }),
   },
-  { url: '/17/list/centers', routed: host('search', { segment: 'centers' }, 'list'), described: tenant('list', '/list/centers', { entity: 'gl.Center' }) },
+  { url: '/17/list/centers', routed: host('search', { segment: 'centers' }, 'list'), described: tenant('list', '/list/centers', { entity: 'test.Center' }) },
   {
     url: '/17/reports/acme-credit-exposure',
     routed: host('report', { key: 'acme-credit-exposure' }),
@@ -83,12 +83,12 @@ export const TM_ROUTE_CASES: readonly TmRouteCase[] = [
   { url: '/17/approvals', routed: host('custom'), described: tenant('page', '/approvals', { securable: ['acme.Approval', 'Read'] }) },
 
   // --- The entity routes ---
-  { url: '/17/centers', routed: host('search', { segment: 'centers' }, 'search'), described: tenant('search', '/centers', { entity: 'gl.Center' }) },
-  { url: '/17/centers/new', routed: host('details', { segment: 'centers' }, 'create'), described: tenant('create', '/centers/new', { entity: 'gl.Center' }) },
+  { url: '/17/centers', routed: host('search', { segment: 'centers' }, 'search'), described: tenant('search', '/centers', { entity: 'test.Center' }) },
+  { url: '/17/centers/new', routed: host('details', { segment: 'centers' }, 'create'), described: tenant('create', '/centers/new', { entity: 'test.Center' }) },
   {
     url: '/17/centers/5',
     routed: host('details', { segment: 'centers', id: '5' }, 'details'),
-    described: tenant('details', '/centers/:id', { entity: 'gl.Center', id: 5 }),
+    described: tenant('details', '/centers/:id', { entity: 'test.Center', id: 5 }),
   },
   {
     url: '/17/customers/9',

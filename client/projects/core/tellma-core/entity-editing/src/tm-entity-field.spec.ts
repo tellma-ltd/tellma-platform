@@ -61,10 +61,10 @@ let start: { centerId: TmId | null; centerIds: readonly TmId[]; disable: boolean
   imports: [FormField, TmFormField, TmEntityField, TmEntityMultiField],
   template: `
     <tm-form-field label="Center" data-testid="center">
-      <tm-entity-field entity="gl.Center" [formField]="form.centerId" />
+      <tm-entity-field entity="test.Center" [formField]="form.centerId" />
     </tm-form-field>
     <tm-form-field label="Centers" data-testid="centers">
-      <tm-entity-multi-field entity="gl.Center" [formField]="form.centerIds" [maxItems]="maxItems()" />
+      <tm-entity-multi-field entity="test.Center" [formField]="form.centerIds" [maxItems]="maxItems()" />
     </tm-form-field>
     <div data-testid="currency">
       <tm-entity-field entity="acme.Currency" aria-label="Currency" [(value)]="currencyId" />
@@ -188,7 +188,7 @@ describe('TmEntityField', () => {
     const field = await (await within(loader, 'center')).getHarness(TmEntityFieldHarness);
     // The read flushes on a frame and its code is in the entity model's chunk,
     // which each read loads first; the picker then shows the name.
-    await tmSettleUntil(() => rig.names.label('gl.Center', 3)() !== null, 'the chosen center is named');
+    await tmSettleUntil(() => rig.names.label('test.Center', 3)() !== null, 'the chosen center is named');
     await settle(fixture);
     expect(await field.getText()).toBe('C');
   });
@@ -264,7 +264,7 @@ describe('TmEntityField', () => {
 
   it('is read-only with the chosen row’s name where the user may not search the entity', async () => {
     const { loader, rig, fixture } = await startHost({}, { centerId: 3 });
-    rig.names.remember('gl.Center', [{ id: 3, code: 'C' }]);
+    rig.names.remember('test.Center', [{ id: 3, code: 'C' }]);
     await settle(fixture);
     const field = await (await within(loader, 'center')).getHarness(TmEntityFieldHarness);
     expect(await field.isReadonly()).toBe(true);
@@ -314,7 +314,7 @@ describe('TmEntityMultiField', () => {
 
   it('is read-only with its rows’ names where the user may not search the entity', async () => {
     const { loader, rig, fixture } = await startHost({}, { centerIds: [1, 2] });
-    rig.names.remember('gl.Center', [
+    rig.names.remember('test.Center', [
       { id: 1, code: 'A' },
       { id: 2, code: 'B' },
     ]);

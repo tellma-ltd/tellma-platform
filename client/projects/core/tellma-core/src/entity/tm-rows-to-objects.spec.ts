@@ -39,7 +39,7 @@ describe('tmRowsToObjects', () => {
   it('nests each path by the JSON names of its segments and skips expression columns', async () => {
     const { entities } = await tmEntityRig({ languages: 2 });
 
-    expect(tmRowsToObjects(entities.get('gl.Center'), CENTERS)).toEqual([
+    expect(tmRowsToObjects(entities.get('test.Center'), CENTERS)).toEqual([
       { id: 5, code: 'E-01', parent: { id: 1, code: 'R-1', manager: { name2: 'فرح' } } },
       { id: 6, code: 'E-02', parent: { id: null, code: null, manager: { name2: null } } },
     ]);
@@ -47,7 +47,7 @@ describe('tmRowsToObjects', () => {
 
   it('reads the wire names from the metadata, not the convention', async () => {
     const { entities } = await tmEntityRig();
-    const center = entities.get('gl.Center');
+    const center = entities.get('test.Center');
     // A descriptor whose navigation's wire name breaks the convention.
     // The descriptor is frozen, so the override is defined on a derived object.
     const renamed = Object.create(center, {

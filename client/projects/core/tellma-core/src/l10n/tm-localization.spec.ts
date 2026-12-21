@@ -157,7 +157,7 @@ function config(options: ConfigOptions = {}): TmAppConfig {
             Problem_forbidden: "You don't have permission for that",
             Problem_forbidden_Detail: 'You need {permission}.',
             Tree_Cycle: '{property} would make a cycle.',
-            Gl_Center_Parent: 'Parent',
+            Test_Center_Parent: 'Parent',
             Due: 'Due {d, date, long}',
             Named: 'Named {name}',
             Name: 'Name',
@@ -167,7 +167,7 @@ function config(options: ConfigOptions = {}): TmAppConfig {
           Promise.resolve({
             Distribution_DisplayName: 'أكمي',
             Problem_forbidden: 'ليست لديك صلاحية لذلك',
-            Gl_Center_Parent: 'الأصل',
+            Test_Center_Parent: 'الأصل',
           }),
       },
     },
@@ -855,7 +855,7 @@ describe('TmServerText', () => {
     const text = TestBed.inject(TmServerText);
     const item = { code: 'Tree.Cycle', message: 'server', arguments: { property: 'parent' } } as TmProblemError;
 
-    expect(text.error(item, 'gl.Center')()).toBe('Parent would make a cycle.');
+    expect(text.error(item, 'test.Center')()).toBe('Parent would make a cycle.');
     expect(text.error({ code: 'Nowhere.Code', message: 'The server says so.' } as TmProblemError)()).toBe('The server says so.');
   });
 

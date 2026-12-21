@@ -225,7 +225,7 @@ function listContext(rows: string | null, state: TmJson = {}): TmPageContextSnap
     kind: 'search',
     routeTemplate: '/:t/centers',
     overlay: false,
-    entity: 'gl.Center',
+    entity: 'test.Center',
     title: 'Centers',
     status: 'ready',
     state,

@@ -29,8 +29,9 @@ import { SHELL_TEXT, openSessionMenu, shownFrame, watchFrame } from '../support/
 
 // The session flows (spec 0024 §13): what an expiry deletes, a changed user,
 // the other tabs on a new session, another user signing in from the
-// session-ended dialog, and a sign-out across three tabs. The flows that need
-// a later spec's surfaces are listed at the end as pending.
+// session-ended dialog, and a sign-out across three tabs. The flows that end
+// the identity session, signed out elsewhere among them, are
+// session-sign-out.spec.ts's, with the session tester.
 
 /** The busy overlay while it shows. */
 const ACTIVE_OVERLAY = '.tm-busy-overlay--active';
@@ -302,8 +303,7 @@ test.describe('session', () => {
     release();
   });
 
-  // The step-up save and the sign-outs that meet a save or a dirty tab are
-  // session-sign-out.spec.ts's, with the session tester.
-  // --- Pending: signed out elsewhere needs the hub's sign-out message (spec 0025) ---
-  test.fixme('signed out elsewhere: the sign-out reaches every tab', async () => {});
+  // The step-up save, the sign-outs that meet a save or a dirty tab, and a
+  // sign-out elsewhere reaching every tab are session-sign-out.spec.ts's,
+  // with the session tester: each ends the identity session.
 });

@@ -162,7 +162,7 @@ describe('search request', () => {
     });
 
     it('load a browse tree in one unpaged call: the roots and the remembered expansion’s children', () => {
-      const setting = tmSearchTestSetting('gl.Center', CENTERS);
+      const setting = tmSearchTestSetting('test.Center', CENTERS);
       const request = requestAt(setting, '/17/centers', [12, 40, 41]);
       expect(request.tree).toBe('browse');
       expect(request.route).toBe('centers/get-by-parent-ids');
@@ -179,13 +179,13 @@ describe('search request', () => {
     });
 
     it('send the newest remembered nodes within the entity’s limit', () => {
-      const setting = tmSearchTestSetting('gl.Center', CENTERS);
+      const setting = tmSearchTestSetting('test.Center', CENTERS);
       const limited = { ...setting, descriptor: { ...setting.descriptor, limits: { ...setting.descriptor.limits, maxIds: 2 } } };
       expect(requestAt(limited, '/17/centers', [12, 40, 41]).body['parentIds']).toEqual([40, 41]);
     });
 
     it('read a search tree’s matches with their ancestors, and a list flat', () => {
-      const setting = tmSearchTestSetting('gl.Center', CENTERS);
+      const setting = tmSearchTestSetting('test.Center', CENTERS);
       for (const url of ['/17/centers?q=jed', '/17/centers?f.Code=eq:A', '/17/centers?order=Name']) {
         const request = requestAt(setting, url);
         expect(request.tree, url).toBe(url.endsWith('order=Name') ? 'browse' : 'search');
@@ -197,13 +197,13 @@ describe('search request', () => {
       expect(list.tree).toBeNull();
       expect(list.body['includeAncestors']).toBeUndefined();
       // A picker's fixed leaf makes a search tree.
-      const picker = tmSearchTestSetting('gl.Center', CENTERS, { mode: 'picker', fixedLeaves: ['IsActive = true'] });
+      const picker = tmSearchTestSetting('test.Center', CENTERS, { mode: 'picker', fixedLeaves: ['IsActive = true'] });
       const state = tmSearchResolve(picker, {}).state;
       expect(tmSearchRequest(picker, state, tmSearchPlan(picker, state)).tree).toBe('search');
     });
 
     it('select the tree keys and the tile’s paths beside the shown columns, never as columns', () => {
-      const setting = tmSearchTestSetting('gl.Center', CENTERS);
+      const setting = tmSearchTestSetting('test.Center', CENTERS);
       const state = tmSearchResolve(setting, {}).state;
       const plan = tmSearchPlan(setting, state);
       expect(plan.columns.map((column) => column.key)).toEqual(['Code', 'Name']);

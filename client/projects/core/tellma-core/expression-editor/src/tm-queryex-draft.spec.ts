@@ -163,7 +163,7 @@ describe('injectTmQueryexDraft', () => {
     await checked();
 
     // Each change of what the check is made against drops the answer before the next check.
-    root.set('gl.Center');
+    root.set('test.Center');
     dropped();
     await checked();
     aggregate.set(true);

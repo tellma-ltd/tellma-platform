@@ -117,7 +117,7 @@ const ENGLISH: Readonly<Record<string, string>> = {
   Code: 'Code',
   Name: 'Name',
   Parent: 'Parent',
-  Gl_CustomerType_Retail: 'Retail',
+  Test_CustomerType_Retail: 'Retail',
   SettingCategory_general: 'General',
   SettingCategory_invoicing: 'Invoicing',
   SettingCategory_sales: 'Sales',
@@ -178,7 +178,7 @@ export interface TmEntityRigOptions {
   /** Whether `acme.Currency` has a details page, which its related values then link to; it has none when omitted. */
   readonly currencyDetails?: boolean;
   /** The picker options each declared entity declares; none when omitted. */
-  readonly pickers?: Partial<Readonly<Record<'acme.Customer' | 'gl.Center' | 'acme.Currency', TmPickerDeclaration<string>>>>;
+  readonly pickers?: Partial<Readonly<Record<'acme.Customer' | 'test.Center' | 'acme.Currency', TmPickerDeclaration<string>>>>;
   /** The actions `acme.Customer` declares; `set-credit-limit` as a button when omitted. */
   readonly actions?: readonly TmEntityActionDeclaration<'acme.Customer'>[];
   /** What else `acme.Customer` declares, such as its search page's columns, order and page actions; nothing when omitted. */
@@ -310,7 +310,7 @@ export async function tmEntityRig(options: TmEntityRigOptions = {}): Promise<TmE
                 actions: options.actions ?? [{ name: 'set-credit-limit', button: true }],
                 ...(pickers['acme.Customer'] && { picker: pickers['acme.Customer'] as never }),
               }),
-              tmEntity('gl.Center', { details: { page: tmLoadTestPage }, ...(pickers['gl.Center'] && { picker: pickers['gl.Center'] as never }) }),
+              tmEntity('test.Center', { details: { page: tmLoadTestPage }, ...(pickers['test.Center'] && { picker: pickers['test.Center'] as never }) }),
               tmEntity('acme.Currency', {
                 ...(options.currencyDetails && { details: { page: tmLoadTestPage } }),
                 ...(pickers['acme.Currency'] && { picker: pickers['acme.Currency'] as never }),

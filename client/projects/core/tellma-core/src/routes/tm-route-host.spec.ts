@@ -137,7 +137,7 @@ describe('the route host', () => {
   it("creates a reused route's page anew for another entity, though its code is in memory", async () => {
     // Both entities' search pages share the test page's code.
     const search = { search: tmLoadTestPage };
-    rig = await tmAppRig({ features: [tmFeature({ key: 'acme', entities: [tmEntity('gl.Center', search), tmEntity('acme.Customer', search)] })] });
+    rig = await tmAppRig({ features: [tmFeature({ key: 'acme', entities: [tmEntity('test.Center', search), tmEntity('acme.Customer', search)] })] });
     // The Entities chunk an entity route waits for, loaded first with no deadline: its first import is the slow part under load.
     await TestBed.inject(TmEntities).load();
     const harness = await tmNavigate('/17/centers');

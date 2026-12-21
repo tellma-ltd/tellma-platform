@@ -74,8 +74,8 @@ export type CoreUserKind = 'Individual' | 'System' | 'Service';
 /** The values of the enum `core.UserState`, as the wire spells them. */
 export type CoreUserState = 'New' | 'Invited' | 'Joined';
 
-/** The values of the enum `gl.CenterType`, as the wire spells them. */
-export type GlCenterType = 'Abstract' | 'Service' | 'Sale';
+/** The values of the enum `test.CenterType`, as the wire spells them. */
+export type TestCenterType = 'Abstract' | 'Service' | 'Sale';
 
 /** A row of the entity `acme.Currency`, as the wire carries it. */
 export interface AcmeCurrency {
@@ -833,8 +833,8 @@ export interface CoreUserStamp {
   assignmentsSeenAt?: string | null;
 }
 
-/** A row of the entity `gl.Center`, as the wire carries it. */
-export interface GlCenter {
+/** A row of the entity `test.Center`, as the wire carries it. */
+export interface TestCenter {
   /** The property `Id`. */
   id: number;
   /** The property `CreatedAt`. */
@@ -858,7 +858,7 @@ export interface GlCenter {
   /** The property `Name`. */
   name: string;
   /** The property `CenterType`. */
-  centerType: GlCenterType;
+  centerType: TestCenterType;
   /** The property `ServedCustomerType`. */
   servedCustomerType?: AcmeCustomerType | null;
   /** The property `ManagerId`. */
@@ -916,8 +916,8 @@ declare module '@tellma/core' {
     'core.User': CoreUser;
     /** The entity `core.UserStamp`. */
     'core.UserStamp': CoreUserStamp;
-    /** The entity `gl.Center`. */
-    'gl.Center': GlCenter;
+    /** The entity `test.Center`. */
+    'test.Center': TestCenter;
   }
 
   /** The path shape of every entity of this distribution, by entity name. */
@@ -1090,11 +1090,11 @@ declare module '@tellma/core' {
       navigations: { User: 'core.User' };
       children: {};
     };
-    /** The path shape of the entity `gl.Center`. */
-    'gl.Center': {
+    /** The path shape of the entity `test.Center`. */
+    'test.Center': {
       scalars: 'Id' | 'CreatedAt' | 'CreatedById' | 'ModifiedAt' | 'ModifiedById' | 'ParentId' | 'SubtreeCount' | 'IsActive' | 'ActiveSubtreeCount' | 'Code' | 'Name' | 'CenterType' | 'ServedCustomerType' | 'ManagerId';
       groups: never;
-      navigations: { CreatedBy: 'core.User'; ModifiedBy: 'core.User'; Parent: 'gl.Center'; Manager: 'core.User' };
+      navigations: { CreatedBy: 'core.User'; ModifiedBy: 'core.User'; Parent: 'test.Center'; Manager: 'core.User' };
       children: {};
     };
   }

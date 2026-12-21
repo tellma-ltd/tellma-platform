@@ -69,8 +69,8 @@ describe('search state resolution', () => {
     });
 
     it('takes the whole query from a URL that carries any of it, its absent fields from the preferences, and the selection from the page state', () => {
-      const setting = tmSearchTestSetting('gl.Center', {}, { preferences: { columns: ['Code', 'Name', 'Parent'], view: {}, pageSize: 100 } });
-      const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/centers?f.CenterType=in:Service', snapshot('gl.Center', { q: 'jed' }, '/17/centers?q=jed')));
+      const setting = tmSearchTestSetting('test.Center', {}, { preferences: { columns: ['Code', 'Name', 'Parent'], view: {}, pageSize: 100 } });
+      const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/centers?f.CenterType=in:Service', snapshot('test.Center', { q: 'jed' }, '/17/centers?q=jed')));
       expect(resolved.source).toBe('url');
       // The selection restores from the page's snapshot whatever the query's source.
       expect(resolved.snapshot?.selection).toEqual([6]);
@@ -81,7 +81,7 @@ describe('search state resolution', () => {
     });
 
     it('takes a colleague’s link exactly, whatever the reader’s preference', () => {
-      const setting = tmSearchTestSetting('gl.Center', {}, { preferences: { columns: ['Name'], view: {}, pageSize: 50 } });
+      const setting = tmSearchTestSetting('test.Center', {}, { preferences: { columns: ['Name'], view: {}, pageSize: 50 } });
       const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/centers?q=jed&cols=Code,Name,Parent&page=2'));
       expect(resolved.state.query).toEqual({ q: 'jed', cols: ['Code', 'Name', 'Parent'], page: 2 });
       expect(resolved.state.columnsFrom).toBe('url');
@@ -99,8 +99,8 @@ describe('search state resolution', () => {
     });
 
     it('applies the page state’s snapshot whole when the URL carries no query state', () => {
-      const setting = tmSearchTestSetting('gl.Center', {}, { preferences: { columns: null, view: {}, pageSize: 100 } });
-      const saved = snapshot('gl.Center', { q: 'jed', page: 2 }, '/17/centers?q=jed&page=2');
+      const setting = tmSearchTestSetting('test.Center', {}, { preferences: { columns: null, view: {}, pageSize: 100 } });
+      const saved = snapshot('test.Center', { q: 'jed', page: 2 }, '/17/centers?q=jed&page=2');
       const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/centers?clone=5', saved));
       expect(resolved.source).toBe('page-state');
       expect(resolved.snapshot).toBe(saved);
@@ -110,9 +110,9 @@ describe('search state resolution', () => {
     });
 
     it('applies the view preference to a snapshot taken at another width, as a resize does', () => {
-      const setting = tmSearchTestSetting('gl.Center', {}, { width: 'narrow', preferences: { columns: null, view: { narrow: 'grid' }, pageSize: 50 } });
+      const setting = tmSearchTestSetting('test.Center', {}, { width: 'narrow', preferences: { columns: null, view: { narrow: 'grid' }, pageSize: 50 } });
       // Taken on a wide window, where grid was the default and left the query.
-      const saved = snapshot('gl.Center', { q: 'jed' }, '/17/centers?q=jed');
+      const saved = snapshot('test.Center', { q: 'jed' }, '/17/centers?q=jed');
       const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/centers', saved));
       expect(resolved.source).toBe('page-state');
       expect(resolved.state.query).toEqual({ q: 'jed', view: 'grid' });
@@ -120,9 +120,9 @@ describe('search state resolution', () => {
     });
 
     it('skips the page state on Back and Forward, so Back to a bare URL reaches the first page', () => {
-      const setting = tmSearchTestSetting('gl.Center');
+      const setting = tmSearchTestSetting('test.Center');
       // Page 2 pushed `?page=2`, and a row opened from it left this snapshot.
-      const saved = snapshot('gl.Center', { page: 2 }, '/17/centers?page=2');
+      const saved = snapshot('test.Center', { page: 2 }, '/17/centers?page=2');
       const back = tmSearchResolve(setting, { ...tmSearchTestOpening('/17/centers', saved), navigation: 'history' });
       expect(back.source).toBe('defaults');
       expect(back.state.query).toEqual({});
@@ -131,15 +131,15 @@ describe('search state resolution', () => {
       // A fresh opening of the same URL still takes the page state.
       expect(tmSearchResolve(setting, tmSearchTestOpening('/17/centers', saved)).state.query).toEqual({ page: 2 });
       // A snapshot that supersedes the URL still applies.
-      const moved = snapshot('gl.Center', { page: 3 }, '/17/centers?page=3', '/17/centers?page=2');
+      const moved = snapshot('test.Center', { page: 3 }, '/17/centers?page=3', '/17/centers?page=2');
       const superseded = tmSearchResolve(setting, { ...tmSearchTestOpening('/17/centers?page=2', moved), navigation: 'history' });
       expect(superseded.source).toBe('supersedes');
       expect(superseded.state.query).toEqual({ page: 3 });
     });
 
     it('applies a snapshot that supersedes the URL’s canonical query, and replaces the URL', () => {
-      const setting = tmSearchTestSetting('gl.Center');
-      const saved = snapshot('gl.Center', { q: 'jed', page: 3 }, '/17/centers?q=jed&page=3', '/17/centers?q=jed&page=2');
+      const setting = tmSearchTestSetting('test.Center');
+      const saved = snapshot('test.Center', { q: 'jed', page: 3 }, '/17/centers?q=jed&page=3', '/17/centers?q=jed&page=2');
       // The URL is the superseded state, its parameters in another order.
       const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/centers?page=2&q=jed', saved));
       expect(resolved.source).toBe('supersedes');
@@ -176,7 +176,7 @@ describe('search state resolution', () => {
     });
 
     it('ignores another entity’s snapshot', () => {
-      const resolved = tmSearchResolve(tmSearchTestSetting('gl.Center'), tmSearchTestOpening('/17/centers', snapshot('acme.Customer', { q: 'al' }, '/17/customers?q=al')));
+      const resolved = tmSearchResolve(tmSearchTestSetting('test.Center'), tmSearchTestOpening('/17/centers', snapshot('acme.Customer', { q: 'al' }, '/17/customers?q=al')));
       expect(resolved.source).toBe('defaults');
       expect(resolved.state.query).toEqual({});
     });
@@ -214,7 +214,7 @@ describe('search state resolution', () => {
 
     it('drops a column key that does not resolve from `cols`, `order` and `f.`, and reports it under the URL', async () => {
       const { telemetry } = await tmEntityRig(SYSTEM);
-      const setting = tmSearchTestSetting('gl.Center');
+      const setting = tmSearchTestSetting('test.Center');
       const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/centers?f.Nope=eq:1&order=Nope:desc&cols=Code,Nope,Name'));
       expect(resolved.state.query).toEqual({ cols: ['Code', 'Name'] });
       expect(resolved.canonical).toBe('/17/centers?cols=Code,Name');
@@ -227,8 +227,8 @@ describe('search state resolution', () => {
 
     it('reports a bad preference column once when the page state applies', async () => {
       const { telemetry } = await tmEntityRig(SYSTEM);
-      const setting = tmSearchTestSetting('gl.Center', {}, { preferences: { columns: ['Code', 'Nope'], view: {}, pageSize: 50 } });
-      const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/centers', snapshot('gl.Center', { q: 'jed' }, '/17/centers?q=jed')));
+      const setting = tmSearchTestSetting('test.Center', {}, { preferences: { columns: ['Code', 'Nope'], view: {}, pageSize: 50 } });
+      const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/centers', snapshot('test.Center', { q: 'jed' }, '/17/centers?q=jed')));
       expect(resolved.state.columns).toEqual(['Code']);
       expect(drops(telemetry)).toEqual([{ reason: 'unknown', source: 'preference' }]);
     });
@@ -292,7 +292,7 @@ describe('search state resolution', () => {
 
     it('writes column keys in their canonical case, and one filter per column', async () => {
       await tmEntityRig(SYSTEM);
-      const setting = tmSearchTestSetting('gl.Center');
+      const setting = tmSearchTestSetting('test.Center');
       const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/centers?f.code=eq:A&f.CODE=eq:B&order=parent:desc&cols=code,parent.code'));
       expect(resolved.state.query).toEqual({ columnFilters: { Code: 'eq:B' }, order: 'Parent:desc', cols: ['Code', 'Parent.Code'] });
       expect(resolved.canonical).toBe('/17/centers?f.Code=eq:B&order=Parent:desc&cols=Code,Parent.Code');
@@ -300,7 +300,7 @@ describe('search state resolution', () => {
 
     it('drops a page size the page does not offer and a page beyond the skip window, and cuts the text', async () => {
       await tmEntityRig(SYSTEM);
-      const setting = tmSearchTestSetting('gl.Center');
+      const setting = tmSearchTestSetting('test.Center');
       expect(tmSearchResolve(setting, tmSearchTestOpening('/17/centers?size=30&page=2')).state.query).toEqual({ page: 2 });
       expect(tmSearchResolve(setting, tmSearchTestOpening('/17/centers?size=200&page=500')).state.query).toEqual({ page: 500, size: 200 });
       expect(tmSearchResolve(setting, tmSearchTestOpening('/17/centers?size=200&page=501')).state.query).toEqual({ size: 200 });
@@ -330,14 +330,14 @@ describe('search state resolution', () => {
     });
 
     it('writes the view only when it differs from the width default', () => {
-      const wide = tmSearchTestSetting('gl.Center');
-      const narrow = tmSearchTestSetting('gl.Center', {}, { width: 'narrow' });
+      const wide = tmSearchTestSetting('test.Center');
+      const narrow = tmSearchTestSetting('test.Center', {}, { width: 'narrow' });
       expect(tmSearchResolve(wide, tmSearchTestOpening('/17/centers?view=grid')).canonical).toBe('/17/centers');
       expect(tmSearchResolve(wide, tmSearchTestOpening('/17/centers?view=tiles')).canonical).toBe('/17/centers?view=tiles');
       expect(tmSearchResolve(narrow, tmSearchTestOpening('/17/centers?view=tiles')).canonical).toBe('/17/centers');
       expect(tmSearchResolve(narrow, tmSearchTestOpening('/17/centers?view=grid')).canonical).toBe('/17/centers?view=grid');
       // The current class's preference half names the view.
-      const preferred = tmSearchTestSetting('gl.Center', {}, { width: 'narrow', preferences: { columns: null, view: { narrow: 'grid', wide: 'tiles' }, pageSize: 50 } });
+      const preferred = tmSearchTestSetting('test.Center', {}, { width: 'narrow', preferences: { columns: null, view: { narrow: 'grid', wide: 'tiles' }, pageSize: 50 } });
       expect(tmSearchResolve(preferred, tmSearchTestOpening('/17/centers')).canonical).toBe('/17/centers?view=grid');
     });
 
@@ -348,7 +348,7 @@ describe('search state resolution', () => {
     });
 
     it('takes the list choice from the preference on a tree', () => {
-      const setting = tmSearchTestSetting('gl.Center', {}, { preferences: { columns: null, view: { list: true }, pageSize: 50 } });
+      const setting = tmSearchTestSetting('test.Center', {}, { preferences: { columns: null, view: { list: true }, pageSize: 50 } });
       expect(tmSearchResolve(setting, tmSearchTestOpening('/17/centers')).canonical).toBe('/17/centers?list=1');
       // A URL that leaves the list out takes the preference's, as `list=0` does.
       expect(tmSearchResolve(setting, tmSearchTestOpening('/17/centers?q=a&list=0')).canonical).toBe('/17/centers?q=a&list=1');
@@ -444,7 +444,7 @@ describe('search state resolution', () => {
       for (let run = 0; run < 300; run++) {
         const width = pick(['narrow', 'wide'] as const);
         // Customers as declared, or centers, a tree without a declaration.
-        const [entity, declaration] = pick([['acme.Customer', TM_TEST_CUSTOMERS], ['gl.Center', {}]] as const);
+        const [entity, declaration] = pick([['acme.Customer', TM_TEST_CUSTOMERS], ['test.Center', {}]] as const);
         const setting = tmSearchTestSetting(entity, declaration, {
           width,
           preferences: {

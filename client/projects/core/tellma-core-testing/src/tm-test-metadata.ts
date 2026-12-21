@@ -138,20 +138,21 @@ function summary(name: string, segment: string): TmEntitySummary {
 
 /**
  * The test distribution's own entities, ordered by name; the platform's join them from the recording.
- * `gl.Center` follows the server's test model, whose center has a `Manager`, and not the real
- * general ledger module's center, which has none.
+ * `test.Center` is the server's test model's own tree, under a test-only key: it has a `Manager`,
+ * which the real general ledger module's `gl.Center` lacks, so no spec over it stands in for the
+ * module's center. A spec of the module's own center reads `tmTestEntities({ gl: true })`.
  */
 const ENTITIES: readonly TestEntity[] = [
   {
     summary: summary('acme.Customer', 'customers'),
     properties: [property('acme.Customer', 'Name'), property('acme.Customer', 'Code'), property('acme.Customer', 'CreditLimit', 'decimal'), property('acme.Customer', 'CenterId', 'integer')],
-    navigations: [navigation('acme.Customer', 'Center', 'gl.Center')],
+    navigations: [navigation('acme.Customer', 'Center', 'test.Center')],
     actions: ['set-credit-limit'],
   },
   {
-    summary: summary('gl.Center', 'centers'),
-    properties: [property('gl.Center', 'Name'), property('gl.Center', 'Code'), property('gl.Center', 'ManagerId', 'integer')],
-    navigations: [navigation('gl.Center', 'Manager', 'core.User')],
+    summary: summary('test.Center', 'centers'),
+    properties: [property('test.Center', 'Name'), property('test.Center', 'Code'), property('test.Center', 'ManagerId', 'integer')],
+    navigations: [navigation('test.Center', 'Manager', 'core.User')],
     actions: [],
   },
 ];

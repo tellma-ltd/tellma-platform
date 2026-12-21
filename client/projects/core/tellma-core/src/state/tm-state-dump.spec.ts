@@ -28,7 +28,7 @@ describe('TmStateDump', () => {
     rig.api.respond('users/me/preferences/set', () => new Promise(() => undefined));
     TestBed.inject(TmPreferences).set(tmPreferenceKey('nav.pinnedBarVisible', 'curated', true), false);
     const drafts = TestBed.inject(TmDrafts);
-    drafts.save(drafts.key(17, 'gl.Center', 5), { name: 'Secret name' });
+    drafts.save(drafts.key(17, 'test.Center', 5), { name: 'Secret name' });
     TestBed.inject(TmPageState).remember(tmPageStateKey('/17/centers'), { rows: ['Secret row'] });
 
     const dump = TestBed.inject(TmStateDump).read();
@@ -43,7 +43,7 @@ describe('TmStateDump', () => {
     expect(dump.leader).toEqual({ isLeader: false, hubStatus: TestBed.inject(TmLeader).hubStatus() });
     expect(dump.refresher.lastSyncAt).toBe(rig.store.doc<{ at: number }>(TM_T17, 'sync')()?.data.at);
     expect(dump.preferences).toEqual({ dirty: ['nav.pinnedBarVisible'] });
-    expect(dump.drafts).toEqual(['17:gl.Center:5']);
+    expect(dump.drafts).toEqual(['17:test.Center:5']);
     expect(dump.pageState).toEqual(['/17/centers']);
     expect(JSON.stringify(dump)).not.toMatch(/Secret|auto/);
   });
@@ -72,11 +72,11 @@ describe('TmStateDump', () => {
   it('lists the drafts session storage holds from before a reload while the drafts service is not loaded', () => {
     TestBed.configureTestingModule({ providers: [provideTellmaTesting(), provideTellmaStateTesting()] });
     const storage = TestBed.inject(TM_DRAFTS_STORAGE)!;
-    storage.setItem('tm.draft:test-user:17:gl.Center:5', '{"name":"Secret name"}');
-    storage.setItem('tm.draft:test-user:17:gl.Center:new:2', '{}');
+    storage.setItem('tm.draft:test-user:17:test.Center:5', '{"name":"Secret name"}');
+    storage.setItem('tm.draft:test-user:17:test.Center:new:2', '{}');
     storage.setItem('tm.unrelated', 'x');
     const dump = TestBed.inject(TmStateDump).read();
-    expect([...dump.drafts].sort()).toEqual(['17:gl.Center:5', '17:gl.Center:new:2']);
+    expect([...dump.drafts].sort()).toEqual(['17:test.Center:5', '17:test.Center:new:2']);
     expect(JSON.stringify(dump)).not.toMatch(/Secret/);
     expect(TestBed.inject(TM_STATE_PARTS)).toEqual({});
   });
@@ -84,10 +84,10 @@ describe('TmStateDump', () => {
   it("lists the routed tenant's draft keys alone when given that tenant", () => {
     TestBed.configureTestingModule({ providers: [provideTellmaTesting(), provideTellmaStateTesting()] });
     const storage = TestBed.inject(TM_DRAFTS_STORAGE)!;
-    storage.setItem('tm.draft:test-user:17:gl.Center:5', '{}');
-    storage.setItem('tm.draft:test-user:18:gl.Center:6', '{}');
+    storage.setItem('tm.draft:test-user:17:test.Center:5', '{}');
+    storage.setItem('tm.draft:test-user:18:test.Center:6', '{}');
     const dump = TestBed.inject(TmStateDump);
-    expect(dump.read(18).drafts).toEqual(['18:gl.Center:6']);
-    expect([...dump.read().drafts].sort()).toEqual(['17:gl.Center:5', '18:gl.Center:6']);
+    expect(dump.read(18).drafts).toEqual(['18:test.Center:6']);
+    expect([...dump.read().drafts].sort()).toEqual(['17:test.Center:5', '18:test.Center:6']);
   });
 });

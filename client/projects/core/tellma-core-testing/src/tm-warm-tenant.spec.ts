@@ -39,10 +39,10 @@ describe('tmWarmTenant', () => {
 
   it('makes a tenant entry warm: the documents read as current, and entering it calls no server', async () => {
     const store = TestBed.inject(TmClientStore);
-    await tmWarmTenant(store, TENANT, DOCS, { entityTags: { 'gl.Center': 'C1' } });
+    await tmWarmTenant(store, TENANT, DOCS, { entityTags: { 'test.Center': 'C1' } });
 
     expect(store.doc(TENANT, 'me')()?.data).toEqual(DOCS.me);
-    expect(store.doc(TENANT, 'sync')()?.data).toEqual({ at: expect.any(Number), entities: 'E1', entityTags: { 'gl.Center': 'C1' } });
+    expect(store.doc(TENANT, 'sync')()?.data).toEqual({ at: expect.any(Number), entities: 'E1', entityTags: { 'test.Center': 'C1' } });
     await expect(TestBed.inject(TmLaunchCache).ɵenter(17)).resolves.toBe(false);
     expect(TestBed.inject(TmFakeApi).calls()).toEqual([]);
   });

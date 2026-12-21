@@ -43,9 +43,9 @@ const T17: TmTenantPartition = { kind: 'tenant', sub: SUB, tenantId: 17 };
 const BAR = tmPreferenceKey<boolean>('nav.pinnedBarVisible', 'curated', true);
 const PINNED = tmPreferenceKey<readonly number[]>('nav.pinned', 'curated', []);
 const TOASTS = tmPreferenceKey<boolean>('notifications.toasts', 'curated', true);
-const VIEW = tmPreferenceKey<{ wide?: string }>('search.gl.Center.view', 'write-behind', {});
+const VIEW = tmPreferenceKey<{ wide?: string }>('search.test.Center.view', 'write-behind', {});
 const SIZE = tmPreferenceKey<number>(
-  'search.gl.Center.pageSize',
+  'search.test.Center.pageSize',
   'write-behind',
   50,
   (value): value is number => value === 20 || value === 50 || value === 100,
@@ -219,7 +219,7 @@ describe('TmPreferences', () => {
     });
 
     it('parses each distinct stored string once, sharing the value', async () => {
-      const rig = await setUp({ bag: { 'search.gl.Center.view': '{"wide":"tiles"}' } });
+      const rig = await setUp({ bag: { 'search.test.Center.view': '{"wide":"tiles"}' } });
       const one = rig.prefs.get(VIEW);
       const two = rig.prefs.get(VIEW);
       expect(one()).toEqual({ wide: 'tiles' });
@@ -227,7 +227,7 @@ describe('TmPreferences', () => {
     });
 
     it('reads an invalid stored value as the fallback and reports its family once', async () => {
-      const rig = await setUp({ bag: { 'search.gl.Center.view': '{not json', 'search.gl.Center.pageSize': '30' } });
+      const rig = await setUp({ bag: { 'search.test.Center.view': '{not json', 'search.test.Center.pageSize': '30' } });
       expect(rig.prefs.get(VIEW)()).toEqual({});
       expect(rig.prefs.get(VIEW)()).toEqual({});
       expect(rig.prefs.get(SIZE)()).toBe(50);
@@ -257,13 +257,13 @@ describe('TmPreferences', () => {
     });
 
     it('deletes the key for a value deep-equal to the fallback', async () => {
-      const rig = await setUp({ bag: { 'search.gl.Center.view': '{"wide":"tiles"}' } });
+      const rig = await setUp({ bag: { 'search.test.Center.view': '{"wide":"tiles"}' } });
       rig.prefs.set(VIEW, {});
-      expect(rig.posted()).toEqual([{ type: 'prefs.changed', tenantId: 17, values: { 'search.gl.Center.view': null } }]);
+      expect(rig.posted()).toEqual([{ type: 'prefs.changed', tenantId: 17, values: { 'search.test.Center.view': null } }]);
       await vi.advanceTimersByTimeAsync(2_000);
       await flush();
       expect(rig.writes().map((call) => [call.route, call.body])).toEqual([
-        ['users/me/preferences/delete', { keys: ['search.gl.Center.view'] }],
+        ['users/me/preferences/delete', { keys: ['search.test.Center.view'] }],
       ]);
       expect(rig.me()?.preferences).toEqual({});
     });
@@ -331,7 +331,7 @@ describe('TmPreferences', () => {
       expect(rig.writes()).toEqual([]);
       await vi.advanceTimersByTimeAsync(100);
       await flush();
-      expect(rig.writes().map((call) => call.body)).toEqual([{ items: [{ key: 'search.gl.Center.pageSize', value: '100' }] }]);
+      expect(rig.writes().map((call) => call.body)).toEqual([{ items: [{ key: 'search.test.Center.pageSize', value: '100' }] }]);
 
       // The next change waits for the 10 s since that flush.
       rig.prefs.set(SIZE, 20);
@@ -340,7 +340,7 @@ describe('TmPreferences', () => {
       await vi.advanceTimersByTimeAsync(1_000);
       await flush();
       expect(rig.writes()).toHaveLength(2);
-      expect(rig.bag['search.gl.Center.pageSize']).toBe('20');
+      expect(rig.bag['search.test.Center.pageSize']).toBe('20');
       expect(rig.items('tm.prefs.flush')).toEqual([
         expect.objectContaining({ kind: 'write-behind', keys: '1' }),
         expect.objectContaining({ kind: 'write-behind', keys: '1' }),
@@ -360,7 +360,7 @@ describe('TmPreferences', () => {
       rig.host.visibleNow = false;
       rig.host.fire('document', 'visibilitychange');
       await flush();
-      expect(rig.writes().map((call) => call.body)).toEqual([{ items: [{ key: 'search.gl.Center.pageSize', value: '20' }] }]);
+      expect(rig.writes().map((call) => call.body)).toEqual([{ items: [{ key: 'search.test.Center.pageSize', value: '20' }] }]);
     });
 
     it("spaces nav.recent's flushes 5 min apart, the hidden flush included", async () => {
@@ -399,7 +399,7 @@ describe('TmPreferences', () => {
         {
           items: [
             { key: 'nav.recent', value: '["agents","centers"]' },
-            { key: 'search.gl.Center.pageSize', value: '20' },
+            { key: 'search.test.Center.pageSize', value: '20' },
           ],
         },
       ]);
@@ -429,7 +429,7 @@ describe('TmPreferences', () => {
       const rig = await setUp();
       const size = rig.prefs.get(SIZE);
       rig.prefs.set(SIZE, 20);
-      rig.receive({ 'search.gl.Center.pageSize': '100' });
+      rig.receive({ 'search.test.Center.pageSize': '100' });
       expect(size()).toBe(100);
       await vi.advanceTimersByTimeAsync(20_000);
       await flush();
@@ -771,7 +771,7 @@ describe('TmPreferences', () => {
 
   describe('pagehide', () => {
     it('sends every dirty and in-flight key, newest first, to both routes', async () => {
-      const rig = await setUp({ bag: { 'search.gl.Center.view': '{"wide":"tiles"}' } });
+      const rig = await setUp({ bag: { 'search.test.Center.view': '{"wide":"tiles"}' } });
       rig.api.respond('users/me/preferences/set', () => new Promise(() => undefined));
       rig.prefs.set(BAR, false);
       await flush();
@@ -786,13 +786,13 @@ describe('TmPreferences', () => {
           'users/me/preferences/set',
           {
             items: [
-              { key: 'search.gl.Center.pageSize', value: '20' },
+              { key: 'search.test.Center.pageSize', value: '20' },
               { key: 'nav.pinnedBarVisible', value: 'false' },
             ],
           },
           { tenantId: 17 },
         ],
-        ['users/me/preferences/delete', { keys: ['search.gl.Center.view'] }, { tenantId: 17 }],
+        ['users/me/preferences/delete', { keys: ['search.test.Center.view'] }, { tenantId: 17 }],
       ]);
     });
 

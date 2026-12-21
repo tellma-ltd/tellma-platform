@@ -33,13 +33,13 @@ describe('TmPermissions', () => {
 
   describe('grants', () => {
     it('hold a listed securable and say when it is filtered', async () => {
-      const { permissions } = await rig([grant('acme.Customer', 'Read', true), grant('gl.Center', 'Read')]);
+      const { permissions } = await rig([grant('acme.Customer', 'Read', true), grant('test.Center', 'Read')]);
 
       expect(permissions.can('acme.Customer', 'Read')()).toBe(true);
       expect(permissions.can('acme.Customer', 'Save')()).toBe(false);
       expect(permissions.filtered('acme.Customer', 'Read')()).toBe(true);
-      expect(permissions.filtered('gl.Center', 'Read')()).toBe(false);
-      expect(permissions.filtered('gl.Center', 'Save')()).toBe(false);
+      expect(permissions.filtered('test.Center', 'Read')()).toBe(false);
+      expect(permissions.filtered('test.Center', 'Save')()).toBe(false);
     });
 
     it('give the system user every securable, never filtered', async () => {
@@ -104,7 +104,7 @@ describe('TmPermissions', () => {
       expect(permissions.allows('acme.CustomerExtra', 'details')()).toBe(false);
       expect(permissions.allows('acme.CustomerExtra', 'query')()).toBe(true);
       expect(permissions.allows('core.Job', 'details')()).toBe(true);
-      expect(permissions.allows('gl.Center', 'details')()).toBe(true);
+      expect(permissions.allows('test.Center', 'details')()).toBe(true);
     });
 
     it('refuses an operation the entity does not offer, and an unknown entity', async () => {
@@ -235,7 +235,7 @@ describe('TmPermissions', () => {
 
   describe('reachable', () => {
     it.each([
-      // Under a filtered Read on gl.Center, through Parent only its projection: Id and Code.
+      // Under a filtered Read on test.Center, through Parent only its projection: Id and Code.
       ['Code', true],
       ['Name', true],
       ['Parent', true],
@@ -248,18 +248,18 @@ describe('TmPermissions', () => {
       // A second step reads the first's foreign key, which the projection lacks too.
       ['Parent.Parent.Code', false],
       ['Nope', false],
-    ])('from a filtered gl.Center: %s is %s', async (key, reachable) => {
-      const { permissions } = await rig([grant('gl.Center', 'Read', true)]);
-      expect(permissions.reachable('gl.Center', key)()).toBe(reachable);
+    ])('from a filtered test.Center: %s is %s', async (key, reachable) => {
+      const { permissions } = await rig([grant('test.Center', 'Read', true)]);
+      expect(permissions.reachable('test.Center', key)()).toBe(reachable);
     });
 
     it('lets an unfiltered grant read every column, and limits an absent one to the projection', async () => {
-      const { permissions } = await rig([grant('gl.Center', 'Read')]);
+      const { permissions } = await rig([grant('test.Center', 'Read')]);
 
-      expect(permissions.reachable('gl.Center', 'Parent.CreatedAt')()).toBe(true);
+      expect(permissions.reachable('test.Center', 'Parent.CreatedAt')()).toBe(true);
       // core.User is not granted: its projection only.
-      expect(permissions.reachable('gl.Center', 'Manager.Name')()).toBe(true);
-      expect(permissions.reachable('gl.Center', 'Manager.Email')()).toBe(false);
+      expect(permissions.reachable('test.Center', 'Manager.Name')()).toBe(true);
+      expect(permissions.reachable('test.Center', 'Manager.Email')()).toBe(false);
     });
 
     it.each([
@@ -273,35 +273,35 @@ describe('TmPermissions', () => {
       ['Parent.Manager.Name', true],
       // Past core.User, ModifiedBy is not projected, whatever follows it.
       ['Manager.ModifiedBy.Name', false],
-    ])('walks segment by segment from an unfiltered gl.Center with no core.User grant: %s is %s', async (key, reachable) => {
-      const { permissions } = await rig([grant('gl.Center', 'Read')]);
-      expect(permissions.reachable('gl.Center', key)()).toBe(reachable);
+    ])('walks segment by segment from an unfiltered test.Center with no core.User grant: %s is %s', async (key, reachable) => {
+      const { permissions } = await rig([grant('test.Center', 'Read')]);
+      expect(permissions.reachable('test.Center', key)()).toBe(reachable);
     });
 
     it('projects nothing of a read-only root, not even its key', async () => {
-      // No recorded entity navigates into core.UserStamp, so one is added to gl.Center.
+      // No recorded entity navigates into core.UserStamp, so one is added to test.Center.
       const { chunk } = tmTestEntities();
       const stamp: TmEntitiesChunk = {
         ...chunk,
         entities: chunk.entities.map((entity) =>
-          entity.name === 'gl.Center'
-            ? { ...entity, navigations: [...entity.navigations, { name: 'Stamp', json: 'stamp', foreignKey: 'ManagerId', target: 'core.UserStamp', kind: 'reference', nullable: true, labelKey: 'Gl_Center_ManagerId' }] }
+          entity.name === 'test.Center'
+            ? { ...entity, navigations: [...entity.navigations, { name: 'Stamp', json: 'stamp', foreignKey: 'ManagerId', target: 'core.UserStamp', kind: 'reference', nullable: true, labelKey: 'Test_Center_ManagerId' }] }
             : entity,
         ),
       };
 
-      const restricted = await rig([grant('gl.Center', 'Read')], { chunk: stamp });
-      expect(restricted.permissions.reachable('gl.Center', 'Stamp.UserId')()).toBe(false);
-      expect(restricted.permissions.reachable('gl.Center', 'Stamp')()).toBe(true);
+      const restricted = await rig([grant('test.Center', 'Read')], { chunk: stamp });
+      expect(restricted.permissions.reachable('test.Center', 'Stamp.UserId')()).toBe(false);
+      expect(restricted.permissions.reachable('test.Center', 'Stamp')()).toBe(true);
       TestBed.resetTestingModule();
 
-      const granted = await rig([grant('gl.Center', 'Read'), grant('core.UserStamp', 'Read')], { chunk: stamp });
-      expect(granted.permissions.reachable('gl.Center', 'Stamp.LastActiveAt')()).toBe(true);
+      const granted = await rig([grant('test.Center', 'Read'), grant('core.UserStamp', 'Read')], { chunk: stamp });
+      expect(granted.permissions.reachable('test.Center', 'Stamp.LastActiveAt')()).toBe(true);
     });
 
     it('needs the root’s Read', async () => {
       const { permissions } = await rig([grant('core.User', 'Read')]);
-      expect(permissions.reachable('gl.Center', 'Code')()).toBe(false);
+      expect(permissions.reachable('test.Center', 'Code')()).toBe(false);
     });
 
     it('counts blobs as restricted, even for the system user', async () => {
@@ -344,8 +344,8 @@ describe('TmPermissions', () => {
     });
 
     it('is false until the Entities chunk loads', async () => {
-      const { entities, permissions } = await rig([grant('gl.Center', 'Read')], { load: false });
-      const code = permissions.reachable('gl.Center', 'Code');
+      const { entities, permissions } = await rig([grant('test.Center', 'Read')], { load: false });
+      const code = permissions.reachable('test.Center', 'Code');
       expect(code()).toBe(false);
 
       await entities.load();

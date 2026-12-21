@@ -76,7 +76,7 @@ function anImport(members: Readonly<Record<string, unknown>> = {}): TmJsonObject
   return {
     id: 9,
     jobId: 4,
-    resource: 'gl.Center',
+    resource: 'test.Center',
     mode: 'Insert',
     requestJson: '{"mode":"Insert","keyProperty":null}',
     fileId: 51,

@@ -63,8 +63,8 @@ type TmGrant = readonly [resource: string, action: string];
 
 /** The permissions the test feature's entries ask for. */
 const GRANTS: readonly TmGrant[] = [
-  ['gl.Center', 'Read'],
-  ['gl.Center', 'Save'],
+  ['test.Center', 'Read'],
+  ['test.Center', 'Save'],
   ['acme.Customer', 'Read'],
   ['acme.Customer', 'Save'],
   ['acme.Currency', 'Read'],
@@ -87,7 +87,7 @@ function feature(): TmFeature {
       { id: 'sales', labelKey: 'Acme_Nav_Sales', icon: 'chart-column', order: 20 },
     ],
     entities: [
-      tmEntity('gl.Center', {
+      tmEntity('test.Center', {
         section: 'finance',
         order: 10,
         tabs: [{ key: 'all', labelKey: 'Tab_All' }],

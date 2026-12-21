@@ -12,6 +12,7 @@ using System.Text.Json.Nodes;
 using Tellma.Core.Abstractions.Client;
 using Tellma.Core.Client;
 using Tellma.Core.Tests.Infrastructure;
+using Tellma.Module.Gl;
 
 namespace Tellma.Core.Tests.Client
 {
@@ -21,7 +22,8 @@ namespace Tellma.Core.Tests.Client
     ///     and the declarations the platform alone writes, which core's sources compile against. The
     ///     client's test metadata takes the platform's entities and enums from the test model's
     ///     fixtures, so the suite also checks that the test model writes them as the platform alone
-    ///     does.
+    ///     does. The general ledger module's own fixture holds what the platform writes for it beside the
+    ///     platform, for the client specs whose center is the module's.
     /// </summary>
     /// <remarks>
     ///     A fixture that no longer matches fails with the difference. After an intended change, run
@@ -83,6 +85,25 @@ namespace Tellma.Core.Tests.Client
         }
 
         [Fact]
+        public void The_gl_fixture_is_what_the_platform_and_the_gl_module_write()
+        {
+            // The real general ledger module beside the platform, with no test feature: the client
+            // specs of the module and of a distribution that patches its centers read the module's
+            // entities and enums from this fixture, so they never lean on the test model's own tree.
+            using ServiceProvider services = TestComposition.Compose(static tellma => _ = tellma.AddFeature<GlFeature>()).BuildServiceProvider(validateScopes: true);
+            ClientAssetContext context = ClientEntityModelComposition.Contribute(services);
+            JsonObject gl = new()
+            {
+                ["summaries"] = Gl(context, ClientMetadataChunk.Core, EntityClientAssetContributor.EntitiesSection),
+                ["entities"] = Gl(context, ClientMetadataChunk.Entities, EntityClientAssetContributor.EntitiesSection),
+                ["enums"] = Gl(context, ClientMetadataChunk.Entities, EntityClientAssetContributor.EnumsSection),
+            };
+
+            Assert.NotEmpty(gl["entities"]!.AsArray());
+            Golden("client/projects/core/tellma-core-testing/fixtures/entity-model/gl-entities.json", gl.ToJsonString(Indented) + "\n");
+        }
+
+        [Fact]
         public void The_test_model_writes_the_platform_entities_as_the_platform_alone_writes_them()
         {
             // The client's test metadata takes its core entities and enums from the test model's
@@ -115,6 +136,17 @@ namespace Tellma.Core.Tests.Client
         private JsonNode Node(ClientMetadataChunk chunk, string name)
         {
             return JsonNode.Parse(ClientEntityModelComposition.Section(composition.Context, chunk, name).Span)!;
+        }
+
+        /// <summary>The general ledger module's items of a section a composition wrote: those named under <c>gl.</c>.</summary>
+        /// <param name="context">What the entity contributor wrote.</param>
+        /// <param name="chunk">The section's chunk.</param>
+        /// <param name="name">The section's name.</param>
+        /// <returns>The items, in the section's order.</returns>
+        private static JsonArray Gl(ClientAssetContext context, ClientMetadataChunk chunk, string name)
+        {
+            JsonArray section = JsonNode.Parse(ClientEntityModelComposition.Section(context, chunk, name).Span)!.AsArray();
+            return [.. section.Where(static item => item!["name"]!.GetValue<string>().StartsWith("gl.", StringComparison.Ordinal)).Select(static item => item!.DeepClone())];
         }
 
         /// <summary>Compares a rendering with its fixture, or rewrites the fixture when asked to.</summary>

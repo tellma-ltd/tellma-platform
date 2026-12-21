@@ -354,7 +354,7 @@ describe('recents in a whole test app, over the page contexts and the navigation
   });
 
   it('counts a search page by the default context its host registers, and never the drill-through list', async () => {
-    const access = { ...TM_T17_DOCS.me.access, securables: [{ resource: 'gl.Center', action: 'Read', hasFilter: false }] };
+    const access = { ...TM_T17_DOCS.me.access, securables: [{ resource: 'test.Center', action: 'Read', hasFilter: false }] };
     await tmAppRig({ docs: { ...TM_T17_DOCS, me: { ...TM_T17_DOCS.me, access } } });
     const recents = TestBed.inject(TmRecents);
     // The home page, which never counts, renders the router outlet.
@@ -386,7 +386,7 @@ describe('recents in a whole test app, over the page contexts and the navigation
     const access = {
       ...TM_T17_DOCS.me.access,
       securables: [
-        { resource: 'gl.Center', action: 'Read', hasFilter: false },
+        { resource: 'test.Center', action: 'Read', hasFilter: false },
         { resource: 'core.Settings.General', action: 'Read', hasFilter: false },
       ],
     };

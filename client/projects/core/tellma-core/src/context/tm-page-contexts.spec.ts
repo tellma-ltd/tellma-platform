@@ -60,11 +60,11 @@ describe('TmPageContexts', () => {
     it('publishes a context as registered, its members kept and its actions merged', () => {
       const contexts = setUp();
       const page = scope();
-      const context = tmTestContext('/:t/centers', { kind: 'search', entity: 'gl.Center', helpKey: 'gl.center' });
+      const context = tmTestContext('/:t/centers', { kind: 'search', entity: 'test.Center', helpKey: 'gl.center' });
       page.scope.contexts.register(context, page.scope.destroyRef);
       const published = contexts.current()!;
       expect(published).not.toBe(context);
-      expect(published).toMatchObject({ kind: 'search', entity: 'gl.Center', helpKey: 'gl.center', routeTemplate: '/:t/centers' });
+      expect(published).toMatchObject({ kind: 'search', entity: 'test.Center', helpKey: 'gl.center', routeTemplate: '/:t/centers' });
       expect([published.title, published.status, published.state]).toEqual([context.title, context.status, context.state]);
       // The same published object while the context stays current.
       expect(contexts.current()).toBe(published);

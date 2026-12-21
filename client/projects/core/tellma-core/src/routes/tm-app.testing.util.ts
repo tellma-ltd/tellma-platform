@@ -141,7 +141,7 @@ export function tmRouteTestFeature(): TmFeature {
   return tmFeature({
     key: 'acme',
     entities: [
-      tmEntity('gl.Center', {
+      tmEntity('test.Center', {
         tabs: [{ key: 'all', labelKey: 'Tab_All' }],
         columns: ['Code', 'Name'],
         search: tmLoadTestPage,
@@ -266,8 +266,8 @@ export function tmRouteTestConfig(options: Pick<TmAppRigOptions, 'features' | 'l
     ...options.strings,
     en: {
       Distribution_DisplayName: 'Acme',
-      gl_Center_Plural: 'Centers',
-      gl_Center: 'Center',
+      test_Center_Plural: 'Centers',
+      test_Center: 'Center',
       // A destructive page action's label and confirmation.
       Acme_Center_Delete: 'Delete center',
       Acme_Center_DeleteTitle: 'Delete {name}?',

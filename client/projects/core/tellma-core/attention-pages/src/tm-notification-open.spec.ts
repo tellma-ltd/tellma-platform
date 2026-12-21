@@ -39,7 +39,7 @@ const TYPES: TmClientMetadata['notificationTypes'] = [
 /** A handler whose jobs a center owns, beside the rig's export handler. */
 const HANDLERS = [
   { key: 'core.export', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_core_export', labelFallback: 'core.export' },
-  { key: 'gl.center.post', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_gl_center_post', result: { entity: 'gl.Center', via: 'Job' } },
+  { key: 'gl.center.post', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_gl_center_post', result: { entity: 'test.Center', via: 'Job' } },
 ];
 
 /** A center, as its page reads it. */
@@ -92,7 +92,7 @@ describe('the notification open route', () => {
     await rig.put('inbox', {
       unseen: 0,
       unread: 1,
-      latest: [tmTestNotification(3, { type: 'gl.center.flagged', targetResource: 'gl.Center', targetId: 23 })],
+      latest: [tmTestNotification(3, { type: 'gl.center.flagged', targetResource: 'test.Center', targetId: 23 })],
       running: [],
       related: {},
       version: tmVersion(1),
@@ -183,7 +183,7 @@ describe('the notification open route', () => {
     await rig.put('inbox', {
       unseen: 0,
       unread: 1,
-      latest: [tmTestNotification(3, { type: 'gl.center.flagged', targetResource: 'gl.Center', targetId: 23 })],
+      latest: [tmTestNotification(3, { type: 'gl.center.flagged', targetResource: 'test.Center', targetId: 23 })],
       running: [],
       related: {},
       version: tmVersion(1),

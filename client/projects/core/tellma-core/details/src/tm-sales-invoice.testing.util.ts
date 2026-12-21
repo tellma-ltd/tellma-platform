@@ -42,7 +42,7 @@ export const TM_SALES_INVOICE: TmJsonObject = {
 
 /** The rows the read relates to the invoice: the line's center and the attachment's blob. */
 export const TM_SALES_INVOICE_RELATED: Readonly<Record<string, readonly TmJsonObject[]>> = {
-  'gl.Center': [{ id: 4, code: 'C-4', name: 'Sales', isActive: true }],
+  'test.Center': [{ id: 4, code: 'C-4', name: 'Sales', isActive: true }],
   'core.Blob': [{ id: 501, kind: 'invoice-attachment', fileName: 'invoice.pdf', contentType: 'application/pdf', size: '2048', variants: '' }],
 };
 
@@ -159,7 +159,7 @@ export function tmSalesInvoiceChunk(): TmEntitiesChunk {
       property('SalesInvoiceLine', 'Description', 'string', { maxLength: 255 }),
       property('SalesInvoiceLine', 'Amount', 'decimal', { nullable: false, precision: 19, scale: 2 }),
     ],
-    [{ name: 'Center', json: 'center', foreignKey: 'CenterId', target: 'gl.Center', kind: 'reference', nullable: true, labelKey: 'Acme_SalesInvoiceLine_Center' }],
+    [{ name: 'Center', json: 'center', foreignKey: 'CenterId', target: 'test.Center', kind: 'reference', nullable: true, labelKey: 'Acme_SalesInvoiceLine_Center' }],
   );
   const attachment = child(
     'SalesInvoiceAttachment',

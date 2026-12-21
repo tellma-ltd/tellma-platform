@@ -24,8 +24,8 @@ namespace Tellma.Core.Tests.Client
         {
             NamedEnums enums = composition.Services.GetRequiredService<NamedEnums>();
 
-            Assert.Equal("acme.CustomerType: Acme Gl", Describe(enums.Find(typeof(CustomerType))));
-            Assert.Equal("gl.CenterType: Gl", Describe(enums.Find(typeof(CenterType))));
+            Assert.Equal("acme.CustomerType: Acme Test", Describe(enums.Find(typeof(CustomerType))));
+            Assert.Equal("test.CenterType: Test", Describe(enums.Find(typeof(CenterType))));
             Assert.Equal("acme.Priority: Acme", Describe(enums.Find(typeof(Priority?))));
             Assert.Null(enums.Find(typeof(DayOfWeek)));
             Assert.Equal([("Retail", "Retail"), ("Wholesale", "wholesale-trade")], enums.Find(typeof(CustomerType))!.Members());
@@ -55,7 +55,7 @@ namespace Tellma.Core.Tests.Client
         [Fact]
         public async Task The_order_features_compose_in_changes_no_enums_name_or_keys()
         {
-            await using ServiceProvider swapped = ClientModel.Compose(glFirst: true).BuildServiceProvider(validateScopes: true);
+            await using ServiceProvider swapped = ClientModel.Compose(testFirst: true).BuildServiceProvider(validateScopes: true);
 
             Assert.Equal(Sorted(composition.Services), Sorted(swapped));
 
@@ -76,8 +76,8 @@ namespace Tellma.Core.Tests.Client
             List<string> names = [.. all.Select(static named => named.Name)];
 
             Assert.Equal(names.Distinct(StringComparer.Ordinal), names);
-            Assert.True(names.IndexOf("acme.CustomerType") < names.IndexOf("gl.CenterType"));
-            Assert.True(names.IndexOf("gl.CenterType") < names.IndexOf("acme.Priority"));
+            Assert.True(names.IndexOf("acme.CustomerType") < names.IndexOf("test.CenterType"));
+            Assert.True(names.IndexOf("test.CenterType") < names.IndexOf("acme.Priority"));
 
             // Without the stacks, an enum only an action carries is not discovered.
             Assert.DoesNotContain(
@@ -93,7 +93,7 @@ namespace Tellma.Core.Tests.Client
         [InlineData("Acme_Customer_Action_SetCreditLimit_Reviewers")]
         [InlineData("Acme_Customer_Action_Statement_Language")]
         [InlineData("Acme_Priority_High")]
-        [InlineData("Gl_CustomerType_Retail")]
+        [InlineData("Test_CustomerType_Retail")]
         [InlineData("Acme_CustomerType_Wholesale")]
         public void The_conventional_keys_cover_action_fields_and_every_schemas_enum_keys(string key)
         {

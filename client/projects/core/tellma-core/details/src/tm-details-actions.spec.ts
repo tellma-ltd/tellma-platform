@@ -917,7 +917,7 @@ describe("the details page's record actions", () => {
         extras: { permissions: [] },
       }));
       rig.api.respond('centers/delete-with-descendants', null);
-      await rig.router.navigateByUrl(TestBed.inject(TmUrls).details('gl.Center', 3));
+      await rig.router.navigateByUrl(TestBed.inject(TmUrls).details('test.Center', 3));
       await tmSettleUntil(() => TmTestActionsLayout.latest?.details.status() === 'ready', 'the center lands');
       await tmSettleUntil(() => document.querySelector('tm-details-actions') !== null, "the record's actions load");
       const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmDetailsPageHarness);
@@ -931,7 +931,7 @@ describe("the details page's record actions", () => {
       expect([await confirm.getTitle(), await confirm.getMessage()]).toEqual([`Delete ${title} and everything under it?`, "This can't be undone."]);
       expect(await confirm.getChoiceLabels()).toEqual(['Cancel', 'Delete with descendants']);
       await confirm.choose('Delete with descendants');
-      await tmSettleUntil(() => TestBed.inject(Router).url === TestBed.inject(TmUrls).search('gl.Center'), 'the list replaces the page');
+      await tmSettleUntil(() => TestBed.inject(Router).url === TestBed.inject(TmUrls).search('test.Center'), 'the list replaces the page');
 
       expect(calls('centers/delete-with-descendants').map((call) => call.body)).toEqual([{ ids: [3] }]);
       expect(calls('centers/delete')).toEqual([]);

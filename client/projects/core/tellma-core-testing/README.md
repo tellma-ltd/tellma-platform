@@ -79,6 +79,17 @@ const { summaries, chunk } = tmTestEntities();
 const metadata = tmTestMetadata({ entities: summaries });
 ```
 
+The test model's tree of centers is its own, `test.Center`, under a test-only key: it has a
+`Manager` that the general ledger module's `gl.Center` lacks, so no spec over it stands in for the
+module's. The suite also records what the platform writes for the real module beside it,
+`gl-entities.json`; `tmTestEntities({ gl: true })` puts the module's entities and enums in the test
+tree's place, whose `centers` segment they share, for the specs of the module's centers and of a
+distribution that patches them:
+
+```ts
+const { summaries, chunk } = tmTestEntities({ gl: true });
+```
+
 `tmTestMetadata()` and `tmTestEntitiesChunk()` take their `core.*` entities and enums from the same
 recording, so the platform's entities are never hand-written. A test that needs a shape the
 platform lacks declares a test entity of its own.

@@ -684,7 +684,7 @@ describe('the report studio', () => {
 
     it('makes each term list a heading, and names each item by its label, expression and tags', async () => {
       await start();
-      const harness = await open('/17/reports/new?root=gl.Center');
+      const harness = await open('/17/reports/new?root=test.Center');
       await harness.switchKind('Pivot');
       await harness.addField('Parent', 'Rows');
       await tmSettle();
@@ -922,7 +922,7 @@ describe('the report studio', () => {
 
     it("saves a dimension's auto-expand and tree turned off, reads them back, and turns them on again", async () => {
       await start();
-      const harness = await open('/17/reports/new?root=gl.Center');
+      const harness = await open('/17/reports/new?root=test.Center');
       await harness.switchKind('Pivot');
       await harness.addField('Code', 'Rows');
       await tmSettle();

@@ -82,10 +82,10 @@ function member(id: number, parent: number | undefined, depth: number, kind: TmR
  */
 function centers(drill: Partial<TmReportDrill> = {}, columnDimension = 0): TmReportResult {
   return tmReportResultFixture('Pivot', {
-    root: 'gl.Center',
+    root: 'test.Center',
     title: 'Centers',
     columns: [
-      { kind: 'Navigation', path: 'Parent', entity: 'gl.Center', label: 'Parent', dimension: 0, axis: 0 },
+      { kind: 'Navigation', path: 'Parent', entity: 'test.Center', label: 'Parent', dimension: 0, axis: 0 },
       { path: 'CenterType', label: 'Type', dimension: columnDimension, axis: 1 },
       { role: 'Measure', type: 'Numeric', label: 'Count', scale: 0 },
     ],

@@ -287,7 +287,7 @@ describe("the pinned bar's rules", () => {
       const access = {
         ...TM_T17_DOCS.me.access,
         securables: [
-          { resource: 'gl.Center', action: 'Read', hasFilter: false },
+          { resource: 'test.Center', action: 'Read', hasFilter: false },
           { resource: 'acme.SalesInvoiceLine', action: 'Read', hasFilter: false },
         ],
       };

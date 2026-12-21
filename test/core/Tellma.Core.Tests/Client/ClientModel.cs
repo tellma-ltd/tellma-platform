@@ -21,8 +21,9 @@ namespace Tellma.Core.Tests.Client
     // customer stack with every member kind (a multilingual name, an enum with a wire name, a
     // decimal, a reference, a value set, a long, a JSON column, a blob, a defaulted column, a child
     // collection and a sibling) and actions of both kinds, and a cacheable currency without
-    // details; gl holds a tree of centers whose manager is a core user and that
-    // carries acme's customer type.
+    // details; test holds a tree of centers whose manager is a core user and that carries acme's
+    // customer type. The tree is the test model's own, under a test-only key: the real GL module's
+    // center has no manager, so a spec over this one never stands in for the module's.
 
     /// <summary>The names and the composition of the client entity model's test model.</summary>
     internal static class ClientModel
@@ -39,8 +40,8 @@ namespace Tellma.Core.Tests.Client
         /// <summary>The cacheable currency stack.</summary>
         public const string Currencies = "acme.Currency";
 
-        /// <summary>The tree of centers.</summary>
-        public const string Centers = "gl.Center";
+        /// <summary>The test model's tree of centers, under the test feature's key, not the GL module's.</summary>
+        public const string Centers = "test.Center";
 
         /// <summary>The customer tiers: one keyed value whose key is declared, one whose key is not, and a literal.</summary>
         public const string Tiers = "acme.Tier";
@@ -50,9 +51,9 @@ namespace Tellma.Core.Tests.Client
 
         /// <summary>Composes the model with the platform.</summary>
         /// <param name="configuration">The configuration; the test composition's sound one when null.</param>
-        /// <param name="glFirst">Whether the gl feature is added before the acme feature, rather than after it.</param>
+        /// <param name="testFirst">Whether the test feature is added before the acme feature, rather than after it.</param>
         /// <returns>The services.</returns>
-        public static IServiceCollection Compose(IReadOnlyDictionary<string, string?>? configuration = null, bool glFirst = false)
+        public static IServiceCollection Compose(IReadOnlyDictionary<string, string?>? configuration = null, bool testFirst = false)
         {
             TestFeature<Tag.A> acme = new("acme", contribute: static contribution => contribution
                 .Entity<Customer, CustomerService<Customer>>()
@@ -61,12 +62,12 @@ namespace Tellma.Core.Tests.Client
                 .ValueSet(new ValueSetDescriptor(
                     Tiers,
                     [new ValueSetEntry("gold", "Acme_Tier_Gold", null), new ValueSetEntry("silver", "Acme_Tier_Silver", null), new ValueSetEntry("VIP", null, "VIP")])));
-            TestFeature<Tag.B> gl = new("gl", contribute: static contribution => contribution.Entity<Center>());
+            TestFeature<Tag.B> test = new("test", contribute: static contribution => contribution.Entity<Center>());
 
             return TestComposition.Compose(
-                tellma => _ = glFirst
-                    ? tellma.Languages(Languages).AddFeature(gl).AddFeature(acme)
-                    : tellma.Languages(Languages).AddFeature(acme).AddFeature(gl),
+                tellma => _ = testFirst
+                    ? tellma.Languages(Languages).AddFeature(test).AddFeature(acme)
+                    : tellma.Languages(Languages).AddFeature(acme).AddFeature(test),
                 configuration: TestComposition.Configuration(configuration));
         }
     }
@@ -232,7 +233,7 @@ namespace Tellma.Core.Tests.Client
     }
 
     /// <summary>A center: a tree whose manager is a user.</summary>
-    [Table("Centers", Schema = "gl")]
+    [Table("Centers", Schema = "test")]
     [Tree(MaxDepth = 8)]
     [TableType]
     public class Center : ActivatableTreeEntity

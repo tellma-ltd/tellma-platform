@@ -393,7 +393,7 @@ describe('TmEntityPickers', () => {
     it('describes a tree’s rows by their parent, and shows one line for a target with nothing to describe', async () => {
       const rig = await tmEntityRig(SYSTEM);
       rig.api.respond('centers/query', serve([{ id: 5, code: 'B-1', parent: { id: 1, code: 'B' } }]));
-      const centers = pickers().binding('gl.Center');
+      const centers = pickers().binding('test.Center');
       const { items } = (await centers.search('', new AbortController().signal)) as TmSearchPage;
       expect(bodies(rig, 'centers/query')[0]!['select']).toBe('Id,Parent.Id,Parent.Code,Code');
       expect(centers.itemDescription!(items[0]!)).toBe('B');
@@ -437,10 +437,10 @@ describe('TmEntityPickers', () => {
     });
 
     it('offers no Create when turned off, no Edit to a multi-picker, and neither for a target with no details page', async () => {
-      await tmEntityRig({ ...SYSTEM, pickers: { 'gl.Center': { create: false } } });
+      await tmEntityRig({ ...SYSTEM, pickers: { 'test.Center': { create: false } } });
       const off = pickers().binding('acme.Customer', { create: false });
       expect([off.create, off.createLabel, off.edit === undefined]).toEqual([undefined, undefined, false]);
-      const declared = pickers().binding('gl.Center');
+      const declared = pickers().binding('test.Center');
       expect([declared.create, declared.edit === undefined]).toEqual([undefined, false]);
       expect(pickers().binding('acme.Customer', { multiple: true }).edit).toBeUndefined();
       const currency = pickers().binding('acme.Currency');

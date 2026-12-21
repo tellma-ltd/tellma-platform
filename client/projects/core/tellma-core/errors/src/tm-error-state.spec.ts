@@ -85,14 +85,14 @@ describe('TmErrorState', () => {
           status: 403,
           code: 'forbidden',
           instance: '/api/17/centers/query',
-          arguments: { resource: 'gl.Center', action: 'Read', reason: 'no-grant' },
+          arguments: { resource: 'test.Center', action: 'Read', reason: 'no-grant' },
         },
       }),
     );
     const element = fixture.nativeElement as HTMLElement;
     expect(element.textContent).toContain("You don't have permission for this");
     const pair = element.querySelector('bdi');
-    expect(pair?.textContent).toBe('gl.Center · Read');
+    expect(pair?.textContent).toBe('test.Center · Read');
     expect(pair?.getAttribute('dir')).toBe('ltr');
     expect(element.querySelector('tm-reference')?.textContent).toContain('0af7651916cd43dd8448eb211c80319c');
     expect(buttons(fixture).filter((label) => label !== 'Copy reference')).toEqual([]);

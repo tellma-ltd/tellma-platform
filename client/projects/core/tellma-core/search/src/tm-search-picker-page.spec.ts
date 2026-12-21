@@ -149,10 +149,10 @@ const fields: { single?: Type<unknown>; multi?: Type<unknown> } = {};
       <ng-container *ngComponentOutlet="multi; inputs: { entity: 'acme.Customer', 'aria-label': 'Customers', value: ids(), maxItems: maxItems() }" />
     </div>
     <div class="tm-test-center">
-      <ng-container *ngComponentOutlet="single; inputs: { entity: 'gl.Center', 'aria-label': 'Center' }" />
+      <ng-container *ngComponentOutlet="single; inputs: { entity: 'test.Center', 'aria-label': 'Center' }" />
     </div>
     <div class="tm-test-centers">
-      <ng-container *ngComponentOutlet="multi; inputs: { entity: 'gl.Center', 'aria-label': 'Centers' }" />
+      <ng-container *ngComponentOutlet="multi; inputs: { entity: 'test.Center', 'aria-label': 'Centers' }" />
     </div>
   `,
 })
@@ -648,7 +648,7 @@ describe('the search picker page', () => {
 
   it('never picks a filtered tree’s context row: its activation does nothing, and a single picker picks a match', async () => {
     // The declared filter refuses West, which shows only as Jeddah's ancestor.
-    await start({ pickers: { 'gl.Center': { filter: "Code <> 'CC-1'" } } });
+    await start({ pickers: { 'test.Center': { filter: "Code <> 'CC-1'" } } });
     rig.api.respond('centers/get-by-parent-ids', centersByParent);
     rig.api.respond('centers/query', centersFound);
     await openAdvanced('center', 'Jed');
@@ -662,7 +662,7 @@ describe('the search picker page', () => {
   });
 
   it('takes back a check on a filtered tree’s context row, and Done closes without it', async () => {
-    await start({ pickers: { 'gl.Center': { filter: "Code <> 'CC-1'" } } });
+    await start({ pickers: { 'test.Center': { filter: "Code <> 'CC-1'" } } });
     rig.api.respond('centers/get-by-parent-ids', centersByParent);
     rig.api.respond('centers/query', centersFound);
     await openAdvanced('centers', 'Jed');

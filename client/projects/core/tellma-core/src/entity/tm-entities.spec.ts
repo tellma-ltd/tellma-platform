@@ -236,9 +236,9 @@ describe('TmEntities', () => {
     it('reads a path through navigations, with a slash label and the foreign key’s path', async () => {
       const { entities } = await tmEntityRig();
 
-      const parent = entities.resolve('gl.Center', 'Parent.Parent');
+      const parent = entities.resolve('test.Center', 'Parent.Parent');
       expect(parent?.steps.map((step) => step.name)).toEqual(['Parent']);
-      expect(parent?.entity).toBe('gl.Center');
+      expect(parent?.entity).toBe('test.Center');
       expect(parent?.fkPath).toBe('Parent.ParentId');
       expect(parent?.label()).toBe('Parent / Parent');
 

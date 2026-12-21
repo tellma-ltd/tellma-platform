@@ -22,7 +22,7 @@ function search(): TmPageContext {
     '/:t/:entity',
     {
       kind: 'search',
-      entity: 'gl.Center',
+      entity: 'test.Center',
       helpKey: 'gl.center',
       state: signal({
         view: 'grid',
@@ -65,7 +65,7 @@ describe('tmSerializePageContext', () => {
       kind: 'search',
       routeTemplate: '/:t/:entity',
       overlay: false,
-      entity: 'gl.Center',
+      entity: 'test.Center',
       title: '/:t/:entity',
       helpKey: 'gl.center',
       status: 'ready',
@@ -129,8 +129,8 @@ describe('tmSerializePageContext', () => {
       context.title.set('Main warehouse');
       return context;
     };
-    expect(serialize(details('gl.Center'), { includeData: true }).title).toBe('Main warehouse');
-    expect(serialize(details('gl.Center'), { includeData: false }).title).toBe('Center');
+    expect(serialize(details('test.Center'), { includeData: true }).title).toBe('Main warehouse');
+    expect(serialize(details('test.Center'), { includeData: false }).title).toBe('Center');
     expect(serialize(details(), { includeData: false }).title).toBe('…');
   });
 
@@ -156,7 +156,7 @@ describe('tmSerializePageContext', () => {
     expect(tmSerializePageContext(search(), { includeData: false }).state).toMatchObject({
       query: { q: '…' },
     });
-    const details = tmTestContext('/:t/:entity/:id', { kind: 'details', entity: 'gl.Center' });
+    const details = tmTestContext('/:t/:entity/:id', { kind: 'details', entity: 'test.Center' });
     details.title.set('Main warehouse');
     expect(tmSerializePageContext(details, { includeData: true }).title).toBe('Main warehouse');
     expect(() => tmSerializePageContext(details, { includeData: false })).toThrow(/NG0203/);

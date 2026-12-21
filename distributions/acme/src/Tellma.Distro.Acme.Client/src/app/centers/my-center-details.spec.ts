@@ -10,7 +10,16 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ApplicationInitStatus, ChangeDetectionStrategy, Component, Injector, input, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { provideTellma, TmEntities, tmEnglish, type TmJsonObject, TmPermissions } from '@tellma/core';
+import {
+  provideTellma,
+  TmEntities,
+  type TmEntitiesChunk,
+  tmEnglish,
+  type TmJsonObject,
+  type TmNavigationMetadata,
+  TmPermissions,
+  type TmPropertyMetadata,
+} from '@tellma/core';
 import {
   provideTellmaStateTesting,
   provideTellmaTesting,
@@ -27,10 +36,10 @@ import { acmeFeature } from '../acme.feature';
 import MyCenterDetails from './my-center-details';
 
 // Acme's centers override over the GL module's declaration, and its layout
-// over a fake details context and the platform's recorded center model,
-// which carries Acme's manager: the declaration's columns and layout as the
-// app merges them, then the module's stock fields with the manager beside
-// them and the collapsed audit card.
+// over a fake details context and the GL module's recorded center, which
+// gains Acme's manager as Acme's own center extension adds it: the
+// declaration's columns and layout as the app merges them, then the module's
+// stock fields with the manager beside them and the collapsed audit card.
 
 /** A center as `centers/get` returns it, with its manager. */
 const CENTER: TmJsonObject = {
@@ -62,6 +71,35 @@ class AcmeTestCenterHost {
   readonly injector = input.required<Injector>();
 }
 
+/**
+ * The recorded model with the GL module's center, which gains the manager
+ * Acme's center extension adds: its key and its reference to the user.
+ *
+ * @param chunk - The recorded Entities chunk, the module's center among its entities.
+ * @returns The chunk, with the center replaced by one that has the manager.
+ */
+function withAcmeManager(chunk: TmEntitiesChunk): TmEntitiesChunk {
+  const labelKey = 'Gl_Center_ManagerId';
+  const managerId: TmPropertyMetadata = {
+    name: 'ManagerId',
+    json: 'managerId',
+    type: 'integer',
+    queryable: true,
+    nullable: true,
+    labelKey,
+    excel: true,
+    ownership: 'editable',
+    foreignKeyOf: 'Manager',
+  };
+  const manager: TmNavigationMetadata = { name: 'Manager', json: 'manager', foreignKey: 'ManagerId', target: 'core.User', kind: 'reference', nullable: true, labelKey };
+  return {
+    ...chunk,
+    entities: chunk.entities.map((entity) =>
+      entity.name === 'gl.Center' ? { ...entity, properties: [...entity.properties, managerId], navigations: [...entity.navigations, manager] } : entity,
+    ),
+  };
+}
+
 /** Lets the app's timers, microtasks and renders run. */
 async function settle(): Promise<void> {
   for (let pass = 0; pass < 5; pass++) {
@@ -79,8 +117,9 @@ describe("Acme's centers override", () => {
     vi.spyOn(TmPermissions.prototype, 'can').mockReturnValue(signal(true));
     vi.spyOn(TmPermissions.prototype, 'filtered').mockReturnValue(signal(false));
 
-    // --- The recorded model, with the GL module's feature before Acme's, as the app composes them ---
-    const { summaries, chunk } = tmTestEntities();
+    // --- The recorded model with the GL module's center and Acme's manager, the GL feature before Acme's, as the app composes them ---
+    const { summaries, chunk: recorded } = tmTestEntities({ gl: true });
+    const chunk = withAcmeManager(recorded);
     TestBed.configureTestingModule({
       providers: [
         provideTellma({

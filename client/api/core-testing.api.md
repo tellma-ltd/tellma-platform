@@ -1579,10 +1579,15 @@ export interface TmTestEntities {
 }
 
 // @public
-export function tmTestEntities(): TmTestEntities;
+export function tmTestEntities(options?: TmTestEntitiesOptions): TmTestEntities;
 
 // @public
 export function tmTestEntitiesChunk(patch?: Partial<TmEntitiesChunk>): TmEntitiesChunk;
+
+// @public
+export interface TmTestEntitiesOptions {
+    readonly gl?: boolean;
+}
 
 // @public
 export function tmTestMetadata(patch?: Partial<TmClientMetadata>): TmClientMetadata;

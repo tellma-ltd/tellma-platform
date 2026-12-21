@@ -138,7 +138,7 @@ describe('Sign-out across tabs', () => {
     const fabric = new TmBusFabric();
     const [acting, busy, dirty] = [openTab(fabric), openTab(fabric), openTab(fabric)];
     busy.writesInFlight.set(1);
-    dirty.storage.setItem(`${tmDraftPrefix(TM_TEST_SUB)}17:gl.Center:5`, '{"v":1}');
+    dirty.storage.setItem(`${tmDraftPrefix(TM_TEST_SUB)}17:test.Center:5`, '{"v":1}');
 
     void acting.paths.ɵsignOut();
     // The busy tab holds the sign-out: no question and no sign-out call while its save runs.
@@ -198,7 +198,7 @@ describe('Sign-out across tabs', () => {
     await tmSettle();
     const fabric = new TmBusFabric();
     const [acting, dirty] = [openTab(fabric), openTab(fabric)];
-    dirty.storage.setItem(`${tmDraftPrefix(TM_TEST_SUB)}17:gl.Center:5`, '{"v":1}');
+    dirty.storage.setItem(`${tmDraftPrefix(TM_TEST_SUB)}17:test.Center:5`, '{"v":1}');
     await acting.paths.ɵsignOut();
     expect(confirm.asked).toHaveLength(1);
     // Nothing was announced, so no tab turned signing-out, and the dirty tab keeps its draft.

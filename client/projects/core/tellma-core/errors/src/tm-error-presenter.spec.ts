@@ -117,19 +117,19 @@ describe('TmErrorPresenter', () => {
   describe('describe', () => {
     it("names the permission a refusal needs by its label, and keeps the raw pair for support", async () => {
       const { presenter } = await setUp();
-      const view = presenter.describe(forbidden({ resource: 'gl.Center', action: 'Update', reason: 'no-grant' }), { kind: 'save' });
-      const label = TestBed.inject(TmPermissions).label('gl.Center', 'Update')();
+      const view = presenter.describe(forbidden({ resource: 'test.Center', action: 'Update', reason: 'no-grant' }), { kind: 'save' });
+      const label = TestBed.inject(TmPermissions).label('test.Center', 'Update')();
       expect(view.title()).toBe("You don't have permission for this");
       expect(view.message()).toBe(`It needs “${label}”. Ask your administrator to grant it.`);
-      expect(view.permission).toBe('gl.Center · Update');
+      expect(view.permission).toBe('test.Center · Update');
       expect(view.traceId).toBe('0af7651916cd43dd8448eb211c80319c');
       expect(view.tone).toBe('error');
       expect(view.actions()).toEqual([]);
 
-      const filtered = presenter.describe(forbidden({ resource: 'gl.Center', action: 'Read', reason: 'outside-filter' }), { kind: 'read' });
+      const filtered = presenter.describe(forbidden({ resource: 'test.Center', action: 'Read', reason: 'outside-filter' }), { kind: 'read' });
       expect(filtered.title()).toBe("Your access doesn't cover this record");
-      expect(filtered.message()).toContain(`“${TestBed.inject(TmPermissions).label('gl.Center', 'Read')()}”`);
-      expect(filtered.permission).toBe('gl.Center · Read');
+      expect(filtered.message()).toContain(`“${TestBed.inject(TmPermissions).label('test.Center', 'Read')()}”`);
+      expect(filtered.permission).toBe('test.Center · Read');
     });
 
     it('names a refused path from the query root, else shows it raw', async () => {
@@ -144,8 +144,8 @@ describe('TmErrorPresenter', () => {
       // With the call's entity and the entity model loaded, the path reads as its labels: the
       // center's manager (a user) and the user's image (a blob), two navigations deep.
       await TestBed.inject(TmEntities).load();
-      const named = presenter.describe(refusal, { kind: 'read', entity: 'gl.Center' });
-      const path = TestBed.inject(TmEntities).resolve('gl.Center', 'Manager.Image');
+      const named = presenter.describe(refusal, { kind: 'read', entity: 'test.Center' });
+      const path = TestBed.inject(TmEntities).resolve('test.Center', 'Manager.Image');
       expect(path).not.toBeNull();
       expect(named.title()).toBe(`You can't see ${path!.label()} here`);
       expect(named.title()).not.toContain('Manager.Image');
@@ -206,7 +206,7 @@ describe('TmErrorPresenter', () => {
             errors: [{ path: 'Name', code: 'required', message: 'The name is required.' }],
           },
         }),
-        { kind: 'save', entity: 'gl.Center' },
+        { kind: 'save', entity: 'test.Center' },
       );
       expect(items.items()).toHaveLength(1);
     });
@@ -308,11 +308,11 @@ describe('TmErrorPresenter', () => {
 
     it("shows a refusal in the 400 dialog with the server's items, the reference and the raw permission", async () => {
       const { presenter, dialog, fakeTelemetry } = await setUp();
-      const presented = presenter.present(forbidden({ resource: 'gl.Center', action: 'Update', reason: 'no-grant' }), { kind: 'save' });
+      const presented = presenter.present(forbidden({ resource: 'test.Center', action: 'Update', reason: 'no-grant' }), { kind: 'save' });
       expect(dialog.open).toMatchObject({
         title: "You don't have permission for this",
         reference: '0af7651916cd43dd8448eb211c80319c',
-        details: [{ label: 'Permission', value: 'gl.Center · Update', code: true }],
+        details: [{ label: 'Permission', value: 'test.Center · Update', code: true }],
       });
       expect(dialog.open?.primary).toBeUndefined();
       expect(fakeTelemetry.errors()).toEqual([]);

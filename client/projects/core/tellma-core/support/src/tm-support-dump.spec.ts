@@ -66,7 +66,7 @@ function listContext(rows: string | null, state: TmJson = {}): TmPageContextSnap
     kind: 'search',
     routeTemplate: '/:t/centers',
     overlay: false,
-    entity: 'gl.Center',
+    entity: 'test.Center',
     title: 'Centers',
     status: 'ready',
     state,
@@ -176,8 +176,8 @@ describe('tmBuildSupportDump', () => {
     const item = (name: string, tenantId: number | null): TmTelemetryItem => ({ kind: 'event', name, at: 1, tenantId, props: {} });
     vi.spyOn(telemetry, 'recent').mockReturnValue([item('acme.seventeen', 17), item('acme.eighteen', 18), item('acme.none', null)]);
     const drafts = TestBed.inject(ɵTM_DRAFTS_STORAGE)!;
-    drafts.setItem('tm.draft:test-user:17:gl.Center:5', '{}');
-    drafts.setItem('tm.draft:test-user:18:gl.Center:6', '{}');
+    drafts.setItem('tm.draft:test-user:17:test.Center:5', '{}');
+    drafts.setItem('tm.draft:test-user:18:test.Center:6', '{}');
     const { TmPageState, tmPageStateKey } = await import('@tellma/core/memory');
     const pages = TestBed.inject(TmPageState);
     pages.remember(tmPageStateKey('/17/centers'), { rows: [] });
@@ -193,11 +193,11 @@ describe('tmBuildSupportDump', () => {
     expect(dump.errors.map((record) => record.fingerprint)).toEqual(['TypeError@18', 'TypeError@none']);
     expect(dump.telemetry.map((record) => record.name)).toEqual(['acme.eighteen', 'acme.none']);
     const state = dump.sections['state'] as unknown as ɵTmStateDumpSection;
-    expect(state.drafts).toEqual(['18:gl.Center:6']);
+    expect(state.drafts).toEqual(['18:test.Center:6']);
     expect(state.pageState).toEqual(['/18/centers']);
     expect(JSON.stringify(dump)).not.toContain('17'.repeat(16));
-    drafts.removeItem('tm.draft:test-user:17:gl.Center:5');
-    drafts.removeItem('tm.draft:test-user:18:gl.Center:6');
+    drafts.removeItem('tm.draft:test-user:17:test.Center:5');
+    drafts.removeItem('tm.draft:test-user:18:test.Center:6');
   });
 
   it("keeps the URL's query with page data and the path alone without", async () => {
@@ -272,7 +272,7 @@ describe('tmBuildSupportDump', () => {
 
   it('never holds cookies, the profile, storage contents, launch documents, drafts or request bodies', async () => {
     localStorage.setItem('tm-test-secret', 'local-secret-value');
-    sessionStorage.setItem('tm.draft.test-user.17:gl.Center:5', JSON.stringify({ Name: 'draft-secret-value' }));
+    sessionStorage.setItem('tm.draft.test-user.17:test.Center:5', JSON.stringify({ Name: 'draft-secret-value' }));
     document.cookie = 'tm-test-cookie=cookie-secret-value; path=/';
     try {
       const injector = await setUp();
@@ -293,7 +293,7 @@ describe('tmBuildSupportDump', () => {
       }
     } finally {
       localStorage.removeItem('tm-test-secret');
-      sessionStorage.removeItem('tm.draft.test-user.17:gl.Center:5');
+      sessionStorage.removeItem('tm.draft.test-user.17:test.Center:5');
       document.cookie = 'tm-test-cookie=; path=/; max-age=0';
     }
   });

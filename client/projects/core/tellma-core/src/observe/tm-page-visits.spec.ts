@@ -108,7 +108,7 @@ describe('TmPageVisits', () => {
     const harness = await tmNavigate('/17/centers');
     await until(() => contexts.current()?.status() === 'ready');
     await harness.navigateByUrl('/17/centers/5');
-    await until(() => contexts.current()?.entity === 'gl.Center' && contexts.current()?.status() === 'ready');
+    await until(() => contexts.current()?.entity === 'test.Center' && contexts.current()?.status() === 'ready');
     TestBed.resetTestingModule();
   }, 60_000);
 
@@ -233,7 +233,7 @@ describe('TmPageVisits', () => {
     await shown();
     const contexts = TestBed.inject(TmPageContexts);
     // The details host's own context, which replaces the route host's once its code has loaded.
-    await tmSettleUntil(() => contexts.current()?.entity === 'gl.Center', 'the details host publishes its context');
+    await tmSettleUntil(() => contexts.current()?.entity === 'test.Center', 'the details host publishes its context');
     const kept = contexts.current();
     await harness.navigateByUrl('/17/centers/6');
     await shown();

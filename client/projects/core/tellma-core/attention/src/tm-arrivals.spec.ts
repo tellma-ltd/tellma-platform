@@ -242,7 +242,7 @@ describe('TmArrivals', () => {
       await rig.put(
         'inbox',
         inbox(
-          notice(3, 15, { type: 'gl.center.flagged', severity: 'Warning', targetResource: 'gl.Center', targetId: '5', argumentsJson: '{"center":"HQ","urgent":false,"tags":"none"}' }),
+          notice(3, 15, { type: 'gl.center.flagged', severity: 'Warning', targetResource: 'test.Center', targetId: '5', argumentsJson: '{"center":"HQ","urgent":false,"tags":"none"}' }),
           notice(2, 10, { type: 'core.job.failed', severity: 'Error' }),
           notice(1, 5, { argumentsJson: JSON.stringify({ fileName: 'C.xlsx', rowCount: 3, fileId: 77 }), targetResource: 'core.Export', targetId: '4' }),
         ),

@@ -38,11 +38,11 @@ describe('TmUrls', () => {
     it('use the routed tenant', () => {
       expect(rig.urls.tenantId()).toBe(17);
       expect(rig.urls.home()).toBe('/17');
-      expect(rig.urls.search('gl.Center')).toBe('/17/centers');
-      expect(rig.urls.details('gl.Center', 5)).toBe('/17/centers/5');
-      expect(rig.urls.details('gl.Center', 5, { collection: 'Lines', id: 42 })).toBe('/17/centers/5?child=Lines:42');
-      expect(rig.urls.create('gl.Center')).toBe('/17/centers/new');
-      expect(rig.urls.create('gl.Center', { clone: 5 })).toBe('/17/centers/new?clone=5');
+      expect(rig.urls.search('test.Center')).toBe('/17/centers');
+      expect(rig.urls.details('test.Center', 5)).toBe('/17/centers/5');
+      expect(rig.urls.details('test.Center', 5, { collection: 'Lines', id: 42 })).toBe('/17/centers/5?child=Lines:42');
+      expect(rig.urls.create('test.Center')).toBe('/17/centers/new');
+      expect(rig.urls.create('test.Center', { clone: 5 })).toBe('/17/centers/new?clone=5');
       expect(rig.urls.page('me')).toBe('/17/me');
       expect(rig.urls.page('settings/general')).toBe('/17/settings/general');
       expect(rig.urls.blob('customer-image', 88, { variant: 'thumb' })).toBe('/17/blobs/customer-image/88?variant=thumb');
@@ -58,14 +58,14 @@ describe('TmUrls', () => {
     it('build into any tenant with forTenant', () => {
       const other = rig.urls.forTenant(18);
       expect(other.home()).toBe('/18');
-      expect(other.search('gl.Center', { q: 'jed' })).toBe('/18/centers?q=jed');
+      expect(other.search('test.Center', { q: 'jed' })).toBe('/18/centers?q=jed');
       expect(other.details('acme.Customer', '9007199254740993' as TmDecimal)).toBe('/18/customers/9007199254740993');
     });
 
     it('leave out the search page defaults the declaration sets', () => {
-      expect(rig.urls.search('gl.Center', { tab: 'all', cols: ['Code', 'Name'], size: 50, page: 1, q: 'jed' })).toBe('/17/centers?q=jed');
-      expect(rig.urls.search('gl.Center', { tab: 'mine', cols: ['Name'], size: 100 })).toBe('/17/centers?tab=mine&cols=Name&size=100');
-      expect(rig.urls.search('gl.Center', { filter: 'Code > 1' })).toBe('/17/centers#d=eyJmaWx0ZXIiOiJDb2RlID4gMSJ9');
+      expect(rig.urls.search('test.Center', { tab: 'all', cols: ['Code', 'Name'], size: 50, page: 1, q: 'jed' })).toBe('/17/centers?q=jed');
+      expect(rig.urls.search('test.Center', { tab: 'mine', cols: ['Name'], size: 100 })).toBe('/17/centers?tab=mine&cols=Name&size=100');
+      expect(rig.urls.search('test.Center', { filter: 'Code > 1' })).toBe('/17/centers#d=eyJmaWx0ZXIiOiJDb2RlID4gMSJ9');
     });
 
     it('throw in development outside a tenant', async () => {
@@ -97,7 +97,7 @@ describe('TmUrls', () => {
       it('answer the picker outside a tenant, with a telemetry event', async () => {
         await rig.router.navigateByUrl('/tenants');
         expect(rig.urls.home()).toBe('/tenants');
-        expect(rig.urls.search('gl.Center')).toBe('/tenants');
+        expect(rig.urls.search('test.Center')).toBe('/tenants');
         expect(rig.telemetry.recent().filter((item) => item.name === 'tm.urls.no-tenant')).toHaveLength(2);
       });
     });
@@ -111,8 +111,8 @@ describe('TmUrls', () => {
 
   describe('target', () => {
     it('opens the details page of a stack that has one', () => {
-      expect(rig.urls.target('gl.Center', 5)).toBe('/17/centers/5');
-      expect(rig.urls.target('GL.center', 5)).toBe('/17/centers/5');
+      expect(rig.urls.target('test.Center', 5)).toBe('/17/centers/5');
+      expect(rig.urls.target('TEST.center', 5)).toBe('/17/centers/5');
     });
 
     it('is null for a stack whose declaration has no details page, a child or a read-only root', () => {
@@ -178,8 +178,8 @@ describe('TmUrls', () => {
 
     it.each([
       ['/', { kind: 'launch', template: '/', pinnable: false }],
-      ['/17/centers?q=jed', { kind: 'search', tenantId: 17, entity: 'gl.Center', template: '/:t/centers', pinnable: true }],
-      ['/17/centers/5', { kind: 'details', tenantId: 17, entity: 'gl.Center', id: 5, template: '/:t/centers/:id', pinnable: true }],
+      ['/17/centers?q=jed', { kind: 'search', tenantId: 17, entity: 'test.Center', template: '/:t/centers', pinnable: true }],
+      ['/17/centers/5', { kind: 'details', tenantId: 17, entity: 'test.Center', id: 5, template: '/:t/centers/:id', pinnable: true }],
     ])('classifies %s exactly', (url, expected) => {
       expect(rig.urls.describe(url)).toEqual(expected);
     });

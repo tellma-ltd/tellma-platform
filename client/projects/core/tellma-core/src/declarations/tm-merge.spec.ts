@@ -77,7 +77,7 @@ describe('ɵtmMergeAppDeclarations', () => {
       const result = merge(
         {
           key: 'gl',
-          entities: [tmEntity('gl.Center')],
+          entities: [tmEntity('test.Center')],
           entries: [entry('gl.overdue')],
           widgets: [tmWidget('acme.cash-position', { labelKey: 'W', icon: 'wallet', component: lazy, defaultSize: { w: 4, h: 4 }, minSize: { w: 3, h: 3 } })],
           settingsTabs: [{ category: 'general', component: lazy }],
@@ -85,7 +85,7 @@ describe('ɵtmMergeAppDeclarations', () => {
         },
         {
           key: 'acme',
-          entities: [tmEntity('gl.Center')],
+          entities: [tmEntity('test.Center')],
           entries: [entry('gl.overdue')],
           widgets: [tmWidget('acme.cash-position', { labelKey: 'W2', icon: 'wallet', component: lazy, defaultSize: { w: 4, h: 4 }, minSize: { w: 3, h: 3 } })],
           settingsTabs: [{ category: 'general', component: lazy }],
@@ -94,7 +94,7 @@ describe('ɵtmMergeAppDeclarations', () => {
         { key: 'gl' },
       );
       expect(problems(result)).toEqual([
-        'duplicate-key entity:gl.Center acme',
+        'duplicate-key entity:test.Center acme',
         'duplicate-key entry:gl.overdue acme',
         'duplicate-key widget:acme.cash-position acme',
         'duplicate-key settingsTab:general acme',
@@ -141,21 +141,21 @@ describe('ɵtmMergeAppDeclarations', () => {
   describe('overrides', () => {
     it('patches an earlier entity member by member, replacing arrays whole', () => {
       const result = merge(
-        { key: 'gl', entities: [tmEntity('gl.Center', { section: 'financials', order: 10, columns: ['Name', 'Code'] })], sections: [section('financials')] },
-        { key: 'acme', overrides: [tmEntity('gl.Center', { columns: ['Code'], icon: 'building' })] },
+        { key: 'gl', entities: [tmEntity('test.Center', { section: 'financials', order: 10, columns: ['Name', 'Code'] })], sections: [section('financials')] },
+        { key: 'acme', overrides: [tmEntity('test.Center', { columns: ['Code'], icon: 'building' })] },
       );
       expect(result.problems).toEqual([]);
-      expect(result.declarations.entities.get('gl.Center')).toEqual({
-        name: 'gl.Center',
+      expect(result.declarations.entities.get('test.Center')).toEqual({
+        name: 'test.Center',
         section: 'financials',
         order: 10,
         columns: ['Code'],
         icon: 'building',
       });
-      expect(result.origin('entity:gl.Center')).toBe('gl');
-      expect(result.origin('entity:gl.Center', 'section')).toBe('gl');
-      expect(result.origin('entity:gl.Center', 'columns')).toBe('acme');
-      expect(Object.isFrozen(result.declarations.entities.get('gl.Center'))).toBe(true);
+      expect(result.origin('entity:test.Center')).toBe('gl');
+      expect(result.origin('entity:test.Center', 'section')).toBe('gl');
+      expect(result.origin('entity:test.Center', 'columns')).toBe('acme');
+      expect(Object.isFrozen(result.declarations.entities.get('test.Center'))).toBe(true);
     });
 
     it('patches pages and widget types with their own declaration values', () => {
@@ -208,16 +208,16 @@ describe('ɵtmMergeAppDeclarations', () => {
     });
 
     it('reports an override that names no earlier declaration', () => {
-      const copy = { ...tmEntity('gl.Center', { order: 1 }) };
+      const copy = { ...tmEntity('test.Center', { order: 1 }) };
       const result = merge(
-        { key: 'gl', sections: [section('financials')], entities: [tmEntity('gl.Center')] },
+        { key: 'gl', sections: [section('financials')], entities: [tmEntity('test.Center')] },
         {
           key: 'acme',
           sections: [section('sales')],
           overrides: [
             tmOverride('section:sales', { order: 1 }),
             tmOverride('section:financials', { id: 'money' }),
-            tmOverride('entry:gl.Center', { order: 1 }),
+            tmOverride('entry:test.Center', { order: 1 }),
             tmOverride('report:acme-credit-exposure' as never, { order: 1 }),
             tmEntity('acme.Customer', { order: 1 }),
             tmEntity('acme.Ghost', { order: 1 }),
@@ -230,7 +230,7 @@ describe('ɵtmMergeAppDeclarations', () => {
       expect(problems(result)).toEqual([
         'dangling-override section:sales acme',
         'dangling-override section:financials acme',
-        'dangling-override entry:gl.Center acme',
+        'dangling-override entry:test.Center acme',
         'dangling-override report:acme-credit-exposure acme',
         'dangling-override entity:acme.Customer acme',
         'unknown-entity entity:acme.Ghost acme',
@@ -266,20 +266,20 @@ describe('ɵtmMergeAppDeclarations', () => {
     }
 
     it('keeps the eager members as the merged declaration, and loads the lazy ones into the whole declaration', async () => {
-      const part = tmEntity('gl.Center', { columns: ['Code', 'Name'], orderBy: 'Code' });
+      const part = tmEntity('test.Center', { columns: ['Code', 'Name'], orderBy: 'Code' });
       const result = merge({
         key: 'gl',
         sections: [section('financials')],
-        entities: [tmEntity('gl.Center', { section: 'financials', order: 10, lazy: () => Promise.resolve({ default: part }) })],
+        entities: [tmEntity('test.Center', { section: 'financials', order: 10, lazy: () => Promise.resolve({ default: part }) })],
       });
 
       expect(result.problems).toEqual([]);
-      expect(result.declarations.entities.get('gl.Center')).toEqual(
-        expect.objectContaining({ name: 'gl.Center', section: 'financials', order: 10, lazy: expect.any(Function) }),
+      expect(result.declarations.entities.get('test.Center')).toEqual(
+        expect.objectContaining({ name: 'test.Center', section: 'financials', order: 10, lazy: expect.any(Function) }),
       );
-      expect(result.declarations.entities.get('gl.Center')?.['columns']).toBeUndefined();
-      expect(await whole(result, 'gl.Center')).toEqual({ name: 'gl.Center', section: 'financials', order: 10, columns: ['Code', 'Name'], orderBy: 'Code' });
-      expect(Object.isFrozen(await whole(result, 'gl.Center'))).toBe(true);
+      expect(result.declarations.entities.get('test.Center')?.['columns']).toBeUndefined();
+      expect(await whole(result, 'test.Center')).toEqual({ name: 'test.Center', section: 'financials', order: 10, columns: ['Code', 'Name'], orderBy: 'Code' });
+      expect(Object.isFrozen(await whole(result, 'test.Center'))).toBe(true);
     });
 
     it('folds the parts in feature order, each eager part before its lazy one, so a later override wins however it is written', async () => {
@@ -288,41 +288,41 @@ describe('ɵtmMergeAppDeclarations', () => {
           key: 'gl',
           sections: [section('financials')],
           entities: [
-            tmEntity('gl.Center', {
+            tmEntity('test.Center', {
               section: 'financials',
               icon: 'network',
-              lazy: () => Promise.resolve(tmEntity('gl.Center', { columns: ['Code'], orderBy: 'Code', icon: 'scale' })),
+              lazy: () => Promise.resolve(tmEntity('test.Center', { columns: ['Code'], orderBy: 'Code', icon: 'scale' })),
             }),
           ],
         },
         {
           key: 'acme',
           overrides: [
-            tmEntity('gl.Center', { orderBy: 'Name', lazy: () => Promise.resolve(tmEntity('gl.Center', { columns: ['Code', 'Manager'] })) }),
+            tmEntity('test.Center', { orderBy: 'Name', lazy: () => Promise.resolve(tmEntity('test.Center', { columns: ['Code', 'Manager'] })) }),
           ],
         },
-        { key: 'beta', overrides: [tmEntity('gl.Center', { columns: ['Name'] })] },
+        { key: 'beta', overrides: [tmEntity('test.Center', { columns: ['Name'] })] },
       );
 
       expect(result.problems).toEqual([]);
       // The gl part's lazy icon replaces its own eager one; acme's eager order and beta's eager columns replace the lazy ones before them.
-      expect(await whole(result, 'gl.Center')).toEqual({ name: 'gl.Center', section: 'financials', icon: 'scale', columns: ['Name'], orderBy: 'Name' });
-      expect(result.entityParts.get('gl.Center')?.map(([feature]) => feature)).toEqual(['gl', 'acme', 'beta']);
+      expect(await whole(result, 'test.Center')).toEqual({ name: 'test.Center', section: 'financials', icon: 'scale', columns: ['Name'], orderBy: 'Name' });
+      expect(result.entityParts.get('test.Center')?.map(([feature]) => feature)).toEqual(['gl', 'acme', 'beta']);
     });
 
     it("gives an entity an override's lazy part, though its declaration has none", async () => {
       const result = merge(
-        { key: 'gl', sections: [section('financials')], entities: [tmEntity('gl.Center', { section: 'financials', columns: ['Code'] })] },
-        { key: 'acme', overrides: [tmEntity('gl.Center', { lazy: () => Promise.resolve(tmEntity('gl.Center', { orderBy: 'Code' })) })] },
+        { key: 'gl', sections: [section('financials')], entities: [tmEntity('test.Center', { section: 'financials', columns: ['Code'] })] },
+        { key: 'acme', overrides: [tmEntity('test.Center', { lazy: () => Promise.resolve(tmEntity('test.Center', { orderBy: 'Code' })) })] },
       );
 
-      expect(await whole(result, 'gl.Center')).toEqual({ name: 'gl.Center', section: 'financials', columns: ['Code'], orderBy: 'Code' });
+      expect(await whole(result, 'test.Center')).toEqual({ name: 'test.Center', section: 'financials', columns: ['Code'], orderBy: 'Code' });
     });
 
     it('leaves an entity no part of which is lazy as it was, with no lazy member', () => {
-      const result = merge({ key: 'gl', sections: [section('financials')], entities: [tmEntity('gl.Center', { section: 'financials' })] });
+      const result = merge({ key: 'gl', sections: [section('financials')], entities: [tmEntity('test.Center', { section: 'financials' })] });
 
-      expect(result.declarations.entities.get('gl.Center')).toEqual({ name: 'gl.Center', section: 'financials' });
+      expect(result.declarations.entities.get('test.Center')).toEqual({ name: 'test.Center', section: 'financials' });
     });
 
     it('adds nothing for a part that loads no object, such as null or a string', async () => {
@@ -330,10 +330,10 @@ describe('ɵtmMergeAppDeclarations', () => {
         const result = merge({
           key: 'gl',
           sections: [section('financials')],
-          entities: [tmEntity('gl.Center', { section: 'financials', lazy: (() => Promise.resolve(value)) as never })],
+          entities: [tmEntity('test.Center', { section: 'financials', lazy: (() => Promise.resolve(value)) as never })],
         });
 
-        expect(await whole(result, 'gl.Center')).toEqual({ name: 'gl.Center', section: 'financials' });
+        expect(await whole(result, 'test.Center')).toEqual({ name: 'test.Center', section: 'financials' });
       }
     });
 
@@ -341,10 +341,10 @@ describe('ɵtmMergeAppDeclarations', () => {
       const result = merge({
         key: 'gl',
         sections: [section('financials')],
-        entities: [tmEntity('gl.Center', { section: 'financials', lazy: () => Promise.reject(new Error('offline')) })],
+        entities: [tmEntity('test.Center', { section: 'financials', lazy: () => Promise.reject(new Error('offline')) })],
       });
 
-      await expect(whole(result, 'gl.Center')).rejects.toThrow('offline');
+      await expect(whole(result, 'test.Center')).rejects.toThrow('offline');
     });
   });
 
@@ -407,13 +407,13 @@ describe('ɵtmMergeAppDeclarations', () => {
 
     it('drops only the launcher entry of an entry key, derived or declared', () => {
       const result = merge(
-        { key: 'gl', entities: [tmEntity('gl.Center')], entries: [entry('gl.overdue')] },
-        { key: 'acme', hide: ['entry:gl.Center', 'entry:gl.overdue', 'entry:acme-credit-exposure'] },
+        { key: 'gl', entities: [tmEntity('test.Center')], entries: [entry('gl.overdue')] },
+        { key: 'acme', hide: ['entry:test.Center', 'entry:gl.overdue', 'entry:acme-credit-exposure'] },
       );
       expect(result.problems).toEqual([]);
-      expect([...result.declarations.entities.keys()]).toEqual(['gl.Center']);
+      expect([...result.declarations.entities.keys()]).toEqual(['test.Center']);
       expect(result.declarations.entries).toEqual([]);
-      expect([...result.declarations.hiddenEntries].sort()).toEqual(['acme-credit-exposure', 'gl.Center', 'gl.overdue']);
+      expect([...result.declarations.hiddenEntries].sort()).toEqual(['acme-credit-exposure', 'gl.overdue', 'test.Center']);
     });
 
     it('drops a section and every entry under it', () => {
@@ -421,7 +421,7 @@ describe('ɵtmMergeAppDeclarations', () => {
         {
           key: 'gl',
           sections: [section('financials'), section('sales')],
-          entities: [tmEntity('gl.Center', { section: 'financials' })],
+          entities: [tmEntity('test.Center', { section: 'financials' })],
           pages: [tmPage('cash', { component: lazy, titleKey: 'T', section: 'financials' })],
           entries: [entry('gl.overdue', 'financials'), entry('gl.open', 'sales')],
           reports: [tmCodedReport('acme-credit-exposure', { section: 'financials' })],
@@ -431,20 +431,20 @@ describe('ɵtmMergeAppDeclarations', () => {
       expect(result.problems).toEqual([]);
       expect(result.declarations.sections.map((s) => s.id)).toEqual(['sales']);
       expect(result.declarations.entries.map((e) => e.id)).toEqual(['gl.open']);
-      expect([...result.declarations.hiddenEntries].sort()).toEqual(['acme-credit-exposure', 'cash', 'gl.Center', 'gl.overdue']);
+      expect([...result.declarations.hiddenEntries].sort()).toEqual(['acme-credit-exposure', 'cash', 'gl.overdue', 'test.Center']);
       expect(result.declarations.pages.map((page) => page.path)).toEqual(['cash']);
       expect(result.declaredSections).toEqual(new Set(['financials', 'sales']));
     });
 
     it('reports hiding a derived entry that is hidden already', () => {
       const result = merge(
-        { key: 'gl', entities: [tmEntity('gl.Center')] },
-        { key: 'acme', hide: ['entry:gl.Center', 'entry:acme-credit-exposure'] },
-        { key: 'zeta', hide: ['entry:gl.Center', 'entry:acme-credit-exposure'] },
+        { key: 'gl', entities: [tmEntity('test.Center')] },
+        { key: 'acme', hide: ['entry:test.Center', 'entry:acme-credit-exposure'] },
+        { key: 'zeta', hide: ['entry:test.Center', 'entry:acme-credit-exposure'] },
       );
-      expect(problems(result)).toEqual(['dangling-hide entry:gl.Center zeta', 'dangling-hide entry:acme-credit-exposure zeta']);
+      expect(problems(result)).toEqual(['dangling-hide entry:test.Center zeta', 'dangling-hide entry:acme-credit-exposure zeta']);
       expect(result.problems.map((problem) => problem.facts['reason'])).toEqual(['hidden', 'hidden']);
-      expect([...result.declarations.hiddenEntries].sort()).toEqual(['acme-credit-exposure', 'gl.Center']);
+      expect([...result.declarations.hiddenEntries].sort()).toEqual(['acme-credit-exposure', 'test.Center']);
     });
 
     it('reports a hide that names no earlier declaration, and keeps a hidden key taken', () => {
