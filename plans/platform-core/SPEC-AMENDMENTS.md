@@ -655,6 +655,7 @@ whether that row is an edit or a fix item; those rows are listed after each ques
 
 ## Answered since
 
+- D-266 (a) (the warm-launch figure): by D-580 and D-581, with GitHub issue #20.
 - D-574's three questions (PC-F263 (a), PC-F267, PC-F274): by D-580.
 - D-530, D-524, D-518, D-482, D-496, D-514, D-477 (2), D-481 and D-537: by D-549. D-537's spec sections stand, so it owes no edit.
 - D-538 and D-539, and D-506's `/details` part: by D-541.

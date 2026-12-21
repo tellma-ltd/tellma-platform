@@ -386,6 +386,44 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-582 — Wrap-up: the frozen category-1 list; everything else goes to GitHub issues (2026-12-20)
+
+Ahmad, verbatim: "We also need to wrap up this project, drain the queue in preparation for merging `platform-core` to `main`, and post the remaining work on GitHub issues: 1. Enumerate every item that is currently in progress or is unblocked and immediately actionable, those stays with you till completion 2. Every item waiting on a future event or an answer from me, goes to GitHub issues now, and you no longer own them. 3. Every item that shows up later while you're fixing #1 goes to GitHub issues as well. The first category should not grow after it has been decided."
+
+**How the list was built.** A workflow swept the run records in eight slices: the ledger's fix items; its merge-time tasks and deferred tests (with PLAN.md and HUMAN-TESTING.md §7); the Flaky list; the register's open questions; DECISIONS.md in three parts; and the review files. Each slice had a finder and an adversarial verifier. The results are in the scratchpad's wrapup/*.json.
+
+**Category 1, frozen.** These stay with me until they land:
+- **In progress.** PC-FB39: PC-F278, PC-F273. PC-FB40: PC-F282, PC-F279, PC-F257, PC-F263 (a), PC-F267.
+- **Actionable now.** Each is a new fix row; PC-F104 is an existing row whose triggers have been met:
+  - PC-F283 (D-135): the SQL error classifier treats 4060 as reported-transient only when it is the primary error.
+  - PC-F284 (PC-190 R1-7): MCP form elicitation is never offered under the stateless transport. CI 50670268283 logged the token path.
+  - PC-F285 (PC-177 dev 5): Excel import ignores the localized Yes/No labels that 0019 §3.1 requires.
+  - PC-F286 (D-259): the action dialog's failure alert should be worded through TmErrorPresenter.describe().
+  - PC-F287 (D-534): the expression editor's drop-and-undo test is still skipped on Linux WebKit.
+  - PC-F288 (D-468): eight e2e flows are still empty test.fixme placeholders, though their preconditions now exist.
+  - PC-F104: the test models still give gl.Center a ManagerId that the real GL center lacks.
+  - PC-F289: nightly-tier.yml gets its schedule back and guards that accept main. ARCHITECTURE.md's trampoline sentence is rewritten. CONTRIBUTING.md drops its platform-core-only sentences.
+  - PC-F290: the last commit deletes plans/ and drops the .gitattributes plans/** line.
+- **Batches.** PC-FB41 takes PC-F283 to PC-F287. PC-FB42 takes PC-F288 and PC-F104. PC-FB43 takes PC-F289. PC-F290 is my own final commit, after everything else has landed and the last nightly is triaged.
+
+**The rule from here.**
+- Nothing joins category 1.
+- A nightly failure or review finding that a category-1 change caused belongs to that item and is fixed there.
+- Anything else new goes to a GitHub issue: a flake outside the batch, a pre-existing defect, a new question.
+- No new watch rows are opened.
+- Nightly dispatches continue only as category-1 items need them.
+
+**Everything else is now on GitHub (88 issues).**
+- Each waiting fix row, watch, deferred test, environment-bound merge task and untracked follow-up has its own issue. Flaky watches are grouped: the 12 Acme quarantine lifts, and the local-load watches for client, Playwright and .NET.
+- The 126 open questions are filed as one "Decision needed" issue per register heading.
+- The 483 amendment rows are filed as one "Spec NNNN" issue per spec, 33 in all.
+- Issue texts say "the owner", not Ahmad's name, and link the run records at aa362bd6. Ahmad's name stays in his verbatim quotes in this file.
+- OQ D-266 (a) is answered by D-580 and D-581, and issue #20 covers it.
+- Two local-machine items are not filed on GitHub. I tell Ahmad about them directly:
+  - D-528: three agent stash entries (a980e6ba, c4e47790, 40949725);
+  - D-483: the MVP gate's Tellma.gate.pcb.acme.* and Tellma.dev.pcb.acme.* LocalDB databases.
+- I no longer own the filed items. Their ledger rows close as "moved to GitHub issue #n".
+
 ## D-581 — PC-F263 (a): a raised bound, not a lifted one (2026-12-20)
 
 - Ahmad corrected D-580's reading: "Sorry I meant higher limit instead, go for something that comfortably fits the current windows run duration, so that we continue to catch regressions until the performance item is addressed."
