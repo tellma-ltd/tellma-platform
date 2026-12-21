@@ -616,3 +616,115 @@ before inside the guard's window, or with no worker. It needs a register row bes
 | eslint on the changed files | exit 0 |
 | `lint:test` | 54 files, 618 tests, the boot-template size test included |
 | Acme Release budgets | initialJs 243.95 (warn 244), corePrimaryFirstFrame 55.92 (56), searchRoute 120.92 (121), detailsRoute 92.67 (93) |
+
+## Review CI fixes
+
+Reviewed CI fixes 1 (9e4838ec) and CI fixes 2 (fe9d632b), against the integrate 7c191f19, by
+reading only: nothing was built or run (D-424). CI 50725524313 on fe9d632b is green on every job.
+Its annotations put the older build's 412 verdict at 34 ms (chromium) and 7 ms (chromium-ar).
+
+Verified and not findings:
+- **No loop.** The startup calls `tmRecoveryAllowed(host.sessionStorage, 'main', Date.now())`.
+  That is the same key, the same 30 s window and the same write-the-mark-first as the boot side
+  (`tmRecoverLostScript`) and `TmChunkRecovery`, so the three sites share one guard per tab.
+  - A second loss inside the window shows `load-failed`, and the first new test pins that.
+  - A browser that refuses session storage never reloads.
+  - The sign-out's `Clear-Site-Data` is `"cache"` (spec 0011 line 1557, spec 0024 line 1445), so it does
+    not wipe the mark in session storage.
+- **The scope.**
+  - The reload needs `navigator.onLine`, a controlling worker and `tmIsChunkError(error)`. A
+    script that throws while it evaluates, or a metadata or strings load that fails some other
+    way, shows `load-failed` as before.
+  - A 404 or a CSP refusal of a dynamic import rejects with the same "dynamically imported
+    module" message, so it costs one reload before `load-failed`. That is the limit every
+    recovery site shares; the guard bounds it.
+- **Only before the app renders.** `failed()` is attached only to the startup initializer's
+  `core` and `strings` loads, which settle before bootstrap, so the reload cannot fire after the
+  app has rendered.
+- **No reload over something that must not reload.**
+  - At that point no page, form or write exists. A reload of `/signed-out` stays on
+    `/signed-out`, which the §4.4 route-chunk recovery (D-514) already does.
+  - A sign-out in progress has already left its tab with `location.replace`.
+- **Telemetry kept.** The mark carries kind `main`. The next document's `TmChunkRecovery` reports
+  it as `tm.sw.recovery-reload { kind, loaded }`, as it does for the other sites.
+  `tm.boot.load-failed` is still emitted before the decision. Neither it nor anything else held
+  before first render leaves a document that never starts, but that was already so.
+- **Nothing runs twice.** The boot script's `tmRecoverStartScripts` hears only module-script
+  element errors, which mean the main bundle never ran. A dynamically imported Core chunk raises
+  no element error. Were both to fire, the shared mark lets only the first reload.
+- **CI fixes 2.**
+  - The only change to `tm-script-recovery.ts` against 7c191f19 is one comment line, in the
+    header's list of `main` sites. The function is byte-for-byte the original, and CI's
+    `lint:test` boot-template size check passed.
+  - The inlined condition gives the same result as CI fixes 1's `tmIsChunkError(error) &&
+    tmRecoverLostScript(...)`: the same scope order and the same guard call.
+- **Budgets.** No budget or cap changed, in these commits or anywhere in the batch:
+  - `git diff 53628477 fe9d632b` touches no `package.json` (`capsInKb`, `budgetsInKb`,
+    `lazyChunkBudgetsInKb`), no `angular.json`, nothing under `client/tools` (bundle caps,
+    boot-template budget), and no Acme budget file.
+  - "57.46 of 57.5 (cap 57.37)" means the two rows of `size:check` for `.`: the budget at the
+    default gzip level, and the cap row measured at gzip 9. Both are against 57.5; 57.37 is a
+    measurement, not a cap value.
+  - Headroom is now 0.04 KB on `@tellma/core`, 0.05 KB under initialJs's 244 warning, and
+    0.08 KB on corePrimaryFirstFrame. None is a raise, but the next primary change will meet
+    them.
+- **AGENTS rules.**
+  - No PC ids, decision ids or `plans/` paths in code, comments, test names or messages; the
+    inline comments cite source paths only.
+  - No new declaration needs TSDoc: the change is inside an existing function.
+  - The core README's recovery paragraph is updated.
+
+### Findings
+
+**RC-1 (minor): when both the Core chunk and a string pack are lost (the CI shape), the second
+loss draws `load-failed` over the document that is already reloading.**
+`client/projects/core/tellma-core/src/app/tm-app-init.ts:115-136, 145-151`.
+- **What happens:** `failed()` runs once per load. The first loss passes `tmRecoveryAllowed`,
+  writes the mark and calls `location.reload()`. The second loss arrives milliseconds later, the
+  window is then closed, so it calls `boot.showPage('load-failed', …)`.
+- **The effect:** `location.reload()` does not stop the current document. The boot page and its
+  Try again paint until the new document commits, so the very case this fix targets flashes the
+  error page. A press of Try again in that moment only reloads again.
+- **The fix:** keep a `reloading` flag in the initializer's closure. Once it is set, any later
+  `failed()` returns `NEVER` without drawing. Add a test where `core` and a string pack both
+  reject, asserting one reload and no `showPage`.
+
+**RC-2 (minor): the new tests do not pin the scope's negative cases other than "no worker".**
+`client/projects/core/tellma-core/src/app/provide-tellma.spec.ts:217-253`.
+- **What is pinned:** the first test fails without the change, since it reloads with no boot
+  page, and it also pins the guard, since a second loss in the window shows `load-failed`. The
+  second test pins the no-worker case. It would pass on the old code too, which is right for a
+  negative.
+- **What is not:** dropping `nav.onLine` or `tmIsChunkError(error)` from the condition, or
+  passing a `null` session storage, fails no test.
+- **The fix:** an `it.each` over three cases: offline (`host.navigator.onLine = false`), a
+  non-module rejection (`new Error('boom')`), and a refused session storage. Each asserts
+  `load-failed` shows and nothing reloads.
+
+**RC-3 (minor): the startup's scope is a hand copy of the boot side's, and the record and the
+deviation do not name it as one.** `tm-app-init.ts:122-131` and
+`boot/tm-script-recovery.ts:39-50`.
+- **Why the copy exists:** the copy is justified, because returning a value grew the boot script
+  past its 3.15 KB budget.
+- **What is missing:** the header's "The scope" paragraph still says only that "the boot side"
+  reads the worker and the online state itself because it has no update check. The startup is
+  now a second site with that scope, unlike the app's other sites, which run the update check
+  first (the §4.4 register row's "update check first"). A later change to the scope in one place
+  would leave the other behind, and no test ties them together.
+- **The deviation:** the wording, "a Core or string load lost as a module on a worker-served
+  online page first reloads once (the §4.4 recovery reload) before load-failed", is accurate as a
+  departure from 0024 §4.3's "Load failure" (it is a departure, not conformance: §4.3 names
+  `load-failed` outright). It should add that the reload uses the boot side's scope (no update
+  check, which has not loaded yet) and the shared once-in-30-s guard, so the register row beside
+  the §4.4 rows does not read as having the app's update-check guard.
+- **The fix:** extend the header's scope paragraph to name the startup's initializers as the
+  second site with the boot side's scope. Reword the deviation as above. Optionally, add a unit
+  test that runs both sites over the same host matrix and expects the same decisions.
+
+### Verdict
+
+0 blocking, 0 major, 3 minor. The reload path cannot loop, stays inside the boot side's scope
+and the shared guard, fires only before the app renders, keeps the recovery telemetry, and
+leaves the boot script and every budget and cap as they were. CI fixes 1 and 2 are acceptable
+to land. RC-1 is the one worth fixing soon, since it shows in the very case the fix targets; it
+can ride the next batch.
