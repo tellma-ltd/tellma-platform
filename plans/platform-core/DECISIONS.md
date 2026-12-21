@@ -386,6 +386,178 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-583 — The end sequence; spec edits stay on platform-core and with me (2026-12-20)
+
+Ahmad, verbatim: "Don't delete plans/ just yet, 1. First there will be one final PC-HT03 to go in as well after you drain your queue 2. After that we will clean up the temporary changes to .github files 3. After that we will update all the spec files to match the implementation 4. Then we move `plans/` to tellma-platform-archive. I see you created issues for the spec edits, those we will do in `platform-core` before we merge to `main` and you still own them, so they don't need to go on GitHub issues." Then: "I will let you know when PC-HT03 is ready".
+
+**The order from here:**
+1. Drain category 1: PC-FB39 to PC-FB42.
+2. PC-HT03, when Ahmad says it is ready.
+3. The .github clean-up: PC-F289, moved behind PC-HT03 (it was PC-FB43).
+4. The spec round: every spec brought in line with the implementation, from the register.
+5. plans/ moves to the tellma-platform-archive repository.
+
+**What changes:**
+- **PC-F290.** It becomes step 5, the move. plans/ is not deleted.
+- **The spec round is mine, on platform-core.** It is category 1 by Ahmad's instruction. D-582 had filed it on GitHub. PROCESS's "no agent edits docs/" holds until step 4 begins; then the round edits docs/specs.
+- **Issues closed** as not planned, each with a comment saying the edits are made on platform-core: the 33 spec issues (#76 to #108); #57 (spec 0023's tree spinner slot and its unread token); and #67 (spec 0034's report-card example).
+- **Register rows added** for #57 and #67, so the round carries them.
+- **The question issues stay open.** The six open-question issues (#70 to #75) were reworded so they no longer point at spec issues. A ruling on one of them may add a row to the register.
+
+## D-582 — Wrap-up: the frozen category-1 list; everything else goes to GitHub issues (2026-12-20)
+
+Ahmad, verbatim: "We also need to wrap up this project, drain the queue in preparation for merging `platform-core` to `main`, and post the remaining work on GitHub issues: 1. Enumerate every item that is currently in progress or is unblocked and immediately actionable, those stays with you till completion 2. Every item waiting on a future event or an answer from me, goes to GitHub issues now, and you no longer own them. 3. Every item that shows up later while you're fixing #1 goes to GitHub issues as well. The first category should not grow after it has been decided."
+
+**How the list was built.** A workflow swept the run records in eight slices: the ledger's fix items; its merge-time tasks and deferred tests (with PLAN.md and HUMAN-TESTING.md §7); the Flaky list; the register's open questions; DECISIONS.md in three parts; and the review files. Each slice had a finder and an adversarial verifier. The results are in the scratchpad's wrapup/*.json.
+
+**Category 1, frozen.** These stay with me until they land:
+- **In progress.** PC-FB39: PC-F278, PC-F273. PC-FB40: PC-F282, PC-F279, PC-F257, PC-F263 (a), PC-F267.
+- **Actionable now.** Each is a new fix row; PC-F104 is an existing row whose triggers have been met:
+  - PC-F283 (D-135): the SQL error classifier treats 4060 as reported-transient only when it is the primary error.
+  - PC-F284 (PC-190 R1-7): MCP form elicitation is never offered under the stateless transport. CI 50670268283 logged the token path.
+  - PC-F285 (PC-177 dev 5): Excel import ignores the localized Yes/No labels that 0019 §3.1 requires.
+  - PC-F286 (D-259): the action dialog's failure alert should be worded through TmErrorPresenter.describe().
+  - PC-F287 (D-534): the expression editor's drop-and-undo test is still skipped on Linux WebKit.
+  - PC-F288 (D-468): eight e2e flows are still empty test.fixme placeholders, though their preconditions now exist.
+  - PC-F104: the test models still give gl.Center a ManagerId that the real GL center lacks.
+  - PC-F289: nightly-tier.yml gets its schedule back and guards that accept main. ARCHITECTURE.md's trampoline sentence is rewritten. CONTRIBUTING.md drops its platform-core-only sentences.
+  - PC-F290: the last commit deletes plans/ and drops the .gitattributes plans/** line.
+- **Batches.** PC-FB41 takes PC-F283 to PC-F287. PC-FB42 takes PC-F288 and PC-F104. PC-FB43 takes PC-F289. PC-F290 is my own final commit, after everything else has landed and the last nightly is triaged.
+
+**The rule from here.**
+- Nothing joins category 1.
+- A nightly failure or review finding that a category-1 change caused belongs to that item and is fixed there.
+- Anything else new goes to a GitHub issue: a flake outside the batch, a pre-existing defect, a new question.
+- No new watch rows are opened.
+- Nightly dispatches continue only as category-1 items need them.
+
+**Everything else is now on GitHub (88 issues).**
+- Each waiting fix row, watch, deferred test, environment-bound merge task and untracked follow-up has its own issue. Flaky watches are grouped: the 12 Acme quarantine lifts, and the local-load watches for client, Playwright and .NET.
+- The 126 open questions are filed as one "Decision needed" issue per register heading.
+- The 483 amendment rows are filed as one "Spec NNNN" issue per spec, 33 in all.
+- Issue texts say "the owner", not Ahmad's name, and link the run records at aa362bd6. Ahmad's name stays in his verbatim quotes in this file.
+- OQ D-266 (a) is answered by D-580 and D-581, and issue #20 covers it.
+- Two local-machine items are not filed on GitHub. I tell Ahmad about them directly:
+  - D-528: three agent stash entries (a980e6ba, c4e47790, 40949725);
+  - D-483: the MVP gate's Tellma.gate.pcb.acme.* and Tellma.dev.pcb.acme.* LocalDB databases.
+- I no longer own the filed items. Their ledger rows close as "moved to GitHub issue #n".
+
+**Addendum: the issues filed (2026-12-20).** All 88 were posted (#21 to #108). Each run-record key maps to its issue:
+
+- PC-F158: #21
+- PC-F203: #22
+- PC-F90: #23
+- PC-F246: #24
+- PC-F248: #25
+- PC-F249: #26
+- PC-F255: #27
+- PC-F260: #28
+- PC-F264: #29
+- PC-F269: #30
+- PC-F277: #31
+- PC-F280: #32
+- PC-F281: #33
+- merge-task: Landlock on App Service Linux: #34
+- merge-task: staging PDF worker diagnostics: #35
+- merge-task: manual screen-reader pass of rich menus: #36
+- deferred: Excel import real-producer corpus and manual Excel check: #37
+- deferred: Acme CI smoke deployment: #38
+- deferred: live Azure SignalR suite: #39
+- deferred: Azure staging smokes (0024 §12, 0025 §14, 0030 §19): #40
+- deferred: MCP live suite: #41
+- PLAN §9: brand mark designer check: #42
+- merge-task: human-testing guide home: #43
+- quarantine-lifts: Chromium chunk-abort family: #44
+- flaky-watch: client unit and tooling tests under local load: #45
+- flaky-watch: e2e tests under local load: #46
+- flaky-watch: .NET tests under load: #47
+- flaky: InvitationDeliveryStatusApiTests delivered invitation: #48
+- flaky: Acme studio-keyboard CI red: #49
+- flaky: Acme unit step hang on Windows CI: #50
+- flaky: Firefox details editor stored picture load failure: #51
+- flaky: details-save.spec:152 second context input: #52
+- watch: WebKit axe color-contrast on the menu story trigger: #53
+- D-486: attention-jobs fixmes waiting on test fixtures: #54
+- D-464: hook-added child row can reuse a sent row's error path: #55
+- D-557: browse-tree root read slower after the inactive-ancestor conjunct: #56
+- D-526: unread --tree-spinner-slot token: #57
+- D-306: cold-launch LCP over the 4 s budget: #58
+- D-291: per-feature lazy Arabic strings: #59
+- D-197: client/sync settings are 'any value' in the OpenAPI document: #60
+- D-139/D-143/D-179: three once-seen local load flakes: #61
+- D-153: LocalDB stall levers for the Windows integration job: #62
+- D-162/D-155: chart Arabic-text fix unverified in real Safari: #63
+- D-202: Arabic strings want a native speaker's review: #64
+- D-055: refresh tokens keep a moved distribution's old audience: #65
+- review PC-211 dev 1: #66
+- review PC-201 dev 13: #67
+- review PC-119 R2-2 (429 jitter): #68
+- review PC-088 R2-4 (user action races): #69
+- OQ group Budgets and ceilings: #70
+- OQ group Security and sessions: #71
+- OQ group Data and APIs: #72
+- OQ group UI and wording: #73
+- OQ group Tests and tooling: #74
+- OQ group Other: #75
+- spec 0002: #76
+- spec 0003: #77
+- spec 0004: #78
+- spec 0005: #79
+- spec 0006: #80
+- spec 0007: #81
+- spec 0008: #82
+- spec 0010: #83
+- spec 0011: #84
+- spec 0012: #85
+- spec 0013: #86
+- spec 0014: #87
+- spec 0015: #88
+- spec 0016: #89
+- spec 0017: #90
+- spec 0018: #91
+- spec 0019: #92
+- spec 0020: #93
+- spec 0021: #94
+- spec 0022: #95
+- spec 0023: #96
+- spec 0024: #97
+- spec 0025: #98
+- spec 0026: #99
+- spec 0027: #100
+- spec 0028: #101
+- spec 0029: #102
+- spec 0030: #103
+- spec 0031: #104
+- spec 0032: #105
+- spec 0033: #106
+- spec 0034: #107
+- spec 0035: #108
+
+## D-581 — PC-F263 (a): a raised bound, not a lifted one (2026-12-20)
+
+- Ahmad corrected D-580's reading: "Sorry I meant higher limit instead, go for something that comfortably fits the current windows run duration, so that we continue to catch regressions until the performance item is addressed."
+- The new figure: WARM_CHROME_MS goes from 300 to 500, so the CI bound is 1,000 ms (x2). That is about 30% above the worst Windows median seen (764.7 ms, nightly 50528813461) and about twice Linux's (under about 510 ms). It is the smallest round figure with that headroom.
+- The test keeps its assertion and prints the median against the bound. An inline comment points at issue #20, where the bound comes back down to 300.
+- PC-FB40's implementer has the correction for item 4. Issue #20 now says the bound is raised to 500 ms in the meantime, and closes when the bound goes back to 300. The 0025 register row now records the interim bound.
+
+## D-580 — Ahmad's rulings on D-574's three questions; PC-F263 (a) and PC-F267 join PC-FB40 (2026-12-20)
+
+Ahmad's rulings, verbatim:
+- The Windows warm-launch limit: "Lift the 300 target, and add a performance work item on GitHub issues to bring it back down later."
+- The pivot quarantine: "Lift it."
+- Relative times that shift their row: "Exempt the shifts, little actually shifts from the perspective of the user, so this is only chasing a test score rather than solving a real user issue."
+
+How each is carried out:
+- **PC-F263 (a).** I read "lift" as in the same message's "lift the quarantine": the 300 ms target (600 ms on CI with the multiplier) stops failing nightly.spec's warm-launch test. Ahmad uses "raise" when he means a new figure (D-519, D-562). The test keeps sampling and printing its median, now against the target, so the work item gets runner data. The work item is GitHub issue tellma-ltd/tellma-platform#20, opened 2026-12-20. Its done-when: medians under 600 ms on both runner families for a week, then the assertion comes back. Test-only. It joins PC-FB40 (pc-2, still in implementation) as item 4. The register gains a 0025 row.
+- **PC-F267.** `@quarantine` comes off pivot.spec's large-cube scroll test. That was the last quarantined client test, so the implementer also makes sure the quarantine job stays green when its grep matches nothing. Test-only. It joins PC-FB40 as item 5, which makes the batch five (D-517). Lifting a quarantine conforms to the spec, so it owes no register row.
+- **PC-F274.** No code change. 0035 §18's zero-shift rule gains the exemption: a relative time's width change when it gains or loses a digit. The row is done by ruling, with a register row.
+- The register's three D-574 questions move to "Answered since". Ahmad also reported that he dropped the stash entry 9d48f555 (D-444's leftover).
+
+## D-579 — PC-FB39 fix1 gets a second review; PC-F257 joins PC-FB40 (2026-12-20)
+
+- PC-FB39's fix1 (c88f378f) went beyond R1's findings. It moved the store's other-sessions sweep onto tm-app-init's first-page hook (a new internal `TmClientStore.ɵsweepOthers()`), dropped the 0025 §2.6 deviation as conformance to 0024 §4.3, and deliberately departed from the R1-4 ask: a cancelled or failed first navigation sweeps after its own render. That redesign is product code no reviewer has seen, so the R1 reviewer reviews fix1 alone (Review 2) before integration. This applies to fix rounds the spirit of PROCESS's rule that a CI fix changing product code needs a reviewer. No re-run of anything.
+- PC-F257 (an unhandled NG0205 from tm-message-transpiler.ts attributed to tm-share-dialog.spec.ts, failing a full `ng test core` run that passes every test) has three local sightings across PC-FB38 and PC-FB39. Its row asked for a CI or second local sighting, so it is now actionable. It joins PC-FB40 (pc-2, still in implementation, reviewed whole) as item 3.
+
 ## D-578 — Triage of manual nightly 50683391544, after PC-FB38 landed; PC-FB40 opened (2026-12-20)
 
 - Manual nightly 50683391544 (D-567) on platform-core f5e55694 (code 3f6e7e24, PC-FB38 landed): every job green except acme-e2e-windows shard 1, on one retried test, my-settings.spec:225 (chromium): after Edit on /2/me/profile, the ContactMobile input never appeared in 60 s. acme-e2e-quarantine 390 passed, 10 skipped; client-e2e-quarantine 10 of 10. nightly.spec:117 passed on Windows (median 540.2 ms). No warmUp controller stall on any leg: the first nightly evidence for PC-FB38's PC-F253 fix.
