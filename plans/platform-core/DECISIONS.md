@@ -386,6 +386,24 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-580 — Ahmad's rulings on D-574's three questions; PC-F263 (a) and PC-F267 join PC-FB40 (2026-12-20)
+
+Ahmad's rulings, verbatim:
+- The Windows warm-launch limit: "Lift the 300 target, and add a performance work item on GitHub issues to bring it back down later."
+- The pivot quarantine: "Lift it."
+- Relative times that shift their row: "Exempt the shifts, little actually shifts from the perspective of the user, so this is only chasing a test score rather than solving a real user issue."
+
+How each is carried out:
+- **PC-F263 (a).** I read "lift" as in the same message's "lift the quarantine": the 300 ms target (600 ms on CI with the multiplier) stops failing nightly.spec's warm-launch test. Ahmad uses "raise" when he means a new figure (D-519, D-562). The test keeps sampling and printing its median, now against the target, so the work item gets runner data. The work item is GitHub issue tellma-ltd/tellma-platform#20, opened 2026-12-20. Its done-when: medians under 600 ms on both runner families for a week, then the assertion comes back. Test-only. It joins PC-FB40 (pc-2, still in implementation) as item 4. The register gains a 0025 row.
+- **PC-F267.** `@quarantine` comes off pivot.spec's large-cube scroll test. That was the last quarantined client test, so the implementer also makes sure the quarantine job stays green when its grep matches nothing. Test-only. It joins PC-FB40 as item 5, which makes the batch five (D-517). Lifting a quarantine conforms to the spec, so it owes no register row.
+- **PC-F274.** No code change. 0035 §18's zero-shift rule gains the exemption: a relative time's width change when it gains or loses a digit. The row is done by ruling, with a register row.
+- The register's three D-574 questions move to "Answered since". Ahmad also reported that he dropped the stash entry 9d48f555 (D-444's leftover).
+
+## D-579 — PC-FB39 fix1 gets a second review; PC-F257 joins PC-FB40 (2026-12-20)
+
+- PC-FB39's fix1 (c88f378f) went beyond R1's findings. It moved the store's other-sessions sweep onto tm-app-init's first-page hook (a new internal `TmClientStore.ɵsweepOthers()`), dropped the 0025 §2.6 deviation as conformance to 0024 §4.3, and deliberately departed from the R1-4 ask: a cancelled or failed first navigation sweeps after its own render. That redesign is product code no reviewer has seen, so the R1 reviewer reviews fix1 alone (Review 2) before integration. This applies to fix rounds the spirit of PROCESS's rule that a CI fix changing product code needs a reviewer. No re-run of anything.
+- PC-F257 (an unhandled NG0205 from tm-message-transpiler.ts attributed to tm-share-dialog.spec.ts, failing a full `ng test core` run that passes every test) has three local sightings across PC-FB38 and PC-FB39. Its row asked for a CI or second local sighting, so it is now actionable. It joins PC-FB40 (pc-2, still in implementation, reviewed whole) as item 3.
+
 ## D-578 — Triage of manual nightly 50683391544, after PC-FB38 landed; PC-FB40 opened (2026-12-20)
 
 - Manual nightly 50683391544 (D-567) on platform-core f5e55694 (code 3f6e7e24, PC-FB38 landed): every job green except acme-e2e-windows shard 1, on one retried test, my-settings.spec:225 (chromium): after Edit on /2/me/profile, the ContactMobile input never appeared in 60 s. acme-e2e-quarantine 390 passed, 10 skipped; client-e2e-quarantine 10 of 10. nightly.spec:117 passed on Windows (median 540.2 ms). No warmUp controller stall on any leg: the first nightly evidence for PC-FB38's PC-F253 fix.
