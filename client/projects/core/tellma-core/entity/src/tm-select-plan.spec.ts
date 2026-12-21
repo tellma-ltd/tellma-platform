@@ -5,8 +5,9 @@
 
 import { TestBed } from '@angular/core/testing';
 import { TmEntities, tmRowsToObjects, type TmColumnInput, type TmJson, type TmQueryRowSet, type TmSelectPlan } from '@tellma/core';
+import { tmTestEntities } from '@tellma/core-testing';
 
-import { tmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, tmNumberedSlots, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSelectPlan, type TmSelectPlanOptions } from './tm-select-plan';
 
 // Select plans over the recorded entity model: each column kind's terms,
@@ -101,6 +102,18 @@ describe('tmSelectPlan', () => {
       expect(columns[0]!.kind).toBe('text');
       expect(columns[0]!.filter).toBe('text');
       expect(columns[0]!.orderBy('asc')).toBe('Name');
+    });
+
+    it('keys a group by its name, apart from each slot’s own column', async () => {
+      await tmEntityRig({ ...SYSTEM, languages: 2, language: 'ar', chunk: tmNumberedSlots(tmTestEntities().chunk) });
+      const { select, columns } = plan('acme.Customer', ['name', 'Name1', 'CreatedBy.Name']);
+      expect(select).toBe('Id,Name1,Name2,CreatedBy.Name1,CreatedBy.Name2');
+      expect(columns.map((column) => [column.key, column.kind])).toEqual([
+        ['Name', 'text'],
+        ['Name1', 'value'],
+        ['CreatedBy.Name', 'text'],
+      ]);
+      expect(columns.map((column) => column.orderBy('asc'))).toEqual(['coalesce(Name2, Name1)', 'Name1', 'coalesce(CreatedBy.Name2, CreatedBy.Name1)']);
     });
 
     it('orders a group by its active slot, falling back to the first', async () => {

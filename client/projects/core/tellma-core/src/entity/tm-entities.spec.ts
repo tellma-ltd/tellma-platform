@@ -4,10 +4,11 @@
 // LICENSE file in the root directory of this source tree.
 
 import { TestBed } from '@angular/core/testing';
+import { tmTestEntities } from '@tellma/core-testing';
 
 import { tmFeature } from '../declarations/tm-feature';
 import { tmEntity } from './tm-entity-declaration';
-import { tmEntityDocs, tmEntityRig } from './tm-entity.testing.util';
+import { tmEntityDocs, tmEntityRig, tmNumberedSlots } from './tm-entity.testing.util';
 
 // The entity registry over the server's recorded model: descriptors gated by
 // the tenant's languages and labelled in the user's, named enums, and paths
@@ -231,6 +232,19 @@ describe('TmEntities', () => {
       const currency = entities.resolve('acme.Customer', 'Currency');
       expect(currency?.end).toMatchObject({ kind: 'navigation', navigation: { target: 'acme.Currency' } });
       expect(currency?.fkPath).toBe('CurrencyId');
+    });
+
+    it('reads a group by its name when no property has that name, and each slot by its own', async () => {
+      const { entities } = await tmEntityRig({ languages: 2, chunk: tmNumberedSlots(tmTestEntities().chunk) });
+
+      for (const key of ['Name', 'name', 'CreatedBy.Name']) {
+        const group = entities.resolve('acme.Customer', key)!;
+        expect(group.end.kind === 'text' && group.end.slots.map((slot) => slot.name), key).toEqual(['Name1', 'Name2']);
+      }
+      expect(entities.resolve('acme.Customer', 'Name')!.label()).toBe('Name');
+      expect(entities.resolve('acme.Customer', 'Name1')!.end.kind).toBe('value');
+      expect(entities.resolve('acme.Customer', 'Name1')!.label()).toBe('Name (En)');
+      expect(entities.resolve('acme.Customer', 'Name3')).toBeNull();
     });
 
     it('reads a path through navigations, with a slash label and the foreign key’s path', async () => {

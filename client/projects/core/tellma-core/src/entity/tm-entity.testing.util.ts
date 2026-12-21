@@ -147,6 +147,30 @@ function language(code: string, dir: 'ltr' | 'rtl', tm: TmStringTree = {}): TmLa
   return { code, dir, strings: () => Promise.resolve({ tm, tmUi: {} }) };
 }
 
+/**
+ * An Entities chunk whose multilingual groups number their first slot too:
+ * the group `Name` holds `Name1`, `Name2` and `Name3`, and no property has
+ * the group's name. A test over it shows that code reads a group by the
+ * group the metadata names, never by its first slot's property.
+ *
+ * @param chunk - The chunk, left as it is.
+ * @returns The chunk with every first slot numbered.
+ */
+export function tmNumberedSlots(chunk: TmEntitiesChunk): TmEntitiesChunk {
+  return {
+    ...chunk,
+    entities: chunk.entities.map((entity) => {
+      const first = new Set(entity.properties.filter((property) => property.multilingual?.slot === 1).map((property) => property.name));
+      const numbered = (name: string): string => (first.has(name) ? `${name}1` : name);
+      return {
+        ...entity,
+        relatedSelect: entity.relatedSelect.map(numbered),
+        properties: entity.properties.map((property) => (first.has(property.name) ? { ...property, name: `${property.name}1`, json: `${property.json}1` } : property)),
+      };
+    }),
+  };
+}
+
 /** How a test sets the entity registry's app up. */
 export interface TmEntityRigOptions {
   /** The tenant's number of content languages; one when omitted. */

@@ -539,7 +539,7 @@ function columnSpec(
       const shown = (): string | undefined => slots[l10n.contentSlot() - 1];
       return {
         ...base,
-        key: slots[0]!,
+        key: under(end.slots[0]!.multilingual!.group),
         kind: 'text',
         descriptor: end.slots.find((slot) => (slot.multilingual?.slot ?? 1) === 1) ?? end.slots[0]!,
         terms: slots,
