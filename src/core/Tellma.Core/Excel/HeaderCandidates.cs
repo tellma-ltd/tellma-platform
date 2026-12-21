@@ -66,10 +66,10 @@ namespace Tellma.Core.Excel
                 builder.Technical(property.Name, property.Name);
                 if (ImportPaths.Slot(entity, property.Name) is (MultilingualGroup group, int slot))
                 {
-                    // A twin's export header is its group's label with its language's symbol, listed at the primary.
+                    // A twin's export header is its group's label with its language's symbol, listed at the first slot.
                     if (slot == 1)
                     {
-                        builder.Group(labels.PropertyLabel(type, group.Primary.Name), group.Primary.Name, catalogue);
+                        builder.Group(labels.PropertyLabel(type, group.Name), group.Name, catalogue);
                     }
 
                     continue;
@@ -131,7 +131,7 @@ namespace Tellma.Core.Excel
                 {
                     if (slot == 1)
                     {
-                        builder.Group(Reference(label, labels.PropertyLabel(target.ClrType, group.Primary.Name)), path, catalogue);
+                        builder.Group(Reference(label, labels.PropertyLabel(target.ClrType, group.Name)), $"{navigation}.{group.Name}", catalogue);
                     }
 
                     continue;

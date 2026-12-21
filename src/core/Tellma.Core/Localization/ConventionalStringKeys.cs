@@ -152,12 +152,8 @@ namespace Tellma.Core.Localization
 
                 // --- Its members: each with its own key; a property and a navigation also with the
                 // shared fallback, while a collection falls back to its child entity's labels ---
-                // A multilingual group's twins take the primary's label, so they have no key of their own.
-                HashSet<string> twins = [.. entity.MultilingualGroups
-                    .SelectMany(static group => new[] { group.Secondary?.Name, group.Tertiary?.Name })
-                    .OfType<string>()];
-
-                IEnumerable<string> members = entity.Properties.Select(static property => property.Name).Where(name => !twins.Contains(name))
+                // A multilingual group's slots take the group's label, so they have no key of their own.
+                IEnumerable<string> members = entity.Properties.Select(static property => property.MultilingualGroup ?? property.Name)
                     .Concat(entity.References.Select(static reference => reference.Navigation));
                 foreach (string member in members)
                 {
@@ -241,12 +237,12 @@ namespace Tellma.Core.Localization
                 keys.UnionWith(ActionKeys(resource, action.Name));
 
                 // An argument field: the action's own key, the resource's member key, the shared key.
-                // A multilingual group's twins take their anchor's label, so they have no key of their own.
+                // A multilingual group's slots take the group's label, so they have no key of their own.
                 if (ActionArguments.TypeOf(action) is Type arguments)
                 {
-                    foreach (ActionArguments.Member member in ActionArguments.Members(arguments).Where(static member => member.Multilingual is not { Slot: > 1 }))
+                    foreach (ActionArguments.Member member in ActionArguments.Members(arguments))
                     {
-                        keys.UnionWith(LabelChains.ActionField(resource, action.Name, LabelChains.FieldName(member.Property)));
+                        keys.UnionWith(LabelChains.ActionField(resource, action.Name, member.Multilingual?.Group ?? LabelChains.FieldName(member.Property)));
                     }
                 }
             }

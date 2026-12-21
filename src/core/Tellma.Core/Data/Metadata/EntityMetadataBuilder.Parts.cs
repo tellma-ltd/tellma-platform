@@ -98,7 +98,7 @@ namespace Tellma.Core.Data.Metadata
             // --- The parts built from the properties ---
             List<MultilingualGroup> groups = DescribeGroups(leaf, mapped);
             List<UniqueIndexMetadata> uniqueIndexes = DescribeUniqueIndexes(leaf);
-            List<NaturalKeyMetadata> naturalKeys = DescribeNaturalKeys(leaf, mapped, unique);
+            List<NaturalKeyMetadata> naturalKeys = DescribeNaturalKeys(leaf, mapped, unique, groups);
             List<BlobReferenceMetadata> blobReferences = DescribeBlobReferences(leaf, mapped);
             TreeMetadata? tree = DescribeTree(leaf, table);
             string? tableType = DescribeTableType(leaf);
@@ -676,8 +676,13 @@ namespace Tellma.Core.Data.Metadata
         /// <param name="leaf">The leaf.</param>
         /// <param name="mapped">The mapped members.</param>
         /// <param name="unique">The uniquely backed property names.</param>
+        /// <param name="groups">The leaf's multilingual groups.</param>
         /// <returns>The natural keys, ranked.</returns>
-        private List<NaturalKeyMetadata> DescribeNaturalKeys(Leaf leaf, List<(PropertyInfo Member, IProperty Property)> mapped, HashSet<string> unique)
+        private List<NaturalKeyMetadata> DescribeNaturalKeys(
+            Leaf leaf,
+            List<(PropertyInfo Member, IProperty Property)> mapped,
+            HashSet<string> unique,
+            List<MultilingualGroup> groups)
         {
             List<(PropertyMetadata Property, int Order, int Position)> declared = [];
             for (int position = 0; position < mapped.Count; position++)
@@ -743,8 +748,9 @@ namespace Tellma.Core.Data.Metadata
                     && !taken.Contains(property.Name)
                     && EntityShapes.GetAttribute<JsonColumnAttribute>(leaf.Members[property.Name]) is null)];
 
+            PropertyMetadata? name = groups.FirstOrDefault(static group => group.Name == NameGroup)?.Primary;
             IEnumerable<PropertyMetadata> inferred = candidates
-                .Where(static property => property.Name == NameGroup && property.MultilingualGroup == NameGroup)
+                .Where(property => ReferenceEquals(property, name))
                 .Concat(candidates.Where(static property => property.Name == CodeProperty))
                 .Concat(candidates.Where(static property => !property.IsNullable))
                 .Concat(candidates.Where(static property => property.IsNullable))
@@ -976,13 +982,16 @@ namespace Tellma.Core.Data.Metadata
                     : new DisplayNameMetadata(naturalKeys.Count > 0 ? naturalKeys[0].Property : key, null, null);
             }
 
-            // --- The declared source ---
+            // --- The declared source: a group by its name, else a property ---
             PropertyMetadata source = key;
-            MultilingualGroup? group = null;
-            if (leaf.Properties.TryGetValue(declared.Property ?? string.Empty, out PropertyMetadata? named))
+            MultilingualGroup? group = groups.FirstOrDefault(candidate => candidate.Name == declared.Property);
+            if (group is not null)
             {
-                group = groups.FirstOrDefault(candidate => candidate.Name == named.Name);
-                if (group is null && !IsDisplayable(named.ClrType, dates: true))
+                source = group.Primary;
+            }
+            else if (leaf.Properties.TryGetValue(declared.Property ?? string.Empty, out PropertyMetadata? named))
+            {
+                if (!IsDisplayable(named.ClrType, dates: true))
                 {
                     Report(
                         $"The entity {Display(leaf)} declares [DisplayNameSource(\"{declared.Property}\")], a {TypeDisplay.Short(named.ClrType)}; a display name renders a multilingual anchor or a string, integer or date property.",

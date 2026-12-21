@@ -494,8 +494,8 @@ namespace Tellma.Core.Sharing
         {
             DisplayNameMetadata display = _shape.Entity.DisplayName;
             string? text = Convert.ToString(display.Source.Getter(row), CultureInfo.InvariantCulture);
-            return display.Group is not null && !string.IsNullOrEmpty(text)
-                ? LocalizedText.Names(row, display.Source.Name)
+            return display.Group is MultilingualGroup group && !string.IsNullOrEmpty(text)
+                ? LocalizedText.Names(row, group.Name)
                 : new LocalizedText(string.IsNullOrEmpty(text) ? row.Id.ToString(CultureInfo.InvariantCulture) : text);
         }
 
