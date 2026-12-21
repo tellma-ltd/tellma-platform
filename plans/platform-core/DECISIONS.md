@@ -386,6 +386,11 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-591 — PC-FB40 landed at ba0c0b4c (2026-12-21)
+
+- **The final dispatch.** Dispatch 50753365075 on integrate 8b08d781 was red only in integration-windows. There, `SampleDataTests.The_sample_sales_representative_signs_in_and_joins_with_the_sales_grants` got a 503 dependency-unavailable after 3.6 s on its first tenant request. That is the LocalDB stall on the Windows runner, #62, and I added this sighting there as a comment. PC-FB40 changes no .NET code: outside plans/ it touches only client code and Acme's e2e support. Every other job passed. Windows warm medians were 608.5 and 489.7 ms, against the new 1,000 ms bound. The pivot scroll test passed in the blocking client-e2e job.
+- **Landed.** PC-FB40 is in platform-core at ba0c0b4c, which closes PC-F282, PC-F279, PC-F257, PC-F263 and PC-F267. A platform-core nightly is dispatched, and PC-FB41 gets its integrate step (D-552).
+
 ## D-590 — PC-FB42 fix1 accepted; two new items filed (2026-12-21)
 
 - **Fix1 9327b1fb.** It fixes R1-1 to R1-5 and R1-7.
