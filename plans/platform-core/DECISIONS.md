@@ -386,6 +386,97 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-591 — PC-FB40 landed at ba0c0b4c (2026-12-21)
+
+- **The final dispatch.** Dispatch 50753365075 on integrate 8b08d781 was red only in integration-windows. There, `SampleDataTests.The_sample_sales_representative_signs_in_and_joins_with_the_sales_grants` got a 503 dependency-unavailable after 3.6 s on its first tenant request. That is the LocalDB stall on the Windows runner, #62, and I added this sighting there as a comment. PC-FB40 changes no .NET code: outside plans/ it touches only client code and Acme's e2e support. Every other job passed. Windows warm medians were 608.5 and 489.7 ms, against the new 1,000 ms bound. The pivot scroll test passed in the blocking client-e2e job.
+- **Landed.** PC-FB40 is in platform-core at ba0c0b4c, which closes PC-F282, PC-F279, PC-F257, PC-F263 and PC-F267. A platform-core nightly is dispatched, and PC-FB41 gets its integrate step (D-552).
+
+## D-590 — PC-FB42 fix1 accepted; two new items filed (2026-12-21)
+
+- **Fix1 9327b1fb.** It fixes R1-1 to R1-5 and R1-7.
+  - **R1-1:** the bidi check now reads every workbook part, number formats included. A local mutation, an RLM in the date format, failed it on both projects.
+  - **R1-2:** two new testers, `elsewhere-en` and `elsewhere-ar`, keep every block within the identity engine's 5 sign-in codes an hour, even across a retry.
+  - **R1-5:** Excel and relative-time rows were added.
+- **No Review 2.** Review 1 had one major finding, no blocking ones, and fix1 rewrote under a third of the batch. So §4.4's triggers are not met, and the final dispatch on the integrate head (D-553) checks the result.
+- **D-589's failure: the test setup caused it, not the product.** The extra `preferences/set` was the writer tab's own recently-visited write for `me/region`: the page counts as a visit after 2 s on screen and is written 2 s later. The flow now awaits that write before it opens the other tabs. It also sets aside later writes that only touch `nav.recent`, checking that their count matches, and leaves out client telemetry as other flows do. `tmIsServerPath` is a public core-testing export, so it stays unchanged. The left-over state in 315 is fixed: the flow now picks against `aria-selected`. The result was 40/40 at `--repeat-each 10 --retries 0 --workers 1`.
+- **R1-6 kept its shape, with a written reason.** Moving the GL recording needs a `@tellma/module-gl/testing` entry point. ARCHITECTURE.md says a pack's client code lives in its own package, so this does not match, and the owner must decide. It is filed as #112 under D-582's third rule, and the batch integrates as it stands.
+- **An extra `client/sync` was seen once.** Before the fix, two preference writes from one tab overlapped and one extra sync appeared. It was not traced, and 0025's out-of-order allowance may explain it. It is filed as #113.
+- **Other points.** The fixture-build budget test timing out under local load is added to #45. RC-3's second half needs nothing more: the 0024 §4.3 register row (D-585) already names the boot side's scope and the shared guard.
+
+## D-589 — Triage of PC-FB42's impl dispatch 50739264197 (2026-12-20)
+
+- **my-settings.spec:347, Windows shards 1 and 3, chromium and chromium-ar: failed both attempts.** This is PC-FB42's own new flow, "a Language & region change re-renders every tab with one request". Besides the users/me/locale write it saw users/me/preferences/set, and on chromium-ar two client-telemetry posts. When the serial block retried, my-settings.spec:315, which PC-FB42 moved onto the shared helpers, timed out waiting for a locale write. The batch's own tests caused this, so it is category 1 and goes into PC-FB42's fix1. The agent must root-cause it: a product write would make the flow's promise wrong, and in that case the test must not be loosened.
+- **studio-overlay.spec:46, Windows shard 2: flaky.** `tm-studio-checks` was not attached within 5 s of opening a new report. This is #30, the report studio opening slowly on Windows (D-582), so I added the sighting there as a comment. PC-FB42 does not touch the studio.
+- **pivot.spec:380 in client-e2e-quarantine: flaky.** PC-FB42's base predates PC-FB40, which takes the test out of quarantine. PC-FB40's own impl dispatch ran it green in the blocking client-e2e job. I watch it in PC-FB40's final dispatch 50753365075 and on platform-core after the land.
+- **Warm medians:** 438.6 and 495.8 ms. On this base the bound is still the old one.
+
+## D-588 — Triage of PC-FB41's impl dispatch 50734119970 (2026-12-20)
+
+- **Linux WebKit.** The acme-e2e job ran expression-editor.spec:377 on webkit and it passed, so PC-F287 is proven on Linux WebKit with the skip removed. The rest of that job was green.
+- **Windows shard 3:** updates-network.spec:205 was flaky. That is PC-F278. PC-FB39 fixed it, but PC-FB41's impl base predates PC-FB39, so nothing more is needed. The integrate merge brings the fix in.
+- **Windows shard 2:** attention-axe.spec:86, the dark arrival-toast stack, was flaky. Its watch row, PC-F280, moved to GitHub as #32 (D-582). This is its second sighting, added there as a comment. Nothing here suggests PC-FB41 caused it: PC-FB41 does not touch the toasts or the attention surfaces.
+
+## D-587 — Triage of platform-core nightly 50733087932, after PC-FB39 landed (2026-12-20)
+
+Two jobs were red: integration-windows, and acme-e2e-windows shard 1. Everything else was green. Warm-launch medians on Windows were 501.6, 533.8 and 637.9 ms.
+- **nightly.spec:117, warm launch (Windows chromium):** flaky. The old 600 ms bound is still on platform-core. PC-FB40 item 4 raises it to 1,000 ms (D-581), so nothing more is needed.
+- **recovery-reload.spec:208 (Windows chromium):** flaky, first sighting. The reload and the recovery held (2 navigations, picker visible), but `aborted.length` was 1, not more than 1. It is a test-count race in PC-FB38's new flow, and nothing shows that PC-FB39's startup reload caused it: the guard is shared and the mark is kind lazy. A new flake outside category 1 goes to GitHub, as #111 (D-582).
+- **integration-windows, TenantStateTests frozen read-only:** a SQL post-login timeout (14,010 ms) during AcmeHost's catalog wait. It is the known LocalDB stall, so I added a comment to #62.
+
+## D-586 — PC-FB40 Review 1: the stale server copy stays in the batch; the dropped Edit press goes to GitHub (2026-12-20)
+
+- R1 found 0 blocking, 0 major and 4 minor issues. The PC-F282 diagnosis holds, `ɵrebase` is safe, and the PC-F279, PC-F257, PC-F263 (a) and PC-F267 changes hold. No budget or cap moved.
+- **R1-1.** `ɵrebase` does not move `entity`, the server copy. On Profile: Edit, then a `me` move, then Cancel reverts to the pre-move copy, and the next Edit's Save sends the old stamp and gets a 409. It predates the batch, but it is the same rebase PC-F282 fixes and the same flow. So I count it as part of PC-F282, a category-1 item finishing its own fix, not a new item (D-582). It is fixed in fix1 with a me-hub test.
+- **R1-2.** The dropped Edit press (my-settings:225: view mode after Edit, no action telemetry; 2 of 120 local runs) is pre-existing in the reviewer's judgement, so it goes to GitHub as #110. The shared teardown risk is already #109.
+- **R1-3.** The register's warm-launch row now names 0024 §12's gates table as well as 0025.
+- **R1-4.** The impl commit's message cites 0031 §9.1 for the rebase rule; it should be §3.1. Published history stays as it is, and fix1 corrects the inline comment and the notes.
+- fix1 then integrates, as the train leader now that PC-FB39 has landed.
+
+## D-585 — PC-FB39 landed (2026-12-20)
+
+- PC-FB39 landed on platform-core at 02b43956. That commit adds the RC review file and merges platform-core's plans-only snapshots. Its product head is fe9d632b:
+  - impl 66707572;
+  - fix1 c88f378f;
+  - fix2 d7757bb3, the 412 verdict gap notice (12 ms on CI);
+  - integrate 7c191f19;
+  - CI fixes 1 9e4838ec and CI fixes 2 fe9d632b (D-584).
+- CI 50725524313 was green. The final nightly dispatch, 50728872488, was green on all 13 jobs. Warm-launch medians: 224.8 ms on Linux and 435.8 ms on Windows.
+- PC-F278 (the 412 retry test's clock) and PC-F273 (the store sweep's timing) are done.
+- No register row for the store sweep: fix1 dropped the 0025 §2.6 deviation as conformance with 0024 §4.3. The register gains the CI fix's 0024 §4.3 load-failure row.
+- PC-F257's second local sighting is with PC-FB40. RC-1 to RC-3 are with PC-FB42.
+- A platform-core nightly is dispatched after the landing (D-567).
+
+## D-584 — PC-FB39's CI fixes reviewed; their minors go to PC-FB42 (2026-12-20)
+
+- **The CI fixes.** PC-FB39's integrate CI failed twice before it went green on fe9d632b (CI 50725524313). Both fixes change product code:
+  - CI fixes 1 (9e4838ec): session.spec.ts:217 lost a Core chunk and a string pack to the Chromium service-worker abort on a new /signed-out document. The startup (tm-app-init.ts) now reloads once, under the boot side's scope and the shared once-per-tab-in-30-s guard, before load-failed shows.
+  - CI fixes 2 (fe9d632b): the boot script's `tmRecoverLostScript` goes back to its original form. The boot-template budget test had failed at 3232 B against 3225.6 B.
+- **The review.** Under PROCESS, a product-code CI fix needs a reviewer, so R1's reviewer ran an RC review: 0/0/3, acceptable to land.
+  - The reload cannot loop and fires only before first render.
+  - Telemetry is kept, the boot script is unchanged, and no cap or budget moved.
+  - Headroom after the batch: @tellma/core 57.46 of 57.5, initialJs 243.95 (warns at 244), corePrimaryFirstFrame 55.92 of 56.
+- **The minors.** RC-1 (the second lost load draws load-failed over the reloading document), RC-2 (three missing negative tests) and RC-3 (name the startup in the recovery file's scope paragraph) are findings on a category-1 change. Under D-582 they belong to that item, and they don't justify holding a green, accepted batch for a fourth implementer round. They join PC-FB42 (pc-4, still in implementation, reviewed whole) as item 3, after PC-FB39 lands.
+- **The deviation.** At landing, the register gains a 0024 §4.3 row, worded per RC-3: on a worker-served page while online, a Core or string load lost as a module reloads the document once before load-failed shows. The reload uses the boot side's scope (no update check) and the shared recovery guard.
+- **PC-F257.** A second local sighting during PC-FB39's integrate. It is already in PC-FB40.
+
+## D-583 — The end sequence; spec edits stay on platform-core and with me (2026-12-20)
+
+Ahmad, verbatim: "Don't delete plans/ just yet, 1. First there will be one final PC-HT03 to go in as well after you drain your queue 2. After that we will clean up the temporary changes to .github files 3. After that we will update all the spec files to match the implementation 4. Then we move `plans/` to tellma-platform-archive. I see you created issues for the spec edits, those we will do in `platform-core` before we merge to `main` and you still own them, so they don't need to go on GitHub issues." Then: "I will let you know when PC-HT03 is ready".
+
+**The order from here:**
+1. Drain category 1: PC-FB39 to PC-FB42.
+2. PC-HT03, when Ahmad says it is ready.
+3. The .github clean-up: PC-F289, moved behind PC-HT03 (it was PC-FB43).
+4. The spec round: every spec brought in line with the implementation, from the register.
+5. plans/ moves to the tellma-platform-archive repository.
+
+**What changes:**
+- **PC-F290.** It becomes step 5, the move. plans/ is not deleted.
+- **The spec round is mine, on platform-core.** It is category 1 by Ahmad's instruction. D-582 had filed it on GitHub. PROCESS's "no agent edits docs/" holds until step 4 begins; then the round edits docs/specs.
+- **Issues closed** as not planned, each with a comment saying the edits are made on platform-core: the 33 spec issues (#76 to #108); #57 (spec 0023's tree spinner slot and its unread token); and #67 (spec 0034's report-card example).
+- **Register rows added** for #57 and #67, so the round carries them.
+- **The question issues stay open.** The six open-question issues (#70 to #75) were reworded so they no longer point at spec issues. A ruling on one of them may add a row to the register.
+
 ## D-582 — Wrap-up: the frozen category-1 list; everything else goes to GitHub issues (2026-12-20)
 
 Ahmad, verbatim: "We also need to wrap up this project, drain the queue in preparation for merging `platform-core` to `main`, and post the remaining work on GitHub issues: 1. Enumerate every item that is currently in progress or is unblocked and immediately actionable, those stays with you till completion 2. Every item waiting on a future event or an answer from me, goes to GitHub issues now, and you no longer own them. 3. Every item that shows up later while you're fixing #1 goes to GitHub issues as well. The first category should not grow after it has been decided."
@@ -423,6 +514,97 @@ Ahmad, verbatim: "We also need to wrap up this project, drain the queue in prepa
   - D-528: three agent stash entries (a980e6ba, c4e47790, 40949725);
   - D-483: the MVP gate's Tellma.gate.pcb.acme.* and Tellma.dev.pcb.acme.* LocalDB databases.
 - I no longer own the filed items. Their ledger rows close as "moved to GitHub issue #n".
+
+**Addendum: the issues filed (2026-12-20).** All 88 were posted (#21 to #108). Each run-record key maps to its issue:
+
+- PC-F158: #21
+- PC-F203: #22
+- PC-F90: #23
+- PC-F246: #24
+- PC-F248: #25
+- PC-F249: #26
+- PC-F255: #27
+- PC-F260: #28
+- PC-F264: #29
+- PC-F269: #30
+- PC-F277: #31
+- PC-F280: #32
+- PC-F281: #33
+- merge-task: Landlock on App Service Linux: #34
+- merge-task: staging PDF worker diagnostics: #35
+- merge-task: manual screen-reader pass of rich menus: #36
+- deferred: Excel import real-producer corpus and manual Excel check: #37
+- deferred: Acme CI smoke deployment: #38
+- deferred: live Azure SignalR suite: #39
+- deferred: Azure staging smokes (0024 §12, 0025 §14, 0030 §19): #40
+- deferred: MCP live suite: #41
+- PLAN §9: brand mark designer check: #42
+- merge-task: human-testing guide home: #43
+- quarantine-lifts: Chromium chunk-abort family: #44
+- flaky-watch: client unit and tooling tests under local load: #45
+- flaky-watch: e2e tests under local load: #46
+- flaky-watch: .NET tests under load: #47
+- flaky: InvitationDeliveryStatusApiTests delivered invitation: #48
+- flaky: Acme studio-keyboard CI red: #49
+- flaky: Acme unit step hang on Windows CI: #50
+- flaky: Firefox details editor stored picture load failure: #51
+- flaky: details-save.spec:152 second context input: #52
+- watch: WebKit axe color-contrast on the menu story trigger: #53
+- D-486: attention-jobs fixmes waiting on test fixtures: #54
+- D-464: hook-added child row can reuse a sent row's error path: #55
+- D-557: browse-tree root read slower after the inactive-ancestor conjunct: #56
+- D-526: unread --tree-spinner-slot token: #57
+- D-306: cold-launch LCP over the 4 s budget: #58
+- D-291: per-feature lazy Arabic strings: #59
+- D-197: client/sync settings are 'any value' in the OpenAPI document: #60
+- D-139/D-143/D-179: three once-seen local load flakes: #61
+- D-153: LocalDB stall levers for the Windows integration job: #62
+- D-162/D-155: chart Arabic-text fix unverified in real Safari: #63
+- D-202: Arabic strings want a native speaker's review: #64
+- D-055: refresh tokens keep a moved distribution's old audience: #65
+- review PC-211 dev 1: #66
+- review PC-201 dev 13: #67
+- review PC-119 R2-2 (429 jitter): #68
+- review PC-088 R2-4 (user action races): #69
+- OQ group Budgets and ceilings: #70
+- OQ group Security and sessions: #71
+- OQ group Data and APIs: #72
+- OQ group UI and wording: #73
+- OQ group Tests and tooling: #74
+- OQ group Other: #75
+- spec 0002: #76
+- spec 0003: #77
+- spec 0004: #78
+- spec 0005: #79
+- spec 0006: #80
+- spec 0007: #81
+- spec 0008: #82
+- spec 0010: #83
+- spec 0011: #84
+- spec 0012: #85
+- spec 0013: #86
+- spec 0014: #87
+- spec 0015: #88
+- spec 0016: #89
+- spec 0017: #90
+- spec 0018: #91
+- spec 0019: #92
+- spec 0020: #93
+- spec 0021: #94
+- spec 0022: #95
+- spec 0023: #96
+- spec 0024: #97
+- spec 0025: #98
+- spec 0026: #99
+- spec 0027: #100
+- spec 0028: #101
+- spec 0029: #102
+- spec 0030: #103
+- spec 0031: #104
+- spec 0032: #105
+- spec 0033: #106
+- spec 0034: #107
+- spec 0035: #108
 
 ## D-581 — PC-F263 (a): a raised bound, not a lifted one (2026-12-20)
 

@@ -8,7 +8,7 @@
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { type Browser, type BrowserContext, type Cookie, type Page } from '@playwright/test';
+import { type Browser, type BrowserContext, type Cookie, type Page, type Request } from '@playwright/test';
 
 import { tmE2eHost, type TmE2eHost } from './tm-e2e-host';
 import {
@@ -30,8 +30,16 @@ import {
 /** The BFF's two cookies: the session, and the profile the app reads. */
 const APP_SESSION_COOKIES = ['__Host-tellma.session', 'tellma.profile'] as const;
 
-/** The path a sign-in round trip returns to; it is answered in place, so no app starts in the scratch context. */
+/**
+ * The path a sign-in round trip returns to. No app starts there in the
+ * scratch context: a navigation that starts at the landing is answered in
+ * place, and every request a landing document makes, the app's scripts
+ * included, is answered empty.
+ */
 const LANDING = '/tenants';
+
+/** The landing's stand-in, for a navigation that starts there. */
+const LANDING_STUB = '<!doctype html><title>Signed in</title>';
 
 /** The identity engine's sign-in page, where a round trip stops when the engine needs a code. */
 const LOGIN_PAGE = /\/id\/Identity\/Account\/Login(?:$|[?#])/;
@@ -131,16 +139,24 @@ async function tmSessionCookies(browser: Browser, email: string): Promise<readon
   await mkdir(host.stateDir, { recursive: true });
   const scratch = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: host.origin });
   try {
-    // The landing is answered here: the app must not start, and write its
-    // stored state, in a context that only carries cookies across.
+    // The app must not start, and write its stored state, in a context that
+    // only carries cookies across. The round trip reaches the landing
+    // through the BFF's redirect, which no route sees: Playwright routes a
+    // navigation's first request alone. So the landing document still comes
+    // from the server, and what is answered here is every request it makes.
     await scratch.route(
-      (url) => url.origin === host.origin && url.pathname === LANDING,
-      (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'text/html',
-          body: '<!doctype html><title>Signed in</title>',
-        }),
+      (url) => url.origin === host.origin,
+      (route) => {
+        const request = route.request();
+        if (request.isNavigationRequest()) {
+          // --- A navigation that starts at the landing: answered in place ---
+          return new URL(request.url()).pathname === LANDING
+            ? route.fulfill({ status: 200, contentType: 'text/html', body: LANDING_STUB })
+            : route.fallback();
+        }
+        // --- A request of the landing document, the app's boot script first: answered empty ---
+        return fromLanding(request) ? route.fulfill({ status: 204, body: '' }) : route.fallback();
+      },
     );
     const kept = await readIdentity(host, email);
     if (kept) {
@@ -408,6 +424,22 @@ function fileName(email: string): string {
 /** Whether a cookie is one of the app's session cookies, which a sign-in replaces and an expiry removes. */
 function isAppSessionCookie(cookie: Cookie): boolean {
   return (APP_SESSION_COOKIES as readonly string[]).includes(cookie.name);
+}
+
+/**
+ * Whether a request comes from a document at the landing: a frame's
+ * request while the frame shows the landing. A worker's request has no
+ * frame, and none starts in a context whose app never runs.
+ *
+ * @param request - The request.
+ * @returns Whether the landing's document made it.
+ */
+function fromLanding(request: Request): boolean {
+  if (request.serviceWorker() !== null) {
+    return false;
+  }
+  const at = request.frame().url();
+  return at.startsWith('http') && new URL(at).pathname === LANDING;
 }
 
 /** The browser a context belongs to. */

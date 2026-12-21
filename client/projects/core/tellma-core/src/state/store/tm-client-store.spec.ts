@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ApplicationRef, createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
+import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { MockInstance } from 'vitest';
 
@@ -209,21 +209,8 @@ function eventsNamed(telemetry: TmRecordingTelemetry, name: string): unknown[] {
   return telemetry.events.filter((event) => event.name === name).map((event) => event.props);
 }
 
-/** Holds the idle callbacks the boot step schedules, which run only when the spec runs them. */
-function holdIdleCallbacks(): IdleRequestCallback[] {
-  const held: IdleRequestCallback[] = [];
-  vi.spyOn(window, 'requestIdleCallback').mockImplementation((callback) => held.push(callback));
-  return held;
-}
-
 describe('TmClientStore', () => {
   beforeEach(tmDeleteStoreDatabase);
-  // The boot step sweeps the user's other sessions at the browser's next idle
-  // period after the first render. Left to the browser, that sweep lands at
-  // an arbitrary point: inside a test's assertions (a second store.changed),
-  // or after the test, in the next test's database. Only a spec that runs a
-  // held callback sees it.
-  beforeEach(() => void holdIdleCallbacks());
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -746,7 +733,6 @@ describe('TmClientStore', () => {
       expect(store.doc(USER, 'distribution')()?.data).toEqual({ session: { idleDays: 9 } });
       expect(eventsNamed(telemetry, 'tm.store.quota')).toEqual([{ reason: 'put' }, { reason: 'patch' }]);
       expect(bus.posted).toEqual([]);
-      // Only the fault ends: the idle hold stays.
       full.mockRestore();
       expect(await tmReadRawKeys()).toEqual([]);
     });
@@ -758,8 +744,6 @@ describe('TmClientStore', () => {
       const errors = vi.spyOn(telemetry, 'error');
       const lost = loseTheConnection();
       await expect(store.ɵstart(17)).resolves.toBeUndefined();
-      // Only the fault ends: the idle hold stays, so the boot step's idle
-      // sweep never runs past this test.
       lost.mockRestore();
       expect(store.mode).toBe('memory');
       expect(errors).toHaveBeenCalledOnce();
@@ -1049,44 +1033,78 @@ describe('TmClientStore', () => {
       expect(transactions()).toEqual(['readonly']);
     });
 
-    it("sweeps the user's other sessions at idle after the first render", async () => {
-      const { store } = setUp();
+    it("leaves the user's other sessions to the startup's sweep, which sweeps them once", async () => {
+      const { store, bus } = setUp();
       await tmWriteRawRecords([
         ...warmRecords(),
         { p: 'u:0b4f/ssh-0b4f', n: 'tree:/17/centers@1', tag: null, savedAt: NOW, data: [] },
       ]);
       store.boot.patch({ sub: FARAH });
-      const idle = holdIdleCallbacks();
+      const transactions = spyTransactions();
+      // The spec's own reads of the raw records are readonly too: only the writes count.
+      const writes = (): number => transactions().filter((mode) => mode === 'readwrite').length;
       await store.ɵstart(17);
-      // Nothing is swept until the app renders and the browser is idle.
-      TestBed.inject(ApplicationRef).tick();
-      await vi.waitFor(() => expect(idle).toHaveLength(1));
+      // The boot step itself only reads.
+      expect(transactions()).toEqual(['readonly']);
       expect((await tmReadRawKeys()).filter(([p]) => p.startsWith('u:0b4f/s'))).toHaveLength(4);
-      idle[0]!({ didTimeout: false, timeRemaining: () => 50 });
+
+      // The startup's call sweeps every session partition but this one's.
+      store.ɵsweepOthers();
       await vi.waitFor(async () =>
         expect((await tmReadRawKeys()).filter(([p]) => p.startsWith('u:0b4f/s'))).toEqual([
           ['u:0b4f/ssh-0b4f', 'tree:/17/centers@1'],
         ]),
       );
+      expect(writes()).toBe(1);
+      const changes = bus.posted.length;
+
+      // A second call writes and broadcasts nothing.
+      store.ɵsweepOthers();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(writes()).toBe(1);
+      expect(bus.posted).toHaveLength(changes);
     });
 
-    it('sweeps nothing, and reports nothing, when the app ends before its idle moment', async () => {
+    it('sweeps nothing on a call before the boot step has read, and the call after it sweeps', async () => {
+      const { store } = setUp();
+      await tmWriteRawRecords(warmRecords());
+      store.boot.patch({ sub: FARAH });
+      const transactions = spyTransactions();
+      store.ɵsweepOthers();
+      await store.ɵstart(17);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(transactions()).toEqual(['readonly']);
+
+      store.ɵsweepOthers();
+      await vi.waitFor(() => expect(transactions()).toEqual(['readonly', 'readwrite']));
+    });
+
+    it('sweeps no sessions when no one is signed in', async () => {
+      const { store } = setUp({ cookies: '' });
+      await tmWriteRawRecords(warmRecords());
+      const transactions = spyTransactions();
+      // A record that names no user is swept whole by the boot step; nothing after it writes.
+      await store.ɵstart(17);
+      const booted = transactions().length;
+      store.ɵsweepOthers();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(transactions()).toHaveLength(booted);
+    });
+
+    it("sweeps nothing, and reports nothing, when the app ends before the startup's call", async () => {
       const { store, telemetry } = setUp();
       await tmWriteRawRecords([
         ...warmRecords(),
         { p: 'u:0b4f/ssh-0b4f', n: 'tree:/17/centers@1', tag: null, savedAt: NOW, data: [] },
       ]);
       store.boot.patch({ sub: FARAH });
-      const idle = holdIdleCallbacks();
       const errors = vi.spyOn(telemetry, 'error');
       await store.ɵstart(17);
-      TestBed.inject(ApplicationRef).tick();
-      await vi.waitFor(() => expect(idle).toHaveLength(1));
 
-      // The app ends; the browser's idle moment comes after.
+      // The app ends; the startup's idle moment comes after.
       TestBed.resetTestingModule();
-      idle[0]!({ didTimeout: false, timeRemaining: () => 50 });
-      await new Promise((resolve) => setTimeout(resolve));
+      store.ɵsweepOthers();
+      await new Promise((resolve) => setTimeout(resolve, 20));
       expect(errors).not.toHaveBeenCalled();
       expect((await tmReadRawKeys()).filter(([p]) => p.startsWith('u:0b4f/s'))).toHaveLength(4);
     });
