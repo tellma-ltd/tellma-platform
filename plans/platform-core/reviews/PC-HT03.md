@@ -156,9 +156,7 @@ a direction of their own, now without it: the launcher's own field and its sheet
 report's text parameter, and the report studio's per-language title, description, label and choice inputs (item 22).
 - Kept: `tm-number` and `tm-time-field`, which hold digits, and the fields that are always left to right (a Guid, a
   choice's stored value, JSON, a schedule's expression).
-- Specs whose wording should follow: 0005 (lines 298 and 401), 0006 (lines 190 and 663) and 0023 (line 840). Beyond
-  the three named: 0002 (938, 1319), 0010 (2848, "as `tm-input` has"), 0024 (1336), 0026 (1021), 0029 (1059),
-  0030 (656, 1436) and 0034 (507).
+- The specs' wording follows already: the spec round changed it (0002, 0005, 0006, 0023 and 0024).
 
 **R1-9: fixed.** The flow picks Sign-in by its name in each language. No other flow, smoke or harness picks a tab of the
 user page by position. Three flows still open the role page's Members tab by position (`admin-axe`, `admin-feedback`,
@@ -166,3 +164,15 @@ user page by position. Three flows still open the role page's Members tab by pos
 
 **Found on the way, fixed:** the Invite dialog's 422 test failed once in a loaded run. It waited for the alert's element,
 whose live region takes its text just after; it now waits for the text.
+
+**PC-F321, fixed here in its own commit** (platform-core's CI was red on it: `session-sign-out.spec.ts:488`, "signed out
+elsewhere: the sign-out reaches every tab").
+- Cause: `TmSessionFlows.expired` deletes the cookie, keeps the expiry and tells the tabs once its clean-up ends. A tab
+  that saw the expiry first and heard the leader's sign-out during that clean-up kept the sign-out, and then the late
+  expiry replaced it. After another user's sign-in, the late part also deleted the new user's cookie.
+- Fix: that part does nothing once the tab is leaving. The clean-up's promise still settles, so Sign in in the
+  session-ended dialog, which waits for it, works as before. The e2e flow is unchanged.
+- Tests: `tm-session-flows.spec.ts`, a sign-out heard during the clean-up and another user's sign-in during it. Both
+  failed first, the former with the end CI showed.
+- Not changed: a tab that hears the same user's new sign-in during the clean-up reloads without leaving, so the late
+  part could still delete the new cookie. The clean-up's sweep is held to a second, so a sign-in inside it is unlikely.
