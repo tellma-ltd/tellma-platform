@@ -424,3 +424,78 @@ below found no such rule left in core.
 
 RoleOperationTests passes with these two fixes alone. The full Tellma.Core.Tests, and the AspNetCore and
 Mcp integration projects, run on the tree merged with PC-FB45.
+
+## Review CI fixes
+
+Commit aeca657fb, with fix round 1 (ef53d0fb5) checked against R1-1 to R1-6, and a glance at the merge
+b135cebc6. By reading only; no build or test was run. Counts: 0 blocking, 0 major, 2 minor. Neither
+needs to hold the integration.
+
+### Findings
+
+**RC-1 (minor, tests): two parts of the new comparison have no test.**
+`test/core/Tellma.Core.Tests/Crud/Validation/ContextLoaderTests.cs:500-551`.
+The tests use `IdList` alone: equal rows, other rows, another order, a shorter list and an empty one.
+- Text rows: `StringList` compares ordinally, so `a` and `A` are two loads. A later change to a
+  case-blind comparison would answer one with the other's rows, and no test would fail.
+- The fallback: a row type with a column that is not a plain value, such as a byte array, is still known
+  by reference, so a re-run is stale. The README's text does not mention this exception; the
+  implementer's notes do.
+- *Fix:* add a `StringList` case that differs in letter case only, and one list of a row type with a
+  `byte[]` column. Add the exception to the README sentence.
+
+**RC-2 (minor, notes): the table of rules checked leaves out some rules that load while validating.**
+Missing: `DashboardValidator` (a raw read, visible loads), `ShareCommands`, `ShareableService` and
+`TreeCycleValidator`. I read their loads, and none is exposed: the dashboards' raw read is keyed by a
+string built from the payload in order, the sharing filters list sorted ids, and the tree check always
+asks for the same table. The conclusion of the notes stands; only the table is incomplete.
+- *Fix:* add the four rows.
+
+### Answers to the coordinator's questions
+
+- **Can two different requests match? No case found.** The text, the options, the number of holes, the
+  row type, the row count and every column value must all be equal; the hash only rules pairs out early.
+  - Order and duplicates count: `[1,2]`, `[2,1]` and `[1,1,2]` are three loads.
+  - A null column equals only null. A list holding a null row is not captured, and the batch refuses it
+    as before.
+  - Lists of `int` and `long` ids have different row types, so they never match.
+  - Text is compared ordinally. SQL may treat two spellings as one, but the error is then an extra load
+    or a stale answer, never wrong rows. Decimals compare with their scale, and offsets with their offset.
+  - A list or a row changed after the request changes nothing: the rows are copied, and the copy is both
+    the key and what is sent.
+  - Cost is linear, by reflection, once per request, with one copy of the rows and one of their values.
+    The hash is stored, so rows are compared only when hashes agree. I did not measure it.
+- **Other users of `SqlStatementKey`: unchanged.** `DataBatch` is the only other one. It builds its key
+  from the raw holes, and nothing there creates a `CapturedRows`, so it still compares lists by
+  reference.
+- **Reuse across users or tenants: not possible through this key.** The loader's answers live in a
+  `ContextLoader`, created per save, delete or action run. An enlisted group shares its host's loader,
+  within one caller's write. Raw reads carry no access filter, so a recomposed set does not change what
+  they return; visible loads are held to their decision by `JudgedAccess`.
+- **A second run can now be answered where it used to be stale by accident.** This includes a persist's
+  re-entry, where the rows date from the earlier round. I looked for a rule that the accident protected:
+  a public role with members is refused by the access guards inside the transaction, deleting a role
+  with members by the foreign key, and a validated enlisted group stays stale. The job and schedule
+  checks have the same window with no tag move at all. The caller's own grants are read fresh.
+- **The fixed time is right, and errs on the safe side.** The request's instant is never later than the
+  clock's, so `EndsAt > now` can only return more memberships. One that ends while the write waits still
+  counts, so an email change may be refused that the clock would allow, never the reverse. Memberships
+  that start later were always returned. The caller's own grants are still judged by the clock.
+- **The new tests would fail without the fix**, by reading. Both loader tests, and both delete tests, meet
+  a list known only by reference. The rules test advances the clock between runs, so the old code would
+  name two instants.
+- **No PC-F298 test changed in aeca657fb**; its test changes only add. In ef53d0fb5, `SaveOperationTests`
+  lost only the helper that moved to `MarkedSecurables`.
+- **The merge b135cebc6 is clean.** No file differs from both parents, and against PC-FB45's side its
+  `src` changes are this batch's files only.
+
+### Fix round 1 against R1-1 to R1-6
+
+| Finding | Settled | Why |
+|---|---|---|
+| R1-1 | Yes | `OnEnlisted` notes the set before `EnlistAsync` starts the validators. The invoker connects the caller first, for member-only actions too. The test covers a group with and without a load, and a read before and after. |
+| R1-2 | Yes | All the sites named now apply the users' bar, and each path has a test. |
+| R1-3 | Yes | A criterion of any action counts for `Read`; tested, and listed under Deviations. |
+| R1-4 | Yes | `ComposesAhead` removes the exemption for deletes and actions; both orders are tested. |
+| R1-5 | Accepted | Recorded on `JudgedAccess` and under Accepted limit, as ruled. |
+| R1-6 | Yes | A visible load relied on by a delete and by an action is refused as stale; the import test checks the recorded refusal, one attempt, and the first chunk's rows. |
