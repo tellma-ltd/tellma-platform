@@ -13,7 +13,7 @@ profile cookie, which was the new session's by then, and sent every tab to `/sig
 | Two tabs of one user | Unfixed |
 |---|---|
 | One tab steps up while saving a role | 3 of 3 wrong. The other tab, which held an unsaved change, went to `/signed-out`. The tab that had stepped up came back to "Acme couldn't start. We couldn't sign you in", because the cookie it returned with had just been deleted. |
-| A second sign-in whose cookie arrives 1.5 s after the old session's end | 3 of 3 wrong: every tab went to `/signed-out`. |
+| A second sign-in whose cookie arrives 1.5 s after the old session's end | Wrong every time: every tab went to `/signed-out`. The test's idle tab first clicked a link its page does not have, so I corrected the test and ran it again on the unfixed code: 2 of 2 wrong. |
 | Another user signs in over the session | 2 of 3 wrong: the other tab lost the new user's cookie. The third time the cookie came first. |
 
 So the plain step-up loses this race on its own, with no order held.
@@ -74,9 +74,9 @@ region a tab stop, and nothing read it again. Only an inert ancestor inside the 
 
 ## The tests
 
-I saw each of these fail without its fix. For the client the whole of item 1 was taken out rule by rule, and 32 specs
-failed: the new ones, and the older ones whose rule they share. For .NET the store said `terminated` and the tracker sent
-no handle, and all five cases failed.
+I saw each of these fail without its fix. For the client the rules of item 1 were all taken out of the final code
+together, and 28 specs failed: the new ones, and the older ones whose rule they share. For .NET the store said
+`terminated` and the tracker sent no handle, and all five cases failed.
 
 | Rule | Test |
 |---|---|
@@ -94,8 +94,8 @@ no handle, and all five cases failed.
 
 **Changed expectations.** `leaves the cookie of a new session … of another user` expected the tab to say nothing. It now
 expects the changed-user path, which is R1-3. The same case for the same user also expects the reload. Nothing else in an
-existing test changed; the flows' rig sets the wait
-to 0 unless a test asks for one.
+existing test changed; the flows' rig sets the wait to 0
+unless a test asks for one.
 
 ## Deviations
 
@@ -125,34 +125,46 @@ No limit was raised. Acme Release build, gzip KB:
 
 | Budget | Before | After | Limit |
 |---|---|---|---|
-| initialJs | 243.72 | 243.83 | warns at 244 |
+| initialJs | 243.72 | 243.82 | warns at 244 |
 | searchRoute | 121.77 | 121.79 | 122 |
 | detailsRoute | 93.97 | 93.96 | 94.5 |
-| corePrimaryFirstFrame | 56.17 | 56.27 | 56.5 |
+| corePrimaryFirstFrame | 56.17 | 56.26 | 56.5 |
 | `@tellma/core` | not measured | 57.82 | 58 |
 | `tm-session-flows` chunk | not measured | 3.99 | 4 |
 | `@tellma/core/leader` | not measured | 4.10 | 4.1 |
 | `@tellma/core/realtime` | not measured | 15.81 | 16 |
+| `@tellma/core/details` | not measured | 30.24 | 30.5 |
+| `@tellma/core/reports` | not measured | 20.46 | 20.5 |
+| `@tellma/core-ui/grid-engine` | not measured | 15.04 | 15.04 |
+
+The flows' chunk, the leader and the grid engine have no room left.
 
 ## Checks
+
+The branch has `platform-core` at a5b0e1b01 merged in. It changed no .NET code, so the .NET results are from before it.
 
 | Check | Result |
 |---|---|
 | `Tellma.slnx`, Release build | succeeded, 0 warnings |
-| `Tellma.Core.AspNetCore.Tests`, in full | 1,208 passed |
+| `Tellma.Core.AspNetCore.Tests`, `Tellma.Core.Tests`, `Tellma.Core.Abstractions.Tests`, in full | 1,208, 7,901 (2 skipped) and 1,090 passed |
+| Integration on a SQL Server container: session store, tenant scope, access, tenant state, drain, cancellation | 15 and 13 passed |
 | Format of the changed C# files | clean |
-| Client lint, typecheck, `typecheck:emitted`, build, `size:check` | clean |
-| `api:check` | three goldens approved: `ended`, `TmFakeHub.end`, `TmGridNav.follow` |
-| Session, leader, realtime and scroll-reach specs, on the final code | 262 passed |
-| `ng test core`, once in full | 5,118 of 5,120. The two others timed out on the loaded machine, in files this item does not touch, and pass alone (57 of 57) |
-| Acme client, Release, with its budgets | 0 errors, 0 warnings |
-| Acme E2E, final build, en and ar, SQL container: session-sign-out, session, multi-tab, hub-hang, hung-leader | 55 passed |
-| The same with the two nightly flows, on the first form of the fix | 57 passed |
+| Merged: client build, lint, typecheck, `typecheck:emitted`, `size:check`, `api:check` | clean. Three goldens changed: `ended`, `TmFakeHub.end`, `TmGridNav.follow` |
+| Merged: `ng test core`, in full | 5,122 passed. A run before the merge, beside a build, timed out in two files this item does not touch; they passed alone |
+| `ng test core-ui`, the grid entries; `ng test core-testing` | 890 and 95 passed |
+| Merged: Acme Release publish, with its budgets | 0 errors, 0 warnings |
+| Merged: Acme E2E, en and ar, SQL container: session-sign-out, session, multi-tab | 50 passed |
+| Acme E2E before the merge, en and ar: those three, hub-hang and hung-leader | 55 passed |
+| Acme E2E before the merge, en and ar, grids: roles, search page and geometry, column filter, keyboard-only, tree in Arabic | 68 passed |
+| Merged: showcase grid and tree-grid specs, chromium | 375 passed, 2 failed: the two that allow no task over 50 ms, which ran beside a build. Alone they passed, 3 of 3 each |
+
+**Not run:** the Azure live tests, the showcase's Firefox, WebKit and touch projects, the full Acme E2E suite, and
+anything on Linux.
 
 ## What to examine hardest
 
-- **The 5 s wait after a 401** (`TmSessionFlows.#expire`, `TmSessionPaths.ɵrenewed`). The dialog stands over a tab whose session may
-  come back, and the other tabs hear of a real expiry up to 5 s later than before.
+- **The 5 s wait after a 401** (`TmSessionFlows.#expire`, `TmSessionPaths.ɵrenewed`). The dialog
+  stands over a tab whose session may come back, and the other tabs hear of a real expiry up to 5 s later than before.
 - **`TmLeadership`'s `session-replaced` branch**: the stop, the wait and the restart, against realtime off or leadership
   lost. A closed connection sends no later signal, so only its generation cancels the restart.
 - **What a termination means**: every caller of `SessionTerminationNotifier` but `StoreAsync` still says terminated.
