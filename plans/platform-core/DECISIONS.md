@@ -404,6 +404,14 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
 - **PC-ML01 stage 2, Review 1** (fabe4b37..f3956a72): 1/1/6, all sent back. The report document goes to format version 2, as D-601 rules.
   Dashboard parameters changed shape too but carry no version, and get none: nothing outside development stores the old shape, and the
   strict record refuses it.
+- **PC-ML01 stages 3 to 5, Review 1** (07f94cd4): 0/2/4, all sent back. No path lets the language change what a grant admits. S3-1: a display
+  export's `Name` is server-owned on import, as 0019 §5.3 says. S3-2, ruled: a list or summary ordered by a localized text is marked
+  `Localized` and read again after a switch, rather than sorted in the client, which has no bytes to spare; the specs follow.
+- **platform-core red again on session-sign-out.spec:488** (CI 51055881970): PC-F321 was half the fix. The expiry's clean-up also erases the
+  tab's session storage, and with it the record the sign-out has just kept. PC-F326, on its own branch with PC-F322, lands before PC-ML01.
+- **PC-F326's review** says land as is. Its one major finding is older than the diff: a step-up or second sign-in tells the other tabs that the
+  replaced session ended before the new cookie arrives, so they can sign the new session out. Read in the code, not yet seen in a browser. It is
+  PC-F327, first in PC-FB54 after the usage reset, and starts with a two-tab browser test. It does not hold PC-F326, which makes no order worse.
 - **Usage** is at 94% at 01:21 and resets at 12:00 local. At about 1.15 points an hour the plan could run out before the reset, so
   no new batch starts until then unless the rate falls. Order: PC-HT03, then PC-ML01, then finishing PC-FB47 and PC-FB48.
 

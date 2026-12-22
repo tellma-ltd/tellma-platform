@@ -389,6 +389,9 @@ From PC-ML01 (stages 2 and 3):
 - [ ] 0012 §3.2: `[DisplayNameSource]` naming one slot is refused at startup.
 - [ ] 0015 §4.2 and §5.4: `GetByParentIds` returns a `RowPage` (the rows plus `localized`), not a bare `QueryRowSet`.
 - [ ] 0033 §3.1: the example shows `formatVersion: 1` beside `label1`; the document is version 2 (S2-2).
+- [ ] 0033 (every other example) and 0034: the same `formatVersion: 2`.
+- [ ] 0033 §9.1 and 0034: `Localized` is also true when a list or a summary is ordered on the server by a text or navigation term with more than one admitted slot, the default order included; the client then reads again from the first page. A pivot sorts itself (S3-2).
+- [ ] 0033 or 0034: a coded report whose own component fetches its data reads it again on a language switch by itself; the host does not do it.
 
 From PC-FB47 (#69, #122):
 
@@ -404,6 +407,12 @@ From PC-FB48 (#116, #117); its review file has the exact sentences for the first
 - [ ] 0014's or 0011 §4.3's options: `Tellma:Access:MembershipCheckTimeout` (10 s) and `ConcurrentMembershipChecksPerTenant` (16); 0016 §1.3 and §8.2: `BlobReadQueuePerUser` is 256 by default.
 - [ ] 0016 §8.3 and §11.4: a wait for a permit does not count towards a web request's timeout; it does count towards a tool call's 60 s.
 - [ ] 0016 §5.5: a membership nobody can verify is 503 only for a caller with a cached connection or an active row in their own tenant list; anyone else gets the 404, and it is logged.
+
+From PC-F326 (with PC-F322):
+
+- [ ] 0025 §2.6 step 2: on the expiry path the clean-up also keeps the session end the tab has recorded, beside the drafts.
+- [ ] 0024 §8.6 step 2: when the cookie names a different session after the clean-up than it did before (or names one where there was none), the
+  expiry is recorded, but the cookie stays and no `session.expired` is posted.
 
 ## Swept from decisions before 2026-12-17 (D-551)
 
