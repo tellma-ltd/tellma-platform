@@ -20,6 +20,11 @@ namespace Tellma.Queryex.Testing.Semantics
     ///         of a list leaves the list.
     ///     </para>
     ///     <para>
+    ///         A rebase or a semi-join is read on the rows it reaches with the same rule, unless what
+    ///         is composed inside it decides nothing whatever the row: it then decides nothing either,
+    ///         and no longer asks that a related row exists.
+    ///     </para>
+    ///     <para>
     ///         Nothing here is remembered per node. What a part of a predicate comes to depends on
     ///         how many negations stand above it, and one bound text can sit at two places in a
     ///         filter that differ in exactly that.
@@ -57,16 +62,20 @@ namespace Tellma.Queryex.Testing.Semantics
                 TypedNot not => !Holds(not.Operand, !negated),
                 TypedLogical logical => Junction(logical, negated),
 
-                // A rebase and a semi-join are each one atom, whatever is composed inside them.
-                TypedVia via => Lifted(via.Inner, everywhere: true, negated) ?? Truth(node),
-                TypedExists exists => Lifted(exists.Inner, everywhere: true, negated) ?? Truth(node),
+                // A rebase and a semi-join read what is inside them on another row, under the
+                // negations above them, unless that decides nothing on any row.
+                TypedVia via => Settled(via.Inner, negated) ?? Rebased(via, there => there.Holds(via.Inner, negated)),
+                TypedExists exists => Settled(exists.Inner, negated) ?? Found(exists, there => there.Holds(exists.Inner, negated)),
 
                 // The two atoms that carry a list, which an omitted element simply leaves.
-                TypedIn membership => Membership(membership, negated),
-                TypedCall call when IsHierarchyPredicate(call) => Lineage(call, negated),
+                TypedIn membership => Settled(node, negated) ?? Contains(membership, skipOmitted: true),
+                TypedCall call when IsHierarchyPredicate(call) => Settled(node, negated) ?? Related(
+                    call,
+                    string.Equals(call.Definition.Name, "descendantOf", StringComparison.OrdinalIgnoreCase),
+                    skipOmitted: true),
 
                 // Every other atom.
-                _ => Lifted(node, everywhere: false, negated) ?? Truth(node),
+                _ => Settled(node, negated) ?? Truth(node),
             };
         }
 
@@ -90,69 +99,58 @@ namespace Tellma.Queryex.Testing.Semantics
             return result;
         }
 
-        /// <summary>What an atom comes to when it mentions an omitted parameter.</summary>
-        /// <param name="atom">The atom, or the part of it to look in.</param>
-        /// <param name="everywhere">
-        ///     Whether a mention inside the condition of an aggregation counts. It does for a rebase
-        ///     or a semi-join, which is one atom all the way down.
-        /// </param>
-        /// <param name="negated">Whether an odd number of negations stand above the atom.</param>
+        /// <summary>What a part of a predicate comes to on every row, when what was left out settles it.</summary>
+        /// <param name="node">The part.</param>
+        /// <param name="negated">Whether an odd number of negations stand above it.</param>
         /// <returns>
-        ///     What lets every row through at that polarity — true where the atom is asserted, false
-        ///     where it is denied — or null when the atom mentions no omitted parameter and decides
-        ///     for itself.
+        ///     The truth value it has whatever the row, or null when it still decides something. A
+        ///     truth value an author wrote, and a connective composed of nothing, settle nothing: only
+        ///     a parameter left out does.
         /// </returns>
-        private bool? Lifted(TypedExpr atom, bool everywhere, bool negated)
+        private bool? Settled(TypedExpr node, bool negated)
         {
-            return Mentions(atom, everywhere) ? !negated : null;
+            switch (node)
+            {
+                // --- The skeleton ---
+                case TypedFilterLeaf leaf:
+                    return Settled(leaf.Expression, negated);
+                case TypedNot not:
+                    return !Settled(not.Operand, !negated);
+                case TypedLogical logical:
+                    // One operand with the deciding truth value settles a connective; one that still
+                    // decides something leaves it open otherwise.
+                    bool deciding = logical.Operator == LogicalOperator.Or;
+                    bool?[] operands = [.. logical.Operands.Select(operand => Settled(operand, negated))];
+                    return operands.Contains(deciding)
+                        ? deciding
+                        : operands.Length == 0 || operands.Contains(null) ? null : !deciding;
+                case TypedVia via:
+                    return Settled(via.Inner, negated);
+                case TypedExists exists:
+                    return Settled(exists.Inner, negated);
+
+                // --- The atoms: one that restricts nothing lets every row through at its polarity ---
+                case TypedIn membership:
+                    return ListLifts(membership.Value, membership.Elements) ? !negated : null;
+                case TypedCall call when IsHierarchyPredicate(call) && call.Arguments.Length > 0:
+                    // The first argument names the row; the keys are everything after it.
+                    return ListLifts(call.Arguments[0], call.Arguments[1..]) ? !negated : null;
+                default:
+                    return Mentions(node) ? !negated : null;
+            }
         }
 
-        /// <summary>Reads a membership test that is an atom of the skeleton.</summary>
-        /// <param name="membership">The test.</param>
-        /// <param name="negated">Whether an odd number of negations stand above it.</param>
-        /// <returns>Whether it holds.</returns>
-        private bool Membership(TypedIn membership, bool negated)
+        /// <summary>Whether a test against a list restricts nothing.</summary>
+        /// <param name="value">What is looked for in the list.</param>
+        /// <param name="elements">The list's elements.</param>
+        /// <returns>
+        ///     True when every element was left out of the list, and when the test still mentions an
+        ///     omitted parameter somewhere other than as a bare element.
+        /// </returns>
+        private bool ListLifts(TypedExpr value, IReadOnlyList<TypedExpr> elements)
         {
-            bool emptied = true;
-            bool mentions = Mentions(membership.Value, everywhere: false);
-            foreach (TypedExpr element in membership.Elements)
-            {
-                if (IsOmittedParameter(element))
-                {
-                    continue;
-                }
-
-                emptied = false;
-                mentions |= Mentions(element, everywhere: false);
-            }
-
-            // A list every element has left restricts nothing, and neither does a test that still
-            // mentions an omitted parameter somewhere other than as a bare element.
-            return emptied || mentions ? !negated : Contains(membership, skipOmitted: true);
-        }
-
-        /// <summary>Reads a hierarchy predicate that is an atom of the skeleton.</summary>
-        /// <param name="call">The call.</param>
-        /// <param name="negated">Whether an odd number of negations stand above it.</param>
-        /// <returns>Whether it holds.</returns>
-        private bool Lineage(TypedCall call, bool negated)
-        {
-            // The first argument names the row; the keys are everything after it.
-            bool emptied = call.Arguments.Length > 1;
-            bool mentions = call.Arguments.Length > 0 && Mentions(call.Arguments[0], everywhere: false);
-            for (int index = 1; index < call.Arguments.Length; index++)
-            {
-                if (IsOmittedParameter(call.Arguments[index]))
-                {
-                    continue;
-                }
-
-                emptied = false;
-                mentions |= Mentions(call.Arguments[index], everywhere: false);
-            }
-
-            bool descending = string.Equals(call.Definition.Name, "descendantOf", StringComparison.OrdinalIgnoreCase);
-            return emptied || mentions ? !negated : Related(call, descending, skipOmitted: true);
+            TypedExpr[] kept = [.. elements.Where(element => !IsOmittedParameter(element))];
+            return (elements.Count > 0 && kept.Length == 0) || Mentions(value) || kept.Any(Mentions);
         }
 
         /// <summary>Whether a node is one of the two predicates that take a list of keys.</summary>
@@ -174,23 +172,20 @@ namespace Tellma.Queryex.Testing.Semantics
 
         /// <summary>Whether a node mentions a parameter that was left out.</summary>
         /// <param name="node">The node.</param>
-        /// <param name="everywhere">Whether a mention inside the condition of an aggregation counts.</param>
         /// <returns>True when it does.</returns>
         /// <remarks>
         ///     The condition of an aggregation is a predicate of its own: it decides which rows the
         ///     aggregation reads, and a parameter left out of it lifts that restriction rather than
         ///     whatever the aggregation's result is compared with.
         /// </remarks>
-        private bool Mentions(TypedExpr node, bool everywhere)
+        private bool Mentions(TypedExpr node)
         {
             if (IsOmittedParameter(node))
             {
                 return true;
             }
 
-            bool aggregation = !everywhere
-                && node is TypedCall call
-                && Aggregations.Contains(call.Definition.Name);
+            bool aggregation = node is TypedCall call && Aggregations.Contains(call.Definition.Name);
 
             IReadOnlyList<TypedExpr> children = node.Children;
             for (int index = 0; index < children.Count; index++)
@@ -200,7 +195,7 @@ namespace Tellma.Queryex.Testing.Semantics
                     continue;
                 }
 
-                if (Mentions(children[index], everywhere))
+                if (Mentions(children[index]))
                 {
                     return true;
                 }

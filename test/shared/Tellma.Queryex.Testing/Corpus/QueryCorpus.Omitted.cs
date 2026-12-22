@@ -212,9 +212,8 @@ namespace Tellma.Queryex.Testing.Corpus
                 OrderBy = "coalesce(@Other, Amount) desc",
             });
 
-            // A rebase and a semi-join are each one atom: something inside mentions an omitted
-            // parameter, so the whole node stops deciding anything — the other restrictions composed
-            // inside it included.
+            // A rebase and a semi-join are folded inside: what is left of the criterion stays, on the
+            // same related row, whichever way its parts were composed.
             yield return Omitting("omit-via", ["Customer"], new QuerySpec
             {
                 Root = LedgerFixture.Invoice,
@@ -237,6 +236,119 @@ namespace Tellma.Queryex.Testing.Corpus
                     FilterTree.Leaf("IsPosted"),
                     FilterTree.Not(FilterTree.Exists("InvoiceLine", "Invoice", FilterTree.Leaf("PartyId = @Customer"))),
                     FilterTree.Exists("InvoiceLine", "Invoice", FilterTree.Leaf("PartyId = @Main")),
+                ]),
+            });
+
+            // Three invoices have a line above the amount; one has such a line for the customer left out.
+            yield return Omitting("omit-exists-sibling", ["Customer"], new QuerySpec
+            {
+                Root = LedgerFixture.Invoice,
+                Select = "Id",
+                Filter = FilterTree.Exists("InvoiceLine", "Invoice", FilterTree.Leaf("PartyId = @Customer and Amount > 10")),
+            });
+
+            // Nothing is left of the criterion, so the node restricts nothing, and an invoice with no line at
+            // all is found as well: the node does not become "some line exists".
+            yield return Omitting("omit-exists-gone", ["Customer"], new QuerySpec
+            {
+                Root = LedgerFixture.Invoice,
+                Select = "Id",
+                Filter = FilterTree.And(
+                [
+                    FilterTree.Leaf("Amount > 0"),
+                    FilterTree.Exists("InvoiceLine", "Invoice", FilterTree.Leaf("PartyId = @Customer")),
+                ]),
+            });
+
+            // Under a negation the atom reads as false, which settles the conjunction inside the node and
+            // lifts the whole node with it.
+            yield return Omitting("omit-exists-negated-conjunct", ["Customer"], new QuerySpec
+            {
+                Root = LedgerFixture.Invoice,
+                Select = "Id",
+                Filter = FilterTree.Not(FilterTree.Exists("InvoiceLine", "Invoice", FilterTree.Leaf("PartyId = @Customer and Amount > 10"))),
+            });
+
+            // A disjunction under a negation keeps the part that is supplied.
+            yield return Omitting("omit-exists-negated-disjunct", ["Customer"], new QuerySpec
+            {
+                Root = LedgerFixture.Invoice,
+                Select = "Id",
+                Filter = FilterTree.Not(FilterTree.Exists("InvoiceLine", "Invoice", FilterTree.Leaf("PartyId = @Customer or Amount > 10"))),
+            });
+
+            // Asserted, the same atom lifts the disjunction, and the node with it.
+            yield return Omitting("omit-exists-disjunct", ["Customer"], new QuerySpec
+            {
+                Root = LedgerFixture.Invoice,
+                Select = "Id",
+                Filter = FilterTree.Exists("InvoiceLine", "Invoice", FilterTree.Leaf("PartyId = @Customer or Amount > 10")),
+            });
+
+            // A rebase inside a semi-join, and a semi-join inside a rebase, each keep what is left at every
+            // depth.
+            yield return Omitting("omit-via-in-exists", ["Customer"], new QuerySpec
+            {
+                Root = LedgerFixture.Invoice,
+                Select = "Id",
+                Filter = FilterTree.Exists(
+                    "InvoiceLine",
+                    "Invoice",
+                    FilterTree.And(
+                    [
+                        FilterTree.Via("Party", FilterTree.Leaf("Id = @Customer and Name = 'Acme'")),
+                        FilterTree.Leaf("Amount > 5"),
+                    ])),
+            });
+
+            yield return Omitting("omit-exists-in-via", ["Customer"], new QuerySpec
+            {
+                Root = LedgerFixture.InvoiceLine,
+                Select = "Id",
+                Filter = FilterTree.Via(
+                    "Invoice",
+                    FilterTree.And(
+                    [
+                        FilterTree.Exists("InvoiceLine", "Invoice", FilterTree.Leaf("PartyId = @Customer and Amount < 0")),
+                        FilterTree.Leaf("IsPosted"),
+                    ])),
+            });
+
+            // A criterion that settles inside a node inside a node settles both.
+            yield return Omitting("omit-nested-gone", ["Customer"], new QuerySpec
+            {
+                Root = LedgerFixture.Invoice,
+                Select = "Id",
+                Filter = FilterTree.And(
+                [
+                    FilterTree.Leaf("Amount > 0"),
+                    FilterTree.Exists("InvoiceLine", "Invoice", FilterTree.Via("Party", FilterTree.Leaf("Id = @Customer"))),
+                ]),
+            });
+
+            // A criterion composed of nothing asks that the related row exists, whatever is left out beside
+            // it.
+            yield return Omitting("omit-structure-empty", ["Customer"], new QuerySpec
+            {
+                Root = LedgerFixture.Invoice,
+                Select = "Id",
+                Filter = FilterTree.And(
+                [
+                    FilterTree.Exists("InvoiceLine", "Invoice", FilterTree.And([])),
+                    FilterTree.Via("Customer", FilterTree.And([])),
+                    FilterTree.Leaf("CustomerId = @Customer"),
+                ]),
+            });
+
+            // An omitted element leaves the list it is in, and the rest of the list still decides.
+            yield return Omitting("omit-structure-list", ["Customer"], new QuerySpec
+            {
+                Root = LedgerFixture.Invoice,
+                Select = "Id",
+                Filter = FilterTree.And(
+                [
+                    FilterTree.Exists("InvoiceLine", "Invoice", FilterTree.Leaf("PartyId in (@Customer, @Other)")),
+                    FilterTree.Via("Customer", FilterTree.Not(FilterTree.Leaf("Id in (@Customer, @Main)"))),
                 ]),
             });
 

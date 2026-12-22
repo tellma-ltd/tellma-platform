@@ -21,12 +21,13 @@ namespace Tellma.Queryex.Testing.Semantics
     {
         /// <summary>Whether a rebased criterion holds for this row.</summary>
         /// <param name="via">The bound node.</param>
+        /// <param name="holds">Reads the criterion, given the interpreter of the row it is read against.</param>
         /// <returns>True when the path reaches a row and the criterion holds for that row.</returns>
         /// <remarks>
         ///     A path that reaches nothing makes the node false, which is what its meaning says and
         ///     what makes its negation true for exactly those rows.
         /// </remarks>
-        private bool Rebased(TypedVia via)
+        private bool Rebased(TypedVia via, Func<Interpreter, bool> holds)
         {
             LedgerRow? current = Row();
             foreach (NavigationDescriptor navigation in via.Navigations)
@@ -40,18 +41,19 @@ namespace Tellma.Queryex.Testing.Semantics
 
             // A reading of its own: the criterion is read against another row, and what it evaluated
             // to there says nothing about this one.
-            return new Interpreter(current, _context).Truth(via.Inner);
+            return holds(new Interpreter(current, _context));
         }
 
         /// <summary>Whether some row of the searched entity points here and satisfies the criterion.</summary>
         /// <param name="exists">The bound node.</param>
+        /// <param name="holds">Reads the criterion, given the interpreter of the row it is read against.</param>
         /// <returns>True when such a row exists.</returns>
         /// <remarks>
         ///     Every pointing row's criterion is evaluated whatever the earlier ones said, for the same
         ///     reason every operand of a conjunction is: nothing is skipped because something else
         ///     already decided the answer.
         /// </remarks>
-        private bool Found(TypedExists exists)
+        private bool Found(TypedExists exists, Func<Interpreter, bool> holds)
         {
             LedgerRow row = Row();
             QxValue key = row[row.Entity.Key.Name];
@@ -66,7 +68,7 @@ namespace Tellma.Queryex.Testing.Semantics
                     continue;
                 }
 
-                found |= new Interpreter(candidate, _context).Truth(exists.Inner);
+                found |= holds(new Interpreter(candidate, _context));
             }
 
             return found;

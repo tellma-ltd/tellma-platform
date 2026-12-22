@@ -147,8 +147,8 @@ namespace Tellma.Queryex.Testing.Semantics
                 TypedLogical logical => QxValue.Flag(Junction(logical)),
                 TypedCall call => Call(call),
                 TypedFilterLeaf leaf => Evaluate(leaf.Expression),
-                TypedVia via => QxValue.Flag(Rebased(via)),
-                TypedExists exists => QxValue.Flag(Found(exists)),
+                TypedVia via => QxValue.Flag(Rebased(via, there => there.Truth(via.Inner))),
+                TypedExists exists => QxValue.Flag(Found(exists, there => there.Truth(exists.Inner))),
                 _ => QxValue.Absent(Named(node.Type)),
             };
         }

@@ -32,8 +32,11 @@ namespace Tellma.Core.Queryex.Pipeline
     ///         Where the compilation leaves parameters out, the tree is folded before any of it is
     ///         bound, exactly as one text holding the same connectives would be: every leaf is parsed
     ///         and folded on its own under the parity of the negations above it, what settled is
-    ///         absorbed by the connectives around it, and only what is left is bound. A leaf that
-    ///         folded away is never bound, so nothing is reported about it.
+    ///         absorbed by the connectives around it, and only what is left is bound. A rebase or a
+    ///         semi-join is folded inside, under the parity at the node: it keeps what is left of its
+    ///         criterion, on the same related row, and becomes the truth value its criterion settled
+    ///         to when nothing is left. A leaf that folded away is never bound, so nothing is
+    ///         reported about it.
     ///     </para>
     /// </remarks>
     internal static class FilterBinder
@@ -116,10 +119,17 @@ namespace Tellma.Core.Queryex.Pipeline
         /// <param name="Operands">The operands; none only where the caller composed none.</param>
         private sealed record ReducedJunction(LogicalOperator Operator, ImmutableArray<Reduced> Operands) : Reduced;
 
-        /// <summary>A rebase or a semi-join that mentions no omitted parameter, and binds as composed.</summary>
+        /// <summary>A rebase and what is left of its criterion.</summary>
         /// <param name="Node">The node as the caller composed it.</param>
+        /// <param name="Inner">What is left of its criterion.</param>
         /// <param name="Location">Which input the node is.</param>
-        private sealed record ReducedStructure(FilterTree Node, DiagnosticLocation Location) : Reduced;
+        private sealed record ReducedVia(FilterTree.ViaNode Node, Reduced Inner, DiagnosticLocation Location) : Reduced;
+
+        /// <summary>A semi-join and what is left of its criterion.</summary>
+        /// <param name="Node">The node as the caller composed it.</param>
+        /// <param name="Inner">What is left of its criterion.</param>
+        /// <param name="Location">Which input the node is.</param>
+        private sealed record ReducedExists(FilterTree.ExistsNode Node, Reduced Inner, DiagnosticLocation Location) : Reduced;
 
         /// <summary>A leaf whose text could not be read.</summary>
         private sealed record ReducedFailure : Reduced;
@@ -145,6 +155,7 @@ namespace Tellma.Core.Queryex.Pipeline
             /// <param name="location">Which input the node is.</param>
             /// <param name="negated">Whether an odd number of negations stand above the node.</param>
             /// <returns>What is left of it.</returns>
+            /// <exception cref="InvalidOperationException">The node is of no kind a filter tree has.</exception>
             /// <remarks>
             ///     Recursive, which the tree's construction-time depth ceiling keeps bounded.
             /// </remarks>
@@ -187,21 +198,21 @@ namespace Tellma.Core.Queryex.Pipeline
                             location,
                             negated);
 
-                    // A rebase and a semi-join are each one atom: either nothing inside mentions an
-                    // omitted parameter and the node binds as composed, or something does and the
-                    // whole node stops deciding anything.
+                    // A rebase and a semi-join negate nothing, so their criterion folds under the
+                    // polarity at the node (spec 0010 §F.8). A criterion that settled settles the
+                    // node with it: a node whose every restriction was left out restricts nothing,
+                    // rather than ask that the related row exists.
                     case FilterTree.ViaNode via:
-                        return Mentions(via.Inner, location.Via(via.Navigation))
-                            ? new ReducedConstant(!negated)
-                            : new ReducedStructure(tree, location);
+                        Reduced rebased = Reduce(via.Inner, location.Via(via.Navigation), negated);
+                        return rebased is ReducedConstant or ReducedFailure ? rebased : new ReducedVia(via, rebased, location);
 
                     case FilterTree.ExistsNode exists:
-                        return Mentions(exists.Inner, location.Exists(exists.Entity))
-                            ? new ReducedConstant(!negated)
-                            : new ReducedStructure(tree, location);
+                        Reduced searched = Reduce(exists.Inner, location.Exists(exists.Entity), negated);
+                        return searched is ReducedConstant or ReducedFailure ? searched : new ReducedExists(exists, searched, location);
 
+                    // Never read as nothing left to hold, which would filter nothing.
                     default:
-                        return new ReducedStructure(tree, location);
+                        throw new InvalidOperationException($"A filter tree has no node of the kind {tree.GetType().Name}.");
                 }
             }
 
@@ -288,56 +299,6 @@ namespace Tellma.Core.Queryex.Pipeline
                 return operands.Count == 1 ? operands[0] : new ReducedJunction(op, operands.ToImmutable());
             }
 
-            /// <summary>Whether any leaf under a node refers to an omitted parameter.</summary>
-            /// <param name="tree">The node.</param>
-            /// <param name="location">Which input the node is.</param>
-            /// <returns>True when one does.</returns>
-            /// <remarks>
-            ///     Every leaf is parsed whatever the earlier ones answered, so a text that cannot be
-            ///     read is reported whether or not the node around it folds away.
-            /// </remarks>
-            private bool Mentions(FilterTree tree, DiagnosticLocation location)
-            {
-                return tree switch
-                {
-                    FilterTree.LeafNode leaf => TryParse(leaf, location, out ExpressionListSyntax? syntax)
-                        && !omitted.ReferredToBy(syntax).IsEmpty,
-                    FilterTree.NotNode negation => Mentions(
-                        negation.Operand,
-                        location.Child(FilterConnective.Not, 0)),
-                    FilterTree.AndNode conjunction => MentionsAny(
-                        conjunction.Children,
-                        FilterConnective.And,
-                        location),
-                    FilterTree.OrNode disjunction => MentionsAny(
-                        disjunction.Children,
-                        FilterConnective.Or,
-                        location),
-                    FilterTree.ViaNode via => Mentions(via.Inner, location.Via(via.Navigation)),
-                    FilterTree.ExistsNode exists => Mentions(exists.Inner, location.Exists(exists.Entity)),
-                    _ => false,
-                };
-            }
-
-            /// <summary>Whether any leaf under any child of a connective refers to an omitted parameter.</summary>
-            /// <param name="children">The children.</param>
-            /// <param name="connective">The connective, as a location component.</param>
-            /// <param name="location">Which input the connective is.</param>
-            /// <returns>True when one does.</returns>
-            private bool MentionsAny(
-                IReadOnlyList<FilterTree> children,
-                FilterConnective connective,
-                DiagnosticLocation location)
-            {
-                bool mentions = false;
-                for (int index = 0; index < children.Count; index++)
-                {
-                    mentions |= Mentions(children[index], location.Child(connective, index));
-                }
-
-                return mentions;
-            }
-
             /// <summary>Parses one leaf's text.</summary>
             /// <param name="leaf">The leaf.</param>
             /// <param name="location">Which input the leaf is.</param>
@@ -399,8 +360,8 @@ namespace Tellma.Core.Queryex.Pipeline
                         FilterConnective.Or,
                         context,
                         location),
-                    FilterTree.ViaNode via => BindVia(via, context, location),
-                    FilterTree.ExistsNode exists => BindExists(exists, context, location),
+                    FilterTree.ViaNode via => BindVia(via, context, location, (inside, at) => Bind(via.Inner, inside, at)),
+                    FilterTree.ExistsNode exists => BindExists(exists, context, location, (inside, at) => Bind(exists.Inner, inside, at)),
                     _ => null,
                 };
             }
@@ -426,7 +387,8 @@ namespace Tellma.Core.Queryex.Pipeline
                     ReducedLeaf leaf => Place(leaf.Leaf, leaf.Syntax, leaf.Folding, context, leaf.Location),
                     ReducedNot negation => Negated(Bind(negation.Operand, context)),
                     ReducedJunction junction => Join(junction, context),
-                    ReducedStructure structure => Bind(structure.Node, context, structure.Location),
+                    ReducedVia via => BindVia(via.Node, context, via.Location, (inside, _) => Bind(via.Inner, inside)),
+                    ReducedExists exists => BindExists(exists.Node, context, exists.Location, (inside, _) => Bind(exists.Inner, inside)),
                     _ => null,
                 };
             }
@@ -634,6 +596,7 @@ namespace Tellma.Core.Queryex.Pipeline
             /// <param name="via">The node.</param>
             /// <param name="context">What the leaves depend on besides their own text.</param>
             /// <param name="location">Which input the node is.</param>
+            /// <param name="criterion">Binds the criterion, composed or folded, given its context and its place.</param>
             /// <returns>The bound predicate, or null when the criterion failed.</returns>
             /// <remarks>
             ///     The criterion is bound with the path's target as its root, and with nothing else
@@ -642,12 +605,16 @@ namespace Tellma.Core.Queryex.Pipeline
             ///     Its nullity is therefore the target's own, which is sound wherever the target row
             ///     exists — and lowering makes sure the criterion is read only there.
             /// </remarks>
-            private TypedVia? BindVia(FilterTree.ViaNode via, BindingContext context, DiagnosticLocation location)
+            private TypedVia? BindVia(
+                FilterTree.ViaNode via,
+                BindingContext context,
+                DiagnosticLocation location,
+                Func<BindingContext, DiagnosticLocation, TypedExpr?> criterion)
             {
                 ResolvedVia resolved = FilterStructure.ResolveVia(RootOf(context), via, location, SpecParameter);
                 DiagnosticLocation inside = location.Via(via.Navigation);
 
-                TypedExpr? inner = Bind(via.Inner, context with { Root = resolved.Target }, inside);
+                TypedExpr? inner = criterion(context with { Root = resolved.Target }, inside);
                 if (inner is null)
                 {
                     return null;
@@ -662,6 +629,7 @@ namespace Tellma.Core.Queryex.Pipeline
             /// <param name="exists">The node.</param>
             /// <param name="context">What the leaves depend on besides their own text.</param>
             /// <param name="location">Which input the node is.</param>
+            /// <param name="criterion">Binds the criterion, composed or folded, given its context and its place.</param>
             /// <returns>The bound predicate, or null when the criterion failed.</returns>
             /// <remarks>
             ///     The criterion is bound with the searched entity as its root. Every row it is read
@@ -671,7 +639,8 @@ namespace Tellma.Core.Queryex.Pipeline
             private TypedExists? BindExists(
                 FilterTree.ExistsNode exists,
                 BindingContext context,
-                DiagnosticLocation location)
+                DiagnosticLocation location,
+                Func<BindingContext, DiagnosticLocation, TypedExpr?> criterion)
             {
                 ResolvedExists resolved = FilterStructure.ResolveExists(
                     context.Schema ?? throw Unanchored(),
@@ -681,7 +650,7 @@ namespace Tellma.Core.Queryex.Pipeline
                     SpecParameter);
 
                 DiagnosticLocation inside = location.Exists(exists.Entity);
-                TypedExpr? inner = Bind(exists.Inner, context with { Root = resolved.Entity }, inside);
+                TypedExpr? inner = criterion(context with { Root = resolved.Entity }, inside);
                 if (inner is null)
                 {
                     return null;

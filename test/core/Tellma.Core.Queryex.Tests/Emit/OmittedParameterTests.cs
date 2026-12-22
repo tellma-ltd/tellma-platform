@@ -292,7 +292,7 @@ namespace Tellma.Core.Queryex.Tests.Emit
             var omitted = FilterTree.Leaf("CustomerId = @Customer");
 
             // Beside a leaf that settles the disjunction; inside a rebase that mentions nothing
-            // omitted; inside one that does; and inside a semi-join that folds away.
+            // omitted; inside one that does; and beside a leaf that settles a semi-join.
             (FilterTree Tree, string Location)[] trees =
             [
                 (FilterTree.Or([omitted, unreadable]), "Filter.Or[1]"),
@@ -317,6 +317,53 @@ namespace Tellma.Core.Queryex.Tests.Emit
                 QueryexDiagnostic diagnostic = Assert.Single(result.Diagnostics);
                 Assert.StartsWith("QX2", diagnostic.Code, StringComparison.Ordinal);
                 Assert.Equal(location, diagnostic.Location);
+            }
+        }
+
+        /// <summary>
+        ///     A rebase or a semi-join compiles, with a parameter left out, to the statement of the
+        ///     same node composed without the restriction that named it: what else was composed
+        ///     inside it is never lifted with it.
+        /// </summary>
+        [Fact]
+        public void ANode_KeepsWhatIsLeftOfItsCriterion()
+        {
+            var customer = FilterTree.Leaf("Id = @Customer");
+            var party = FilterTree.Leaf("PartyId = @Customer");
+            var acme = FilterTree.Leaf("Name = 'Acme'");
+            var large = FilterTree.Leaf("Amount > 1000");
+            static FilterTree Lines(FilterTree inner)
+            {
+                return FilterTree.Exists("InvoiceLine", "Invoice", inner);
+            }
+
+            // Each tree beside what an author who never had the parameter would have composed; null
+            // for no filter at all.
+            (FilterTree Tree, FilterTree? Left)[] cases =
+            [
+                (FilterTree.Via("Customer", FilterTree.And([customer, acme])), FilterTree.Via("Customer", acme)),
+                (Lines(FilterTree.And([party, large])), Lines(large)),
+                (FilterTree.Via("Customer", customer), null),
+                (Lines(party), null),
+                (Lines(FilterTree.Or([party, large])), null),
+                (FilterTree.Not(Lines(party)), null),
+                (FilterTree.Not(Lines(FilterTree.And([party, large]))), null),
+                (FilterTree.Not(Lines(FilterTree.Or([party, large]))), FilterTree.Not(Lines(large))),
+                (Lines(FilterTree.Not(FilterTree.And([party, large]))), null),
+                (Lines(FilterTree.Not(FilterTree.Or([party, large]))), Lines(FilterTree.Not(large))),
+                (Lines(FilterTree.And([FilterTree.Via("Party", FilterTree.And([customer, acme])), large])), Lines(FilterTree.And([FilterTree.Via("Party", acme), large]))),
+                (Lines(FilterTree.Via("Party", customer)), null),
+                (Lines(FilterTree.And([FilterTree.Via("Party", customer), large])), Lines(large)),
+                (FilterTree.And([FilterTree.Leaf("CustomerId = @Customer"), Lines(FilterTree.And([]))]), Lines(FilterTree.And([]))),
+            ];
+
+            foreach ((FilterTree tree, FilterTree? left) in cases)
+            {
+                QuerySpec spec = new() { Root = LedgerFixture.Invoice, Select = "Id", Filter = tree };
+
+                Assert.Equal(
+                    Compile(spec with { Filter = left }, []).Sql,
+                    Compile(spec, ["Customer"]).Sql);
             }
         }
 
