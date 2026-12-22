@@ -122,7 +122,7 @@ namespace Tellma.Core.Crud.Enlistment
             _admitsSelfPair = admitsSelfPair;
             _completion = completion;
             _cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            _run = new FrameRun(services, resource, metricsOperation);
+            _run = new FrameRun(services, resource, metricsOperation, () => _rounds);
         }
 
         /// <inheritdoc />

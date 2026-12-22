@@ -307,6 +307,22 @@ namespace Tellma.Core.Tests.Crud.Writes
         // --- A re-entered persist ---
 
         [Fact]
+        public async Task A_hooked_delete_recomposed_for_other_filters_commits_since_its_statement_checks_every_row_under_the_fresh_ones()
+        {
+            Grant(read: "Name != 'hidden'", write: "Name != 'locked'");
+            _granted = 1;
+            _hooks.ValidateDelete = static context => context.Loader.LoadAsync();
+            _hooks.Contribute = Once(() => _rig.GrantOnRecompose(Grants(read: "Name != 'secret'", write: "Name != 'sealed'")));
+
+            AffectedResult deleted = await TicketsAsync(tickets => tickets.DeleteByIdsAsync([1], null, Token));
+
+            Assert.Equal(1, deleted.Count);
+            DeleteSpec<PwTicket>.ByIds spec = Assert.IsType<DeleteSpec<PwTicket>.ByIds>(Assert.Single(_rig.Script.Batches[^1].Of(ScriptedKind.Delete)).Statement);
+            Assert.Contains("secret", QueryRig.Render(spec.ReadFilter), StringComparison.Ordinal);
+            Assert.Contains("sealed", QueryRig.Render(spec.Filter), StringComparison.Ordinal);
+        }
+
+        [Fact]
         public async Task A_hooked_delete_recomposed_for_a_moved_tag_re_runs_its_validator_in_memory_and_replays_its_participant_without_calling_it_again()
         {
             int validated = 0;
@@ -343,6 +359,24 @@ namespace Tellma.Core.Tests.Crud.Writes
         }
 
         // --- Helpers ---
+
+        /// <summary>A participant's body that does something the first time it is called, and nothing after.</summary>
+        /// <param name="act">What it does.</param>
+        /// <returns>The body.</returns>
+        private static Func<PersistContext<PwTicket>, Task> Once(Action act)
+        {
+            bool done = false;
+            return _ =>
+            {
+                if (!done)
+                {
+                    done = true;
+                    act();
+                }
+
+                return Task.CompletedTask;
+            };
+        }
 
         /// <summary>Grants the caller every operation of every stack, under the filters given.</summary>
         /// <param name="read">The filter of every Read grant; every row when null.</param>

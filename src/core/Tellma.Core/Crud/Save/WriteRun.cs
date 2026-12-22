@@ -44,8 +44,11 @@ namespace Tellma.Core.Crud.Save
         /// <summary>The <c>entity:*</c> dependencies the validation rounds were served under, by name, each as first served.</summary>
         private readonly Dictionary<string, VersionTagDependency> _served = new(StringComparer.Ordinal);
 
-        /// <summary>The permission set the persist batch was last composed for; null before its first composition.</summary>
-        private UserAccess? _persistSet;
+        /// <summary>The permissions the write was judged under, which every later batch is held to.</summary>
+        private readonly JudgedAccess _judged = new();
+
+        /// <summary>The visible loads' decisions of the round being composed, each with how to take it again; the last composition's once it ran.</summary>
+        private readonly List<(AccessDecision Decision, Func<ConnectedUser, AccessDecision> Again)> _visibleReads = [];
 
         /// <summary>The persist batch composed last, the one sent, when it takes proven-commit announcements; null before any.</summary>
         private IBatchProvenCommit? _persisted;
@@ -61,6 +64,16 @@ namespace Tellma.Core.Crud.Save
 
         /// <summary>The <c>entity:*</c> dependencies the validation rounds were served under, each as first served.</summary>
         protected IReadOnlyCollection<VersionTagDependency> ServedTags => _served.Values;
+
+        /// <summary>The rounds the groups enlisted with the write run in; null while none can have enlisted.</summary>
+        protected virtual EnlistmentRounds? Enlistments => null;
+
+        /// <summary>
+        ///     Whether the persist checks every target row again, before it writes any, under the
+        ///     decisions it is composed with, so those the rounds judged the targets under may differ
+        ///     from them; false by default.
+        /// </summary>
+        protected virtual bool RechecksTargets => false;
 
         /// <summary>The connected user the current batch is composed for.</summary>
         /// <exception cref="InvalidOperationException">Read before any batch was composed.</exception>
@@ -130,12 +143,14 @@ namespace Tellma.Core.Crud.Save
         /// <exception cref="IndividualRequiredException">The same, for a service account, which cannot step up.</exception>
         protected AccessDecision ReadDecision(Type entityType)
         {
-            TargetRead read = ReadOf(Composer, Services.Metadata.Get(entityType));
+            EntityMetadata target = Services.Metadata.Get(entityType);
+            TargetRead read = ReadOf(Composer, target);
             if (read.IsSensitive)
             {
                 EnsureStepUp();
             }
 
+            _visibleReads.Add((read.Decision, user => ReadOf(user, target).Decision));
             return read.Decision;
         }
 
@@ -188,31 +203,66 @@ namespace Tellma.Core.Crud.Save
         }
 
         // Spec 0015 §5.1 re-runs a host's own validators on a re-entry and replays its enlisted groups,
-        // whose validators never run again. A re-entry composed for another permission set than the
-        // composition before it (the runner reconnected past a moved permissions tag) would commit
-        // rows those validators judged under grants the caller may no longer hold, such as a role
-        // membership whose escalation test read the caller's own set. So it fails closed: stale,
-        // whenever a group's target validated its rows; a group no validator judged replays as it is,
-        // as does one whose only validators tell they judged nothing over its rows (a blob-reference
-        // check over rows that reference no blob).
+        // whose validators never run again. A persist composed for another permission set than their
+        // rounds were answered under, or for other grants than the caller held when they started (the
+        // runner reconnected past a moved permissions tag, on this batch or on a round's), would
+        // commit rows those validators judged under grants the caller may no longer hold, such as a
+        // role membership whose escalation test read the caller's own set. So it fails closed: stale, whenever a group's target validated its rows; a group no
+        // validator judged replays as it is, as does one whose only validators tell they judged
+        // nothing over its rows (a blob-reference check over rows that reference no blob). The
+        // row-level decisions of the rounds are compared one by one: a before image, a grant's
+        // count, a reference or a visible load judged under another filter is never combined with
+        // the persist's own checks.
         /// <summary>
-        ///     Notes the permission set a persist composition is for; on a re-entry composed for
-        ///     another set, refuses it when a group the batch carries was validated under the one before.
+        ///     Refuses a persist composition whose permissions are not those the write was judged under:
+        ///     a group the batch carries was validated under another set, or a decision the rounds
+        ///     relied on is no longer the same.
         /// </summary>
         /// <param name="user">The connected user the composition is for.</param>
-        /// <param name="enlistments">The rounds whose groups the batch carries, at any depth; null when the write hosts none.</param>
-        /// <exception cref="StaleContextException">The set moved, and a group's target validated its rows under the one before.</exception>
-        protected void EnsureGroupsJudgedUnder(ConnectedUser user, EnlistmentRounds? enlistments)
+        /// <exception cref="StaleContextException">What the batch would commit was judged under other permissions.</exception>
+        protected void EnsureJudgedUnder(ConnectedUser user)
         {
-            ArgumentNullException.ThrowIfNull(user);
-            UserAccess? before = _persistSet;
-            _persistSet = user.Access;
-            if (before is null || ReferenceEquals(before, user.Access) || enlistments is null || !enlistments.Groups.Any(static group => group.Validates))
-            {
-                return;
-            }
+            _judged.EnterPersist(user, GroupsValidated, RechecksTargets);
+        }
 
-            throw new StaleContextException([new VersionTagDependency(VersionTagNames.Permissions, new VersionTag(before.Tag), VersionTagMismatchPolicy.Rerun)]);
+        // The validators start before the first round, whose recomposition for a fresh set takes every
+        // row-level decision again but calls no validator again. One that read the caller's own set
+        // before it waited for the round, as the role escalation test does, judged under the old one.
+        /// <summary>
+        ///     Whether the write's validators must run again in memory before the persist is composed:
+        ///     on a re-entry, and on a first entry for another permission set than they started under.
+        /// </summary>
+        /// <param name="user">The connected user the composition is for.</param>
+        /// <param name="first">Whether this is the persist's first composition.</param>
+        /// <returns>True when they must.</returns>
+        protected bool MustRevalidate(ConnectedUser user, bool first)
+        {
+            return !first || _judged.Moved(user);
+        }
+
+        /// <summary>Notes the permission set the scope holds for the caller now, as the one the write's validators start under.</summary>
+        /// <param name="cancellationToken">Cancels the read, which the scope answers from its connected user.</param>
+        /// <returns>A task that completes when the set is noted.</returns>
+        protected async Task NoteAccessAsync(CancellationToken cancellationToken)
+        {
+            _judged.Begin(await Services.Evaluator.GetAccessAsync(cancellationToken).ConfigureAwait(false));
+        }
+
+        /// <summary>Keeps a decision the write's rows were judged under, to hold the persist to it.</summary>
+        /// <param name="decision">The decision, as the round that ran was composed with.</param>
+        /// <param name="again">Takes the decision again for another connected user.</param>
+        /// <param name="target">Whether it judged the write's own target rows, which a persist may check again itself.</param>
+        /// <exception cref="StaleContextException">An earlier round relied on another decision for the same securable.</exception>
+        protected void Rely(AccessDecision decision, Func<ConnectedUser, AccessDecision> again, bool target)
+        {
+            _judged.Rely(decision, again, target);
+        }
+
+        /// <summary>Whether a validator judged the rows of a group enlisted with the write.</summary>
+        /// <returns>True when one did.</returns>
+        private bool GroupsValidated()
+        {
+            return Enlistments is EnlistmentRounds enlistments && enlistments.Groups.Any(static group => group.Validates);
         }
 
         /// <summary>Runs one post-commit participant, logging and counting its failure instead of raising it.</summary>
@@ -290,6 +340,7 @@ namespace Tellma.Core.Crud.Save
         /// <param name="loader">The operation's loader.</param>
         /// <param name="cancellationToken">Cancels the round.</param>
         /// <returns>A task that completes when the round's refs are filled.</returns>
+        /// <exception cref="StaleContextException">The round was composed under other permissions than an earlier round was judged under.</exception>
         protected async Task DispatchRoundAsync(ContextLoader loader, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(loader);
@@ -305,8 +356,11 @@ namespace Tellma.Core.Crud.Save
                 BatchPurpose.Validate,
                 (user, batch) =>
                 {
-                    // A recomposition composes the round afresh, its decisions taken again.
+                    // A recomposition composes the round afresh, its decisions taken again; one whose
+                    // decisions differ from those an earlier round was judged under is stale.
                     Composer = user;
+                    _judged.EnterRound(user, RechecksTargets);
+                    _visibleReads.Clear();
                     batch.Limits = QueryexProfiles.PipelineLimits;
                     loads.Compose(batch);
                     served = batch;
@@ -320,6 +374,14 @@ namespace Tellma.Core.Crud.Save
             Services.Accessor.Current.ApplyCultures();
             Served(served!);
             loads.Complete();
+
+            // The decisions the round's rows were read under, which the persist is held to.
+            foreach ((AccessDecision decision, Func<ConnectedUser, AccessDecision> again) in _visibleReads)
+            {
+                Rely(decision, again, target: false);
+            }
+
+            _judged.CompleteRound(Composer);
         }
 
         // Spec 0015 §9.2, for a hooked delete and the general action path: the targets load under the
@@ -371,7 +433,12 @@ namespace Tellma.Core.Crud.Save
             BatchResult<int>? count = granted.Outcome == AccessOutcome.Filtered
                 ? batch.Count(new QuerySpec { Root = descriptor, Select = key, Filter = granted.Filter, Restrictions = restrictions }, arguments: null, cap: ids.Length)
                 : null;
-            return () => read(rows?.Value.Entities ?? [], count?.Value);
+            return () =>
+            {
+                Rely(visible, fresh => Decide(fresh, Resource, AccessActions.Read), target: true);
+                Rely(granted, fresh => Decide(fresh, Resource, action), target: true);
+                read(rows?.Value.Entities ?? [], count?.Value);
+            };
         }
 
         /// <summary>

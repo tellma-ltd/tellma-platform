@@ -62,6 +62,9 @@ namespace Tellma.Core.Tests.Crud.Save
         /// <summary>The documents' bespoke criteria, read at every decision; none by default.</summary>
         private readonly DocumentCriteria _criteria = new();
 
+        /// <summary>The resources whose read a test marks sensitive, beyond those the model marks; none by default.</summary>
+        private readonly HashSet<string> _sensitiveReads = new(StringComparer.Ordinal);
+
         /// <summary>The rows a read-back finds, whatever ids it reads.</summary>
         private readonly List<PsDocument> _readBack = [];
 
@@ -107,6 +110,7 @@ namespace Tellma.Core.Tests.Crud.Save
                 _ = services.AddSingleton(_persistence);
                 _ = services.Replace(ServiceDescriptor.Singleton<IAccessGuards>(_guards));
                 _ = services.AddSingleton<IAccessCriteriaProvider>(_criteria);
+                _ = services.Replace(ServiceDescriptor.Singleton<ISecurableRegistry>(provider => new MarkedSecurables(ActivatorUtilities.CreateInstance<SecurableRegistry>(provider), _sensitiveReads)));
                 _ = services.AddFakeLogging();
                 _ = services.AddSingleton(static provider => new TestIds(provider.GetRequiredService<IdAllocator>()));
                 _ = services.Replace(ServiceDescriptor.Singleton<IIdAllocator>(static provider => provider.GetRequiredService<TestIds>()));
@@ -1280,6 +1284,47 @@ namespace Tellma.Core.Tests.Crud.Save
             }
 
             return builder.Build();
+        }
+
+        /// <summary>The composed securables, the reads of the resources a test names marked sensitive as a distribution marks them.</summary>
+        /// <param name="composed">The composed registry.</param>
+        /// <param name="sensitiveReads">The resources.</param>
+        private sealed class MarkedSecurables(ISecurableRegistry composed, HashSet<string> sensitiveReads) : ISecurableRegistry
+        {
+            /// <inheritdoc />
+            public IReadOnlyList<SecurableDescriptor> All => [.. composed.All.Select(Marked)];
+
+            /// <inheritdoc />
+            public IReadOnlyList<string> Resources => composed.Resources;
+
+            /// <inheritdoc />
+            public string Fingerprint => composed.Fingerprint;
+
+            /// <inheritdoc />
+            public SecurableDescriptor? Find(string resource, string action)
+            {
+                return composed.Find(resource, action) is SecurableDescriptor securable ? Marked(securable) : null;
+            }
+
+            /// <inheritdoc />
+            public string? FindResource(string resource)
+            {
+                return composed.FindResource(resource);
+            }
+
+            /// <inheritdoc />
+            public IReadOnlyList<SecurableDescriptor> ForResource(string resource)
+            {
+                return [.. composed.ForResource(resource).Select(Marked)];
+            }
+
+            /// <summary>A securable, marked when it is a read the test names.</summary>
+            /// <param name="securable">The securable as composed.</param>
+            /// <returns>The securable.</returns>
+            private SecurableDescriptor Marked(SecurableDescriptor securable)
+            {
+                return securable.Action == AccessActions.Read && sensitiveReads.Contains(securable.Resource) ? securable with { IsSensitive = true } : securable;
+            }
         }
 
         /// <summary>The documents' bespoke criteria, which a test sets.</summary>

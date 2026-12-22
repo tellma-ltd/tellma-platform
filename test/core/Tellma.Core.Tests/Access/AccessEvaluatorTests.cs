@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using System.Diagnostics.Metrics;
 using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
@@ -18,6 +19,7 @@ using Tellma.Core.Access;
 using Tellma.Core.Caching;
 using Tellma.Core.Calendars;
 using Tellma.Core.Queryex;
+using Tellma.Core.Users;
 
 namespace Tellma.Core.Tests.Access
 {
@@ -339,6 +341,40 @@ namespace Tellma.Core.Tests.Access
 
             Assert.Equal(AccessOutcome.Filtered, decision.Outcome);
             Assert.Equal(["empty", "self"], decision.Grants.OfType<BespokeAccessGrant>().Select(static grant => grant.Reason).Order(StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public async Task A_criterion_of_a_writing_action_implies_reading_in_the_callers_decision_its_explanation_another_users_and_the_clients_summary()
+        {
+            _providers.Add(new CriteriaSource(Doc, new AccessCriterion("Save", FilterTree.Leaf("OwnerId = 7"), "bespoke")));
+            _connection.Others[Other] = Set(Other);
+            AccessEvaluator evaluator = NewEvaluator();
+
+            // --- The caller's effective access, with the criterion as the reason it gives ---
+            AccessDecision own = await evaluator.RequireAsync(Doc, "Read", TestContext.Current.CancellationToken);
+            BespokeAccessGrant[] reasons = [new(Doc, "Save", "OwnerId = 7", "bespoke")];
+            Assert.Equal(AccessOutcome.Filtered, own.Outcome);
+            Assert.Equal(reasons, own.Grants);
+
+            // --- Another user's, as an administrator checks it ---
+            AccessDecision other = await evaluator.EvaluateForAsync(Other, Doc, "Read", TestContext.Current.CancellationToken);
+            Assert.Equal(AccessOutcome.Filtered, other.Outcome);
+            Assert.Equal(reasons, other.Grants);
+
+            // --- The summary the client holds, over the same set ---
+            UserAccess access = await evaluator.GetAccessAsync(TestContext.Current.CancellationToken);
+            VersionTag tag = new(Guid.NewGuid());
+            MeResult me = MeEnvelope.Of(
+                MeEnvelope.View(new User { Id = Caller, Name = "Ada" }),
+                new Dictionary<string, string>(),
+                new VersionTagSnapshot(Acme.Id, new Dictionary<string, VersionTag>(), Start),
+                new UserVersionTagSnapshot(Acme.Id, Caller, tag, tag, Start),
+                access,
+                Registry,
+                evaluator,
+                Start);
+            Assert.Contains(new SecurableSummary(Doc, "Read", HasFilter: true), me.Access.Securables);
+            Assert.Contains(new SecurableSummary(Doc, "Save", HasFilter: true), me.Access.Securables);
         }
 
         [Fact]

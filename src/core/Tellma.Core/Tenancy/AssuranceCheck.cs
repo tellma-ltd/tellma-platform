@@ -30,6 +30,23 @@ namespace Tellma.Core.Tenancy
                 throw new IndividualRequiredException();
             }
 
+            if (!IsMet(context, bar, now))
+            {
+                throw new StepUpRequiredException(bar.Acr, bar.MaxAge);
+            }
+        }
+
+        /// <summary>Whether a session meets a bar, for a caller who is shown less below it rather than refused.</summary>
+        /// <param name="context">The completed context, whose principal and assurance are judged.</param>
+        /// <param name="bar">The bar.</param>
+        /// <param name="now">The instant the session's age is judged at.</param>
+        /// <returns>True when it does; false for a service account, whose sign-in has no assurance to raise.</returns>
+        /// <exception cref="ArgumentNullException">The context or the bar is null.</exception>
+        public static bool IsMet(RequestContext context, RequireAssuranceMetadata bar, DateTimeOffset now)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            ArgumentNullException.ThrowIfNull(bar);
+
             // A session above the bar's tier reaches it: a device-bound passkey's aal3 meets an aal2 bar.
             AuthenticationAssurance? held = context.Assurance;
             bool reachedClass = AssuranceTiers.Satisfies(held?.Acr, bar.Acr);
@@ -38,11 +55,7 @@ namespace Tellma.Core.Tenancy
             // session that says neither, such as a background scope's, cannot prove it is recent enough.
             bool recentEnough = bar.MaxAge is not { } maxAge
                 || ((held?.AcrAuthTime ?? held?.AuthTime) is { } reachedAt && now - reachedAt <= maxAge);
-
-            if (!reachedClass || !recentEnough)
-            {
-                throw new StepUpRequiredException(bar.Acr, bar.MaxAge);
-            }
+            return context.Kind != PrincipalKind.ServiceAccount && reachedClass && recentEnough;
         }
     }
 }

@@ -1,0 +1,135 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Access;
+using Tellma.Core.Data;
+using Tellma.Core.Tests.Crud.Query;
+
+namespace Tellma.Core.Tests.Crud.Save
+{
+    /// <summary>
+    ///     A save of a stack whose read is sensitive: one that updates a stored row or returns the
+    ///     rows it saved asks for the assurance a direct read asks for, before it sends anything; one
+    ///     that does neither asks for nothing; and a conflict leaves out its modifier's name for a
+    ///     caller below the assurance that reading users asks for.
+    /// </summary>
+    public sealed partial class SaveOperationTests
+    {
+        // --- The rows the save reads ---
+
+        [Theory]
+        [InlineData(false, true, true)]
+        [InlineData(true, false, true)]
+        [InlineData(true, true, true)]
+        [InlineData(false, false, false)]
+        public async Task A_save_of_a_sensitive_read_asks_for_the_step_up_before_any_round_trip_when_it_updates_or_returns_a_row(bool updates, bool returns, bool asks)
+        {
+            Warm();
+            Store(5);
+            _readBack.Add(new PsDocument { Id = updates ? 5 : 101, Name = "A", Title = "T", ModifiedAt = Committed });
+            _ = _sensitiveReads.Add(PipelineSaveModel.Documents);
+            _rig.Assurance = null;
+            SaveOptions options = new() { ReturnEntities = returns };
+            PsDocument document = updates ? Update(5, "A") : New(-1, "A");
+
+            if (asks)
+            {
+                StepUpRequiredException asked = await Assert.ThrowsAsync<StepUpRequiredException>(() => SaveAsync(options, document));
+                Assert.Equal(StepUpBar.DefaultAcr, asked.Acr);
+                Assert.Empty(_rig.Script.Batches);
+            }
+            else
+            {
+                Assert.Equal([101L], (await SaveAsync(options, document)).Ids);
+            }
+
+            // --- A session that already meets the bar saves with no second question ---
+            _rig.Assurance = new AuthenticationAssurance(StepUpBar.DefaultAcr, QueryRig.Now, QueryRig.Now);
+            Assert.Single((await SaveAsync(options, updates ? Update(5, "B") : New(-1, "B"))).Ids);
+        }
+
+        [Fact]
+        public async Task A_payload_that_updates_one_row_among_creates_asks_for_the_step_up_and_a_caller_without_the_save_grant_is_forbidden_first()
+        {
+            Warm();
+            Store(5);
+            _ = _sensitiveReads.Add(PipelineSaveModel.Documents);
+            _rig.Assurance = null;
+
+            _ = await Assert.ThrowsAsync<StepUpRequiredException>(() => SaveAsync(IdsOnly(), New(-1, "A"), Update(5, "B")));
+
+            _rig.Grant([.. Grants(categories: null).Where(static grant => grant.Resource != PipelineSaveModel.Documents)]);
+            ForbiddenException denied = await Assert.ThrowsAsync<ForbiddenException>(() => SaveAsync(IdsOnly(), Update(5, "B")));
+            Assert.Equal(AccessActions.Save, denied.Action);
+            Assert.Empty(_rig.Script.Batches);
+        }
+
+        [Fact]
+        public async Task A_service_account_cannot_update_the_rows_of_a_sensitive_read_and_the_platforms_own_work_can()
+        {
+            Store(5);
+            _ = _sensitiveReads.Add(PipelineSaveModel.Documents);
+            _rig.Assurance = null;
+
+            _rig.Kind = PrincipalKind.ServiceAccount;
+            _ = await Assert.ThrowsAsync<IndividualRequiredException>(() => SaveAsync(IdsOnly(), Update(5, "A")));
+
+            _rig.Kind = PrincipalKind.System;
+            Assert.Equal([5L], (await SaveAsync(IdsOnly(), Update(5, "A"))).Ids);
+        }
+
+        [Fact]
+        public async Task A_session_whose_assurance_ages_past_the_bar_while_the_save_commits_still_receives_its_rows()
+        {
+            // --- The step-up is asked for before the persist alone: a commit is never answered with a prompt ---
+            Store(5);
+            _readBack.Add(new PsDocument { Id = 5, Name = "A", Title = "T", ModifiedAt = Committed });
+            _ = _sensitiveReads.Add(PipelineSaveModel.Documents);
+            _persistence.Contribute = (_, _) =>
+            {
+                _rig.Clock.Advance(TimeSpan.FromDays(1));
+                return Task.CompletedTask;
+            };
+
+            EntitiesResult<PsDocument> saved = await SaveAsync(Update(5, "A"));
+
+            Assert.Equal(5, Assert.Single(saved.Entities).Id);
+        }
+
+        // --- The modifier's name ---
+
+        [Theory]
+        [InlineData(true, false, null)]
+        [InlineData(true, true, "Bea")]
+        [InlineData(false, false, "Bea")]
+        public async Task A_conflict_leaves_out_its_modifiers_name_below_the_assurance_reading_users_asks_for_on_either_path(bool sensitive, bool assured, string? named)
+        {
+            Store(5);
+            if (sensitive)
+            {
+                _ = _sensitiveReads.Add(CoreResources.User);
+            }
+
+            _rig.Assurance = assured ? new AuthenticationAssurance(StepUpBar.DefaultAcr, QueryRig.Now, QueryRig.Now) : null;
+
+            // --- Found on round trip 1, whose names a read of their own loads: not sent when they are withheld ---
+            PsDocument outdated = Update(5, "A");
+            outdated.ModifiedAt = Stamp.AddDays(-1);
+            ConcurrencyException early = await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), outdated));
+            Assert.Equal(new ConcurrencyConflict(5, "2026-11-16T08:30:00.1230000+03:00", Modifier, named, IsMissing: false), Assert.Single(early.Conflicts));
+            Assert.Equal(named is null ? 1 : 2, _rig.Script.RoundTrips);
+
+            // --- Found by the persist, whose failure brings the names ---
+            FailPersist(new ConcurrencyConflictException([new ConflictRow(5, false, Stamp, Modifier, "Bea", null, null)], statementOrdinal: 1));
+            ConcurrencyException late = await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), Update(5, "A")));
+            Assert.Equal(new ConcurrencyConflict(5, "2026-11-16T08:30:00.1230000+03:00", Modifier, named, IsMissing: false), Assert.Single(late.Conflicts));
+        }
+    }
+}

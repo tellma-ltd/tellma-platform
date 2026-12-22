@@ -1774,7 +1774,9 @@ failure and exhausted retries translate as the query's do.
 `crud.source` and lane. Exhausted retries on any of its round trips are
 `DependencyUnavailableException`. Each save is one `SaveRun`, in order:
 
-1. **The shape**, then the type-level `Save` grant, before any round trip.
+1. **The shape**, then the type-level `Save` grant, before any round trip. When the stack's `Read` is
+   sensitive, a save that updates a stored row or returns the rows it saved asks for that read's
+   step-up here too, so nothing asks once it is sent; a create that returns no row does not.
 2. **Preprocessing.** On every row: the echoed stamp is kept, derived and server-owned columns are
    reset (and a new row of an activatable entity is made active, whatever its class initialises
    `IsActive` to), strings are trimmed (an empty nullable one becomes null) unless the property carries
@@ -1803,7 +1805,8 @@ failure and exhausted retries translate as the query's do.
    `NotFoundException` naming the ids, one outside the save filter `ForbiddenException`
    (`OutsideFilter`); under `ConcurrencyMode.Check`, an update without a stamp is
    `Concurrency.StampRequired` and one the stored row moved past fails the save at once
-   (`ConcurrencyException`, the modifier's name read in a round trip of its own); the before images
+   (`ConcurrencyException`, the modifier's name read in a round trip of its own, and left out for a
+   caller below the step-up that reading users asks for); the before images
    are matched to the payload (an omitted collection is untouched, a present one matches its
    children by id and deletes the rest) and primed into the loader; server-owned values are
    restored, a write-once value is kept or refused as `WriteOnce`, and a prefix holding `" - "` is
@@ -1847,14 +1850,25 @@ failure and exhausted retries translate as the query's do.
    counted nor logged twice), the pipeline's own statements are recomposed under the fresh grants,
    and the recording is replayed: each batch-local name must come out the same, and a result a
    participant read at compose time (a cache hit) must answer alike. A served tag the fresh
-   snapshot moved past is `StaleContextException` before the validators re-run. The read-back's
+   snapshot moved past is `StaleContextException` before the validators re-run.
+   One set of decisions authorizes the whole save (`JudgedAccess`): the outcome and the filter the
+   rounds loaded the targets, judged a new or changed reference and answered a visible load under
+   are kept, and a persist composed for others is `StaleContextException` naming the permissions
+   tag, whether they are narrower or wider, since its post-check beside the old pre-check would admit
+   a move neither set allows. A later round composed for other decisions than an earlier one relied
+   on is stale too. When the set moved on a round and no decision did, the validators, which started
+   under the set before, run again in memory before the persist. A set that moved
+   without changing a decision relied on, or a create that relied on none, commits. The comparison
+   costs no round trip and no lock. A delete, and an action whose update checks every target again
+   before anything is written, are held to their validators' and visible loads' decisions alone. The read-back's
    details hooks are read-side and pure, so they are rebuilt under the fresh grants with the rest of
    the pipeline's statements. Every recomposed batch of a CRUD operation (a query, a details read, a
    validation round or a persist) is counted once by its cause (`tellma.crud.stale_context.reruns`,
    `crud.tag`): the runner notes the cause in the scope's `RecomposeLog`, and the operation's frame
    counts it.
 10. **The translation** of the persist's failures (`PersistFailures`): the emitter's conflict rows
-    name each modifier in the content language, falling back to the primary name
+    name each modifier in the content language, falling back to the primary name, or none below the
+    step-up that reading users asks for
     (`ConcurrencyException`), unless every row is missing (`NotFoundException`); the post-check is
     `ForbiddenException` (`OutsideFilter`); `50404` is `NotFoundException` with the ids the batch
     found missing; `50422` and a distribution's `50600` to `50699` are `ValidationException` at the
@@ -2025,9 +2039,10 @@ tenant, in a job that runs on one and in a provisioning step, refused in any oth
   first run had no such group for, or took while another flow of its task was parked at a load, or
   a first-run enlistment the re-run never makes, is `StaleContextException`; the groups an entity
   action's method enlisted are replayed as they are, since a re-run never invokes the method. A
-  group's own validators never run again, so a re-entry composed for another permission set than
-  the composition before it is `StaleContextException`, naming the permissions tag, whenever it
-  would replay a group whose target's validators judged its rows; a group nothing validated
+  group's own validators never run again, so a persist composed for another permission set than
+  their first round was answered under, or for other grants than the caller held when they started,
+  is `StaleContextException`, naming the permissions tag, whenever it
+  would carry a group whose target's validators judged its rows; a group nothing validated
   replays, as does one whose only validator is the blob-reference check over rows that reference
   no blob, which judges nothing a permission set decides.
 - **The front door.** A service's `SaveAsync`, `DeleteByIdsAsync`, `DeleteByQueryAsync`,
@@ -2433,8 +2448,8 @@ or `*` and its action is `A` or `*`; when `A` is `Read`, a grant of another acti
 and so does one on `*`, but only when `R` registers that action (`ActionResourceMap`, frozen from the
 registry and shared by every set), so a grant holding an action on one resource never reads every
 other. A filtered grant never reaches a securable without a filter root; any unfiltered match is unrestricted; otherwise the filters union as
-one leaf per distinct text and stamp, sorted ordinally, then each bespoke criterion of the action
-(`IAccessCriteriaProvider`), then the owner's decision on the same action through the owner's
+one leaf per distinct text and stamp, sorted ordinally, then each bespoke criterion of the action, and
+for `Read` of every other action too, each distinct filter once (`IAccessCriteriaProvider`), then the owner's decision on the same action through the owner's
 navigation. Nothing to union is a denial. The system set is unrestricted on everything; a set without
 a user denies everything.
 

@@ -140,7 +140,11 @@ namespace Tellma.Core.Crud.Delete
         private IReadOnlySet<TableName> StackTables => field ??= StackTableSet.Of(_root);
 
         /// <summary>The rounds the groups enlisted with a delete of its own run in; null while none can have enlisted.</summary>
-        private EnlistmentRounds? Enlistments => _frame is { HasRounds: true } frame ? frame.Rounds : null;
+        protected override EnlistmentRounds? Enlistments => _frame is { HasRounds: true } frame ? frame.Rounds : null;
+
+        /// <inheritdoc />
+        /// <remarks>The delete's statement counts every id under the caller's Read filter and the grant's before it deletes.</remarks>
+        protected override bool RechecksTargets => true;
 
         /// <summary>Deletes rows by their ids, all or nothing.</summary>
         /// <param name="ids">The ids.</param>
@@ -258,6 +262,9 @@ namespace Tellma.Core.Crud.Delete
             {
                 return await PersistAsync().ConfigureAwait(false);
             }
+
+            // --- The permission set the validators start under ---
+            await NoteAccessAsync(_cancellationToken).ConfigureAwait(false);
 
             // --- Round trip 1 and the validators' rounds, the groups enlisted from them closed with
             // them, then the outcome in the order a caller can act on ---

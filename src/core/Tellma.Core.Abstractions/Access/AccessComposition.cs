@@ -9,7 +9,8 @@ using Tellma.Core.Queryex;
 namespace Tellma.Core.Abstractions.Access
 {
     // The composition contract is spec 0014 §5.2 (steps 2 to 5) and §5.5 (owners); the implied read
-    // of a wildcard-resource grant is narrowed to the resources that register its action.
+    // of a wildcard-resource grant is narrowed to the resources that register its action, and a
+    // bespoke criterion implies reading as a stored grant does.
     /// <summary>
     ///     How grants compose into a decision on one securable. <see cref="UserAccess.Decide" />
     ///     composes one caller's set through it, and "who holds this" composes each user's grants
@@ -22,7 +23,8 @@ namespace Tellma.Core.Abstractions.Access
     ///         <c>Read</c>, another action: a grant of another action implies reading with the same
     ///         filter, never a wider one. On the wildcard resource it implies reading only the
     ///         resources that register that action, so a grant holding an action on one resource
-    ///         never reads every other. No other implication exists. Names compare ignoring case.
+    ///         never reads every other. A bespoke criterion, always of one resource, implies reading
+    ///         alike. No other implication exists. Names compare ignoring case.
     ///     </para>
     ///     <para>
     ///         A securable without a filter root keeps only its unfiltered candidates: a filtered grant
@@ -31,8 +33,8 @@ namespace Tellma.Core.Abstractions.Access
     ///         filtered ones. Otherwise the filters union: one leaf per distinct filter text and
     ///         stamp, sorted ordinally by text and then by stamp, so two callers with the same grants
     ///         compile the same SQL, followed by the filter of every criterion of the action or the
-    ///         wildcard, and the owner's filter rebased through the owner's navigation. Nothing to
-    ///         union is a denial.
+    ///         wildcard, and for <c>Read</c> of every other action, each distinct filter once, and the
+    ///         owner's filter rebased through the owner's navigation. Nothing to union is a denial.
     ///     </para>
     ///     <para>
     ///         For a child securable, the owner's decision on the same action is taken first and
@@ -249,8 +251,8 @@ namespace Tellma.Core.Abstractions.Access
         }
 
         /// <summary>
-        ///     Completes a decision from its direct side: the bespoke criteria of the action and the
-        ///     owner's decision join it (step 5 and the owner rule).
+        ///     Completes a decision from its direct side: the bespoke criteria that grant or imply the
+        ///     action and the owner's decision join it (step 5 and the owner rule).
         /// </summary>
         /// <param name="securable">The securable.</param>
         /// <param name="direct">The direct side.</param>
@@ -261,13 +263,16 @@ namespace Tellma.Core.Abstractions.Access
         {
             bool filterable = securable.FilterRoot is not null;
 
-            // --- The criteria of the action or the wildcard; none binds where no filter does ---
+            // --- The criteria of the action or the wildcard, and of every action for Read, which each
+            // implies on the rows it admits; none binds where no filter does ---
             List<AccessCriterion> contributing = [];
             if (filterable)
             {
+                bool reading = string.Equals(securable.Action, AccessActions.Read, StringComparison.OrdinalIgnoreCase);
                 foreach (AccessCriterion criterion in criteria)
                 {
-                    if (criterion.Action == AccessActions.Wildcard
+                    if (reading
+                        || criterion.Action == AccessActions.Wildcard
                         || string.Equals(criterion.Action, securable.Action, StringComparison.OrdinalIgnoreCase))
                     {
                         contributing.Add(criterion);
@@ -296,17 +301,22 @@ namespace Tellma.Core.Abstractions.Access
                 return new AccessDecision(securable.Resource, securable.Action, AccessOutcome.Unrestricted, null, [.. everyGrant.Distinct()], problems);
             }
 
-            // --- The union: the role leaves, then each contributing criterion, then the owner's filter ---
+            // --- The union: the role leaves, then each contributing criterion, then the owner's filter.
+            // A provider's criteria often share one filter across actions, which a read then meets once
+            // per action: it joins once, and every criterion behind it is listed ---
             List<FilterTree> leaves = [.. direct.Leaves];
             List<AccessGrant> grants = [.. direct.Candidates];
+            HashSet<string> joined = new(StringComparer.Ordinal);
             foreach (AccessCriterion criterion in contributing)
             {
-                leaves.Add(criterion.Filter);
-                grants.Add(new BespokeAccessGrant(
-                    securable.Resource,
-                    criterion.Action,
-                    RenderedFilters.GetValue(criterion.Filter, FilterTreeText.Render),
-                    criterion.Reason));
+                // A criterion's tree is of the current language version, so its text alone tells it apart.
+                string text = RenderedFilters.GetValue(criterion.Filter, FilterTreeText.Render);
+                if (joined.Add(text))
+                {
+                    leaves.Add(criterion.Filter);
+                }
+
+                grants.Add(new BespokeAccessGrant(securable.Resource, criterion.Action, text, criterion.Reason));
             }
 
             if (filterable && owner is { Outcome: AccessOutcome.Filtered, Filter: FilterTree ownerFilter } && securable.Owner is SecurableOwner declared)
