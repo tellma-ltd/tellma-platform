@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
@@ -18,6 +19,7 @@ using Tellma.Core.Crud;
 using Tellma.Core.Data;
 using Tellma.Core.Data.Batches;
 using Tellma.Core.Jobs;
+using Tellma.Core.Queryex;
 using Tellma.Core.Tests.Crud.Query;
 using Tellma.Core.Tests.Crud.Scripted;
 
@@ -29,6 +31,22 @@ namespace Tellma.Core.Tests.Crud.Writes
     // method parked on its persist, and a partial failure that persists before it is rethrown.
     public sealed partial class WriteOperationTests
     {
+        /// <summary>How an action's method writes its targets.</summary>
+        public enum TargetWrite
+        {
+            /// <summary>An update of every target, all or nothing.</summary>
+            Update,
+
+            /// <summary>An update of the targets that still meet a condition.</summary>
+            ConditionalUpdate,
+
+            /// <summary>The first target through the emitter, then an update of every target.</summary>
+            SaveAndUpdate,
+
+            /// <summary>A statement of the method's own, and no update.</summary>
+            StatementAlone,
+        }
+
         // --- The built-in actions on one round trip ---
 
         [Fact]
@@ -880,6 +898,56 @@ namespace Tellma.Core.Tests.Crud.Writes
         }
 
         // --- A re-entered persist ---
+
+        [Theory]
+        [InlineData(TargetWrite.Update, true)]
+        [InlineData(TargetWrite.ConditionalUpdate, false)]
+        [InlineData(TargetWrite.SaveAndUpdate, false)]
+        [InlineData(TargetWrite.StatementAlone, false)]
+        public async Task An_action_recomposed_for_other_filters_commits_only_when_its_update_checks_every_target_again_before_any_write(TargetWrite write, bool commits)
+        {
+            // --- The targets are loaded and counted under one pair of filters, the persist composed for another ---
+            Grant(read: "Name != 'hidden'", write: "Name != 'locked'");
+            _granted = 1;
+            _hooks.Close = async context =>
+            {
+                await context.Loader.LoadAsync();
+                Dictionary<string, object?> assignments = new() { [nameof(PwTicket.Name)] = "closed" };
+                switch (write)
+                {
+                    case TargetWrite.Update:
+                        context.Update(assignments);
+                        break;
+                    case TargetWrite.ConditionalUpdate:
+                        context.Update(assignments, FilterTree.Leaf("Name = 'open'"));
+                        break;
+                    case TargetWrite.SaveAndUpdate:
+                        context.Save([context.Entities[0]]);
+                        context.Update(assignments);
+                        break;
+                    case TargetWrite.StatementAlone:
+                        _ = context.Batch.Sql($"SELECT {"stated"};", SqlOptions.None);
+                        break;
+                    default:
+                        throw new ArgumentOutOfRangeException(nameof(write));
+                }
+            };
+            _hooks.Contribute = Once(() => _rig.GrantOnRecompose(Grants(read: "Name != 'secret'", write: "Name != 'sealed'")));
+
+            Task<EntitiesResult<PwTicket>> closing = TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions { ReturnEntities = false }, Token));
+
+            if (commits)
+            {
+                Assert.Equal([1L], (await closing).Ids);
+                Assert.True(_rig.Script.Batches[^1].IsExecuted);
+            }
+            else
+            {
+                StaleContextException stale = await Assert.ThrowsAsync<StaleContextException>(() => closing);
+                Assert.Equal(VersionTagNames.Permissions, Assert.Single(stale.Dependencies).Name);
+                Assert.False(_rig.Script.Batches[^1].IsExecuted);
+            }
+        }
 
         [Fact]
         public async Task An_action_recomposed_for_a_moved_tag_re_runs_its_hook_in_memory_replays_its_method_and_participant_and_names_its_tables_alike()

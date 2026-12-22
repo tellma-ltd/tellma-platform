@@ -271,6 +271,53 @@ namespace Tellma.Core.Tests.Crud.Enlistment
             Assert.True(Persists[^1].IsExecuted);
         }
 
+        [Theory]
+        [InlineData(1, false, false)]
+        [InlineData(1, true, true)]
+        [InlineData(2, false, false)]
+        [InlineData(2, true, false)]
+        public async Task A_group_a_validator_judged_is_committed_after_the_permission_set_moved_on_a_round_only_when_it_was_the_first_and_the_callers_grants_stayed(
+            int round, bool sameGrants, bool commits)
+        {
+            // --- The note's hook judges over two rounds, one of which its guard refuses for a moved
+            // set. The hook never runs again: one that started under other grants, or whose rounds
+            // were answered under two sets, judged the note whole under neither ---
+            _hooks.NoteValidate = async (service, context) =>
+            {
+                for (int current = 1; current <= 2; current++)
+                {
+                    if (current == round)
+                    {
+                        _rig.GrantOnRecompose(sameGrants ? Grants : [.. Grants, (EnlistmentModel.Notes, AccessActions.Read, null)]);
+                    }
+
+                    _ = context.Loader.ByIds<EnOrder, int>([current]);
+                    await context.Loader.LoadAsync();
+                }
+            };
+            _hooks.Stamp = async (service, host, body, cancellationToken) =>
+            {
+                _ = await service.EnlistSaveAsync(host, [Note("acted")]);
+                _ = await host.PersistAsync(cancellationToken);
+                return body.Name!;
+            };
+
+            Task<object?> invoking = InvokeAsync(EnlistmentModel.Stamp, new EnStamp { Name = "ab" });
+
+            if (commits)
+            {
+                _ = await invoking;
+                Assert.Equal(["note acted"], Persists[^1].Of(ScriptedKind.Save).Select(static statement => Describe(statement)));
+                Assert.True(Persists[^1].IsExecuted);
+            }
+            else
+            {
+                StaleContextException stale = await Assert.ThrowsAsync<StaleContextException>(() => invoking);
+                Assert.Equal(VersionTagNames.Permissions, Assert.Single(stale.Dependencies).Name);
+                Assert.DoesNotContain(Persists, static batch => batch.IsExecuted);
+            }
+        }
+
         // --- The injected open host ---
 
         [Fact]

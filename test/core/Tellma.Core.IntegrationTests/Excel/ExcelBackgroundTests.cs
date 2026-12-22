@@ -588,6 +588,29 @@ namespace Tellma.Core.IntegrationTests.Excel
         }
 
         [Fact]
+        public async Task A_chunk_of_updates_of_a_stack_whose_read_is_sensitive_is_refused_after_the_chunk_of_creates_committed()
+        {
+            fixture.Options.ImportChunkRows = 1;
+            await SeedWidgetsAsync(1);
+            (byte[] template, ImportPlan plan) = await TemplateAsync(Widgets);
+            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Widget(null, "NEW-1"), Widget(FirstWidget, "UPD-1")]));
+
+            // --- The start's session is at the bar; the job's scope has no sign-in to show the read an update is ---
+            _ = fixture.SensitiveReads.Add(Widgets);
+            JobAccepted accepted = await StartImportAsync(workbook, new StartImportRequest { Mode = ImportMode.Upsert, RowKey = "Id" });
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Failed, ExcelErrorCodes.ImportFailed);
+
+            // --- The create is stored and counted, the update refused in one attempt ---
+            Assert.Equal(1, (await fixture.JobAsync(accepted.JobId)).Attempts);
+            Assert.Equal((1, 0), (await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] = 'NEW-1';"), await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] = 'UPD-1';")));
+            using var result = JsonDocument.Parse((string)(await fixture.RowAsync("[core].[Imports]", Invariant($"[Id] = {accepted.ResourceId}")))["ResultJson"]!);
+            Assert.Equal(ExcelErrorCodes.ImportStepUpRequired, Assert.Single(result.RootElement.GetProperty("errors").EnumerateArray()).GetProperty("code").GetString());
+            Assert.Equal(
+                [(2, 2)],
+                result.RootElement.GetProperty("committedRowRanges").EnumerateArray().Select(static range => (range.GetProperty("from").GetInt32(), range.GetProperty("to").GetInt32())));
+        }
+
+        [Fact]
         public async Task A_cancel_while_the_third_chunk_saves_lets_it_commit_then_records_the_three_chunks_as_a_stopped_outcome()
         {
             (byte[] template, ImportPlan plan) = await TemplateAsync(Widgets);

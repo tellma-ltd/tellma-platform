@@ -28,6 +28,9 @@ namespace Tellma.Core.Crud.Save
         /// <summary>The referenced ids each target holds under the caller's read decision, once round trip 1 ran.</summary>
         private readonly Dictionary<EntityMetadata, HashSet<long>> _visible = new(ReferenceEqualityComparer.Instance);
 
+        /// <summary>The decision each target was read under, once round trip 1 ran.</summary>
+        private readonly Dictionary<EntityMetadata, AccessDecision> _referenceReads = new(ReferenceEqualityComparer.Instance);
+
         /// <summary>The targets read under a sensitive securable, whose new or changed references ask for the step-up a direct read asks for.</summary>
         private readonly HashSet<EntityMetadata> _sensitive = new(ReferenceEqualityComparer.Instance);
 
@@ -58,6 +61,7 @@ namespace Tellma.Core.Crud.Save
                 await SettleAsync().ConfigureAwait(false);
                 if (_deferred)
                 {
+                    await NoteAccessAsync(cancellationToken).ConfigureAwait(false);
                     StartValidators();
                 }
             }
@@ -134,6 +138,7 @@ namespace Tellma.Core.Crud.Save
                 return () =>
                 {
                     _visible[target] = [];
+                    _referenceReads[target] = read.Decision;
                     _ = _sensitive.Remove(target);
                 };
             }
@@ -152,6 +157,7 @@ namespace Tellma.Core.Crud.Save
             return () =>
             {
                 _visible[target] = Keys(rows.Value.Rows);
+                _referenceReads[target] = read.Decision;
                 _ = sensitive ? _sensitive.Add(target) : _sensitive.Remove(target);
             };
         }

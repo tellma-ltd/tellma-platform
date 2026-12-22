@@ -101,9 +101,12 @@ No production code reads any of these stamps.
    value-returning actions. A void API action has no ids to answer with, unlike an entity action, and
    a plain 500 after its commit would invite a second run. No void API action persists its frame
    today.
-5. **0020 §3.4**: a job is not retried after this outcome, and `Jobs.CommittedResultLost` is a new job
-   error code. The outcome also comes before a requested cancel, and it stands when the completion
-   fails after it, where §3.4 rule 3 would cancel the item and §5.6 would retry it (R1-1).
+5. **0020 §3.4 and §5.6**: a job is not retried after this outcome, and `Jobs.CommittedResultLost` is a
+   new job error code.
+   - **§3.4 rule 3** gives an unmarked item whose cancel was requested `Jobs.Cancelled`, however the
+     handler ended. The lost result now wins, because the action did commit. The orchestrator confirmed
+     this after review 1.
+   - **§5.6** retries an item whose completion failed. The lost result stands instead (R1-1).
 6. **The triage of #72 item 10** suggested dropping the deferral of a task's departure until its
    thread leaves the task's context. It is kept: it is what makes a write composed synchronously
    beside a waiting child abandon the action unsent instead of racing the persist.
@@ -362,3 +365,33 @@ this batch adds 4.
 | Acme client `build:esproj` | 0 warnings; `initialJs` 243.97 KB of 244, `searchRoute` 120.94 of 121, `detailsRoute` 92.69 of 93 |
 
 No e2e was run, and no database was dropped.
+
+## Integration after PC-FB46
+
+Merged origin/platform-core (95490dafc) and origin/pc/PC-FB46 (039c452d0). Two conflicts, both resolved
+by keeping both sides: the `Crud/Writes/` row of `test/core/Tellma.Core.Tests/README.md`, and one
+`using` line in `WriteOperationTests.Actions.cs`, which this batch's fix round 1 added.
+
+The lines both batches edited, read again after the merge:
+- **`ActionRun.ComposePersistAsync`**: this batch's checks come first and leave the action unsent (a
+  late write, a failed flow, a late error or unconfirmed warning). `MustRevalidate`, the grant and
+  `EnsureJudgedUnder` follow, all before the first `ComposeEnlistedAsync`. The late check reads the
+  first run's errors and warnings, and `RevalidateAsync` keeps its own, so neither hides the other.
+- **`ActionRun.Rounds.cs`**: `Enlistments` overrides the base's property, so the group rule sees the
+  action's groups. `ComposedLate` is unchanged.
+- **`ActionRun.Judged.cs`**: `RechecksTargets` is still false while a `BeforeHost` group is enlisted.
+- **`OpenWriteFrame`**: `FrameRun` gets the rounds through its constructor, and `Prepare` calls
+  `EnsureJudgedUnder` before anything is composed. `_committed` is set only after the batch was sent,
+  so a stale refusal there is raised as it is, never as a lost result. The permission set is noted in
+  `OnEnlisted`, which a write refused after the persist never reaches.
+- **`DeleteRun.Persist.cs`**: the null stamp and the judged set touch different steps.
+
+| Check on the merged tree | Result |
+|---|---|
+| `dotnet build Tellma.slnx` | Build succeeded, 0 warnings, 0 errors |
+| `dotnet format --verify-no-changes` on Tellma.Core, its Abstractions, AspNetCore and Mcp, and the Tellma.Core, Abstractions and integration test projects | clean |
+| Tellma.Core.Tests, PR-tier filter: Crud, Access, Jobs, Users | 1587 passed |
+| Tellma.Core.Abstractions.Tests, PR-tier filter, in full | 1074 passed |
+| Integration: enlistment pipeline, delete and action pipeline, save persist, job run | 42 passed |
+
+The client files are this batch's alone, so its earlier client checks stand and CI runs them again.

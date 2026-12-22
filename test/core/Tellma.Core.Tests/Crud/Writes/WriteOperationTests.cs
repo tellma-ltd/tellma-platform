@@ -7,13 +7,17 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Access;
 using Tellma.Core.Crud;
 using Tellma.Core.Data;
+using Tellma.Core.Queryex;
+using Tellma.Core.Tests.Access;
 using Tellma.Core.Tests.Crud.Query;
 using Tellma.Core.Tests.Crud.Save;
 using Tellma.Core.Tests.Crud.Scripted;
@@ -47,6 +51,9 @@ namespace Tellma.Core.Tests.Crud.Writes
         /// <summary>The access guards, which record their calls and append a statement each.</summary>
         private readonly PsGuards _guards = new();
 
+        /// <summary>The resources whose read a test marks sensitive; none by default.</summary>
+        private readonly HashSet<string> _sensitiveReads = new(StringComparer.Ordinal);
+
         /// <summary>The composed model.</summary>
         private readonly QueryRig _rig;
 
@@ -66,6 +73,7 @@ namespace Tellma.Core.Tests.Crud.Writes
             {
                 _ = services.AddSingleton(_hooks);
                 _ = services.Replace(ServiceDescriptor.Singleton<IAccessGuards>(_guards));
+                _ = services.Replace(ServiceDescriptor.Singleton<ISecurableRegistry>(provider => new MarkedSecurables(ActivatorUtilities.CreateInstance<SecurableRegistry>(provider), _sensitiveReads)));
                 _ = services.AddFakeLogging();
             });
             Grant();
@@ -310,7 +318,77 @@ namespace Tellma.Core.Tests.Crud.Writes
             Assert.Equal([$"Ids {ValidationCodes.FkInUse}"], Lines(several));
         }
 
+        [Theory]
+        [InlineData(true, false, null)]
+        [InlineData(true, true, "Bea")]
+        [InlineData(false, false, "Bea")]
+        public async Task A_conflict_of_a_delete_or_an_action_leaves_out_its_modifiers_name_below_the_assurance_reading_users_asks_for(bool sensitive, bool assured, string? named)
+        {
+            if (sensitive)
+            {
+                _ = _sensitiveReads.Add(CoreResources.User);
+            }
+
+            _rig.Assurance = assured ? _rig.Assurance : null;
+            FailPersist(new ConcurrencyConflictException([new ConflictRow(3, false, Stamp, 9, "Bea", null, null)], statementOrdinal: 1));
+
+            // --- The name alone is left out: neither operation asks for a step-up ---
+            ConcurrencyException deleting = await Assert.ThrowsAsync<ConcurrencyException>(() => LabelsAsync(labels => labels.DeleteByIdsAsync([3], null, Token)));
+            ConcurrencyException acting = await Assert.ThrowsAsync<ConcurrencyException>(() => LabelsAsync(labels => labels.DeactivateAsync([3], cancellationToken: Token)));
+
+            Assert.All([deleting, acting], refused => Assert.Equal((3L, 9, named), (Assert.Single(refused.Conflicts).Id, refused.Conflicts[0].ModifiedById, refused.Conflicts[0].ModifiedByName)));
+        }
+
         // --- A re-entered persist ---
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task A_visible_load_a_delete_or_an_action_relied_on_is_never_relied_on_under_another_read_filter(bool deletes)
+        {
+            // --- The targets' own filters stay, so the visible load of the labels alone tells the sets
+            // apart. The labels lose every other grant too, since each implies reading them all ---
+            _granted = 1;
+            _ = _rig.Script.OnQuery<PwLabel>(static _ => []);
+            _hooks.ValidateDelete = static context => LoadLabelsAsync(context.Loader);
+            _hooks.ValidateAction = static (_, context) => LoadLabelsAsync(context.Loader);
+            _hooks.Close = static async context =>
+            {
+                await context.Loader.LoadAsync();
+                context.Update(new Dictionary<string, object?> { [nameof(PwTicket.Name)] = "closed" });
+            };
+            _hooks.Contribute = Once(() => _rig.GrantOnRecompose(
+                [.. Grants().Where(static grant => grant.Resource != PipelineWriteModel.Labels), (PipelineWriteModel.Labels, AccessActions.Read, "Name != 'hidden'")]));
+
+            StaleContextException stale = await Assert.ThrowsAsync<StaleContextException>(() => deletes
+                ? TicketsAsync(tickets => tickets.DeleteByIdsAsync([1], null, Token))
+                : TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions { ReturnEntities = false }, Token)));
+
+            Assert.Equal(VersionTagNames.Permissions, Assert.Single(stale.Dependencies).Name);
+            Assert.False(_rig.Script.Batches[^1].IsExecuted);
+
+            static Task LoadLabelsAsync(IContextLoader loader)
+            {
+                _ = loader.Visible<PwLabel>(FilterTree.Leaf("Name != 'x'"));
+                return loader.LoadAsync();
+            }
+        }
+
+        [Fact]
+        public async Task A_hooked_delete_recomposed_for_other_filters_commits_since_its_statement_checks_every_row_under_the_fresh_ones()
+        {
+            Grant(read: "Name != 'hidden'", write: "Name != 'locked'");
+            _granted = 1;
+            _hooks.ValidateDelete = static context => context.Loader.LoadAsync();
+            _hooks.Contribute = Once(() => _rig.GrantOnRecompose(Grants(read: "Name != 'secret'", write: "Name != 'sealed'")));
+
+            AffectedResult deleted = await TicketsAsync(tickets => tickets.DeleteByIdsAsync([1], null, Token));
+
+            Assert.Equal(1, deleted.Count);
+            DeleteSpec<PwTicket>.ByIds spec = Assert.IsType<DeleteSpec<PwTicket>.ByIds>(Assert.Single(_rig.Script.Batches[^1].Of(ScriptedKind.Delete)).Statement);
+            Assert.Contains("secret", QueryRig.Render(spec.ReadFilter), StringComparison.Ordinal);
+            Assert.Contains("sealed", QueryRig.Render(spec.Filter), StringComparison.Ordinal);
+        }
 
         [Fact]
         public async Task A_hooked_delete_recomposed_for_a_moved_tag_re_runs_its_validator_in_memory_and_replays_its_participant_without_calling_it_again()
@@ -349,6 +427,24 @@ namespace Tellma.Core.Tests.Crud.Writes
         }
 
         // --- Helpers ---
+
+        /// <summary>A participant's body that does something the first time it is called, and nothing after.</summary>
+        /// <param name="act">What it does.</param>
+        /// <returns>The body.</returns>
+        private static Func<PersistContext<PwTicket>, Task> Once(Action act)
+        {
+            bool done = false;
+            return _ =>
+            {
+                if (!done)
+                {
+                    done = true;
+                    act();
+                }
+
+                return Task.CompletedTask;
+            };
+        }
 
         /// <summary>Grants the caller every operation of every stack, under the filters given.</summary>
         /// <param name="read">The filter of every Read grant; every row when null.</param>

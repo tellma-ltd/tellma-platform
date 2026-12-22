@@ -1181,7 +1181,8 @@ the settings editor validates them. A row the step already completed is left alo
     fields, typed members by name and entries as `entries.<key>`. One validate batch reads what
     the patch lists (the typed row only when a typed member is listed); `SettingsPatchMerger`
     applies the patch and reports every refusal at once, then the stamps under `Check` (a
-    conflict names who changed the row; a missing entry is a conflict of its own, id 0 when the
+    conflict names who changed the row, or leaves the name out below the step-up that reading
+    users asks for; a missing entry is a conflict of its own, id 0 when the
     row was gone before the read). One persist batch writes the row, the entries (a reset is a
     delete, an unchanged value is skipped) and the closing reads, and a language change also
     bumps `permissions` and every `entity:*` tag. A concurrent first write of a key is a conflict,
@@ -1774,7 +1775,9 @@ failure and exhausted retries translate as the query's do.
 `crud.source` and lane. Exhausted retries on any of its round trips are
 `DependencyUnavailableException`. Each save is one `SaveRun`, in order:
 
-1. **The shape**, then the type-level `Save` grant, before any round trip.
+1. **The shape**, then the type-level `Save` grant, before any round trip. When the stack's `Read` is
+   sensitive, a save that updates a stored row or returns the rows it saved asks for that read's
+   step-up here too, so nothing asks once it is sent; a create that returns no row does not.
 2. **Preprocessing.** On every row: the echoed stamp is kept, derived and server-owned columns are
    reset (and a new row of an activatable entity is made active, whatever its class initialises
    `IsActive` to), strings are trimmed (an empty nullable one becomes null) unless the property carries
@@ -1803,7 +1806,8 @@ failure and exhausted retries translate as the query's do.
    `NotFoundException` naming the ids, one outside the save filter `ForbiddenException`
    (`OutsideFilter`); under `ConcurrencyMode.Check`, an update without a stamp is
    `Concurrency.StampRequired` and one the stored row moved past fails the save at once
-   (`ConcurrencyException`, the modifier's name read in a round trip of its own); the before images
+   (`ConcurrencyException`, the modifier's name read in a round trip of its own, and left out for a
+   caller below the step-up that reading users asks for); the before images
    are matched to the payload (an omitted collection is untouched, a present one matches its
    children by id and deletes the rest) and primed into the loader; server-owned values are
    restored, a write-once value is kept or refused as `WriteOnce`, and a prefix holding `" - "` is
@@ -1847,14 +1851,26 @@ failure and exhausted retries translate as the query's do.
    counted nor logged twice), the pipeline's own statements are recomposed under the fresh grants,
    and the recording is replayed: each batch-local name must come out the same, and a result a
    participant read at compose time (a cache hit) must answer alike. A served tag the fresh
-   snapshot moved past is `StaleContextException` before the validators re-run. The read-back's
+   snapshot moved past is `StaleContextException` before the validators re-run.
+   One set of decisions authorizes the whole save (`JudgedAccess`): the outcome and the filter the
+   rounds loaded the targets, judged a new or changed reference and answered a visible load under
+   are kept, and a persist composed for others is `StaleContextException` naming the permissions
+   tag, whether they are narrower or wider, since its post-check beside the old pre-check would admit
+   a move neither set allows. A later round composed for other decisions than an earlier one relied
+   on is stale too. When the set moved on a round and no decision did, the validators, which started
+   under the set before, run again in memory before the persist. A set that moved
+   without changing a decision relied on, or a create that relied on none, commits. The comparison
+   costs no round trip and no lock. A delete, and an action whose update checks every target again
+   before anything is written, are held to their validators' and visible loads' decisions alone; with a
+   group enlisted ahead of them, which writes first, they are held to every decision. The read-back's
    details hooks are read-side and pure, so they are rebuilt under the fresh grants with the rest of
    the pipeline's statements. Every recomposed batch of a CRUD operation (a query, a details read, a
    validation round or a persist) is counted once by its cause (`tellma.crud.stale_context.reruns`,
    `crud.tag`): the runner notes the cause in the scope's `RecomposeLog`, and the operation's frame
    counts it.
 10. **The translation** of the persist's failures (`PersistFailures`): the emitter's conflict rows
-    name each modifier in the content language, falling back to the primary name
+    name each modifier in the content language, falling back to the primary name, or none below the
+    step-up that reading users asks for
     (`ConcurrencyException`), unless every row is missing (`NotFoundException`); the post-check is
     `ForbiddenException` (`OutsideFilter`); `50404` is `NotFoundException` with the ids the batch
     found missing; `50422` and a distribution's `50600` to `50699` are `ValidationException` at the
@@ -1928,6 +1944,8 @@ no row and every id is not found.
 - **A row still referenced** (`ForeignKeyViolationException.Conflict` on the delete side) is
   `Fk.InUse` naming the referencing entity and property, at `Ids[0]` for one id, at `Ids` for several,
   and at the root by query.
+- **A conflict** names its modifier as a save's does, and leaves the name out below the step-up that
+  reading users asks for; neither pipeline asks for that step-up.
 - **Activate and deactivate** that nothing validates are one SQL-only round trip: one stamped
   update of `IsActive` under the read filter and the Activate grant, which leaves rows already in the
   state unstamped. Otherwise they take the general path, and answer alike.
@@ -2034,9 +2052,12 @@ tenant, in a job that runs on one and in a provisioning step, refused in any oth
   first run had no such group for, or took while another flow of its task was parked at a load, or
   a first-run enlistment the re-run never makes, is `StaleContextException`; the groups an entity
   action's method enlisted are replayed as they are, since a re-run never invokes the method. A
-  group's own validators never run again, so a re-entry composed for another permission set than
-  the composition before it is `StaleContextException`, naming the permissions tag, whenever it
-  would replay a group whose target's validators judged its rows; a group nothing validated
+  group's own validators never run again, so a persist composed for another permission set than
+  their first round was answered under, or for other grants than the caller held when they started
+  (an open frame notes them as it admits its first group, so a read the work makes between the
+  enlistment and the persist counts, and one before it does not),
+  is `StaleContextException`, naming the permissions tag, whenever it
+  would carry a group whose target's validators judged its rows; a group nothing validated
   replays, as does one whose only validator is the blob-reference check over rows that reference
   no blob, which judges nothing a permission set decides.
 - **The front door.** A service's `SaveAsync`, `DeleteByIdsAsync`, `DeleteByQueryAsync`,
@@ -2445,8 +2466,8 @@ or `*` and its action is `A` or `*`; when `A` is `Read`, a grant of another acti
 and so does one on `*`, but only when `R` registers that action (`ActionResourceMap`, frozen from the
 registry and shared by every set), so a grant holding an action on one resource never reads every
 other. A filtered grant never reaches a securable without a filter root; any unfiltered match is unrestricted; otherwise the filters union as
-one leaf per distinct text and stamp, sorted ordinally, then each bespoke criterion of the action
-(`IAccessCriteriaProvider`), then the owner's decision on the same action through the owner's
+one leaf per distinct text and stamp, sorted ordinally, then each bespoke criterion of the action, and
+for `Read` of every other action too, each distinct filter once (`IAccessCriteriaProvider`), then the owner's decision on the same action through the owner's
 navigation. Nothing to union is a denial. The system set is unrestricted on everything; a set without
 a user denies everything.
 
@@ -2760,7 +2781,7 @@ Every member reaches their own row without a role grant, through the users' memb
 | Action | Round trips | What it does |
 |---|---|---|
 | `me` | 1 | the caller's profile (from the connected user), preference bag, access summary (every registered securable decided over the set the round trip validated, with its `HasFilter`, problems and next boundary) and the four client tags, the summary under the composite permissions tag |
-| `me/save` | 3 | loads the caller's row with every mapped column and the last modifier's names, refuses a moved stamp as a conflict before anything is enlisted (unless `Override`), copies the request's eight members onto the stored row with the memberships left out, and enlists it through the action's open frame, its paths without the row index, so the users' rules run and no `Save` grant is asked |
+| `me/save` | 3 | loads the caller's row with every mapped column and the last modifier's names, refuses a moved stamp as a conflict before anything is enlisted (unless `Override`), the modifier's name left out below the step-up that reading users asks for, copies the request's eight members onto the stored row with the memberships left out, and enlists it through the action's open frame, its paths without the row index, so the users' rules run and no `Save` grant is asked |
 | `me/locale` | 1 | validates in memory (`Users.LocaleEmpty` at `language`, `Users.LocaleResetConflict` at `reset`, then the save's locale rules, each value stored as its set spells it), then one persist batch: the access guards' lock, the update of the caller's row (each member set, `NULL` for each reset; an unchanged value writes no row), the invariants and the stored values; a read-only tenant admits it |
 | `me/preferences/set`, `me/preferences/delete` | 1 | checks the keys and values in memory (paths `items[i].key`, `keys[i]`), then the bag's statement with the key cap asserted inside it (`Users.TooManyPreferenceKeys` at the request), then the bag; the answer carries the caller's moved preferences tag; a read-only tenant admits them |
 | `me/test-notification` | 0 | refuses the `inbox` (`Users.ChannelNotTestable`) and an unregistered channel (`Notifications.UnknownChannel`), both at `channel`; answers `NotConfigured` for a channel with no sender, else the sender's `SendTestAsync` from the connected user (a due connect prologue runs alone first); each answer and each unavailable transport is counted on `tellma.users.test_notifications` (tags `channel`, `outcome`: `Sent`, `NoContactAddress`, `NotConfigured`, `Unavailable`, and `Rejected` for a message a platform channel's transport refused outright, still answered as the dependency unavailable) |
@@ -3488,7 +3509,7 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
 | `Notifications/` | `NotificationTypeRegistry`, `NotificationChannelRegistry`, `ClientEventRegistry`, `NotificationsClientAssetContributor`, `ClientEventPublisher`, `NullClientEventPublisher`, `NotificationConfiguration` and `NotificationDeliveryArguments`; internally the notifier, its statements and the delivering channels, the email channel's sender, the renderer, the preference row, the metrics, the name grammars, the hub-less real-time status, the composition step and the log events. |
 | `Assignments/` | The assignments' stack service (`AssignmentService`) and its dependencies bundle; internally: the assignment table's model configuration, the self-scope criterion, the writer behind `IAssignments` and the summary's and seen mark's fixed statements, instruments and log events, the `[Assignable]` realizer's trail extra and delete effect, the `assignments` check and the composition step that binds the options. |
 | `Outbox/` | `OutgoingEmailService`; internally the outbox, the stored address lists, the outgoing emails' model configuration, the sending job's handler and the composition step that binds the outbox's options. |
-| `Sharing/` | Internally: the share tables' model configuration, a shareable's shape in the model, the bespoke access criteria and the shared-with-me filter, the shares extra, the sharing commands behind share, publish and transfer, the `core.shareables` check and the composition step that binds `Tellma:Sharing`. The audience resolver (`IAudienceResolver`, one per scope, closed over the user and role leaves): one guarded read loads the row under the caller's `Share` decision (an invisible row is not found), its owner and grants and those of the rows seen through, the stored permissions of active roles that may reach the rows (any action on the resource, an owner up its chain or `*`), the current audience members of the roles named, the audience size, the first users by display name when a grant reaches everyone, and per data securable its readers' count and which of the named users read it (a bespoke `Read` criterion makes everyone a reader); a second read runs only when a filtered permission may reach the rows, one statement per distinct filter text under its own version; a filter that calls `me()` (`ViewerFilters`) is never evaluated: its grant is listed with `DependsOnViewer` and reaches no one. The `audience` route takes the `tellma-reports` rate policy. `AudienceComposer` merges the grants into members (access `Owner` > `Edit` > `View`), cuts them at `MaxAudienceMembers` with `Total` and `CannotRead` exact, and lists no member to a caller without `core.Role` × `Read`; `tellma.sharing.audience.members` records each audience's size by resource. |
+| `Sharing/` | Internally: the share tables' model configuration, a shareable's shape in the model, the bespoke access criteria and the shared-with-me filter, the shares extra, the sharing commands behind share, publish and transfer, the `core.shareables` check and the composition step that binds `Tellma:Sharing`. The audience resolver (`IAudienceResolver`, one per scope, closed over the user and role leaves): one guarded read loads the row under the caller's `Share` decision (an invisible row is not found), its owner and grants and those of the rows seen through, the stored permissions of active roles that may reach the rows (any action on the resource, an owner up its chain or `*`), the current audience members of the roles named, the audience size, the first users by display name when a grant reaches everyone, and per data securable its readers' count and which of the named users read it (a bespoke criterion makes everyone a reader: of any action for a `Read`, else of `Read`, the wildcard or the securable's own); a second read runs only when a filtered permission may reach the rows, one statement per distinct filter text under its own version; a filter that calls `me()` (`ViewerFilters`) is never evaluated: its grant is listed with `DependsOnViewer` and reaches no one. The `audience` route takes the `tellma-reports` rate policy. `AudienceComposer` merges the grants into members (access `Owner` > `Edit` > `View`), cuts them at `MaxAudienceMembers` with `Total` and `CannotRead` exact, and lists no member to a caller without `core.Role` × `Read`; `tellma.sharing.audience.members` records each audience's size by resource. |
 | `Dashboards/` | `DashboardService`, the dashboards' stack service with its sharing and `audience` actions, and `DashboardServiceDependencies`; internally the dashboards' model configuration, `DashboardValidator` and `DashboardRules`, the `view` extra's contributor, `DashboardReadThrough`, the share notice's type and the composition step that binds `Tellma:Dashboards` ([Stored dashboards](#stored-dashboards)); the widget type realizer, `WidgetTypeRegistry`, the key grammar, the `core.widget-types` check and the `widgetTypes` contributor ([Dashboard widget types](#dashboard-widget-types)). |
 | `Reports/` | `ReportService`, the reports' stack service with its `audience` action (the report's root under `Read` as the data securable, its dashboards as the rows seen through), and `ReportServiceDependencies`; internally the reports' model configuration, the default titles, the document's binding (each failure mapped to a code at the member's JSON pointer) and expressions, `ReportValidator` (the save-time structural rules over the tenant's schema, and the normalization that stores a bare-path expression as its path), `ReportPath` (a term's path resolved to a value, text, navigation, image or file), `ReportDisplays` (the display vocabulary per type, the default display a path or outermost call infers, and the default decimals), `ReportDocumentSchema` (the document's JSON Schema, checked in at `client/projects/core/tellma-core/src/reports/report-document.schema.json` by `ReportDocumentSchemaTests`) and the composition step that binds `Tellma:Reports`. The coded reports' runtime: the realizer of a registration, `CodedReportRegistry` (both declaration forms, read from the stack registry's actions and the composition record, with every refusal of the `core.coded-reports` check), the arguments record's reader, the interceptor around every report action (the required arguments the method does not default, the run's span and metrics, the undeclared-default warning, the title, the kind), `ReportResults` (`IReportResults`) and the `codedReports` client metadata contributor. The standard reports: the seeds' realizer, their provisioning step `core.report-seeds/<code>` and the `core.report-seeds` check. |
 | `Support/` | `SupportRequestService` and `SupportRequestServiceDependencies`; internally the submit's shape rules and derived values, the self-scope criteria, the model configuration, the administrators' notice, the instrument, the log events and the composition step that binds `Tellma:Support` ([Support requests](#support-requests)). |

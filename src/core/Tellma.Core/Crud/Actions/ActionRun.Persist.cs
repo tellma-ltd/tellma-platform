@@ -201,7 +201,7 @@ namespace Tellma.Core.Crud.Actions
         /// <returns>A task that completes when the batch is composed.</returns>
         /// <exception cref="ForbiddenException">The connected user's set no longer grants the action.</exception>
         /// <exception cref="NotFoundException">The connected user reads no row of the stack, so every target is hidden.</exception>
-        /// <exception cref="StaleContextException">On a re-entry, what the validators read moved, or the permission set moved under a group they validated.</exception>
+        /// <exception cref="StaleContextException">What the validators read moved, or the action was judged under other permissions than the batch is composed for.</exception>
         private async ValueTask ComposePersistAsync(ConnectedUser user, IDataBatch batch)
         {
             // --- Every entry is abandoned unsent when a task composed after awaiting the persist, a flow
@@ -213,10 +213,10 @@ namespace Tellma.Core.Crud.Actions
                 ValidationOutcome.Raise(staleStamp: null, _errors, _confirmations!);
             }
 
-            // --- A re-entry, which the operation's frame counts: the validators re-run in memory under
-            // the fresh user ---
+            // --- A re-entry, which the operation's frame counts, or a permission set that moved since the
+            // validators started: they re-run in memory under the fresh user ---
             bool first = ++_entries == 1;
-            if (!first && _context is not null)
+            if (_context is not null && MustRevalidate(user, first))
             {
                 await RevalidateAsync(user).ConfigureAwait(false);
             }
@@ -225,8 +225,8 @@ namespace Tellma.Core.Crud.Actions
             Composer = user;
             AccessDecision granted = Granted(user, _descriptor.Action);
 
-            // --- A re-entry for a moved permission set never commits groups validated under the old one ---
-            EnsureGroupsJudgedUnder(user, Enlistments);
+            // --- Never a target, a group or a visible load judged under other permissions ---
+            EnsureJudgedUnder(user);
             batch.Limits = QueryexProfiles.PipelineLimits;
             IReadOnlySet<TableName> callers = batch.CallerAuthority;
             DependOnServed(batch);
@@ -517,6 +517,7 @@ namespace Tellma.Core.Crud.Actions
             return new PersistFailureContext(Resource, _descriptor.Action, _root, [], Services.Accessor.Current.ContentLanguageIndex)
             {
                 Model = Services.Metadata.All,
+                WithholdsModifierNames = !Services.Reads.MeetsReadAssurance(CoreResources.User),
             };
         }
     }

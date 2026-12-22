@@ -21,6 +21,7 @@ using Tellma.Core.Crud.Validation;
 using Tellma.Core.Data;
 using Tellma.Core.Data.Ids;
 using Tellma.Core.Queryex;
+using Tellma.Core.Tests.Access;
 using Tellma.Core.Tests.Crud.Query;
 using Tellma.Core.Tests.Crud.Scripted;
 using Tellma.Core.Tests.Crud.Validation;
@@ -61,6 +62,9 @@ namespace Tellma.Core.Tests.Crud.Save
 
         /// <summary>The documents' bespoke criteria, read at every decision; none by default.</summary>
         private readonly DocumentCriteria _criteria = new();
+
+        /// <summary>The resources whose read a test marks sensitive, beyond those the model marks; none by default.</summary>
+        private readonly HashSet<string> _sensitiveReads = new(StringComparer.Ordinal);
 
         /// <summary>The rows a read-back finds, whatever ids it reads.</summary>
         private readonly List<PsDocument> _readBack = [];
@@ -107,6 +111,7 @@ namespace Tellma.Core.Tests.Crud.Save
                 _ = services.AddSingleton(_persistence);
                 _ = services.Replace(ServiceDescriptor.Singleton<IAccessGuards>(_guards));
                 _ = services.AddSingleton<IAccessCriteriaProvider>(_criteria);
+                _ = services.Replace(ServiceDescriptor.Singleton<ISecurableRegistry>(provider => new MarkedSecurables(ActivatorUtilities.CreateInstance<SecurableRegistry>(provider), _sensitiveReads)));
                 _ = services.AddFakeLogging();
                 _ = services.AddSingleton(static provider => new TestIds(provider.GetRequiredService<IdAllocator>()));
                 _ = services.Replace(ServiceDescriptor.Singleton<IIdAllocator>(static provider => provider.GetRequiredService<TestIds>()));

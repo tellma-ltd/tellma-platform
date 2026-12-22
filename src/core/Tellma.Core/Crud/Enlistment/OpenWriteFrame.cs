@@ -97,6 +97,9 @@ namespace Tellma.Core.Crud.Enlistment
         /// <summary>The pipeline operations nested in the frame that are composing.</summary>
         private int _nested;
 
+        /// <summary>1 once the frame admitted a group.</summary>
+        private int _enlisted;
+
         /// <summary>Opens a frame.</summary>
         /// <param name="services">The scope's write services.</param>
         /// <param name="descriptor">The frame as the scope's persists see it.</param>
@@ -128,7 +131,7 @@ namespace Tellma.Core.Crud.Enlistment
             _admitsSelfPair = admitsSelfPair;
             _completion = completion;
             _cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            _run = new FrameRun(services, resource, metricsOperation);
+            _run = new FrameRun(services, resource, metricsOperation, () => _rounds);
         }
 
         /// <inheritdoc />
@@ -313,6 +316,19 @@ namespace Tellma.Core.Crud.Enlistment
                 _refusedLate = _persisting;
                 throw new InvalidOperationException(
                     $"The class {writer.Name} enlisted a write with {Operation} after it persisted. An open frame admits enlistment until its PersistAsync.");
+            }
+        }
+
+        // The work may run a guarded batch of its own between the enlistment and its persist, and a
+        // batch recomposed past a moved permissions tag moves the scope's set with no round of the
+        // frame to show it. So the set is noted here, ahead of the first group's validators, and not
+        // as the frame opens: what the work read before it enlisted judged no group.
+        /// <inheritdoc />
+        protected override void OnEnlisted(IEnlistedGroup group)
+        {
+            if (Interlocked.Exchange(ref _enlisted, 1) == 0)
+            {
+                _run.NoteAccess();
             }
         }
 

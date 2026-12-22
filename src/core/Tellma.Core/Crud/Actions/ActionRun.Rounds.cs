@@ -107,7 +107,7 @@ namespace Tellma.Core.Crud.Actions
         private ConfirmationFrame? _confirmations;
 
         /// <summary>The rounds the groups enlisted with the action run in; null while none can have enlisted.</summary>
-        private EnlistmentRounds? Enlistments => _frame is { HasRounds: true } frame ? frame.Rounds : null;
+        protected override EnlistmentRounds? Enlistments => _frame is { HasRounds: true } frame ? frame.Rounds : null;
 
         /// <summary>Runs the general path: round trip 1, the validators and the method with their rounds, then the persist.</summary>
         /// <returns>The method's own result, or the target ids and, when asked, the rows read back.</returns>

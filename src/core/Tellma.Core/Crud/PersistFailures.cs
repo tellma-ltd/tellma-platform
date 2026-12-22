@@ -84,7 +84,7 @@ namespace Tellma.Core.Crud
                     row.Id,
                     row.ModifiedAt?.ToString(StampFormat, CultureInfo.InvariantCulture),
                     row.ModifiedById,
-                    row.IsMissing ? null : NameOf(row, context.LanguageIndex),
+                    row.IsMissing || context.WithholdsModifierNames ? null : NameOf(row, context.LanguageIndex),
                     row.IsMissing))]);
         }
 
@@ -391,6 +391,12 @@ namespace Tellma.Core.Crud
         ///     holding one is reported at: a save's payload collection that dropped them, or a delete's ids.
         /// </summary>
         public IReadOnlyList<DroppedRows> Drops { get; init; } = [];
+
+        /// <summary>
+        ///     Whether a conflict names no modifier, because the caller's session is below the assurance
+        ///     a direct read of the users asks for; false by default.
+        /// </summary>
+        public bool WithholdsModifierNames { get; init; }
 
         /// <summary>The cap, the confirmed count and the actual count of a delete by query; null for any other persist.</summary>
         public QueryDeleteCounts? DeleteCounts { get; init; }

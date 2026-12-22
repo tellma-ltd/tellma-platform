@@ -233,13 +233,13 @@ namespace Tellma.Core.Crud.Enlistment
         /// <param name="batch">The batch.</param>
         /// <returns>A task that completes when the batch is composed.</returns>
         /// <exception cref="ForbiddenException">The connected user's set no longer grants the API action's securable.</exception>
-        /// <exception cref="StaleContextException">On a re-entry, a tag the rounds were served under moved, or the permission set moved under a group they validated.</exception>
+        /// <exception cref="StaleContextException">On a re-entry, a tag the rounds were served under moved; or a group or a visible load was judged under other permissions.</exception>
         private async ValueTask ComposeOntoAsync(ConnectedUser? user, IDataBatch batch)
         {
             // --- A re-entry recomposes what the rounds validated, unless what they read moved; the
             // action's securable is decided for the user every composition is for ---
             bool first = Interlocked.Increment(ref _entries) == 1;
-            _run.Prepare(user, batch, first, _securable, Rounds);
+            _run.Prepare(user, batch, first, _securable);
             IReadOnlySet<TableName> callers = batch.CallerAuthority;
 
             // --- The groups: those ahead of the host, then those after it, each with its own nested ---
@@ -260,8 +260,12 @@ namespace Tellma.Core.Crud.Enlistment
         /// <param name="operation">The scope's write services.</param>
         /// <param name="resource">The resource the frame's logs name.</param>
         /// <param name="operationName">The <c>crud.operation</c> the frame runs as.</param>
-        private sealed class FrameRun(SaveOperation operation, string resource, string operationName) : WriteRun(operation, resource, operationName)
+        /// <param name="rounds">The frame's rounds, once it runs, whose groups its persist carries.</param>
+        private sealed class FrameRun(SaveOperation operation, string resource, string operationName, Func<EnlistmentRounds?> rounds) : WriteRun(operation, resource, operationName)
         {
+            /// <inheritdoc />
+            protected override EnlistmentRounds? Enlistments => rounds();
+
             /// <summary>Sets the authority of the appender the batch is composed for next.</summary>
             /// <param name="batch">The batch.</param>
             /// <param name="tables">The stack-owned tables the appender may write.</param>
@@ -291,6 +295,12 @@ namespace Tellma.Core.Crud.Enlistment
                 CallbackFailed(callback, failure);
             }
 
+            /// <summary>Notes the permission set the scope holds, as the one the groups' validators start under.</summary>
+            public void NoteAccess()
+            {
+                NoteHeldAccess();
+            }
+
             /// <summary>The caller's read decision on an entity, for the user the current round is composed for.</summary>
             /// <param name="entityType">The entity's class.</param>
             /// <returns>The decision.</returns>
@@ -314,17 +324,16 @@ namespace Tellma.Core.Crud.Enlistment
             // the method ran; a revocation since reaches this frame only through the fresh user.
             /// <summary>
             ///     Prepares a persist batch: on a re-entry, refuses what the rounds read as stale; decides
-            ///     the API action's securable for the user; refuses a moved permission set under a
-            ///     validated group; then declares the tags the rounds were served under.
+            ///     the API action's securable for the user; refuses a group or a visible load judged
+            ///     under other permissions; then declares the tags the rounds were served under.
             /// </summary>
             /// <param name="user">The connected user the batch is composed for; null when the batch names none.</param>
             /// <param name="batch">The batch.</param>
             /// <param name="first">Whether this is the batch's first composition.</param>
             /// <param name="securable">The API action's securable; null when the frame has none.</param>
-            /// <param name="rounds">The frame's rounds, whose groups the batch carries.</param>
             /// <exception cref="ForbiddenException">The user's set no longer grants the securable.</exception>
-            /// <exception cref="StaleContextException">On a re-entry, a tag the rounds were served under moved, or the permission set moved under a group they validated.</exception>
-            public void Prepare(ConnectedUser? user, IDataBatch batch, bool first, SecurableRef? securable, EnlistmentRounds rounds)
+            /// <exception cref="StaleContextException">On a re-entry, a tag the rounds were served under moved; or a group or a visible load was judged under other permissions.</exception>
+            public void Prepare(ConnectedUser? user, IDataBatch batch, bool first, SecurableRef? securable)
             {
                 if (user is not null)
                 {
@@ -343,7 +352,7 @@ namespace Tellma.Core.Crud.Enlistment
                         }
                     }
 
-                    EnsureGroupsJudgedUnder(user, rounds);
+                    EnsureJudgedUnder(user);
                 }
 
                 batch.Limits = QueryexProfiles.PipelineLimits;

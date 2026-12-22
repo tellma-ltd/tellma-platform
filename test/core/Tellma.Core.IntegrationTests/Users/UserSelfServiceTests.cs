@@ -20,6 +20,7 @@ using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Access;
 using Tellma.Core.IntegrationTests.Access;
 using Tellma.Core.Jobs;
 using Tellma.Core.Testing.Blobs;
@@ -198,6 +199,30 @@ namespace Tellma.Core.IntegrationTests.Users
             }
 
             Assert.Equal("Dee L.", (await ProfileAsync(dee)).Name);
+        }
+
+        [Theory]
+        [InlineData(false, null)]
+        [InlineData(true, "Ann")]
+        public async Task A_stale_profile_edit_names_its_modifier_only_at_the_assurance_a_sensitive_users_read_asks_for(bool assured, string? named)
+        {
+            await using ServiceProvider sensitive = fixture.CreateInstance(configure: services =>
+            {
+                Configure(services);
+                _ = services.AddSingleton<ISecurableContributor>(new SensitiveUsers());
+            });
+            (int ann, _) = await fixture.SeedCallerAsync("Ann");
+            (int dee, string member) = await fixture.SeedCallerAsync("Dee");
+            DateTimeOffset read = (await ProfileAsync(dee)).ModifiedAt;
+            await fixture.ExecuteAsync(ConnectDatabase.TenantA, Invariant($"UPDATE [core].[Users] SET [ModifiedAt] = DATEADD(SECOND, 5, [ModifiedAt]), [ModifiedById] = {ann} WHERE [Id] = {dee};"));
+
+            // --- The profile is the member's own, and asks for no step-up; the other user's name does ---
+            AuthenticationAssurance? assurance = assured ? new AuthenticationAssurance(StepUpBar.DefaultAcr, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow) : null;
+            await using AsyncServiceScope scope = await fixture.ScopeAsync(member, services: sensitive, assurance: assurance);
+            ConcurrencyException conflict = await Assert.ThrowsAsync<ConcurrencyException>(() => InvokeAsync(scope, "me/save", Edit(read, "Dee L.")));
+
+            ConcurrencyConflict only = Assert.Single(conflict.Conflicts);
+            Assert.Equal((dee, ann, named), (only.Id, only.ModifiedById, only.ModifiedByName));
         }
 
         [Fact]
@@ -736,6 +761,17 @@ namespace Tellma.Core.IntegrationTests.Users
         {
             _ = services.AddInMemoryBlobs();
             _ = services.AddSingleton<ILoggerProvider>(_logs);
+        }
+
+        /// <summary>The test's own mark: the users' read is sensitive.</summary>
+        private sealed class SensitiveUsers : ISecurableContributor
+        {
+            /// <inheritdoc />
+            public void Contribute(SecurableRegistryBuilder builder)
+            {
+                ArgumentNullException.ThrowIfNull(builder);
+                _ = builder.MarkSensitive(CoreResources.User, AccessActions.Read);
+            }
         }
 
         /// <summary>Calls one of the users' own actions through the action invoker, as its route does.</summary>
