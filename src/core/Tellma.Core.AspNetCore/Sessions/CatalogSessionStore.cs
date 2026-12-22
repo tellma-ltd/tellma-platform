@@ -162,9 +162,13 @@ namespace Tellma.Core.AspNetCore.Sessions
             if (httpContext is not null)
             {
                 // --- A sign-in over an existing session ends that session ---
-                if (httpContext.Items.Remove(ReplacedItem, out object? replaced) && replaced is EndedSession previous)
+                // Before the answer brings the new cookie, so a copy of the old one is worthless by then.
+                // The listeners hear that it was replaced: the browser's other tabs wait for the new cookie.
+                if (httpContext.Items.Remove(ReplacedItem, out object? replaced)
+                    && replaced is EndedSession previous
+                    && await DeleteAsync(previous, cancellationToken).ConfigureAwait(false))
                 {
-                    await EndAsync(previous, cancellationToken).ConfigureAwait(false);
+                    await _notifier.NotifyReplacedAsync(previous).ConfigureAwait(false);
                 }
 
                 httpContext.Items[KeyItem] = key;
@@ -362,17 +366,14 @@ namespace Tellma.Core.AspNetCore.Sessions
             return version;
         }
 
-        /// <summary>Ends one session: deletes its row, evicts it and tells the listeners.</summary>
+        /// <summary>Ends one session for good: deletes its row, evicts it and tells the listeners.</summary>
         /// <param name="session">The session.</param>
         /// <param name="cancellationToken">Cancels the delete.</param>
         /// <returns>A task that completes when the session ended and the listeners were told.</returns>
         public async Task EndAsync(EndedSession session, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(session);
-            _cache.Remove(session.Key);
-            bool deleted = await _rows.DeleteAsync(session.Key, cancellationToken).ConfigureAwait(false);
-            _metrics.RecordSessionOperation(HostMetrics.RemoveOperation, HostMetrics.DatabaseSource);
-            if (deleted)
+            if (await DeleteAsync(session, cancellationToken).ConfigureAwait(false))
             {
                 await _notifier.NotifyAsync(session.Subject, [session.Handle]).ConfigureAwait(false);
             }
@@ -499,6 +500,18 @@ namespace Tellma.Core.AspNetCore.Sessions
             AuthenticationProperties properties = ticket.Properties.Clone();
             _ = properties.Items.Remove(SessionProperties.TokensVersion);
             return TicketSerializer.Default.Serialize(new AuthenticationTicket(ticket.Principal, properties, ticket.AuthenticationScheme));
+        }
+
+        /// <summary>Deletes a session's row and evicts it, telling no one.</summary>
+        /// <param name="session">The session.</param>
+        /// <param name="cancellationToken">Cancels the delete.</param>
+        /// <returns>True when this call deleted the row; false when the session had already ended.</returns>
+        private async Task<bool> DeleteAsync(EndedSession session, CancellationToken cancellationToken)
+        {
+            _cache.Remove(session.Key);
+            bool deleted = await _rows.DeleteAsync(session.Key, cancellationToken).ConfigureAwait(false);
+            _metrics.RecordSessionOperation(HostMetrics.RemoveOperation, HostMetrics.DatabaseSource);
+            return deleted;
         }
 
         /// <summary>Ends revoked sessions on this instance and tells the listeners.</summary>

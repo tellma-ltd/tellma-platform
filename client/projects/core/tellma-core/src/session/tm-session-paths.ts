@@ -7,7 +7,7 @@ import { afterNextRender, inject, Injectable, Injector, signal } from '@angular/
 
 import { TmTelemetry } from '../observe/tm-telemetry';
 import { TmTabBus } from '../state/bus/tm-tab-bus';
-import { TM_PROFILE_COOKIE, tmParseProfileCookie } from './tm-profile';
+import { TM_PROFILE_COOKIE, type TmProfile, tmParseProfileCookie } from './tm-profile';
 import type { TmSessionFlows } from './tm-session-flows';
 import { TM_SESSION_HOST } from './tm-session-host';
 
@@ -39,6 +39,15 @@ export class TmSessionPaths {
 
   /** The flows' chunk, once asked for. */
   #flows: Promise<TmSessionFlows> | undefined;
+
+  /**
+   * How long, in milliseconds, a tab whose session the server refused, or
+   * replaced, waits for the cookie of a sign-in under way in another tab.
+   * The server ends the old session and tells its realtime connections, for
+   * up to two seconds when one of them stalls, before it answers the
+   * sign-in. Internal: a spec sets a shorter wait.
+   */
+  ɵrenewalWaitMs = 5_000;
 
   /** The session's state: active until an expiry or a sign-out. */
   readonly state = signal<TmSessionState>('active');
@@ -84,16 +93,16 @@ export class TmSessionPaths {
       return;
     }
     // A newer session's cookie must survive a late answer to an older one.
-    const current = tmParseProfileCookie(this.#host.cookies());
-    if (sh !== undefined && current !== null && current.sh !== sh) {
+    if (this.ɵnewer(sh) !== null) {
       return;
     }
+    const current = tmParseProfileCookie(this.#host.cookies())?.sh;
     // The state turns first, so the event waits in the telemetry queue
     // rather than leaving under the session that ended: the flows write it
     // for the next sign-in to report (spec 0026 §3.4).
     this.state.set('expired');
     this.#telemetry.event('tm.session.expired', { source });
-    this.#run((flows) => flows.expired(source), this.#reboot);
+    this.#run((flows) => flows.expired(source, current), this.#reboot);
   }
 
   /**
@@ -113,9 +122,41 @@ export class TmSessionPaths {
    * another device or an administrator's action, which the leader tab heard
    * from its realtime connection. Every tab cleans up and shows the
    * signed-out page. Internal: the leader tab calls it.
+   *
+   * @param sh - The handle of the session that ended, when the server named it.
    */
-  ɵsignedOutElsewhere(): void {
-    this.#run((flows) => flows.signedOutElsewhere(), this.#reboot);
+  ɵsignedOutElsewhere(sh?: string): void {
+    this.#run((flows) => flows.signedOutElsewhere(sh), this.#reboot);
+  }
+
+  /**
+   * The cookie's session when it is a newer one than the session named: the
+   * user signed in again, as the same user or another. Internal.
+   *
+   * @param sh - The handle of a session, when known; an empty one stands for no session, which any session is newer than.
+   * @returns The newer session's profile, or `null` when no handle is given, no session runs, or the cookie's is the one named.
+   */
+  ɵnewer(sh: string | undefined): TmProfile | null {
+    const current = sh === undefined ? null : tmParseProfileCookie(this.#host.cookies());
+    return current !== null && current.sh !== sh ? current : null;
+  }
+
+  /**
+   * Waits until the cookie names a newer session than the one given, for
+   * {@link ɵrenewalWaitMs} at most. Internal: a refused tab calls it before
+   * it takes the refusal for an expiry, and the leader tab before it
+   * connects again.
+   *
+   * @param sh - The handle of the session that was replaced; with none there is nothing to wait for.
+   * @param cancelled - Ends the wait early once it answers true.
+   * @returns A promise that settles once the wait is over.
+   */
+  async ɵrenewed(sh: string | undefined, cancelled?: () => boolean): Promise<void> {
+    // The page's own clock, which a change of the device's does not move.
+    const until = performance.now() + this.ɵrenewalWaitMs;
+    while (sh && this.ɵnewer(sh) === null && !cancelled?.() && performance.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   }
 
   /**

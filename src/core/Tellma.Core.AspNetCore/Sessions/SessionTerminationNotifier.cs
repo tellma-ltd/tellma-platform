@@ -35,7 +35,26 @@ namespace Tellma.Core.AspNetCore.Sessions
         /// <param name="subject">The subject.</param>
         /// <param name="handles">The sessions' handles; never their keys.</param>
         /// <returns>A task that completes when every listener was told or its failure logged.</returns>
-        public async Task NotifyAsync(string subject, IReadOnlyList<string> handles)
+        public Task NotifyAsync(string subject, IReadOnlyList<string> handles)
+        {
+            return TellAsync(subject, handles, static (listener, subject, handles) => listener.SessionsTerminatedAsync(subject, handles));
+        }
+
+        /// <summary>Tells every listener that a sign-in in the same browser replaced a session.</summary>
+        /// <param name="replaced">The replaced session.</param>
+        /// <returns>A task that completes when every listener was told or its failure logged.</returns>
+        public Task NotifyReplacedAsync(EndedSession replaced)
+        {
+            ArgumentNullException.ThrowIfNull(replaced);
+            return TellAsync(replaced.Subject, [replaced.Handle], static (listener, subject, handles) => listener.SessionsReplacedAsync(subject, handles));
+        }
+
+        /// <summary>Tells every listener in turn, each behind a guard of its own.</summary>
+        /// <param name="subject">The subject.</param>
+        /// <param name="handles">The sessions' handles; none tells no one.</param>
+        /// <param name="tell">Tells one listener.</param>
+        /// <returns>A task that completes when every listener was told or its failure logged.</returns>
+        private async Task TellAsync(string subject, IReadOnlyList<string> handles, Func<ISessionTerminationListener, string, IReadOnlyList<string>, Task> tell)
         {
             ArgumentNullException.ThrowIfNull(subject);
             ArgumentNullException.ThrowIfNull(handles);
@@ -63,7 +82,7 @@ namespace Tellma.Core.AspNetCore.Sessions
                     try
                     {
                         // A listener that hands back no task fails like one that throws.
-                        await (listener.SessionsTerminatedAsync(subject, handles)
+                        await (tell(listener, subject, handles)
                             ?? throw new InvalidOperationException("The session-termination listener returned no task.")).ConfigureAwait(false);
                     }
                     catch (Exception exception)

@@ -621,7 +621,7 @@ export class TmFakeHubConnection implements TmHubConnection {
     connect(): void;
     drop(): void;
     emit(name: string, payload?: TmJson | null, tenantId?: number): void;
-    end(reason: TmFakeHubEndReason): void;
+    end(reason: TmFakeHubEndReason, sh?: string): void;
     nudge(): void;
     nudges: number;
     refuse(status: 401 | 403 | 404): void;

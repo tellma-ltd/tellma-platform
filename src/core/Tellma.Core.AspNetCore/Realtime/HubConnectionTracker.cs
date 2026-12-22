@@ -25,7 +25,9 @@ namespace Tellma.Core.AspNetCore.Realtime
     /// </summary>
     /// <remarks>
     ///     <para>
-    ///         Sessions are named by their handles, never their keys. A session's end and a revoked
+    ///         Sessions are named by their handles, never their keys. A session that a sign-in in the
+    ///         same browser replaced closes its connections as an ended one does, with a reason of its
+    ///         own, on which the client connects again under the new session. A session's end and a revoked
     ///         access are recorded on one instance, so in a hosting mode that reaches every instance
     ///         they are also sent to their group, which reaches the other instances' connections.
     ///         Every group is qualified by its tenant, so the end of a session is sent to its group in
@@ -87,6 +89,7 @@ namespace Tellma.Core.AspNetCore.Realtime
 
         // --- What was closed, until when; read and written under the gate ---
         private readonly Dictionary<string, DateTimeOffset> _endedSessions = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, DateTimeOffset> _replacedSessions = new(StringComparer.Ordinal);
         private readonly Dictionary<(int TenantId, string Subject), DateTimeOffset> _revokedSubjects = [];
         private readonly Dictionary<int, DateTimeOffset> _unavailableTenants = [];
         private readonly Lock _gate = new();
@@ -153,6 +156,7 @@ namespace Tellma.Core.AspNetCore.Realtime
             {
                 DateTimeOffset now = _time.GetUtcNow();
                 refusal = Live(_endedSessions, claims.SessionHandle, now) ? SessionEndedEvent.SessionTerminated
+                    : Live(_replacedSessions, claims.SessionHandle, now) ? SessionEndedEvent.SessionReplaced
                     : Live(_revokedSubjects, (claims.TenantId, claims.Subject), now) ? SessionEndedEvent.AccessRevoked
                     : Live(_unavailableTenants, claims.TenantId, now) ? SessionEndedEvent.TenantUnavailable
                     : null;
@@ -175,7 +179,24 @@ namespace Tellma.Core.AspNetCore.Realtime
         }
 
         /// <inheritdoc />
-        public async Task SessionsTerminatedAsync(string subject, IReadOnlyList<string> sessionHandles)
+        public Task SessionsTerminatedAsync(string subject, IReadOnlyList<string> sessionHandles)
+        {
+            return CloseSessionsAsync(subject, sessionHandles, _endedSessions, SessionEndedEvent.SessionTerminated);
+        }
+
+        /// <inheritdoc />
+        public Task SessionsReplacedAsync(string subject, IReadOnlyList<string> sessionHandles)
+        {
+            return CloseSessionsAsync(subject, sessionHandles, _replacedSessions, SessionEndedEvent.SessionReplaced);
+        }
+
+        /// <summary>Ends every connection of a subject's sessions: remembered, told, then closed here.</summary>
+        /// <param name="subject">The sessions' subject.</param>
+        /// <param name="sessionHandles">The sessions' handles.</param>
+        /// <param name="memo">Where the close is remembered against a connection that arrives late.</param>
+        /// <param name="reason">Why the connections close.</param>
+        /// <returns>A task that completes when the connections are told and aborted.</returns>
+        private async Task CloseSessionsAsync(string subject, IReadOnlyList<string> sessionHandles, Dictionary<string, DateTimeOffset> memo, string reason)
         {
             ArgumentNullException.ThrowIfNull(subject);
             ArgumentNullException.ThrowIfNull(sessionHandles);
@@ -186,7 +207,7 @@ namespace Tellma.Core.AspNetCore.Realtime
             }
 
             // --- Remembered, then this instance's connections of those sessions ---
-            Remember(_endedSessions, handles);
+            Remember(memo, handles);
             List<TrackedConnection> local = Snapshot(c => c.Claims.Subject == subject && handles.Contains(c.Claims.SessionHandle));
 
             // --- The tenants the sessions may hold connections in: this instance's, and the subject's memberships ---
@@ -216,13 +237,13 @@ namespace Tellma.Core.AspNetCore.Realtime
                 foreach (string handle in handles.Order(StringComparer.Ordinal))
                 {
                     List<TrackedConnection> told = [.. local.Where(c => c.Claims.TenantId == tenantId && c.Claims.SessionHandle == handle)];
-                    untold.UnionWith(await TellAsync(HubGroups.Session(tenantId, handle), tenantId, told, SessionEndedEvent.SessionTerminated, throughGroup: true).ConfigureAwait(false));
+                    untold.UnionWith(await TellAsync(HubGroups.Session(tenantId, handle), tenantId, told, new SessionEndedPayload(reason, handle), throughGroup: true).ConfigureAwait(false));
                 }
             }
 
             foreach (IGrouping<string, TrackedConnection> group in local.GroupBy(static c => HubGroups.Session(c.Claims.TenantId, c.Claims.SessionHandle)))
             {
-                Close(group.Key, [.. group], SessionEndedEvent.SessionTerminated, untold);
+                Close(group.Key, [.. group], reason, untold);
             }
         }
 
@@ -239,7 +260,7 @@ namespace Tellma.Core.AspNetCore.Realtime
             Remember(_revokedSubjects, [(tenantId, subject)]);
             List<TrackedConnection> local = Snapshot(c => c.Claims.TenantId == tenantId && c.Claims.Subject == subject);
             string group = HubGroups.Subject(tenantId, subject);
-            IReadOnlySet<string> untold = await TellAsync(group, tenantId, local, SessionEndedEvent.AccessRevoked, throughGroup: true).ConfigureAwait(false);
+            IReadOnlySet<string> untold = await TellAsync(group, tenantId, local, new SessionEndedPayload(SessionEndedEvent.AccessRevoked), throughGroup: true).ConfigureAwait(false);
             Close(group, local, SessionEndedEvent.AccessRevoked, untold);
         }
 
@@ -299,14 +320,16 @@ namespace Tellma.Core.AspNetCore.Realtime
         ///     connection's own server connection, so it cannot be overtaken by the close.
         /// </summary>
         /// <param name="caller">The refused connection.</param>
-        /// <param name="tenantId">Its tenant, which the envelope names.</param>
+        /// <param name="claims">Its claims: the tenant the envelope names, and the session, when that is what ended.</param>
         /// <param name="refusal">The refusal, a <c>session.ended</c> reason.</param>
         /// <returns>A task that never faults.</returns>
-        public async Task TellRefusedAsync(ISingleClientProxy caller, int tenantId, string refusal)
+        public async Task TellRefusedAsync(ISingleClientProxy caller, HubConnectionClaims claims, string refusal)
         {
             ArgumentNullException.ThrowIfNull(caller);
+            ArgumentNullException.ThrowIfNull(claims);
             ArgumentNullException.ThrowIfNull(refusal);
-            ClientEventEnvelope envelope = new(SessionEndedEvent.Name, tenantId, new SessionEndedPayload(refusal));
+            string? ended = refusal is SessionEndedEvent.SessionTerminated or SessionEndedEvent.SessionReplaced ? claims.SessionHandle : null;
+            ClientEventEnvelope envelope = new(SessionEndedEvent.Name, claims.TenantId, new SessionEndedPayload(refusal, ended));
 
             // The client sees the connection end untold when this fails, and its next negotiate answers it.
             if (await TrySendAsync(caller, envelope).ConfigureAwait(false))
@@ -380,7 +403,7 @@ namespace Tellma.Core.AspNetCore.Realtime
             string group = HubGroups.Tenant(tenantId);
 
             // Every instance runs this close, so each tells its own connections alone.
-            IReadOnlySet<string> untold = await TellAsync(group, tenantId, local, SessionEndedEvent.TenantUnavailable, throughGroup: false).ConfigureAwait(false);
+            IReadOnlySet<string> untold = await TellAsync(group, tenantId, local, new SessionEndedPayload(SessionEndedEvent.TenantUnavailable), throughGroup: false).ConfigureAwait(false);
             Close(group, local, SessionEndedEvent.TenantUnavailable, untold);
         }
 
@@ -393,12 +416,12 @@ namespace Tellma.Core.AspNetCore.Realtime
         /// <param name="group">The group.</param>
         /// <param name="tenantId">The group's tenant, which the envelope names.</param>
         /// <param name="local">The group's connections on this instance, which the close aborts next.</param>
-        /// <param name="reason">Why the connections close.</param>
+        /// <param name="payload">Why the connections close, and the session that ended, if one did.</param>
         /// <param name="throughGroup">Whether the other instances' connections are told through the group.</param>
         /// <returns>The ids of this instance's connections whose send failed or did not finish in time; it never faults.</returns>
-        private async Task<IReadOnlySet<string>> TellAsync(string group, int tenantId, IReadOnlyList<TrackedConnection> local, string reason, bool throughGroup)
+        private async Task<IReadOnlySet<string>> TellAsync(string group, int tenantId, IReadOnlyList<TrackedConnection> local, SessionEndedPayload payload, bool throughGroup)
         {
-            ClientEventEnvelope envelope = new(SessionEndedEvent.Name, tenantId, new SessionEndedPayload(reason));
+            ClientEventEnvelope envelope = new(SessionEndedEvent.Name, tenantId, payload);
             string[] localIds = [.. local.Select(static c => c.Context.ConnectionId)];
 
             // --- This instance's, each on its own connection, ahead of its abort, side by side ---

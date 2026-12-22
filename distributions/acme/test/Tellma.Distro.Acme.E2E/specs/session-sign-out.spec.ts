@@ -3,8 +3,16 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { request as httpsRequest } from 'node:https';
+
 import { type BrowserContext, type Page, type Route } from '@playwright/test';
-import { openTabs, signInAs, tmE2eHost } from '@tellma/core-testing/e2e';
+import {
+  openTabs,
+  signInAs,
+  tmE2eHost,
+  tmPolledBootFacts,
+  tmSignInToIdentityAs,
+} from '@tellma/core-testing/e2e';
 
 import {
   type AcmeLanguage,
@@ -14,18 +22,20 @@ import {
   sessionEndedDialog,
   test,
 } from '../support/acme';
+import { enrollPasskey, stepUp } from '../support/admin';
 import {
   customerId,
   DETAILS,
   DETAILS_CUSTOMERS,
   DETAILS_TEXT,
+  drafted,
   enterEdit,
   field,
   freshAmount,
   landed,
 } from '../support/details';
 import { SHELL_TEXT, openSessionMenu, shownFrame, watchFrame } from '../support/shell';
-import { watchHub } from '../support/tabs';
+import { type WatchedTab, openTab, watchHub } from '../support/tabs';
 
 // The session's flows that end or step up the session (spec 0024 §8.3,
 // §8.4; spec 0031 §8.6, §11.2): a save the server refuses for want of a
@@ -37,7 +47,11 @@ import { watchHub } from '../support/tabs';
 // overlay before it leaves and the telemetry batch going before the BFF's
 // logout; and a sign-out in another browser reaches every tab here through
 // the leader's hub, which signs them all out with no question (spec 0024
-// §8.5). A sign-out ends every session the identity session started, so
+// §8.5). A sign-in over the live session, a step-up's or another, ends that
+// session too, yet the browser goes on under the new one: the user's other
+// tab keeps its unsaved change and its realtime connection, also when the
+// new cookie comes late, and another user's sign-in restarts the tab as
+// that user. A sign-out ends every session the identity session started, so
 // each project's flows sign in as its own session tester, whom no other
 // flow signs in, one at a time; the sign-out in another browser signs in as
 // the project's elsewhere tester instead. Each sign-out costs the next
@@ -105,6 +119,18 @@ async function keptSessionEnd(page: Page): Promise<unknown> {
     const text = sessionStorage.getItem(key);
     return text === null ? null : (JSON.parse(text) as unknown);
   }, SESSION_END_KEY);
+}
+
+/**
+ * The drafts a tab holds, of any user.
+ *
+ * @param page - The tab.
+ * @returns Their session-storage keys.
+ */
+function keptDrafts(page: Page): Promise<readonly string[]> {
+  return page.evaluate(() =>
+    Object.keys(sessionStorage).filter((key) => key.startsWith('tm.draft:')),
+  );
 }
 
 /**
@@ -232,6 +258,162 @@ async function recordOverlay(context: BrowserContext, label: string): Promise<Re
   return seen;
 }
 
+/** The BFF's callback, whose answer sets the cookies of the session a sign-in starts. */
+const SIGN_IN_CALLBACK = '/signin-oidc';
+
+/**
+ * How long a held sign-in's answer stays behind the realtime push that the
+ * old session ended: far longer than either takes on a loopback, and shorter
+ * than the tabs wait for the new cookie.
+ */
+const HELD_ANSWER_MS = 1_500;
+
+/** A sign-in whose answer the flow holds between the server and the browser. */
+interface HeldSignIn {
+  /** Settles once the server has answered: the old session has ended, and the browser has not heard of the new one. */
+  readonly answered: Promise<void>;
+  /** Hands the answer, with the new session's cookies, to the browser. */
+  readonly release: () => void;
+}
+
+/**
+ * Holds the answer of a tab's next sign-in callback. The callback is reached
+ * by redirects, which Playwright's routes do not see, and a browser stores an
+ * answer's cookies before a debugger can hold it; so the flow sends the
+ * callback itself, with the browser's cookies, and gives the browser the
+ * answer when it is released.
+ *
+ * @param page - The tab that signs in.
+ * @returns The hold, once it is in place.
+ */
+async function holdSignIn(page: Page): Promise<HeldSignIn> {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let settle!: () => void;
+  let refuse!: (error: unknown) => void;
+  const answered = new Promise<void>((resolve, reject) => {
+    settle = resolve;
+    refuse = reject;
+  });
+  const cdp = await page.context().newCDPSession(page);
+  cdp.on('Fetch.requestPaused', ({ requestId, request }) => {
+    void (async () => {
+      const cookies = await page.context().cookies(request.url);
+      const answer = await new Promise<{
+        readonly status: number;
+        readonly headers: { name: string; value: string }[];
+      }>((resolve, reject) => {
+        httpsRequest(
+          request.url,
+          {
+            method: request.method,
+            // The host serves the development certificate, which this process does not trust.
+            rejectUnauthorized: false,
+            headers: {
+              ...request.headers,
+              Cookie: cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join('; '),
+            },
+          },
+          (response) => {
+            response.resume();
+            const raw = response.rawHeaders;
+            resolve({
+              status: response.statusCode ?? 0,
+              // The raw list alternates names and values, and keeps each cookie a header of its own.
+              headers: raw.flatMap((name, i) =>
+                i % 2 === 0 ? [{ name, value: raw[i + 1]! }] : [],
+              ),
+            });
+          },
+        )
+          .on('error', reject)
+          .end();
+      });
+      settle();
+      await released;
+      await cdp.send('Fetch.fulfillRequest', {
+        requestId,
+        responseCode: answer.status,
+        responseHeaders: answer.headers,
+      });
+      await cdp.detach();
+    })().catch(refuse);
+  });
+  await cdp.send('Fetch.enable', {
+    patterns: [{ urlPattern: `*${SIGN_IN_CALLBACK}*`, requestStage: 'Request' }],
+  });
+  return { answered, release };
+}
+
+/** The user's other tabs while one tab signs in again: the leader with an unsaved change, and the tab that signs in. */
+interface SignInAgainTabs {
+  /** The tab whose realtime connection serves the user's tabs, editing the customer. */
+  readonly leader: WatchedTab;
+  /** The amount the leader typed and did not save. */
+  readonly amount: string;
+}
+
+/**
+ * Opens another tab of the page's context on the customer's edit, holding an
+ * unsaved change and the user's realtime connection.
+ *
+ * @param page - The tab that signs in again later, signed in; it ends on the path given.
+ * @param path - Where that tab waits.
+ * @param code - The customer the other tab edits.
+ * @returns The other tab.
+ */
+async function dirtyLeader(page: Page, path: string, code: string): Promise<SignInAgainTabs> {
+  const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
+  await page.goto('/1');
+  const id = await customerId(page, (await call).headers()['tellma-client']!, code);
+  const leader = await openTab(page.context(), `/1/customers/${id}`);
+  // The first tab's reload lets go of the lead, which the only other tab takes.
+  await page.goto(path);
+  await expect.poll(() => leader.hub.connected(), { timeout: HUB_CONNECT_MS }).toBe(true);
+  await landed(leader.page);
+  await enterEdit(leader.page);
+  const amount = String(freshAmount());
+  const input = field(leader.page, 'CreditLimit').locator('input');
+  await input.fill(amount);
+  await input.blur();
+  await expect.poll(() => drafted(leader.page, amount)).toBe(true);
+  return { leader, amount };
+}
+
+/**
+ * Checks that the leader went on under the user's new session: its realtime
+ * connection came back, it still edits the customer with the change it held,
+ * and it is signed in.
+ *
+ * @param tabs - The leader and its unsaved amount.
+ */
+async function wentOn({ leader, amount }: SignInAgainTabs): Promise<void> {
+  const { page, hub } = leader;
+  await expect
+    .poll(() => hub.connectedAt().length > 1 && hub.connected(), {
+      message: `the other tab connected again; it is at ${page.url()}`,
+      timeout: HUB_CONNECT_MS,
+    })
+    .toBe(true);
+  expect(new URL(page.url()).pathname).toMatch(/^\/1\/customers\/\d+$/);
+  await expect(sessionEndedDialog(page)).toHaveCount(0);
+  await expect(page.locator(DETAILS.save)).toBeVisible();
+  expect(await drafted(page, amount), 'the unsaved change is kept').toBe(true);
+  await signedIn(page);
+}
+
+/**
+ * Checks that the context still holds a signed-in user's profile.
+ *
+ * @param page - A tab of the context.
+ */
+async function signedIn(page: Page): Promise<void> {
+  expect(
+    (await page.context().cookies()).some((cookie) => cookie.name === 'tellma.profile'),
+    'the profile cookie is kept',
+  ).toBe(true);
+}
+
 test.describe('session sign-out and step-up', () => {
   // One session tester per project: its flows run one at a time.
   test.describe.configure({ mode: 'serial' });
@@ -249,21 +431,7 @@ test.describe('session sign-out and step-up', () => {
     await signInAs(page, cast.session);
 
     // --- A passkey for the session tester, on this context's own authenticator ---
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('WebAuthn.enable');
-    await cdp.send('WebAuthn.addVirtualAuthenticator', {
-      options: {
-        protocol: 'ctap2',
-        transport: 'internal',
-        hasResidentKey: true,
-        hasUserVerification: true,
-        isUserVerified: true,
-        automaticPresenceSimulation: true,
-      },
-    });
-    await page.goto('/id/Identity/Account/RegisterPasskey');
-    await page.locator('#enroll-button').click();
-    await expect(page).not.toHaveURL(/\/RegisterPasskey/);
+    await enrollPasskey(page);
 
     // --- A new role: its save needs a stronger sign-in than the email code gave ---
     await page.goto('/1/roles/new');
@@ -295,6 +463,85 @@ test.describe('session sign-out and step-up', () => {
     expect((await saved).status()).toBe(200);
     await expect(page.locator(DETAILS.edit)).toBeFocused();
     await expect(page).not.toHaveURL(/\/roles\/new/);
+  });
+
+  test("a step-up in one tab leaves the user's other tab signed in, with its unsaved change and its realtime connection", async ({
+    page,
+    cast,
+    lang,
+  }) => {
+    await signInAs(page, cast.session);
+    await enrollPasskey(page);
+    const tabs = await dirtyLeader(page, '/1/roles/new', DETAILS_CUSTOMERS[lang].signOut);
+
+    // --- The tab steps up: the server replaces the session both tabs ran under ---
+    const name = `E2E step-up beside ${Date.now()}`;
+    await page.locator('[data-tm-field="Name"] input').first().fill(name);
+    await page.locator(DETAILS.save).click();
+    await stepUp(page, lang);
+
+    // --- Both tabs go on: the one that stepped up with its own edit, and the other with its ---
+    await expect(page.locator('[data-tm-field="Name"] input').first()).toHaveValue(name);
+    await wentOn(tabs);
+    await expect(page.locator(DETAILS.save)).toBeVisible();
+  });
+
+  test("a second sign-in whose cookie arrives late signs out none of the user's tabs, not even one the server refuses meanwhile", async ({
+    page,
+    cast,
+    lang,
+    text,
+  }) => {
+    await signInAs(page, cast.session);
+    const tabs = await dirtyLeader(page, '/1', DETAILS_CUSTOMERS[lang].signOut);
+    const idle = await openTab(page.context(), '/1/customers/new');
+    const customers = idle.page.getByRole('link', { name: text.customers });
+    await expect(customers).toBeVisible();
+    await idle.page.waitForLoadState('networkidle');
+
+    // --- The server ends the old session and tells the leader; the browser still holds its cookie ---
+    const held = await holdSignIn(page);
+    const refused = idle.page.waitForResponse((response) => response.status() === 401);
+    const signIn = page.goto(`/bff/login?returnUrl=%2F1&ui_locales=${lang}`);
+    await held.answered;
+    await expect.poll(() => tabs.leader.hub.connected()).toBe(false);
+
+    // --- Another tab calls the server in the gap, and is refused ---
+    await customers.click();
+    await refused;
+    await page.waitForTimeout(HELD_ANSWER_MS);
+    held.release();
+    await signIn;
+
+    // --- Every tab goes on under the new session ---
+    await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
+    await wentOn(tabs);
+    // It reloaded where it was: on the list it asked for, or on the page it was leaving.
+    await expect(sessionEndedDialog(idle.page)).toHaveCount(0);
+    await expect(idle.page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(idle.page).toHaveURL(/\/1\/customers(?:\/new)?$/);
+  });
+
+  test("another user's sign-in over the session restarts the other tab as that user", async ({
+    page,
+    newContext,
+    cast,
+    lang,
+  }) => {
+    await signInAs(page, cast.session);
+    const { leader } = await dirtyLeader(page, '/1', DETAILS_CUSTOMERS[lang].signOut);
+
+    // --- The identity engine now knows the other user, while the app's session is still the first's ---
+    const identity = await newContext();
+    await tmSignInToIdentityAs(identity, cast.other);
+    await page.context().addCookies(await identity.cookies());
+    await page.goto(`/bff/login?returnUrl=%2F&ui_locales=${lang}`);
+
+    await expect
+      .poll(async () => (await tmPolledBootFacts(leader.page)).email, { timeout: HUB_CONNECT_MS })
+      .toBe(cast.other);
+    expect(await keptDrafts(leader.page), "the first user's drafts are gone").toEqual([]);
+    await signedIn(page);
   });
 
   test('sign-out across three tabs: a save that fails shows the confirm', async ({

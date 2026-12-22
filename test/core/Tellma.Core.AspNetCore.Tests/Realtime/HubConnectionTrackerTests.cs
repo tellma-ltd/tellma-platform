@@ -64,6 +64,7 @@ namespace Tellma.Core.AspNetCore.Tests.Realtime
                 Assert.Equal("session.ended", Envelope.Name(envelope));
                 Assert.Equal(tenantId, Envelope.TenantId(envelope));
                 Assert.Equal("session-terminated", Envelope.Payload(envelope, "reason"));
+                Assert.Equal(ending.Handle, Envelope.Payload(envelope, "sessionHandle"));
                 _ = await client.ClosedAsync();
             }
 
@@ -74,6 +75,49 @@ namespace Tellma.Core.AspNetCore.Tests.Realtime
                 .Where(static m => Equals(m.Tags[RealtimeTelemetryNames.ReasonTag], "session-terminated"))
                 .Sum(static m => m.Value));
             Assert.Equal(2, logs.Events.Count(static e => e.EventName == "HubConnectionsClosed" && e.Members["Reason"] == "session-terminated"));
+        }
+
+        [Fact]
+        public async Task A_session_a_sign_in_replaced_is_told_so_with_its_handle_and_closed()
+        {
+            await using TellmaTestHost host = await RealtimeTestHost.StartAsync();
+            using MetricCollector<long> closes = HubConnectTests.Collect(host, RealtimeTelemetryNames.Closes);
+            TestSession replaced = host.Session("ann");
+            await using HubClient client = await RealtimeTestHost.ConnectAsync(host, RealtimeTestHost.Active, replaced.Cookie);
+
+            await host.Services.GetRequiredService<HubConnectionTracker>().SessionsReplacedAsync("ann", [replaced.Handle]);
+
+            JsonElement envelope = await client.NextAsync();
+            Assert.Equal("session.ended", Envelope.Name(envelope));
+            Assert.Equal("session-replaced", Envelope.Payload(envelope, "reason"));
+            Assert.Equal(replaced.Handle, Envelope.Payload(envelope, "sessionHandle"));
+            _ = await client.ClosedAsync();
+            Assert.Equal(1, Closed(closes, "session-replaced", RealtimeMetrics.ToldValue));
+        }
+
+        [Fact]
+        public async Task A_connection_joining_late_under_a_replaced_session_is_told_so_unless_the_session_was_also_terminated()
+        {
+            await using TellmaTestHost host = await RealtimeTestHost.StartAsync();
+            TestSession session = host.Session("ann");
+            HubConnectionTracker tracker = host.Services.GetRequiredService<HubConnectionTracker>();
+            await tracker.SessionsReplacedAsync("ann", [session.Handle]);
+
+            // --- The handshake was under way when the sign-in replaced the session ---
+            await using (HubClient late = await RealtimeTestHost.ConnectAsync(host, RealtimeTestHost.Active, session.Cookie))
+            {
+                JsonElement envelope = await late.NextAsync();
+                Assert.Equal("session-replaced", Envelope.Payload(envelope, "reason"));
+                Assert.Equal(session.Handle, Envelope.Payload(envelope, "sessionHandle"));
+                _ = await late.ClosedAsync();
+            }
+
+            // --- A real termination wins: its user must be signed out ---
+            await tracker.SessionsTerminatedAsync("ann", [session.Handle]);
+            await using HubClient later = await RealtimeTestHost.ConnectAsync(host, RealtimeTestHost.Active, session.Cookie);
+            Assert.Equal("session-terminated", Envelope.Payload(await later.NextAsync(), "reason"));
+            _ = await later.ClosedAsync();
+            Assert.Equal(0, tracker.Count);
         }
 
         [Fact]

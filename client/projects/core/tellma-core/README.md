@@ -135,13 +135,19 @@ and a changed user restarts the app at `/`.
   after 15 s.
 - **The expiry path** runs the same clean-up but keeps the drafts and the boot record's user and
   last tenant, deletes the stale cookie, tells the other tabs, and shows the session-ended alert
-  dialog in every tab, whose only way on is Sign in. An expiry within a minute of coming back from
+  dialog in every tab, whose only way on is Sign in. When the server refused a session the cookie
+  still names, the dialog shows at once and the rest waits up to 5 s for the cookie of a sign-in
+  under way in another tab, which ends the old session before its answer arrives; pressing Sign in
+  ends the wait. An expiry within a minute of coming back from
   a sign-in shows the sign-in-failed boot page instead, so a server that keeps refusing fresh
   sessions cannot loop the tab through sign-ins. A clean-up sweep cut short (1 s), failed or
   unable to reach the disk clears the boot record's user, so the next launch sweeps again.
 - **A changed user** drops the previous user's drafts, tells the other tabs and restarts at `/`.
 - **Signed out elsewhere**, which the leader tab hears from the hub, cleans up for every tab and
   sends them all to `/signed-out`.
+- **A newer session wins.** Each path names the session it ends. Once the cookie names another, the
+  path deletes nothing more and tells no tab: the same user's tab reloads under the new session with
+  its drafts, and another user's sign-in takes the changed-user path.
 - **Re-checks** run the cookie check when the tab comes into view and when it returns from the
   back-forward cache.
 
@@ -583,7 +589,8 @@ follows.
   a wait short; while the server is unreachable it waits in `offline`. An attempt that has not
   connected in 100 s is abandoned, and a stop aborts the requests in flight and settles within 5 s,
   so a hung negotiate or transport never holds anything up. Only a negotiate refused with 401, 403
-  or 404, a failed user check (reported as 401) and the server's `session.ended` stop it; it never
+  or 404, a failed user check (reported as 401) and the server's `session.ended` stop it, and after
+  `session-replaced` the leader starts it again once the new session's cookie is here; it never
   gives up on a network error, a 429 or a 5xx. It reports `tm.realtime.connected { attempt }` with
   its timing, `tm.realtime.disconnected { reason }` and `tm.realtime.refused { status }`, and the
   library's warnings and errors as errors from `tm-hub`. In a test, `provideTellmaStateTesting()`

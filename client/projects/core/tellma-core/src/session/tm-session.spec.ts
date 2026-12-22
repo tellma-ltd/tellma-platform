@@ -228,6 +228,20 @@ describe('TmSession', () => {
       }
     });
 
+    it('keeps the session end when the session it would go under has ended too, before the telemetry started', () => {
+      const host = new TmFakeSessionHost();
+      host.cookieJar = tmProfileCookies(FARAH);
+      TestBed.configureTestingModule({ providers: tmSessionTestingProviders(host, { mark: null }, NOW) });
+      const paths = TestBed.inject(TmSessionPaths);
+      for (const state of ['expired', 'signing-out'] as const) {
+        paths.state.set(state);
+        tmWriteSessionEnd(host.sessionStorage, { event: 'expired', source: '401' });
+        tmReportSessionEnd(TestBed.inject(Injector));
+        expect((TestBed.inject(TmTelemetry) as TmRecordingTelemetry).events).toEqual([]);
+        expect(host.sessionStorage.getItem(TM_SESSION_END_KEY)).not.toBeNull();
+      }
+    });
+
     it('keeps the session end while no session runs, and drops a malformed one', () => {
       const host = new TmFakeSessionHost();
       host.cookieJar = '';

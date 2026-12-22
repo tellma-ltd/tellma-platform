@@ -482,7 +482,8 @@ identity server cannot be reached, or names no end-session endpoint, signs out l
 `POST /bff/backchannel-logout` validates the logout token (issuer, audience, `logout+jwt`, the
 back-channel event, no nonce, a recent `iat`) and deletes the sessions of its `sid`, or of its
 `sub` when it names no session. A sign-out, a back-channel logout, a refused refresh and a sign-in
-over an existing session tell every `ISessionTerminationListener` the ended handles.
+over an existing session tell every `ISessionTerminationListener` the ended handles; the last says the
+session was replaced, once its row is gone and before the answer brings the new cookie.
 
 `SessionSweepService` deletes rows expired for a day, every `SweepInterval`.
 `MembershipReconcileService` rebuilds every active tenant's membership hints from its users five
@@ -525,9 +526,11 @@ refusal, and is left to the error handling, so an outage does not read as client
 every one its tenant's, so the same user or session in another tenant shares no group. The
 publisher sends an event to the scope's tenant group, or to the user groups it names in that tenant.
 
-**Closes.** `HubConnectionTracker` holds the instance's connections. A session that ends, a user
-whose access to a tenant is revoked, and a tenant that is suspended, retired or leaves the registry
-each send `session.ended` (`session-terminated`, `access-revoked`, `tenant-unavailable`) to the
+**Closes.** `HubConnectionTracker` holds the instance's connections. A session that ends, a session
+that a sign-in in the same browser replaced, a user whose access to a tenant is revoked, and a tenant
+that is suspended, retired or leaves the registry each send `session.ended` (`session-terminated`,
+`session-replaced`, `access-revoked`, `tenant-unavailable`; the first two with the session's handle,
+`sessionHandle`, so a client that already holds a newer session tells them apart) to the
 instance's own connections concerned, one by one ahead of their abort, and then abort them; any
 other tenant-state change sends `cache.changed` with the `tenant` tag to the tenant's connections
 on the instance and closes nothing. A session's end and a revoked access are recorded on one

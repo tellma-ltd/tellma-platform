@@ -115,7 +115,7 @@ const SESSION_ENDED = 'session.ended';
 type TmEndReason = Parameters<TmHubSink['ended']>[0];
 
 /** The `session.ended` reasons this build knows. */
-const END_REASONS: readonly string[] = ['session-terminated', 'access-revoked', 'tenant-unavailable'] satisfies TmEndReason[];
+const END_REASONS: readonly string[] = ['session-terminated', 'session-replaced', 'access-revoked', 'tenant-unavailable'] satisfies TmEndReason[];
 
 /**
  * The wait before an attempt after a drop or a failed start: none for the
@@ -412,13 +412,14 @@ export class TmHub implements TmHubConnection {
       return;
     }
     this.#sink.event(event);
-    const reason = event.name === SESSION_ENDED ? (event.payload as { readonly reason?: unknown } | null)?.reason : undefined;
+    const ended = event.name === SESSION_ENDED ? (event.payload as { readonly reason?: unknown; readonly sessionHandle?: unknown } | null) : null;
+    const reason = ended?.reason;
     // Another tenant's session end is dropped as every other event of its is (spec 0025 §8.4).
     if (event.tenantId === this.#options.tenantId && typeof reason === 'string' && END_REASONS.includes(reason)) {
       this.#options.telemetry.event('tm.realtime.disconnected', { reason: 'ended' });
       this.#state('reconnecting');
       void this.stop();
-      this.#sink.ended(reason as TmEndReason);
+      this.#sink.ended(reason as TmEndReason, typeof ended?.sessionHandle === 'string' ? ended.sessionHandle : undefined);
     }
   }
 }

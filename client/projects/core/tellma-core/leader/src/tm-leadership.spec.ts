@@ -275,10 +275,43 @@ describe('TmLeadership', () => {
       const { tab, hub } = await connecting();
       const paths = TestBed.inject(ɵTmSessionPaths);
       const signedOut = vi.spyOn(paths, 'ɵsignedOutElsewhere').mockImplementation(() => undefined);
-      hub.sink.ended('session-terminated');
+      hub.sink.ended('session-terminated', 'sh-ended');
       await tmPause();
       expect(signedOut).toHaveBeenCalledOnce();
+      expect(signedOut).toHaveBeenCalledWith('sh-ended');
       expect(triggers(tab).at(-1)).not.toBe('terminal');
+    });
+
+    it('connects again, signing no tab out, once the cookie of the session that replaced its own is here', async () => {
+      const { tab, hub } = await connecting();
+      const paths = TestBed.inject(ɵTmSessionPaths);
+      const signedOut = vi.spyOn(paths, 'ɵsignedOutElsewhere').mockImplementation(() => undefined);
+      const cookie = deferred<void>();
+      const renewed = vi.spyOn(paths, 'ɵrenewed').mockReturnValue(cookie.promise);
+      hub.sink.ended('session-replaced', 'sh-old');
+      await tmPause();
+      expect(renewed).toHaveBeenCalledExactlyOnceWith('sh-old');
+      expect([hub.starts, hub.stops]).toEqual([1, 1]);
+      cookie.resolve();
+      await tmUntil(() => hub.starts === 2);
+      expect(signedOut).not.toHaveBeenCalled();
+      // The new session decides nothing about the tenant, so no sync is asked for.
+      expect(triggers(tab)).not.toContain('terminal');
+    });
+
+    it.each<[string, (tab: TmLeaderTab) => Promise<void> | void]>([
+      ['realtime went off', () => rig.realtime(false)],
+      ['the tab stopped leading', (tab) => tab.refresher.partition.set(null)],
+    ])('does not connect again under a new session when meanwhile %s', async (_case, meanwhile) => {
+      const { tab, hub } = await connecting();
+      const cookie = deferred<void>();
+      vi.spyOn(TestBed.inject(ɵTmSessionPaths), 'ɵrenewed').mockReturnValue(cookie.promise);
+      hub.sink.ended('session-replaced', 'sh-old');
+      await meanwhile(tab);
+      await tmPause();
+      cookie.resolve();
+      await tmPause();
+      expect(hub.starts).toBe(1);
     });
 
     it('stops the connection when the tab stops leading', async () => {
