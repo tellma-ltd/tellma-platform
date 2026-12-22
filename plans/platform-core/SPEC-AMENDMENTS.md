@@ -419,6 +419,16 @@ From PC-F326 (with PC-F322):
 - [ ] 0024 §8.6 step 2: when the cookie names a different session after the clean-up than it did before (or names one where there was none), the
   expiry is recorded, but the cookie stays and no `session.expired` is posted.
 
+From PC-FB49 (#118 server part, #119, #143, #125); its review file has the exact sentences:
+
+- [ ] 0015 §7.4: name the attribute, `[OpenLookup]`; a validator's load is such a use when it names the property, `Visible<T, TReferring>(reference, …)`.
+- [ ] 0015 §7.2, the `Visible` row: the overload, whose property is on an entity the validator's own stack writes and refers to the loaded type (anything else throws); the plain load of a target nobody guards returns no row and warns once per entity type.
+- [ ] 0014 §4.5 and 0019 §10.1: the check `core.reference-targets` and `ExcelQuery.OpenLookup`; startup also fails when a target's guard has no `Read`, and `[OpenLookup]` is no way out of that.
+- [ ] 0014 §4.3 and 0015 §9.1: a sensitive `Read`'s assurance applies to a delete and to an entity action that names a row, not to saves alone, before the first round trip.
+- [ ] 0015 §8: `ModifiedByName` is also null when the caller's read of users is not unrestricted; a caller is always named to themselves, and the platform's own work sees every name.
+- [ ] 0016 §11.6: each write tool is also held to `(E, Read)`; an API action too when its securable is E's own `Save`, `Delete` or an entity action's, so an import is.
+- [ ] 0018 §3.2 and its log list: `UsersInviteNotRecorded(answered)`.
+
 ## Swept from decisions before 2026-12-17 (D-551)
 
 | Spec § | Amendment | Source | Built by |
