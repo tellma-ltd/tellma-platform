@@ -19,7 +19,8 @@
  *   --match=<regex>        With --record or a listing: only lines whose text matches.
  *   --note=<text>          With --record: why.
  *   --fix                  Give the words of every slot-1 line their 1, or write the line its entry holds in "to".
- *                          A line where code completes a name, such as `Name{slot}`, is never changed without a "to".
+ *                          A line where code completes a name, such as `Name{slot}`, or with an unquoted key, is never
+ *                          changed without a "to".
  *   --skipped              List the wire's names in a spelling the sweep does not judge.
  *   --prune                Drop entries whose line is gone, slot-1 ones excepted.
  *
@@ -177,7 +178,7 @@ if (changed) {
 
 const open = lines.filter((line) => line.verdict === null);
 const pending = lines.filter((line) => line.verdict === 'slot-1');
-const byHand = pending.filter((line) => line.words.some((word) => word.kind === 'built') && entries.get(keyOf(line.path, line.text))?.to === undefined);
+const byHand = pending.filter((line) => line.words.some((word) => word.kind !== 'word') && entries.get(keyOf(line.path, line.text))?.to === undefined);
 const listed = (options.skipped ? skipped : options.all ? lines : [...open, ...pending]).filter((line) => wanted === null || wanted.test(line.text));
 if (options.summary) {
   for (const [path, list] of Map.groupBy(listed, (line) => line.path)) {

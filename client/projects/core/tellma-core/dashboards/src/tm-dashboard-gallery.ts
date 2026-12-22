@@ -76,6 +76,9 @@ interface TmGalleryEntry {
 /** How many saved reports one search shows. */
 const TAKE = 50;
 
+/** Orders a list's entries by title. */
+const byTitle = (a: TmGalleryEntry, b: TmGalleryEntry): number => a.title.localeCompare(b.title);
+
 /**
  * The dashboard editor's gallery of widgets to add. Internal: the editor
  * opens it in a modal, which closes with the chosen widget.
@@ -129,7 +132,7 @@ const TAKE = 50;
         <ul class="tm-dashboard-gallery__list">
           @for (entry of entries; track entry.id) {
             <li>
-              <button type="button" class="tm-dashboard-gallery__entry" [disabled]="choosing() !== null" [attr.aria-busy]="choosing() === entry.id ? 'true' : null" (click)="choose(entry)">
+              <button type="button" class="tm-dashboard-gallery__entry" [disabled]="choosing() !== null" [attr.aria-busy]="choosing() === entry.id || null" (click)="choose(entry)">
                 <tm-icon [name]="entry.icon" />
                 <span class="tm-dashboard-gallery__texts">
                   <span class="tm-dashboard-gallery__title">{{ entry.title }}</span>
@@ -241,7 +244,7 @@ export class ɵTmDashboardGallery {
         icon: 'chart-column',
         choice: { type: 'core.report', report: { key: report.key } },
       }))
-      .sort((a, b) => a.title.localeCompare(b.title)),
+      .sort(byTitle),
   );
 
   /** The saved reports that match the search, by title. */
@@ -250,8 +253,9 @@ export class ɵTmDashboardGallery {
     loader: async ({ params, abortSignal }) => {
       await this.#entities.load();
       // The first title and the active slot's: a tenant's schema has only the title slots its languages use.
-      const select = `Id,${ɵtmSlotName('Title', 1)}${params.slot > 1 ? `,${ɵtmSlotName('Title', params.slot)}` : ''}`;
-      const body = { select, ...(params.search !== '' && { search: params.search }), orderBy: 'Title', take: TAKE };
+      const orderBy = ɵtmSlotName('Title', 1);
+      const select = [...new Set(['Id', orderBy, ɵtmSlotName('Title', params.slot)])].join();
+      const body = { select, search: params.search || undefined, orderBy, take: TAKE };
       const page = await this.#api.read<{ readonly rows: TmQueryRowSet }>('reports/query', body, { signal: abortSignal });
       return tmRowsToObjects(this.#entities.get('core.Report'), page.rows);
     },
@@ -287,7 +291,7 @@ export class ɵTmDashboardGallery {
         icon: declaration.icon ?? 'layout-dashboard',
         choice: { type: declaration.key },
       }))
-      .sort((a, b) => a.title.localeCompare(b.title)),
+      .sort(byTitle),
   );
 
   /**
@@ -307,18 +311,20 @@ export class ɵTmDashboardGallery {
    * @param entry - The entry.
    */
   protected async choose(entry: TmGalleryEntry): Promise<void> {
-    const ref = entry.choice.report;
-    if (ref === undefined || !('id' in ref)) {
-      this.#ref.close(entry.choice);
-      return;
+    let { choice } = entry;
+    const ref = choice.report;
+    if (ref !== undefined && 'id' in ref) {
+      this.choosing.set(entry.id);
+      try {
+        const read = await this.#api.read<{ readonly entities: readonly TmJsonObject[] }>('reports/get', { id: ref.id }, { signal: this.#abort.signal });
+        const row = read.entities[0];
+        if (row !== undefined) {
+          choice = { ...choice, summary: ɵtmReportSummary(row) };
+        }
+      } catch {
+        // The widget is added all the same, and reads its report itself.
+      }
     }
-    this.choosing.set(entry.id);
-    try {
-      const read = await this.#api.read<{ readonly entities: readonly TmJsonObject[] }>('reports/get', { id: ref.id }, { signal: this.#abort.signal });
-      const row = read.entities[0];
-      this.#ref.close(row === undefined ? entry.choice : { ...entry.choice, summary: ɵtmReportSummary(row) });
-    } catch {
-      this.#ref.close(entry.choice);
-    }
+    this.#ref.close(choice);
   }
 }

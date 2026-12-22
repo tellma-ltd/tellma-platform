@@ -44,6 +44,10 @@ const cases = [
   ['a variable the suffixes are added to', 'ts', "[row[name], row[name + '2'], row[name + '3']]", ["built:name + '2'"]],
   ['a closing tag', 'ts', 'template: `<label>City</label>`', []],
   ['a 2 with no 3 beside it', 'ts', '`${width}2`', []],
+  ['an unquoted key beside its slot 2', 'ts', 'const row: TmJsonObject = { title: null, title2: null, description: null };', ['key:title']],
+  ['an unquoted key with no slot beside it', 'ts', "open({ title: 'Edit', label2: null });", []],
+  ['an unquoted key after a spread', 'ts', 'labelOf({ ...term, label: undefined, label2: undefined });', ['key:label']],
+  ["a type's member, which rename.mjs renames", 'ts', 'interface Row { readonly name: string; readonly name3?: string }', []],
 
   // --- Data and templates ---
   ['a JSON key and value', 'json', '{ "name": "Id", "path": "Name", "at": "/label" }', ['word:name', 'word:Name', 'word:label']],

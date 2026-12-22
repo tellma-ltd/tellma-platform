@@ -582,7 +582,7 @@ export class TmStudioItemEditor {
     if (slot !== 1 && term.label !== undefined) {
       return term.label;
     }
-    return this.state.labelOf({ ...term, label: undefined, label2: undefined, label3: undefined });
+    return this.state.labelOf({ path: term.path, expr: term.expr });
   }
 
   /**

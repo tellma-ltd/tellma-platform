@@ -92,6 +92,13 @@ the compiler first met its member types, which differs between a clean build,
 a warm `.angular/cache` and a single-project `ng build`, so without the sort the
 same API could approve to different goldens.
 
+**Changing a document the browser stores?** A browser reads it again under the next build, so its
+format version rises with its shape: `TM_DOC_FORMATS`, or the attention document's own, and the
+server's where it has one. `tools/tests/stored-doc-shapes.spec.mts` fails until the change is
+recorded with `pnpm run doc-shapes:approve`, which names each version still to raise and records
+nothing before that. It reads an entity row only for how it names its texts, since the rows are the
+application's own.
+
 **No hardcoded ports.** Every server binds to a port from the worktree's
 `.dev-ports.local` (once `dotnet tellma setup-worktree` exists) or an
 OS-assigned free port — see `scripts/ports.mjs`. Two worktrees always run in

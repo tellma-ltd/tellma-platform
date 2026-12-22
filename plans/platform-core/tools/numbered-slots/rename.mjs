@@ -463,6 +463,9 @@ function replacement(diagnostic, text, kinds, at, member, language) {
 
 // --- The loop ---
 
+/** The distribution's folder. */
+const ACME = 'distributions/acme';
+
 /** The builds of a side, in order; a later one runs only once the earlier ones are clean. */
 const BUILDS = {
   cs: [
@@ -475,6 +478,11 @@ const BUILDS = {
     { command: 'pnpm', args: ['run', 'typecheck'], cwd: 'client' },
     // Templates are checked only by the library builds.
     { command: 'pnpm', args: ['run', 'build'], cwd: 'client' },
+    // The distribution, which the workspace compiles nothing of: its entity types, which the server emits again, its
+    // client over them, with its templates and specs, then its end-to-end project.
+    { command: 'pnpm', args: ['exec', 'tellma-client', 'emit'], cwd: `${ACME}/src/Tellma.Distro.Acme.Client` },
+    { command: 'pnpm', args: ['exec', 'ngc', '-p', 'tsconfig.json', '--noEmit'], cwd: `${ACME}/src/Tellma.Distro.Acme.Client` },
+    { command: 'pnpm', args: ['run', 'typecheck'], cwd: `${ACME}/test/Tellma.Distro.Acme.E2E` },
   ],
 };
 

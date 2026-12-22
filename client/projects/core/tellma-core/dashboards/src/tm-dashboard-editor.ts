@@ -60,6 +60,7 @@ import { TmEmptyState } from '@tellma/core-ui/empty-state';
 import { TmIcon, TmIconRegistry } from '@tellma/core-ui/icon';
 import { TmMenu, TmMenuTrigger, type TmMenuEntry } from '@tellma/core-ui/menu';
 import { TmModal } from '@tellma/core-ui/modal';
+import { ɵtmSlotName } from '@tellma/core/private';
 import GripVertical from 'lucide/dist/esm/icons/grip-vertical.mjs';
 import Plus from 'lucide/dist/esm/icons/plus.mjs';
 
@@ -1394,12 +1395,8 @@ export class TmDashboardEditor implements ɵTmDashboard {
       type: choice.type,
       reportId: ref !== undefined && 'id' in ref ? ref.id : null,
       reportKey: ref !== undefined && 'key' in ref ? ref.key : null,
-      title: null,
-      title2: null,
-      title3: null,
-      description: null,
-      description2: null,
-      description3: null,
+      // Every text the entity has, in each slot: the widget's dialog shows a field for each member the row holds.
+      ...Object.fromEntries((['title', 'description'] as const).flatMap((name) => ([1, 2, 3] as const).map((slot) => [ɵtmSlotName(name, slot), null]))),
       x: 0,
       y: bottom,
       w: size.w,
