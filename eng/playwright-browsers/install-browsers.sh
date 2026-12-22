@@ -21,8 +21,8 @@ set -euo pipefail
 # a blip, and bounded at a little over five minutes when the outage lasts. A mirror that answers
 # slowly is another matter: WebKit's packages are 140 MB, which can take longer than that limit. Once
 # an attempt has shown packages arriving, the next one may use what is left of the budget. All the
-# attempts, delays and repairs share the budget, which leaves room in a 15-minute step for the
-# browser download and the launch probe.
+# attempts and delays share the budget, and only a last repair can run a little over it, which leaves
+# room in a 15-minute step for the browser download and the launch probe.
 readonly deps_attempts=2
 readonly deps_attempt_timeout_seconds=150
 readonly deps_retry_delay_seconds=20
@@ -199,16 +199,17 @@ if [[ $(uname -s) == Linux ]]; then
     # only enriches the warning below, so a change in that format costs nothing but detail.
     missing_packages=$(printf '%s\n' "$dry_run_output" | sed -n 's/^  \([^ ][^ ]*\)$/\1/p' | paste -sd ' ' -)
 
-    # The time limit must run as root. Playwright's installer runs apt as root (through sudo when
-    # it is not root itself), and a `timeout` running as the runner user is not allowed to signal
-    # root processes: on expiry it would end the CLI but leave apt running, still holding the apt
-    # lock against the retry and installing packages into the middle of the test steps. A root
-    # `timeout` can end both: the CLI, seeing uid 0, runs apt directly, in the process group that
-    # `timeout` signals and then kills. Only a dpkg that apt has started survives for a moment,
-    # because apt gives it a session of its own; the repair before a retry waits for it. `sudo -n` never prompts: where sudo needs a password,
-    # as on a developer's machine, it fails at once instead of hanging on a prompt it cannot show.
-    # `env PATH=...` keeps the CLI's runtime (node, pwsh) resolvable past sudo's reset PATH; the
-    # rest of the environment stays reset, which is why the CLI is never a package manager (above).
+    # The time limit must run as root. Playwright's installer runs apt as root (through sudo when it
+    # is not root itself), and a `timeout` running as the runner user is not allowed to signal root
+    # processes: on expiry it would end the CLI but leave apt running, still holding the apt lock
+    # against the retry and installing packages into the middle of the test steps. A root `timeout`
+    # can end both: the CLI, seeing uid 0, runs apt directly, in the process group that `timeout`
+    # signals and then kills. Only a dpkg that apt has started survives for a moment, because apt
+    # gives it a session of its own; the repair before a retry waits for it. `sudo -n` never
+    # prompts: where sudo needs a password, as on a developer's machine, it fails at once instead of
+    # hanging on a prompt it cannot show. `env PATH=...` keeps the CLI's runtime (node, pwsh)
+    # resolvable past sudo's reset PATH; the rest of the environment stays reset, which is why the
+    # CLI is never a package manager (above).
     if (($(id -u) == 0)); then
       as_root=()
     elif command -v sudo >/dev/null && sudo -n true 2>/dev/null; then

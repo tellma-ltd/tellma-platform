@@ -26,6 +26,7 @@ import {
 } from '@tellma/core';
 import { ɵTM_DETAILS_CONTEXT } from '@tellma/core/details';
 import { TmReportHostHarness, tmReportResultFixture, type TmFakeApiCall } from '@tellma/core-testing';
+import { ɵTM_CHART_ENGINE } from '@tellma/core-ui/chart';
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 import { page as browser } from 'vitest/browser';
 
@@ -1030,6 +1031,35 @@ describe('TmReportHost', () => {
       expect(calls()).toHaveLength(0);
       await tmSwitchLanguage('ar');
       expect(calls()).toHaveLength(1);
+    });
+  });
+
+  describe("a chart's engine", () => {
+    it.each([
+      ['starts loading before the chart renders', false, 1],
+      ['does not load for a host that is gone by the time its code arrives', true, 0],
+    ] as const)('%s', async (_name, leaves, loads) => {
+      const engine = vi.fn(() => new Promise<never>(() => undefined));
+      await tmEntityRig({ providers: [{ provide: ɵTM_CHART_ENGINE, useValue: engine }] });
+      const fixture = TestBed.createComponent(TmReportHostTest);
+      fixture.componentInstance.held.set(
+        tmReportResultFixture('Chart', {
+          columns: [
+            { path: 'Name', label1: 'Name' },
+            { role: 'Measure', type: 'Numeric', label1: 'Count', scale: 0 },
+          ],
+          rows: [['Alpha', '1']],
+          chart: { type: 'column' },
+        }),
+      );
+      // The host asks for the chart's code as it renders, and the code never arrives in the same task.
+      fixture.detectChanges();
+      if (leaves) {
+        fixture.destroy();
+      }
+      await import('./tm-report-chart');
+      await settle();
+      expect(engine).toHaveBeenCalledTimes(loads);
     });
   });
 

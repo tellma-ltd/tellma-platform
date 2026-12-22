@@ -1579,7 +1579,15 @@ export class TmReportHost {
     // --- A chart: its engine starts loading as soon as the kind is known, beside the run ---
     effect(() => {
       if (this.#kind() === 'Chart') {
-        untracked(() => void import('./tm-report-chart').then(({ ɵtmReportChartPrefetch }) => ɵtmReportChartPrefetch(this.#injector)));
+        untracked(
+          () =>
+            void import('./tm-report-chart').then(({ ɵtmReportChartPrefetch }) => {
+              // The user may have left while the code loaded, and the injector may be gone with the page.
+              if (!this.#destroyRef.destroyed) {
+                ɵtmReportChartPrefetch(this.#injector);
+              }
+            }),
+        );
       }
     });
 
