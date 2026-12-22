@@ -83,6 +83,11 @@ namespace Tellma.Core.Mcp.Tests.Describe
                 }
             }
 
+            // --- The dashboards' read alone is sensitive: every write reads their rows, so none is offered either ---
+            string dashboard = Describe(CoreResources.Dashboard, MultilingualShape.All);
+            Assert.Contains("- Operations: none\n", dashboard, StringComparison.Ordinal);
+            Assert.DoesNotContain("\n## Actions\n", dashboard, StringComparison.Ordinal);
+
             // --- A job's confirm is hidden from agents ---
             StackDescriptor job = Registry.Find(CoreResources.Job)!;
             Assert.Contains(job.Actions, static action => action is { Mcp: McpExposure.Hidden, Name: "confirm" });
@@ -114,6 +119,12 @@ namespace Tellma.Core.Mcp.Tests.Describe
                 Decision(CoreResources.Role, AccessActions.Read, AccessOutcome.Filtered),
                 Decision(CoreResources.Role, AccessActions.Delete, AccessOutcome.Denied),
                 Decision(CoreResources.Job, AccessActions.Read, AccessOutcome.Unrestricted),
+
+                // --- Writes that are not sensitive themselves, of an entity whose read is ---
+                Decision(CoreResources.Dashboard, AccessActions.Read, AccessOutcome.Unrestricted),
+                Decision(CoreResources.Dashboard, AccessActions.Save, AccessOutcome.Unrestricted),
+                Decision(CoreResources.Dashboard, AccessActions.Delete, AccessOutcome.Unrestricted),
+                Decision(CoreResources.Dashboard, AccessActions.Share, AccessOutcome.Unrestricted),
             ];
 
             IReadOnlyList<WhoamiEntityAccess> matrix = WhoamiTool.Matrix(decisions, entities, Services.GetRequiredService<ISecurableRegistry>());

@@ -157,16 +157,20 @@ namespace Tellma.Core.Tests.Users
             Assert.Equal("Name", UserService<User>.WithoutRowIndex(ValidationPath.Root.Property("Name")).ToString());
         }
 
-        [Fact]
-        public async Task A_stale_stamp_conflicts_before_anything_is_enlisted_naming_the_modifier_in_the_reader_s_language()
+        [Theory]
+        [InlineData(true, "Ann")]
+        [InlineData(false, null)]
+        public async Task A_stale_stamp_conflicts_before_anything_is_enlisted_naming_the_modifier_to_a_caller_who_may_read_users(bool readsUsers, string? named)
         {
+            // Every member reads their own row without a permission; that read alone names nobody else.
+            _kit.Connection.Access = readsUsers ? UserAccess.System : new UserAccess { TenantId = UsersKit.TenantId, UserId = UsersKit.CallerId };
             _runner.Row = StoredRow();
             _runner.Modifier = ("Ann", null, null);
 
             ConcurrencyException refused = await Assert.ThrowsAsync<ConcurrencyException>(() => _kit.Service.RunSaveMeAsync(Request(Stored.AddMinutes(-1)), TestContext.Current.CancellationToken));
 
             ConcurrencyConflict conflict = Assert.Single(refused.Conflicts);
-            Assert.Equal((UsersKit.CallerId, Stored.ToString(PersistFailures.StampFormat, CultureInfo.InvariantCulture), 5, "Ann", false), (conflict.Id, conflict.ModifiedAt, conflict.ModifiedById, conflict.ModifiedByName, conflict.IsMissing));
+            Assert.Equal((UsersKit.CallerId, Stored.ToString(PersistFailures.StampFormat, CultureInfo.InvariantCulture), 5, named, false), (conflict.Id, conflict.ModifiedAt, conflict.ModifiedById, conflict.ModifiedByName, conflict.IsMissing));
             Assert.Empty(_host.Enlisted);
             Assert.Equal(0, _host.Persists);
             Assert.Equal([BatchPurpose.Read], _runner.Purposes);

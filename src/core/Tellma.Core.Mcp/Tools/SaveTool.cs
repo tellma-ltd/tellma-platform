@@ -52,7 +52,7 @@ namespace Tellma.Core.Mcp.Tools
             // --- The stack and the refusals no service call makes: agents' exposure, sensitivity, the tenant's state ---
             StackDescriptor stack = services.GetRequiredService<McpEntities>()
                 .RequireWritable(arguments.RequiredString(EntityArgument), EntityArgument, StackOperations.Save, McpToolNames.Save);
-            WriteGates.EnsureNotSensitive(services, stack.Resource, AccessActions.Save);
+            WriteGates.EnsureWriteNotSensitive(services, stack.Resource, AccessActions.Save);
             WriteGates.EnsureTenantWritable(services, allowWhenReadOnly: false);
 
             // --- The records, within the call's and the stack's limits ---

@@ -468,7 +468,7 @@ namespace Tellma.Core.Crud.Save
             {
                 Model = _operation.Services.GetRequiredService<IEntityMetadataProvider>().All,
                 Drops = [.. _drops],
-                WithholdsModifierNames = !_operation.Reads.MeetsReadAssurance(CoreResources.User),
+                WithholdsModifierNames = !_operation.Reads.MayNameModifiers(),
             };
         }
 

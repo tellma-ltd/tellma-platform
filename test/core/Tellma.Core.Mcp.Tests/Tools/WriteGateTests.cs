@@ -75,6 +75,22 @@ namespace Tellma.Core.Mcp.Tests.Tools
         }
 
         [Theory]
+        [InlineData(McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.Dashboard","entities":[{"id":0}]}""")]
+        [InlineData(McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.Dashboard","entities":[{"id":5}]}""")]
+        [InlineData(McpToolNames.Delete, /*lang=json,strict*/ """{"entity":"core.Dashboard","ids":[1]}""")]
+        [InlineData(McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.Dashboard","action":"share","ids":[1],"input":{}}""")]
+        public async Task A_write_of_an_entity_whose_read_alone_is_sensitive_is_refused_as_a_web_app_operation_before_any_service_call(string tool, string arguments)
+        {
+            string refused = await RefusedAsync(1, tool, arguments);
+
+            // --- The refusal names the read, and no preview or token comes with it ---
+            using var problem = JsonDocument.Parse(refused);
+            Assert.Equal("sensitive-operation", problem.RootElement.GetProperty("code").GetString());
+            Assert.Equal("Read", problem.RootElement.GetProperty("arguments").GetProperty("action").GetString());
+            Assert.DoesNotContain("\"confirmation\"", refused, StringComparison.Ordinal);
+        }
+
+        [Theory]
         [InlineData(McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.OutgoingEmail","entities":[{"id":0}]}""")]
         [InlineData(McpToolNames.Delete, /*lang=json,strict*/ """{"entity":"core.OutgoingEmail","ids":[1]}""")]
         [InlineData(McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.OutgoingEmail","action":"retry","ids":[1]}""")]

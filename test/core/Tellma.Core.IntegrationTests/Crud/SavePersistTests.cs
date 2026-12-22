@@ -118,7 +118,7 @@ namespace Tellma.Core.IntegrationTests.Crud
         [Fact]
         public async Task A_row_another_caller_changes_or_deletes_before_the_commit_is_a_conflict_naming_its_modifier_or_not_found()
         {
-            (_, string subject) = await fixture.SeedCallerAsync((Parcels, AccessActions.Read, null), (Parcels, AccessActions.Save, null));
+            (_, string subject) = await fixture.SeedCallerAsync((Parcels, AccessActions.Read, null), (Parcels, AccessActions.Save, null), (CoreResources.User, AccessActions.Read, null));
             int id = await CreateParcelAsync(subject, "conflicted");
 
             // --- Changed on another connection between the two round trips: the stamp the payload echoes moved ---

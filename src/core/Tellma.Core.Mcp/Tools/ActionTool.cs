@@ -76,7 +76,15 @@ namespace Tellma.Core.Mcp.Tools
             WriteGates.EnsureAgentsMayWrite(stack, action);
             if (Securable(stack, action) is SecurableRef securable)
             {
-                WriteGates.EnsureNotSensitive(services, securable.Resource, securable.Action);
+                // An entity action reads the rows it targets; an API action asks for its own securable alone.
+                if (action is EntityActionDescriptor)
+                {
+                    WriteGates.EnsureWriteNotSensitive(services, securable.Resource, securable.Action);
+                }
+                else
+                {
+                    WriteGates.EnsureNotSensitive(services, securable.Resource, securable.Action);
+                }
             }
 
             if (action.Mutation)

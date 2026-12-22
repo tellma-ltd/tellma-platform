@@ -164,6 +164,22 @@ namespace Tellma.Core.Crud.Save
             return read.Decision;
         }
 
+        // Spec 0014 §4.3: a sensitive read asks for a recent, stronger sign-in, and a write meets it
+        // wherever it answers from the stored rows. Asked once, before anything is sent, so nothing
+        // asks after a commit; it is the bar the write's own sensitive securable asks for, so a session
+        // that met that one meets this.
+        /// <summary>Asks for the step-up a direct read of the stack asks for, when the write relies on its stored rows.</summary>
+        /// <param name="readsRows">Whether the write reads a stored row of the stack, or tells the caller of one.</param>
+        /// <exception cref="StepUpRequiredException">The stack's read is sensitive and the caller's sign-in is below the step-up bar.</exception>
+        /// <exception cref="IndividualRequiredException">The same, for a service account, which cannot step up.</exception>
+        protected void EnsureReadAssurance(bool readsRows)
+        {
+            if (readsRows && Services.Securables.Find(Resource, AccessActions.Read) is { IsSensitive: true })
+            {
+                EnsureStepUp();
+            }
+        }
+
         /// <summary>Asks for the step-up a direct read of a sensitive securable asks for, of every caller but the platform's own work.</summary>
         /// <exception cref="StepUpRequiredException">The caller's sign-in is below the step-up bar.</exception>
         /// <exception cref="IndividualRequiredException">The caller is a service account, which cannot step up.</exception>

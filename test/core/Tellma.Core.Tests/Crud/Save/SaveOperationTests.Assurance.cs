@@ -106,12 +106,18 @@ namespace Tellma.Core.Tests.Crud.Save
         // --- The modifier's name ---
 
         [Theory]
-        [InlineData(true, false, null)]
-        [InlineData(true, true, "Bea")]
-        [InlineData(false, false, "Bea")]
-        public async Task A_conflict_leaves_out_its_modifiers_name_below_the_assurance_reading_users_asks_for_on_either_path(bool sensitive, bool assured, string? named)
+        [InlineData(true, false, true, null)]
+        [InlineData(true, true, true, "Bea")]
+        [InlineData(false, false, true, "Bea")]
+        [InlineData(false, true, false, null)]
+        public async Task A_conflict_names_its_modifier_only_to_a_caller_who_may_read_users_on_either_path(bool sensitive, bool assured, bool granted, string? named)
         {
             Store(5);
+            if (!granted)
+            {
+                _rig.Grant([.. Grants(categories: null).Where(static grant => grant.Resource != CoreResources.User)]);
+            }
+
             if (sensitive)
             {
                 _ = _sensitiveReads.Add(CoreResources.User);

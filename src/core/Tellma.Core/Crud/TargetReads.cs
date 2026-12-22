@@ -9,6 +9,7 @@ using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
 using Tellma.Core.Queryex;
 using Tellma.Core.Tenancy;
+using Tellma.Core.Users;
 
 namespace Tellma.Core.Crud
 {
@@ -168,20 +169,32 @@ namespace Tellma.Core.Crud
             }
         }
 
+        // Spec 0015 §8: a name is display data a conflict may leave out, so a caller who may not read
+        // users is answered without it rather than refused or asked to step up; the id stays. Every
+        // member reads their own row with no permission at all (spec 0018 §3.2), which says nothing of
+        // anybody else's name, so that criterion alone does not count. A caller who made the change
+        // themselves is told so by the id.
         /// <summary>
-        ///     Whether the caller's session meets the assurance a direct read of a resource asks for:
-        ///     always when its read is not sensitive, and for the platform's own work. It judges the
-        ///     session alone, never the caller's grant.
+        ///     Whether a conflict may tell the caller the name of the user who last modified a row: they
+        ///     hold a read of the users, whatever its filter, beyond the one every member has of their
+        ///     own row, and their session meets the assurance that read asks for. Always so for the
+        ///     platform's own work.
         /// </summary>
-        /// <param name="resource">The resource.</param>
-        /// <returns>True when it does.</returns>
-        public bool MeetsReadAssurance(string resource)
+        /// <returns>True when it may; false too for a caller the scope has not connected.</returns>
+        public bool MayNameModifiers()
         {
-            ArgumentNullException.ThrowIfNull(resource);
+            // --- The grant, from the set the scope holds: the batch that found the conflict validated it ---
+            DateTimeOffset now = time.GetUtcNow();
+            if (securables.Find(CoreResources.User, AccessActions.Read) is not SecurableDescriptor read
+                || evaluator.HeldAccess() is not UserAccess access
+                || evaluator.DecideFrom(access, read, now).Grants.All(static grant => grant is BespokeAccessGrant { Reason: UserAccessCriteria.SelfReason }))
+            {
+                return false;
+            }
+
+            // --- The session's assurance ---
             RequestContext context = accessor.Current;
-            return context.IsSystem
-                || securables.Find(resource, AccessActions.Read) is not { IsSensitive: true }
-                || AssuranceCheck.IsMet(context, stepUp.Requirement, time.GetUtcNow());
+            return context.IsSystem || !read.IsSensitive || AssuranceCheck.IsMet(context, stepUp.Requirement, now);
         }
 
         /// <summary>Maps every child entity to the entity whose collection holds it.</summary>

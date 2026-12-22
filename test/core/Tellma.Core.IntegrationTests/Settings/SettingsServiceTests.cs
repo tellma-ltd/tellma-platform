@@ -139,12 +139,13 @@ namespace Tellma.Core.IntegrationTests.Settings
         }
 
         [Theory]
-        [InlineData(false, null)]
-        [InlineData(true, "Sara")]
-        public async Task A_settings_conflict_names_its_modifier_only_at_the_assurance_a_sensitive_users_read_asks_for(bool assured, string? named)
+        [InlineData(true, false, null)]
+        [InlineData(true, true, "Sara")]
+        [InlineData(false, true, null)]
+        public async Task A_settings_conflict_names_its_modifier_only_to_a_caller_who_may_read_users_at_the_assurance_that_read_asks_for(bool readsUsers, bool assured, string? named)
         {
             await using ServiceProvider sensitive = fixture.CreateInstance(configure: static services => services.AddSingleton<ISecurableContributor>(new SensitiveUsers()));
-            string admin = await AdminAsync();
+            string admin = readsUsers ? await AdminAsync() : (await AdminWithIdAsync()).Subject;
             (int saraId, _) = await fixture.Connect.SeedCallerAsync("Sara");
             SettingsSaveResult first = await InvokeAsync<SettingsSaveResult>(admin, "save", Entries((SettingsSuiteKeys.Width.Name, "8", null)));
             long id = await EntryIdAsync(SettingsSuiteKeys.Width.Name);
@@ -695,6 +696,7 @@ namespace Tellma.Core.IntegrationTests.Settings
         {
             (_, string subject) = await fixture.SeedCallerAsync(
                 "Admin",
+                (CoreResources.User, AccessActions.Read),
                 (CoreResources.SettingsGeneral, AccessActions.Save),
                 (FxResource, AccessActions.Save),
                 (OpsResource, AccessActions.Save));

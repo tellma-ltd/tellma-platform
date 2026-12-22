@@ -321,27 +321,6 @@ namespace Tellma.Core.Tests.Crud.Writes
             Assert.Equal([$"Ids {ValidationCodes.FkInUse}"], Lines(several));
         }
 
-        [Theory]
-        [InlineData(true, false, null)]
-        [InlineData(true, true, "Bea")]
-        [InlineData(false, false, "Bea")]
-        public async Task A_conflict_of_a_delete_or_an_action_leaves_out_its_modifiers_name_below_the_assurance_reading_users_asks_for(bool sensitive, bool assured, string? named)
-        {
-            if (sensitive)
-            {
-                _ = _sensitiveReads.Add(CoreResources.User);
-            }
-
-            _rig.Assurance = assured ? _rig.Assurance : null;
-            FailPersist(new ConcurrencyConflictException([new ConflictRow(3, false, Stamp, 9, "Bea", null, null)], statementOrdinal: 1));
-
-            // --- The name alone is left out: neither operation asks for a step-up ---
-            ConcurrencyException deleting = await Assert.ThrowsAsync<ConcurrencyException>(() => LabelsAsync(labels => labels.DeleteByIdsAsync([3], null, Token)));
-            ConcurrencyException acting = await Assert.ThrowsAsync<ConcurrencyException>(() => LabelsAsync(labels => labels.DeactivateAsync([3], cancellationToken: Token)));
-
-            Assert.All([deleting, acting], refused => Assert.Equal((3L, 9, named), (Assert.Single(refused.Conflicts).Id, refused.Conflicts[0].ModifiedById, refused.Conflicts[0].ModifiedByName)));
-        }
-
         // --- A re-entered persist ---
 
         [Theory]
@@ -501,7 +480,7 @@ namespace Tellma.Core.Tests.Crud.Writes
             _rig.Grant(Grants(read, write));
         }
 
-        /// <summary>Every operation of every stack, under the filters given.</summary>
+        /// <summary>Every operation of every stack, under the filters given, and every user's read.</summary>
         /// <param name="read">The filter of every Read grant; every row when null.</param>
         /// <param name="write">The filter of every Delete grant and action grant; every row when null.</param>
         /// <returns>The grants.</returns>
@@ -509,6 +488,7 @@ namespace Tellma.Core.Tests.Crud.Writes
         {
             return
             [
+                (CoreResources.User, AccessActions.Read, null),
                 (PipelineWriteModel.Tickets, AccessActions.Read, read),
                 (PipelineWriteModel.Tickets, AccessActions.Delete, write),
                 (PipelineWriteModel.Tickets, AccessActions.Activate, write),

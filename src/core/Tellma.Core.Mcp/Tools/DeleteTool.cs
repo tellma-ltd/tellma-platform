@@ -54,7 +54,7 @@ namespace Tellma.Core.Mcp.Tools
             // --- The stack and the refusals no service call makes ---
             StackDescriptor stack = services.GetRequiredService<McpEntities>()
                 .RequireWritable(arguments.RequiredString(EntityArgument), EntityArgument, StackOperations.Delete, McpToolNames.Delete);
-            WriteGates.EnsureNotSensitive(services, stack.Resource, AccessActions.Delete);
+            WriteGates.EnsureWriteNotSensitive(services, stack.Resource, AccessActions.Delete);
             WriteGates.EnsureTenantWritable(services, allowWhenReadOnly: false);
 
             // --- The records, and their descendants on a tree alone ---

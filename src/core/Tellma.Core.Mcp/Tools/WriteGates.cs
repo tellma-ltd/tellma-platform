@@ -71,6 +71,34 @@ namespace Tellma.Core.Mcp.Tools
             return action.Mutation && (stack == McpExposure.ReadOnly || action.Mcp == McpExposure.ReadOnly);
         }
 
+        // Spec 0014 §4.3 and spec 0015 §9.1: a save, a delete and an entity action rely on the stored
+        // rows of their stack, so each asks for the assurance of the stack's read as well as its own.
+        /// <summary>
+        ///     Whether a write of an entity's rows belongs to the web app alone: its own securable is
+        ///     sensitive, or the entity's read is. The write tools refuse such a write, and the
+        ///     describer and the caller's matrix leave it out, by this one rule.
+        /// </summary>
+        /// <param name="securables">The securable registry.</param>
+        /// <param name="resource">The entity.</param>
+        /// <param name="action">The write's action: a save's, a delete's or an entity action's.</param>
+        /// <returns>True when no agent may run it.</returns>
+        public static bool IsSensitiveWrite(ISecurableRegistry securables, string resource, string action)
+        {
+            ArgumentNullException.ThrowIfNull(securables);
+            return securables.Find(resource, action) is { IsSensitive: true } || securables.Find(resource, AccessActions.Read) is { IsSensitive: true };
+        }
+
+        /// <summary>Refuses a write of an entity's rows that belongs to the web app alone, naming the sensitive securable.</summary>
+        /// <param name="services">The request's services.</param>
+        /// <param name="resource">The entity.</param>
+        /// <param name="action">The write's action: a save's, a delete's or an entity action's.</param>
+        /// <exception cref="McpProblemException">The write's securable, or the entity's read, is sensitive.</exception>
+        public static void EnsureWriteNotSensitive(IServiceProvider services, string resource, string action)
+        {
+            EnsureNotSensitive(services, resource, action);
+            EnsureNotSensitive(services, resource, AccessActions.Read);
+        }
+
         /// <summary>Refuses an operation whose securable is sensitive, which the web app alone serves.</summary>
         /// <param name="services">The request's services.</param>
         /// <param name="resource">The securable's resource.</param>

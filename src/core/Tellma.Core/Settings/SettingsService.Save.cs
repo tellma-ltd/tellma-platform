@@ -67,7 +67,7 @@ namespace Tellma.Core.Settings
                 RequestContext context = accessor.Current;
                 int tenantId = context.RequireTenant().Id;
                 IDataProtector? protector = protection is null ? null : SettingSecrets.For(protection, tenantId);
-                SettingsMerge merge = merger.Merge(patch, fields, typed, entries, protector, context.ContentLanguageIndex, reads.MeetsReadAssurance(CoreResources.User));
+                SettingsMerge merge = merger.Merge(patch, fields, typed, entries, protector, context.ContentLanguageIndex, reads.MayNameModifiers());
 
                 // --- Step 4: the persist and its closing reads; step 6's mirror after its commit ---
                 PersistVerdict.Ensure(context, mutation: true, allowWhenReadOnly: false, frames.Open);
@@ -363,7 +363,7 @@ namespace Tellma.Core.Settings
             // The runner may have refreshed the context: the modifier is named in the request's language.
             accessor.Current.ApplyCultures();
             int language = accessor.Current.ContentLanguageIndex;
-            bool namesModifiers = reads.MeetsReadAssurance(CoreResources.User);
+            bool namesModifiers = reads.MayNameModifiers();
             return failure switch
             {
                 ConcurrencyConflictException conflict => new ConcurrencyException(

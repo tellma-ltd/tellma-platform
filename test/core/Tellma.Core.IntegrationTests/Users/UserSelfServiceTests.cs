@@ -169,6 +169,7 @@ namespace Tellma.Core.IntegrationTests.Users
         public async Task A_stale_stamp_conflicts_naming_the_last_modifier_and_an_override_saves_over_it()
         {
             (int dee, string member) = await fixture.SeedCallerAsync("Dee");
+            await fixture.SeedMembershipAsync(dee, await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Read, null)));
             DateTimeOffset read = (await ProfileAsync(dee)).ModifiedAt;
             (int ann, string admin) = await fixture.SeedAdministratorAsync("Ann");
 
@@ -202,9 +203,10 @@ namespace Tellma.Core.IntegrationTests.Users
         }
 
         [Theory]
-        [InlineData(false, null)]
-        [InlineData(true, "Ann")]
-        public async Task A_stale_profile_edit_names_its_modifier_only_at_the_assurance_a_sensitive_users_read_asks_for(bool assured, string? named)
+        [InlineData(true, false, null)]
+        [InlineData(true, true, "Ann")]
+        [InlineData(false, true, null)]
+        public async Task A_stale_profile_edit_names_its_modifier_only_to_a_member_who_may_read_users_at_the_assurance_that_read_asks_for(bool readsUsers, bool assured, string? named)
         {
             await using ServiceProvider sensitive = fixture.CreateInstance(configure: services =>
             {
@@ -213,6 +215,11 @@ namespace Tellma.Core.IntegrationTests.Users
             });
             (int ann, _) = await fixture.SeedCallerAsync("Ann");
             (int dee, string member) = await fixture.SeedCallerAsync("Dee");
+            if (readsUsers)
+            {
+                await fixture.SeedMembershipAsync(dee, await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Read, null)));
+            }
+
             DateTimeOffset read = (await ProfileAsync(dee)).ModifiedAt;
             await fixture.ExecuteAsync(ConnectDatabase.TenantA, Invariant($"UPDATE [core].[Users] SET [ModifiedAt] = DATEADD(SECOND, 5, [ModifiedAt]), [ModifiedById] = {ann} WHERE [Id] = {dee};"));
 

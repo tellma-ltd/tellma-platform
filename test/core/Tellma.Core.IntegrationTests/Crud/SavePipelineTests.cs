@@ -79,7 +79,7 @@ namespace Tellma.Core.IntegrationTests.Crud
         [Fact]
         public async Task A_unique_value_another_row_holds_is_refused_as_the_collation_meets_it_and_a_stale_stamp_names_its_modifier()
         {
-            (_, string subject) = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null), (Widgets, AccessActions.Save, null));
+            (_, string subject) = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null), (Widgets, AccessActions.Save, null), (CoreResources.User, AccessActions.Read, null));
 
             // --- Widget 1's code and widget 2's subject, in another case ---
             await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))

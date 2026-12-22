@@ -90,7 +90,8 @@ The reserved names of `McpToolNames` are not served yet. A distribution's tool m
   and `tellma_describe` flags exactly those actions as not served over MCP; a hidden stack or
   action is answered as an unknown one. A sensitive operation (a user's save, invite or credentials, a role's save, the
   general settings, a schedule's save) answers `sensitive-operation`: it is the web app's alone,
-  whatever the caller's grants. A read-only or frozen tenant refuses every write but an action
+  whatever the caller's grants. So does every save, delete and entity action of an entity whose
+  read is sensitive, since each relies on its stored rows. A read-only or frozen tenant refuses every write but an action
   allowed there, as the web surface does.
 - **Confirmations.** A delete, a destructive action, or a call that raises a warning returns a
   `confirmation` token, valid for `ConfirmationLifetime`, with a preview (the records' names and

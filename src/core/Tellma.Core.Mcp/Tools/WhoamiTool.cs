@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Caching;
+using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Tenancy;
@@ -149,7 +150,7 @@ namespace Tellma.Core.Mcp.Tools
             {
                 if (!decision.IsAllowed
                     || entities.Find(decision.Resource) is not McpEntity entity
-                    || securables.Find(decision.Resource, decision.Action) is { IsSensitive: true })
+                    || IsRefused(entity, decision, securables))
                 {
                     continue;
                 }
@@ -180,6 +181,23 @@ namespace Tellma.Core.Mcp.Tools
             }
 
             return matrix;
+        }
+
+        /// <summary>
+        ///     Whether every tool refuses what a grant admits as the web app's alone: its own securable
+        ///     is sensitive, or its entity's read is and no API action the agents may see runs under
+        ///     it, since an API action asks for its own securable alone.
+        /// </summary>
+        /// <param name="entity">The entity.</param>
+        /// <param name="decision">The grant's decision.</param>
+        /// <param name="securables">The securable registry.</param>
+        /// <returns>True when none serves it.</returns>
+        private static bool IsRefused(McpEntity entity, AccessDecision decision, ISecurableRegistry securables)
+        {
+            SecurableRef pair = new(decision.Resource, decision.Action);
+            return securables.Find(pair.Resource, pair.Action) is { IsSensitive: true }
+                || (WriteGates.IsSensitiveWrite(securables, pair.Resource, pair.Action)
+                    && entity.Stack?.Actions.Any(action => action is ApiActionDescriptor { Mcp: not McpExposure.Hidden } api && api.Securable == pair) is not true);
         }
 
         /// <summary>Builds the output schema: the result's shape as the wire's JSON writes it.</summary>

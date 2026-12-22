@@ -408,7 +408,8 @@ namespace Tellma.Core.Mcp.Describe
                 }
 
                 // --- The operations a caller may be granted, the sensitive ones left out ---
-                _ = text.Append("- Operations: ").AppendJoin(", ", Operations(stack)).Append('\n');
+                List<string> operations = Operations(stack);
+                _ = text.Append("- Operations: ").AppendJoin(", ", operations.Count > 0 ? operations : ["none"]).Append('\n');
                 if (stack.Capabilities.Count > 0)
                 {
                     _ = text.Append("- Capabilities: ").AppendJoin(", ", stack.Capabilities.Order(StringComparer.Ordinal)).Append('\n');
@@ -433,7 +434,7 @@ namespace Tellma.Core.Mcp.Describe
             }
         }
 
-        /// <summary>The standard operations a stack serves, each by the tool that runs it, the sensitive ones left out.</summary>
+        /// <summary>The standard operations a stack serves, each by the tool that runs it, the sensitive ones left out: every one when the stack's read is sensitive, since each reads its rows.</summary>
         /// <param name="stack">The stack.</param>
         /// <returns>The operations.</returns>
         private List<string> Operations(StackDescriptor stack)
@@ -446,7 +447,7 @@ namespace Tellma.Core.Mcp.Describe
                 (StackOperations.Delete, "delete", AccessActions.Delete),
             ];
             return [.. standard
-                .Where(operation => stack.Operations.HasFlag(operation.Operation) && !IsSensitive(stack.Resource, operation.Action))
+                .Where(operation => stack.Operations.HasFlag(operation.Operation) && !WriteGates.IsSensitiveWrite(_securables, stack.Resource, operation.Action))
                 .Select(static operation => operation.Name)];
         }
 
@@ -540,7 +541,7 @@ namespace Tellma.Core.Mcp.Describe
             }
         }
 
-        /// <summary>Whether an action's securable is sensitive, so no agent may be told of it.</summary>
+        /// <summary>Whether an action's securable, or the read of the rows an entity action targets, is sensitive, so no agent may be told of it.</summary>
         /// <param name="resource">The entity's name.</param>
         /// <param name="action">The action.</param>
         /// <returns>True when it is.</returns>
@@ -548,19 +549,10 @@ namespace Tellma.Core.Mcp.Describe
         {
             return action switch
             {
-                EntityActionDescriptor described => IsSensitive(resource, described.Action),
-                ApiActionDescriptor { Securable: SecurableRef securable } => IsSensitive(securable.Resource, securable.Action),
+                EntityActionDescriptor described => WriteGates.IsSensitiveWrite(_securables, resource, described.Action),
+                ApiActionDescriptor { Securable: SecurableRef securable } => _securables.Find(securable.Resource, securable.Action) is { IsSensitive: true },
                 _ => false,
             };
-        }
-
-        /// <summary>Whether a securable is sensitive.</summary>
-        /// <param name="resource">The resource.</param>
-        /// <param name="action">The action.</param>
-        /// <returns>True when it is.</returns>
-        private bool IsSensitive(string resource, string action)
-        {
-            return _securables.Find(resource, action) is { IsSensitive: true };
         }
     }
 }

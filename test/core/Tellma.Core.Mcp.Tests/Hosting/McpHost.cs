@@ -10,6 +10,7 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Server;
 using System.ComponentModel;
 using System.Globalization;
+using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.AspNetCore;
@@ -21,8 +22,8 @@ namespace Tellma.Core.Mcp.Tests.Hosting
     /// <summary>
     ///     The web test host with the tenant MCP server composed, over tenant 1 of the in-memory
     ///     catalog and a read-only tenant 2, the scripted user connection and the test issuer, with a distribution tool type
-    ///     whose tools fail on purpose, a probe on the public API's surface, and a door that is slow for
-    ///     one member. Started once per class.
+    ///     whose tools fail on purpose, a probe on the public API's surface, a door that is slow for
+    ///     one member, and dashboards whose read alone is sensitive. Started once per class.
     /// </summary>
     public sealed class McpHost : IAsyncLifetime
     {
@@ -115,6 +116,7 @@ namespace Tellma.Core.Mcp.Tests.Hosting
                 {
                     _ = tellma.AddMcp(static mcp => mcp.ToolTypes.Add(typeof(FaultyTools)));
                     _ = tellma.Services.AddScoped<IRequestContextInitializer, ColdDoorInitializer>();
+                    _ = tellma.Services.AddSingleton<ISecurableContributor, SensitiveDashboards>();
                 };
                 options.Map = static (app, endpoints) =>
                 {
@@ -129,6 +131,17 @@ namespace Tellma.Core.Mcp.Tests.Hosting
             if (_host is not null)
             {
                 await _host.DisposeAsync();
+            }
+        }
+
+        /// <summary>Marks the read of the dashboards sensitive, and none of their writes.</summary>
+        private sealed class SensitiveDashboards : ISecurableContributor
+        {
+            /// <inheritdoc />
+            public void Contribute(SecurableRegistryBuilder builder)
+            {
+                ArgumentNullException.ThrowIfNull(builder);
+                _ = builder.MarkSensitive(CoreResources.Dashboard, AccessActions.Read);
             }
         }
 

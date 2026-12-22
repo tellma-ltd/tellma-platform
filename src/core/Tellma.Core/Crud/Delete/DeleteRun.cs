@@ -157,7 +157,8 @@ namespace Tellma.Core.Crud.Delete
         /// <returns>The rows deleted.</returns>
         public async Task<AffectedResult> ByIdsAsync(IReadOnlyList<TKey> ids, IReadOnlyList<DateTimeOffset?>? expectedStamps)
         {
-            // --- The ceilings, then the type-level grant, then the stamps, before any round trip ---
+            // --- The ceilings, then the type-level grant and the assurance of the rows the delete reads,
+            // then the stamps, before any round trip ---
             _shape = DeleteShape.ByIds;
             CheckIds(ids);
             if (expectedStamps is not null && expectedStamps.Count != ids.Count)
@@ -177,6 +178,7 @@ namespace Tellma.Core.Crud.Delete
             }
 
             _ = await Services.Evaluator.RequireAsync(Resource, AccessActions.Delete, _cancellationToken).ConfigureAwait(false);
+            EnsureReadAssurance(ids.Count > 0);
             if (expectedStamps is not null)
             {
                 RequireStamps(expectedStamps);
@@ -212,6 +214,7 @@ namespace Tellma.Core.Crud.Delete
             _shape = DeleteShape.WithDescendants;
             CheckIds(ids);
             _ = await Services.Evaluator.RequireAsync(Resource, AccessActions.Delete, _cancellationToken).ConfigureAwait(false);
+            EnsureReadAssurance(ids.Count > 0);
             _ids = DistinctIds(ids);
             if (_ids.Length == 0)
             {
@@ -247,6 +250,9 @@ namespace Tellma.Core.Crud.Delete
             }
 
             AccessDecision decision = await Services.Evaluator.RequireAsync(Resource, AccessActions.Delete, _cancellationToken).ConfigureAwait(false);
+
+            // The rows a filter matches, and how many they are, tell of the stored rows whichever they are.
+            EnsureReadAssurance(readsRows: true);
 
             // --- The filter's parameters and the compilation, so a caller's mistake is refused before any round trip ---
             _filter = request.Filter;

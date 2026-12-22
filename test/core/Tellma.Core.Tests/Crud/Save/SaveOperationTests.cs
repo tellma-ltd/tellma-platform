@@ -1066,7 +1066,7 @@ namespace Tellma.Core.Tests.Crud.Save
 
         // --- Helpers ---
 
-        /// <summary>Grants the caller the documents and the nodes, and reading the categories.</summary>
+        /// <summary>Grants the caller the documents and the nodes, and reading the categories and the users.</summary>
         /// <param name="categories">The filter of the categories' read; every category when null.</param>
         /// <param name="read">The filter of the documents' read; every document when null.</param>
         /// <param name="save">The filter of the documents' save; every document when null.</param>
@@ -1075,7 +1075,7 @@ namespace Tellma.Core.Tests.Crud.Save
             _rig.Grant(Grants(categories, read, save));
         }
 
-        /// <summary>The documents and the nodes, and reading the categories.</summary>
+        /// <summary>The documents and the nodes, and reading the categories and the users.</summary>
         /// <param name="categories">The filter of the categories' read; every category when null.</param>
         /// <param name="read">The filter of the documents' read; every document when null.</param>
         /// <param name="save">The filter of the documents' save; every document when null.</param>
@@ -1084,6 +1084,7 @@ namespace Tellma.Core.Tests.Crud.Save
         {
             return
             [
+                (CoreResources.User, AccessActions.Read, null),
                 (PipelineSaveModel.Documents, AccessActions.Read, read),
                 (PipelineSaveModel.Documents, AccessActions.Save, save),
                 (PipelineSaveModel.Categories, AccessActions.Read, categories),

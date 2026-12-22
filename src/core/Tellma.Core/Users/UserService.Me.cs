@@ -103,9 +103,9 @@ namespace Tellma.Core.Users
             // --- A stale stamp conflicts before anything is enlisted, unless the caller overrides it ---
             if (request.Concurrency != ConcurrencyMode.Override && request.ModifiedAt != stored.ModifiedAt)
             {
-                // The row is the caller's own, but its last modifier may be another user, whose name a
-                // direct read shows only at the assurance the users' read asks for.
-                bool named = _dependencies.Reads.MeetsReadAssurance(CoreResources.User);
+                // The row is the caller's own, but its last modifier may be another user, whose name
+                // only a caller who may read users is told.
+                bool named = _dependencies.Reads.MayNameModifiers();
                 throw Conflict(stored, named ? modifier!.Value : null, _dependencies.Accessor.Current.ContentLanguageIndex);
             }
 

@@ -582,11 +582,14 @@ namespace Tellma.Core.Testing.Crud
             return method is not null && method.GetBaseDefinition().DeclaringType != method.DeclaringType;
         }
 
-        /// <summary>The caller every write of the case's own rows runs as: every securable of the stack, unfiltered.</summary>
+        /// <summary>
+        ///     The caller every write of the case's own rows runs as: every securable of the stack,
+        ///     unfiltered, and the users' read, without which a conflict names no modifier.
+        /// </summary>
         /// <returns>The caller.</returns>
         private async Task<StackConformanceCaller> WriterAsync()
         {
-            return _writer ??= await CallerAsync();
+            return _writer ??= await CallerAsync(readsUsers: true);
         }
 
         /// <summary>
@@ -596,8 +599,9 @@ namespace Tellma.Core.Testing.Crud
         /// </summary>
         /// <param name="filter">The filter of each grant of the stack whose securable takes one; null for none.</param>
         /// <param name="none">Whether the caller holds none of the stack's own securables, its surfaces' reads included.</param>
+        /// <param name="readsUsers">Whether the caller reads the users too, whatever the stack.</param>
         /// <returns>The caller.</returns>
-        private Task<StackConformanceCaller> CallerAsync(string? filter = null, bool none = false)
+        private Task<StackConformanceCaller> CallerAsync(string? filter = null, bool none = false, bool readsUsers = false)
         {
             List<StackGrant> grants = [];
             if (!none)
@@ -607,6 +611,11 @@ namespace Tellma.Core.Testing.Crud
             }
 
             grants.AddRange(AdditionalGrants);
+            if (readsUsers && !grants.Exists(static grant => grant is { Resource: CoreResources.User, Action: AccessActions.Read, Filter: null }))
+            {
+                grants.Add(new StackGrant(CoreResources.User, AccessActions.Read));
+            }
+
             return Harness.SeedCallerAsync(grants, Token);
         }
 

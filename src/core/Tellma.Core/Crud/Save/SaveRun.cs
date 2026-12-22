@@ -147,23 +147,6 @@ namespace Tellma.Core.Crud.Save
             ? _frame ?? throw new InvalidOperationException("The save's frame opens before its participants run.")
             : Frame;
 
-        // Spec 0014 §4.3: a sensitive read asks for a recent, stronger sign-in, and a save meets it
-        // wherever it answers from the stored rows: an update's before image, whose write-once values
-        // and stamp its refusals tell, and the rows it returns. Asked here, once, before anything is
-        // sent, so nothing asks after a commit; it is the bar a sensitive Save asks for, so a session
-        // that met that one meets this. A create that returns no row reads none of the stack's.
-        /// <summary>Asks for the step-up a direct read of the stack asks for, when the save updates a stored row or returns the rows it saved.</summary>
-        /// <exception cref="StepUpRequiredException">The stack's read is sensitive and the caller's sign-in is below the step-up bar.</exception>
-        /// <exception cref="IndividualRequiredException">The same, for a service account, which cannot step up.</exception>
-        private void EnsureReadAssurance()
-        {
-            if (_operation.Securables.Find(_stack.Resource, AccessActions.Read) is { IsSensitive: true }
-                && (_options.ReturnEntities || _entities.Any(entity => PayloadRows.KeyOf(_root, entity) > 0)))
-            {
-                EnsureStepUp();
-            }
-        }
-
         /// <summary>Runs the save.</summary>
         /// <returns>The saved rows' ids, and the rows when asked for.</returns>
         public async Task<EntitiesResult<TEntity>> RunAsync()
@@ -179,7 +162,10 @@ namespace Tellma.Core.Crud.Save
             // read-back's extras admitted before any round trip ---
             _ = await _operation.Evaluator.RequireAsync(_stack.Resource, AccessActions.Save, _cancellationToken).ConfigureAwait(false);
             await NoteAccessAsync(_cancellationToken).ConfigureAwait(false);
-            EnsureReadAssurance();
+
+            // An update's refusals tell its before image's write-once values and stamp; a create that
+            // returns no row reads none of the stack's.
+            EnsureReadAssurance(_options.ReturnEntities || _entities.Any(entity => PayloadRows.KeyOf(_root, entity) > 0));
             if (_options.ReturnEntities)
             {
                 DetailsPlanner.Admit(_stack, _options.Details);

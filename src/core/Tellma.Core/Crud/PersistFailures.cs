@@ -393,8 +393,8 @@ namespace Tellma.Core.Crud
         public IReadOnlyList<DroppedRows> Drops { get; init; } = [];
 
         /// <summary>
-        ///     Whether a conflict names no modifier, because the caller's session is below the assurance
-        ///     a direct read of the users asks for; false by default.
+        ///     Whether a conflict names no modifier, because the caller has no permission to read
+        ///     users or their session is below the assurance that read asks for; false by default.
         /// </summary>
         public bool WithholdsModifierNames { get; init; }
 

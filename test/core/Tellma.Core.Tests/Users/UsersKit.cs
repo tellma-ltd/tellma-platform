@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
@@ -73,8 +74,10 @@ namespace Tellma.Core.Tests.Users
         /// <param name="senders">The notification channel senders the host registers; null for none.</param>
         public UsersKit(IGuardedBatchRunner? runner = null, IOpenWriteHost? openWrites = null, IReadOnlyList<INotificationChannel>? senders = null)
         {
+            // One connection for the service and for what the scope resolves, as a request has.
+            Harness = new BatchHarness(configure: services => services.Replace(ServiceDescriptor.Scoped<IScopeConnection>(_ => Connection)));
             _scope = Harness.Services.CreateAsyncScope();
-            ServiceCollection services = new();
+            ServiceCollection services = [];
             _ = services.AddSingleton<ISessionTerminationListener>(Listener);
             foreach (INotificationChannel sender in senders ?? [])
             {
@@ -128,7 +131,7 @@ namespace Tellma.Core.Tests.Users
         }
 
         /// <summary>The default composition's batches, whose connection refuses.</summary>
-        public BatchHarness Harness { get; } = new();
+        public BatchHarness Harness { get; }
 
         /// <summary>The scripted identity server.</summary>
         public ScriptedIdentityClient Identity { get; } = new();
@@ -289,14 +292,20 @@ namespace Tellma.Core.Tests.Users
         /// </summary>
         internal sealed class CallerConnection : IScopeConnection
         {
+            /// <summary>The caller's preferences tag.</summary>
+            private static readonly Guid PreferencesTag = Guid.NewGuid();
+
+            /// <summary>The caller's set, which a test may replace; the system set, which holds everything, by default.</summary>
+            public UserAccess Access { get; set; } = UserAccess.System;
+
             /// <inheritdoc />
-            public ConnectedUser? Current { get; } = new(
+            public ConnectedUser? Current => new(
                 CallerId,
                 UserKind.Individual,
                 UserState.Joined,
                 new UserProfile("Caller", "المتصل", null, null, null, null, null, null, null, null, null, null, null, null, Now),
-                Guid.NewGuid(),
-                UserAccess.System,
+                PreferencesTag,
+                Access,
                 new Dictionary<string, Guid>(StringComparer.Ordinal),
                 null);
 

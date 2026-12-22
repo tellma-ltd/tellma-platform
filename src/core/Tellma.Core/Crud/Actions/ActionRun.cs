@@ -110,7 +110,8 @@ namespace Tellma.Core.Crud.Actions
         /// <returns>The method's own result, or the target ids and, when asked, the rows read back.</returns>
         public async Task<object?> RunAsync()
         {
-            // --- Before any round trip: the ceiling, the type-level grant, the arguments ---
+            // --- Before any round trip: the ceiling, the type-level grant, the assurance of the rows the
+            // action reads, the arguments ---
             if (_sent.Count > _stack.Limits.MaxIds)
             {
                 throw new LimitExceededException(LimitNames.MaxIds, _sent.Count, _stack.Limits.MaxIds);
@@ -118,6 +119,7 @@ namespace Tellma.Core.Crud.Actions
 
             _ = await Services.Evaluator.RequireAsync(Resource, _descriptor.Action, _cancellationToken).ConfigureAwait(false);
             await NoteAccessAsync(_cancellationToken).ConfigureAwait(false);
+            EnsureReadAssurance(_ids.Length > 0);
             _arguments = Arguments();
             if (_options.ReturnEntities && !OwnResult)
             {
