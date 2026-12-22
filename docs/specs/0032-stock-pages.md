@@ -312,7 +312,8 @@ export class TmUserFields { protected readonly d = injectTmDetails<TmEntityType<
     `tm-date-time-field`; both fields read the display zone and always show its label;
   - a commit writes `startsAt` and `endsAt` only: Permanent writes both `null`, "Now" the commit
     instant cut to the minute, and a duration the start plus that duration. A stored window
-    reopens as Custom;
+    reopens with its start as a date and time, and its end as the duration that separates the
+    two when the editor offers it, else as Custom; either writes the window back unchanged;
   - the column is keyed `endsAt`. The pane commits both members as one `grid.applyTransaction` of
     two `TmCellEdit`s, one undo step (spec 0004 §11), and cancels its own cell commit. Paste and
     Delete on the cell write `endsAt`, as on any cell.
