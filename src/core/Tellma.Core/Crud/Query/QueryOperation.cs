@@ -296,7 +296,7 @@ namespace Tellma.Core.Crud.Query
         /// <param name="user">The connected user the batch is composed under.</param>
         /// <param name="batch">The batch.</param>
         /// <returns>The row read's handle, and whether the caller's clauses read a localized field.</returns>
-        /// <exception cref="Abstractions.Tenancy.StepUpRequiredException">A path reads a sensitive entity beyond its projection below the step-up bar.</exception>
+        /// <exception cref="StepUpRequiredException">A path reads a sensitive entity beyond its projection below the step-up bar.</exception>
         private (BatchResult<RowPage> Page, bool Localized) Compose(
             QuerySurface surface,
             QueryShape shape,

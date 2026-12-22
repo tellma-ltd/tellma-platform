@@ -9,8 +9,8 @@ using System.Text;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Validation;
-using Tellma.Core.Crud.Validation;
 using Tellma.Core.Crud.Save;
+using Tellma.Core.Crud.Validation;
 
 namespace Tellma.Core.Excel
 {

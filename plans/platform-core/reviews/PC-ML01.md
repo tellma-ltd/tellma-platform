@@ -944,3 +944,31 @@ All eight are fixed, in one commit of their own.
   `ar`. The importer reads both forms, as before.
 - **S2-7.** Fixed, with the two fake searches.
 - **S2-8.** Fixed, and four more of the same: `LocalizedText.Names`, `MultilingualGroup`, `ActionArguments.SlotsOf` and `AcmeSampleDataStep`.
+
+## Stages 3 to 5: implementer notes
+
+Commits: `c573d1a62` (stage 3), the path picker's and `7d7e5a7e7` (stage 4), `c50db1972` (stage 5). Merges: `6cdf655c6` (the specs) and `9a9014bd3`
+(PC-HT03 and PC-FB47).
+
+### What decides the language, and what must not
+
+- **One slot per batch.** `ContentSlots` is the only rule: the flow's localization scope, else the request, slot 1 with no reader. Queries, reports and the
+  Excel codec take it from there. The codec's own rule, from the culture's name, is gone.
+- **Access never reads the language.** A stored criterion is compiled as `LanguageNeutral`: reading `Name` is refused when a role is saved, and one
+  that is in the database already grants nothing. A C# criterion is refused the same way.
+- **What the caller wrote may.** The answer then says `localized`, and only then does the client read again on a language switch.
+
+### Examine hardest
+
+1. `LocalizedNameTests.A_caller_reads_exports_reports_and_deletes_the_same_rows_in_every_language`: whether an operation is missing from it.
+2. `tm-report-host.ts`: the slot of a result is kept in a `WeakMap` by the result object. A result handed in by a caller that no host of the tab
+   ran is taken as one of the language it arrives in.
+3. `tm-search-host.ts` and `tm-search-return.ts`: an answer that lands after the switch, a prefilled answer and a remembered page, each read under
+   the other slot.
+4. `DisplayColumns.AddAnchor`: one term, `Name`, where it read two slots and folded them. A blank text in slot 2 would now show blank; every write
+   stores a blank slot as null, the caller's own profile included, since `me/save` runs the save pipeline.
+
+### Issue 72 item 40
+
+The server followed `SearchKind` already. The cached picker search did for the match, but searched every natural key, declared searchable or not. It now
+searches what the server does.

@@ -20,11 +20,11 @@ namespace Tellma.Core.Tests.Api
     public sealed class LocalizedMembersTests
     {
         [Theory]
-        [InlineData("""{"name":"Board","code":"B-1"}""", "name")]
-        [InlineData("""{"Name":"Board"}""", "Name")]
-        [InlineData("""{"name":null}""", "name")]
-        [InlineData("""{"name1":"Board","name":{"en":"Board"}}""", "name")]
-        [InlineData("""{"name1":"Board","parts":[{"title1":"Leg"},{"title":"Top"}]}""", "title", "parts[1].title")]
+        [InlineData(/*lang=json,strict*/ """{"name":"Board","code":"B-1"}""", "name")]
+        [InlineData(/*lang=json,strict*/ """{"Name":"Board"}""", "Name")]
+        [InlineData(/*lang=json,strict*/ """{"name":null}""", "name")]
+        [InlineData(/*lang=json,strict*/ """{"name1":"Board","name":{"en":"Board"}}""", "name")]
+        [InlineData(/*lang=json,strict*/ """{"name1":"Board","parts":[{"title1":"Leg"},{"title":"Top"}]}""", "title", "parts[1].title")]
         public void A_groups_own_name_is_refused_at_its_path(string json, string member, string? path = null)
         {
             LocalizedMemberException refused = Assert.Throws<LocalizedMemberException>(() => JsonSerializer.Deserialize<Board>(json, LocalizedMembers.PayloadOptions));

@@ -2172,6 +2172,7 @@ export interface TmReportResult {
     readonly executedAt: string;
     readonly id?: number;
     readonly kind: TmReportKind;
+    readonly localized?: boolean;
     readonly root?: string;
     readonly table?: TmReportTable;
     readonly title?: string;
@@ -2398,6 +2399,7 @@ export interface TmSearchSnapshot {
         readonly ancestors?: TmQueryRowSet;
         readonly total: number | null;
         readonly capped: boolean;
+        readonly slot?: number;
     } | null;
     readonly scroll?: number;
     readonly selection: readonly TmId[];
