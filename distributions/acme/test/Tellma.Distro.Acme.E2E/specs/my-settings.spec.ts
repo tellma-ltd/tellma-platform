@@ -297,7 +297,7 @@ test.describe('my settings', () => {
     await page.goto('/1/me/profile');
     await landed(page);
     const opened = page.context().waitForEvent('page');
-    await page.locator('a.tm-me-hub__link[target="_blank"]').click();
+    await page.locator('a.tm-section-nav__link[target="_blank"]').click();
     const account = await opened;
     await account.waitForLoadState();
     expect(new URL(account.url()).pathname).toMatch(/^\/id\//);

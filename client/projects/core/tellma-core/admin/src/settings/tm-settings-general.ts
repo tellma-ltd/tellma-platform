@@ -37,7 +37,7 @@ const POSITIONS: Readonly<Record<TmLanguageMember, string>> = {
 };
 
 /**
- * The General settings tab: the organization's names, the content
+ * The General settings' body: the organization's names, the content
  * languages with their change and removal confirmations, the calendars,
  * the time zone and the default formats, then the General keys by group.
  *
@@ -56,10 +56,12 @@ const POSITIONS: Readonly<Record<TmLanguageMember, string>> = {
     :host {
       display: flex;
       flex-direction: column;
-      gap: var(--space-4);
+      gap: 10px;
     }
 
+    /* The hint takes its card's full width, under the fields it speaks of, inside the card's padding. */
     .tm-settings-general__hint {
+      grid-column: 1 / -1;
       margin: 0;
       color: var(--text-secondary);
       font-size: var(--field-hint-font-size);
@@ -76,7 +78,7 @@ const POSITIONS: Readonly<Record<TmLanguageMember, string>> = {
       <tm-language-field path="PrimaryLanguage" scope="offered" />
       <tm-language-field path="SecondaryLanguage" scope="offered" [defaultLabel]="none()" />
       <tm-language-field path="TertiaryLanguage" scope="offered" [defaultLabel]="none()" />
-      <p class="tm-settings-general__hint" tmDetailsCardSection>{{ languagesHint() }}</p>
+      <p class="tm-settings-general__hint">{{ languagesHint() }}</p>
     </tm-details-card>
     <!-- The calendars; the second is optional -->
     <tm-details-card titleKey="tm.admin.settingsPage.calendars">

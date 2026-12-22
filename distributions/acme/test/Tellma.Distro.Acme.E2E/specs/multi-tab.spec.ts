@@ -14,7 +14,13 @@ import {
   median,
   test,
 } from '../support/acme';
-import { saveStepped, saveSteppingUp, shortenWindow, withPasskey } from '../support/admin';
+import {
+  permissionCell,
+  saveStepped,
+  saveSteppingUp,
+  shortenWindow,
+  withPasskey,
+} from '../support/admin';
 import {
   assignmentsSummary,
   attentionButton,
@@ -183,9 +189,11 @@ async function createAccessRole(
   await page.locator('[data-tm-field="Name"] input').first().fill(name);
 
   // --- The grant: the customers, on the placeholder row's Resource cell, then Create and edit ---
-  // Enter opens the cell's picker: the status column comes first.
+  // Enter opens the cell's picker.
   const permissions = page.locator('tm-role-permissions');
-  await permissions.locator('.tm-grid__row--placeholder [role="gridcell"]').nth(1).click();
+  await (
+    await permissionCell(permissions.locator('.tm-grid__row--placeholder'), 'resource')
+  ).click();
   await page.keyboard.press('Enter');
   await page
     .getByRole('option', { name: /^Customers/u })
@@ -193,13 +201,14 @@ async function createAccessRole(
     .click();
   const row = permissions.locator('[role="row"]').filter({ hasText: 'Customers' }).first();
   await expect(row).toBeVisible();
-  await row.locator('[role="gridcell"]').nth(2).click();
+  const action = await permissionCell(row, 'action');
+  await action.click();
   await page.keyboard.press('Enter');
   await page
     .getByRole('option', { name: /^Create and edit/u })
     .first()
     .click();
-  await expect(row.locator('[role="gridcell"]').nth(2)).toContainText('Create and edit');
+  await expect(action).toContainText('Create and edit');
 
   // --- Saved after the step-up; the page lands on the stored role ---
   expect((await saveSteppingUp(page, 'roles', 'en')).status()).toBe(200);

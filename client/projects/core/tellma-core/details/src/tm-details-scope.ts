@@ -67,7 +67,19 @@ export class TmDetailsScope {
   }
 }
 
-/** The nearest card or tab. Internal: the kit's cards and tabs provide it; fields, the settings page's among them, and inner scopes inject it. */
+/**
+ * Whether an element is on screen: rendered, and not in the hidden content
+ * a tab, a section or a collapsed card keeps. Internal: the fields answer
+ * whether they are shown with it.
+ *
+ * @param element - The element; `null` or `undefined` for one not rendered.
+ * @returns Whether it is.
+ */
+export function ɵtmElementShown(element: HTMLElement | null | undefined): boolean {
+  return element != null && element.closest('[inert]') === null && element.checkVisibility({ visibilityProperty: true });
+}
+
+/** The nearest card or tab. Internal: the kit's cards and tabs and the settings page's sections provide it; fields, the settings page's among them, and inner scopes inject it. */
 export const TM_DETAILS_SCOPE = new InjectionToken<TmDetailsScope>('TM_DETAILS_SCOPE');
 
 /**

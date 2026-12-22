@@ -20,7 +20,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { TM_SHELL_LAYOUT, TmBanners, TmLocalization, TmShell } from '@tellma/core';
+import { TM_SHELL_LAYOUT, TmBanners, TmLocalization, TmShell, ɵtmScrollReach } from '@tellma/core';
 import { TmBannerHost } from '@tellma/core/attention';
 
 // The shell frame (spec 0027 §5), which both shells render: the skip link,
@@ -136,23 +136,6 @@ export class TmShellRowsWriter {
     destroyRef.onDestroy(() => this.#frames.update((frames) => frames.filter((frame) => frame !== rows)));
   }
 }
-
-/** The elements the keyboard reaches with Tab, which make a scrolled region reachable through them. */
-const TABBABLE = [
-  'a[href]',
-  'area[href]',
-  'button:not([disabled])',
-  'input:not([disabled]):not([type="hidden"])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  'iframe',
-  'summary',
-  '[contenteditable=""]',
-  '[contenteditable="true"]',
-  '[tabindex]',
-]
-  .map((selector) => `${selector}:not([tabindex^="-"])`)
-  .join(', ');
 
 /**
  * The frame of both shells: a fixed-height grid in which only `main`
@@ -320,25 +303,7 @@ export class TmShellFrame {
     // WCAG 2.1.1: a scrolled region needs a way in from the keyboard. A page
     // whose content holds a control already gives one, so main stays out of
     // the tab order then; a page of text alone, or a skeleton, makes it one.
-    afterNextRender(() => {
-      const main = this.main().nativeElement;
-      const update = (): void => {
-        const scrolls = main.scrollHeight > main.clientHeight || main.scrollWidth > main.clientWidth;
-        const next = scrolls && main.querySelector(TABBABLE) === null ? 0 : -1;
-        if (main.tabIndex !== next) {
-          main.tabIndex = next;
-        }
-      };
-      const resized = new ResizeObserver(update);
-      resized.observe(main);
-      const changed = new MutationObserver(update);
-      changed.observe(main, { childList: true, subtree: true });
-      update();
-      destroyRef.onDestroy(() => {
-        resized.disconnect();
-        changed.disconnect();
-      });
-    });
+    afterNextRender(() => destroyRef.onDestroy(ɵtmScrollReach(this.main().nativeElement, -1)));
   }
 
   /**

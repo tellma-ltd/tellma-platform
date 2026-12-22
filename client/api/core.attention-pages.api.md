@@ -45,9 +45,10 @@ export class TmNotificationSettings {
     protected load(): void;
     protected retry(): void;
     protected readonly slot: Signal<ViewContainerRef>;
+    readonly statusLine: _angular_core.InputSignal<boolean>;
     readonly user: _angular_core.InputSignal<TmNotificationSettingsUser>;
     protected readonly views: Readonly<Record<"forbidden" | "not-found" | TmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
-    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmNotificationSettings, "tm-notification-settings", never, { "user": { "alias": "user"; "required": false; "isSignal": true; }; "headingLevel": { "alias": "headingLevel"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmNotificationSettings, "tm-notification-settings", never, { "user": { "alias": "user"; "required": false; "isSignal": true; }; "headingLevel": { "alias": "headingLevel"; "required": false; "isSignal": true; }; "statusLine": { "alias": "statusLine"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmNotificationSettings, never>;
 }
 

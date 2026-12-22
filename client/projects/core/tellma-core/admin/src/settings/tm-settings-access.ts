@@ -11,7 +11,7 @@ import { ɵTmClientMetadataStore, TmLaunchCache, TmPermissions, type TmSettingCa
 // take input when the user may save it and the tenant admits writes. The
 // typed row belongs to the General category, whose securable is the only
 // sensitive one. The keys and categories come from the Core chunk, which
-// the app holds before any page renders, so the tabs need no request.
+// the app holds before any page renders, so the nav needs no request.
 
 /** The General category's name. */
 export const TM_SETTINGS_GENERAL = 'general';
@@ -21,9 +21,9 @@ export const TM_SETTINGS_GENERAL_RESOURCE = 'core.Settings.General';
 
 /** What the settings page knows of the categories and keys, and of the user's grants on them. */
 export interface TmSettingsAccess {
-  /** Every category, in tab order. */
+  /** Every category, in the nav's order. */
   readonly all: Signal<readonly TmSettingCategoryMetadata[]>;
-  /** The categories the user may read, in tab order. */
+  /** The categories the user may read, in the nav's order. */
   readonly readable: Signal<readonly TmSettingCategoryMetadata[]>;
   /** Every key, by name, in registry order. */
   readonly keys: Signal<ReadonlyMap<string, TmSettingKeyMetadata>>;
@@ -51,7 +51,7 @@ export function tmSettingsAccess(): TmSettingsAccess {
   const permissions = inject(TmPermissions);
   const tenant = inject(TmLaunchCache).docs.tenant;
 
-  // The tabs in the order the metadata states, which the server numbers from General.
+  // The categories in the order the metadata states, which the server numbers from General.
   const all = computed(() => [...(metadata.current()?.settingCategories ?? [])].sort((a, b) => a.order - b.order));
   const readable = computed(() => all().filter((category) => permissions.can(category.resource, 'Read')()));
   const keys = computed(() => new Map((metadata.current()?.settingKeys ?? []).map((key) => [key.name, key])));

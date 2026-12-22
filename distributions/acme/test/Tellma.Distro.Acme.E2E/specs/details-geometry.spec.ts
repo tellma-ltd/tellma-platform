@@ -23,7 +23,9 @@ import { type Box, boxes } from '../support/shell';
 // The details page's stable layout (spec 0031 §5, §6, §8.4, §18): the title
 // row, the toolbar's trailing group, every field and the contacts grid keep
 // their boxes from the record's load through Edit, typing, adding a
-// contact, a failed Save, fixing the field and Cancel; and at 390, 768, 992
+// contact and Cancel, and a failed Save's summary, which takes a row of its
+// own over the band, moves what is under the header down by its height and
+// nothing else, until Cancel; and at 390, 768, 992
 // and 1440 px the invoice page fits the width, with its aside a column at
 // the inline end once the details band is 992 px wide (a container query, so
 // the shell's navigation counts) and a card after the main cards below it. The
@@ -47,8 +49,29 @@ async function held(
   expect(await boxes(page, HELD), state).toEqual(baseline);
 }
 
+/**
+ * The baseline as it stands under the error summary's row: the parts in the
+ * band are lower by the row's height, and the header's are where they were.
+ *
+ * @param page - The page, showing the summary.
+ * @param baseline - The boxes on load.
+ * @returns The boxes to expect.
+ */
+async function underSummary(
+  page: Page,
+  baseline: Readonly<Record<string, Box>>,
+): Promise<Readonly<Record<string, Box>>> {
+  const row = (await page.locator('.tm-details__strip').boundingBox())!;
+  return Object.fromEntries(
+    Object.entries(baseline).map(([part, box]) => [
+      part,
+      box.y >= Math.floor(row.y) ? { ...box, y: box.y + Math.round(row.height) } : box,
+    ]),
+  );
+}
+
 test.describe('details geometry', () => {
-  test('the title row, the trailing group, the fields and the grid hold still from load through Cancel', async ({
+  test("the title row, the trailing group, the fields and the grid hold still from load through Cancel, but for the error summary's row", async ({
     page,
     cast,
     lang,
@@ -86,14 +109,15 @@ test.describe('details geometry', () => {
     await name.fill('');
     await page.locator(DETAILS.save).click();
     await expect(page.locator('tm-details-summary')).toBeVisible();
-    await held(page, baseline, 'a failed Save');
+    const lowered = await underSummary(page, baseline);
+    await held(page, lowered, 'a failed Save');
 
     // --- The field fixed: the summary's item says so ---
     await name.fill(kept);
     await expect(page.locator('tm-details-summary .tm-details-summary__fixed')).toContainText(
       DETAILS_TEXT[lang].fixed,
     );
-    await held(page, baseline, 'fixing the field');
+    await held(page, lowered, 'fixing the field');
 
     // --- Cancel discards the edit ---
     await page.locator(DETAILS.cancel).click();

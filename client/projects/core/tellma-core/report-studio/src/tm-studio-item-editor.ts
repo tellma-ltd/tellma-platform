@@ -92,7 +92,7 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
     <!-- The label in each content slot; empty shows the field's own. -->
     @for (slot of state.slots(); track slot.slot) {
       <tm-form-field [label]="slot.symbol === '' ? text('item.label') : text('item.labelSlot', { language: slot.symbol })" size="sm">
-        <input tmInput [dir]="slot.dir" [value]="labelIn(slot.slot)" [placeholder]="placeholderIn(slot.slot)" (valueChange)="setLabel(slot.slot, $event)" />
+        <input tmInput [value]="labelIn(slot.slot)" [placeholder]="placeholderIn(slot.slot)" (valueChange)="setLabel(slot.slot, $event)" />
       </tm-form-field>
     }
 
@@ -194,7 +194,6 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
                       <input
                         tmInput
                         size="sm"
-                        [dir]="slot.dir"
                         [value]="choiceLabel(choice, slot.slot)"
                         [attr.aria-label]="slot.symbol === '' ? text('choices.label') : text('choices.labelSlot', { language: slot.symbol })"
                         (valueChange)="setChoiceLabel(index, slot.slot, $event)"

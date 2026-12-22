@@ -274,7 +274,7 @@ export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('Tm
                   }
                 </div>
               }
-              @for (cell of row.cells; track cell.colIndex) {
+              @for (cell of row.cells; track cell.columnId) {
                 <div
                   class="tm-grid__cell"
                   role="gridcell"

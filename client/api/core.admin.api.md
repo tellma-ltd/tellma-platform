@@ -6,6 +6,7 @@
 
 import { ActivatedRouteSnapshot } from '@angular/router';
 import { AfterViewInit } from '@angular/core';
+import * as _angular_core from '@angular/core';
 import { ApplicationConfig } from '@angular/core';
 import { ApplicationRef } from '@angular/core';
 import { CanActivateFn } from '@angular/router';
@@ -18,7 +19,6 @@ import { EnvironmentProviders } from '@angular/core';
 import { ErrorHandler } from '@angular/core';
 import { FieldTree } from '@angular/forms/signals';
 import { FlexibleOverlayPopoverLocation } from '@angular/cdk/overlay';
-import * as i0 from '@angular/core';
 import { InjectionToken } from '@angular/core';
 import { Injector } from '@angular/core';
 import { InputSignal } from '@angular/core';
@@ -27,6 +27,7 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { LogicFn } from '@angular/forms/signals';
 import * as lucide from 'lucide';
 import { ModelSignal } from '@angular/core';
+import { NgComponentOutlet } from '@angular/common';
 import { Observable } from 'rxjs';
 import { OnInit } from '@angular/core';
 import { PathKind } from '@angular/forms/signals';
@@ -52,10 +53,10 @@ export class TmAccessPage {
     readonly action: InputSignal<string | undefined>;
     readonly resource: InputSignal<string | undefined>;
     readonly tab: InputSignal<string | undefined>;
-    protected readonly title: i0.Signal<string>;
+    protected readonly title: _angular_core.Signal<string>;
     readonly user: InputSignal<string | undefined>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmAccessPage, "tm-access-page", never, { "tab": { "alias": "tab"; "required": false; "isSignal": true; }; "resource": { "alias": "resource"; "required": false; "isSignal": true; }; "action": { "alias": "action"; "required": false; "isSignal": true; }; "user": { "alias": "user"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmAccessPage, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmAccessPage, "tm-access-page", never, { "tab": { "alias": "tab"; "required": false; "isSignal": true; }; "resource": { "alias": "resource"; "required": false; "isSignal": true; }; "action": { "alias": "action"; "required": false; "isSignal": true; }; "user": { "alias": "user"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmAccessPage, never>;
 }
 
 // @public
@@ -65,8 +66,8 @@ export class TmCalendarField extends ɵTmLocaleField {
     protected readonly runs: Signal<TmLocaleRun[]>;
     readonly scope: InputSignal<TmCalendarScope>;
     protected textOfStored(value: string): string;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmCalendarField, "tm-calendar-field", never, { "scope": { "alias": "scope"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmCalendarField, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmCalendarField, "tm-calendar-field", never, { "scope": { "alias": "scope"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmCalendarField, never>;
 }
 
 // @public
@@ -82,35 +83,35 @@ export class TmDigitsField extends ɵTmLocaleField {
     readonly scope: InputSignal<TmRegionScope>;
     protected textOf(value: unknown): string | null;
     protected textOfStored(value: string): string;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmDigitsField, "tm-digits-field", never, { "scope": { "alias": "scope"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmDigitsField, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmDigitsField, "tm-digits-field", never, { "scope": { "alias": "scope"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmDigitsField, never>;
 }
 
 // @public
 export class TmEntityNameCell {
     readonly column: InputSignal<TmColumnPlan | undefined>;
-    protected readonly label: i0.Signal<string>;
+    protected readonly label: _angular_core.Signal<string>;
     readonly row: InputSignal<TmPlanRow>;
     readonly value: InputSignal<unknown>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmEntityNameCell, "tm-entity-name-cell", never, { "value": { "alias": "value"; "required": true; "isSignal": true; }; "row": { "alias": "row"; "required": true; "isSignal": true; }; "column": { "alias": "column"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmEntityNameCell, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmEntityNameCell, "tm-entity-name-cell", never, { "value": { "alias": "value"; "required": true; "isSignal": true; }; "row": { "alias": "row"; "required": true; "isSignal": true; }; "column": { "alias": "column"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmEntityNameCell, never>;
 }
 
 // @public
 export class TmJsonField {
     constructor();
     protected descriptorOf(property: unknown): TmValueDescriptor | null;
-    protected readonly expanded: i0.WritableSignal<boolean>;
+    protected readonly expanded: _angular_core.WritableSignal<boolean>;
     protected long(text: string): boolean;
     readonly path: InputSignal<string>;
     readonly readonly: InputSignalWithTransform<boolean, unknown>;
-    protected readonly showAll: i0.Signal<string>;
-    protected readonly showLess: i0.Signal<string>;
+    protected readonly showAll: _angular_core.Signal<string>;
+    protected readonly showLess: _angular_core.Signal<string>;
     readonly span: InputSignal<1 | 2 | undefined>;
     protected textField(field: FieldTree<unknown>): FieldTree<string>;
     protected textOf(value: unknown): string | null;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmJsonField, "tm-json-field", never, { "path": { "alias": "path"; "required": true; "isSignal": true; }; "span": { "alias": "span"; "required": false; "isSignal": true; }; "readonly": { "alias": "readonly"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmJsonField, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmJsonField, "tm-json-field", never, { "path": { "alias": "path"; "required": true; "isSignal": true; }; "span": { "alias": "span"; "required": false; "isSignal": true; }; "readonly": { "alias": "readonly"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmJsonField, never>;
 }
 
 // @public
@@ -120,8 +121,8 @@ export class TmLanguageField extends ɵTmLocaleField {
     protected readonly runs: Signal<TmLocaleRun[]>;
     readonly scope: InputSignal<TmLanguageScope>;
     protected textOfStored(value: string): string;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmLanguageField, "tm-language-field", never, { "scope": { "alias": "scope"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmLanguageField, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmLanguageField, "tm-language-field", never, { "scope": { "alias": "scope"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmLanguageField, never>;
 }
 
 // @public
@@ -131,38 +132,35 @@ export type TmLanguageScope = 'offered' | 'tenant';
 export class TmMeHub {
     constructor();
     protected readonly accountHref: Signal<string | null>;
-    protected readonly accountIcon: TmIconSource;
-    protected readonly captionId = "tm-me-hub-caption";
-    protected readonly chevronIcon: TmIconSource;
     protected readonly current: Signal<TmMeLink>;
-    protected readonly entitiesFailed: i0.WritableSignal<boolean>;
+    protected readonly entitiesFailed: _angular_core.WritableSignal<boolean>;
     protected readonly entitiesLoaded: Signal<boolean>;
-    protected readonly externalIcon: TmIconSource;
     protected readonly headerBand: Signal<boolean>;
     protected readonly hubTitle: Signal<string>;
     protected readonly layout: typeof TmMeProfileLayout;
     protected readonly links: Signal<readonly TmMeLink[]>;
     protected loadEntities(): void;
-    protected readonly menuItems: Signal<readonly TmMenuEntry[]>;
-    protected readonly notifications: i0.WritableSignal<Type<unknown> | null>;
-    protected readonly notificationsFailed: i0.WritableSignal<boolean>;
-    protected readonly section: i0.WritableSignal<TmMeSection>;
+    protected readonly navLinks: Signal<readonly TmSectionLink[]>;
+    protected readonly notifications: _angular_core.WritableSignal<Type<unknown> | null>;
+    protected readonly notificationsFailed: _angular_core.WritableSignal<boolean>;
+    protected readonly outlet: Signal<NgComponentOutlet<any> | undefined>;
+    protected readonly save: Signal<TmMeSaveStatus | null>;
+    protected readonly section: _angular_core.WritableSignal<TmMeSection>;
     protected readonly sectionTitle: Signal<string>;
     protected readonly source: i1.TmDetailsSource<_tellma_core.TmUserProfileView>;
     protected readonly tenant: TmMeTenant;
     protected text(key: string): string;
     protected readonly views: Readonly<Record<"forbidden" | "not-found" | _tellma_core.ɵTmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
-    protected readonly wide: Signal<boolean>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmMeHub, "tm-me-hub", never, {}, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmMeHub, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmMeHub, "tm-me-hub", never, {}, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmMeHub, never>;
 }
 
 // @public
 export class TmMeProfileLayout {
     constructor();
     protected readonly tenant: TmMeTenant;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmMeProfileLayout, "tm-me-profile-layout", never, {}, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmMeProfileLayout, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmMeProfileLayout, "tm-me-profile-layout", never, {}, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmMeProfileLayout, never>;
 }
 
 // @public
@@ -175,8 +173,8 @@ export class TmRegionField extends ɵTmLocaleField {
     protected readonly runs: Signal<TmLocaleRun[]>;
     readonly scope: InputSignal<TmRegionScope>;
     protected textOfStored(value: string): string;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmRegionField, "tm-region-field", never, { "scope": { "alias": "scope"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmRegionField, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmRegionField, "tm-region-field", never, { "scope": { "alias": "scope"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmRegionField, never>;
 }
 
 // @public
@@ -187,9 +185,9 @@ export class TmRoleDetails {
     constructor();
     protected readonly administrator = 1;
     protected readonly details: i1.TmDetailsContext<_tellma_core.TmJsonObject>;
-    protected readonly notice: i0.Signal<string>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmRoleDetails, "tm-role-details", never, {}, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmRoleDetails, never>;
+    protected readonly notice: _angular_core.Signal<string>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmRoleDetails, "tm-role-details", never, {}, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmRoleDetails, never>;
 }
 
 // @public
@@ -197,75 +195,75 @@ export class TmRoleFields {
     constructor();
     protected readonly administrator = 1;
     protected readonly details: i1.TmDetailsContext<_tellma_core.TmJsonObject>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmRoleFields, "tm-role-fields", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmRoleFields, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmRoleFields, "tm-role-fields", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmRoleFields, never>;
 }
 
 // @public
 export class TmRoleTabs {
     constructor();
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmRoleTabs, "tm-role-tabs", never, {}, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmRoleTabs, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmRoleTabs, "tm-role-tabs", never, {}, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmRoleTabs, never>;
 }
 
 // @public
 export class TmSettingField {
     constructor();
-    protected readonly atDefault: i0.Signal<boolean>;
-    protected readonly control: i0.Signal<TmSettingControl>;
-    protected readonly descriptor: i0.Signal<_tellma_core.TmValueDescriptor>;
-    protected readonly editControls: i0.Signal<Type<unknown> | null>;
-    protected readonly editing: i0.Signal<boolean>;
-    protected readonly editor: i0.Signal<Type<unknown> | null>;
-    protected readonly editorFailed: i0.WritableSignal<boolean>;
-    protected readonly editorInputs: i0.Signal<{
+    protected readonly atDefault: _angular_core.Signal<boolean>;
+    protected readonly control: _angular_core.Signal<TmSettingControl>;
+    protected readonly descriptor: _angular_core.Signal<_tellma_core.TmValueDescriptor>;
+    protected readonly editControls: _angular_core.Signal<Type<unknown> | null>;
+    protected readonly editing: _angular_core.Signal<boolean>;
+    protected readonly editor: _angular_core.Signal<Type<unknown> | null>;
+    protected readonly editorFailed: _angular_core.WritableSignal<boolean>;
+    protected readonly editorInputs: _angular_core.Signal<{
         cell: {
-            label: i0.Signal<string>;
+            label: _angular_core.Signal<string>;
             json: null;
             edits: _tellma_core.TmValueDescriptor;
         };
         editing: {
             node: FieldTree<unknown>;
-            hint: i0.Signal<string>;
-            template: i0.Signal<TemplateRef<unknown> | null>;
-            filter: i0.Signal<string | null>;
-            offerCreate: i0.Signal<boolean>;
-            creating: i0.Signal<boolean>;
-            labelExtra: i0.Signal<TemplateRef<unknown>>;
+            hint: _angular_core.Signal<string>;
+            template: _angular_core.Signal<TemplateRef<unknown> | null>;
+            filter: _angular_core.Signal<string | null>;
+            offerCreate: _angular_core.Signal<boolean>;
+            creating: _angular_core.Signal<boolean>;
+            labelExtra: _angular_core.Signal<TemplateRef<unknown>>;
         };
     }>;
-    protected readonly entryNode: i0.Signal<FieldTree<unknown> | undefined>;
-    protected readonly expanded: i0.WritableSignal<boolean>;
-    protected readonly hint: i0.Signal<string>;
+    protected readonly entryNode: _angular_core.Signal<FieldTree<unknown> | undefined>;
+    protected readonly expanded: _angular_core.WritableSignal<boolean>;
+    protected readonly hint: _angular_core.Signal<string>;
     readonly hintKey: InputSignal<string | undefined>;
     readonly key: InputSignal<string>;
-    protected readonly label: i0.Signal<string>;
+    protected readonly label: _angular_core.Signal<string>;
     readonly labelKey: InputSignal<string | undefined>;
     protected loadEditor(): void;
-    protected readonly loading: i0.Signal<boolean>;
-    protected readonly locked: i0.Signal<boolean>;
+    protected readonly loading: _angular_core.Signal<boolean>;
+    protected readonly locked: _angular_core.Signal<boolean>;
     protected readonly lockIcon: lucide.IconNode;
     protected reset(): void;
-    protected readonly resettable: i0.Signal<boolean>;
-    protected readonly size: i0.Signal<_tellma_core_ui.TmControlSize>;
+    protected readonly resettable: _angular_core.Signal<boolean>;
+    protected readonly size: _angular_core.Signal<_tellma_core_ui.TmControlSize>;
     readonly span: InputSignal<1 | 2 | undefined>;
     protected text(key: string, params?: Readonly<Record<string, unknown>>): string;
-    protected readonly view: i0.Signal<TmSettingView>;
-    protected readonly viewChips: i0.Signal<readonly string[]>;
-    protected readonly viewJsonLong: i0.Signal<boolean>;
-    protected readonly viewText: i0.Signal<string>;
-    protected readonly viewValue: i0.Signal<unknown>;
-    protected readonly wide: i0.Signal<boolean>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmSettingField, "tm-setting-field", never, { "key": { "alias": "key"; "required": true; "isSignal": true; }; "labelKey": { "alias": "labelKey"; "required": false; "isSignal": true; }; "hintKey": { "alias": "hintKey"; "required": false; "isSignal": true; }; "span": { "alias": "span"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmSettingField, never>;
+    protected readonly view: _angular_core.Signal<TmSettingView>;
+    protected readonly viewChips: _angular_core.Signal<readonly string[]>;
+    protected readonly viewJsonLong: _angular_core.Signal<boolean>;
+    protected readonly viewText: _angular_core.Signal<string>;
+    protected readonly viewValue: _angular_core.Signal<unknown>;
+    protected readonly wide: _angular_core.Signal<boolean>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSettingField, "tm-setting-field", never, { "key": { "alias": "key"; "required": true; "isSignal": true; }; "labelKey": { "alias": "labelKey"; "required": false; "isSignal": true; }; "hintKey": { "alias": "hintKey"; "required": false; "isSignal": true; }; "span": { "alias": "span"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSettingField, never>;
 }
 
 // @public
 export class TmSettingsCategory {
     readonly category: InputSignal<string>;
-    protected readonly groups: i0.Signal<readonly TmSettingGroup[]>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmSettingsCategory, "tm-settings-category", never, { "category": { "alias": "category"; "required": true; "isSignal": true; }; }, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmSettingsCategory, never>;
+    protected readonly groups: _angular_core.Signal<readonly TmSettingGroup[]>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSettingsCategory, "tm-settings-category", never, { "category": { "alias": "category"; "required": true; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSettingsCategory, never>;
 }
 
 // @public
@@ -303,19 +301,21 @@ export interface TmSettingsModel {
 export class TmSettingsPage {
     constructor();
     readonly category: InputSignal<string | undefined>;
-    protected readonly entitiesFailed: i0.WritableSignal<boolean>;
-    protected readonly entitiesLoaded: i0.Signal<boolean>;
+    protected readonly entitiesFailed: _angular_core.WritableSignal<boolean>;
+    protected readonly entitiesLoaded: _angular_core.Signal<boolean>;
     protected readonly layout: TmLazyComponent;
+    protected readonly links: _angular_core.Signal<readonly TmSectionLink[]>;
     protected loadEntities(): void;
-    protected readonly permission: i0.Signal<{
+    protected readonly permission: _angular_core.Signal<{
         permission: string;
     }>;
-    protected readonly readable: i0.Signal<boolean>;
+    protected readonly readable: _angular_core.Signal<boolean>;
     protected retry(): void;
     protected readonly source: i1.TmDetailsSource<_tellma_core_admin.TmSettingsModel>;
+    protected readonly title: _angular_core.Signal<string>;
     protected readonly views: Readonly<Record<"forbidden" | "not-found" | _tellma_core.ɵTmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmSettingsPage, "tm-settings-page", never, { "category": { "alias": "category"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmSettingsPage, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSettingsPage, "tm-settings-page", never, { "category": { "alias": "category"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSettingsPage, never>;
 }
 
 // @public
@@ -330,12 +330,18 @@ export function tmSettingsSource(category: Signal<string | undefined>): TmDetail
 // @public
 export class TmSignatureField {
     constructor();
-    protected readonly alt: i0.Signal<string>;
+    protected readonly alt: _angular_core.Signal<string>;
+    protected readonly imageIcon: lucide.IconNode;
     readonly labelKey: InputSignal<string | undefined>;
+    protected readonly none: _angular_core.Signal<string>;
+    protected readonly paper: {
+        readonly width: 480;
+        readonly height: 220;
+    };
     readonly path: InputSignal<string>;
     protected srcOf(value: unknown): string | null;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmSignatureField, "tm-signature-field", never, { "path": { "alias": "path"; "required": true; "isSignal": true; }; "labelKey": { "alias": "labelKey"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmSignatureField, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSignatureField, "tm-signature-field", never, { "path": { "alias": "path"; "required": true; "isSignal": true; }; "labelKey": { "alias": "labelKey"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSignatureField, never>;
 }
 
 // @public
@@ -344,36 +350,37 @@ export class TmTimeZoneField extends ɵTmLocaleField {
     protected readonly nameKey = "timeZone";
     protected readonly runs: Signal<TmLocaleRun[]>;
     protected textOfStored(value: string): string;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmTimeZoneField, "tm-time-zone-field", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmTimeZoneField, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmTimeZoneField, "tm-time-zone-field", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmTimeZoneField, never>;
 }
 
 // @public
 export class TmUserAccess {
     readonly user: InputSignal<TmId | null>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserAccess, "tm-user-access", never, { "user": { "alias": "user"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserAccess, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmUserAccess, "tm-user-access", never, { "user": { "alias": "user"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmUserAccess, never>;
 }
 
 // @public
 export class TmUserDetails {
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserDetails, "tm-user-details", never, {}, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserDetails, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmUserDetails, "tm-user-details", never, {}, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmUserDetails, never>;
 }
 
 // @public
 export class TmUserFields {
     constructor();
-    protected readonly emailLocked: i0.Signal<boolean>;
-    protected readonly individual: i0.Signal<boolean>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserFields, "tm-user-fields", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserFields, never>;
+    protected readonly emailLocked: _angular_core.Signal<boolean>;
+    protected readonly individual: _angular_core.Signal<boolean>;
+    protected readonly systemOnly: readonly string[];
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmUserFields, "tm-user-fields", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmUserFields, never>;
 }
 
 // @public
 export class TmUserLocaleFields {
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserLocaleFields, "tm-user-locale-fields", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserLocaleFields, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmUserLocaleFields, "tm-user-locale-fields", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmUserLocaleFields, never>;
 }
 
 // @public
@@ -402,52 +409,53 @@ export class TmUserMemberships {
     protected readonly role: Signal<TmMembershipColumn>;
     protected readonly roleHint: Signal<string>;
     protected readonly rowId: (row: TmJsonObject) => TmId;
-    protected readonly rows: i0.WritableSignal<number>;
+    protected readonly rows: _angular_core.WritableSignal<number>;
     protected readonly size: Signal<_tellma_core_ui.TmControlSize>;
     protected startOf(row: unknown): string | null;
     protected writerOf(row: unknown): (window: TmMembershipWindowValue) => void;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserMemberships, "tm-user-memberships", never, {}, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserMemberships, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmUserMemberships, "tm-user-memberships", never, {}, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmUserMemberships, never>;
 }
 
 // @public
 export class TmUserSignIn {
     constructor();
-    protected readonly check: i0.WritableSignal<TmDeliveryCheck>;
+    protected readonly check: _angular_core.WritableSignal<TmDeliveryCheck>;
     protected checkDelivery(): Promise<void>;
-    protected readonly doneLine: i0.Signal<{
+    protected readonly doneLine: _angular_core.Signal<{
         readonly kind: "done";
         readonly line: TmTimedLine;
         readonly untracked: boolean;
     } | null>;
-    protected readonly inviteError: i0.Signal<string | null>;
-    protected readonly lastActive: i0.Signal<TmTimedLine>;
+    protected readonly inviteError: _angular_core.Signal<string | null>;
+    protected readonly lastActive: _angular_core.Signal<TmTimedLine>;
     protected readonly statusProperty: _tellma_core.TmPropertyDescriptor;
     protected text(key: string, args?: Readonly<Record<string, string>>): string;
     protected timed(key: string, at: string | null | undefined, args?: Readonly<Record<string, string>>): TmTimedLine;
-    protected readonly user: i0.Signal<TmUserFacts>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserSignIn, "tm-user-sign-in", never, {}, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserSignIn, never>;
+    protected readonly user: _angular_core.Signal<TmUserFacts>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmUserSignIn, "tm-user-sign-in", never, {}, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmUserSignIn, never>;
 }
 
 // @public
 export class TmUserStateBadge {
     constructor();
-    protected readonly shown: i0.Signal<{
-        tone: _tellma_core_ui_badge.TmBadgeTone;
+    protected readonly shown: _angular_core.Signal<{
+        tone: _tellma_core_ui_types_tellma_core_ui_badge.TmBadgeTone;
         text: string;
     } | null>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserStateBadge, "tm-user-state-badge", never, {}, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserStateBadge, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmUserStateBadge, "tm-user-state-badge", never, {}, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmUserStateBadge, never>;
 }
 
 // @public
 export class TmUserTabs {
     constructor();
-    protected readonly canSeeAccess: i0.Signal<boolean>;
+    protected readonly canSeeAccess: _angular_core.Signal<boolean>;
     protected readonly details: i1.TmDetailsContext<_tellma_core.TmJsonObject>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserTabs, "tm-user-tabs", never, {}, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserTabs, never>;
+    protected readonly individual: _angular_core.Signal<boolean>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmUserTabs, "tm-user-tabs", never, {}, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmUserTabs, never>;
 }
 
 ```

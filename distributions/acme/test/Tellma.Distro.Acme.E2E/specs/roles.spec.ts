@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { saveSteppingUp, withPasskey } from '../support/admin';
+import { permissionCell, saveSteppingUp, withPasskey } from '../support/admin';
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import { DETAILS } from '../support/details';
 
@@ -63,8 +63,8 @@ test.describe('roles', () => {
     // --- The pair: customers, on the placeholder row's Resource cell, then Read ---
     const permissions = page.locator('tm-role-permissions');
     const placeholder = permissions.locator('.tm-grid__row--placeholder');
-    // Enter opens the cell's picker: the status column comes first.
-    await placeholder.locator('[role="gridcell"]').nth(1).click();
+    // Enter opens the cell's picker.
+    await (await permissionCell(placeholder, 'resource')).click();
     await page.keyboard.press('Enter');
     await page
       .getByRole('option', { name: new RegExp(`^${words.customers}`, 'u') })
@@ -72,26 +72,28 @@ test.describe('roles', () => {
       .click();
     const row = permissions.locator('[role="row"]').filter({ hasText: words.customers }).first();
     await expect(row).toBeVisible();
-    await row.locator('[role="gridcell"]').nth(2).click();
+    const action = await permissionCell(row, 'action');
+    await action.click();
     await page.keyboard.press('Enter');
     await page
       .getByRole('option', { name: new RegExp(`^${words.read}`, 'u') })
       .first()
       .click();
-    await expect(row.locator('[role="gridcell"]').nth(2)).toContainText(words.read);
+    await expect(action).toContainText(words.read);
 
     // --- The completed pair's row-end link fits its column: the row's cells keep the grid's row height ---
     const endCell = row.locator('[data-tm-endcell]');
     await expect(endCell.locator('a[href]')).toBeVisible();
-    const rowHeight = (await placeholder.locator('[role="gridcell"]').nth(3).boundingBox())?.height;
+    const filter = await permissionCell(row, 'filter');
+    const rowHeight = (await (await permissionCell(placeholder, 'filter')).boundingBox())?.height;
     expect(rowHeight).toBeGreaterThan(0);
     expect((await endCell.boundingBox())?.height).toBe(rowHeight);
-    expect((await row.locator('[role="gridcell"]').nth(3).boundingBox())?.height).toBe(rowHeight);
+    expect((await filter.boundingBox())?.height).toBe(rowHeight);
 
     // --- The filter: typed in the pane, checked live, then committed ---
     const grid = permissions.locator('[role="grid"]').first();
     const before = (await grid.boundingBox())!;
-    await row.locator('[role="gridcell"]').nth(3).click();
+    await filter.click();
     await page.keyboard.press('Enter');
     const pane = page.locator('[data-tm-popup]');
     const editor = pane.locator('textarea.tm-expression-editor__input');
@@ -114,7 +116,7 @@ test.describe('roles', () => {
     await expect(editor).not.toHaveAttribute('aria-invalid', 'true');
     await page.keyboard.press('Control+Enter');
     await expect(pane).toBeHidden();
-    await expect(row.locator('[role="gridcell"]').nth(3)).toContainText(GOOD_FILTER);
+    await expect(filter).toContainText(GOOD_FILTER);
 
     // --- Save: refused until the session steps up, then saved, and the filter stays on its row ---
     expect((await saveSteppingUp(page, 'roles', lang)).status()).toBe(200);

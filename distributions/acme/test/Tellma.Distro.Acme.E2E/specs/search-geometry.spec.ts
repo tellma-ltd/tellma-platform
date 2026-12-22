@@ -41,7 +41,8 @@ import {
 // control from lg; a switch of tab moves nothing. Export's and Import's
 // stand-in, which holds their place until their code lands, has their
 // exact boxes, and a drill-through list's Open in sits before More, whose
-// late arrival below sm moves nothing. The pull-request tier runs
+// late arrival below sm moves nothing. A tree's grid and tiles lie on the
+// page's grey as a list's do, its tiles to the page's very edge. The pull-request tier runs
 // the widest and the narrowest widths; the nightly tier the two between.
 
 test.use({
@@ -520,6 +521,48 @@ test.describe('search geometry', () => {
       return { shown, held };
     });
     expect(boxes.held).toEqual(boxes.shown);
+  });
+
+  test("a tree's grid and tiles lie on the page's grey, edge to edge under a line, the name leading the grid (1440)", async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.user);
+    await warmUp(page, '/1');
+    await openAt(page, '/1/centers', 'centers', 1440);
+    const headers = page.locator('tm-search-tree-grid [role="columnheader"][data-key]');
+    expect(
+      await headers.evaluateAll((all) => all.slice(0, 2).map((h) => h.getAttribute('data-key'))),
+    ).toEqual(['Name', 'Code']);
+
+    // --- The grid: the grey is the stop its background ends on, under the header row's height ---
+    const grey = await page.evaluate(() => {
+      const probe = document.createElement('div');
+      probe.style.background = 'var(--surface-subtle)';
+      document.body.append(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    });
+    const scroller = page.locator('tm-search-tree-grid .tm-grid__scroller');
+    expect(await scroller.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain(grey);
+
+    // --- The tiles, by their address: the toggle would save them as the user's preference, which other flows read ---
+    await openAt(page, '/1/centers?view=tiles', 'centers', 1440);
+    const list = page.locator('tm-search-tree-tiles tm-tiles');
+    await expect(tiles(page).first()).toBeVisible();
+    const drawn = await list.evaluate((el) => {
+      const row = el.querySelector('.tm-tiles__item')!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        background: style.backgroundColor,
+        line: style.borderBlockStartStyle,
+        // Every row fits, so no scrollbar shows, and none has its room kept.
+        spare: [Math.round(row.left - box.left), Math.round(box.right - row.right)],
+      };
+    });
+    expect(drawn).toEqual({ background: grey, line: 'solid', spare: [0, 0] });
   });
 
   for (const { width, tag } of WIDTHS) {

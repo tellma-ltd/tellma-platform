@@ -351,7 +351,11 @@ export interface TmEntityActionDeclaration<N extends string> {
 export interface TmPickerDeclaration<N extends string> {
   /** A Queryex predicate every search applies. */
   readonly filter?: string;
-  /** The paths of a row's second line, or `false` for none. */
+  /**
+   * The paths of a row's second line. A row shows its display name alone
+   * when this is omitted or `false`: an entity whose rows need telling apart
+   * by more than their names declares the paths.
+   */
   readonly description?: readonly TmPath<N>[] | false;
   /** The order of the results; the display name's by default. */
   readonly orderBy?: TmOrderInput<N>;

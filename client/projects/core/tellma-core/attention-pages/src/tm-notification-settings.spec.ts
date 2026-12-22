@@ -350,6 +350,15 @@ describe('tm-notification-settings', () => {
     expect(await section.getStatus()).toBe('');
   });
 
+  it('holds the lines hidden from sight, so inside a scroller they never lengthen the document', async () => {
+    await setUp();
+    const section = document.querySelector<HTMLElement>('tm-notification-settings-body')!;
+    const hidden = [...section.querySelectorAll<HTMLElement>('.tm-notification-settings__hidden')];
+    expect(hidden.length).toBeGreaterThan(0);
+    // Each line's containing block is the section or something in it, never an ancestor of the scroller.
+    expect(hidden.every((line) => section.contains(line.offsetParent))).toBe(true);
+  });
+
   it('saves the whole set once, 600 ms after the last change, omitting the cells at their defaults', async () => {
     const { rig, section } = await setUp({ rows: [{ type: 'gl.center.flagged', channel: 'email', enabled: true }] });
     rig.api.respond('notification-preferences/save', (call: { readonly body: unknown }) => call.body);

@@ -5,7 +5,14 @@
 
 import { type Locator, type Page } from '@playwright/test';
 
-import { ADMIN_TEXT, nextSave, saveStepped, saveSteppingUp, withPasskey } from '../support/admin';
+import {
+  ADMIN_TEXT,
+  nextSave,
+  permissionCell,
+  saveStepped,
+  saveSteppingUp,
+  withPasskey,
+} from '../support/admin';
 import { ACME_TENANTS, type AcmeLanguage, expect, test } from '../support/acme';
 import { DETAILS, openTenant } from '../support/details';
 
@@ -293,17 +300,19 @@ test.describe('the admin pages from the keyboard', () => {
 
       // --- Resource, Action and Filter: each cell's picker or popup, from the keyboard ---
       const permissions = page.locator('tm-role-permissions');
-      await permissions.locator('.tm-grid__row--placeholder [role="gridcell"]').nth(1).click();
+      await (
+        await permissionCell(permissions.locator('.tm-grid__row--placeholder'), 'resource')
+      ).click();
       await page.keyboard.press('Enter');
       await pickByKeyboard(page, words.customers);
       const row = permissions.locator('[role="row"]').filter({ hasText: words.customers }).first();
       await expect(row).toBeVisible();
-      const action = row.locator('[role="gridcell"]').nth(2);
+      const action = await permissionCell(row, 'action');
       await pressUntil(page, nextCell(lang), focused(action), 3);
       await page.keyboard.press('Enter');
       await pickByKeyboard(page, words.read);
       await expect(action).toContainText(words.read);
-      const filter = row.locator('[role="gridcell"]').nth(3);
+      const filter = await permissionCell(row, 'filter');
       await pressUntil(page, nextCell(lang), focused(filter), 3);
       await page.keyboard.press('F2');
       const pane = page.locator('[data-tm-popup]');

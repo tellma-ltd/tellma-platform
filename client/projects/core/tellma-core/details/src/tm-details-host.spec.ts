@@ -820,6 +820,44 @@ describe('the details host', () => {
     expect(document.querySelector('.tm-test-layout__value')?.textContent).toBe('Renamed');
   });
 
+  it('gives a message a row of its own over the band only while it shows, so none covers the layout', async () => {
+    await start();
+    const page = await openCustomer(5);
+    await page.click('edit');
+    const box = (selector: string): DOMRect => document.querySelector(selector)!.getBoundingClientRect();
+    /** How far the band starts below the header. */
+    const room = (): number => Math.round(box('.tm-details__band').top - box('tm-page-header').bottom);
+    expect(room()).toBe(0);
+
+    rig.api.respond('customers/get', offline);
+    latest()!.details.refresh();
+    await tmSettleUntil(() => notice() !== null, 'the strip shows the failure');
+    expect(room()).toBe(Math.round(box('.tm-details__strip').height));
+    expect(room()).toBeGreaterThan(0);
+
+    await page.click('cancel');
+    await tmSettle();
+    expect(room()).toBe(0);
+  });
+
+  it('labels Cancel where Edit is labelled, and draws its icon alone below sm', async () => {
+    await start();
+    await widen();
+    const page = await openCustomer(5);
+    await page.click('edit');
+    const cancel = (): HTMLElement => document.querySelector<HTMLElement>('.tm-details__cancel')!;
+    // Between sm and xl, where New and the promoted actions are icons alone.
+    for (const [width, label] of [
+      [1280, 'Cancel'],
+      [700, 'Cancel'],
+      [412, ''],
+    ] as const) {
+      await browser.viewport(width, 900);
+      await tmSettleUntil(() => cancel().textContent!.trim() === label, `Cancel's label at ${width} px`);
+      expect(cancel().getAttribute('aria-label')).toBe(label === '' ? 'Cancel' : null);
+    }
+  });
+
   it('keeps the server copy after Cancel when a refresh failed in edit mode', async () => {
     await start();
     const page = await openCustomer(5);

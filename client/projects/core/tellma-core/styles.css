@@ -29,6 +29,9 @@
 @import '@tellma/core-ui/styles/tm-description-list.css';
 @import '@tellma/core-ui/styles/tm-drop-target.css';
 
+/* Every hyperlink on the theme, unless its component styles it. */
+@import '@tellma/core-ui/styles/tm-link.css';
+
 /* The shell frame's root variables and grid, which pages and the toast host read. */
 @import './styles/tm-frame.css';
 

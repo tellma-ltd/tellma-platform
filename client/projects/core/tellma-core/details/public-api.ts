@@ -50,7 +50,7 @@ export { TmFieldGroup } from './src/tm-field-group';
 export { TmChildGrid } from './src/tm-child-grid';
 export { TmChildFiles } from './src/tm-child-files';
 export { TmDetailsTab, TmDetailsTabContent, TmDetailsTabs } from './src/tm-details-tabs';
-export { TM_DETAILS_SCOPE as ɵTM_DETAILS_SCOPE, type TmDetailsScope as ɵTmDetailsScope } from './src/tm-details-scope';
+export { TM_DETAILS_SCOPE as ɵTM_DETAILS_SCOPE, TmDetailsScope as ɵTmDetailsScope, ɵtmElementShown } from './src/tm-details-scope';
 export { TmDetailsAside, ɵTmDetailsAsideContent } from './src/tm-details-aside';
 export { TmDetailsAudit } from './src/tm-details-audit';
 export { TmDetailsExtra, type TmDetailsExtraContext, TmDetailsHeaderBand, ɵTmDetailsHeaderEnd, TmDetailsTitleExtra } from './src/tm-details-extra';

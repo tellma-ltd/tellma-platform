@@ -180,10 +180,17 @@ let nextBody = 0;
       font-size: var(--text-sm);
     }
 
-    /* A resource's rows under its label. */
+    /* A resource's rows under its label, no wider than a reader can follow from a permission to its outcome at
+       the row's other end: on a wide screen a full-width row puts the two too far apart. */
     .tm-user-access__group {
       display: grid;
       gap: var(--space-1);
+      max-inline-size: 720px;
+    }
+
+    /* The first chunk's placeholder takes the rows' width. */
+    .tm-user-access__skeleton {
+      max-inline-size: 720px;
     }
 
     .tm-user-access__heading {
@@ -332,7 +339,7 @@ let nextBody = 0;
 
       @if (status() === 'loading' && checked() === 0) {
         <!-- The first chunk is in flight -->
-        <tm-skeleton [lines]="6" />
+        <tm-skeleton class="tm-user-access__skeleton" [lines]="6" />
       } @else if (groups().length === 0 && checked() > 0) {
         <p class="tm-user-access__line">{{ text('noMatch') }}</p>
       }

@@ -102,6 +102,11 @@ export interface TmDetailsSource<T> {
   /** A fixed title's key; absent, the title is the record's display name. */
   readonly titleKey?: string;
   /**
+   * A fixed title that changes while the page is open, such as the shown
+   * category's name on a settings page; it wins over `titleKey`.
+   */
+  readonly title?: Signal<string>;
+  /**
    * The page's part of the document title, such as a hub section's
    * "Profile · My settings"; the header's title when absent.
    */

@@ -109,8 +109,8 @@ describe('TmFormats', () => {
       await tmEntityRig(SYSTEM);
       const formats = TestBed.inject(TmFormats);
       expect(formats.text(null, decimal(2), 'grid')).toBe('');
-      expect(formats.text(null, decimal(2))).toBe('—');
-      expect(formats.text(undefined, { type: 'string', nullable: true })).toBe('—');
+      expect(formats.text(null, decimal(2))).toBe('–');
+      expect(formats.text(undefined, { type: 'string', nullable: true })).toBe('–');
     });
 
     it('formats a flag, an enum value, text and JSON', async () => {

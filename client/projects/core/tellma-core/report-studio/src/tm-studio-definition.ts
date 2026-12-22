@@ -86,12 +86,12 @@ let nextId = 0;
       <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'general', heading: text('section.general') }" />
       @for (slot of state.slots(); track slot.slot) {
         <tm-form-field [label]="slotted('general.title', slot.symbol)" size="sm">
-          <input tmInput [attr.data-member]="slotName('title', slot.slot)" [dir]="slot.dir" [value]="member(slotName('title', slot.slot))" [placeholder]="state.defaultTitle()" [readonly]="!state.editable()" (valueChange)="state.setMember(slotName('title', slot.slot), $event)" />
+          <input tmInput [attr.data-member]="slotName('title', slot.slot)" [value]="member(slotName('title', slot.slot))" [placeholder]="state.defaultTitle()" [readonly]="!state.editable()" (valueChange)="state.setMember(slotName('title', slot.slot), $event)" />
         </tm-form-field>
       }
       @for (slot of state.slots(); track slot.slot) {
         <tm-form-field [label]="slotted('general.description', slot.symbol)" size="sm">
-          <textarea tmInput rows="2" [attr.data-member]="slotName('description', slot.slot)" [dir]="slot.dir" [value]="member(slotName('description', slot.slot))" [readonly]="!state.editable()" (valueChange)="state.setMember(slotName('description', slot.slot), $event)"></textarea>
+          <textarea tmInput rows="2" [attr.data-member]="slotName('description', slot.slot)" [value]="member(slotName('description', slot.slot))" [readonly]="!state.editable()" (valueChange)="state.setMember(slotName('description', slot.slot), $event)"></textarea>
         </tm-form-field>
       }
       <details class="tm-studio-definition__more">

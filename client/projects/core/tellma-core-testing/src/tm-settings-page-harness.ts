@@ -4,13 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 import { type BaseHarnessFilters, ComponentHarness, HarnessPredicate, type TestElement } from '@angular/cdk/testing';
-import { TmTabGroupHarness } from '@tellma/core-ui-testing';
+import { type TmMenuHarness, TmMenuTriggerHarness } from '@tellma/core-ui-testing';
 
 import { TmDetailsPageHarness } from './tm-details-page-harness';
 
 // The harness of @tellma/core/admin's settings page: its details page (the
-// toolbar, the summary, the notice), its tabs, the unknown category's
-// message, the route's forbidden view, and each key's field: its label,
+// toolbar, the summary, the notice), its nav's sections (a column of links
+// from md up, a menu of them below), the unknown category's message, the route's forbidden view, and each key's field: its label,
 // its value, the Default chip, the lock, its control, and Reset to default.
 
 /** The filters a setting field's harness takes. */
@@ -132,6 +132,9 @@ export class TmSettingFieldHarness extends ComponentHarness {
   }
 }
 
+/** The button that opens the sections' menu, below md. */
+const SECTIONS_MENU = new HarnessPredicate(TmMenuTriggerHarness, { selector: '.tm-section-nav__menu-button' });
+
 /** Harness for the settings page, `tm-settings-page`. */
 export class TmSettingsPageHarness extends ComponentHarness {
   /** The page's selector. */
@@ -147,52 +150,110 @@ export class TmSettingsPageHarness extends ComponentHarness {
     return (await this.locatorForOptional('tm-route-error')()) !== null;
   }
 
-  /** The unknown category's message, or `null` while a tab shows. */
+  /** The unknown category's message, or `null` while a section shows. */
   async getUnknownMessage(): Promise<string | null> {
     const message = await this.locatorForOptional('.tm-settings-layout__unknown p')();
     return message === null ? null : (await message.text()).trim();
   }
 
-  /** The unknown category's link to the first tab, or `null`. */
-  async getFirstTabLink(): Promise<TestElement | null> {
+  /** The unknown category's link to the first section, or `null`. */
+  async getFirstSectionLink(): Promise<TestElement | null> {
     return this.locatorForOptional('.tm-settings-layout__unknown a')();
   }
 
-  /** The tabs' labels, in order; empty while no tab shows. */
-  async getTabs(): Promise<string[]> {
-    const group = await this.locatorForOptional(TmTabGroupHarness)();
-    return group === null ? [] : Promise.all((await group.getTabs()).map(async (tab) => (await tab.getLabel()).trim()));
+  /** The sections' names in the nav, in order; one whose fields hold an error reads "{name}, has errors". */
+  async getSections(): Promise<string[]> {
+    const links = await this.#links();
+    if (links.length > 0) {
+      return Promise.all(links.map((link) => this.#name(link)));
+    }
+    return this.#inMenu((menu) => menu.getItemLabels());
   }
 
-  /** The selected tab's label, or `null`. */
-  async getSelectedTab(): Promise<string | null> {
-    const group = await this.locatorForOptional(TmTabGroupHarness)();
-    const tab = group === null ? null : await group.getSelectedTab();
-    return tab === null ? null : (await tab.getLabel()).trim();
+  /** The name of the section the nav marks as the current one, or `null`. */
+  async getCurrentSection(): Promise<string | null> {
+    for (const link of await this.#links()) {
+      if ((await link.getAttribute('aria-current')) === 'page') {
+        return this.#name(link);
+      }
+    }
+    // Below md the menu's rows say which is current.
+    return (await this.locatorForOptional('.tm-section-nav__nav')()) !== null
+      ? null
+      : this.#inMenu(async (menu) => {
+          for (const item of await menu.getItems()) {
+            if ((await (await item.host()).getAttribute('aria-current')) === 'page') {
+              return item.getText();
+            }
+          }
+          return null;
+        });
   }
 
   /**
-   * Selects a tab by its label, as a click does.
+   * Opens a section from the nav, as a click on its link does.
    *
-   * @param label - The tab's label.
+   * @param name - The section's name, as `getSections` gives it.
+   * @throws Error when the nav has no such section.
    */
-  async selectTab(label: string): Promise<void> {
-    await (await this.locatorFor(TmTabGroupHarness)()).selectTab(label);
+  async openSection(name: string): Promise<void> {
+    const links = await this.#links();
+    for (const link of links) {
+      if ((await this.#name(link)) === name) {
+        return link.click();
+      }
+    }
+    if (links.length > 0) {
+      throw new Error(`The settings page has no section "${name}".`);
+    }
+    const trigger = await this.locatorFor(SECTIONS_MENU)();
+    await trigger.open();
+    await (await trigger.getMenu()).clickItem(name);
+  }
+
+  /** The nav's links, from md up; none below it, where a menu holds them. */
+  async #links(): Promise<TestElement[]> {
+    return this.locatorForAll('.tm-section-nav__link')();
   }
 
   /**
-   * A key's field on the selected tab.
+   * A link's accessible name: what a screen reader says of a section with an error replaces its label.
+   *
+   * @param link - The link.
+   * @returns The name.
+   */
+  async #name(link: TestElement): Promise<string> {
+    return (await link.text({ exclude: '[aria-hidden="true"]' })).trim();
+  }
+
+  /**
+   * Reads the sections' menu, opening it for the reading.
+   *
+   * @typeParam R - What is read.
+   * @param read - The reading.
+   * @returns What it read.
+   */
+  async #inMenu<R>(read: (menu: TmMenuHarness) => Promise<R>): Promise<R> {
+    const trigger = await this.locatorFor(SECTIONS_MENU)();
+    await trigger.open();
+    const result = await read(await trigger.getMenu());
+    await trigger.close();
+    return result;
+  }
+
+  /**
+   * A key's field in the shown section.
    *
    * @param key - The key's name.
-   * @returns The field, or `null` when the selected tab does not show it.
+   * @returns The field, or `null` when no section visited so far holds it.
    */
   async getField(key: string): Promise<TmSettingFieldHarness | null> {
     return this.locatorForOptional(TmSettingFieldHarness.with({ key }))();
   }
 
-  /** The cards' titles on the shown tabs, in order, the untitled ones left out. */
+  /** The shown section's cards' titles, in order, the untitled ones left out. */
   async getCardTitles(): Promise<string[]> {
-    const titles = await this.locatorForAll('tm-settings-category .tm-card__heading, tm-settings-general .tm-card__heading')();
+    const titles = await this.locatorForAll('.tm-settings-layout__section:not([hidden]) .tm-card__heading')();
     return Promise.all(titles.map(async (title) => (await title.text()).trim()));
   }
 }

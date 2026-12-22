@@ -487,6 +487,9 @@ export {
 // share with the route host: a module reloads the document, anything else
 // loads again in place; not for app code.
 export { tmRetryInPlace as ɵtmRetryInPlace } from './src/app/tm-chunk-error';
+// A scrolling region the keyboard always reaches, which the shell's main and
+// the details page's band share; not for app code.
+export { tmScrollReach as ɵtmScrollReach } from './src/app/tm-scroll-reach';
 // What a lazy load that failed shows: the update check, then the one-time
 // recovery reload of a lost script, else the offline view; and the recovery
 // itself, which a test replaces; not for app code.

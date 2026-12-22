@@ -588,7 +588,7 @@ describe("the details page's layout kit", () => {
   });
 
   describe('cards', () => {
-    it('shows a collapsed card’s error dot once a field beneath it shows an error, and a field’s focus() expands it', async () => {
+    it('shows a collapsed card’s error dot once a field beneath it shows an error, and a field’s focus() expands it, from when it says it is shown', async () => {
       const rendered = await render(TmTestCollapsedLayout);
       await edit(rendered);
       const card = await rendered.loader.getHarness(TmCardHarness);
@@ -603,10 +603,12 @@ describe("the details page's layout kit", () => {
       await tmSettle();
       expect(await card.isInvalid()).toBe(true);
       expect(await card.isExpanded()).toBe(false);
+      expect(rendered.record.fields().get('Code')!.shown?.()).toBe(false);
 
       rendered.record.fields().get('Code')!.focus();
       await tmSettle();
       expect(await card.isExpanded()).toBe(true);
+      expect(rendered.record.fields().get('Code')!.shown?.()).toBe(true);
       expect(rendered.fixture.nativeElement.querySelector('[data-tm-field="Code"]').contains(document.activeElement)).toBe(true);
     });
 
@@ -826,6 +828,12 @@ describe("the details page's layout kit", () => {
 
     it('renders nothing for an entity without audit columns', async () => {
       const rendered = await render(TmTestAuditLayout, { entity: 'acme.CustomerContact', record: { entity: { id: 11, customerId: 5, name: 'Huda' } } });
+
+      expect((rendered.fixture.nativeElement as HTMLElement).querySelector('tm-details-card')).toBeNull();
+    });
+
+    it('renders nothing for a new record, which has no creator or modifier until it is saved', async () => {
+      const rendered = await render(TmTestAuditLayout, { mode: 'create', record: undefined });
 
       expect((rendered.fixture.nativeElement as HTMLElement).querySelector('tm-details-card')).toBeNull();
     });

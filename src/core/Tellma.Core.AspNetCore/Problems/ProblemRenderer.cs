@@ -64,7 +64,8 @@ namespace Tellma.Core.AspNetCore.Problems
 
             return new ProblemDocument(
                 api.ProblemTypeBase + problem.Code,
-                texts?.Render(titleKey) ?? problem.Code,
+                // The title takes the problem's arguments as its detail does, so a select can word it.
+                texts?.Render(titleKey, problem.Arguments) ?? problem.Code,
                 problem.Status,
                 texts is null ? null : Detail(problem, titleKey + DetailSuffix, texts),
                 instance,

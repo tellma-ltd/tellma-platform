@@ -11,8 +11,9 @@
 .tm-number {
   /* Physical right, NOT logical end: numerals stay right-aligned under RTL
      locales too — the same deliberate alignment as the grid's number
-     columns. */
-  text-align: right;
+     columns. A form that shows its values from the start edge in view mode
+     points --tm-number-align at another alignment. */
+  text-align: var(--tm-number-align, right);
 }
 
 @media (forced-colors: active) {

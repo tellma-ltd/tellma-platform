@@ -7,8 +7,13 @@ import { booleanAttribute, Component, computed, inject, input } from '@angular/c
 
 import { TM_UI_TRANSLATE, TmL10n } from '@tellma/core-ui';
 
-/** The fills of a {@link TmCounter}; `attention` is the error fill. */
-export type TmCounterTone = 'neutral' | 'accent' | 'attention';
+/**
+ * The fills of a {@link TmCounter}: `neutral` is solid grey, for a count that
+ * is news (an app-bar tray); `subtle` a light tint under secondary ink, for a
+ * count beside a label (a tab's rows) that should not call for attention;
+ * `attention` is the error fill.
+ */
+export type TmCounterTone = 'neutral' | 'subtle' | 'accent' | 'attention';
 
 /**
  * Where a {@link TmCounter} sits: in the flow of its line, or over its

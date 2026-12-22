@@ -150,6 +150,11 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         --tm-tiles-inset: 0;
       }
     }
+
+    /* The skeleton of a tree stands where its rows will, edge to edge. */
+    .tm-search-tiles__tiles[data-layout='tree'] {
+      --tm-tiles-inset: 0;
+    }
   `,
 })
 export class ɵTmSearchTiles {

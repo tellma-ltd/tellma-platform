@@ -11,7 +11,7 @@ import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { TmApiError, type TmJsonObject, TmPageContexts, type TmSecurableMetadata } from '@tellma/core';
-import { ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
+import { TmDetailsKit, TmFieldGroup, ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
 import { TmEntityActions, type TmEntityActionOutcome } from '@tellma/core/entity';
 import { type TmFakeApiCall, type TmFakeDetails, TmFieldHarness, TmMembershipsHarness, tmFakeDetails } from '@tellma/core-testing';
 import { TM_NOW } from '@tellma/core-ui';
@@ -20,6 +20,7 @@ import { TmTabGroupHarness } from '@tellma/core-ui-testing';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
+import { TmMeProfileLayout } from '../me/tm-me-profile-layout';
 import { TmUserDetails, TmUserStateBadge } from './tm-user-details';
 
 // The user page over the recorded user model, its layout rendered in a fake
@@ -84,6 +85,16 @@ class TmTestUserHost {
   /** The record's injector. */
   readonly injector = input.required<Injector>();
 }
+
+/** A layout of Kind, an enum the declaration leaves as text, and State, which it lists among its badges. */
+@Component({
+  selector: 'tm-test-user-enums',
+  imports: [TmDetailsKit],
+  hostDirectives: [TmFieldGroup],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<tm-field path="Kind" /><tm-field path="State" />`,
+})
+class TmTestUserEnums {}
 
 /** What a spec drives once the layout renders. */
 interface TmTestRendered {
@@ -203,6 +214,18 @@ describe('the user page', () => {
   }
 
   /**
+   * Closes the open Period pane with Escape, from its first choice, writing nothing.
+   *
+   * @param rendered - The rendering.
+   */
+  async function cancelPane(rendered: TmTestRendered): Promise<void> {
+    rendered.fixture.nativeElement
+      .querySelector('[data-tm-popup] input[type="radio"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tmSettle();
+  }
+
+  /**
    * Undoes the grid's last change with Mod+Z on its active cell.
    *
    * @param rendered - The rendering.
@@ -226,7 +249,7 @@ describe('the user page', () => {
   }
 
   describe('the layout', () => {
-    it('puts the Roles, Sign-in and Access tabs inside the card, below the fields', async () => {
+    it('puts the Roles, Sign-in, Access and Signature tabs inside the card, below the fields', async () => {
       await start();
       const rendered = await render();
       const card: HTMLElement = rendered.fixture.nativeElement.querySelector('tm-details-card');
@@ -234,7 +257,7 @@ describe('the user page', () => {
       expect(card.querySelector('tm-user-tabs tm-details-tabs')).not.toBeNull();
       const tabs = await rendered.loader.getHarness(TmTabGroupHarness);
       const labels = await Promise.all((await tabs.getTabs()).map((tab) => tab.getLabel()));
-      expect(labels.slice(1).map((label) => label.trim())).toEqual(['Sign-in', 'Access']);
+      expect(labels.slice(1).map((label) => label.trim())).toEqual(['Signature', 'Sign-in', 'Access']);
       expect(await (await tabs.getSelectedTab())!.getLabel()).toBe(labels[0]);
     });
 
@@ -246,50 +269,148 @@ describe('the user page', () => {
       expect(labels.map((label) => label.trim())).not.toContain('Access');
     });
 
-    it("shows a person's contact, locale and signature fields, the email locked once invited", async () => {
+    it("shows a person's contact and locale fields, the signature in its own tab, the email locked once invited", async () => {
       await start();
       const rendered = await render();
-      const paths = await Promise.all((await rendered.loader.getAllHarnesses(TmFieldHarness)).map((field) => field.getPath()));
-      expect(paths).toEqual(
-        expect.arrayContaining(['ImageId', 'Name', 'Kind', 'Email', 'ContactEmail', 'ContactMobile', 'Gender', 'PreferredLanguage', 'PreferredDigits', 'SignatureId']),
-      );
+      const paths = async (): Promise<string[]> => Promise.all((await rendered.loader.getAllHarnesses(TmFieldHarness)).map((field) => field.getPath()));
+      const fields = await paths();
+      expect(fields.slice(0, 3)).toEqual(['Name', 'ImageId', 'Kind']);
+      expect(fields).toEqual(expect.arrayContaining(['Email', 'ContactEmail', 'ContactMobile', 'Gender', 'PreferredLanguage', 'PreferredDigits']));
+      expect(fields).not.toContain('SignatureId');
+      await (await rendered.loader.getHarness(TmTabGroupHarness)).selectTab('Signature');
+      expect(await paths()).toContain('SignatureId');
       await edit(rendered);
       const email = await rendered.loader.getHarness(TmFieldHarness.with({ path: 'Email' }));
       expect(await email.isLocked()).toBe(true);
       expect(await email.getHint()).toBe("Sign-in email. It can't change after the invitation is sent.");
     });
 
-    it('shows a service account its image, name and kind only', async () => {
+    it('shows a service account its name, image and kind only, and no Signature tab', async () => {
       await start();
       const rendered = await render(user({ kind: 'Service', state: null, email: null, subject: 'svc-7' }));
       const paths = await Promise.all((await rendered.loader.getAllHarnesses(TmFieldHarness)).map((field) => field.getPath()));
       // The audit card's fields follow the user's own.
-      expect(paths.filter((path) => !/^(Created|Modified)/u.test(path))).toEqual(['ImageId', 'Name', 'Kind']);
+      expect(paths.filter((path) => !/^(Created|Modified)/u.test(path))).toEqual(['Name', 'ImageId', 'Kind']);
+      const labels = await Promise.all((await (await rendered.loader.getHarness(TmTabGroupHarness)).getTabs()).map((tab) => tab.getLabel()));
+      expect(labels.map((label) => label.trim())).not.toContain('Signature');
     });
 
-    it('shows an empty signature as a dash on no paper', async () => {
+    it('shows an empty signature as the empty image box, 480 by 220, with the image glyph', async () => {
       await start();
       const rendered = await render();
+      await (await rendered.loader.getHarness(TmTabGroupHarness)).selectTab('Signature');
       const signature: HTMLElement = rendered.fixture.nativeElement.querySelector('tm-signature-field');
-      expect(signature.querySelector('.tm-signature-field__paper')).toBeNull();
-      expect(signature.textContent).toContain('—');
+      const paper = signature.querySelector('.tm-signature-field__paper--empty') as HTMLElement;
+      expect(paper.getAttribute('role')).toBe('img');
+      expect(paper.getAttribute('aria-label')).toBe('No signature');
+      expect(paper.querySelector('tm-icon')).not.toBeNull();
+      // The paper is 480 wide, or as wide as the tab allows on a narrower screen.
+      const { width, height } = paper.getBoundingClientRect();
+      expect(width).toBe(Math.min(480, paper.parentElement!.clientWidth));
+      expect(height).toBeCloseTo((width * 220) / 480, 1);
     });
 
-    it('draws a signature on its 240 by 80 paper, in the paper colour', async () => {
+    it('draws a signature on its 480 by 220 paper, in its own tab, in the paper colour', async () => {
       await start();
       const paper = 'rgb(1, 2, 3)';
       document.documentElement.style.setProperty('--surface-paper', paper);
       try {
         const rendered = await render(user({ signatureId: 31 }));
+        await (await rendered.loader.getHarness(TmTabGroupHarness)).selectTab('Signature');
         const box = rendered.fixture.nativeElement.querySelector('tm-signature-field .tm-signature-field__paper') as HTMLElement;
         expect(box.querySelector('img')!.getAttribute('src')).toBe('/17/blobs/user-signature/31');
         expect(box.querySelector('img')!.getAttribute('alt')).toBe('Signature');
         const { width, height } = box.getBoundingClientRect();
-        expect([width, height]).toEqual([240, 80]);
+        expect(width).toBe(Math.min(480, box.parentElement!.clientWidth));
+        expect(height).toBeCloseTo((width * 220) / 480, 1);
         expect(getComputedStyle(box).backgroundColor).toBe(paper);
       } finally {
         document.documentElement.style.removeProperty('--surface-paper');
       }
+    });
+
+    /** Picks a 300 by 100 picture in the signature's editor, as the file dialog hands it over, and waits for the crop pane. */
+    async function pickSignature(signature: HTMLElement): Promise<void> {
+      const canvas = new OffscreenCanvas(300, 100);
+      canvas.getContext('2d')!.fillRect(0, 0, 300, 100);
+      const files = new DataTransfer();
+      files.items.add(new File([await canvas.convertToBlob({ type: 'image/png' })], 'signature.png', { type: 'image/png' }));
+      const input = signature.querySelector<HTMLInputElement>('input[type="file"]')!;
+      input.files = files.files;
+      input.dispatchEvent(new Event('change'));
+      await tmSettleUntil(() => signature.querySelector('.tm-image__done') !== null, 'the crop pane opens');
+    }
+
+    /** Whether each control lies wholly inside a box, as a user needs to reach it. */
+    function reachable(controls: readonly Element[], box: HTMLElement): boolean[] {
+      const outer = box.getBoundingClientRect();
+      return controls.map((control) => {
+        const { left, right, width } = control.getBoundingClientRect();
+        return width > 0 && left >= outer.left && right <= outer.right;
+      });
+    }
+
+    for (const [viewport, dir] of [
+      [390, 'ltr'],
+      [390, 'rtl'],
+      [320, 'ltr'],
+      [320, 'rtl'],
+    ] as const) {
+      it(`keeps the signature's edit controls inside its tab at ${viewport} px, ${dir}`, async () => {
+        await start();
+        rig.api.respond('blobs/user-signature', () => ({ id: 61, kind: 'user-signature', contentType: 'image/png', size: '512' }));
+        const rendered = await render();
+        const page = rendered.fixture.nativeElement as HTMLElement;
+        page.style.inlineSize = `${viewport}px`;
+        page.dir = dir;
+        await (await rendered.loader.getHarness(TmTabGroupHarness)).selectTab('Signature');
+        await edit(rendered);
+        const signature = page.querySelector<HTMLElement>('tm-signature-field')!;
+        const panel = signature.closest<HTMLElement>('.tm-tab-group__panel')!;
+        const image = signature.querySelector<HTMLElement>('tm-image')!;
+
+        // The paper keeps its ratio as it narrows.
+        const { width, height } = image.getBoundingClientRect();
+        expect(width).toBeLessThanOrEqual(viewport);
+        expect(width / height).toBeCloseTo(480 / 220, 1);
+
+        // The crop bar's zoom and Done, then the three actions of a picked signature.
+        await pickSignature(signature);
+        expect(reachable([...signature.querySelectorAll('.tm-image__zoom, .tm-image__done')], panel)).toEqual([true, true]);
+        signature.querySelector<HTMLElement>('.tm-image__done')!.click();
+        await tmSettleUntil(() => signature.querySelectorAll('[data-tm-image-action]').length === 3, 'the actions show');
+        expect(reachable([...signature.querySelectorAll('[data-tm-image-action]')], panel)).toEqual([true, true, true]);
+      });
+    }
+
+    it("spans My settings' signature card, so the paper has room for its full size beside one-column fields", async () => {
+      await start();
+      const rendered = await render(user(), TmMeProfileLayout);
+      const page = rendered.fixture.nativeElement as HTMLElement;
+      page.style.inlineSize = '700px';
+      rendered.details.edit();
+      await tmSettleUntil(() => page.querySelector('tm-signature-field tm-image') !== null, 'the editor shows');
+      const { width, height } = page.querySelector('tm-signature-field tm-image')!.getBoundingClientRect();
+      expect([width, height]).toEqual([480, 220]);
+      // On a phone the editor stays inside the card.
+      page.style.inlineSize = '320px';
+      const card = page.querySelector<HTMLElement>('tm-signature-field')!.closest<HTMLElement>('tm-card')!;
+      expect(reachable([page.querySelector('tm-signature-field tm-image')!], card)).toEqual([true]);
+    });
+  });
+
+  describe('the enums', () => {
+    it('shows an enum as text, and one the declaration lists among its badges as a badge in its tone', async () => {
+      await start();
+      const rendered = await render(user({ state: 'Joined' }), TmTestUserEnums);
+      await tmSettleUntil(() => rendered.fixture.nativeElement.querySelector('[data-tm-field="State"] tm-badge') !== null, 'the state renders');
+      const kind: HTMLElement = rendered.fixture.nativeElement.querySelector('[data-tm-field="Kind"]');
+      expect(kind.querySelector('tm-badge')).toBeNull();
+      // The rig's string pack has no enum labels, so the label is its key: Individual's, as text.
+      expect(kind.querySelector('.tm-field__box')?.textContent?.trim()).toMatch(/Individual$/u);
+      const state: HTMLElement = rendered.fixture.nativeElement.querySelector('[data-tm-field="State"] tm-badge');
+      expect(state.textContent?.trim()).toMatch(/Joined$/u);
+      expect(state.getAttribute('data-tone')).toBe('success');
     });
   });
 
@@ -392,19 +513,42 @@ describe('the user page', () => {
       expect(memberships(rendered)[0]).toMatchObject({ startsAt: null, endsAt: null });
     });
 
-    it('reopens a stored window as Custom, and Permanent clears both bounds', async () => {
+    it('changes nothing when a stored window is reopened and committed as it stands', async () => {
+      await start();
+      // The bounds as the server writes them: seven fraction digits, at the stored offset.
+      const window = { startsAt: '2026-11-25T11:00:00.0000000+00:00', endsAt: '2026-11-25T12:00:00.0000000+00:00' };
+      const rendered = await render(user({ roleMemberships: [{ id: 73, userId: 7, roleId: 3, ...window, notes: null }] }));
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmMembershipsHarness);
+
+      await grid.openPeriod(0);
+      expect(await (await grid.getWindowEditor()).getBounds()).toEqual({ starts: 'Date and time', ends: '1 hour' });
+      await commitPane(rendered);
+      expect(memberships(rendered)[0]).toMatchObject(window);
+      expect(rendered.record.dirty()).toBe(false);
+    });
+
+    it('reopens a stored window as its duration or as Custom, and Permanent clears both bounds', async () => {
       await start();
       const rendered = await render();
       await edit(rendered);
       const grid = await rendered.loader.getHarness(TmMembershipsHarness);
 
+      // An hour from 14:00 reopens as 1 hour from that start.
       await grid.openPeriod(2);
+      const hour = await grid.getWindowEditor();
+      expect(await hour.getBounds()).toEqual({ starts: 'Date and time', ends: '1 hour' });
+      expect(await hour.getDateTimeFields()).toHaveLength(1);
+      await cancelPane(rendered);
+
+      // Eighteen days is no duration the editor offers, so it reopens as Custom.
+      await grid.openPeriod(1);
       const editor = await grid.getWindowEditor();
       expect(await editor.getBounds()).toEqual({ starts: 'Date and time', ends: 'Custom' });
       expect(await editor.getDateTimeFields()).toHaveLength(2);
       await editor.choose('Permanent');
       await commitPane(rendered);
-      expect(memberships(rendered)[2]).toMatchObject({ startsAt: null, endsAt: null });
+      expect(memberships(rendered)[1]).toMatchObject({ startsAt: null, endsAt: null });
     });
 
     it('adds a time-limited membership from the placeholder row, the undo removing it', async () => {
@@ -812,9 +956,10 @@ describe('the user page', () => {
       });
       await openInvite([7]);
       await choose(inviteLabel());
-      // The alert shows once the error presenter's code has loaded.
-      await tmSettleUntil(() => modals().at(-1)!.querySelector('.tm-action-dialog__failure') !== null, 'the alert shows');
-      expect(modals().at(-1)!.querySelector('.tm-action-dialog__failure')?.textContent).toContain('Huda has already joined.');
+      // The alert shows once the error presenter's code has loaded, and its live region takes the text just after it is in the page.
+      const alert = (): string => modals().at(-1)!.querySelector('.tm-action-dialog__failure')?.textContent?.trim() ?? '';
+      await tmSettleUntil(() => alert() !== '', 'the alert shows');
+      expect(alert()).toContain('Huda has already joined.');
       expect(dialogText()).toContain('Invite Huda?');
       expect(telemetry('tm.admin.users.invite')).toEqual([{ count: '1', outcome: 'invalid' }]);
     });

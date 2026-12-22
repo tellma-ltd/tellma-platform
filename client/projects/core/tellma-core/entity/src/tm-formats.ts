@@ -112,7 +112,7 @@ export class TmFormats {
   readonly #suffixes = new WeakMap<object, Signal<string>>();
 
   /**
-   * A value as text. A `null` is empty in a grid and "—" in a details view;
+   * A value as text. A `null` is empty in a grid and "–" in a details view;
    * an instant carries the display zone's offset when it differs from the
    * device's at that instant.
    *

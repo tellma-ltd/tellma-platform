@@ -216,6 +216,7 @@ export interface TmDetailsFieldRef {
     readonly labelKey: string;
     message?(code: string): string | null;
     readonly secret?: boolean;
+    shown?(): boolean;
 }
 
 // @public
@@ -319,6 +320,7 @@ export interface TmDetailsSource<T> {
     resume?(draft: T, fresh: T): TmDetailsResumed<T>;
     readonly saveSecurable?: Signal<TmSecurableRef | null>;
     schema?(path: SchemaPathTree<T>): void;
+    readonly title?: Signal<string>;
     readonly titleKey?: string;
     validate?(model: T): Promise<readonly TmValidationProblem[]> | readonly TmValidationProblem[];
     withheld?(model: T, base: T): boolean;
@@ -396,10 +398,15 @@ export class TmField {
     readonly helpKey: InputSignal<string | undefined>;
     protected readonly hint: Signal<string>;
     readonly hintKey: InputSignal<string | undefined>;
+    readonly imageSize: InputSignal<{
+        readonly width: number;
+        readonly height: number;
+    } | undefined>;
     readonly labelKey: InputSignal<string | undefined>;
     protected readonly loading: Signal<boolean>;
     protected readonly lockIcon: lucide.IconNode;
     protected readonly mode: WritableSignal<_tellma_core_details.TmDetailsMode>;
+    readonly omitValues: InputSignal<readonly string[]>;
     readonly path: InputSignal<string>;
     readonly readonly: InputSignalWithTransform<boolean, unknown>;
     protected readonly readOnlyText: Signal<string>;
@@ -407,11 +414,12 @@ export class TmField {
     protected readonly retryText: Signal<string>;
     protected readonly size: Signal<_tellma_core_ui.TmControlSize>;
     readonly span: InputSignal<1 | 2 | undefined>;
+    protected readonly tones: Signal<Readonly<Record<string, _tellma_core_ui_types_tellma_core_ui_badge.TmBadgeTone>> | null>;
     protected valueOf(cell: ɵTmFieldCell): unknown;
     protected viewContext(cell: ɵTmFieldCell): TmFieldViewContext;
     protected readonly viewTemplate: Signal<TmFieldView | undefined>;
     protected readonly voiced: Signal<boolean>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmField, "tm-field", never, { "path": { "alias": "path"; "required": true; "isSignal": true; }; "labelKey": { "alias": "labelKey"; "required": false; "isSignal": true; }; "hintKey": { "alias": "hintKey"; "required": false; "isSignal": true; }; "helpKey": { "alias": "helpKey"; "required": false; "isSignal": true; }; "span": { "alias": "span"; "required": false; "isSignal": true; }; "readonly": { "alias": "readonly"; "required": false; "isSignal": true; }; "filter": { "alias": "filter"; "required": false; "isSignal": true; }; "create": { "alias": "create"; "required": false; "isSignal": true; }; }, {}, ["editTemplate", "viewTemplate"], never, true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmField, "tm-field", never, { "path": { "alias": "path"; "required": true; "isSignal": true; }; "labelKey": { "alias": "labelKey"; "required": false; "isSignal": true; }; "hintKey": { "alias": "hintKey"; "required": false; "isSignal": true; }; "imageSize": { "alias": "imageSize"; "required": false; "isSignal": true; }; "omitValues": { "alias": "omitValues"; "required": false; "isSignal": true; }; "helpKey": { "alias": "helpKey"; "required": false; "isSignal": true; }; "span": { "alias": "span"; "required": false; "isSignal": true; }; "readonly": { "alias": "readonly"; "required": false; "isSignal": true; }; "filter": { "alias": "filter"; "required": false; "isSignal": true; }; "create": { "alias": "create"; "required": false; "isSignal": true; }; }, {}, ["editTemplate", "viewTemplate"], never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmField, never>;
 }
 

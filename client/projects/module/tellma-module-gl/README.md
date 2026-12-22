@@ -30,7 +30,7 @@ in its own feature's `overrides`, member by member, and reuses the stock fields 
 export const acmeFeature = tmFeature({ key: 'acme', overrides: [centersOverride] });
 
 export const centersOverride = tmEntity('gl.Center', {
-  columns: ['Code', 'Name', 'CenterType', 'Manager', 'IsActive'],
+  columns: ['Name', 'Code', 'CenterType', 'Manager', 'IsActive'],
   details: () => import('./my-center-details'),
 });
 

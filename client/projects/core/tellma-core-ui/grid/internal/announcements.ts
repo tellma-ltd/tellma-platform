@@ -67,8 +67,8 @@ export class ɵTmGridAnnouncements {
       case 'moveIntoDescendantRejected':
         this.announce('grid.announce.moveRejected');
         return;
-      case 'editorCancelledRowRemoved':
-        this.announce('grid.announce.editorCancelledRowRemoved');
+      case 'editorCancelled':
+        this.announce('grid.announce.editorCancelled', { removed: notice.removed });
         return;
       case 'rowsInserted':
         this.announce('grid.announce.rowsInserted', { count: notice.count });

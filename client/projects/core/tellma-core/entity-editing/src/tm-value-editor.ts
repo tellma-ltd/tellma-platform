@@ -149,6 +149,28 @@ function valueOf(property: TmEditedProperty): TmValueDescriptor {
     .tm-value-editor__ring {
       flex: none;
     }
+    /* An image's box, which its upload's ring lies over. */
+    .tm-value-editor__image {
+      position: relative;
+      max-inline-size: 100%;
+    }
+    /* Where the image does not fit, it narrows with its ratio, so its buttons and the crop bar stay on screen. The
+       image sets its size inline, which the automatic height has to outrank. */
+    .tm-value-editor__image > tm-image {
+      max-inline-size: 100%;
+      block-size: auto !important;
+    }
+    /* The ring over an image: out of the flow, so nothing under the field moves as an upload starts and ends, in the
+       corner across from the image's own buttons, on a disc that sets it off from any picture. */
+    .tm-value-editor__image > .tm-value-editor__ring {
+      position: absolute;
+      inset-block-start: var(--space-1);
+      inset-inline-start: var(--space-1);
+      padding: var(--space-1);
+      border-radius: var(--radius-full);
+      background: var(--surface-card);
+      pointer-events: none;
+    }
   `,
   template: `
     @let state = fieldState();
@@ -159,10 +181,10 @@ function valueOf(property: TmEditedProperty): TmValueDescriptor {
       }
       <!-- Text: one line up to 255 characters, else three rows -->
       @case ('text') {
-        <input tmInput [formField]="textField()" [attr.maxlength]="maxLength()" [attr.dir]="contentDir()" />
+        <input tmInput [formField]="textField()" [attr.maxlength]="maxLength()" />
       }
       @case ('textarea') {
-        <textarea tmInput rows="3" [formField]="textField()" [attr.maxlength]="maxLength()" [attr.dir]="contentDir()"></textarea>
+        <textarea tmInput rows="3" [formField]="textField()" [attr.maxlength]="maxLength()"></textarea>
       }
       @case ('plain') {
         <input tmInput class="tm-value-editor__mono" [formField]="textField()" />
@@ -230,20 +252,22 @@ function valueOf(property: TmEditedProperty): TmValueDescriptor {
           [attr.aria-describedby]="control.ownDescribedBy()"
           [attr.aria-busy]="uploading() ? 'true' : null"
         >
-          <tm-image
-            [mode]="writable() ? 'edit' : 'view'"
-            [src]="blobSrc()"
-            alt=""
-            [width]="imageSize"
-            [height]="imageSize"
-            [srcForSize]="asIs"
-            [maxFileBytes]="pickLimit()"
-            (imageChange)="onImage($event)"
-          />
-          <!-- The upload's progress, beside the image so the field's height never moves -->
-          @if (uploading()) {
-            <tm-progress-ring class="tm-value-editor__ring" [value]="percent()" [diameter]="24" />
-          }
+          <div class="tm-value-editor__image">
+            <tm-image
+              [mode]="writable() ? 'edit' : 'view'"
+              [src]="blobSrc()"
+              alt=""
+              [width]="imageWidth()"
+              [height]="imageHeight()"
+              [srcForSize]="asIs"
+              [maxFileBytes]="pickLimit()"
+              (imageChange)="onImage($event)"
+            />
+            <!-- The upload's progress, over the image so the field's height never moves -->
+            @if (uploading()) {
+              <tm-progress-ring class="tm-value-editor__ring" [value]="percent()" [diameter]="24" />
+            }
+          </div>
           @if (retryable()) {
             <button tmButton type="button" variant="ghost" (click)="retry()">{{ retryLabel() }}</button>
           }
@@ -312,8 +336,14 @@ export class TmValueEditor {
   /** The value's blob as the read related it (its `fileName`, `size` and `variants`), which names a file no upload of this editor staged. */
   readonly blob: InputSignal<TmJsonObject | null | undefined> = input<TmJsonObject | null | undefined>(undefined);
 
-  /** An image's width and height in pixels: the details view's thumbnail, so both modes measure the same. */
-  protected readonly imageSize = 72;
+  /** An image's width in pixels: by default the details view's thumbnail, so both modes measure the same. */
+  readonly imageWidth: InputSignal<number> = input(90);
+
+  /** An image's height in pixels: by default the details view's thumbnail, so both modes measure the same. */
+  readonly imageHeight: InputSignal<number> = input(90);
+
+  /** An enum's values not offered, such as a kind only the system creates; the value the field holds is offered still. */
+  readonly omitValues: InputSignal<readonly string[]> = input<readonly string[]>([]);
 
   /** The id of the editor's own group, which the field labels when it renders no inner control. */
   protected readonly ownId = `tm-value-editor-${nextId++}`;
@@ -417,8 +447,6 @@ export class TmValueEditor {
   /** The longest text accepted. */
   protected readonly maxLength = computed(() => this.descriptor().maxLength ?? null);
 
-  /** A slot's content direction. */
-  protected readonly contentDir = computed(() => (this.property() as Partial<TmPropertyDescriptor>).contentDir ?? null);
 
   /** A decimal's fraction digits at most: its scale, or up to ten when it states none, such as a setting's; none for a long. */
   protected readonly scale = computed(() => {
@@ -456,11 +484,14 @@ export class TmValueEditor {
   /** The field as ids, for the entity list field. */
   protected readonly idsField = computed(() => this.field() as FieldTree<readonly TmId[]>);
 
-  /** An enum's values with their labels, in the enum's order. */
+  /** An enum's values with their labels, in the enum's order, less the omitted ones the field does not hold. */
   protected readonly options = computed(() => {
     const name = this.descriptor().enum;
     const named = name === undefined ? undefined : this.#entities.enum(name);
-    return (named?.values ?? []).map((value) => ({ value: value.value, label: named!.label(value.value)() }));
+    const omitted = new Set(this.omitValues());
+    const held = untracked(() => this.fieldState().value());
+    const kept = (value: string): boolean => !omitted.has(value) || value === held || (Array.isArray(held) && held.includes(value));
+    return (named?.values ?? []).filter((value) => kept(value.value)).map((value) => ({ value: value.value, label: named!.label(value.value)() }));
   });
 
   /** A decimal or a long as the number its control edits. */

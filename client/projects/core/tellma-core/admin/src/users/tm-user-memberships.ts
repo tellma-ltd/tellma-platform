@@ -45,7 +45,7 @@ import { ɵinjectTmMembershipWindowWords } from './tm-membership-window-words';
 
 // A user's role memberships (spec 0032 §4.1): one editable grid over the
 // record's `roleMemberships`, read-only in view mode, with spec 0031 §6.4's
-// height rule (between 4 and 12 rows, plus the placeholder row, the header
+// height rule (between 6 and 12 rows, plus the placeholder row, the header
 // and the status band, set when the record lands), registered as the
 // record's collection once its rows render, with its place, so a failed
 // save's summary opens the tab and reveals a row. Its columns are Role,
@@ -60,8 +60,9 @@ const COLLECTION = 'RoleMemberships';
 /** The roles a membership may name: active, and not public, since a public role takes no members. */
 const MEMBER_ROLES = 'IsActive = true and IsPublic = false';
 
+// Six, more than spec 0031 §6.4's four: a user's roles are read together.
 /** The fewest body rows the frame shows. */
-const MIN_ROWS = 4;
+const MIN_ROWS = 6;
 
 /** The most body rows the frame shows before the grid scrolls inside. */
 const MAX_ROWS = 12;
@@ -69,8 +70,8 @@ const MAX_ROWS = 12;
 /** The longest wait a timer takes; a boundary further out is waited for in steps. */
 const LONGEST_WAIT = 86_400_000;
 
-/** The window editor's pane. */
-const POPUP: TmGridEditorPopup = { minWidth: 360 };
+/** The window editor's pane: wide enough for Ends' durations on one line, in English and in Arabic, with no scrolling. */
+const POPUP: TmGridEditorPopup = { minWidth: 440 };
 
 /** The editing entry point's editable columns, once loaded. */
 type TmEditableColumnFor = typeof import('@tellma/core/entity-editing').tmEditableGridColumnFor;
@@ -196,10 +197,18 @@ function startOf(row: unknown): string | null {
       color: var(--text-secondary);
     }
 
+    /* The hint under the grid, with the room the fields have from the card's edges. */
     .tm-user-memberships__hint {
-      margin: var(--space-2) 0 0;
+      margin: 0;
+      padding: var(--space-3) var(--space-8);
       color: var(--text-secondary);
       font-size: var(--text-sm);
+    }
+
+    @container (width < 576px) {
+      .tm-user-memberships__hint {
+        padding: var(--space-2) var(--card-body-padding);
+      }
     }
 
     /* The edit side's failed load, over the grid's status band: the message in the error colour, then Try again. */

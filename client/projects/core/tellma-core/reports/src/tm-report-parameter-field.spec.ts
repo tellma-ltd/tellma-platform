@@ -102,12 +102,12 @@ describe('TmReportParameterField', () => {
       [{ key: 'Customer', type: 'Numeric', entity: 'acme.Customer' }, 'tm-entity-field'],
       [{ key: 'Amount', type: 'Numeric' }, 'input[tmNumber]'],
       [{ key: 'Month', type: 'Numeric', display: 'monthName' }, 'tm-select'],
-      [{ key: 'Region', type: 'String' }, 'input[tmInput][dir="auto"]'],
+      [{ key: 'Region', type: 'String' }, 'input[tmInput]:not([dir])'],
       [{ key: 'Posted', type: 'Bool' }, 'tm-select'],
       [{ key: 'AsOf', type: 'Date' }, 'tm-date-picker'],
       [{ key: 'Since', type: 'DateTimeOffset' }, 'tm-date-picker'],
       [{ key: 'Ref', type: 'Guid' }, 'input[tmInput][dir="ltr"]'],
-      [{ key: 'Note' }, 'input[tmInput][dir="auto"]'],
+      [{ key: 'Note' }, 'input[tmInput]:not([dir])'],
     ];
     for (const [parameter, control] of cases) {
       const { element } = await mount(parameter);

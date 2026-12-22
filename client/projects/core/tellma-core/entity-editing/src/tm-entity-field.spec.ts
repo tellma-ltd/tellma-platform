@@ -157,7 +157,7 @@ async function frame(fixture: ComponentFixture<unknown>): Promise<void> {
 }
 
 describe('TmEntityField', () => {
-  it('picks a row into the bound form field, described by its parent and named by its display name', async () => {
+  it('picks a row into the bound form field, named by its display name alone when its entity declares no description', async () => {
     const { loader, host, fixture } = await startHost();
     const field = await (await within(loader, 'center')).getHarness(TmEntityFieldHarness);
     const picker = await field.getPicker();
@@ -173,8 +173,8 @@ describe('TmEntityField', () => {
     }
     expect(entities).toEqual([
       ['A', null, ['A']],
-      ['B', 'A', ['B']],
-      ['C', 'A', ['C']],
+      ['B', null, ['B']],
+      ['C', null, ['C']],
     ]);
 
     await picker.selectOptionByLabel('B');

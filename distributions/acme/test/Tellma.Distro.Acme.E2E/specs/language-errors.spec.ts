@@ -24,6 +24,7 @@ import {
   landed,
   openTenant,
 } from '../support/details';
+import { ADMIN_TEXT } from '../support/admin';
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import { columnHeader, gridRows } from '../support/search';
 import { SHELL_TEXT, openSessionMenu, sessionButton } from '../support/shell';
@@ -507,8 +508,8 @@ test.describe('time zones', () => {
     const [invited] = await firstRow(page, client, 'users', 'Id', `Email = '${INVITED_USER}'`);
     await page.goto(`/1/users/${String(invited)}`);
     await landed(page);
-    // The second tab is the user's sign-in: when the invitation went.
-    await page.getByRole('tab').nth(1).click();
+    // The user's Sign-in tab: when the invitation went.
+    await page.getByRole('tab', { name: ADMIN_TEXT[lang].signInTab, exact: true }).click();
     const relative = page.locator('tm-user-sign-in tm-relative-time time').first();
     await expect(relative).not.toHaveText('');
     expect(await relative.innerText()).not.toMatch(ANY_OFFSET);

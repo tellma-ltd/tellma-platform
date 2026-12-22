@@ -43,7 +43,7 @@ describe('tmGlCenters', () => {
     expect(part.name).toBe('gl.Center');
     expect(part).toEqual(
       expect.objectContaining({
-        columns: ['Code', 'Name', 'CenterType', 'IsActive'],
+        columns: ['Name', 'Code', 'CenterType', 'IsActive'],
         orderBy: 'Code',
         picker: { description: ['Code', 'CenterType'] },
       }),

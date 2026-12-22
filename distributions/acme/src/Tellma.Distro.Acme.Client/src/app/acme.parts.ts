@@ -50,5 +50,5 @@ export const acmeSalesInvoicesPart: TmEntityDeclaration = tmEntity('acme.SalesIn
 
 /** The GL module's centers' patch: Acme's manager among the columns. */
 export const acmeCentersPart: TmEntityDeclaration = tmEntity('gl.Center', {
-  columns: ['Code', 'Name', 'CenterType', 'Manager', 'IsActive'],
+  columns: ['Name', 'Code', 'CenterType', 'Manager', 'IsActive'],
 });

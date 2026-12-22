@@ -27,6 +27,7 @@ import {
 import { TmDrafts } from '@tellma/core/drafts';
 import { type TmFakeApiCall, type TmSettingFieldHarness, TmSettingsPageHarness, tmTestMetadata } from '@tellma/core-testing';
 import { TmSelectHarness } from '@tellma/core-ui-testing';
+import { page as browserPage } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
@@ -36,11 +37,13 @@ import { TmSettingsLayout } from './tm-settings-layout';
 import { ɵtmSettingsSaveLoader } from './tm-settings-source';
 
 // The settings page on its route over the fixture's categories and keys,
-// in a warm tenant 17: the tabs follow the user's Read grants in the
+// in a warm tenant 17: the nav's sections follow the user's Read grants in the
 // metadata's order, an unknown or unreadable category says so and links to
-// the first tab, a category without Save stays read-only in the one edit
-// mode, a tab click from the bare route names its category in place with
-// the host and the working copy kept, the save's field-mask body with its
+// the first section, a category without Save stays read-only in the one edit
+// mode, a section's link opens it in place with the host and the working
+// copy kept, Edit stays on the shown section, a failed save's error marks
+// its section and leads to it, one not visited yet included, what the
+// fields hide from sight stays inside the scrolling band, the save's field-mask body with its
 // stamps and its nulls at the default, a conflict's Overwrite resending
 // under Override, the content language's confirmation, the Formats card's
 // first options, the save's client view adopted under its own tag with no
@@ -52,7 +55,7 @@ import { ɵtmSettingsSaveLoader } from './tm-settings-source';
 // screen and named as not kept when the draft resumes, a language the save
 // adds whose name becomes editable, the entities' metadata that fails to
 // load (loaded again in place, or the document again after its module
-// failed), a save chunk that loads late or not at all, a feature's own tab
+// failed), a save chunk that loads late or not at all, a feature's own
 // body and a later feature hiding it, Refresh caches, the page drawn while
 // its read is held, and a new region re-formatting the page in place.
 
@@ -164,7 +167,7 @@ async function choose(text: string): Promise<void> {
   await tmSettle();
 }
 
-/** A feature's own body for the Invoicing tab: the prefix's preview. */
+/** A feature's own body for the Invoicing section: the prefix's preview. */
 @Component({
   selector: 'tm-test-invoicing-tab',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -180,6 +183,15 @@ class TmTestInvoicingTab {
 
 describe('the settings page', () => {
   let rig: TmEntityRig;
+
+  // From md up the nav is a column of links.
+  beforeEach(async () => {
+    await browserPage.viewport(1280, 900);
+  });
+
+  afterEach(async () => {
+    await browserPage.viewport(1280, 900);
+  });
 
   /**
    * Starts the app with grants, `settings/details` answering every key at its default.
@@ -216,7 +228,7 @@ describe('the settings page', () => {
   }
 
   /**
-   * Clicks Edit, and waits for the selected tab's editors to load: each tab a test edits has a key the user may save.
+   * Clicks Edit, and waits for the shown section's editors to load: each section a test edits has a key the user may save.
    *
    * @param harness - The page's harness.
    */
@@ -237,7 +249,7 @@ describe('the settings page', () => {
   }
 
   /**
-   * A field on the selected tab.
+   * A field in the shown section.
    *
    * @param harness - The page's harness.
    * @param key - The key's name.
@@ -280,31 +292,33 @@ describe('the settings page', () => {
     return { details: view, client: client as unknown as TmJsonObject, settingsTag: tag };
   }
 
-  // --- Tabs ---
+  // --- Sections ---
 
-  it("shows a tab per category the user may read, in the metadata's order, with the first selected on the bare route", async () => {
+  it("shows a section per category the user may read, in the metadata's order, with the first current on the bare route and its name as the title", async () => {
     await start(grants(['General', 'invoicing', 'integration']), { metadata: { settingCategories: [...tmTestMetadata().settingCategories].reverse() } });
     const harness = await open('/17/settings');
 
-    expect(await harness.getTabs()).toEqual(['General', 'Invoicing', 'Integration']);
-    expect(await harness.getSelectedTab()).toBe('General');
+    expect(await harness.getSections()).toEqual(['General', 'Invoicing', 'Integration']);
+    expect(await harness.getCurrentSection()).toBe('General');
+    expect(document.querySelector('tm-settings-page [tmPageTitle]')?.textContent?.trim()).toBe('General');
+    expect(document.title).toBe('General · Settings · Acme');
     expect(TestBed.inject(Location).path()).toBe('/17/settings');
     expect(await harness.getCardTitles()).toEqual(['Organization', 'Languages', 'Calendars', 'Time zone', 'Formats', 'Posting']);
     expect(await (await field(harness, 'core.general.shortCompanyName')).getLabel()).toBe('Short company name');
     expect(await (await field(harness, 'gl.posting.autoNumberOnPost')).isDefault()).toBe(true);
   });
 
-  it('says a category the user may not read, or that does not exist, is unknown, and links to the first tab', async () => {
+  it('says a category the user may not read, or that does not exist, is unknown, and links to the first section', async () => {
     await start(grants(['General', 'invoicing']));
     const harness = await open('/17/settings/integration');
 
     expect(await harness.getUnknownMessage()).toBe("This settings category doesn't exist or you can't see it.");
-    expect(await harness.getTabs()).toEqual([]);
-    const link = (await harness.getFirstTabLink())!;
+    expect([await harness.getSections(), await harness.getCurrentSection()]).toEqual([['General', 'Invoicing'], null]);
+    const link = (await harness.getFirstSectionLink())!;
     expect(await link.text()).toBe('Go to General');
     await link.click();
-    await tmSettleUntil(() => TestBed.inject(Location).path() === '/17/settings/general', 'the first tab opens');
-    expect(await harness.getSelectedTab()).toBe('General');
+    await tmSettleUntil(() => TestBed.inject(Location).path() === '/17/settings/general', 'the first section opens');
+    expect(await harness.getCurrentSection()).toBe('General');
 
     await rig.router.navigateByUrl('/17/settings/nonsense');
     await tmSettle();
@@ -320,33 +334,116 @@ describe('the settings page', () => {
     const prefix = await field(harness, 'acme.invoicing.prefix');
     expect([await prefix.isEditing(), await prefix.isLocked(), await prefix.isDefault()]).toEqual([true, false, true]);
 
-    await harness.selectTab('General');
+    await harness.openSection('General');
     await tmSettle();
     const name = await field(harness, 'core.general.shortCompanyName');
     expect([await name.isEditing(), await name.isLocked()]).toEqual([false, true]);
     expect(form()['name']!().readonly()).toBe(true);
   });
 
-  it('names a first tab click from the bare route in place, keeping the host, the edit and its working copy', async () => {
+  it('opens a section from its link in place, keeping the host, the edit and its working copy, and Back returns to the one before', async () => {
     await start(grants(['General', 'invoicing'], ['Read', 'Save']));
     const harness = await open('/17/settings');
+    // The testing harness starts the router without its popstate listener.
+    TestBed.inject(Router).setUpLocationChangeListener();
     const host = document.querySelector('tm-settings-page');
     await edit(harness);
     await (await field(harness, 'core.general.shortCompanyName')).setText('Acme');
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
 
-    await harness.selectTab('Invoicing');
-    await tmSettleUntil(() => TestBed.inject(Location).path() === '/17/settings/invoicing', 'the tab is named in the URL');
+    await harness.openSection('Invoicing');
+    await tmSettleUntil(() => TestBed.inject(Location).path() === '/17/settings/invoicing', 'the section is named in the URL');
 
-    expect(navigate).toHaveBeenCalledWith('/17/settings/invoicing', { replaceUrl: true });
+    expect(modals()).toHaveLength(0);
+    expect(await harness.getCurrentSection()).toBe('Invoicing');
     expect(document.querySelector('tm-settings-page')).toBe(host);
     expect(context()!.details.mode()).toBe('edit');
     expect(context()!.details.model().entries['core.general.shortCompanyName']).toBe('Acme');
     expect(reads()).toHaveLength(1);
 
-    await harness.selectTab('General');
+    // A link is a navigation, so focus moves to the section's title, and Back goes to the section before it, in the same edit.
+    expect(document.activeElement).toBe(document.querySelector('tm-settings-page [tmPageTitle]'));
+    TestBed.inject(Location).back();
+    await tmSettleUntil(() => context()?.category() === 'general', 'Back returns');
+    expect(TestBed.inject(Location).path()).toBe('/17/settings');
     await tmSettle();
+    expect([await harness.getCurrentSection(), context()!.details.mode(), modals().length]).toEqual(['General', 'edit', 0]);
     expect(await (await (await field(harness, 'core.general.shortCompanyName')).getControl())!.getProperty('value')).toBe('Acme');
+  });
+
+  it('offers the same sections in a menu below md, its button naming the shown one', async () => {
+    await browserPage.viewport(600, 900);
+    await start(grants(['General', 'invoicing']));
+    const harness = await open('/17/settings');
+
+    expect(document.querySelector('tm-settings-page nav')).toBeNull();
+    expect(document.querySelector('.tm-section-nav__menu-button')?.textContent?.trim()).toBe('General');
+    expect([await harness.getSections(), await harness.getCurrentSection()]).toEqual([['General', 'Invoicing'], 'General']);
+    await harness.openSection('Invoicing');
+    await tmSettleUntil(() => TestBed.inject(Location).path() === '/17/settings/invoicing', 'the section opens');
+    await tmSettle();
+    expect(document.querySelector('.tm-section-nav__menu-button')?.textContent?.trim()).toBe('Invoicing');
+  });
+
+  it('stays on the shown section on Edit, focusing its first field, with the section visited before it kept out of sight', async () => {
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    const harness = await open('/17/settings');
+    await harness.openSection('Invoicing');
+    await tmSettle();
+    await edit(harness);
+
+    await tmSettleUntil(() => document.activeElement?.closest('[data-tm-setting="acme.invoicing.prefix"]') != null, 'the first field takes focus');
+    expect([await harness.getCurrentSection(), TestBed.inject(Location).path()]).toEqual(['Invoicing', '/17/settings/invoicing']);
+    expect(document.querySelector<HTMLElement>('[data-tm-settings-section="general"]')!.checkVisibility()).toBe(false);
+  });
+
+  it('gives the title focus on Edit when the shown section holds no field the user may edit and no other was visited', async () => {
+    await start([...grants(['General']), ...grants(['invoicing'], ['Read', 'Save'])]);
+    const harness = await open('/17/settings');
+    const button = document.querySelector<HTMLButtonElement>('.tm-details__edit')!;
+    button.focus();
+    await (await harness.getDetailsPage())!.click('edit');
+    await tmSettleUntil(() => context()?.details.mode() === 'edit', 'edit mode starts');
+    await tmSettle();
+
+    expect(await harness.getCurrentSection()).toBe('General');
+    expect(document.activeElement).toBe(document.querySelector('tm-settings-page [tmPageTitle]'));
+  });
+
+  it("marks the section of a failed save's error, and its summary item leads to the field, in a section not visited yet too", async () => {
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    const harness = await open('/17/settings/general');
+    await edit(harness);
+    await (await field(harness, 'core.general.shortCompanyName')).setText('Acme');
+    // The working copy holds a change to a key whose section never rendered, as a resumed draft's may.
+    context()!.entry<string>('acme.invoicing.prefix')!().value.set('SI-');
+    rig.api.respond('settings/save', () => {
+      throw invalid({ path: 'entries.acme.invoicing.prefix', code: 'Acme_PrefixTaken', message: 'This prefix is taken' });
+    });
+
+    await (await harness.getDetailsPage())!.click('save');
+    await tmSettleUntil(() => document.querySelector('tm-details-summary') !== null, 'the summary opens');
+    await tmSettle();
+    expect(await harness.getCurrentSection()).toBe('General');
+    expect(await harness.getSections()).toEqual(['General', 'Invoicing, has errors']);
+
+    const summary = (await (await harness.getDetailsPage())!.getErrorSummary())!;
+    await (await summary.getItems())[0]!.activate();
+    await tmSettleUntil(() => document.activeElement?.closest('[data-tm-setting="acme.invoicing.prefix"]') != null, 'the field takes focus');
+    await tmSettleUntil(() => TestBed.inject(Location).path() === '/17/settings/invoicing', 'the section is named in the URL');
+    await tmSettle();
+    expect(document.activeElement?.closest('[data-tm-setting="acme.invoicing.prefix"]')).not.toBeNull();
+    expect(context()!.details.mode()).toBe('edit');
+  });
+
+  it("keeps what the fields hide from sight inside the scrolling band, so the document doesn't grow a scrollbar of its own", async () => {
+    await start(grants(['General'], ['Read', 'Save']));
+    await edit(await open('/17/settings'));
+
+    const band = document.querySelector<HTMLElement>('tm-settings-page .tm-details__band')!;
+    const hidden = [...band.querySelectorAll<HTMLElement>('*')].filter((element) => getComputedStyle(element).position === 'absolute' && element.offsetParent !== null);
+    expect(hidden.length).toBeGreaterThan(0);
+    // Each one's containing block is the band or something in it, never an ancestor of the scroller.
+    expect(hidden.filter((element) => !band.contains(element.offsetParent))).toEqual([]);
   });
 
   // --- Saving ---
@@ -422,7 +519,7 @@ describe('the settings page', () => {
     await tmSettle();
     expect(await page.getNotice()).toBeNull();
 
-    await harness.selectTab('General');
+    await harness.openSection('General');
     await tmSettle();
     const name = await field(harness, 'core.general.shortCompanyName');
     await name.setText('Acme');
@@ -754,7 +851,7 @@ describe('the settings page', () => {
     expect(writes()[0]!.body).toEqual({ fields: ['Name'], name: 'Acme Trading Co', expectedModifiedAt: STAMP, concurrency: 'Check' });
   });
 
-  // --- The General tab ---
+  // --- General ---
 
   it('asks before a content language changes from a filled value or is removed, and Cancel restores it', async () => {
     await start(grants(['General'], ['Read', 'Save']));
@@ -828,7 +925,7 @@ describe('the settings page', () => {
     expect(document.querySelector('tm-settings-page')!.textContent).not.toContain('sk-new');
   });
 
-  it("keeps a replaced secret out of the draft after its tab's fields have left the screen", async () => {
+  it("keeps a replaced secret out of the draft after its section has left the screen", async () => {
     const secret = 'acme.integration.marminApiKey';
     await start(grants(['General', 'integration'], ['Read', 'Save']));
     rig.api.respond('settings/details', () => details({ setKeys: [secret], entryStamps: { [secret]: ROW_STAMP } }));
@@ -839,9 +936,9 @@ describe('the settings page', () => {
     await key.setText('sk-new');
     await tmSettle();
 
-    // A category the user may not read replaces every tab with the unknown card, whose fields leave; then General.
+    // A category the user may not read shows the unknown card in place of every section; then General.
     await rig.router.navigateByUrl('/17/settings/payroll');
-    await tmSettleUntil(() => document.querySelector('tm-setting-field') === null, 'the fields leave');
+    await tmSettleUntil(() => document.querySelector('[data-tm-setting="acme.integration.marminApiKey"]')?.checkVisibility() === false, 'the fields leave the screen');
     await rig.router.navigateByUrl('/17/settings/general');
     await tmSettle();
     form()['name']!().value.set('Acme Holdings');
@@ -966,9 +1063,9 @@ describe('the settings page', () => {
     expect(writes()).toHaveLength(1);
   });
 
-  // --- A feature's own tab body ---
+  // --- A feature's own body ---
 
-  it("renders a feature's own body for its tab, and the generic one once a later feature hides it", async () => {
+  it("renders a feature's own body for its category, and the generic one once a later feature hides it", async () => {
     const tab = { category: 'invoicing', component: () => Promise.resolve(TmTestInvoicingTab) };
     await start(grants(['General', 'invoicing']), { settingsTabs: [tab] });
     let harness = await open('/17/settings/invoicing');
@@ -1008,7 +1105,7 @@ describe('the settings page', () => {
     expect(await menu.getDisabledReason('Refresh caches')).toContain('General');
   });
 
-  it('renders the tabs, the cards and the fields with their labels and skeletons while the read is held', async () => {
+  it('renders the nav, the cards and the fields with their labels and skeletons while the read is held', async () => {
     await start(grants(['General', 'invoicing'], ['Read', 'Save']));
     rig.api.respond('settings/details', () => new Promise<TmJsonObject>(() => undefined));
 
@@ -1018,7 +1115,7 @@ describe('the settings page', () => {
       await tmSettleUntil(() => document.querySelector('tm-setting-field tm-skeleton') !== null, 'the fields draw');
       const harness = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
 
-      expect([await harness.getTabs(), await harness.getSelectedTab()]).toEqual([['General', 'Invoicing'], 'Invoicing']);
+      expect([await harness.getSections(), await harness.getCurrentSection()]).toEqual([['General', 'Invoicing'], 'Invoicing']);
       expect(await (await field(harness, 'acme.invoicing.prefix')).getLabel()).toBe('Prefix');
       expect(document.querySelectorAll('tm-setting-field tm-skeleton')).toHaveLength(2);
       expect([context()!.details.status(), reads().length]).toEqual(['loading', 1]);

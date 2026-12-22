@@ -24,8 +24,9 @@ import {
   type Signal,
   type Type,
   untracked,
+  viewChild,
 } from '@angular/core';
-import { ActivatedRoute, NavigationEnd, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import {
   TmEntities,
   TmLaunchCache,
@@ -38,16 +39,12 @@ import {
   ɵTmPageSkeleton,
   ɵTmRouteError,
 } from '@tellma/core';
-import { TmBreakpoints } from '@tellma/core-ui';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmButton } from '@tellma/core-ui/button';
-import { TmIcon, type TmIconNode, type TmIconSource } from '@tellma/core-ui/icon';
-import { type TmMenuEntry, TmMenu, TmMenuTrigger } from '@tellma/core-ui/menu';
+import type { TmIconNode, TmIconSource } from '@tellma/core-ui/icon';
 import { TmPageHeader } from '@tellma/core-ui/page-header';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import { TmDetailsPage } from '@tellma/core/details';
-import ChevronDown from 'lucide/dist/esm/icons/chevron-down.mjs';
-import ExternalLink from 'lucide/dist/esm/icons/external-link.mjs';
 import Globe from 'lucide/dist/esm/icons/globe.mjs';
 import IdCard from 'lucide/dist/esm/icons/id-card.mjs';
 import SunMoon from 'lucide/dist/esm/icons/sun-moon.mjs';
@@ -55,6 +52,7 @@ import UserRound from 'lucide/dist/esm/icons/user-round.mjs';
 
 import { tmRegisterAdminStrings } from '../tm-admin-strings';
 import { TmAdminChunkError } from '../tm-admin-chunk-error';
+import { type TmSectionLink, TmSectionNav } from '../hub/tm-section-nav';
 import { TmMeDisplay } from './tm-me-display';
 import { TmMeProfileLayout } from './tm-me-profile-layout';
 import { TmMeRegion } from './tm-me-region';
@@ -71,7 +69,9 @@ import { tmMeTenant } from './tm-me-tenant';
 // in a new tab while the distribution document names it. The hub draws each
 // section's heading, which navigation focus moves to, and names the section
 // in the document title, except Profile, a source page whose own header
-// draws both. A tenant-scoped section says it applies in this tenant only to
+// draws both. Notifications' save status stands at the end of the heading's
+// row, where it takes no room over the cards and stays in view as they
+// scroll. A tenant-scoped section says it applies in this tenant only to
 // a member of several, and a frozen tenant's notice stands over every
 // section that writes to it. Profile renders from the stored documents
 // once the entities' metadata it renders over is in memory; the other
@@ -101,9 +101,8 @@ const SECTIONS: readonly { readonly id: TmMeSection; readonly icon: TmIconSource
   { id: 'notifications', icon: BELL },
 ];
 
-/** Account's icons: the person, and the mirrored arrow that says it opens elsewhere. */
+/** Account's icon. */
 const ACCOUNT_ICON: TmIconSource = UserRound;
-const EXTERNAL_ICON: TmIconSource = { node: ExternalLink, mirrorInRtl: true };
 
 /** What the hub reads of the attention pages' entry point. */
 interface TmAttentionPagesModule {
@@ -111,21 +110,31 @@ interface TmAttentionPagesModule {
   readonly TmNotificationSettingsPage: Type<unknown>;
 }
 
+/** The Notifications section's save status, as its page gives it to the header. */
+interface TmMeSaveStatus {
+  /** What the header says; empty before the first change. */
+  readonly text: string;
+  /** Whether the last save failed, so the header offers to try again. */
+  readonly failed: boolean;
+  /** The label of the button that tries again. */
+  readonly retryText: string;
+  /** Sends the failed save again. */
+  readonly retry: () => void;
+}
+
+/** What the hub reads of the Notifications section's page. */
+interface TmMeNotificationsPage {
+  /** Its save status; `null` until its body loads. */
+  readonly ɵsave: Signal<TmMeSaveStatus | null>;
+}
+
 /** The Notifications section's page, once its entry point loads, so a later visit renders it at once. */
 let notificationsPage: Type<unknown> | null = null;
 
-/** A section's link, as the nav and the menu draw it. */
-interface TmMeLink {
+/** A section's link in the nav. */
+interface TmMeLink extends TmSectionLink {
   /** The section. */
   readonly id: TmMeSection;
-  /** Its name. */
-  readonly label: string;
-  /** Its icon. */
-  readonly icon: TmIconSource;
-  /** Its URL. */
-  readonly href: string;
-  /** Whether it is the section shown. */
-  readonly current: boolean;
 }
 
 /**
@@ -172,18 +181,15 @@ export class ɵTmMeSectionContext implements OnInit {
   selector: 'tm-me-hub',
   imports: [
     NgComponentOutlet,
-    RouterLink,
     TmAdminChunkError,
     TmAlert,
     TmButton,
     TmDetailsPage,
-    TmIcon,
     TmMeDisplay,
     TmMeRegion,
     ɵTmMeSectionContext,
-    TmMenu,
-    TmMenuTrigger,
     TmPageHeader,
+    TmSectionNav,
     ɵTmPageSkeleton,
     ɵTmRouteError,
     TmSkeleton,
@@ -193,74 +199,6 @@ export class ɵTmMeSectionContext implements OnInit {
   // tm-me-frame, which the route host's skeleton draws too.
   host: { class: 'tm-me-hub tm-me-frame' },
   styles: `
-    /* The nav: its caption and links in a column that scrolls on its own. */
-    .tm-me-hub__nav {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-1);
-      min-block-size: 0;
-      overflow: auto;
-    }
-
-    .tm-me-hub__caption {
-      margin: 0;
-      padding: var(--space-1) var(--space-3);
-      color: var(--text-secondary);
-      font-size: var(--text-sm);
-      font-weight: 600;
-    }
-
-    .tm-me-hub__links {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-1);
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-
-    /* A link: its icon and name on one row; the current one selected, an external one with its arrow at the end. */
-    .tm-me-hub__link {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      min-block-size: var(--space-8);
-      padding-inline: var(--space-3);
-      border-radius: var(--radius-sm);
-      color: var(--text-body);
-      text-decoration: none;
-    }
-
-    .tm-me-hub__link:hover {
-      background: var(--surface-hover);
-    }
-
-    .tm-me-hub__link[aria-current='page'] {
-      background: var(--surface-selected);
-      color: var(--text-strong);
-      font-weight: 600;
-    }
-
-    .tm-me-hub__link:focus-visible {
-      outline: var(--focus-ring-width) solid var(--focus-ring-color);
-      outline-offset: calc(-1 * var(--focus-ring-width));
-    }
-
-    .tm-me-hub__external {
-      margin-inline-start: auto;
-      color: var(--text-muted);
-      --icon-size: 14px;
-    }
-
-    .tm-me-hub__hidden {
-      position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
     /* The section: its header, then a band that fills the rest and scrolls on its own, as on a details page. */
     .tm-me-hub__section {
       display: flex;
@@ -278,13 +216,32 @@ export class ɵTmMeSectionContext implements OnInit {
     .tm-me-hub__scope {
       margin: 0;
       color: var(--text-secondary);
+      font-size: var(--page-header-back-font-size);
+    }
+
+    /* The save status, at the end of the heading's row. */
+    .tm-me-hub__status-line {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .tm-me-hub__status {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: var(--page-header-back-font-size);
+    }
+
+    .tm-me-hub__status--failed {
+      color: var(--error);
     }
 
     .tm-me-hub__band {
-      display: flex;
+      container: tm-me-band / inline-size;
+      /* The containing block of what the fields hide from sight, such as an error's live region: without it those
+         boxes escape the band's scrolling and lengthen the document. */
+      position: relative;
       flex: 1 1 auto;
-      flex-direction: column;
-      gap: var(--space-4);
       min-block-size: 0;
       padding: var(--page-header-padding-x);
       overflow: auto;
@@ -293,15 +250,17 @@ export class ɵTmMeSectionContext implements OnInit {
       scrollbar-gutter: stable;
     }
 
-    /* Below md: the menu's button fills the bar. */
-    @media (width < 768px) {
-      .tm-me-hub__menu-button {
-        inline-size: 100%;
-        justify-content: flex-start;
-      }
+    /* The band's cards: from sm, as much room inside as a details card gives its fields, so every section's cards
+       match Profile's. */
+    .tm-me-hub__cards {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+    }
 
-      .tm-me-hub__chevron {
-        margin-inline-start: auto;
+    @container tm-me-band (width >= 576px) {
+      .tm-me-hub__cards {
+        --card-body-padding: var(--space-6) var(--space-8);
       }
     }
 
@@ -313,41 +272,8 @@ export class ɵTmMeSectionContext implements OnInit {
     }
   `,
   template: `
-    @if (wide()) {
-      <!-- From md up: the nav, labelled by its caption, a link per section and Account -->
-      <nav class="tm-me-hub__nav tm-me-frame__nav" [attr.aria-labelledby]="captionId">
-        <h2 class="tm-me-hub__caption" [id]="captionId">{{ hubTitle() }}</h2>
-        <ul class="tm-me-hub__links">
-          @for (link of links(); track link.id) {
-            <li>
-              <a class="tm-me-hub__link" [routerLink]="link.href" [attr.aria-current]="link.current ? 'page' : null">
-                <tm-icon [svg]="link.icon" />
-                <span>{{ link.label }}</span>
-              </a>
-            </li>
-          }
-          @if (accountHref(); as href) {
-            <li>
-              <a class="tm-me-hub__link" [href]="href" target="_blank" rel="noopener">
-                <tm-icon [svg]="accountIcon" />
-                <span>{{ text('account') }}<span class="tm-me-hub__hidden"> {{ text('newTab') }}</span></span>
-                <tm-icon class="tm-me-hub__external" [svg]="externalIcon" />
-              </a>
-            </li>
-          }
-        </ul>
-      </nav>
-    } @else {
-      <!-- Below md: a full-width button naming the section, which opens a menu of the same links -->
-      <div class="tm-me-frame__bar">
-        <button tmButton type="button" class="tm-me-hub__menu-button" [tmMenuTriggerFor]="menu">
-          <tm-icon [svg]="current().icon" />
-          <span>{{ current().label }}</span>
-          <tm-icon class="tm-me-hub__chevron" [svg]="chevronIcon" />
-        </button>
-        <tm-menu #menu [items]="menuItems()" [aria-label]="hubTitle()" />
-      </div>
-    }
+    <!-- The sections' links, and Account in a new tab -->
+    <tm-section-nav [caption]="hubTitle()" [links]="navLinks()" />
 
     <div class="tm-me-hub__section">
       @if (section() === 'profile') {
@@ -363,6 +289,17 @@ export class ɵTmMeSectionContext implements OnInit {
         <!-- Every other section: its heading, which navigation focus moves to, then its scope and the tenant's state -->
         <tm-page-header>
           <h1 tmPageTitle tabindex="-1">{{ current().label }}</h1>
+          @if (section() === 'notifications') {
+            <!-- Notifications' save status; Try again sits outside the live region -->
+            <div tmPageHeaderEnd class="tm-me-hub__status-line">
+              <p class="tm-me-hub__status" role="status" [class.tm-me-hub__status--failed]="save()?.failed">{{ save()?.text }}</p>
+              @if (save(); as save) {
+                @if (save.failed) {
+                  <button tmButton type="button" variant="ghost" size="sm" (click)="save.retry()">{{ save.retryText }}</button>
+                }
+              }
+            </div>
+          }
           @if (headerBand()) {
             <div tmPageHeaderBand class="tm-me-hub__header-band">
               @if (tenant.scoped() && section() !== 'display') {
@@ -377,37 +314,39 @@ export class ɵTmMeSectionContext implements OnInit {
 
         <!-- The section's body, in a chunk of its own -->
         <div class="tm-me-hub__band">
-          @switch (section()) {
-            @case ('region') {
-              <ng-container tmMeSectionContext="region" [tmMeSectionTitle]="sectionTitle" />
-              @defer (on immediate) {
-                <tm-me-region />
-              } @placeholder {
-                <tm-skeleton [lines]="6" />
-              } @error {
-                <tm-admin-chunk-error where="tm-me-region" />
+          <div class="tm-me-hub__cards">
+            @switch (section()) {
+              @case ('region') {
+                <ng-container tmMeSectionContext="region" [tmMeSectionTitle]="sectionTitle" />
+                @defer (on immediate) {
+                  <tm-me-region />
+                } @placeholder {
+                  <tm-skeleton [lines]="6" />
+                } @error {
+                  <tm-admin-chunk-error where="tm-me-region" />
+                }
+              }
+              @case ('display') {
+                <ng-container tmMeSectionContext="display" [tmMeSectionTitle]="sectionTitle" />
+                @defer (on immediate) {
+                  <tm-me-display />
+                } @placeholder {
+                  <tm-skeleton [lines]="3" />
+                } @error {
+                  <tm-admin-chunk-error where="tm-me-display" />
+                }
+              }
+              @case ('notifications') {
+                @if (notifications(); as page) {
+                  <ng-container *ngComponentOutlet="page" />
+                } @else if (notificationsFailed()) {
+                  <tm-admin-chunk-error where="tm-me-notifications" />
+                } @else {
+                  <tm-skeleton [lines]="6" />
+                }
               }
             }
-            @case ('display') {
-              <ng-container tmMeSectionContext="display" [tmMeSectionTitle]="sectionTitle" />
-              @defer (on immediate) {
-                <tm-me-display />
-              } @placeholder {
-                <tm-skeleton [lines]="3" />
-              } @error {
-                <tm-admin-chunk-error where="tm-me-display" />
-              }
-            }
-            @case ('notifications') {
-              @if (notifications(); as page) {
-                <ng-container *ngComponentOutlet="page" />
-              } @else if (notificationsFailed()) {
-                <tm-admin-chunk-error where="tm-me-notifications" />
-              } @else {
-                <tm-skeleton [lines]="6" />
-              }
-            }
-          }
+          </div>
         </div>
       }
     </div>
@@ -423,21 +362,6 @@ export class TmMeHub {
 
   /** The routed tenant's facts. */
   protected readonly tenant = tmMeTenant();
-
-  /** Whether the viewport reaches md, where the nav is a column. */
-  protected readonly wide = inject(TmBreakpoints).atLeast('md');
-
-  /** The nav's caption's id, which labels the nav. */
-  protected readonly captionId = 'tm-me-hub-caption';
-
-  /** Account's icon. */
-  protected readonly accountIcon = ACCOUNT_ICON;
-
-  /** The arrow that says a link opens in a new tab. */
-  protected readonly externalIcon = EXTERNAL_ICON;
-
-  /** The menu button's chevron. */
-  protected readonly chevronIcon: TmIconSource = ChevronDown;
 
   /** The section the URL names: its child route's path, Profile on the bare route. */
   protected readonly section = signal<TmMeSection>('profile');
@@ -462,6 +386,12 @@ export class TmMeHub {
 
   /** Whether the Notifications section's entry point failed to load. */
   protected readonly notificationsFailed = signal(false);
+
+  /** Where the Notifications section's page renders. */
+  protected readonly outlet = viewChild(NgComponentOutlet);
+
+  /** The Notifications section's save status; `null` until its page renders and its body loads. */
+  protected readonly save = computed(() => (this.outlet()?.componentInstance as TmMeNotificationsPage | null | undefined)?.ɵsave() ?? null);
 
   /** The hub's title, "My settings": the nav's caption and the menu's name. */
   protected readonly hubTitle = this.#l10n.ɵtext('tm.admin.me.title');
@@ -498,19 +428,12 @@ export class TmMeHub {
       : `${accountUrl}&return_url=${encodeURIComponent(this.#document.location.href)}&ui_locales=${encodeURIComponent(this.#l10n.language())}`;
   });
 
-  /** The menu's entries below md: the sections' links, routed in place, then Account in a new tab. */
-  protected readonly menuItems = computed<readonly TmMenuEntry[]>(() => {
+  /** The nav's links: the sections', then Account's, which opens in a new tab. */
+  protected readonly navLinks = computed<readonly TmSectionLink[]>(() => {
     const href = this.accountHref();
     return [
-      ...this.links().map((link) => ({
-        id: link.id,
-        label: link.label,
-        icon: link.icon,
-        href: link.href,
-        current: link.current,
-        action: () => void this.#router.navigateByUrl(link.href),
-      })),
-      ...(href === null ? [] : [{ id: 'account', label: this.text('account'), icon: ACCOUNT_ICON, href, target: '_blank' as const }]),
+      ...this.links(),
+      ...(href === null ? [] : [{ id: 'account', label: this.text('account'), icon: ACCOUNT_ICON, href, newTab: this.text('newTab') }]),
     ];
   });
 

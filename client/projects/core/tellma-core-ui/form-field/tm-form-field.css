@@ -153,7 +153,11 @@
   pointer-events: none;
 }
 
+/* The hint sits close under its box, half a space-1 from it rather than the
+   label gap: nearer its own field than the next field's label, so which field
+   it speaks of is plain. */
 .tm-form-field__hint {
+  margin-block-start: calc(var(--space-1) / 2 - var(--tm-field-label-gap));
   font-size: var(--field-hint-font-size);
   line-height: var(--leading-snug);
   color: var(--text-secondary);
