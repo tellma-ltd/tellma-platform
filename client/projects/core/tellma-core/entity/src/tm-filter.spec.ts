@@ -372,7 +372,7 @@ describe('tmDescribeFilter', () => {
   });
 
   it('joins an Arabic list as alternatives, and words true in Arabic', async () => {
-    const ar = { Acme_Customer_CustomerType: 'النوع', Gl_CustomerType_Retail: 'تجزئة', Acme_CustomerType_Wholesale: 'جملة', IsActive: 'نشط' };
+    const ar = { Acme_Customer_CustomerType: 'النوع', Test_CustomerType_Retail: 'تجزئة', Acme_CustomerType_Wholesale: 'جملة', IsActive: 'نشط' };
     await tmEntityRig({ ...SYSTEM, language: 'ar', tmStrings: { ar: TM_STRINGS_AR }, labels: { en: LABELS, ar } });
     const { CustomerType, IsActive } = columns('CustomerType', 'IsActive');
     expect(describe_(CustomerType, 'in:Retail,wholesale-trade')).toEqual({

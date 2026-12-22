@@ -165,8 +165,8 @@ namespace Tellma.Core.Tests.Client
 
             // No key declared: the conventional keys and the humanized name.
             JsonElement center = composition.Entity(ClientModel.Centers);
-            Assert.Equal("Gl_Center", center.GetProperty("labelKey").GetString());
-            Assert.Equal("Gl_Center_Plural", center.GetProperty("pluralLabelKey").GetString());
+            Assert.Equal("Test_Center", center.GetProperty("labelKey").GetString());
+            Assert.Equal("Test_Center_Plural", center.GetProperty("pluralLabelKey").GetString());
             Assert.Equal("Center", center.GetProperty("labelFallback").GetString());
         }
 
@@ -176,7 +176,7 @@ namespace Tellma.Core.Tests.Client
         [InlineData(ClientModel.Customers, "CustomerType", "Acme_Customer_CustomerType", "Customer type")]
         [InlineData(ClientModel.Customers, "Name2", "Name", null)]
         [InlineData(ClientModel.Customers, "Name3", "Name", null)]
-        [InlineData(ClientModel.Centers, "ManagerId", "Gl_Center_ManagerId", null)]
+        [InlineData(ClientModel.Centers, "ManagerId", "Test_Center_ManagerId", null)]
         public void A_property_takes_its_entitys_key_then_the_shared_key(string entity, string property, string key, string? fallback)
         {
             JsonElement member = ClientEntityModelComposition.Member(composition.Entity(entity), "properties", property);
@@ -186,7 +186,7 @@ namespace Tellma.Core.Tests.Client
         }
 
         [Theory]
-        [InlineData(ClientModel.Centers, "Manager", "reference", "Gl_Center_ManagerId", null)]
+        [InlineData(ClientModel.Centers, "Manager", "reference", "Test_Center_ManagerId", null)]
         [InlineData(ClientModel.Customers, "Currency", "reference", "Acme_Customer_Currency", "Currency")]
         [InlineData(ClientModel.Customers, "CreatedBy", "reference", "CreatedById", null)]
         [InlineData(ClientModel.Centers, "Parent", "reference", "Parent", null)]
@@ -495,15 +495,15 @@ namespace Tellma.Core.Tests.Client
             Assert.Equal(names.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), names);
             Assert.Equal(composition.Model.Enums.Select(static item => item.Name), names);
             Assert.Contains("acme.Priority", names);
-            Assert.DoesNotContain("gl.CustomerType", names);
+            Assert.DoesNotContain("test.CustomerType", names);
         }
 
         [Fact]
         public void A_csharp_enum_carries_its_wire_names_and_a_key_by_member_name_from_every_schema_that_carries_it()
         {
-            // The home schema names it; every site's schema adds a key, so gl's declared key wins.
+            // The home schema names it; every site's schema adds a key, so test's declared key wins.
             AssertJson(
-                """{"name":"acme.CustomerType","values":[{"value":"Retail","labelKey":"Gl_CustomerType_Retail"},{"value":"wholesale-trade","labelKey":"Acme_CustomerType_Wholesale"}]}""",
+                """{"name":"acme.CustomerType","values":[{"value":"Retail","labelKey":"Test_CustomerType_Retail"},{"value":"wholesale-trade","labelKey":"Acme_CustomerType_Wholesale"}]}""",
                 composition.Enum("acme.CustomerType"));
             Assert.Equal("acme.CustomerType", ClientEntityModelComposition.Member(composition.Entity(ClientModel.Centers), "properties", "ServedCustomerType").GetProperty("enum").GetString());
 

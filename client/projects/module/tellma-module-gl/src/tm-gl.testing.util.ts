@@ -29,10 +29,11 @@ import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 import { tmGlFeature } from './tm-gl-feature';
 
 // The GL pack's test app, over the public test kit only: the server's
-// recorded entity model, the GL feature alone, and tenant 17 warm in the
-// store for a user who may do anything, routed at /17. A pack's specs run
-// its declarations and layouts through the platform's own hosts, as a
-// distribution would.
+// recorded entity model with the module's own entities as the server writes
+// them (never the test model's tree), the GL feature alone, and tenant 17
+// warm in the store for a user who may do anything, routed at /17. A pack's
+// specs run its declarations and layouts through the platform's own hosts,
+// as a distribution would.
 
 /** The GL module's strings the specs read, as the server's English resources hold them. */
 export const TM_GL_TEST_STRINGS: Readonly<Record<string, string>> = {
@@ -83,7 +84,7 @@ const DOCS: TmLaunchDocs = {
  * @returns What the spec drives.
  */
 export async function tmGlTestApp(): Promise<TmGlTestApp> {
-  const { summaries, chunk } = tmTestEntities();
+  const { summaries, chunk } = tmTestEntities({ gl: true });
   TestBed.configureTestingModule({
     providers: [
       provideTellma({

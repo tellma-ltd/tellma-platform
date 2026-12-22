@@ -450,7 +450,7 @@ describe('TmAttention', () => {
 
   describe("a job's owner", () => {
     /** A handler whose result is the center that the job's `Job` column names. */
-    const handlers = [{ key: 'gl.center.post', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_gl_center_post', result: { entity: 'gl.Center', via: 'Job' } }];
+    const handlers = [{ key: 'gl.center.post', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_gl_center_post', result: { entity: 'test.Center', via: 'Job' } }];
     /** The owner lookups sent: the centers page's own list reads with no filter. */
     const lookups = (rig: TmAttentionRig): readonly TmFakeApiCall[] =>
       callsTo(rig, 'centers/query').filter((call) => (call.body as { readonly filters?: unknown }).filters !== undefined);

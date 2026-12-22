@@ -202,6 +202,18 @@ namespace Tellma.Core.Abstractions.Tests.Errors
         }
 
         [Fact]
+        public void A_lost_result_of_a_commit_carries_its_code_and_what_lost_it()
+        {
+            InvalidOperationException cause = new("the read after the commit failed");
+            CommittedResultLostException lost = new(cause);
+
+            Assert.Equal("committed-result-lost", lost.Code);
+            Assert.Same(cause, lost.InnerException);
+            Assert.Empty(lost.Arguments);
+            Assert.Null(new CommittedResultLostException(null).InnerException);
+        }
+
+        [Fact]
         public void A_partial_failure_carries_what_succeeded_and_what_failed()
         {
             string[] results = ["invited 5"];

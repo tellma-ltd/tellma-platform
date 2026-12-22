@@ -37,7 +37,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/tenant-state.ts  # the state tests' tenant, and its state set through the Migrator as an operator would
 ├── support/tenant-languages.ts # the languages tests' tenants, one per project, whose content languages their flows alone change
 ├── support/tenant-imports.ts # the imports tests' tenants, one per project, which alone hold their flows' ten thousand customers
-├── support/workbook.ts      # writes a one-sheet workbook of plain cells, as the import flows' large files are
+├── support/workbook.ts      # writes a one-sheet workbook of plain cells, as the import flows' large files are, and reads a downloaded one's parts, cells and number formats
 ├── support/reports.ts       # the report pages' and the studio's texts, parts, saves, drags, menus, runs and telemetry
 ├── support/dashboards.ts    # the dashboard pages' texts, parts and editor; saved dashboards; tile runs held, failed and recorded
 ├── smoke/                   # the smoke's flow and the tenant it provisions
@@ -258,7 +258,8 @@ the development host on `ACME_WEB` or with another worktree.
   representative and the center reader (every tenant), the sandbox tester (tenant 2 alone), the
   tabs tester, a sales representative of every tenant whom only the flows over several tabs sign
   in as, two pin keepers, sales representatives of every tenant, one per project (`cast.pins`),
-  two session testers, administrators of every tenant, one per project (`cast.session`), and the
+  two session testers, administrators of every tenant, one per project (`cast.session`), two
+  elsewhere testers, sales representatives of every tenant, one per project (`cast.elsewhere`), and the
   invoice approvers, Sara and Farah, one pair per project, whom only the assignment flows sign in
   as, so their hand-offs move no other flow's badges or toasts. The session testers are the only principals whose identity sessions a flow ends or steps up
   (`session.spec.ts` signs out as the cast's user but answers the identity engine's end-session
@@ -267,7 +268,11 @@ the development host on `ACME_WEB` or with another worktree.
   wherever a browser kept it, so a tester's kept sign-in that a sign-out ended sends the next
   sign-in to the engine's sign-in page, and the harness signs in again with an email code: the
   file's flows run on a kept database as on a fresh one, and its last flow checks that refusal
-  with a cookie it kept itself. A fresh host's run asks
+  with a cookie it kept itself. The identity engine sends a user at most five codes an hour, and
+  each sign-out costs the next sign-in one, so the flow that signs out in another browser signs in
+  as the project's elsewhere tester, whose codes are its own: the session testers' serial block
+  asks for three codes on a fresh host, and a retry of it after a late failure stays within five.
+  A fresh host's run asks
   the identity engine for one code per principal it signs in, all from one loopback address, so
   the host raises the engine's Development-only cap of codes per address an hour from ten to 200.
   The stewards, administrators of tenants 1 and 2, one per project (`cast.steward`), are the only

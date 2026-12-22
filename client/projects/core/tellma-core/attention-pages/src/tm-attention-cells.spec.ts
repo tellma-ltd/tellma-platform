@@ -23,7 +23,7 @@ import { TmNotificationTextCell } from './tm-notification-text-cell';
 /** A handler whose jobs a center owns, beside the rig's export handler. */
 const HANDLERS = [
   { key: 'core.export', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_core_export', labelFallback: 'core.export' },
-  { key: 'gl.center.post', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_gl_center_post', result: { entity: 'gl.Center', via: 'Job' } },
+  { key: 'gl.center.post', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_gl_center_post', result: { entity: 'test.Center', via: 'Job' } },
 ];
 
 /** An empty query answer. */
@@ -117,7 +117,7 @@ describe('the attention list cells', () => {
     it("shows the caption's entity and code, the code in its own isolate, and the detail", async () => {
       const fixture = await cell(
         TmAssignmentTargetCell,
-        'gl.Center',
+        'test.Center',
         planRow(9, { TargetId: '23', CaptionJson: '{"code":"C-23","detail":{"manager":"Farah"}}' }),
       );
 
@@ -132,12 +132,12 @@ describe('the attention list cells', () => {
       const own = await cell(
         TmJobLabelCell,
         'core.export',
-        planRow(1, { LabelKey: 'Excel.Export.Label', LabelArgumentsJson: '{"entity":"gl.Center"}' }),
+        planRow(1, { LabelKey: 'Excel.Export.Label', LabelArgumentsJson: '{"entity":"test.Center"}' }),
       );
       const handler = await cell(TmJobLabelCell, 'core.import', planRow(2, {}));
 
       expect(text(own)).toMatch(/^Exporting /);
-      expect(text(own)).not.toContain('gl.Center');
+      expect(text(own)).not.toContain('test.Center');
       expect(text(handler)).toBe('Importing');
     });
   });

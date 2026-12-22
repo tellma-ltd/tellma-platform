@@ -291,7 +291,8 @@ async function write<T, R = unknown>(
 /**
  * Answers a failed action: a 404 on delete re-reads the record, whose
  * answer shows the not-found state; any other API error goes to the error
- * presenter. Anything else is a fault the dispatcher reports.
+ * presenter, over the record read again when the action committed and only
+ * its result was lost. Anything else is a fault the dispatcher reports.
  *
  * @param host - The details host.
  * @param record - The record.
@@ -306,12 +307,16 @@ function failed<T>(host: TmDetailsActionHost<T>, record: TmDetailsRecordState<T>
     throw error;
   }
   const { injector } = host;
-  if (deleting && error.kind === 'not-found') {
-    // Spec 0031 §10.2: gone already. The lists refetch, and the read's own 404 shows the not-found state with its way out.
+  const gone = deleting && error.kind === 'not-found';
+  if (gone || error.code === 'committed-result-lost') {
+    // Spec 0031 §10.2: gone already, or changed by an action whose result was lost. The lists refetch, and the
+    // read's own 404 shows the not-found state with its way out.
     markStale(injector, record.descriptor.name);
     if (!host.destroyed() && host.current() === record) {
       host.refresh();
     }
+  }
+  if (gone) {
     track(injector, id, 'not-found');
     return { outcome: 'failed', error };
   }

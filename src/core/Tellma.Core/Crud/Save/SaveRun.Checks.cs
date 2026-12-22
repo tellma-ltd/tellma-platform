@@ -245,12 +245,22 @@ namespace Tellma.Core.Crud.Save
 
         // Spec 0015 §8: the modifier's name in the reader's content language, falling back to the
         // primary name when that twin is empty. The early conflict is rare, so its names cost a round
-        // trip of their own rather than a join on every update's images.
+        // trip of their own rather than a join on every update's images. A name is display data the
+        // conflict may leave out, so a caller below the assurance that reading users asks for (spec
+        // 0014 §4.3) is answered the conflict without it rather than asked to step up.
         /// <summary>Loads the names of the users who last modified the conflicting rows.</summary>
         /// <param name="userIds">The users' ids.</param>
-        /// <returns>Each user's name in the reader's language; empty when the tenant's schema holds no users.</returns>
+        /// <returns>
+        ///     Each user's name in the reader's language; empty when the tenant's schema holds no users,
+        ///     or when the caller's session is below the assurance reading them asks for.
+        /// </returns>
         private async Task<IReadOnlyDictionary<int, string?>> ModifierNamesAsync(int[] userIds)
         {
+            if (!_operation.Reads.MeetsReadAssurance(CoreResources.User))
+            {
+                return new Dictionary<int, string?>();
+            }
+
             // --- The name columns the tenant's schema declares ---
             if (_map.Schema.FindEntity(CoreResources.User) is not EntityDescriptor users)
             {
@@ -404,6 +414,13 @@ namespace Tellma.Core.Crud.Save
                 if (_sensitive.Contains(reference.Target))
                 {
                     EnsureStepUp();
+                }
+
+                // --- An unchanged reference relied on no decision; a judged one holds the persist to its target's ---
+                EntityMetadata target = reference.Target;
+                if (_referenceReads.TryGetValue(target, out AccessDecision? read))
+                {
+                    Rely(read, user => ReadOf(user, target).Decision, target: false);
                 }
 
                 if (!(_visible.TryGetValue(reference.Target, out HashSet<long>? visible) && visible.Contains(value)))

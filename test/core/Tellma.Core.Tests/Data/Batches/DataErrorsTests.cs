@@ -68,6 +68,34 @@ namespace Tellma.Core.Tests.Data.Batches
         }
 
         [Theory]
+        [InlineData(4060, 11)]
+        [InlineData(40613, 17)]
+        [InlineData(40501, 20)]
+        public void A_transient_refusal_of_a_login_is_reported_on_either_side_of_the_login_failure(int number, int severity)
+        {
+            SqlErrorInfo refusal = Error(number, (byte)severity);
+            SqlErrorInfo loginFailed = Error(18456, @class: 14);
+
+            // The server sends the specific refusal and the generic login failure in either order.
+            Assert.Equal(FailureKind.Reported, DataErrors.Classify([loginFailed, refusal]));
+            Assert.Equal(FailureKind.Reported, DataErrors.Classify([refusal, loginFailed]));
+            Assert.Equal(refusal, SqlErrorInfo.Primary([loginFailed, refusal]));
+            Assert.Equal(refusal, SqlErrorInfo.Primary([refusal, loginFailed]));
+        }
+
+        [Fact]
+        public void A_login_failure_that_names_no_other_cause_is_final_and_primary()
+        {
+            SqlErrorInfo loginFailed = Error(18456, @class: 14);
+            Assert.Equal(FailureKind.Final, DataErrors.Classify([loginFailed]));
+            Assert.Equal(loginFailed, SqlErrorInfo.Primary([Error(0, @class: 0), loginFailed]));
+
+            // Beside a final cause, the cause is primary and the failure stays final.
+            Assert.Equal(FailureKind.Final, DataErrors.Classify([loginFailed, Error(18452, @class: 14)]));
+            Assert.Equal(18452, SqlErrorInfo.Primary([loginFailed, Error(18452, @class: 14)]).Number);
+        }
+
+        [Theory]
         [InlineData(233)]
         [InlineData(64)]
         [InlineData(-2)]

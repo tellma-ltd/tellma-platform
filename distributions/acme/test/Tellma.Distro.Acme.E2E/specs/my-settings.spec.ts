@@ -3,7 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type Page } from '@playwright/test';
+import { type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { openTabs, tmIsServerPath } from '@tellma/core-testing/e2e';
 
 import { droppedTo } from '../support/admin';
 import {
@@ -15,6 +16,7 @@ import {
 } from '../support/acme';
 import { DETAILS, field, firstRow, landed, latinDigits, openTenant } from '../support/details';
 import { openSessionMenu, pinnedBar } from '../support/shell';
+import { recordPaths, refresherSettled } from '../support/tabs';
 
 // My settings against the real server (spec 0032 §8, §14): the steward
 // saves a field of its own profile, whose save sends the members a member
@@ -25,7 +27,9 @@ import { openSessionMenu, pinnedBar } from '../support/shell';
 // that change its own preferences, one at a time and each put back: a
 // calendar switched from the session menu while Profile is in edit mode,
 // whose Save then lands with no conflict; a region change re-formatting a
-// date the app already shows; and the theme and the pinned bar from Display.
+// date the app already shows; a region change in one tab re-formatting that
+// date in every other tab with no request but its own write; and the theme
+// and the pinned bar from Display.
 // The profile flow edits the steward's contact number, which no other flow
 // reads. Both profile saves run in tenant 2: a profile save whose permission
 // set moves between its check and its write is refused as stale, and the
@@ -54,6 +58,39 @@ const SCHEDULED_FROM: Readonly<Record<AcmeLanguage, string>> = {
   en: 'Scheduled from',
   ar: 'مجدولة من',
 };
+
+/** The path of the client's telemetry batches. */
+const TELEMETRY = '/api/client-telemetry';
+
+/** The path of the user's own preference writes. */
+const PREFERENCES_WRITE = '/1/api/web/users/me/preferences/set';
+
+/**
+ * Records, from now on, the context's tabs' preference writes that set the
+ * recently visited pages alone: a tab counts a page it shows for 2 s as a
+ * visit and writes the list behind, whatever else the tab does meanwhile.
+ *
+ * @param context - The context.
+ * @returns The writes' bodies, as they are sent.
+ */
+function recordVisitWrites(context: BrowserContext): string[] {
+  const writes: string[] = [];
+  // The recents' write-behind key, spec 0025 §13: a write that sets nothing else.
+  context.on('request', (request) => {
+    const body = request.postData();
+    if (
+      request.serviceWorker() === null &&
+      new URL(request.url()).pathname === PREFERENCES_WRITE &&
+      body !== null
+    ) {
+      const { items = [] } = JSON.parse(body) as { items?: { key?: string }[] };
+      if (items.length > 0 && items.every((item) => item.key === 'nav.recent')) {
+        writes.push(body);
+      }
+    }
+  });
+  return writes;
+}
 
 /**
  * Waits for the next write of the user's own language and region, failing
@@ -127,6 +164,57 @@ async function nextProfileSave(page: Page, step: string): Promise<number> {
       });
     });
   return response.status();
+}
+
+/** The region a flow picks: its option's place in the field's list, and its name. */
+interface PickedRegion {
+  /** The option's index. */
+  readonly index: number;
+  /** The region's name, the option's first line. */
+  readonly name: string;
+}
+
+/**
+ * Opens the Region field of Language & region, and finds the first region
+ * whose sample date reads otherwise than the region shown, so a date the
+ * app shows reads otherwise once it is picked. Each option is a region's
+ * name over its sample, a number and a fixed date in its format; a region
+ * whose number alone differs would leave a date as it was.
+ *
+ * @param page - The page, on Language & region.
+ * @returns The field's options, open, and the region to pick.
+ */
+async function regionWhoseDateDiffers(
+  page: Page,
+): Promise<{ readonly options: Locator; readonly region: PickedRegion }> {
+  const field = page.getByRole('main').getByRole('combobox').nth(3);
+  await field.click();
+  const options = page.getByRole('option');
+  await expect(options.nth(1)).toBeVisible();
+  const texts = await options.allInnerTexts();
+  const lines = (option: string): string[] =>
+    option
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '');
+  const sampleDate = (option: string): string =>
+    lines(option).slice(1).join(' ').split(' · ')[1] ?? '';
+  // The region shown: the selected option, unless that is the first, the default, which names the
+  // region it stands for, whose own option has its date. An earlier run that failed before its reset
+  // may have left another region picked: the date shown is then that region's.
+  const selected = await options.evaluateAll((all) =>
+    all.findIndex((option) => option.getAttribute('aria-selected') === 'true'),
+  );
+  const name = /\((.+)\)/u.exec(texts[0] ?? '')?.[1];
+  const mine =
+    selected > 0
+      ? (texts[selected] ?? '')
+      : (texts.find((option, index) => index > 0 && lines(option)[0] === name) ?? '');
+  const index = texts.findIndex(
+    (option, at) => at > 0 && sampleDate(option) !== '' && sampleDate(option) !== sampleDate(mine),
+  );
+  expect(index).toBeGreaterThan(0);
+  return { options, region: { index, name: lines(texts[index] ?? '')[0] ?? '' } };
 }
 
 /**
@@ -283,30 +371,9 @@ test.describe('my settings', () => {
       // --- To Language & region, then a region whose sample date reads otherwise ---
       await page.goto('/1/me/region');
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-      const region = page.getByRole('main').getByRole('combobox').nth(3);
-      await region.click();
-      const options = page.getByRole('option');
-      await expect(options.nth(1)).toBeVisible();
-      // Each option is a region's name over its sample, a number and a fixed date in its format: the first region
-      // whose date reads otherwise than the default region's, so the membership's date does too. A region whose
-      // number alone differs would leave that date as it was.
-      const texts = await options.allInnerTexts();
-      const lines = (option: string): string[] =>
-        option
-          .split('\n')
-          .map((line) => line.trim())
-          .filter((line) => line !== '');
-      const sampleDate = (option: string): string =>
-        lines(option).slice(1).join(' ').split(' · ')[1] ?? '';
-      const name = /\((.+)\)/u.exec(texts[0] ?? '')?.[1];
-      const mine = texts.find((option, index) => index > 0 && lines(option)[0] === name) ?? '';
-      const target = texts.findIndex(
-        (option, index) =>
-          index > 0 && sampleDate(option) !== '' && sampleDate(option) !== sampleDate(mine),
-      );
-      expect(target).toBeGreaterThan(0);
+      const { options, region } = await regionWhoseDateDiffers(page);
       const written = nextLocaleWrite(page, 'the region pick');
-      await options.nth(target).click();
+      await options.nth(region.index).click();
       expect(await written).toBe(200);
 
       // --- Back on the user's page, the same date reads in the new region's format ---
@@ -315,7 +382,75 @@ test.describe('my settings', () => {
       await expect.poll(() => scheduled.innerText()).not.toBe(before);
 
       // --- The region back to the tenant's default ---
-      await resetLocaleField(page, 3, lines(texts[target] ?? '')[0] ?? '');
+      await resetLocaleField(page, 3, region.name);
+    });
+
+    test('regional-formats: a Language & region change re-renders every tab with one request', async ({
+      page,
+      cast,
+      lang,
+    }) => {
+      const client = await openTenant(page, cast.auditor);
+      const [user] = await firstRow(page, client, 'users', 'Id', "Email = 'new-user@example.com'");
+      // --- This tab on Language & region first, so it stays the leader that hears the write's hub event ---
+      // The leader waits for its own write's result and adopts it, so the event costs no sync. A write
+      // from a tab that is not the leader races the leader's refresh for the sync lock, and may cost one.
+      const visits = recordVisitWrites(page.context());
+      await page.goto('/1/me/region');
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      // The page counts as a visit once it has shown for 2 s, and its write goes 2 s after that: it goes
+      // before the pick, so its hub event and adoption never interleave with the locale write's.
+      await expect
+        .poll(() => visits.some((body) => body.includes('me/region')), {
+          timeout: WRITE_TIMEOUT_MS,
+        })
+        .toBe(true);
+
+      // --- Two more tabs on a page with a date: the sample New user's scheduled membership ---
+      const others = await openTabs(page.context(), 2, `/1/users/${String(user)}`);
+      const dates = others.map((tab) =>
+        tab.locator('tm-user-memberships [role="row"]').filter({ hasText: SCHEDULED_FROM[lang] }),
+      );
+      const before: string[] = [];
+      for (const date of dates) {
+        await expect(date).toBeVisible();
+        before.push(await date.innerText());
+      }
+
+      // --- This tab: a region whose sample date reads otherwise ---
+      const { options, region } = await regionWhoseDateDiffers(page);
+      // Every request any tab sends from the pick on, the worker's own fetches aside.
+      const sent = recordPaths(page.context());
+      const visitsBefore = visits.length;
+      const written = nextLocaleWrite(page, 'the region pick');
+      await options.nth(region.index).click();
+      expect(await written).toBe(200);
+
+      // --- Every other tab re-formats the date in place, and the write was the only request ---
+      for (const [index, date] of dates.entries()) {
+        await expect
+          .poll(() => date.innerText(), `tab ${String(index + 2)}`)
+          .not.toBe(before[index]);
+      }
+      // A sync the leader's refresher would send waits out its throttle first, so the count waits too.
+      // Another visit's write, of a tab shown again, is the recents' own, whatever the pick does, and
+      // a telemetry batch, which a tab sends as it hides, carries no data: the count sets both aside.
+      await refresherSettled(page, 1, sent);
+      expect(
+        sent
+          .filter(tmIsServerPath)
+          .filter((path) => path !== PREFERENCES_WRITE && path !== TELEMETRY),
+      ).toEqual(['/1/api/web/users/me/locale']);
+      expect(
+        sent.filter((path) => path === PREFERENCES_WRITE).length,
+        'preference writes other than visits',
+      ).toBe(visits.length - visitsBefore);
+      for (const tab of others) {
+        await tab.close();
+      }
+
+      // --- The region back to the tenant's default ---
+      await resetLocaleField(page, 3, region.name);
     });
 
     test('Display switches the theme and the pinned bar at once @cross-engine', async ({

@@ -689,7 +689,9 @@ for support. A page renders a failed read inline with `tm-error-state`. `present
 shows a write's or an action's error in the shared 5xx dialog (Try again, or Reload, which gets the
 update first and offers Reload anyway from the second failed download; with no worker in the way
 it reloads at once, without loading the update service) or the 400 dialog, and
-registers the open dialog as an overlay page context. A step-up asks before it signs in again. On
+registers the open dialog as an overlay page context. An action known to have committed whose result
+was lost (`committed-result-lost`) shows the server's words, that an action succeeded and to refresh, with
+Close alone: no context's `retry` runs it again. A step-up asks before it signs in again. On
 any call, a tenant that is gone sweeps its data and goes to the picker, and a suspended tenant
 replaces the shell's main area with the tenant-state page. A cancelled call and an ended session
 show nothing.
@@ -742,7 +744,9 @@ A navigation whose chunk does not load, such as a shell's, asks the service work
 and shows `client-outdated` or `offline` over the outlet. With no newer version to blame, a
 document whose first navigation failed this way, and that is no reload itself, reloads once on its
 own (a tab that lands on the signed-out page while the browser clears its cache for the sign-out
-loses a fetch of its shell); the reload's own failure shows `offline` and Try again.
+loses a fetch of its shell); the reload's own failure shows `offline` and Try again. A Core chunk
+or string pack that the startup loses this way, on a page a service worker serves, reloads the
+document once in the same way before the boot page's `load-failed` shows.
 
 The route table is fixed: `/` (the launch redirect), `/tenants`, `/signed-out`, and under `/{t}`
 the home, `settings`, `me`, `list/{segment}`, `reports/{key}`, the features' pages, and an
@@ -1741,11 +1745,14 @@ const outcome = await inject(TmEntityActions).dialog('acme.Customer', 'set-credi
   required yes/no argument takes "no" as an answer. Every other error lists in an alert atop the
   dialog with the call's reference, a row's (`ids[i]`) under its display name, except the kinds
   `rethrow` names, which reject for the dialog to read; a write whose answer never came reads as
-  unconfirmed, apart from one never sent. A declined warning keeps the dialog open. `run`'s
-  `failed` is told each failure the dialog shows, such as for the dialog's telemetry, and its
-  `report` gives the outcome the dialog reports in place of the run's, whether the run closes it or
-  a later close does, so a dialog that shows a secret keeps it to itself. `guard(check)` asks `check` before the user's ways of closing
-  the dialog (its close button, Escape, the backdrop); `close()` is never guarded.
+  unconfirmed, apart from one never sent. An action that committed and lost its result
+  (`committed-result-lost`) closes the dialog whatever `keepOpen` and `rethrow` say, so nothing runs
+  it again, and `dialog()` rejects with the error for the opener to show, as `run()` does. A
+  declined warning keeps the dialog open. `run`'s `failed` is told each failure the dialog shows,
+  such as for the dialog's telemetry, and its `report` gives the outcome the dialog reports in place
+  of the run's, whether the run closes it or a later close does, so a dialog that shows a secret
+  keeps it to itself. `guard(check)` asks `check` before the user's ways of closing the dialog (its
+  close button, Escape, the backdrop); `close()` is never guarded.
 - **Which actions appear.** `offered(entity, { record, bulk })` lists the entity's own actions,
   not built in, that take no arguments, declare a dialog, or list fields that each take a control,
   that the declaration's `visible` admits for the record, those the declaration lists first, in its

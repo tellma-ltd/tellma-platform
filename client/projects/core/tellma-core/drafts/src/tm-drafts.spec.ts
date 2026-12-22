@@ -87,14 +87,14 @@ describe('TmDrafts', () => {
 
   it("keys a record's draft by the signed-in user, the tenant, the entity and the id", () => {
     const { drafts } = launch(newTab());
-    expect(drafts.key(17, 'gl.Center', 5)).toBe(`tm.draft:${FARAH}:17:gl.Center:5`);
-    expect(drafts.key(17, 'gl.Center', 'new')).toBe(`tm.draft:${FARAH}:17:gl.Center:new`);
+    expect(drafts.key(17, 'test.Center', 5)).toBe(`tm.draft:${FARAH}:17:test.Center:5`);
+    expect(drafts.key(17, 'test.Center', 'new')).toBe(`tm.draft:${FARAH}:17:test.Center:new`);
   });
 
   it('writes a save 300 ms after the last one, and loads the pending copy meanwhile', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { drafts, storage } = launch(newTab());
-    const key = drafts.key(17, 'gl.Center', 5);
+    const key = drafts.key(17, 'test.Center', 5);
     drafts.save(key, { name: 'Jed' });
     vi.advanceTimersByTime(200);
     drafts.save(key, { name: 'Jeddah' });
@@ -108,7 +108,7 @@ describe('TmDrafts', () => {
   it('flushes at once, synchronously, when the page hides or goes away', () => {
     const tab = newTab();
     const { drafts, storage } = launch(tab);
-    const center = drafts.key(17, 'gl.Center', 5);
+    const center = drafts.key(17, 'test.Center', 5);
     const agent = drafts.key(17, 'gl.Agent', 'new');
     drafts.save(center, { name: 'Jeddah' });
     tab.page.visibleNow = false;
@@ -130,23 +130,23 @@ describe('TmDrafts', () => {
 
   it("refuses another user's key, and counts only the signed-in user's drafts", () => {
     const tab = newTab();
-    tab.session.sessionStorage.setItem(`tm.draft:${SARA}:17:gl.Center:5`, JSON.stringify({ v: 1, at: NOW, data: { name: 'Sara' } }));
+    tab.session.sessionStorage.setItem(`tm.draft:${SARA}:17:test.Center:5`, JSON.stringify({ v: 1, at: NOW, data: { name: 'Sara' } }));
     const { drafts, storage } = launch(tab);
-    expect(drafts.load(`tm.draft:${SARA}:17:gl.Center:5`)).toBeUndefined();
-    drafts.save(`tm.draft:${SARA}:17:gl.Center:6`, { name: 'x' });
+    expect(drafts.load(`tm.draft:${SARA}:17:test.Center:5`)).toBeUndefined();
+    drafts.save(`tm.draft:${SARA}:17:test.Center:6`, { name: 'x' });
     drafts.ɵflush();
-    expect(storage.getItem(`tm.draft:${SARA}:17:gl.Center:6`)).toBeNull();
+    expect(storage.getItem(`tm.draft:${SARA}:17:test.Center:6`)).toBeNull();
     expect(drafts.dirtyCount()).toBe(0);
-    drafts.save(drafts.key(17, 'gl.Center', 5), { name: 'Farah' });
+    drafts.save(drafts.key(17, 'test.Center', 5), { name: 'Farah' });
     expect(drafts.dirtyCount()).toBe(1);
   });
 
   it("clears one draft, or every draft of a user, pending ones included", () => {
     const tab = newTab();
-    tab.session.sessionStorage.setItem(`tm.draft:${SARA}:17:gl.Center:5`, '{}');
+    tab.session.sessionStorage.setItem(`tm.draft:${SARA}:17:test.Center:5`, '{}');
     const { drafts, storage } = launch(tab);
-    const one = drafts.key(17, 'gl.Center', 5);
-    const two = drafts.key(17, 'gl.Center', 6);
+    const one = drafts.key(17, 'test.Center', 5);
+    const two = drafts.key(17, 'test.Center', 6);
     drafts.save(one, { name: 'a' });
     drafts.ɵflush();
     drafts.save(two, { name: 'b' });
@@ -157,19 +157,19 @@ describe('TmDrafts', () => {
     drafts.ɵflush();
     expect([drafts.load(two), storage.getItem(two), drafts.dirtyCount()]).toEqual([undefined, null, 0]);
     // Another user's drafts stay for their own clean-up.
-    expect(storage.getItem(`tm.draft:${SARA}:17:gl.Center:5`)).toBe('{}');
+    expect(storage.getItem(`tm.draft:${SARA}:17:test.Center:5`)).toBe('{}');
   });
 
   it("gives up this tab's oldest other drafts to its memory when the storage is full, and retries once", () => {
     const { drafts, storage, telemetry, tick } = launch(newTab());
-    const keys = [1, 2, 3].map((id) => drafts.key(17, 'gl.Center', id));
+    const keys = [1, 2, 3].map((id) => drafts.key(17, 'test.Center', id));
     for (const key of keys) {
       drafts.save(key, { name: 'x'.repeat(100) });
       drafts.ɵflush();
       tick(1_000);
     }
     storage.capacity = storage.getItem(keys[0]!)!.length * 3 + keys[0]!.length * 3 + 10;
-    const fourth = drafts.key(17, 'gl.Center', 4);
+    const fourth = drafts.key(17, 'test.Center', 4);
     drafts.save(fourth, { name: 'y'.repeat(100) });
     drafts.ɵflush();
     expect(storage.getItem(keys[0]!)).toBeNull();
@@ -183,7 +183,7 @@ describe('TmDrafts', () => {
   it('keeps a draft in memory alone when the retry fails too', () => {
     const { drafts, storage, telemetry } = launch(newTab());
     storage.capacity = 50;
-    const key = drafts.key(17, 'gl.Center', 5);
+    const key = drafts.key(17, 'test.Center', 5);
     drafts.save(key, { name: 'x'.repeat(100) });
     drafts.ɵflush();
     expect(storage.getItem(key)).toBeNull();
@@ -194,7 +194,7 @@ describe('TmDrafts', () => {
   it('survives a reload of the tab, but never reaches a new tab', () => {
     const tab = newTab();
     const first = launch(tab);
-    const key = first.drafts.key(17, 'gl.Center', 5);
+    const key = first.drafts.key(17, 'test.Center', 5);
     first.drafts.save(key, { name: 'Jeddah' });
     tab.page.fire('window', 'pagehide');
 
@@ -210,7 +210,7 @@ describe('TmDrafts', () => {
   it('leaves only drafts and the sign-in mark in session storage', () => {
     const tab = newTab();
     const { drafts, storage } = launch(tab);
-    drafts.save(drafts.key(17, 'gl.Center', 5), { name: 'Jeddah' });
+    drafts.save(drafts.key(17, 'test.Center', 5), { name: 'Jeddah' });
     drafts.save(drafts.key(18, 'acme.Customer', 'new'), { name: 'Acme' });
     tab.page.fire('window', 'pagehide');
     void TestBed.inject(TmSession).signIn({ returnUrl: '/17/centers/5' });

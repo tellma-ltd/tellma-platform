@@ -47,9 +47,9 @@ const LABELS: Readonly<Record<string, string>> = {
   Acme_Customer_DueDate: 'Due date',
   Acme_Customer_PostedOn: 'Posted on',
   Acme_Customer_Attachment: 'Attachment',
-  Gl_Center_ManagerId: 'Manager',
+  Test_Center_ManagerId: 'Manager',
   Core_User: 'User',
-  Gl_Center: 'Center',
+  Test_Center: 'Center',
   Core_Blob: 'File',
 };
 
@@ -363,7 +363,7 @@ describe('TmPathPicker', () => {
 
   describe('search', () => {
     it('finds fields by label and name three navigation steps deep, inside their muted ancestors', async () => {
-      const { harness } = await picker(system(), (host) => host.root.set('gl.Center'));
+      const { harness } = await picker(system(), (host) => host.root.set('test.Center'));
       await harness.search('code');
       const keys = await harness.getKeys();
       expect(keys).toEqual(expect.arrayContaining(['Code', 'Parent', 'Parent.Code', 'Parent.Parent.Code', 'Parent.Parent.Parent.Code']));
@@ -378,7 +378,7 @@ describe('TmPathPicker', () => {
     });
 
     it('shows at most 200 matches, and says when none match', async () => {
-      const { harness } = await picker(system(), (host) => host.root.set('gl.Center'));
+      const { harness } = await picker(system(), (host) => host.root.set('test.Center'));
       await harness.search('a');
       expect(await harness.getStatusText()).toBe('200 fields');
       const nodes = await harness.getNodes();

@@ -60,6 +60,12 @@ namespace Tellma.Core.AspNetCore.Hosting
         /// <summary>The anonymous requests one client address makes per minute, on each instance; 60 by default.</summary>
         public int AnonymousRequestsPerMinutePerIp { get; set; } = 60;
 
+        /// <summary>
+        ///     The sign-ins started from one client address per minute, on each instance; 300 by
+        ///     default, so an office behind one public address can start its day together.
+        /// </summary>
+        public int LoginRequestsPerMinutePerIp { get; set; } = 300;
+
         /// <summary>The exports one user runs at once in one tenant, on each instance; 2 by default.</summary>
         public int ConcurrentExportsPerUser { get; set; } = 2;
 
@@ -212,6 +218,7 @@ namespace Tellma.Core.AspNetCore.Hosting
                 (nameof(RequestsPerMinutePerUserAcrossTenants), RequestsPerMinutePerUserAcrossTenants),
                 (nameof(ConcurrentRequestsPerTenant), ConcurrentRequestsPerTenant),
                 (nameof(AnonymousRequestsPerMinutePerIp), AnonymousRequestsPerMinutePerIp),
+                (nameof(LoginRequestsPerMinutePerIp), LoginRequestsPerMinutePerIp),
                 (nameof(ConcurrentExportsPerUser), ConcurrentExportsPerUser),
                 (nameof(ConcurrentImportsPerUser), ConcurrentImportsPerUser),
                 (nameof(ConcurrentBlobReadsPerTenant), ConcurrentBlobReadsPerTenant),

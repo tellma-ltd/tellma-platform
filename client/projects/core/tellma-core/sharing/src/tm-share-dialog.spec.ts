@@ -187,7 +187,16 @@ describe('the share dialog', () => {
     await tmSettle();
   }
 
-  afterEach(() => TestBed.resetTestingModule());
+  afterEach(async () => {
+    // --- Focus leaves while the app is alive ---
+    // A test may end with focus in the people picker and text typed in it. Removing a focused
+    // element makes Chromium fire its focusout, so a teardown that removed the picker would run
+    // the picker's departure, which resolves that text and reads translations, after the app's
+    // injector is gone. Blurring first runs that departure here, and the settle lets it finish.
+    (document.activeElement as HTMLElement | null)?.blur();
+    await tmSettle();
+    TestBed.resetTestingModule();
+  });
 
   it('reads the row with the shares extra beside its own, and the audience, at once', async () => {
     await open();

@@ -39,7 +39,8 @@ dotnet run --project distributions/acme/src/Tellma.Distro.Acme.Web
    Each also takes Acme's development data: GL's centers as Acme's 40-node tree, currencies,
    customers, the `Sales` role and 20 sales invoices, and the end-to-end principals
    `sales@localhost`, `centers@localhost`, `editor@localhost`, `pins-en@localhost`,
-   `pins-ar@localhost`, `tabs@localhost`, `access@localhost` and the second administrator `admin-ar@localhost` (with
+   `pins-ar@localhost`, `tabs@localhost`, `access@localhost`, `elsewhere-en@localhost`,
+   `elsewhere-ar@localhost` and the second administrator `admin-ar@localhost` (with
    `sandbox@localhost` in tenant 2 alone), who sign in with an email code like the administrator.
    The development identity server also seeds `state@localhost`, `languages@localhost`,
    `languages-ar@localhost`, `imports@localhost` and `imports-ar@localhost`, the only individuals of

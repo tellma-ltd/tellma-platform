@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Runtime.CompilerServices;
@@ -105,6 +106,13 @@ namespace Tellma.Core.Tests.Excel
             return await Importer(options).ParseAsync<TEntity>(stream, entity, limits ?? StackLimits.Default, request, context, synchronous, TestContext.Current.CancellationToken);
         }
 
+        /// <summary>A header cache of its own, over the composition's localizers.</summary>
+        /// <returns>The cache.</returns>
+        public HeaderIndexCache HeaderCache()
+        {
+            return new HeaderIndexCache(services.GetRequiredService<IStringLocalizerFactory>());
+        }
+
         /// <summary>An importer over the composition's blob kinds and metrics, with its own header cache.</summary>
         /// <param name="options">The codec's options; the defaults when null.</param>
         /// <param name="loggers">The importer's loggers; none when null.</param>
@@ -115,7 +123,7 @@ namespace Tellma.Core.Tests.Excel
                 options ?? new ExcelOptions(),
                 Scratch,
                 services.GetRequiredService<IBlobKindRegistry>(),
-                new HeaderIndexCache(),
+                HeaderCache(),
                 services.GetRequiredService<ExcelMetrics>(),
                 loggers ?? NullLoggerFactory.Instance,
                 services.GetRequiredService<IValueSetRegistry>(),

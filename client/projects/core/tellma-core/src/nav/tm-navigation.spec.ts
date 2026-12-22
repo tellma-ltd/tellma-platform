@@ -46,7 +46,7 @@ type TmGrant = readonly [resource: string, action: string];
 const ALL: readonly TmGrant[] = [
   ['acme.Customer', 'Read'],
   ['acme.Customer', 'Save'],
-  ['gl.Center', 'Read'],
+  ['test.Center', 'Read'],
   ['acme.Approval', 'Read'],
   ['core.Settings.General', 'Read'],
 ];
@@ -60,7 +60,7 @@ const OVERDUE: TmNavEntry = {
   url: (t) => `/${t}/customers?f.Overdue=eq:true`,
   requires: [
     ['acme.Customer', 'Read'],
-    ['gl.Center', 'Read'],
+    ['test.Center', 'Read'],
   ],
 };
 
@@ -75,7 +75,7 @@ function feature(patch: Partial<TmFeatureDefinition> = {}): TmFeature {
     ],
     entities: [
       tmEntity('acme.Customer', { details: tmLoadTestPage, section: 'sales', order: 10, icon: 'users' }),
-      tmEntity('gl.Center', { section: 'finance' }),
+      tmEntity('test.Center', { section: 'finance' }),
       tmEntity('acme.Currency', { details: tmLoadTestPage }),
       tmEntity('acme.SalesInvoiceLine', {}),
     ],
@@ -225,7 +225,7 @@ describe('TmNavigation', () => {
     it('derives an entry from every entity, page without a parameter, coded report and feature entry', async () => {
       const { navigation } = await rig();
       expect(outline(navigation)).toEqual([
-        'finance: gl.Center',
+        'finance: test.Center',
         'sales: credit-review acme.Customer acme.overdue',
         'desk: approvals',
         'analysis: acme-credit-exposure',
@@ -234,7 +234,7 @@ describe('TmNavigation', () => {
       expect(navigation.sections().map((section) => section.label)).toEqual(['Finance', 'Sales', 'Desk', 'Analysis', 'Administration']);
       const rows = navigation.items().map((entry) => [entry.id, entry.kind, entry.href, entry.icon, entry.label]);
       expect(rows.slice(0, 7)).toEqual([
-        ['gl.Center', 'entity', '/17/centers', 'file-text', 'Centers'],
+        ['test.Center', 'entity', '/17/centers', 'file-text', 'Centers'],
         ['credit-review', 'page', '/17/credit-review', 'square-dashed', 'Credit review'],
         ['acme.Customer', 'entity', '/17/customers', 'users', 'Customers'],
         ['acme.overdue', 'entry', '/17/customers?f.Overdue=eq:true', 'link', 'Overdue customers'],
@@ -249,11 +249,11 @@ describe('TmNavigation', () => {
       const { navigation } = await rig({
         grants: [...ALL, ...stock],
         // The GL pack's declaration places the centers between Access and Settings.
-        distro: { overrides: [tmEntity('gl.Center', { section: 'administration', order: 30 })] },
+        distro: { overrides: [tmEntity('test.Center', { section: 'administration', order: 30 })] },
       });
 
       expect(outline(navigation).at(-1)).toBe(
-        'administration: core.User core.Role access gl.Center core.settings core.Schedule core.Export core.Import core.OutgoingEmail',
+        'administration: core.User core.Role access test.Center core.settings core.Schedule core.Export core.Import core.OutgoingEmail',
       );
       expect(navigation.sections().at(-1)!.entries.map((entry) => entry.order)).toEqual([10, 20, 25, 30, 40, 50, 70, 80, 90]);
     });
@@ -291,7 +291,7 @@ describe('TmNavigation', () => {
     it('offers a create page on an entity the user may save that has a details page', async () => {
       const { navigation } = await rig({ grants: [...ALL, ['acme.Currency', 'Read'], ['acme.Currency', 'Save']] });
       expect(item(navigation, 'acme.Customer').createHref).toBe('/17/customers/new');
-      expect(item(navigation, 'gl.Center').createHref).toBeNull();
+      expect(item(navigation, 'test.Center').createHref).toBeNull();
       expect(item(navigation, 'acme.Currency').createHref).toBe('/17/currencies/new');
       expect(item(navigation, 'credit-review').createHref).toBeNull();
     });
@@ -305,13 +305,13 @@ describe('TmNavigation', () => {
 
   describe('permissions', () => {
     it('shows an entry when any one of its permissions passes, and hides a section left empty', async () => {
-      const { navigation } = await rig({ grants: [['gl.Center', 'Read']] });
-      expect(outline(navigation)).toEqual(['finance: gl.Center', 'sales: credit-review acme.overdue']);
-      expect(item(navigation, 'gl.Center').createHref).toBeNull();
+      const { navigation } = await rig({ grants: [['test.Center', 'Read']] });
+      expect(outline(navigation)).toEqual(['finance: test.Center', 'sales: credit-review acme.overdue']);
+      expect(item(navigation, 'test.Center').createHref).toBeNull();
     });
 
     it('shows Settings with Read on any settings category', async () => {
-      const without = await rig({ grants: [['gl.Center', 'Read']] });
+      const without = await rig({ grants: [['test.Center', 'Read']] });
       expect(without.navigation.items().some((entry) => entry.id === 'core.settings')).toBe(false);
       TestBed.resetTestingModule();
       const granted = await rig({ grants: [['core.Settings.General', 'Read']] });
@@ -326,7 +326,7 @@ describe('TmNavigation', () => {
     });
 
     it('follows the access when it changes', async () => {
-      const { navigation, store } = await rig({ grants: [['gl.Center', 'Read']] });
+      const { navigation, store } = await rig({ grants: [['test.Center', 'Read']] });
       expect(navigation.items().some((entry) => entry.id === 'acme.Customer')).toBe(false);
       await store.patch<TmMeResult>(TM_T17, 'me', (me) => me && { ...me, access: access([['acme.Customer', 'Read']]) });
       await tmSettle();
@@ -411,7 +411,7 @@ describe('TmNavigation', () => {
           overrides: [tmOverride('section:analysis', { order: 5 }), tmOverride('entry:acme.overdue', { labelKey: 'Acme_CreditReview', order: 1 })],
         },
       });
-      expect(outline(navigation)).toEqual(['analysis: acme-credit-exposure', 'finance: gl.Center', 'sales: acme.overdue credit-review']);
+      expect(outline(navigation)).toEqual(['analysis: acme-credit-exposure', 'finance: test.Center', 'sales: acme.overdue credit-review']);
       expect(navigation.resolve('/17/customers')).toBe('ok');
       expect(navigation.resolve('/17/approvals')).toBe('ok');
       // A hidden Settings entry still gates its route.
@@ -419,7 +419,7 @@ describe('TmNavigation', () => {
     });
 
     it('gates the settings route by the platform rule when Settings is hidden', async () => {
-      const { navigation } = await rig({ distro: { hide: ['entry:core.settings'] }, grants: [['gl.Center', 'Read']] });
+      const { navigation } = await rig({ distro: { hide: ['entry:core.settings'] }, grants: [['test.Center', 'Read']] });
       expect(navigation.resolve('/17/settings')).toBe('no-access');
     });
   });
@@ -461,7 +461,7 @@ describe('TmNavigation', () => {
       await tmSettle();
       expect(navigation.items().length).toBeGreaterThan(0);
       expect(navigation.items().every((entry) => entry.href.startsWith('/18/'))).toBe(true);
-      expect(navigation.byHref('/18/centers')?.id).toBe('gl.Center');
+      expect(navigation.byHref('/18/centers')?.id).toBe('test.Center');
       expect(item(navigation, 'acme.Customer').createHref).toBe('/18/customers/new');
     });
   });
@@ -469,13 +469,13 @@ describe('TmNavigation', () => {
   describe('byHref and resolve', () => {
     it('finds the visible entry at a URL, its query included', async () => {
       const { navigation } = await rig();
-      expect(navigation.byHref('/17/centers')?.id).toBe('gl.Center');
+      expect(navigation.byHref('/17/centers')?.id).toBe('test.Center');
       expect(navigation.byHref('/17/customers?f.Overdue=eq:true')?.id).toBe('acme.overdue');
       expect(navigation.byHref('/17/customers?q=acme')).toBeUndefined();
     });
 
     it('judges a stored URL by its route and the permission check', async () => {
-      const { navigation } = await rig({ grants: [['gl.Center', 'Read'], ['acme.SalesInvoiceLine', 'Read']] });
+      const { navigation } = await rig({ grants: [['test.Center', 'Read'], ['acme.SalesInvoiceLine', 'Read']] });
       const states = Object.fromEntries(
         [
           '/17/centers?q=jed',

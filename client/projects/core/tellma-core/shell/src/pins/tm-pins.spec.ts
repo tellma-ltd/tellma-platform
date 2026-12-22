@@ -43,7 +43,7 @@ function docs(pins: TmPinsDoc = STORED, preferences: Readonly<Record<string, str
   const access = {
     ...TM_T17_DOCS.me.access,
     securables: [
-      { resource: 'gl.Center', action: 'Read', hasFilter: false },
+      { resource: 'test.Center', action: 'Read', hasFilter: false },
       { resource: 'acme.Customer', action: 'Read', hasFilter: false },
     ],
   };

@@ -24,6 +24,12 @@ namespace Tellma.Identity.Services.Sessions
         /// </summary>
         private const int MaxRegistrationAttempts = 3;
 
+        /// <summary>
+        ///     The least time between two activity marks of one session. The idle window is counted
+        ///     in days, so a minute's staleness costs nothing.
+        /// </summary>
+        private static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
+
         /// <inheritdoc />
         public async Task<bool> UpsertSessionAsync(
             string sid, string userId, string? userAgent, string? ipAddress, CancellationToken cancellationToken)
@@ -159,11 +165,14 @@ namespace Tellma.Identity.Services.Sessions
 
             // The terminated filter is the whole reason this is not a plain load-and-set: a
             // request arriving with a cookie for a session someone signed out of would otherwise
-            // stamp it as freshly seen.
+            // stamp it as freshly seen. The interval is part of the same statement, so it holds
+            // across every client and every instance of the authority.
+            DateTimeOffset now = timeProvider.GetUtcNow();
+            DateTimeOffset due = now - TouchInterval;
             return context.Set<IdentitySession>()
-                .Where(s => s.Sid == sid && s.TerminatedUtc == null)
+                .Where(s => s.Sid == sid && s.TerminatedUtc == null && s.LastSeenUtc <= due)
                 .ExecuteUpdateAsync(
-                    setters => setters.SetProperty(static s => s.LastSeenUtc, timeProvider.GetUtcNow()),
+                    setters => setters.SetProperty(static s => s.LastSeenUtc, now),
                     cancellationToken);
         }
 

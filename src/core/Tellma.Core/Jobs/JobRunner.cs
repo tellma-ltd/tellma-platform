@@ -625,7 +625,7 @@ namespace Tellma.Core.Jobs
                 }
 
                 // A guard that failed at the prologue: the body never ran.
-                return (await GuardFailedAsync(partition, services, main.Facts).ConfigureAwait(false), new StaleContextException([]));
+                return (await GuardFailedAsync(partition, services, main).ConfigureAwait(false), new StaleContextException([]));
             }
             catch (TenantNotFoundException inactive)
             {
@@ -658,7 +658,7 @@ namespace Tellma.Core.Jobs
                     return (await InactiveAsync(partition, main.Facts).ConfigureAwait(false), stale);
                 }
 
-                return (await GuardFailedAsync(partition, services, main.Facts).ConfigureAwait(false), stale);
+                return (await GuardFailedAsync(partition, services, main).ConfigureAwait(false), stale);
             }
             catch (DataAccessAmbiguousException ambiguous) when (ambiguous.Verdict == CommitVerdict.Committed)
             {
@@ -683,7 +683,7 @@ namespace Tellma.Core.Jobs
                     ? main.Frame.TranslateCompletionFailure(data) ?? JobCompletionFailures.Translate(data) ?? failure
                     : failure;
                 JobsLog.JobCompletionFailed(_logger, failure, handler.Key, FreshNext);
-                return (await FreshAsync(partition, services, Remap(partition, main.Facts, JobEnding.OfFailure(translated))).ConfigureAwait(false), failure);
+                return (await FreshAsync(partition, services, Remap(partition, main.Facts, JobEnding.OfRefused(main.Ending, translated))).ConfigureAwait(false), failure);
             }
         }
 
@@ -701,12 +701,12 @@ namespace Tellma.Core.Jobs
         /// <summary>Answers a failed guard: the work runs again at once under the fresh permissions, in a completion of the outcomes alone.</summary>
         /// <param name="partition">The partition.</param>
         /// <param name="services">The job scope's services.</param>
-        /// <param name="facts">The items' facts, in claim order.</param>
+        /// <param name="main">The composed batch: the items' facts, and how the invocation ended.</param>
         /// <returns>How each job ended.</returns>
-        private Task<IReadOnlyList<JobSettled>> GuardFailedAsync(JobPartition partition, IServiceProvider services, IReadOnlyList<JobItemFacts> facts)
+        private Task<IReadOnlyList<JobSettled>> GuardFailedAsync(JobPartition partition, IServiceProvider services, JobMainCompletion main)
         {
             List<JobCompletion> retries = [.. partition.Jobs.Select((job, index) => new JobCompletion(
-                job, JobOutcomeRules.AfterGuardFailure(facts[index], partition.Policy, partition.TraceId)))];
+                job, JobOutcomeRules.AfterGuardFailure(main.Facts[index], main.Ending, partition.Policy, partition.TraceId)))];
             return FreshAsync(partition, services, retries);
         }
 

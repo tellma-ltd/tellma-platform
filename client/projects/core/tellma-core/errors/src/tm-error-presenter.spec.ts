@@ -102,6 +102,23 @@ async function setUp(support?: boolean): Promise<TmPresenterRig> {
   };
 }
 
+/** An action known to have committed whose result was lost, as the server words it. */
+function resultLost(): TmApiError {
+  return new TmApiError({
+    kind: 'server',
+    status: 500,
+    code: 'committed-result-lost',
+    traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+    problem: {
+      code: 'committed-result-lost',
+      status: 500,
+      instance: '4bf92f3577b34da6a3ce929d0e0e4736',
+      title: 'Done, but the result couldn’t be shown',
+      detail: 'The action succeeded. Refresh the page.',
+    },
+  });
+}
+
 /** A `forbidden` refusal with the server's arguments. */
 function forbidden(args: Record<string, string>): TmApiError {
   return new TmApiError({
@@ -117,19 +134,19 @@ describe('TmErrorPresenter', () => {
   describe('describe', () => {
     it("names the permission a refusal needs by its label, and keeps the raw pair for support", async () => {
       const { presenter } = await setUp();
-      const view = presenter.describe(forbidden({ resource: 'gl.Center', action: 'Update', reason: 'no-grant' }), { kind: 'save' });
-      const label = TestBed.inject(TmPermissions).label('gl.Center', 'Update')();
+      const view = presenter.describe(forbidden({ resource: 'test.Center', action: 'Update', reason: 'no-grant' }), { kind: 'save' });
+      const label = TestBed.inject(TmPermissions).label('test.Center', 'Update')();
       expect(view.title()).toBe("You don't have permission for this");
       expect(view.message()).toBe(`It needs “${label}”. Ask your administrator to grant it.`);
-      expect(view.permission).toBe('gl.Center · Update');
+      expect(view.permission).toBe('test.Center · Update');
       expect(view.traceId).toBe('0af7651916cd43dd8448eb211c80319c');
       expect(view.tone).toBe('error');
       expect(view.actions()).toEqual([]);
 
-      const filtered = presenter.describe(forbidden({ resource: 'gl.Center', action: 'Read', reason: 'outside-filter' }), { kind: 'read' });
+      const filtered = presenter.describe(forbidden({ resource: 'test.Center', action: 'Read', reason: 'outside-filter' }), { kind: 'read' });
       expect(filtered.title()).toBe("Your access doesn't cover this record");
-      expect(filtered.message()).toContain(`“${TestBed.inject(TmPermissions).label('gl.Center', 'Read')()}”`);
-      expect(filtered.permission).toBe('gl.Center · Read');
+      expect(filtered.message()).toContain(`“${TestBed.inject(TmPermissions).label('test.Center', 'Read')()}”`);
+      expect(filtered.permission).toBe('test.Center · Read');
     });
 
     it('names a refused path from the query root, else shows it raw', async () => {
@@ -144,8 +161,8 @@ describe('TmErrorPresenter', () => {
       // With the call's entity and the entity model loaded, the path reads as its labels: the
       // center's manager (a user) and the user's image (a blob), two navigations deep.
       await TestBed.inject(TmEntities).load();
-      const named = presenter.describe(refusal, { kind: 'read', entity: 'gl.Center' });
-      const path = TestBed.inject(TmEntities).resolve('gl.Center', 'Manager.Image');
+      const named = presenter.describe(refusal, { kind: 'read', entity: 'test.Center' });
+      const path = TestBed.inject(TmEntities).resolve('test.Center', 'Manager.Image');
       expect(path).not.toBeNull();
       expect(named.title()).toBe(`You can't see ${path!.label()} here`);
       expect(named.title()).not.toContain('Manager.Image');
@@ -190,6 +207,8 @@ describe('TmErrorPresenter', () => {
         ['retry'],
       ]);
       expect(text(new TmApiError({ kind: 'server', status: 500 }))[0]).toBe('Something went wrong');
+      const lost = presenter.describe(resultLost(), { kind: 'action' });
+      expect([lost.tone, lost.message(), lost.actions()]).toEqual(['warning', 'The action succeeded. Refresh the page.', ['close']]);
       expect(text(new TmApiError({ kind: 'not-found', status: 404 }))[0]).toBe("This record doesn't exist or you can't see it");
       expect(text(new TmApiError({ kind: 'bad-request', status: 400 }))).toEqual(["Couldn't complete this", '', ['close']]);
       const items = presenter.describe(
@@ -206,7 +225,7 @@ describe('TmErrorPresenter', () => {
             errors: [{ path: 'Name', code: 'required', message: 'The name is required.' }],
           },
         }),
-        { kind: 'save', entity: 'gl.Center' },
+        { kind: 'save', entity: 'test.Center' },
       );
       expect(items.items()).toHaveLength(1);
     });
@@ -240,6 +259,20 @@ describe('TmErrorPresenter', () => {
       await presented;
       expect(retry).toHaveBeenCalledOnce();
       expect(TestBed.inject(TmPageContexts).overlays()).toEqual([]);
+    });
+
+    it('says a commit whose result was lost succeeded, reports it, and offers no Try again even with a retry', async () => {
+      const { presenter, dialog, fakeTelemetry } = await setUp();
+      const retry = vi.fn();
+      const error = resultLost();
+      const presented = presenter.present(error, { kind: 'action', retry });
+
+      expect(dialog.open).toMatchObject({ message: 'The action succeeded. Refresh the page.', reference: '4bf92f3577b34da6a3ce929d0e0e4736' });
+      expect(dialog.open?.primary?.label).not.toBe('Try again');
+      expect(fakeTelemetry.errors()).toEqual([error]);
+      dialog.answer('primary');
+      await presented;
+      expect(retry).not.toHaveBeenCalled();
     });
 
     it('offers Copy diagnostics in the 5xx dialog, and Report this problem when support is on, each leaving the dialog open', async () => {
@@ -308,11 +341,11 @@ describe('TmErrorPresenter', () => {
 
     it("shows a refusal in the 400 dialog with the server's items, the reference and the raw permission", async () => {
       const { presenter, dialog, fakeTelemetry } = await setUp();
-      const presented = presenter.present(forbidden({ resource: 'gl.Center', action: 'Update', reason: 'no-grant' }), { kind: 'save' });
+      const presented = presenter.present(forbidden({ resource: 'test.Center', action: 'Update', reason: 'no-grant' }), { kind: 'save' });
       expect(dialog.open).toMatchObject({
         title: "You don't have permission for this",
         reference: '0af7651916cd43dd8448eb211c80319c',
-        details: [{ label: 'Permission', value: 'gl.Center · Update', code: true }],
+        details: [{ label: 'Permission', value: 'test.Center · Update', code: true }],
       });
       expect(dialog.open?.primary).toBeUndefined();
       expect(fakeTelemetry.errors()).toEqual([]);

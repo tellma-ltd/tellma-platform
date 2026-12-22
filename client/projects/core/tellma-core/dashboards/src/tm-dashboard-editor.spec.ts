@@ -1179,7 +1179,7 @@ describe('the dashboard editor', () => {
   });
 
   it("prefills a new parameter's type and entity from the first report parameter its key feeds", async () => {
-    rig.api.respond('dashboards/get', () => readBound([CUSTOMER], [CUSTOMER, { key: 'Center', type: 'Numeric', entity: 'gl.Center', required: false }]));
+    rig.api.respond('dashboards/get', () => readBound([CUSTOMER], [CUSTOMER, { key: 'Center', type: 'Numeric', entity: 'test.Center', required: false }]));
     await edit();
     const settings = await openSettings();
     await settings.addParameter();
@@ -1190,7 +1190,7 @@ describe('the dashboard editor', () => {
     await settings.setKey(added, 'Center');
     await tmSettle();
     expect(await settings.getType('Center')).toBe('Number');
-    expect(JSON.parse(String(details().model()['parametersJson']))).toEqual([CUSTOMER, { key: 'Center', type: 'Numeric', entity: 'gl.Center' }]);
+    expect(JSON.parse(String(details().model()['parametersJson']))).toEqual([CUSTOMER, { key: 'Center', type: 'Numeric', entity: 'test.Center' }]);
     await settings.done();
   });
 

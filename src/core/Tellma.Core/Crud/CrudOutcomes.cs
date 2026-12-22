@@ -7,6 +7,7 @@ using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Crud.Actions;
 
 namespace Tellma.Core.Crud
 {
@@ -61,7 +62,7 @@ namespace Tellma.Core.Crud
             return exception switch
             {
                 // --- An abort the caller asked for, whatever raised it; any other cancellation is a fault ---
-                OperationCanceledException when aborted => Cancelled,
+                _ when aborted && CommittedResults.IsCancellation(exception) => Cancelled,
 
                 // --- 400 and 422 ---
                 BadRequestException or InvalidQueryException or ValidationException or ImportException or BlobRejectedException => Validation,

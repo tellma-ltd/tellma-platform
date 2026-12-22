@@ -137,7 +137,7 @@ function jobOf(body: TmJson): number | null {
  * @param ids - The rows.
  * @param options - The initial arguments, the extras and whether to return the entities.
  * @returns The outcome of the dialog's last successful run, however it closed; `null` when nothing ran.
- * @throws Error for an action the entity does not have, or whose arguments no dialog can take.
+ * @throws Error for an action the entity does not have, or whose arguments no dialog can take; TmApiError for one that runs at once and fails, or that committed and lost its result.
  */
 export async function ɵtmDialog(
   injector: Injector,

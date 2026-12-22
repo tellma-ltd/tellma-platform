@@ -75,11 +75,11 @@ namespace Tellma.Distro.Acme.Development
         ///     administrator's assigned invoices, 6 the tabs tester, 7 the two session testers, the
         ///     invoice approvers' role and the assignment flows' four approvers, and 8 the
         ///     administration pages' stewards, auditors and expiring auditors, the user readers' and
-        ///     auditors' roles, and the new and the invited user, and 9 the access tester and the
-        ///     sample outgoing email; a re-run at this version inserts what a tenant provisioned at an
-        ///     earlier version lacks.
+        ///     auditors' roles, and the new and the invited user, 9 the access tester and the sample
+        ///     outgoing email, and 10 the two elsewhere testers; a re-run at this version inserts what a
+        ///     tenant provisioned at an earlier version lacks.
         /// </summary>
-        public const int StepVersion = 9;
+        public const int StepVersion = 10;
 
         /// <summary>The most keys one <c>in</c> list names, the query language's ceiling on list items.</summary>
         private const int KeysPerList = 128;
@@ -547,6 +547,8 @@ namespace Tellma.Distro.Acme.Development
                 (AcmeDevelopmentPrincipals.ExpiringEnglish, roles[AcmeSampleData.UserReadersRoleCode]),
                 (AcmeDevelopmentPrincipals.ExpiringArabic, roles[AcmeSampleData.UserReadersRoleCode]),
                 (AcmeDevelopmentPrincipals.AccessTester, sales),
+                (AcmeDevelopmentPrincipals.ElsewhereEnglish, sales),
+                (AcmeDevelopmentPrincipals.ElsewhereArabic, sales),
             ];
             if (tenantId == AcmeDevelopmentPrincipals.SandboxTenantId)
             {

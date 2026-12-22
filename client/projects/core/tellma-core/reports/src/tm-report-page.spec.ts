@@ -179,10 +179,10 @@ function rootless(kind: TmReportKind, asNull: boolean): unknown {
 function pivoted(): unknown {
   return tmReportResultFixture('Pivot', {
     id: 5,
-    root: 'gl.Center',
+    root: 'test.Center',
     title: 'Centers',
     columns: [
-      { kind: 'Navigation', path: 'Parent', entity: 'gl.Center', label: 'Parent', dimension: 0, axis: 0 },
+      { kind: 'Navigation', path: 'Parent', entity: 'test.Center', label: 'Parent', dimension: 0, axis: 0 },
       { role: 'Measure', type: 'Numeric', label: 'Count', scale: 0 },
     ],
     cube: {

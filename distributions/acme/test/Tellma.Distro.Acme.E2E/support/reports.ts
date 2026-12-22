@@ -720,6 +720,8 @@ export async function recordRuns(
 export interface SentItem {
   /** The item's name, such as `tm.report.run`. */
   readonly name: string;
+  /** When the page recorded the item, by the page's own clock (an installed one, if any), in ISO 8601. */
+  readonly at: string;
   /** The item's properties. */
   readonly properties: Readonly<Record<string, unknown>>;
 }
@@ -749,7 +751,7 @@ export async function recordTelemetry(context: BrowserContext): Promise<SentTele
     // The app sends each batch as a JSON string: the envelope and its items.
     const batch = JSON.parse(body) as { items?: SentItem[] };
     for (const item of batch.items ?? []) {
-      sent.push({ name: item.name, properties: item.properties });
+      sent.push({ name: item.name, at: item.at, properties: item.properties });
     }
   });
   await context.addInitScript(() => {
@@ -768,7 +770,7 @@ export async function recordTelemetry(context: BrowserContext): Promise<SentTele
 /**
  * Makes the page send the telemetry it holds, as it does when it is left, and
  * returns, once enough have arrived, every item of a name the context's pages
- * sent so far. A synthetic pagehide sends the queue with the page still open;
+ * sent so far, of those the filter keeps. A synthetic pagehide sends the queue with the page still open;
  * until enough have arrived, each poll sends one again, for an item queued
  * after the last.
  * Read the items before a full navigation: the batch a page sends as it
@@ -778,6 +780,7 @@ export async function recordTelemetry(context: BrowserContext): Promise<SentTele
  * @param sent - The context's record.
  * @param name - The items' name.
  * @param atLeast - How many of them to wait for.
+ * @param keeps - Which of the name's items count, such as those of one property's value; every one by default.
  * @returns The items, oldest first.
  */
 export async function sentTelemetry(
@@ -785,9 +788,11 @@ export async function sentTelemetry(
   sent: SentTelemetry,
   name: string,
   atLeast = 1,
+  keeps: (item: SentItem) => boolean = () => true,
 ): Promise<readonly SentItem[]> {
+  const kept = (): SentItem[] => sent.filter((item) => item.name === name && keeps(item));
   // An item the app queues after a pagehide waits for the next one, so each poll short of the count sends again.
-  const count = (): number => sent.filter((item) => item.name === name).length;
+  const count = (): number => kept().length;
   await expect
     .poll(async () => {
       if (count() < atLeast) {
@@ -798,5 +803,5 @@ export async function sentTelemetry(
       return count();
     })
     .toBeGreaterThanOrEqual(atLeast);
-  return sent.filter((item) => item.name === name);
+  return kept();
 }

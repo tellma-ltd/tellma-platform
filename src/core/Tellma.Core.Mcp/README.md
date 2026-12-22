@@ -79,12 +79,19 @@ The reserved names of `McpToolNames` are not served yet. A distribution's tool m
   host's data-protection ring and bound to the subject, the tenant, the tool, the entity, the
   action, a SHA-256 of the ids and the call's canonical input, and `withDescendants`. It is
   single-use per process: a bounded in-memory set of consumed tokens refuses a replay, while
-  another instance over the same ring accepts it once within its lifetime. A token for
-  another call, or one used or expired, answers `confirmation-invalid` with a fresh preview. A
-  valid token confirms the warnings it was issued for, and only those.
+  another instance over the same ring accepts it once within its lifetime. A delete or a
+  destructive action with a token for another call, or one used or expired, answers
+  `confirmation-invalid` with a fresh preview. A save or any other action with a token for another
+  call (its records or input changed since the warning) answers `confirmation-invalid` with
+  `arguments.reason` `mismatch` and writes nothing, even when the changed call would raise no
+  warning: it is sent again without the token, and warns afresh if it should. The refused token is
+  not spent, so the call the user confirmed still goes through with it. A used, expired or
+  malformed token on such a call confirms nothing: a warning is answered afresh, naming the reason
+  as `refusedConfirmation`. A valid token confirms the warnings it was issued for, and only those.
 - **Asking within the call.** A client that declares form elicitation and supports multi-round-trip
   requests is asked to confirm a delete or destructive action within the call; the token travels
-  as the request's state, and a refusal deletes nothing.
+  as the request's state, and a refusal deletes nothing. The stateless transport has no
+  `initialize` handshake, so the capability is read from the request's own `_meta`.
 
 The resource `tellma://queryex/syntax` is the Queryex reference in Markdown
 ([Resources/queryex-syntax.md](Resources/queryex-syntax.md)).

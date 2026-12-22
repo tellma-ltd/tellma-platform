@@ -101,7 +101,7 @@ describe('ɵTmReportFormat', () => {
     });
 
     it("reads a named enum's labels, else the choices", async () => {
-      const service = await format({ labels: { en: { Gl_CustomerType_Retail: 'Retail customer' } } });
+      const service = await format({ labels: { en: { Test_CustomerType_Retail: 'Retail customer' } } });
       const type = column({ display: 'enum', format: { enum: 'acme.CustomerType', choices: [{ value: 'Other', label: 'Something else' }] } });
       expect(service.value(type, 'Retail')).toBe('Retail customer');
       expect(service.value(type, 'Other')).toBe('Something else');
@@ -140,7 +140,7 @@ describe('ɵTmReportFormat', () => {
     });
 
     it("writes a named enum's value by the choices before the metadata loads, and by the enum's label once it does", async () => {
-      await tmEntityRig({ ...SYSTEM, load: false, labels: { en: { Gl_CustomerType_Retail: 'Retail customer' } } });
+      await tmEntityRig({ ...SYSTEM, load: false, labels: { en: { Test_CustomerType_Retail: 'Retail customer' } } });
       const service = TestBed.inject(ɵTmReportFormat);
       const type = column({ display: 'enum', format: { enum: 'acme.CustomerType', choices: [{ value: 'Retail', label: 'Retail (choice)' }] } });
       const text = computed(() => service.value(type, 'Retail'));

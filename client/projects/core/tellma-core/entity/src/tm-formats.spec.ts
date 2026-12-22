@@ -177,8 +177,8 @@ describe('TmFormats', () => {
     it('names an id by its row once it is known', async () => {
       const { names } = await tmEntityRig(SYSTEM);
       const formats = TestBed.inject(TmFormats);
-      names.remember('gl.Center', [{ id: 7, code: 'E-01' }]);
-      expect(formats.text(7, { type: 'integer', nullable: false, target: 'gl.Center' })).toBe('E-01');
+      names.remember('test.Center', [{ id: 7, code: 'E-01' }]);
+      expect(formats.text(7, { type: 'integer', nullable: false, target: 'test.Center' })).toBe('E-01');
     });
   });
 
@@ -263,7 +263,7 @@ describe('TmFormats', () => {
     it('shows an empty cell for a navigation with no related row', async () => {
       const { entities } = await tmEntityRig(SYSTEM);
       const formats = TestBed.inject(TmFormats);
-      const centers = TestBed.runInInjectionContext(() => tmSelectPlan(entities.get('gl.Center'), ['Parent']));
+      const centers = TestBed.runInInjectionContext(() => tmSelectPlan(entities.get('test.Center'), ['Parent']));
       const [root] = centers.rows({
         columns: ['Id', 'Parent.Id', 'Parent.Code'].map((term) => ({ name: term, type: 'String', nullable: true, path: term.split('.'), groupingKey: false })),
         rows: [[1, null, null]],

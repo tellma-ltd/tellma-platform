@@ -39,8 +39,19 @@ namespace Tellma.Core.Abstractions.Crud
             init => field = value ?? throw new ArgumentNullException(nameof(Entities));
         }
 
-        /// <summary>The persist batch's stamp, which every row it wrote carries.</summary>
-        public required DateTimeOffset Stamp { get; init; }
+        /// <summary>
+        ///     The persist batch's stamp, which every row it saved carries. Null when no such stamp is
+        ///     known, so nothing can mistake one for it: a delete stamps no row, an action that marked
+        ///     no row to save has its updates stamped in the database, and a commit whose response the
+        ///     connection lost may leave its stamp unread.
+        /// </summary>
+        public required DateTimeOffset? Stamp
+        {
+            get;
+
+            // A type's default is how an entity holds a stamp nobody read, and is no stamp here either.
+            init => field = value == default(DateTimeOffset) ? null : value;
+        }
 
         /// <summary>Who ran the operation, in which tenant and culture.</summary>
         /// <exception cref="ArgumentNullException">Set to null.</exception>

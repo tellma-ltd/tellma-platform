@@ -280,7 +280,7 @@ namespace Tellma.Core.Users
         /// <exception cref="InvalidOperationException">The action persisted although its validation refused it.</exception>
         private static async Task FailValidatedAsync(ActionContext<TUser, int> context)
         {
-            await context.Persisted.ConfigureAwait(false);
+            await context.PersistAsync().ConfigureAwait(false);
             throw new InvalidOperationException("The action persisted although its validation refused it.");
         }
     }

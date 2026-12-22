@@ -173,7 +173,7 @@ function ended(rig: TmFlowsRig): unknown {
 }
 
 /** A draft key of the test user's, as session storage holds it. */
-const DRAFT_KEY = `${tmDraftPrefix(TM_TEST_SUB)}17:gl.Center:5`;
+const DRAFT_KEY = `${tmDraftPrefix(TM_TEST_SUB)}17:test.Center:5`;
 
 /**
  * Gives the client cache a store of each kind the clean-up meets: the
@@ -223,7 +223,7 @@ describe('TmSessionFlows', () => {
     it("takes the user's data off the tab, keeps the drafts and the last tenant, and tells the other tabs", async () => {
       const rig = await setUp();
       rig.store.boot.patch({ sub: TM_TEST_SUB, lastTenantId: 17 });
-      draft(rig, '17:gl.Center:5');
+      draft(rig, '17:test.Center:5');
       seedStores(rig);
       const sweep = vi.spyOn(rig.store, 'sweep');
       rig.paths.expired('401');
@@ -313,7 +313,7 @@ describe('TmSessionFlows', () => {
 
     it("shows another tab's expiry without cleaning up again", async () => {
       const rig = await setUp();
-      draft(rig, '17:gl.Center:5');
+      draft(rig, '17:test.Center:5');
       const sweep = vi.spyOn(rig.store, 'sweep');
       rig.bus.receive({ type: 'session.expired', sub: TM_TEST_SUB });
       await tmSettleUntil(() => endedDialog() !== null, 'the session-ended dialog opened');
@@ -378,8 +378,8 @@ describe('TmSessionFlows', () => {
   describe('the changed-user path', () => {
     it("drops the previous user's drafts, tells the other tabs of the new user, and restarts at the root, once", async () => {
       const rig = await setUp();
-      draft(rig, '17:gl.Center:5');
-      draft(rig, '17:gl.Center:6', 'someone-else');
+      draft(rig, '17:test.Center:5');
+      draft(rig, '17:test.Center:6', 'someone-else');
       rig.host.cookieJar = tmProfileCookies('new-user', 'en');
       rig.flows.changedUser();
       rig.flows.changedUser();
@@ -404,9 +404,9 @@ describe('TmSessionFlows', () => {
   describe('drafts queries', () => {
     it('answers with the unsaved drafts in session storage before the drafts service exists, and whether a save runs', async () => {
       const rig = await setUp();
-      draft(rig, '17:gl.Center:5');
-      draft(rig, '17:gl.Center:6');
-      draft(rig, '17:gl.Center:7', 'someone-else');
+      draft(rig, '17:test.Center:5');
+      draft(rig, '17:test.Center:6');
+      draft(rig, '17:test.Center:7', 'someone-else');
       rig.api.respond('centers/save', () => new Promise(() => undefined));
       void rig.api.write('centers/save', {});
       rig.bus.receive({ type: 'drafts.query', replyTo: 'q1' });
@@ -418,7 +418,7 @@ describe('TmSessionFlows', () => {
       const rig = await setUp();
       const { TmDrafts } = await import('@tellma/core/drafts');
       const service = TestBed.inject(TmDrafts);
-      service.save(service.key(17, 'gl.Center', 5), { name: 'Unsaved' });
+      service.save(service.key(17, 'test.Center', 5), { name: 'Unsaved' });
       rig.bus.receive({ type: 'drafts.query', replyTo: 'q2' });
       await tmSettleUntil(() => rig.bus.session().length > 0, 'the drafts query was answered');
       expect(rig.bus.session()).toEqual([{ type: 'drafts.reply', replyTo: 'q2', dirty: service.dirtyCount(), busy: false }]);
@@ -456,7 +456,7 @@ describe('TmSessionFlows', () => {
 
     it('asks once about the unsaved changes of every tab, and stays signed in on Cancel', async () => {
       const rig = await setUp();
-      draft(rig, '17:gl.Center:5');
+      draft(rig, '17:test.Center:5');
       rig.bus.tabs.push({ dirty: 3, busy: false }, { dirty: 0, busy: false }, { dirty: 1, busy: false });
       rig.confirm.answer = false;
       await rig.paths.ɵsignOut();
@@ -597,7 +597,7 @@ describe('TmSessionFlows', () => {
 
     it("follows another tab's sign-out to the signed-out page, clearing its own session storage", async () => {
       const rig = await setUp();
-      draft(rig, '17:gl.Center:5');
+      draft(rig, '17:test.Center:5');
       seedStores(rig);
       const sweep = vi.spyOn(rig.store, 'sweep');
       rig.bus.receive({ type: 'session.signing-out', sub: TM_TEST_SUB });
@@ -667,7 +667,7 @@ describe('TmSessionFlows', () => {
 
     it('ignores a late sign-out of a session the user has signed in again since, keeping the new cookie and the drafts', async () => {
       const rig = await setUp();
-      draft(rig, '17:gl.Center:5');
+      draft(rig, '17:test.Center:5');
       const overlay = vi.spyOn(TestBed.inject(TmBusyOverlay), 'run');
       rig.bus.receive({ type: 'session.signing-out', sub: TM_TEST_SUB, sh: 'sh-of-the-ended-session' });
       rig.bus.receive({ type: 'session.signed-out', sub: TM_TEST_SUB, sh: 'sh-of-the-ended-session' });
@@ -734,7 +734,7 @@ describe('TmSessionFlows', () => {
     it("sweeps the store, then the browser's stores, then clears the boot record and the drafts, and only then leaves", async () => {
       const rig = await setUp();
       rig.store.boot.patch({ sub: TM_TEST_SUB, lastTenantId: 17 });
-      draft(rig, '17:gl.Center:5');
+      draft(rig, '17:test.Center:5');
       rig.api.respond('/bff/logout', {});
       const sweep = vi.spyOn(rig.store, 'sweep');
       let release = (): void => undefined;

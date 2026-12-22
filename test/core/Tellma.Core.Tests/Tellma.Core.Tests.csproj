@@ -11,6 +11,10 @@
          audit, run here over Core's own resources. -->
     <ProjectReference Include="..\..\shared\Tellma.Testing.Entities\Tellma.Testing.Entities.csproj" />
     <ProjectReference Include="..\..\shared\Tellma.Testing.Resources\Tellma.Testing.Resources.csproj" />
+    <!-- The general ledger module, the platform's reference module: the client entity model's
+         fixtures record what the platform writes for its real centers, which the client specs of the
+         module and of a distribution that patches them read. -->
+    <ProjectReference Include="..\..\..\src\module\gl\Tellma.Module.Gl\Tellma.Module.Gl.csproj" />
     <!-- The platform-owned catalog migrations and their design-time factory, which the collation
          and latest-migration pins and the catalog model's column pin read. -->
     <ProjectReference Include="..\..\..\src\core\Tellma.Core.Migrator\Tellma.Core.Migrator.csproj" />

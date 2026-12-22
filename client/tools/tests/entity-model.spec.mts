@@ -13,7 +13,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 // The server's client entity model against the client's types. The server's
 // suite writes three fixtures from its Acme-like test model: the Entities
 // chunk and the Core chunk's summaries (in @tellma/core-testing) and the
-// emitted declarations (beside this spec). Each is compiled here, through the
+// emitted declarations (beside this spec), and a fourth from the platform and
+// the general ledger module alone: the module's summaries, entities and enums
+// (in @tellma/core-testing). Each is compiled here, through the
 // workspace's own TypeScript options and @tellma path mappings, so a member
 // the server writes and the client does not type, or a declaration the
 // compiler refuses, fails this suite.
@@ -105,19 +107,20 @@ const sources = new Map<string, string>([
   [
     chunks,
     [
-      "import type { TmEntitiesChunk, TmEntitySummary } from '@tellma/core';",
+      "import type { TmEntitiesChunk, TmEntityMetadata, TmEntitySummary, TmEnumMetadata } from '@tellma/core';",
       `export const chunk = ${testingFixture('entities-chunk.json')} as const satisfies TmEntitiesChunk;`,
       `export const summaries = ${testingFixture('core-entities.json')} as const satisfies readonly TmEntitySummary[];`,
+      `export const gl = ${testingFixture('gl-entities.json')} as const satisfies { readonly summaries: readonly TmEntitySummary[]; readonly entities: readonly TmEntityMetadata[]; readonly enums: readonly TmEnumMetadata[] };`,
     ].join('\n'),
   ],
   [
     usage,
     [
       "import { tmEntity, type TmDecimal, type TmEntityShapes, type TmEntityType, type TmJsonObject, type TmOrderInput, type TmPath } from '@tellma/core';",
-      "import type { AcmeCustomer, AcmeCustomerType, GlCenter } from './tellma-entities';",
+      "import type { AcmeCustomer, AcmeCustomerType, TestCenter } from './tellma-entities';",
       '',
       "declare const customer: TmEntityType<'acme.Customer'>;",
-      "declare const center: TmEntityType<'gl.Center'>;",
+      "declare const center: TmEntityType<'test.Center'>;",
       '',
       '// A registered name gives its wire interface.',
       'export const row: AcmeCustomer = customer;',
@@ -127,7 +130,7 @@ const sources = new Map<string, string>([
       'export const twin: string | null | undefined = customer.name2;',
       'export const contacts: readonly { readonly email?: string | null }[] | null | undefined = customer.contacts;',
       'export const served: AcmeCustomerType | null | undefined = center.servedCustomerType;',
-      'export const tree: GlCenter = center;',
+      'export const tree: TestCenter = center;',
       "export const wholesale: AcmeCustomerType = 'wholesale-trade';",
       '',
       '// An unregistered name gives a JSON object.',
@@ -275,7 +278,7 @@ describe('the client entity model fixtures', { timeout: 300_000 }, () => {
     expect(diagnosticsOf(program, declarations)).toEqual([]);
   });
 
-  it('the Entities chunk and the summaries satisfy their client types', () => {
+  it("the Entities chunk, the summaries and the general ledger module's recording satisfy their client types", () => {
     expect(diagnosticsOf(program, chunks)).toEqual([]);
   });
 

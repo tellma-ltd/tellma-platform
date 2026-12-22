@@ -98,7 +98,7 @@ namespace Tellma.Core.Jobs
             await context.Loader.LoadAsync().ConfigureAwait(false);
             if (context.Entities is not [TSchedule schedule])
             {
-                await context.Persisted.ConfigureAwait(false);
+                await context.PersistAsync().ConfigureAwait(false);
                 throw new InvalidOperationException("The run-now action committed without its one target.");
             }
 
@@ -107,7 +107,7 @@ namespace Tellma.Core.Jobs
                 ?? throw new InvalidOperationException("Running a schedule now records who asked, and the scope has no user.");
             int runAs = ScheduleRules<TSchedule>.IsBuiltIn(schedule.Id) ? WellKnownIds.SystemUserId : caller;
             BatchResult<int> job = Queue().RunNow(context.Batch, schedule.Id, runAs, caller);
-            await context.Persisted.ConfigureAwait(false);
+            await context.PersistAsync().ConfigureAwait(false);
             return new JobAccepted(job.Value, ResourceId: null);
         }
 

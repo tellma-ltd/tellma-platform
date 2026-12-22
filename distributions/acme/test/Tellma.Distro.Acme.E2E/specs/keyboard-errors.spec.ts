@@ -3,9 +3,15 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { expectNoAxeViolations, signInAs, tmPolledBootFacts } from '@tellma/core-testing/e2e';
+import {
+  expectNoAxeViolations,
+  fakeProblem,
+  signInAs,
+  tmPolledBootFacts,
+} from '@tellma/core-testing/e2e';
 
 import {
+  type AcmeLanguage,
   blockServiceWorker,
   expect,
   expireInApp,
@@ -13,11 +19,30 @@ import {
   sessionEndedDialog,
   test,
 } from '../support/acme';
+import {
+  customerId,
+  DETAILS,
+  DETAILS_CUSTOMERS,
+  enterEdit,
+  field,
+  landed,
+} from '../support/details';
+import { openReadingClient } from '../support/entity';
 
 // Keyboard use of the error surfaces (spec 0024 §14): the session-ended
 // alert dialog takes the focus, keeps it, ignores Escape and leads on with
-// Enter; the boot page is a landmark whose heading takes the focus; and an
-// in-app navigation moves the focus to the new page's title.
+// Enter; the boot page is a landmark whose heading takes the focus; an
+// in-app navigation moves the focus to the new page's title; and the error
+// dialog of a failed save takes the focus on its primary button, closes
+// with Escape and gives the focus back to the button that saved.
+
+/** The server error dialog's title and primary button; an Arabic imperative takes either gender's form. */
+const SERVER_ERROR: Readonly<
+  Record<AcmeLanguage, { readonly title: string; readonly retry: string | RegExp }>
+> = {
+  en: { title: 'Something went wrong', retry: 'Try again' },
+  ar: { title: 'حدث خطأ ما', retry: /^(?:حاول|حاولي) مرة أخرى$/u },
+};
 
 test.describe('keyboard and errors', () => {
   // The worker's install would hold the next lazy chunk a test waits for (the home page's after
@@ -90,6 +115,43 @@ test.describe('keyboard and errors', () => {
     await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeFocused();
   });
 
-  // The error dialogs of a page's failed read need those pages (specs 0030, 0031).
-  test.fixme('an error dialog takes the focus, closes with Escape and returns the focus', async () => {});
+  test('an error dialog takes the focus, closes with Escape and returns the focus', async ({
+    page,
+    lang,
+    text,
+    cast,
+  }) => {
+    // The save is answered by the test, so nothing is written: the geometry flow's customer, which no flow saves.
+    // The worker is blocked here, so the tenant opens cold, with no warm-up.
+    await signInAs(page, cast.editor);
+    const client = await openReadingClient(page, '/1');
+    const id = await customerId(page, client, DETAILS_CUSTOMERS[lang].geometry);
+    await page.goto(`/1/customers/${id}`);
+    await landed(page);
+    await enterEdit(page);
+    // A save with no change only leaves edit mode: an edit the server never sees gives it something to send.
+    await field(page, 'Code').locator('input').fill(`${DETAILS_CUSTOMERS[lang].geometry}-K`);
+    await fakeProblem(page, 'web/customers/save', { status: 500, code: 'internal-error' });
+
+    // --- Save from the keyboard: the server error dialog opens with the focus on Try again ---
+    const save = page.locator(DETAILS.save);
+    await save.focus();
+    await page.keyboard.press('Enter');
+    const words = SERVER_ERROR[lang];
+    const dialog = page.getByRole('alertdialog', { name: words.title, exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: words.retry })).toBeFocused();
+
+    // --- Escape closes it, and the focus is back on Save ---
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(save).toBeFocused();
+    // --- The edit is discarded, so no draft of it stays ---
+    await page.locator(DETAILS.cancel).click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: text.discard, exact: true })
+      .click();
+    await expect(page.locator(DETAILS.edit)).toBeVisible();
+  });
 });

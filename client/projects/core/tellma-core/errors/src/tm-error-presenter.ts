@@ -272,7 +272,10 @@ export class TmErrorPresenter {
         return this.#entry('info', 'lock', 'stepUp.title', 'stepUp.message', ['continue']);
       case 'server':
       case 'cancelled':
-        return this.#entry('error', 'circle-alert', 'server.title', 'server.message', ['retry']);
+        // An action that committed and only lost its result: the server's words say so, and nothing offers to run it again.
+        return error.code === 'committed-result-lost'
+          ? { ...this.#refused(error), tone: 'warning' }
+          : this.#entry('error', 'circle-alert', 'server.title', 'server.message', ['retry']);
       default:
         return this.#refused(error);
     }

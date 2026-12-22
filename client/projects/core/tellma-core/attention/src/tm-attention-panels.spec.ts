@@ -466,7 +466,7 @@ describe("the bell's and the tray's panels", () => {
     it("reviews a job that waits for confirmation on the record that owns it, closing the panel at once", async () => {
       const handlers = [
         { key: 'core.export', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_core_export', labelFallback: 'core.export' },
-        { key: 'gl.center.post', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_gl_center_post', result: { entity: 'gl.Center', via: 'Job' } },
+        { key: 'gl.center.post', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_gl_center_post', result: { entity: 'test.Center', via: 'Job' } },
       ];
       const rig = await setUp({}, { jobHandlers: handlers });
       await rig.put('inbox', inbox([job(4, 'PendingConfirmation', 50, { handlerKey: 'gl.center.post' }), job(5, 'PendingConfirmation', 40)]));
@@ -837,7 +837,7 @@ describe("the bell's and the tray's panels", () => {
       const context = TestBed.inject(TmPageContexts).top()!;
       expect(context).toMatchObject({ kind: 'custom', routeTemplate: 'panel:tray', overlay: true });
       expect(context.state()).toEqual({ open: 1, new: 0 });
-      expect(context.visible?.()?.rows).toEqual([{ id: 1, cells: expect.objectContaining({ Resource: 'gl.Center', State: 'open' }) }]);
+      expect(context.visible?.()?.rows).toEqual([{ id: 1, cells: expect.objectContaining({ Resource: 'test.Center', State: 'open' }) }]);
       const actions = TestBed.inject(TmPageActions);
       expect(await actions.invoke('attention.open-item', { id: 9 }, 'assistant')).toMatchObject({ outcome: 'failed' });
       expect(await actions.invoke('attention.open-item', { id: 1 }, 'assistant')).toEqual({ outcome: 'done' });

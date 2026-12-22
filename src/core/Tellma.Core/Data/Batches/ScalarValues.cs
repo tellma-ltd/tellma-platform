@@ -29,6 +29,20 @@ namespace Tellma.Core.Data.Batches
                 or Guid or DateTime or DateTimeOffset or DateOnly or TimeOnly or TimeSpan or byte[] or Enum;
         }
 
+        /// <summary>Whether every value of a type binds as a scalar and never changes: a scalar type, or its nullable form, but not a byte array.</summary>
+        /// <param name="type">The type.</param>
+        /// <returns>True when it does.</returns>
+        public static bool IsImmutable(Type type)
+        {
+            ArgumentNullException.ThrowIfNull(type);
+            Type value = Nullable.GetUnderlyingType(type) ?? type;
+            return value.IsEnum
+                || value == typeof(string) || value == typeof(char) || value == typeof(bool) || value == typeof(byte) || value == typeof(short)
+                || value == typeof(int) || value == typeof(long) || value == typeof(decimal) || value == typeof(double) || value == typeof(float)
+                || value == typeof(Guid) || value == typeof(DateTime) || value == typeof(DateTimeOffset) || value == typeof(DateOnly)
+                || value == typeof(TimeOnly) || value == typeof(TimeSpan);
+        }
+
         /// <summary>Describes a scalar parameter for a value, typed from its CLR type.</summary>
         /// <param name="name">The parameter name.</param>
         /// <param name="value">The value; see <see cref="IsScalar" />.</param>

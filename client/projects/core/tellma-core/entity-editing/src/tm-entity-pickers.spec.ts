@@ -395,7 +395,7 @@ describe('TmEntityPickers', () => {
     it('shows one line, the display name, for a target that declares no description, a tree included', async () => {
       const rig = await tmEntityRig(SYSTEM);
       rig.api.respond('centers/query', serve([{ id: 5, code: 'B-1' }]));
-      const centers = pickers().binding('gl.Center');
+      const centers = pickers().binding('test.Center');
       await centers.search('', new AbortController().signal);
       // Neither the natural keys nor a tree's parent are read for a second line no one declared.
       expect(bodies(rig, 'centers/query')[0]!['select']).not.toContain('Parent');
@@ -471,12 +471,12 @@ describe('TmEntityPickers', () => {
     });
 
     it('offers no Create when turned off, no Edit to a multi-picker, and neither for a target with no details page', async () => {
-      await tmEntityRig({ ...SYSTEM, pickers: { 'gl.Center': { create: false } } });
+      await tmEntityRig({ ...SYSTEM, pickers: { 'test.Center': { create: false } } });
       const off = pickers().binding('acme.Customer', { create: false });
       expect([off.create, off.createLabel, off.edit === undefined]).toEqual([undefined, undefined, false]);
       // Nor does advanced search offer it as its New.
       expect((config(off.advancedSearch).context as TmEntityPickerContext).create).toBeUndefined();
-      const declared = pickers().binding('gl.Center');
+      const declared = pickers().binding('test.Center');
       expect([declared.create, declared.edit === undefined]).toEqual([undefined, false]);
       expect(pickers().binding('acme.Customer', { multiple: true }).edit).toBeUndefined();
       const currency = pickers().binding('acme.Currency');

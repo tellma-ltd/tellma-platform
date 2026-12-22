@@ -14,12 +14,13 @@ namespace Tellma.Core.Excel
     // Spec 0019 §3.1: a cell is decoded by the type of the property its column maps to, never by the
     // cell's own format: an identity and a parent link as a whole number, the stamp as an instant, a
     // reference in the type of the target's key, any other column in its property's type with what
-    // that type needs to read text. A text date column of an export is read in the calendar and the
-    // culture the manifest records it was written in.
+    // that type needs to read text. A boolean's text is also read by the words Yes and No of the
+    // tenant's languages and English. A text date column of an export is read in the calendar and
+    // the culture the manifest records it was written in.
     /// <summary>What each mapped column of an import decodes into.</summary>
     /// <param name="valueSets">The value sets, whose values a value-set column is read by.</param>
     /// <param name="calendars">The calendars, by the code a manifest records.</param>
-    /// <param name="cache">The cache of the choice labels.</param>
+    /// <param name="cache">The cache of the choice labels and the boolean words.</param>
     /// <param name="context">The request's context.</param>
     /// <param name="manifest">The workbook's manifest; null when it carries none.</param>
     internal sealed class ImportDecoders(IValueSetRegistry valueSets, ICalendarRegistry calendars, HeaderIndexCache cache, ExcelContext context, ImportManifest? manifest)
@@ -30,8 +31,7 @@ namespace Tellma.Core.Excel
         /// <summary>The value sets.</summary>
         private readonly IValueSetRegistry _valueSets = valueSets ?? throw new ArgumentNullException(nameof(valueSets));
 
-
-        /// <summary>The cache of the choice labels.</summary>
+        /// <summary>The cache of the choice labels and the boolean words.</summary>
         private readonly HeaderIndexCache _cache = cache ?? throw new ArgumentNullException(nameof(cache));
 
         /// <summary>The request's context.</summary>
@@ -74,7 +74,7 @@ namespace Tellma.Core.Excel
             };
         }
 
-        /// <summary>The target of a scalar: its type, scale, choices and their labels, white space, and a text date's calendar.</summary>
+        /// <summary>The target of a scalar: its type, scale, choices and their labels, a boolean's words, white space, and a text date's calendar.</summary>
         /// <param name="sheet">The column's sheet.</param>
         /// <param name="entity">The entity declaring the property.</param>
         /// <param name="property">The property.</param>
@@ -101,6 +101,7 @@ namespace Tellma.Core.Excel
                 Scale = property.Scale,
                 Choices = type.IsEnum ? null : choices,
                 ChoiceLabels = choices is null ? null : _cache.ChoiceLabels(entity, property, choices, _context),
+                BooleanLabels = type == typeof(bool) ? _cache.BooleanLabels(_context) : null,
                 PreserveWhitespace = preserveWhitespace,
                 TextCalendar = textDate ? _textDates!.Value.Calendar : null,
                 TextCulture = textDate ? _textDates!.Value.Culture : null,

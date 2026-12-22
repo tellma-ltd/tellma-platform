@@ -597,7 +597,7 @@ describe('the details restore', () => {
   });
 
   it('marks a remembered record stale for a write to an entity among its related rows or its declaration embeds, and for none other', async () => {
-    await start({ embeds: ['gl.Center'] });
+    await start({ embeds: ['test.Center'] });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => ({
       ...customer((call.body as { readonly id: number }).id),
       related: { 'acme.Currency': [{ id: 'USD', name: 'US dollar' }] },
@@ -616,7 +616,7 @@ describe('the details restore', () => {
     const five = await leave(5);
     pageState.markStale({ tenantId: 17, entity: 'acme.Unrelated' });
     expect(pageState.isStale(five)).toBe(false);
-    pageState.markStale({ tenantId: 17, entity: 'gl.Center' });
+    pageState.markStale({ tenantId: 17, entity: 'test.Center' });
     expect(pageState.isStale(five)).toBe(true);
 
     // --- An entity among the related rows ---

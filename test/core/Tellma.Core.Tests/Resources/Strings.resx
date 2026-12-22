@@ -84,13 +84,13 @@
   <data name="Acme_CustomerContact_Plural" xml:space="preserve">
     <value>Contacts</value>
   </data>
-  <data name="Gl_Center_ManagerId" xml:space="preserve">
+  <data name="Test_Center_ManagerId" xml:space="preserve">
     <value>Manager</value>
   </data>
   <data name="Acme_CustomerType_Wholesale" xml:space="preserve">
     <value>Wholesale</value>
   </data>
-  <data name="Gl_CustomerType_Retail" xml:space="preserve">
+  <data name="Test_CustomerType_Retail" xml:space="preserve">
     <value>Retail</value>
   </data>
   <data name="Acme_Tier_Gold" xml:space="preserve">

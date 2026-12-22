@@ -139,7 +139,7 @@ describe('search changes', () => {
     });
 
     it('goes back to the first page between tree and list, and writes the list choice', () => {
-      const setting = tmSearchTestSetting('gl.Center', {}, { preferences: { columns: null, view: { wide: 'tiles' }, pageSize: 50 } });
+      const setting = tmSearchTestSetting('test.Center', {}, { preferences: { columns: null, view: { wide: 'tiles' }, pageSize: 50 } });
       const state = opened(setting, '/17/centers?q=a&page=2');
       const list = tmSearchUpdate(setting, state, { list: true });
       expect(list.state.query).toEqual({ q: 'a', view: 'tiles', list: true });
@@ -311,8 +311,8 @@ describe('search changes', () => {
     });
 
     it('recomputes the view when a resize crosses `md`', () => {
-      const wide = tmSearchTestSetting('gl.Center');
-      const narrow = tmSearchTestSetting('gl.Center', {}, { width: 'narrow' });
+      const wide = tmSearchTestSetting('test.Center');
+      const narrow = tmSearchTestSetting('test.Center', {}, { width: 'narrow' });
       // The width default on both sides: nothing to write.
       const plain = tmSearchResize(narrow, opened(wide, '/17/centers?q=a'), 'wide');
       expect(plain.state.query).toEqual({ q: 'a' });
@@ -365,7 +365,7 @@ describe('search changes', () => {
         // Customers as declared, or centers, a tree without a declaration.
         const [entity, declaration, path] = pick([
           ['acme.Customer', TM_TEST_CUSTOMERS, '/17/customers'],
-          ['gl.Center', {}, '/17/centers'],
+          ['test.Center', {}, '/17/centers'],
         ] as const);
         let setting = tmSearchTestSetting(entity, declaration, { width: pick(['narrow', 'wide'] as const) });
         const first = tmSearchResolve(setting, tmSearchTestOpening(path));

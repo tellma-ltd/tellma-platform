@@ -95,6 +95,26 @@ namespace Tellma.Core.Mcp.Tests.Confirmations
         }
 
         [Fact]
+        public void A_token_of_another_call_is_a_mismatch_even_once_expired_or_used()
+        {
+            // A call that needs no preview is refused for a mismatch alone, so a changed call must not
+            // pass for one whose token merely expired or was used.
+            McpConfirmations confirmations = Instance();
+            ConfirmationBinding changed = Call with { Hash = ConfirmationHashes.Of([1, 2], null) };
+            IssuedConfirmation used = confirmations.Issue(Call, []);
+            IssuedConfirmation expired = confirmations.Issue(Call, []);
+
+            // --- Used by its own call ---
+            Assert.True(confirmations.Check(used.Token, Call).IsValid);
+            Assert.Equal(ConfirmationVerdict.Mismatch, confirmations.Check(used.Token, changed).Verdict);
+
+            // --- Past its lifetime ---
+            _time.Advance(TimeSpan.FromMinutes(5));
+            Assert.Equal(ConfirmationVerdict.Mismatch, confirmations.Check(expired.Token, changed).Verdict);
+            Assert.Equal(ConfirmationVerdict.Expired, confirmations.Check(expired.Token, Call).Verdict);
+        }
+
+        [Fact]
         public void Another_instance_over_the_same_ring_honours_a_token_once_more()
         {
             McpConfirmations first = Instance();

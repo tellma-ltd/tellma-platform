@@ -11,6 +11,7 @@ import {
   type AcmeText,
   blockServiceWorker,
   expect,
+  sessionEndedDialog,
   test,
 } from '../support/acme';
 import {
@@ -24,6 +25,7 @@ import {
   landed,
 } from '../support/details';
 import { SHELL_TEXT, openSessionMenu, shownFrame, watchFrame } from '../support/shell';
+import { watchHub } from '../support/tabs';
 
 // The session's flows that end or step up the session (spec 0024 §8.3,
 // §8.4; spec 0031 §8.6, §11.2): a save the server refuses for want of a
@@ -33,9 +35,15 @@ import { SHELL_TEXT, openSessionMenu, shownFrame, watchFrame } from '../support/
 // idle tab holds unsaved changes, and waits for a running save that
 // succeeds, then leaves with no question, every other tab showing the
 // overlay before it leaves and the telemetry batch going before the BFF's
-// logout. A sign-out ends every session the identity session started, so
+// logout; and a sign-out in another browser reaches every tab here through
+// the leader's hub, which signs them all out with no question (spec 0024
+// §8.5). A sign-out ends every session the identity session started, so
 // each project's flows sign in as its own session tester, whom no other
-// flow signs in, one at a time.
+// flow signs in, one at a time; the sign-out in another browser signs in as
+// the project's elsewhere tester instead. Each sign-out costs the next
+// sign-in an email code, and the identity engine sends a user at most five
+// an hour: the session tester's block asks for three on a fresh host, so a
+// retry after a late failure stays within the five.
 //
 // A sign-out ends the identity session too, and the identity engine refuses
 // that session's cookie wherever a browser kept it: the suite's kept sign-in
@@ -74,10 +82,30 @@ const SAVE_ROUTE = '**/1/api/web/customers/save';
 const APP_SESSION_COOKIES: readonly string[] = ['__Host-tellma.session', 'tellma.profile'];
 
 /** The identity engine's sign-in cookie, the one the kept-cookie flow is about. */
-const IDENTITY_SSO_COOKIE = 'tellma.identity.sso';
+const IDENTITY_SSO_COOKIE = 'tellma.identity.sso.inproc';
 
 /** The identity engine's sign-in page. */
 const IDENTITY_SIGN_IN = /\/id\/Identity\/Account\/Login(?:$|[?#])/;
+
+/** How long the leader tab may take to connect to the hub, on a busy machine. */
+const HUB_CONNECT_MS = 30_000;
+
+/** The session-storage key of the session end a tab keeps for its next start's telemetry. */
+const SESSION_END_KEY = 'tm.session.end';
+
+/**
+ * The session end a tab keeps for the telemetry of its next start: how its
+ * session ended, as it heard it.
+ *
+ * @param page - The tab.
+ * @returns The kept end, or `null` when it keeps none.
+ */
+async function keptSessionEnd(page: Page): Promise<unknown> {
+  return page.evaluate((key) => {
+    const text = sessionStorage.getItem(key);
+    return text === null ? null : (JSON.parse(text) as unknown);
+  }, SESSION_END_KEY);
+}
 
 /**
  * Checks that the session outlived a cancelled sign-out: the tab reloads
@@ -448,5 +476,65 @@ test.describe('session sign-out and step-up', () => {
     await signInAs(page, cast.session);
     await page.goto('/1');
     await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
+  });
+});
+
+test.describe('signed out elsewhere', () => {
+  // Its tester's sign-outs end only its own sessions, and its sign-ins' email codes are its own, so
+  // it runs beside the session tester's block. The leader's hub connection is the flow's subject,
+  // not the worker.
+  blockServiceWorker();
+
+  test('signed out elsewhere: the sign-out reaches every tab', async ({
+    page,
+    cast,
+    lang,
+    text,
+    newContext,
+  }) => {
+    // --- Here: three tabs of the elsewhere tester, the leader among them connected to the hub ---
+    await signInAs(page, cast.elsewhere);
+    const hubs = [watchHub(page)];
+    await page.goto('/1');
+    await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
+    for (const tab of await openTabs(page.context(), 2, '/1')) {
+      // Each tab's watch starts at its first navigation's end: a tab that leads later opens its connection then.
+      hubs.push(watchHub(tab));
+    }
+    const tabs = hubs.map((hub) => hub.page);
+    await expect
+      .poll(() => hubs.some((hub) => hub.connected()), { timeout: HUB_CONNECT_MS })
+      .toBe(true);
+
+    // --- Elsewhere: another browser signed in from the same identity sign-in signs out ---
+    // The kept identity sign-in gives both browsers' app sessions one identity session, which
+    // the other browser's sign-out ends: the server ends this browser's sessions with it and
+    // tells their hub connections.
+    const elsewhere = await newContext();
+    const other = await elsewhere.newPage();
+    await signInAs(other, cast.elsewhere);
+    await other.goto('/1');
+    await expect(other.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
+    await signOut(other, lang);
+    await allSignedOut([other], text);
+
+    // --- Every tab here signs out, with no question and no session-ended dialog ---
+    await allSignedOut(tabs, text);
+    for (const tab of tabs) {
+      await expect(sessionEndedDialog(tab)).toHaveCount(0);
+    }
+    expect(
+      (await page.context().cookies()).some((cookie) => cookie.name === 'tellma.profile'),
+      'the profile cookie is gone',
+    ).toBe(false);
+
+    // --- The leader heard it from the server, and told the other tabs ---
+    const ends = (await Promise.all(tabs.map(keptSessionEnd))).map((end) => JSON.stringify(end));
+    const heard = (origin: string): number =>
+      ends.filter((end) => end === JSON.stringify({ event: 'signed-out', origin })).length;
+    expect(heard('elsewhere'), `the tabs' kept session ends: ${ends.join(', ')}`).toBe(1);
+    expect(heard('other-tab'), `the tabs' kept session ends: ${ends.join(', ')}`).toBe(
+      tabs.length - 1,
+    );
   });
 });

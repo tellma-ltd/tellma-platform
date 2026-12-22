@@ -479,10 +479,10 @@
     "kind": "readonly"
   },
   {
-    "name": "gl.Center",
+    "name": "test.Center",
     "segment": "centers",
-    "labelKey": "Gl_Center",
-    "pluralLabelKey": "Gl_Center_Plural",
+    "labelKey": "Test_Center",
+    "pluralLabelKey": "Test_Center_Plural",
     "newLabelKey": "Entity_New",
     "labelFallback": "Center",
     "operations": [

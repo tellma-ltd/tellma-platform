@@ -19,8 +19,19 @@ namespace Tellma.Identity
         /// <summary>The MVC area that contains every identity Razor Page.</summary>
         public const string AreaName = "Identity";
 
-        /// <summary>The name of the SSO session cookie issued by the authority.</summary>
+        /// <summary>
+        ///     The name of the SSO session cookie a standalone authority issues, for the whole of its
+        ///     own origin.
+        /// </summary>
         public const string SsoCookieName = "tellma.identity.sso";
+
+        /// <summary>
+        ///     The name of the SSO session cookie an in-proc authority issues, for its path base alone.
+        ///     It differs from <see cref="SsoCookieName" />, which an earlier in-proc engine issued for
+        ///     the distribution's whole origin: a browser holding both sends both to the engine, and of
+        ///     two cookies of one name the framework reads the last, which is the old one.
+        /// </summary>
+        public const string InProcSsoCookieName = "tellma.identity.sso.inproc";
 
         /// <summary>The assembly that holds the EF Core migrations for the identity store.</summary>
         public const string MigrationsAssemblyName = "Tellma.Identity.Migrations";

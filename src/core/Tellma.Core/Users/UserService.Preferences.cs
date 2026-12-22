@@ -251,7 +251,7 @@ namespace Tellma.Core.Users
         {
             _ = write(context.Batch);
             BatchResult<RawResult> bag = ComposeBagOf(context.Batch, target, idempotent: false);
-            await context.Persisted.ConfigureAwait(false);
+            await context.PersistAsync().ConfigureAwait(false);
             UsersLog.UserPreferencesChangedByAdministrator(_dependencies.Logger, target, PreferencesArea);
             return new UserPreferencesResult(MeEnvelope.Bag(bag.Value));
         }

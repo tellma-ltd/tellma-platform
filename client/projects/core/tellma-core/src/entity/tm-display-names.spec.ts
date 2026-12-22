@@ -178,7 +178,7 @@ describe('display names', () => {
         const two = await start({ languages: 2 });
         expect(two.names.select('acme.Customer')).toEqual(['Id', 'Name', 'Name2', 'Code']);
         expect(two.names.select('acme.Customer', 'Customer')).toEqual(['Customer.Id', 'Customer.Name', 'Customer.Name2', 'Customer.Code']);
-        expect(two.names.select('gl.Center', 'Parent')).toEqual(['Parent.Id', 'Parent.Code']);
+        expect(two.names.select('test.Center', 'Parent')).toEqual(['Parent.Id', 'Parent.Code']);
         expect(two.names.select('core.Job')).toEqual(['Id']);
         TestBed.resetTestingModule();
 
@@ -226,9 +226,9 @@ describe('display names', () => {
       it('names a row by id where the server is never asked', async () => {
         const { names } = await start();
 
-        // core.Blob has no query route; the user may not read gl.Center.
+        // core.Blob has no query route; the user may not read test.Center.
         expect(names.label('core.Blob', 5)()).toBe('#5');
-        expect(names.label('gl.Center', 5)()).toBe('#5');
+        expect(names.label('test.Center', 5)()).toBe('#5');
         expect(names.label('acme.Ghost', 5)()).toBe('#5');
       });
 

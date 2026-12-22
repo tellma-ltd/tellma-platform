@@ -60,6 +60,9 @@ namespace Tellma.Core.Crud.Enlistment
             }
         }
 
+        /// <summary>Whether a group is composed ahead of the frame's own statements.</summary>
+        public bool ComposesAhead => Groups.Any(static group => group.Order == EnlistOrder.BeforeHost);
+
         /// <inheritdoc />
         public async Task<EnlistedSave<TTarget>> EnlistSaveAsync<TTarget>(IEnlists<TTarget> writer, IReadOnlyList<TTarget> rows, EnlistSaveOptions options)
         {

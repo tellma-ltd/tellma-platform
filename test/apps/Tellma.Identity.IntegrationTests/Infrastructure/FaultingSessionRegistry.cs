@@ -12,8 +12,9 @@ using Tellma.Identity.Services.Sessions;
 namespace Tellma.Identity.IntegrationTests.Infrastructure
 {
     /// <summary>
-    ///     The faults a test arms on the session registry's active-session check, per request. Each
-    ///     is a predicate over the request that runs the check; an unarmed fault never fires.
+    ///     The faults a test arms on the session registry: on its active-session check, per request,
+    ///     each a predicate over the request that runs the check, and on its activity mark. An
+    ///     unarmed fault never fires.
     /// </summary>
     public sealed class SessionRegistryFaults
     {
@@ -25,6 +26,9 @@ namespace Tellma.Identity.IntegrationTests.Infrastructure
         ///     on another device that lands between the check and the rest of the request.
         /// </summary>
         public Func<HttpContext, bool>? EndAfterCheck { get; set; }
+
+        /// <summary>Whether every activity mark fails, as a store that cannot take the write does.</summary>
+        public bool FailTouch { get; set; }
 
         /// <summary>How many active-session checks ran, faulted or not.</summary>
         public int Checks => _checks;
@@ -53,8 +57,8 @@ namespace Tellma.Identity.IntegrationTests.Infrastructure
     }
 
     /// <summary>
-    ///     The SQL session registry with test faults on its active-session check; every other member
-    ///     passes through unchanged.
+    ///     The SQL session registry with test faults on its active-session check and its activity
+    ///     mark; every other member passes through unchanged.
     /// </summary>
     /// <param name="inner">The real registry.</param>
     /// <param name="faults">The armed faults.</param>
@@ -120,7 +124,9 @@ namespace Tellma.Identity.IntegrationTests.Infrastructure
         /// <inheritdoc />
         public Task TouchAsync(string sid, CancellationToken cancellationToken)
         {
-            return inner.TouchAsync(sid, cancellationToken);
+            return faults.FailTouch
+                ? Task.FromException(new InvalidOperationException("The session store is unavailable (test fault)."))
+                : inner.TouchAsync(sid, cancellationToken);
         }
 
         /// <inheritdoc />

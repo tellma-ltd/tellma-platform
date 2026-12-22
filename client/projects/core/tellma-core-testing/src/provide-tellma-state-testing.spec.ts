@@ -124,7 +124,7 @@ describe('provideTellmaStateTesting', () => {
 
   it("keeps drafts in a session storage of the test's own, never the browser's", () => {
     const drafts = TestBed.inject(TmDrafts);
-    const key = drafts.key(17, 'gl.Center', 5);
+    const key = drafts.key(17, 'test.Center', 5);
     drafts.save(key, { name: 'Jeddah' });
     drafts.ɵflush();
     expect(drafts.load(key)).toEqual({ name: 'Jeddah' });

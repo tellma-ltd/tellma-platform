@@ -224,9 +224,13 @@ namespace Tellma.Core.Sharing
             actions.UnionWith(levels.SelectMany(level => registry.ForResource(level.Resource)).Select(static registered => registered.Action));
 
             // A bespoke criterion with the action Read, the wildcard or the securable's own, on any
-            // level, applies to every user alike: the test runs once, and when it passes no user lacks it.
+            // level, applies to every user alike: the test runs once, and when it passes no user lacks
+            // it. A Read is met by a criterion of any action, since every grant implies the read of
+            // the rows it reaches, a bespoke one as a stored one.
+            bool reads = string.Equals(securable.Action, AccessActions.Read, StringComparison.OrdinalIgnoreCase);
             bool everyone = levels.Any(level => evaluator.CriteriaOf(level.Resource).Any(criterion =>
-                criterion.Action == AccessActions.Wildcard
+                reads
+                || criterion.Action == AccessActions.Wildcard
                 || string.Equals(criterion.Action, AccessActions.Read, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(criterion.Action, securable.Action, StringComparison.OrdinalIgnoreCase)));
             return new DataTarget(index, Names(levels), List(actions), everyone);

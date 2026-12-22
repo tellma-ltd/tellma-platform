@@ -6,6 +6,7 @@
 using System.Globalization;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud.Validation;
@@ -496,6 +497,59 @@ namespace Tellma.Core.Tests.Crud.Validation
             _ = Assert.Throws<ArgumentException>(() => loader.Sql($"SELECT 1;", DeclaredWrites));
         }
 
+        /// <summary>A raw read by a list of rows is known by the rows in order, whichever list holds them.</summary>
+        /// <returns>A task that completes when the check has passed.</returns>
+        [Fact]
+        public async Task A_raw_read_by_an_equal_list_is_answered_again_and_one_by_other_rows_or_another_order_is_not()
+        {
+            BatchScript script = new BatchScript().OnSql(static _ => new RawResult([ValidationRig.IntRows(["Id"], [1])]));
+            (ValidationScheduler scheduler, ContextLoader loader) = _rig.Loader(script);
+            ContextRef<RawResult>? loaded = null;
+            scheduler.Run("validator", async () =>
+            {
+                loaded = ByList(loader, Ids(1, 2));
+                await loader.LoadAsync();
+            });
+            _ = await scheduler.RunAsync();
+
+            // --- As a re-run asks: from the rounds already run, and refused when none served it ---
+            loader.AnswerOnly();
+            Assert.Same(loaded!.Value, ByList(loader, Ids(1, 2)).Value);
+            Assert.Same(loaded.Value, ByList(loader, [.. Ids(1, 2)]).Value);
+            _ = Assert.Throws<StaleContextException>(() => ByList(loader, Ids(1, 3)));
+            _ = Assert.Throws<StaleContextException>(() => ByList(loader, Ids(2, 1)));
+            _ = Assert.Throws<StaleContextException>(() => ByList(loader, Ids(1)));
+            _ = Assert.Throws<StaleContextException>(() => ByList(loader, Ids()));
+        }
+
+        /// <summary>A list changed after the request, in its rows or in one row, changes neither what is sent nor what the request is known by.</summary>
+        /// <returns>A task that completes when the check has passed.</returns>
+        [Fact]
+        public async Task A_list_changed_after_the_request_is_sent_and_known_as_it_was()
+        {
+            BatchScript script = new BatchScript().OnSql(static _ => new RawResult([ValidationRig.IntRows(["Id"], [1])]));
+            (ValidationScheduler scheduler, ContextLoader loader) = _rig.Loader(script);
+            List<IdList> ids = Ids(1, 2);
+            ContextRef<RawResult>? loaded = null;
+            scheduler.Run("validator", async () =>
+            {
+                loaded = ByList(loader, ids);
+                ids[0].Id = 7;
+                ids.Add(new IdList { Id = 8 });
+                await loader.LoadAsync();
+            });
+            _ = await scheduler.RunAsync();
+
+            // --- The round sent the rows as they were asked ---
+            ScriptedStatement sent = Assert.Single(script.Batches[0].Of(ScriptedKind.Sql));
+            Assert.Equal([1, 2], Assert.IsType<IReadOnlyList<IdList>>(Assert.Single(sent.Text.GetArguments()), exactMatch: false).Select(static row => row.Id));
+
+            // --- The changed list is another request, and the rows it held are still this one ---
+            loader.AnswerOnly();
+            _ = Assert.Throws<StaleContextException>(() => ByList(loader, ids));
+            Assert.Same(loaded!.Value, ByList(loader, Ids(1, 2)).Value);
+        }
+
         // ------------------------------------------------------------------
         // Rounds
         // ------------------------------------------------------------------
@@ -549,6 +603,23 @@ namespace Tellma.Core.Tests.Crud.Validation
             Assert.Contains("[vm].[Widgets]", assembly.Text, StringComparison.Ordinal);
             Assert.Contains("[vm].[WidgetLines]", assembly.Text, StringComparison.Ordinal);
             Assert.Contains("[vm].[Nodes]", assembly.Text, StringComparison.Ordinal);
+        }
+
+        /// <summary>Rows of ids, in a list of their own.</summary>
+        /// <param name="ids">The ids, in order.</param>
+        /// <returns>The list.</returns>
+        private static List<IdList> Ids(params int[] ids)
+        {
+            return [.. ids.Select(static id => new IdList { Id = id })];
+        }
+
+        /// <summary>Requests a raw read by a list of rows.</summary>
+        /// <param name="loader">The loader.</param>
+        /// <param name="rows">The list.</param>
+        /// <returns>The pending read.</returns>
+        private static ContextRef<RawResult> ByList(ContextLoader loader, List<IdList> rows)
+        {
+            return loader.Sql($"SELECT [t].[Id] FROM {rows} AS [t];", new SqlOptions(resultSets: 1));
         }
 
         /// <summary>A script answering widget queries by their key set, leaving out the ids marked missing.</summary>

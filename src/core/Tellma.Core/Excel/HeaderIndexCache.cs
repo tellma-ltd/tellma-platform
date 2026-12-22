@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Microsoft.Extensions.Localization;
 using System.Collections.Concurrent;
 using System.Globalization;
 using Tellma.Core.Abstractions.Data;
@@ -79,9 +80,11 @@ namespace Tellma.Core.Excel
     // languages and the request culture fix.
     /// <summary>
     ///     Builds and caches, for the life of the process, the header index of each sheet's entity,
-    ///     the sheet-name index of each stack's entity and the labels of each choice column, per list of candidate cultures.
+    ///     the sheet-name index of each stack's entity, the labels of each choice column and the
+    ///     words a boolean reads as, per list of candidate cultures.
     /// </summary>
-    internal sealed class HeaderIndexCache
+    /// <param name="localizers">Creates the localizer of Core's server-only resources, which hold the words a boolean reads as.</param>
+    internal sealed class HeaderIndexCache(IStringLocalizerFactory localizers)
     {
         /// <summary>The most entries each of the caches holds; a full cache is emptied before the next entry.</summary>
         public const int MaxEntries = 1024;
@@ -91,6 +94,18 @@ namespace Tellma.Core.Excel
 
         /// <summary>The separator of the parts of a cache key, which no entity, property or language name holds.</summary>
         private const char KeySeparator = '\u001F';
+
+        /// <summary>The base name of Core's server-only resources.</summary>
+        private const string ServerStringsBaseName = CoreStrings.Assembly + ".Resources.ServerStrings";
+
+        /// <summary>The resource of the word a true boolean reads as.</summary>
+        private const string YesKey = "Boolean_Yes";
+
+        /// <summary>The resource of the word a false boolean reads as.</summary>
+        private const string NoKey = "Boolean_No";
+
+        /// <summary>Creates the localizer of the words a boolean reads as.</summary>
+        private readonly IStringLocalizerFactory _localizers = localizers ?? throw new ArgumentNullException(nameof(localizers));
 
         /// <summary>Each culture's header candidates, by entity, parent key and language.</summary>
         private readonly ConcurrentDictionary<string, IReadOnlyList<HeaderCandidate>> _candidates = new(StringComparer.Ordinal);
@@ -103,6 +118,9 @@ namespace Tellma.Core.Excel
 
         /// <summary>The labels of each choice column, by entity, property and list of languages.</summary>
         private readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> _choices = new(StringComparer.Ordinal);
+
+        /// <summary>The words a boolean reads as, by list of languages.</summary>
+        private readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, bool>> _booleans = new(StringComparer.Ordinal);
 
         /// <summary>The header index of a sheet's entity.</summary>
         /// <param name="entity">The sheet's entity.</param>
@@ -187,6 +205,51 @@ namespace Tellma.Core.Excel
                         }
 
                         if (labels.TryGetValue(trimmed, out string? existing) && !string.Equals(existing, value, StringComparison.Ordinal))
+                        {
+                            _ = labels.Remove(trimmed);
+                            _ = colliding.Add(trimmed);
+                        }
+                        else
+                        {
+                            labels[trimmed] = value;
+                        }
+                    }
+                }
+
+                return labels;
+            });
+        }
+
+        /// <summary>
+        ///     The words a boolean column is also read by: Yes and No in every candidate culture,
+        ///     mapped to their values. A word two cultures give opposite values names neither and is
+        ///     left out.
+        /// </summary>
+        /// <param name="context">The request's context.</param>
+        /// <returns>The words, compared without regard to case.</returns>
+        public IReadOnlyDictionary<string, bool> BooleanLabels(ExcelContext context)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            IReadOnlyList<(string Language, CultureInfo Culture)> cultures = Cultures(context);
+            string key = string.Join(KeySeparator, cultures.Select(static culture => culture.Language));
+            return GetOrAdd(_booleans, key, () =>
+            {
+                // --- Each culture's Yes and No, from the server-only resources through the culture's parents to English ---
+                IStringLocalizer strings = _localizers.Create(ServerStringsBaseName, CoreStrings.Assembly);
+                Dictionary<string, bool> labels = new(StringComparer.OrdinalIgnoreCase);
+                HashSet<string> colliding = new(StringComparer.OrdinalIgnoreCase);
+                foreach ((_, CultureInfo culture) in cultures)
+                {
+                    foreach ((string label, bool value) in Rendered(culture, context, () => new[] { (strings[YesKey].Value, true), (strings[NoKey].Value, false) }))
+                    {
+                        // A word that is Yes in one language and No in another reads as neither.
+                        string trimmed = label.Trim();
+                        if (trimmed.Length == 0 || colliding.Contains(trimmed))
+                        {
+                            continue;
+                        }
+
+                        if (labels.TryGetValue(trimmed, out bool existing) && existing != value)
                         {
                             _ = labels.Remove(trimmed);
                             _ = colliding.Add(trimmed);

@@ -70,7 +70,7 @@ describe('TmAttentionText', () => {
   describe('job', () => {
     it("renders the job's own label first, its entity argument as the entity's plural label", async () => {
       const { text, l10n } = await setUp();
-      const label = text.job({ handlerKey: 'core.export', labelKey: 'Excel.Export.Label', labelArgumentsJson: '{"entity":"gl.Center"}' });
+      const label = text.job({ handlerKey: 'core.export', labelKey: 'Excel.Export.Label', labelArgumentsJson: '{"entity":"test.Center"}' });
       expect(label()).toBe('Exporting Centers');
       await switchTo(l10n, 'ar');
       expect(label()).toBe('جارٍ تصدير المراكز');

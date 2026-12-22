@@ -28,7 +28,7 @@ export const TM_TEST_NOTIFICATION_TYPES: readonly TmNotificationTypeMetadata[] =
   { key: 'core.export.ready', category: 'jobs', mutable: false, severity: 'Success', toast: true, inbox: true, targetResource: 'core.Export' },
   { key: 'core.job.failed', category: 'jobs', mutable: false, severity: 'Error', toast: true, inbox: true },
   { key: 'gl.center.shared', category: 'sharing', mutable: true, severity: 'Info', toast: false, inbox: true },
-  { key: 'gl.center.flagged', category: 'centers', mutable: true, severity: 'Warning', toast: true, inbox: true, targetResource: 'gl.Center' },
+  { key: 'gl.center.flagged', category: 'centers', mutable: true, severity: 'Warning', toast: true, inbox: true, targetResource: 'test.Center' },
 ];
 
 /** The server strings the specs render, by language. */
@@ -42,7 +42,7 @@ const STRINGS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     Excel_Export_Label: 'Exporting {entity}',
     Excel_Export_Progress: '{done, number} of {total, number} rows',
     JobHandler_core_import: 'Importing',
-    Assignment_gl_Center_Detail: 'Managed by {manager}',
+    Assignment_test_Center_Detail: 'Managed by {manager}',
     // The Notifications section's labels: the categories, the types and the channels.
     NotificationCategory_jobs: 'Background jobs',
     NotificationCategory_sharing: 'Sharing',
@@ -57,10 +57,10 @@ const STRINGS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   },
   ar: {
     Notification_core_export_ready: 'التصدير جاهز',
-    gl_Center: 'مركز',
-    gl_Center_Plural: 'المراكز',
+    test_Center: 'مركز',
+    test_Center_Plural: 'المراكز',
     Excel_Export_Label: 'جارٍ تصدير {entity}',
-    Assignment_gl_Center_Detail: 'يديره {manager}',
+    Assignment_test_Center_Detail: 'يديره {manager}',
   },
   fr: {},
 };
@@ -155,7 +155,7 @@ export function tmTestNotification(id: number, members: Readonly<Record<string, 
 export function tmTestAssignment(id: number, members: Readonly<Record<string, unknown>> = {}): TmEntityType<'core.Assignment'> {
   return {
     id,
-    resource: 'gl.Center',
+    resource: 'test.Center',
     targetId: '23',
     state: 'Open',
     assigneeId: 42,

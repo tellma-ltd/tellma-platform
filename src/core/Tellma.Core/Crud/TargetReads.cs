@@ -112,6 +112,22 @@ namespace Tellma.Core.Crud
             }
         }
 
+        /// <summary>
+        ///     Whether the caller's session meets the assurance a direct read of a resource asks for:
+        ///     always when its read is not sensitive, and for the platform's own work. It judges the
+        ///     session alone, never the caller's grant.
+        /// </summary>
+        /// <param name="resource">The resource.</param>
+        /// <returns>True when it does.</returns>
+        public bool MeetsReadAssurance(string resource)
+        {
+            ArgumentNullException.ThrowIfNull(resource);
+            RequestContext context = accessor.Current;
+            return context.IsSystem
+                || securables.Find(resource, AccessActions.Read) is not { IsSensitive: true }
+                || AssuranceCheck.IsMet(context, stepUp.Requirement, time.GetUtcNow());
+        }
+
         /// <summary>Maps every child entity to the entity whose collection holds it.</summary>
         /// <param name="metadata">The tenant model's entity metadata.</param>
         /// <returns>The owners, by the child's name.</returns>

@@ -26,7 +26,8 @@ import { tmParseJsonObject, tmReadItem, tmWriteItem, type TmStorageLike } from '
 // kind names where the loss is heard:
 //   - boot: tm-boot.js; the main bundle finds no boot result (bootstrapTellma);
 //   - main: the main bundle or a module it imports; tm-boot.js hears the module
-//     script's error event (tmRecoverStartScripts below);
+//     script's error event (tmRecoverStartScripts below), and the startup's
+//     initializers a Core chunk or string pack they import (tm-app-init.ts);
 //   - route: a route's chunk, on the document's first or a later navigation
 //     (TmNavigationFailure in tm-app.ts, and the route host);
 //   - lazy: a chunk inside a page (the chunk-error views, through tmChunkFailure).
@@ -42,7 +43,15 @@ import { tmParseJsonObject, tmReadItem, tmWriteItem, type TmStorageLike } from '
 // that reached the server and found no newer version) may reload; its
 // `disabled` (no worker) and `unreachable` show the offline view. The boot
 // side has no update check, so it reads the controlling worker and the
-// browser's online state itself.
+// browser's online state itself. The startup's initializers, whose Core
+// chunk or string pack was lost before the update service could load, are
+// the second site with the boot side's scope and guard: they copy
+// tmRecoverLostScript's condition by hand (tm-app-init.ts), since it returns
+// nothing and an answer would grow the boot script past its budget. A change
+// to the scope changes both. When the bug lost the update service's own
+// chunk, whose check then answers `unreachable` without asking the worker,
+// the app reads those two facts too and probes the server past the worker,
+// which stands in for the verdict the check could not give.
 //
 // The guards. At most one automatic reload per tab within 30 s, kept in
 // session storage, so it never loops: a loss inside the window shows what

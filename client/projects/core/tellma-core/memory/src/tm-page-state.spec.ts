@@ -75,7 +75,7 @@ describe('TmPageState', () => {
 
   it("marks the pages of a written entity stale, a hatch's key by its host's", () => {
     rememberAll();
-    pageState.markStale({ tenantId: 17, entity: 'gl.Center' });
+    pageState.markStale({ tenantId: 17, entity: 'test.Center' });
     expect(stale()).toEqual([CENTERS, CENTER, CENTER_PANEL]);
     // The rest of the state still restores.
     expect(pageState.recall(CENTER)).toEqual({ path: CENTER });

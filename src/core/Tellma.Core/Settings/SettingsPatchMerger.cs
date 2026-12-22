@@ -54,6 +54,7 @@ namespace Tellma.Core.Settings
         /// <param name="entries">The listed entries' stored rows, by key; a key without a row is absent.</param>
         /// <param name="protector">The tenant's protector of secret values; null in a host without data protection.</param>
         /// <param name="languageIndex">The request's content-language position, which a conflict's modifier is named in.</param>
+        /// <param name="namesModifiers">Whether a conflict names its row's modifier; false when the caller's sign-in is below the assurance a direct read of the users asks for.</param>
         /// <returns>What the persist writes.</returns>
         /// <exception cref="ArgumentNullException">An argument other than <paramref name="typed" /> or <paramref name="protector" /> is null.</exception>
         /// <exception cref="ValidationException">The patch names something unknown, or a value it sets is refused.</exception>
@@ -68,7 +69,8 @@ namespace Tellma.Core.Settings
             StoredSettings? typed,
             IReadOnlyDictionary<string, StoredEntry> entries,
             IDataProtector? protector,
-            int languageIndex)
+            int languageIndex,
+            bool namesModifiers)
         {
             ArgumentNullException.ThrowIfNull(patch);
             ArgumentNullException.ThrowIfNull(fields);
@@ -99,7 +101,7 @@ namespace Tellma.Core.Settings
                 }
                 else if (check && patch.ExpectedModifiedAt != stored.Row.ModifiedAt)
                 {
-                    conflicts.Add(Conflict(stored.Row.Id, stored.Row.ModifiedAt, stored.Row.ModifiedById, stored.Modifier, languageIndex));
+                    conflicts.Add(Conflict(stored.Row.Id, stored.Row.ModifiedAt, stored.Row.ModifiedById, namesModifiers ? stored.Modifier : null, languageIndex));
                 }
 
                 if (merged is not null)
@@ -160,7 +162,7 @@ namespace Tellma.Core.Settings
 
                     if (row is not null && row.ModifiedAt != expected)
                     {
-                        conflicts.Add(Conflict(row.Id, row.ModifiedAt, row.ModifiedById, row.Modifier, languageIndex));
+                        conflicts.Add(Conflict(row.Id, row.ModifiedAt, row.ModifiedById, namesModifiers ? row.Modifier : null, languageIndex));
                         continue;
                     }
                 }
@@ -199,7 +201,7 @@ namespace Tellma.Core.Settings
         /// <param name="id">The row's id.</param>
         /// <param name="stamp">Its stored stamp.</param>
         /// <param name="modifiedById">Its modifier.</param>
-        /// <param name="modifier">The modifier's names; null when that user's row is gone.</param>
+        /// <param name="modifier">The modifier's names; null when that user's row is gone, or when the caller's sign-in is below the assurance they are read at.</param>
         /// <param name="languageIndex">The content-language position the modifier is named in.</param>
         /// <returns>The conflict.</returns>
         internal static ConcurrencyConflict Conflict(long id, DateTimeOffset stamp, int modifiedById, StoredModifier? modifier, int languageIndex)

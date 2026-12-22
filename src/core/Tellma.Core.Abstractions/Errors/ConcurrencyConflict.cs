@@ -19,7 +19,7 @@ namespace Tellma.Core.Abstractions.Errors
     /// </param>
     /// <param name="ModifiedAt">The stored stamp as the opaque string the client echoes back; null when the row is missing.</param>
     /// <param name="ModifiedById">The user who last modified the row; null when the row is missing.</param>
-    /// <param name="ModifiedByName">That user's name in the request's language; null when the row is missing.</param>
+    /// <param name="ModifiedByName">That user's name in the request's language; null when the row is missing, or when reading users is sensitive and the caller's sign-in is below its assurance.</param>
     /// <param name="IsMissing">
     ///     True for a row deleted under the caller. A save of entities reports it only beside a row
     ///     that conflicts by stamp: when every row is missing, the outcome is a not-found instead. A

@@ -413,7 +413,7 @@ describe('tm-search-host, a tree entity', () => {
       expect(parentReads(api)).toHaveLength(1);
       expect(queries(api)).toHaveLength(1);
       expect(events(rig, 'tm.search.tree-fallback')).toHaveLength(1);
-      const entity = rig.entities.get('gl.Center').name;
+      const entity = rig.entities.get('test.Center').name;
       expect(TestBed.inject(TmPreferences).get(tmSearchViewKey(entity))()).toEqual({});
     });
 
@@ -506,7 +506,7 @@ describe('tm-search-host, a tree entity', () => {
     it('shows the page it left while it reads it again, when a write made it stale', async () => {
       const { api, rig } = await openCenters();
       await leave(rig);
-      TestBed.inject(TmPageState).markStale({ tenantId: 17, entity: 'gl.Center' });
+      TestBed.inject(TmPageState).markStale({ tenantId: 17, entity: 'test.Center' });
       // The re-read is held, so the remembered rows must show while it runs.
       let release!: () => void;
       const held = new Promise<void>((resolve) => (release = resolve));
@@ -528,7 +528,7 @@ describe('tm-search-host, a tree entity', () => {
       const { api, rig } = await openCenters();
       await leave(rig);
       const pageState = TestBed.inject(TmPageState);
-      pageState.markStale({ tenantId: 17, entity: 'gl.Center' });
+      pageState.markStale({ tenantId: 17, entity: 'test.Center' });
       api.respond('centers/get-by-parent-ids', () => {
         throw new TmApiError({ kind: 'forbidden', status: 403, code: 'forbidden' });
       });

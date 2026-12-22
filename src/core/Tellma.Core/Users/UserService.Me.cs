@@ -103,7 +103,10 @@ namespace Tellma.Core.Users
             // --- A stale stamp conflicts before anything is enlisted, unless the caller overrides it ---
             if (request.Concurrency != ConcurrencyMode.Override && request.ModifiedAt != stored.ModifiedAt)
             {
-                throw Conflict(stored, modifier!.Value, _dependencies.Accessor.Current.ContentLanguageIndex);
+                // The row is the caller's own, but its last modifier may be another user, whose name a
+                // direct read shows only at the assurance the users' read asks for.
+                bool named = _dependencies.Reads.MeetsReadAssurance(CoreResources.User);
+                throw Conflict(stored, named ? modifier!.Value : null, _dependencies.Accessor.Current.ContentLanguageIndex);
             }
 
             // --- Rounds 2 and 3: the request's members on the stored row, enlisted into the invoker's
@@ -306,16 +309,14 @@ namespace Tellma.Core.Users
 
         /// <summary>The conflict of a stale profile edit: the stored stamp and the last modifier, named in the reader's content language.</summary>
         /// <param name="stored">The caller's row as stored.</param>
-        /// <param name="modifier">The read of the last modifier's names: one row, or none when that user is gone.</param>
+        /// <param name="modifier">The read of the last modifier's names: one row, or none when that user is gone; null to withhold the name.</param>
         /// <param name="languageIndex">The reader's 1-based content language.</param>
         /// <returns>The conflict.</returns>
-        internal static ConcurrencyException Conflict(TUser stored, RawResult modifier, int languageIndex)
+        internal static ConcurrencyException Conflict(TUser stored, RawResult? modifier, int languageIndex)
         {
             ArgumentNullException.ThrowIfNull(stored);
-            ArgumentNullException.ThrowIfNull(modifier);
-            QueryRowSet names = modifier.ResultSets[0];
             string? name = null;
-            if (names.RowCount == 1)
+            if (modifier?.ResultSets[0] is { RowCount: 1 } names)
             {
                 string? primary = Text(names, 0);
                 string? localized = languageIndex switch

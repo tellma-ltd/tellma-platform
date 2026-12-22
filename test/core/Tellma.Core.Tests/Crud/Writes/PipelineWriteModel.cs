@@ -44,6 +44,9 @@ namespace Tellma.Core.Tests.Crud.Writes
         /// <summary>The ticket action that takes an arguments record.</summary>
         public const string Rename = "rename";
 
+        /// <summary>The warning an action may raise.</summary>
+        public const string Reopen = "Pw.Reopen";
+
         /// <summary>Adds the model's feature.</summary>
         /// <param name="tellma">The composition's builder.</param>
         public static void Compose(TellmaBuilder tellma)
@@ -52,7 +55,8 @@ namespace Tellma.Core.Tests.Crud.Writes
                 .Entity<PwTicket, PwTicketService>()
                 .Entity<PwLabel>()
                 .Entity<PwNode>()
-                .Entity<PwBig>()));
+                .Entity<PwBig>()
+                .Confirmation(Reopen)));
         }
     }
 

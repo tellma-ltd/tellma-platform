@@ -55,7 +55,7 @@ const cashPosition = tmWidget('acme.cash-position', {
 const gl: TmFeatureDefinition = {
   key: 'gl',
   sections: [{ id: 'financials', labelKey: 'Nav_Financials', icon: 'coins', order: 10 }],
-  entities: [tmEntity('gl.Center', { section: 'financials', columns: ['Name', 'Manager.Name'], orderBy: 'Code:desc' })],
+  entities: [tmEntity('test.Center', { section: 'financials', columns: ['Name', 'Manager.Name'], orderBy: 'Code:desc' })],
 };
 
 /** The `acme` feature of the sound configuration. */
@@ -148,7 +148,7 @@ describe('tmCheckAppConfig', () => {
     const glFeature: TmFeatureDefinition = {
       ...gl,
       entities: [
-        tmEntity('gl.Center', {
+        tmEntity('test.Center', {
           ...entityHatches,
           section: 'financials',
           columns: ['Name', { path: 'Manager', display: lazySpy(), select: ['Manager.Name'] }],
@@ -181,7 +181,7 @@ describe('tmCheckAppConfig', () => {
     const zeta: TmFeatureDefinition = {
       key: 'zeta',
       overrides: [
-        tmEntity('gl.Center', { search: lazySpy(), details: lazySpy(), visibleWhen: fnSpy(false) }),
+        tmEntity('test.Center', { search: lazySpy(), details: lazySpy(), visibleWhen: fnSpy(false) }),
         tmPage('cash', { component: lazySpy(), titleKey: 'T2', visibleWhen: fnSpy(false) }),
         tmCodedReport('acme-credit-exposure', { component: lazySpy(), visibleWhen: fnSpy(false) }),
         tmWidget('acme.cash-position', { ...widgetDefinition, component: lazySpy() }),
@@ -323,9 +323,9 @@ describe('tmCheckAppConfig', () => {
       for (const word of ['settings', 'me', 'list', 'tenants', 'signed-out', 'api', 'hub', 'blobs', 'health', 'new']) {
         expect(await pathProblems(`${word}/x`)).toEqual([`reserved-path:'page:${word}/x' starts with '${word}', a word the platform's routes reserve.`]);
       }
-      // `centers` is the segment of gl.Center, which gl declares, not acme.
+      // `centers` is the segment of test.Center, which gl declares, not acme.
       expect(await pathProblems('centers/map')).toEqual([
-        "reserved-path:'page:centers/map' starts with 'centers', the route segment of the entity 'gl.Center', which the feature 'gl' declares.",
+        "reserved-path:'page:centers/map' starts with 'centers', the route segment of the entity 'test.Center', which the feature 'gl' declares.",
       ]);
       // `roles` is core.Role's segment, which the core feature declares.
       expect(await pathProblems('roles/matrix')).toEqual([
@@ -566,8 +566,8 @@ describe('tmCheckAppConfig', () => {
           "invalid-lazy-declaration acme2: The lazy part of 'entity:acme.Customer' is not a tmEntity value, nor a module whose default export is one.",
         ]);
       }
-      expect(await problems(() => Promise.resolve(tmEntity('gl.Center', { columns: ['Nope'] })))).toEqual([
-        "invalid-lazy-declaration acme2: The lazy part of 'entity:acme.Customer' declares 'gl.Center'; it must declare the same entity.",
+      expect(await problems(() => Promise.resolve(tmEntity('test.Center', { columns: ['Nope'] })))).toEqual([
+        "invalid-lazy-declaration acme2: The lazy part of 'entity:acme.Customer' declares 'test.Center'; it must declare the same entity.",
       ]);
       // The eager members are left out of the whole declaration; the others still join.
       expect(await problems(() => Promise.resolve(tmEntity('acme.Customer', { section: 'nowhere', search: lazy, columns: ['Nope'] })))).toEqual([

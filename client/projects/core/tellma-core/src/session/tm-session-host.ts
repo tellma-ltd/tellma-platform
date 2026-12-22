@@ -5,12 +5,13 @@
 
 import { DOCUMENT, inject, InjectionToken } from '@angular/core';
 
+import type { TmRecoveryHost } from '../boot/tm-script-recovery';
 import type { TmStorageLike } from '../state/tm-storage-json';
 
 // The browser facts the session reads and the navigations it makes, behind
 // one token so that a test can stand in for the cookie jar, the session
-// storage and the address bar, none of which a real browser lets a test
-// replace.
+// storage, the address bar and the navigator, none of which a real browser
+// lets a test replace.
 
 /** The address bar, as the session reads and leaves it. */
 export interface TmSessionLocation {
@@ -46,6 +47,8 @@ export interface TmSessionHost {
   readonly sessionStorage: TmSessionStorage | null;
   /** The address bar. */
   readonly location: TmSessionLocation;
+  /** Whether the browser is online, and the service worker that controls the page, if any. */
+  readonly navigator: TmRecoveryHost['navigator'];
   /** The document's language now (`<html lang>`), which the app keeps current. */
   language(): string;
 }
@@ -79,6 +82,7 @@ export const TM_SESSION_HOST = new InjectionToken<TmSessionHost>('TM_SESSION_HOS
       },
       sessionStorage,
       location: window.location,
+      navigator: window.navigator,
       language: () => document.documentElement.lang,
     };
   },

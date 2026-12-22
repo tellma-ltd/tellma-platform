@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.Options;
 using System.ComponentModel.DataAnnotations;
+using System.Net;
 using System.Threading.RateLimiting;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Composition;
@@ -110,6 +111,60 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
         }
 
         [Fact]
+        public async Task Sign_ins_take_a_sliding_window_of_300_a_minute_per_address_apart_from_the_anonymous_rate()
+        {
+            using RatePolicyRouter router = Router(static _ => { });
+            CancellationToken cancellation = TestContext.Current.CancellationToken;
+
+            // --- An office's 300 sign-ins in one minute, from one address ---
+            for (int i = 0; i < 300; i++)
+            {
+                using RateLimitLease lease = await router.AcquireAsync(FromAddress("203.0.113.7", TellmaRatePolicies.Login), cancellationToken: cancellation);
+                Assert.True(lease.IsAcquired, $"Sign-in {i + 1} was refused.");
+            }
+
+            using RateLimitLease next = await router.AcquireAsync(FromAddress("203.0.113.7", TellmaRatePolicies.Login), cancellationToken: cancellation);
+            RefusedLease refused = Assert.IsType<RefusedLease>(next);
+            Assert.Equal(TellmaRatePolicies.Login, refused.Policy);
+
+            // A sliding window's refusal names its segment's wait, never a whole minute.
+            Assert.True(refused.TryGetMetadata(MetadataName.RetryAfter, out TimeSpan retryAfter));
+            Assert.Equal(TimeSpan.FromSeconds(10), retryAfter);
+
+            // --- The address keeps its anonymous rate, and another address its sign-ins ---
+            using RateLimitLease document = await router.AcquireAsync(FromAddress("203.0.113.7", TellmaRatePolicies.Anonymous), cancellationToken: cancellation);
+            using RateLimitLease other = await router.AcquireAsync(FromAddress("203.0.113.8", TellmaRatePolicies.Login), cancellationToken: cancellation);
+            Assert.True(document.IsAcquired);
+            Assert.True(other.IsAcquired);
+        }
+
+        [Fact]
+        public async Task Sign_ins_from_one_IPv6_network_share_a_window()
+        {
+            using RatePolicyRouter router = Router(static api => api.LoginRequestsPerMinutePerIp = 1);
+            CancellationToken cancellation = TestContext.Current.CancellationToken;
+
+            // One client holds a whole /64, so walking its addresses buys no fresh window.
+            using RateLimitLease first = await router.AcquireAsync(FromAddress("2001:db8:1:2::1", TellmaRatePolicies.Login), cancellationToken: cancellation);
+            using RateLimitLease walked = await router.AcquireAsync(FromAddress("2001:db8:1:2:ffff::9", TellmaRatePolicies.Login), cancellationToken: cancellation);
+            using RateLimitLease other = await router.AcquireAsync(FromAddress("2001:db8:1:3::1", TellmaRatePolicies.Login), cancellationToken: cancellation);
+
+            Assert.True(first.IsAcquired);
+            Assert.False(walked.IsAcquired);
+            Assert.True(other.IsAcquired);
+        }
+
+        [Fact]
+        public void A_sign_in_limit_that_admits_none_is_refused_by_the_options()
+        {
+            ApiOptions api = new() { LoginRequestsPerMinutePerIp = 0 };
+
+            ValidationResult result = Assert.Single(api.Validate(new ValidationContext(api)));
+
+            Assert.Contains("Tellma:Api:LoginRequestsPerMinutePerIp", result.ErrorMessage, StringComparison.Ordinal);
+        }
+
+        [Fact]
         public void Test_messages_chain_ahead_of_the_users_rate_and_the_tenant()
         {
             RateChainSpec spec = RatePolicies.Resolve(Metadata(TellmaRatePolicies.User, TellmaRatePolicies.Tenant, TellmaRatePolicies.TestNotifications));
@@ -133,6 +188,7 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
         [InlineData(TellmaRatePolicies.Blobs)]
         [InlineData(TellmaRatePolicies.Telemetry)]
         [InlineData(TellmaRatePolicies.Anonymous)]
+        [InlineData(TellmaRatePolicies.Login)]
         [InlineData(TellmaRatePolicies.Mcp)]
         public void A_policy_that_stands_alone_replaces_the_user_and_the_tenant(string policy)
         {
@@ -398,6 +454,18 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
         private static DefaultHttpContext Context(params string[] policies)
         {
             return ContextOf("1", "sub-1", policies);
+        }
+
+        /// <summary>An anonymous request from an address on an endpoint naming policies.</summary>
+        /// <param name="address">The client's address.</param>
+        /// <param name="policies">The policies.</param>
+        /// <returns>The request.</returns>
+        private static DefaultHttpContext FromAddress(string address, params string[] policies)
+        {
+            DefaultHttpContext context = new();
+            context.Connection.RemoteIpAddress = IPAddress.Parse(address);
+            context.SetEndpoint(new Endpoint(static _ => Task.CompletedTask, Metadata(policies), "anonymous"));
+            return context;
         }
 
         /// <summary>A user in a tenant on an endpoint naming policies.</summary>

@@ -90,8 +90,8 @@ describe('tmCheckEntityDeclaration', () => {
   it('takes a resolver indexed once for many declarations', () => {
     const resolver = new TmPathResolver(tmTestEntities().chunk);
 
-    expect(resolver.resolves('gl.Center', 'Parent.Manager.Name')).toBe(true);
-    expect(resolver.resolves('gl.Center', 'Parent.')).toBe(false);
-    expect(tmCheckEntityDeclaration(tmEntity('gl.Center', { columns: ['Nope'] } as never), resolver)).toHaveLength(1);
+    expect(resolver.resolves('test.Center', 'Parent.Manager.Name')).toBe(true);
+    expect(resolver.resolves('test.Center', 'Parent.')).toBe(false);
+    expect(tmCheckEntityDeclaration(tmEntity('test.Center', { columns: ['Nope'] } as never), resolver)).toHaveLength(1);
   });
 });

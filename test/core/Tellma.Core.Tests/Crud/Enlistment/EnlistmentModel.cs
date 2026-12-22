@@ -72,7 +72,7 @@ namespace Tellma.Core.Tests.Crud.Enlistment
         }
     }
 
-    /// <summary>The model's order, which enlists notes and its own rows.</summary>
+    /// <summary>The model's order, which enlists notes, tags and its own rows.</summary>
     [Table("Orders", Schema = "en")]
     [TableType]
     // Its service judges deletes, so it omits DeleteByQuery: a delete by query names no ids its rules could see.
@@ -190,7 +190,7 @@ namespace Tellma.Core.Tests.Crud.Enlistment
     /// <param name="hooks">The shared body.</param>
     /// <param name="host">The open frame of the action that runs.</param>
     public sealed class EnOrderService(IEntityPipelineFactory factory, EnHooks hooks, IOpenWriteHost host)
-        : EntityService<EnOrder>(factory), IEnlists<EnNote>, IEnlists<EnOrder>, IEnlists<User>
+        : EntityService<EnOrder>(factory), IEnlists<EnNote>, IEnlists<EnOrder>, IEnlists<EnTag>, IEnlists<User>
     {
         /// <summary>Stamps something under the order's Save.</summary>
         /// <param name="body">The body.</param>

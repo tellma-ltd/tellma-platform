@@ -234,13 +234,14 @@ namespace Tellma.Core.Crud.Delete
         /// <returns>A task that completes when the batch is composed.</returns>
         /// <exception cref="ForbiddenException">The connected user's set no longer grants a delete of the stack.</exception>
         /// <exception cref="NotFoundException">The connected user reads no row of the stack, so every id is hidden.</exception>
-        /// <exception cref="StaleContextException">On a re-entry, what the validators read moved, or the permission set moved under a group they validated.</exception>
+        /// <exception cref="StaleContextException">What the validators read moved, or a group or a visible load was judged under other permissions than the batch is composed for.</exception>
         private async ValueTask ComposePersistAsync(ConnectedUser user, IDataBatch batch)
         {
-            // --- A re-entry, which the operation's frame counts: the validators re-run in memory under the fresh user ---
+            // --- A re-entry, which the operation's frame counts, or a permission set that moved since the
+            // validators started: they re-run in memory under the fresh user ---
             Persisting(batch);
             bool first = ++_entries == 1;
-            if (!first && _hooked)
+            if (_hooked && MustRevalidate(user, first))
             {
                 await RevalidateAsync(user).ConfigureAwait(false);
             }
@@ -249,8 +250,9 @@ namespace Tellma.Core.Crud.Delete
             Composer = user;
             AccessDecision granted = Granted(user, AccessActions.Delete);
 
-            // --- A re-entry for a moved permission set never commits groups validated under the old one ---
-            EnsureGroupsJudgedUnder(user, Enlistments);
+            // --- Never a group validated, or a visible load read, under other permissions; the delete's
+            // own statement checks the targets again ---
+            EnsureJudgedUnder(user);
             batch.Limits = QueryexProfiles.PipelineLimits;
             IReadOnlySet<TableName> callers = batch.CallerAuthority;
             DependOnServed(batch);
@@ -365,7 +367,9 @@ namespace Tellma.Core.Crud.Delete
             DeletePersistOutcome<TEntity, TKey> outcome = new()
             {
                 Entities = [],
-                Stamp = Services.Time.GetUtcNow(),
+
+                // A delete stamps no row.
+                Stamp = null,
                 Context = Services.Accessor.Current,
                 VersionTags = TagsAfter(committed),
                 UserVersionTags = committed?.UserVersionTags,
@@ -421,6 +425,7 @@ namespace Tellma.Core.Crud.Delete
                 Model = Services.Metadata.All,
                 Drops = [.. Aggregate(_root).Select(entity => new DroppedRows(entity, at))],
                 DeleteCounts = _counts,
+                WithholdsModifierNames = !Services.Reads.MeetsReadAssurance(CoreResources.User),
             };
         }
 

@@ -74,7 +74,7 @@ describe('tmGridColumnFor', () => {
 
   it('formats a search grid’s cell as the plan does', async () => {
     await tmEntityRig(SYSTEM);
-    const centers = plan('gl.Center', ['Parent']);
+    const centers = plan('test.Center', ['Parent']);
     const [row] = centers.rows({
       columns: ['Id', 'Parent.Id', 'Parent.Code'].map((term) => ({ name: term, type: 'String', nullable: true, path: term.split('.'), groupingKey: false })),
       rows: [[5, 2, 'R-1']],

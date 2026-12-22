@@ -29,7 +29,7 @@ const ME = 42;
 /** A handler whose jobs a center owns, beside the rig's export handler. */
 const HANDLERS = [
   { key: 'core.export', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_core_export', labelFallback: 'core.export' },
-  { key: 'gl.center.post', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_gl_center_post', result: { entity: 'gl.Center', via: 'Job' } },
+  { key: 'gl.center.post', schedulable: false, commitsInSteps: false, labelKey: 'JobHandler_gl_center_post', result: { entity: 'test.Center', via: 'Job' } },
 ];
 
 /** Renders a layout in a details record's injector, as the page's frame does. */
@@ -75,7 +75,7 @@ function job(members: Readonly<Record<string, unknown>> = {}): TmJsonObject {
     requestedById: ME,
     startedAt: '2026-11-23T08:00:00.000Z',
     createdAt: '2026-11-23T07:59:00.000Z',
-    argumentsJson: '{"entity":"gl.Center"}',
+    argumentsJson: '{"entity":"test.Center"}',
     ...members,
   } as TmJsonObject;
 }

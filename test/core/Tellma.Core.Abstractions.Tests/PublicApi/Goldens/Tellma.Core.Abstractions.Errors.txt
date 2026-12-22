@@ -17,6 +17,9 @@ public abstract record CodedError : IEquatable<CodedError>
     public virtual bool Equals(CodedError? other)
     public void Deconstruct(out string Code, out IReadOnlyDictionary<string, object?> Arguments)
 
+public sealed class CommittedResultLostException : TellmaException, ISerializable
+    public ctor(Exception? inner)
+
 public sealed record ConcurrencyConflict : IEquatable<ConcurrencyConflict>
     public bool Equals(ConcurrencyConflict? other)
     public bool IsMissing { get; init; }

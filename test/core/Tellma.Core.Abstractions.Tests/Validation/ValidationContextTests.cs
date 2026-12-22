@@ -170,12 +170,58 @@ namespace Tellma.Core.Abstractions.Tests.Validation
         {
             ActionContext<Widget, int> action = Action();
 
-            Assert.False(action.Persisted.IsCompleted);
+            Assert.False(action.PersistAsync().GetAwaiter().IsCompleted);
 
             Assert.True(action.CompletePersisted());
 
-            await action.Persisted;
+            await action.PersistAsync();
+            await action.PersistAsync().ConfigureAwait(false);
             Assert.False(action.CompletePersisted());
+        }
+
+        [Fact]
+        public async Task Only_a_flow_suspending_on_the_wait_tells_the_pipeline_that_it_waits()
+        {
+            int suspended = 0;
+            ActionContext<Widget, int> action = Action(suspending: () => suspended++);
+
+            // --- Obtaining it, configuring it, and reading its awaiter signal nothing ---
+            PersistAwaitable wait = action.PersistAsync();
+            Assert.False(wait.GetAwaiter().IsCompleted);
+            Assert.False(wait.ConfigureAwait(false).GetAwaiter().IsCompleted);
+            Assert.Equal(0, suspended);
+
+            // --- Each flow that suspends signals, plain or configured, before it resumes ---
+            Task plain = AwaitAsync(wait);
+            Assert.Equal(1, suspended);
+            Task configured = AwaitAsync(wait.ConfigureAwait(false));
+            Assert.Equal(2, suspended);
+            Assert.False(plain.IsCompleted || configured.IsCompleted);
+            Assert.True(action.CompletePersisted());
+            await Task.WhenAll(plain, configured);
+
+            // --- A wait already over suspends nobody ---
+            await wait;
+            Assert.Equal(2, suspended);
+        }
+
+        [Fact]
+        public async Task A_wait_the_pipeline_refuses_is_thrown_where_it_is_awaited()
+        {
+            InvalidOperationException refusal = new("The flow may not wait here.");
+            ActionContext<Widget, int> action = Action(suspending: () => throw refusal);
+
+            Assert.Same(refusal, await Assert.ThrowsAsync<InvalidOperationException>(() => AwaitAsync(action.PersistAsync())));
+        }
+
+        [Fact]
+        public void A_wait_blocked_on_or_one_of_no_action_is_refused()
+        {
+            PersistAwaiter pending = Action().PersistAsync().GetAwaiter();
+
+            _ = Assert.Throws<InvalidOperationException>(pending.GetResult);
+            _ = Assert.Throws<InvalidOperationException>(static () => default(PersistAwaitable).GetAwaiter());
+            _ = Assert.Throws<InvalidOperationException>(static () => default(PersistAwaitable).ConfigureAwait(false));
         }
 
         [Fact]
@@ -186,7 +232,7 @@ namespace Tellma.Core.Abstractions.Tests.Validation
 
             Assert.True(action.FaultPersisted(failure));
 
-            Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => action.Persisted));
+            Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => AwaitAsync(action.PersistAsync())));
             Assert.False(action.FaultPersisted(new InvalidOperationException("A second failure.")));
         }
 
@@ -276,8 +322,9 @@ namespace Tellma.Core.Abstractions.Tests.Validation
 
         /// <summary>An action context over one id, its rows not yet loaded.</summary>
         /// <param name="notifier">The scope's notifier; null for a host that registers none.</param>
+        /// <param name="suspending">What a flow suspending on the persist tells; null for nothing.</param>
         /// <returns>The context.</returns>
-        private static ActionContext<Widget, int> Action(INotifier? notifier = null)
+        private static ActionContext<Widget, int> Action(INotifier? notifier = null, Action? suspending = null)
         {
             return new ActionContext<Widget, int>
             {
@@ -288,7 +335,16 @@ namespace Tellma.Core.Abstractions.Tests.Validation
                 Batch = CrudTestItems.UnusedBatch(),
                 Host = CrudTestItems.ForeignHost(),
                 Notifier = notifier,
+                PersistSuspending = suspending,
             };
+        }
+
+        /// <summary>A flow that awaits an action's persist.</summary>
+        /// <param name="wait">The wait.</param>
+        /// <returns>A task that completes when the wait does.</returns>
+        private static async Task AwaitAsync(PersistAwaitable wait)
+        {
+            await wait;
         }
     }
 }

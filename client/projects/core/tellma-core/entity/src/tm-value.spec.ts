@@ -136,8 +136,8 @@ describe('tm-value', () => {
 
   it('links a related row by its display name when the user may open it', async () => {
     const { show, rig } = await start();
-    rig.names.remember('gl.Center', [{ id: 7, code: 'E-01' }]);
-    const parent = await show(rig.entities.resolve('gl.Center', 'Parent')!, 7);
+    rig.names.remember('test.Center', [{ id: 7, code: 'E-01' }]);
+    const parent = await show(rig.entities.resolve('test.Center', 'Parent')!, 7);
     const link = parent.querySelector('a')!;
     expect(link.textContent?.trim()).toBe('E-01');
     expect(link.getAttribute('href')).toBe('/17/centers/7');
@@ -156,10 +156,10 @@ describe('tm-value', () => {
         rows: [[9, 'W-09']],
       },
     });
-    const center = await show({ type: 'integer', nullable: true, target: 'gl.Center' }, 9);
+    const center = await show({ type: 'integer', nullable: true, target: 'test.Center' }, 9);
     // The read flushes on a frame and its code is in the entity model's chunk,
     // which each read loads first; the name then renders.
-    await tmSettleUntil(() => rig.names.label('gl.Center', 9)() !== null, 'the unknown center is named');
+    await tmSettleUntil(() => rig.names.label('test.Center', 9)() !== null, 'the unknown center is named');
     await fixture.whenStable();
     expect(center.querySelector('a')?.textContent?.trim()).toBe('W-09');
     expect(rig.api.calls().filter((call) => call.route === 'centers/query')).toHaveLength(1);
@@ -167,7 +167,7 @@ describe('tm-value', () => {
 
   it('shows a related row’s avatar keyed by its record, beside the link to its page', async () => {
     const { show, fixture, rig } = await start();
-    const manager = await show(rig.entities.resolve('gl.Center', 'Manager')!, { id: 17, name: 'Farah', name2: null, imageId: 5 });
+    const manager = await show(rig.entities.resolve('test.Center', 'Manager')!, { id: 17, name: 'Farah', name2: null, imageId: 5 });
     // The users have a details page, so the user's name links to it.
     expect(manager.querySelector('a')?.getAttribute('href')).toBe('/17/users/17');
     expect(manager.querySelector('tm-display-name')?.textContent?.trim()).toBe('Farah');

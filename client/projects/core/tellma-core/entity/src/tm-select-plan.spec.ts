@@ -81,7 +81,7 @@ describe('tmSelectPlan', () => {
         ['CustomerType', null, null, null],
         ['CreditLimit', 'number', 'CreditLimit', 'CreditLimit desc'],
       ]);
-      const centers = plan('gl.Center', [{ path: 'Parent', queryable: false }]);
+      const centers = plan('test.Center', [{ path: 'Parent', queryable: false }]);
       expect(centers.select).toBe('Id,Parent.Id,Parent.Code');
       expect(centers.columns.map((column) => [column.kind, column.filter, column.orderBy('asc')])).toEqual([['navigation', null, null]]);
     });
@@ -127,11 +127,11 @@ describe('tmSelectPlan', () => {
 
     it('selects a navigation’s id and its display name, and orders by the name', async () => {
       await tmEntityRig({ ...SYSTEM, languages: 2 });
-      const { select, columns } = plan('gl.Center', ['Code', 'Parent', 'Manager']);
+      const { select, columns } = plan('test.Center', ['Code', 'Parent', 'Manager']);
       expect(select).toBe('Id,Code,Parent.Id,Parent.Code,Manager.Id,Manager.Name,Manager.Name2');
       expect(columns.map((column) => [column.kind, column.filter, column.descriptor?.target])).toEqual([
         ['value', 'text', undefined],
-        ['navigation', 'navigation', 'gl.Center'],
+        ['navigation', 'navigation', 'test.Center'],
         ['navigation', 'navigation', 'core.User'],
       ]);
       expect(columns[1]!.orderBy('asc')).toBe('Parent.Code');
@@ -148,7 +148,7 @@ describe('tmSelectPlan', () => {
 
     it('reads a navigation’s value as the related row’s id', async () => {
       await tmEntityRig(SYSTEM);
-      const { columns, rows } = plan('gl.Center', ['Parent']);
+      const { columns, rows } = plan('test.Center', ['Parent']);
       const [row] = rows(rowSet(['Id', 'Parent.Id', 'Parent.Code'], [[5, 2, 'R-1']]));
       expect(columns[0]!.value(row!)).toBe(2);
       expect(row!.id).toBe(5);
@@ -202,7 +202,7 @@ describe('tmSelectPlan', () => {
   describe('terms', () => {
     it('selects the root id first and each term once', async () => {
       await tmEntityRig({ ...SYSTEM, languages: 2 });
-      const { select, columns } = plan('gl.Center', ['Parent.Code', 'Code', 'Parent', 'Id', 'Code']);
+      const { select, columns } = plan('test.Center', ['Parent.Code', 'Code', 'Parent', 'Id', 'Code']);
       expect(select).toBe('Id,Parent.Code,Code,Parent.Id');
       expect(columns.map((column) => column.key)).toEqual(['Parent.Code', 'Code', 'Parent', 'Id']);
     });
@@ -217,7 +217,7 @@ describe('tmSelectPlan', () => {
 
     it('reads any selected term by path, ignoring case, and each column by its key', async () => {
       await tmEntityRig({ ...SYSTEM, languages: 2 });
-      const { rows } = plan('gl.Center', ['Code', 'Parent.Code'], ['IsActive']);
+      const { rows } = plan('test.Center', ['Code', 'Parent.Code'], ['IsActive']);
       const [row] = rows(rowSet(['Id', 'Code', 'Parent.Code', 'IsActive'], [[5, 'E-01', 'R-1', true]]));
       expect(row!.get('Parent.Code')).toBe('R-1');
       expect(row!.get('parent.code')).toBe('R-1');

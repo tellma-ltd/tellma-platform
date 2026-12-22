@@ -15183,10 +15183,10 @@
       }
     },
     {
-      "name": "gl.Center",
+      "name": "test.Center",
       "segment": "centers",
-      "labelKey": "Gl_Center",
-      "pluralLabelKey": "Gl_Center_Plural",
+      "labelKey": "Test_Center",
+      "pluralLabelKey": "Test_Center_Plural",
       "newLabelKey": "Entity_New",
       "labelFallback": "Center",
       "operations": [
@@ -15271,7 +15271,7 @@
           "type": "integer",
           "queryable": true,
           "nullable": true,
-          "labelKey": "Gl_Center_ParentId",
+          "labelKey": "Test_Center_ParentId",
           "labelFallback": "Parent id",
           "excel": true,
           "ownership": "editable",
@@ -15336,11 +15336,11 @@
           "type": "enum",
           "queryable": true,
           "nullable": false,
-          "labelKey": "Gl_Center_CenterType",
+          "labelKey": "Test_Center_CenterType",
           "labelFallback": "Center type",
           "excel": true,
           "ownership": "editable",
-          "enum": "gl.CenterType"
+          "enum": "test.CenterType"
         },
         {
           "name": "ServedCustomerType",
@@ -15348,7 +15348,7 @@
           "type": "enum",
           "queryable": true,
           "nullable": true,
-          "labelKey": "Gl_Center_ServedCustomerType",
+          "labelKey": "Test_Center_ServedCustomerType",
           "labelFallback": "Served customer type",
           "excel": true,
           "ownership": "editable",
@@ -15360,7 +15360,7 @@
           "type": "integer",
           "queryable": true,
           "nullable": true,
-          "labelKey": "Gl_Center_ManagerId",
+          "labelKey": "Test_Center_ManagerId",
           "excel": true,
           "ownership": "editable",
           "foreignKeyOf": "Manager"
@@ -15389,7 +15389,7 @@
           "name": "Parent",
           "json": "parent",
           "foreignKey": "ParentId",
-          "target": "gl.Center",
+          "target": "test.Center",
           "kind": "reference",
           "nullable": true,
           "labelKey": "Parent"
@@ -15401,7 +15401,7 @@
           "target": "core.User",
           "kind": "reference",
           "nullable": true,
-          "labelKey": "Gl_Center_ManagerId"
+          "labelKey": "Test_Center_ManagerId"
         }
       ],
       "children": [],
@@ -16656,7 +16656,7 @@
       "values": [
         {
           "value": "Retail",
-          "labelKey": "Gl_CustomerType_Retail"
+          "labelKey": "Test_CustomerType_Retail"
         },
         {
           "value": "wholesale-trade",
@@ -19628,21 +19628,21 @@
       ]
     },
     {
-      "name": "gl.CenterType",
+      "name": "test.CenterType",
       "values": [
         {
           "value": "Abstract",
-          "labelKey": "Gl_CenterType_Abstract",
+          "labelKey": "Test_CenterType_Abstract",
           "labelFallback": "Abstract"
         },
         {
           "value": "Service",
-          "labelKey": "Gl_CenterType_Service",
+          "labelKey": "Test_CenterType_Service",
           "labelFallback": "Service"
         },
         {
           "value": "Sale",
-          "labelKey": "Gl_CenterType_Sale",
+          "labelKey": "Test_CenterType_Sale",
           "labelFallback": "Sale"
         }
       ]

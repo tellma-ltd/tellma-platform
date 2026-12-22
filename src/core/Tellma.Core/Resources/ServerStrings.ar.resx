@@ -53,4 +53,11 @@
 
 تصلك إشعارات البريد الإلكتروني على هذا العنوان. يمكنك اختيار الإشعارات التي تصلك بالبريد الإلكتروني من إعدادات الإشعارات.</value>
   </data>
+  <!-- The words a boolean reads as: an import accepts a boolean cell's text in each of its languages -->
+  <data name="Boolean_Yes" xml:space="preserve">
+    <value>نعم</value>
+  </data>
+  <data name="Boolean_No" xml:space="preserve">
+    <value>لا</value>
+  </data>
 </root>

@@ -13,15 +13,18 @@ using System.Reflection;
 using System.Resources;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Blobs;
+using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Localization;
+using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud.Validation;
 using Tellma.Core.Excel;
 using Tellma.Core.IntegrationTests.Access;
 using Tellma.Core.IntegrationTests.Crud;
+using Tellma.Core.Tenancy;
 using Tellma.Core.Tests.Excel;
 using Tellma.Testing.Entities;
 
@@ -33,7 +36,8 @@ namespace Tellma.Core.IntegrationTests.Excel
     ///     tenant and into another; the write-once, replacement, renaming and stale-identity cases;
     ///     a reference the caller cannot read; a row the caller cannot write; a row changed after it
     ///     was read, retried, and one changed after it was exported, refused unless the file's stamps
-    ///     are ignored; the synchronous cap; a warning to confirm; and the instruments and log events.
+    ///     are ignored; the synchronous cap; a warning to confirm; a boolean column's localized words;
+    ///     and the instruments and log events.
     /// </summary>
     /// <param name="fixture">The seeded tenant databases and their instance.</param>
     [Trait("Category", "Integration")]
@@ -44,6 +48,9 @@ namespace Tellma.Core.IntegrationTests.Excel
 
         /// <summary>The nodes' resource.</summary>
         private const string Nodes = "fixture.Node";
+
+        /// <summary>The roles' resource, the platform's stack with an editable boolean.</summary>
+        private const string Roles = "core.Role";
 
         /// <summary>The first tenant.</summary>
         private const int TenantA = ConnectDatabase.TenantA;
@@ -491,6 +498,60 @@ namespace Tellma.Core.IntegrationTests.Excel
                     record.GetStructuredStateValue("FirstCode") ?? record.GetStructuredStateValue("Updated"))));
         }
 
+        [Fact]
+        public async Task A_boolean_column_reads_yes_and_no_in_the_tenants_languages_and_english()
+        {
+            // The roles' save is sensitive, so the caller's session stepped up a moment ago.
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            AuthenticationAssurance steppedUp = new(AssuranceTiers.Aal2, now, now);
+            (int userId, string subject) = await fixture.SeedCallerAsync(TenantA, (Roles, AccessActions.Read, null), (Roles, AccessActions.Save, null));
+            // Every security write keeps an administrator in, so the tenant has one.
+            _ = await fixture.Connect.SeedAdministratorAsync($"Admin {userId}");
+            await SetSecondaryLanguageAsync("ar");
+            try
+            {
+                // --- A template of the roles, then new roles whose public flag is each language's word ---
+                (byte[] template, ImportPlan plan) = await TemplateAsync(userId, subject, Roles, steppedUp);
+                string run = Guid.NewGuid().ToString("N")[..8];
+                string[] codes = [.. Enumerable.Range(1, 5).Select(index => string.Create(CultureInfo.InvariantCulture, $"B{run}-{index}"))];
+                byte[] workbook = WorkbookEdits.WithRows(
+                    template,
+                    plan,
+                    (plan.Sheets[0].Sheet, [RoleRow(codes[0], "نعم"), RoleRow(codes[1], "لا"), RoleRow(codes[2], "Yes"), RoleRow(codes[3], "no"), RoleRow(codes[4], true)]));
+
+                ImportOutcome outcome = await ImportAsync(subject, Roles, new ImportRequest { FileId = await StageAsync(userId, workbook) }, assurance: steppedUp);
+
+                // --- Every row saved, public exactly where its word says yes ---
+                Assert.Equal(5, outcome.Inserted);
+                Assert.Equal(3, await CountAsync($"SELECT COUNT(*) FROM [core].[Roles] WHERE [Code] IN ('{codes[0]}', '{codes[2]}', '{codes[4]}') AND [IsPublic] = 1;"));
+                Assert.Equal(2, await CountAsync($"SELECT COUNT(*) FROM [core].[Roles] WHERE [Code] IN ('{codes[1]}', '{codes[3]}') AND [IsPublic] = 0;"));
+            }
+            finally
+            {
+                await SetSecondaryLanguageAsync(null);
+            }
+        }
+
+        /// <summary>A new role row by path.</summary>
+        /// <param name="code">The code, which the name repeats.</param>
+        /// <param name="isPublic">Whether the role is public: a boolean, or text for the import to read.</param>
+        /// <returns>The row.</returns>
+        private static Dictionary<string, object?> RoleRow(string code, object isPublic)
+        {
+            return Row(("Code", code), ("Name", $"Role {code}"), ("IsPublic", isPublic));
+        }
+
+        /// <summary>Sets the first tenant's secondary language and moves the settings tag, so every instance reads it.</summary>
+        /// <param name="language">The language; none when null.</param>
+        /// <returns>A task that completes when it is set.</returns>
+        private Task SetSecondaryLanguageAsync(string? language)
+        {
+            string value = language is null ? "NULL" : $"'{language}'";
+            return fixture.Connect.ExecuteAsync(
+                TenantA,
+                $"UPDATE [core].[Settings] SET [SecondaryLanguage] = {value}; UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'{VersionTagNames.Settings}';");
+        }
+
         /// <summary>A widget row by path.</summary>
         /// <param name="id">The sheet identity; blank when null.</param>
         /// <param name="code">The code.</param>
@@ -548,10 +609,11 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <param name="subject">The caller's subject.</param>
         /// <param name="resource">The stack's resource.</param>
         /// <param name="ids">The rows; the template when empty.</param>
+        /// <param name="assurance">How the caller's session was authenticated, which a sensitive stack's import requires; none when null.</param>
         /// <returns>The workbook's bytes.</returns>
-        private async Task<byte[]> ExportAsync(string subject, string resource, long[] ids)
+        private async Task<byte[]> ExportAsync(string subject, string resource, long[] ids, AuthenticationAssurance? assurance = null)
         {
-            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: fixture.Instance);
+            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: fixture.Instance, assurance: assurance);
             object? result = await scope.ServiceProvider.GetRequiredService<IApiActionInvoker>().InvokeAsync(StackAction(scope, resource, "export-for-import"), new ExportForImportRequest { Ids = ids }, Token);
             await using ExportOutcome outcome = Assert.IsType<ExportOutcome>(result);
             using MemoryStream bytes = new();
@@ -564,12 +626,13 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <param name="subject">The caller's subject.</param>
         /// <param name="resource">The stack's resource.</param>
         /// <param name="ids">The rows; the template when empty.</param>
+        /// <param name="assurance">How the caller's session was authenticated, which a sensitive stack's import requires; none when null.</param>
         /// <returns>The workbook and its plan.</returns>
-        private async Task<(byte[] Workbook, ImportPlan Plan)> ExportPlannedAsync(int userId, string subject, string resource, long[] ids)
+        private async Task<(byte[] Workbook, ImportPlan Plan)> ExportPlannedAsync(int userId, string subject, string resource, long[] ids, AuthenticationAssurance? assurance = null)
         {
-            byte[] workbook = await ExportAsync(subject, resource, ids);
+            byte[] workbook = await ExportAsync(subject, resource, ids, assurance);
             int fileId = await StageAsync(userId, workbook);
-            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: fixture.Instance);
+            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: fixture.Instance, assurance: assurance);
             object? result = await scope.ServiceProvider.GetRequiredService<IApiActionInvoker>().InvokeAsync(StackAction(scope, resource, "inspect-import"), new InspectImportRequest { FileId = fileId }, Token);
             return (workbook, Assert.IsType<ImportPlan>(result));
         }
@@ -578,10 +641,11 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <param name="userId">The caller's id.</param>
         /// <param name="subject">The caller's subject.</param>
         /// <param name="resource">The stack's resource.</param>
+        /// <param name="assurance">How the caller's session was authenticated, which a sensitive stack's import requires; none when null.</param>
         /// <returns>The template and its plan.</returns>
-        private Task<(byte[] Workbook, ImportPlan Plan)> TemplateAsync(int userId, string subject, string resource)
+        private Task<(byte[] Workbook, ImportPlan Plan)> TemplateAsync(int userId, string subject, string resource, AuthenticationAssurance? assurance = null)
         {
-            return ExportPlannedAsync(userId, subject, resource, []);
+            return ExportPlannedAsync(userId, subject, resource, [], assurance);
         }
 
         /// <summary>Imports an upload into a stack through the action invoker, which evaluates the action's securable first.</summary>
@@ -590,10 +654,11 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <param name="request">The request.</param>
         /// <param name="tenantId">The tenant.</param>
         /// <param name="confirmed">The warning keys the caller confirms; none when null.</param>
+        /// <param name="assurance">How the caller's session was authenticated, which a sensitive stack's import requires; none when null.</param>
         /// <returns>The outcome.</returns>
-        private async Task<ImportOutcome> ImportAsync(string subject, string resource, ImportRequest request, int tenantId = TenantA, string[]? confirmed = null)
+        private async Task<ImportOutcome> ImportAsync(string subject, string resource, ImportRequest request, int tenantId = TenantA, string[]? confirmed = null, AuthenticationAssurance? assurance = null)
         {
-            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, tenantId: tenantId, services: fixture.Instance);
+            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, tenantId: tenantId, services: fixture.Instance, assurance: assurance);
             if (confirmed is not null)
             {
                 scope.ServiceProvider.GetRequiredService<Confirmations>().Seed(confirmed);

@@ -53,7 +53,7 @@ describe('search model', () => {
       // Customers: the prefix Code, then the source Name, then IsActive.
       expect(tmSearchDefaultColumns(entities.get('acme.Customer'), {})).toEqual(['Code', 'Name', 'IsActive']);
       // Centers: the source Code, which is also the natural key, once.
-      expect(tmSearchDefaultColumns(entities.get('gl.Center'), {})).toEqual(['Code', 'IsActive']);
+      expect(tmSearchDefaultColumns(entities.get('test.Center'), {})).toEqual(['Code', 'IsActive']);
       // Users: the source Name, the natural keys Email and Subject.
       expect(tmSearchDefaultColumns(entities.get('core.User'), {})).toEqual(['Name', 'Email', 'Subject', 'IsActive']);
       // An entity that is not activatable shows no IsActive.
@@ -115,7 +115,7 @@ describe('search model', () => {
       // The first natural key the display name does not show.
       expect(tmSearchTilePaths(tmSearchTestSetting('core.User'))).toEqual(['Image', 'Name', 'Email', 'IsActive']);
       // No image navigation, and the only natural key is the display name.
-      expect(tmSearchTilePaths(tmSearchTestSetting('gl.Center'))).toEqual(['Code', 'IsActive']);
+      expect(tmSearchTilePaths(tmSearchTestSetting('test.Center'))).toEqual(['Code', 'IsActive']);
     });
 
     it('read only the display name for a tile drawn by a component, which names its checkbox', () => {
@@ -124,7 +124,7 @@ describe('search model', () => {
 
     it('read a tree’s parent and subtree sizes', () => {
       const entities = TestBed.inject(TmEntities);
-      expect(tmSearchTreeKeys(entities.get('gl.Center'))).toEqual(['ParentId', 'SubtreeCount', 'ActiveSubtreeCount', 'IsActive']);
+      expect(tmSearchTreeKeys(entities.get('test.Center'))).toEqual(['ParentId', 'SubtreeCount', 'ActiveSubtreeCount', 'IsActive']);
       expect(tmSearchTreeKeys(entities.get('acme.Customer'))).toEqual([]);
     });
   });
@@ -135,7 +135,7 @@ describe('search model', () => {
     });
 
     it('offers the page sizes within the largest page and pages within the skip window', () => {
-      const centers = TestBed.inject(TmEntities).get('gl.Center');
+      const centers = TestBed.inject(TmEntities).get('test.Center');
       expect(tmSearchPageSizes(centers)).toEqual([20, 50, 100, 200]);
       expect(tmSearchPageSizes({ ...centers, limits: { ...centers.limits, maxTake: 100 } })).toEqual([20, 50, 100]);
       expect(tmSearchMaxPage(centers, 50)).toBe(2000);
@@ -172,29 +172,29 @@ describe('search model', () => {
         view: 'grid',
         tree: false,
       });
-      expect(tmSearchEffective(tmSearchTestSetting('gl.Center'), {}).tree).toBe(true);
-      expect(tmSearchEffective(tmSearchTestSetting('gl.Center'), { list: true }).tree).toBe(false);
+      expect(tmSearchEffective(tmSearchTestSetting('test.Center'), {}).tree).toBe(true);
+      expect(tmSearchEffective(tmSearchTestSetting('test.Center'), { list: true }).tree).toBe(false);
       expect(tmSearchWidthView('wide')).toBe('grid');
     });
   });
 
   describe('preferences', () => {
     it('are keyed per entity, written behind, and check their stored shapes', () => {
-      const columns = tmSearchColumnsKey('gl.Center');
-      expect([columns.key, columns.kind, columns.fallback]).toEqual(['search.gl.Center.columns', 'write-behind', null]);
+      const columns = tmSearchColumnsKey('test.Center');
+      expect([columns.key, columns.kind, columns.fallback]).toEqual(['search.test.Center.columns', 'write-behind', null]);
       expect(columns.validate!(['Code', { expression: 'CreditLimit * 2' }])).toBe(true);
       expect(columns.validate!([])).toBe(false);
       expect(columns.validate!(['Code', 7])).toBe(false);
       expect(columns.validate!([{ expression: '' }])).toBe(false);
 
-      const view = tmSearchViewKey('gl.Center');
-      expect([view.key, view.fallback]).toEqual(['search.gl.Center.view', {}]);
+      const view = tmSearchViewKey('test.Center');
+      expect([view.key, view.fallback]).toEqual(['search.test.Center.view', {}]);
       expect(view.validate!({ narrow: 'grid', wide: 'tiles', list: true })).toBe(true);
       expect(view.validate!({ wide: 'list' })).toBe(false);
       expect(view.validate!([])).toBe(false);
 
-      const size = tmSearchPageSizeKey('gl.Center');
-      expect([size.key, size.fallback]).toEqual(['search.gl.Center.pageSize', 50]);
+      const size = tmSearchPageSizeKey('test.Center');
+      expect([size.key, size.fallback]).toEqual(['search.test.Center.pageSize', 50]);
       expect(size.validate!(200)).toBe(true);
       expect(size.validate!(30)).toBe(false);
     });

@@ -6,6 +6,7 @@
 using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Internal;
 using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Tenancy;
@@ -98,7 +99,7 @@ namespace Tellma.Core.Abstractions.Validation
         /// <remarks>
         ///     The persist batch is assembled once the validation rounds end, so the appends are recorded
         ///     and composed onto it then, in order; a result read from an append completes once the action
-        ///     committed (await <see cref="Persisted" /> first). A table-valued parameter or a declared id
+        ///     committed (await <see cref="PersistAsync" /> first). A table-valued parameter or a declared id
         ///     or key table is named when it is appended, and keeps that name in the persist batch. An
         ///     append that answers at once from the batch it lands in (a raw save or delete, a cache read)
         ///     is refused: the stack's rows are written through <see cref="Save" /> and
@@ -123,32 +124,48 @@ namespace Tellma.Core.Abstractions.Validation
         public CancellationToken CancellationToken { get; init; }
 
         /// <summary>
-        ///     Completes once the action's persist committed, and faults with the exception that ended the
-        ///     action: the persist's, or the validation failure that kept it from running. A method that
-        ///     must read a batch result it appended awaits this before returning.
+        ///     Waits for the action's persist: awaiting the answer resumes once the persist committed,
+        ///     and throws the exception that ended the action when it did not, the persist's or the
+        ///     validation failure that kept it from running. A method that must read a batch result it
+        ///     appended awaits this before returning.
         /// </summary>
         /// <remarks>
-        ///     Reading this property tells the pipeline the reader is about to wait for the persist: once
-        ///     the reading flow stops running, the persist runs without waiting for the reader any longer.
-        ///     Read it where it is awaited, after every load and every write is composed: a load, a save,
-        ///     an update or an append to <see cref="Batch" /> after the read is refused, whichever flow of
-        ///     the task makes it. The action is abandoned unsent when the refusal comes before its persist
-        ///     is sent, as it always does when the reading flow raises it before awaiting anything. A flow
-        ///     that awaits something else first may compose after the persist was sent: the action then
-        ///     commits without that write, and the refusal is logged and raised once it committed, for an
-        ///     action answering a value or not, rather than answered as success. A read from a flow that
-        ///     carries none of the task's context, while the validation rounds run, is refused. When the
-        ///     action fails, it is raised to the caller only once every reader resumed with the failure
-        ///     and returned, so a reader can undo work of its own, such as a remote call, within the
-        ///     action; the action's failure is raised whatever the reader then throws.
+        ///     <para>
+        ///         The persist runs once every task of the action has completed or is suspended on this
+        ///         wait. Suspending is the only signal: calling this method, or holding what it answers
+        ///         while awaiting something else, tells the pipeline nothing, so whatever a flow
+        ///         composes or reports before it awaits the answer belongs to the action.
+        ///     </para>
+        ///     <para>
+        ///         A task that waits has finished composing. A load, a save, an update or an append to
+        ///         <see cref="Batch" /> from any flow of it, after one of its flows began to wait, is
+        ///         refused: await this from the task's own flow, last, and never from a child flow the
+        ///         task runs beside. The action is abandoned unsent when such a refusal, or an error or
+        ///         an unconfirmed warning reported as late, comes before its persist is sent, as it
+        ///         always does when the task raises it before awaiting anything else. One that comes
+        ///         later finds the action committed without that write: it is logged, and raised to the
+        ///         caller rather than answered as success.
+        ///     </para>
+        ///     <para>
+        ///         An exception the task itself throws after the persist was sent undoes nothing, even
+        ///         one meant to refuse the action, since nothing tells it from any failure that follows
+        ///         a commit: an action answering its ids logs it and succeeds, and one answering a value
+        ///         of its own raises <see cref="CommittedResultLostException" />. A check that may
+        ///         refuse the action must therefore finish before this is awaited, never run beside it.
+        ///     </para>
+        ///     <para>
+        ///         A wait from a flow that carries none of the task's context, while the validation
+        ///         rounds run, is refused, as is one while another flow of the task is parked at a load.
+        ///         When the action fails, the failure is raised to the caller only once every waiting
+        ///         flow resumed with it and returned, so a flow can undo work of its own, such as a
+        ///         remote call, within the action; the action's failure is raised whatever the flow then
+        ///         throws.
+        ///     </para>
         /// </remarks>
-        public Task Persisted
+        /// <returns>The wait, to be awaited.</returns>
+        public PersistAwaitable PersistAsync()
         {
-            get
-            {
-                PersistedRead?.Invoke();
-                return PersistedSource.Task;
-            }
+            return new PersistAwaitable(PersistedSource.Task, PersistSuspending);
         }
 
         /// <summary>
@@ -157,9 +174,9 @@ namespace Tellma.Core.Abstractions.Validation
         ///     hook, the components and the stack's validators) has completed or waits here too, and no
         ///     load is pending. The answer is false when <see cref="Errors" /> holds an error, when a
         ///     warning was raised and not confirmed, or when the tenant's state admits no persist of the
-        ///     action; the pipeline then refuses the action and <see cref="Persisted" /> faults with the
-        ///     refusal. A method that calls another system before it composes, such as an identity
-        ///     server, makes the call only on true, and on false awaits <see cref="Persisted" />.
+        ///     action; the pipeline then refuses the action and awaiting <see cref="PersistAsync" />
+        ///     throws the refusal. A method that calls another system before it composes, such as an
+        ///     identity server, makes the call only on true, and on false awaits <see cref="PersistAsync" />.
         /// </summary>
         /// <remarks>
         ///     <para>
@@ -167,8 +184,8 @@ namespace Tellma.Core.Abstractions.Validation
         ///         otherwise end. A task that awaits it may load again afterwards, and the rounds go on;
         ///         another task that awaited it too resumes at the same point, so an error or a warning
         ///         it reports after resuming can follow the answer. Await it after the first
-        ///         <see cref="IContextLoader.LoadAsync" />, so the targets are loaded, and before reading
-        ///         <see cref="Persisted" />.
+        ///         <see cref="IContextLoader.LoadAsync" />, so the targets are loaded, and before awaiting
+        ///         <see cref="PersistAsync" />.
         ///     </para>
         ///     <para>
         ///         It faults when the rounds stop early, as a parked load does. A context the pipeline
@@ -178,7 +195,7 @@ namespace Tellma.Core.Abstractions.Validation
         /// </remarks>
         /// <returns>True when the action, as validated, would persist; false when the pipeline will refuse it.</returns>
         /// <exception cref="InvalidOperationException">
-        ///     The calling flow is no task of the rounds, its task already read <see cref="Persisted" />,
+        ///     The calling flow is no task of the rounds, its task already awaits <see cref="PersistAsync" />,
         ///     or another of its flows is parked at a load.
         /// </exception>
         public Task<bool> ValidatedAsync()
@@ -201,8 +218,11 @@ namespace Tellma.Core.Abstractions.Validation
         /// <summary>The scope's assignments service; null while the host registers none.</summary>
         internal IAssignments? AssignmentsService { get; init; }
 
-        /// <summary>Tells the pipeline that the flow reading <see cref="Persisted" /> waits for the persist; set by the pipeline.</summary>
-        internal Action? PersistedRead { get; init; }
+        /// <summary>
+        ///     Tells the pipeline that the calling flow suspends on <see cref="PersistAsync" />, having
+        ///     finished composing; what it throws refuses the wait. Set by the pipeline.
+        /// </summary>
+        internal Action? PersistSuspending { get; init; }
 
         /// <summary>Refuses a save or an update from a flow that may compose no more; set by the pipeline.</summary>
         internal Action? ComposeGuard { get; init; }
@@ -213,7 +233,7 @@ namespace Tellma.Core.Abstractions.Validation
         /// </summary>
         internal Func<Task<bool>>? Settle { get; init; }
 
-        /// <summary>The source the pipeline completes or faults <see cref="Persisted" /> through: once the persist committed, or with what ended the action.</summary>
+        /// <summary>The source the pipeline completes or faults the waits of <see cref="PersistAsync" /> through: once the persist committed, or with what ended the action.</summary>
         private TaskCompletionSource PersistedSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <summary>The rows <see cref="Save" /> marked, in marking order.</summary>
@@ -248,7 +268,7 @@ namespace Tellma.Core.Abstractions.Validation
         /// <param name="entities">The rows; none null.</param>
         /// <exception cref="ArgumentNullException"><paramref name="entities" /> is null.</exception>
         /// <exception cref="ArgumentException"><paramref name="entities" /> holds a null row.</exception>
-        /// <exception cref="InvalidOperationException">Composing has closed, or the calling flow read <see cref="Persisted" />.</exception>
+        /// <exception cref="InvalidOperationException">Composing has closed, or the calling flow's task awaits <see cref="PersistAsync" />.</exception>
         public void Save(IReadOnlyList<TEntity> entities)
         {
             ArgumentNullException.ThrowIfNull(entities);
@@ -273,7 +293,7 @@ namespace Tellma.Core.Abstractions.Validation
         /// <param name="assignments">The new values, by property name; at least one.</param>
         /// <exception cref="ArgumentNullException"><paramref name="assignments" /> is null.</exception>
         /// <exception cref="ArgumentException"><paramref name="assignments" /> is empty.</exception>
-        /// <exception cref="InvalidOperationException">Composing has closed, or the calling flow read <see cref="Persisted" />.</exception>
+        /// <exception cref="InvalidOperationException">Composing has closed, or the calling flow's task awaits <see cref="PersistAsync" />.</exception>
         public void Update(IReadOnlyDictionary<string, object?> assignments)
         {
             Compose(assignments, condition: null, refusalCode: null);
@@ -298,7 +318,7 @@ namespace Tellma.Core.Abstractions.Validation
         /// <param name="condition">The filter, over the stack's entity, that a target must still meet to be updated.</param>
         /// <exception cref="ArgumentNullException"><paramref name="assignments" /> or <paramref name="condition" /> is null.</exception>
         /// <exception cref="ArgumentException"><paramref name="assignments" /> is empty.</exception>
-        /// <exception cref="InvalidOperationException">Composing has closed, or the calling flow read <see cref="Persisted" />.</exception>
+        /// <exception cref="InvalidOperationException">Composing has closed, or the calling flow's task awaits <see cref="PersistAsync" />.</exception>
         public void Update(IReadOnlyDictionary<string, object?> assignments, FilterTree condition)
         {
             ArgumentNullException.ThrowIfNull(condition);
@@ -327,7 +347,7 @@ namespace Tellma.Core.Abstractions.Validation
         ///     <paramref name="assignments" />, <paramref name="condition" /> or <paramref name="refusalCode" /> is null.
         /// </exception>
         /// <exception cref="ArgumentException"><paramref name="assignments" /> is empty, or <paramref name="refusalCode" /> is blank.</exception>
-        /// <exception cref="InvalidOperationException">Composing has closed, or the calling flow read <see cref="Persisted" />.</exception>
+        /// <exception cref="InvalidOperationException">Composing has closed, or the calling flow's task awaits <see cref="PersistAsync" />.</exception>
         public void Update(IReadOnlyDictionary<string, object?> assignments, FilterTree condition, string refusalCode)
         {
             ArgumentNullException.ThrowIfNull(condition);
@@ -382,7 +402,7 @@ namespace Tellma.Core.Abstractions.Validation
             }
         }
 
-        /// <summary>Completes <see cref="Persisted" />: the action's persist committed.</summary>
+        /// <summary>Completes the waits of <see cref="PersistAsync" />: the action's persist committed.</summary>
         /// <returns>True when this call completed it; false when it was already completed or faulted.</returns>
         internal bool CompletePersisted()
         {
@@ -390,9 +410,9 @@ namespace Tellma.Core.Abstractions.Validation
         }
 
         /// <summary>
-        ///     Faults <see cref="Persisted" /> with what ended the action, and observes the fault: a
-        ///     method that never awaited <see cref="Persisted" /> leaves no unobserved task exception to
-        ///     surface when the task is collected.
+        ///     Faults the waits of <see cref="PersistAsync" /> with what ended the action, and observes
+        ///     the fault: a method that never awaited one leaves no unobserved task exception to surface
+        ///     when the task is collected.
         /// </summary>
         /// <param name="exception">What ended the action.</param>
         /// <returns>True when this call faulted it; false when it was already completed or faulted.</returns>
@@ -415,7 +435,7 @@ namespace Tellma.Core.Abstractions.Validation
         /// <param name="refusalCode">The code a target failing <paramref name="condition" /> refuses the action with; null to skip it.</param>
         /// <exception cref="ArgumentNullException"><paramref name="assignments" /> is null.</exception>
         /// <exception cref="ArgumentException"><paramref name="assignments" /> is empty.</exception>
-        /// <exception cref="InvalidOperationException">Composing has closed, or the calling flow read <see cref="Persisted" />.</exception>
+        /// <exception cref="InvalidOperationException">Composing has closed, or the calling flow's task awaits <see cref="PersistAsync" />.</exception>
         private void Compose(IReadOnlyDictionary<string, object?> assignments, FilterTree? condition, string? refusalCode)
         {
             ArgumentNullException.ThrowIfNull(assignments);

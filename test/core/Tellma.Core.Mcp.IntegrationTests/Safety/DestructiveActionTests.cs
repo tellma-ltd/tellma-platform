@@ -15,10 +15,9 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
     ///     count: a preview runs nothing; the right token runs it once; a replay on the same instance
     ///     is refused as used, while the other instance over the same key ring accepts it once; a
     ///     token for other input is refused, and one past its lifetime is refused as expired; a client
-    ///     that can put a form to its user is asked within the call, a decline running nothing, or,
-    ///     when the server sees no form capability, given the preview and token, the path taken
-    ///     written to the test's output; and a preview is refused to a member without the action's
-    ///     grant.
+    ///     that declares form elicitation on its requests is asked within the call, a decline running
+    ///     nothing and an accept running it once, with no preview or token; and a preview is refused
+    ///     to a member without the action's grant.
     /// </summary>
     /// <param name="deployment">The deployment.</param>
     [Collection(McpSuite.Name)]
@@ -77,49 +76,22 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
         }
 
         [Fact]
-        public async Task A_client_that_can_show_a_form_is_asked_within_the_call_or_given_a_token_and_a_decline_runs_nothing()
+        public async Task A_client_that_declares_forms_is_asked_within_the_call_and_a_decline_runs_nothing()
         {
             List<string?> asked = [];
             string answer = "decline";
-            McpClientOptions options = new()
-            {
-                Capabilities = new ClientCapabilities { Elicitation = new ElicitationCapability { Form = new FormElicitationCapability() } },
-                Handlers = new McpClientHandlers
-                {
-                    ElicitationHandler = (request, _) =>
-                    {
-                        asked.Add(request?.Message);
-                        return ValueTask.FromResult(new ElicitResult { Action = answer });
-                    },
-                },
-            };
-            await using McpClient client = await deployment.ConnectAsync(options: options);
+            await using McpClient client = await deployment.ConnectAsync(options: McpCalls.AnsweringForms(asked, () => answer));
             int before = DrillRuns.Count;
 
-            // --- The first call: either the form is put to the user within the call, or, when the
-            // server sees no form capability on the request, a preview with a token comes back ---
+            // --- Declined: the form is put to the user within the call, once, and nothing runs. The
+            // server reads the capability from the request itself, as the stateless transport has no
+            // handshake, so no preview or token comes back ---
             CallToolResult first = await McpCalls.RawAsync(client, McpToolNames.Action, Drill("form"));
             string text = McpCalls.Text(first);
             Assert.True(first.IsError != true, text);
-            if (asked.Count == 0)
-            {
-                // The token path: a preview, nothing run, then the token runs the drill once.
-                TestContext.Current.TestOutputHelper?.WriteLine("Destructive action confirmation path: preview and token (the server saw no form capability).");
-                JsonObject preview = McpCalls.Json(text);
-                Assert.Equal("form", preview["input"]!["label"]!.GetValue<string>());
-                string token = preview["confirmation"]!.GetValue<string>();
-                Assert.Equal(before, DrillRuns.Count);
-                JsonObject ran = McpCalls.Json(await McpCalls.CallAsync(client, McpToolNames.Action, Drill("form", token)));
-                Assert.Equal("form", ran["result"]!["label"]!.GetValue<string>());
-                Assert.Equal(before + 1, DrillRuns.Count);
-                Assert.Empty(asked);
-                return;
-            }
-
-            // --- The form path, declined: the question asked once, nothing run ---
-            TestContext.Current.TestOutputHelper?.WriteLine("Destructive action confirmation path: form elicitation within the call.");
             Assert.Equal(["Run drill on `gl.Center`?"], asked);
             Assert.Contains("declined", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("confirmation", text, StringComparison.Ordinal);
             Assert.Equal(before, DrillRuns.Count);
 
             // --- Accepted: the drill runs once, within the same call ---

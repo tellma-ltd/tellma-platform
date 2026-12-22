@@ -36,11 +36,20 @@ namespace Tellma.Core.Mcp.Tools
         /// <summary>The <c>confirmation</c> argument's name.</summary>
         public const string ConfirmationArgument = "confirmation";
 
-        /// <summary>The problem code of a token refused for a destructive call, answered with a fresh preview.</summary>
+        /// <summary>
+        ///     The problem code of a refused token: for a destructive call, answered with a fresh
+        ///     preview; for any other, a token of another call, answered with nothing to confirm.
+        /// </summary>
         public const string ConfirmationInvalidCode = "confirmation-invalid";
 
         /// <summary>The key of the one form an elicitation asks for.</summary>
         public const string ElicitationKey = "confirm";
+
+        /// <summary>The instruction a token of another call carries, for a call that has no preview to answer instead.</summary>
+        public const string MismatchInstruction =
+            "Nothing has changed. This confirmation was given for a different call, so it does not cover this one. "
+            + "Send this call again without a confirmation, and show the user any warning it returns; "
+            + "or repeat the call the user confirmed, exactly as it was, with this confirmation.";
 
         /// <summary>The instruction a conflict carries.</summary>
         public const string ConflictInstruction = "Re-get the record, re-apply your change, and save again with the current modifiedAt.";
@@ -84,6 +93,28 @@ namespace Tellma.Core.Mcp.Tools
             }
 
             return check;
+        }
+
+        /// <summary>
+        ///     Judges the token a call that needs no preview came with, as <see cref="Check" /> does,
+        ///     and refuses the call when the token was issued for another one. The user agreed to the
+        ///     call the token names, so input changed since never runs on the strength of it, whether
+        ///     or not it would raise a warning of its own.
+        /// </summary>
+        /// <param name="services">The request's services.</param>
+        /// <param name="token">The token; null for none.</param>
+        /// <param name="binding">The call.</param>
+        /// <returns>
+        ///     The judgement, or null when the call came with no token. A token refused for any other
+        ///     reason confirms nothing: the call runs, and a warning it raises is answered afresh.
+        /// </returns>
+        /// <exception cref="McpProblemException">The token was issued for another call.</exception>
+        public static ConfirmationCheck? CheckSameCall(IServiceProvider services, string? token, ConfirmationBinding binding)
+        {
+            ConfirmationCheck? check = Check(services, token, binding);
+            return check is { Verdict: ConfirmationVerdict.Mismatch }
+                ? throw new McpProblemException(Invalid(check), [new("instruction", MismatchInstruction)])
+                : check;
         }
 
         /// <summary>
@@ -168,24 +199,38 @@ namespace Tellma.Core.Mcp.Tools
         {
             ArgumentNullException.ThrowIfNull(check);
             ArgumentNullException.ThrowIfNull(preview);
-            return new McpProblemException(
-                new ProblemDescription(StatusCodes.Status409Conflict, ConfirmationInvalidCode)
-                {
-                    Arguments = new Dictionary<string, object?>(StringComparer.Ordinal) { ["reason"] = check.Reason },
-                },
-                [new("preview", preview)],
-                McpToolOutcome.Confirm);
+            return new McpProblemException(Invalid(check), [new("preview", preview)], McpToolOutcome.Confirm);
         }
 
-        /// <summary>Whether a call's client can put a form to its user and be asked for it within the call.</summary>
+        /// <summary>The problem of a refused token, with why it was refused.</summary>
+        /// <param name="check">The judgement of the refused token.</param>
+        /// <returns>The problem.</returns>
+        private static ProblemDescription Invalid(ConfirmationCheck check)
+        {
+            return new ProblemDescription(StatusCodes.Status409Conflict, ConfirmationInvalidCode)
+            {
+                Arguments = new Dictionary<string, object?>(StringComparer.Ordinal) { ["reason"] = check.Reason },
+            };
+        }
+
+        /// <summary>
+        ///     Whether a call's client can put a form to its user and be asked for it within the call:
+        ///     the request itself declares form elicitation, and the call can carry an input request.
+        /// </summary>
         /// <param name="request">The protocol request.</param>
         /// <returns>True when it can.</returns>
         public static bool Elicits(RequestContext<CallToolRequestParams> request)
         {
             ArgumentNullException.ThrowIfNull(request);
+
+            // Spec 0016 decision 16, under the stateless transport (§11.1): a client declares its
+            // capabilities on each request's _meta, which the SDK reads into the request's message
+            // context. The server's own ClientCapabilities is the initialize handshake's, which a
+            // stateless server never has, so it is only the fallback of a handshake-era session.
+            ClientCapabilities? capabilities = request.JsonRpcRequest.Context?.ClientCapabilities ?? request.Server?.ClientCapabilities;
             return request.Server is McpServer server
                 && server.IsMrtrSupported
-                && server.ClientCapabilities?.Elicitation?.Form is not null;
+                && capabilities?.Elicitation?.Form is not null;
         }
 
         /// <summary>

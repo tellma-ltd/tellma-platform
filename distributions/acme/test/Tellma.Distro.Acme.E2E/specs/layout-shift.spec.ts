@@ -4,11 +4,12 @@
 // LICENSE file in the root directory of this source tree.
 
 import { type Page, type Route } from '@playwright/test';
-import { holdNetwork, signInAs, warmUp } from '@tellma/core-testing/e2e';
+import { fakeProblem, holdNetwork, signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, holdSegmentedChunks, holdSelectChunks, test } from '../support/acme';
 import { animationsFinished } from '../support/entity';
-import { describeShifts, recordShifts, settledShifts } from '../support/layout';
+import { DETAILS } from '../support/details';
+import { type AcmeShift, describeShifts, recordShifts, settledShifts } from '../support/layout';
 import {
   fakeCapture,
   isScreenshotUpload,
@@ -20,9 +21,9 @@ import {
 } from '../support/support';
 
 // Stable layout (spec 0024 §14): the skeleton a cold entry holds has the
-// page's final geometry, so the page replaces it with no layout shift; and
-// the support dialog keeps its geometry through its own work (spec 0026
-// §14).
+// page's final geometry, so the page replaces it with no layout shift, and
+// so does the error state of a read that fails; and the support dialog
+// keeps its geometry through its own work (spec 0026 §14).
 
 /**
  * How long a cold load with the worker blocked may take to show the page's
@@ -30,6 +31,26 @@ import {
  * hold's route, which a busy machine slows past an assertion's usual wait.
  */
 const COLD_LOAD_MS = 15_000;
+
+/**
+ * The shifts of a cold entry that are layout regressions. A cold identity
+ * may resize the content-sized session button and move the bell and tray
+ * horizontally; every other source, and any vertical movement, is one.
+ *
+ * @param shifts - The shifts the page reported.
+ * @returns The regressions among them.
+ */
+function unexpectedShifts(shifts: readonly AcmeShift[]): AcmeShift[] {
+  return shifts.filter((shift) => {
+    if (shift.sources.length === 0) return true;
+    return shift.sources.some((source) => {
+      if (!source.inSessionCluster) return true;
+      const before = source.previousRect.split(/[ ,x]/).map(Number);
+      const after = source.currentRect.split(/[ ,x]/).map(Number);
+      return before[1] !== after[1] || before[3] !== after[3];
+    });
+  });
+}
 
 test.describe('layout shift', () => {
   test('a cold entry keeps its page stable while the session fits its synced identity', async ({
@@ -49,18 +70,7 @@ test.describe('layout shift', () => {
     await hold.release();
     await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
 
-    const shifts = await settledShifts(page);
-    // A cold identity may resize the content-sized session button and move the bell and tray
-    // horizontally. Every other source, and any vertical movement, remains a layout regression.
-    const unexpected = shifts.filter((shift) => {
-      if (shift.sources.length === 0) return true;
-      return shift.sources.some((source) => {
-        if (!source.inSessionCluster) return true;
-        const before = source.previousRect.split(/[ ,x]/).map(Number);
-        const after = source.currentRect.split(/[ ,x]/).map(Number);
-        return before[1] !== after[1] || before[3] !== after[3];
-      });
-    });
+    const unexpected = unexpectedShifts(await settledShifts(page));
     expect(
       unexpected.map((shift) => shift.value),
       describeShifts(unexpected),
@@ -284,6 +294,27 @@ test.describe('layout shift', () => {
     ).toBeFocused();
   });
 
-  // An error state inside the content box needs a page whose read fails (specs 0030, 0031).
-  test.fixme('an error state replaces the skeleton with zero shift', async () => {});
+  test('an error state replaces the skeleton with zero shift', async ({ page, cast }) => {
+    await signInAs(page, cast.user);
+    // The shell and its fonts are on the device; the tenant's launch documents are not.
+    await warmUp(page, '/tenants');
+    // A record's read that fails: the server's error, which the page does not retry.
+    await fakeProblem(page, 'web/customers/get', { status: 500, code: 'internal-error' });
+    // Every layout shift of the next document, from its first frame on.
+    await recordShifts(page);
+    const hold = await holdNetwork(page);
+
+    await page.goto('/1/customers/1');
+    await expect(page.locator('tm-page-skeleton')).toBeVisible();
+    await hold.release();
+    await expect(page.locator(`${DETAILS.band} tm-error-state`)).toBeVisible({
+      timeout: COLD_LOAD_MS,
+    });
+
+    const unexpected = unexpectedShifts(await settledShifts(page));
+    expect(
+      unexpected.map((shift) => shift.value),
+      describeShifts(unexpected),
+    ).toEqual([]);
+  });
 });

@@ -118,12 +118,13 @@ function property(label: string, name: string, type: string, extra: Readonly<Rec
 }
 
 /**
- * The recorded entity model with Acme's invoice, its lines and its attachments.
+ * The recorded entity model with the GL module's center, which the lines
+ * name, and Acme's invoice, its lines and its attachments.
  *
  * @returns The Core chunk's summaries and the Entities chunk.
  */
 function invoiceModel(): { readonly summaries: readonly TmEntitySummary[]; readonly chunk: TmEntitiesChunk } {
-  const { summaries, chunk } = tmTestEntities();
+  const { summaries, chunk } = tmTestEntities({ gl: true });
   const entities = chunk.entities as unknown as Record<string, unknown>[];
   const customer = entities.find((entity) => entity['name'] === 'acme.Customer')!;
   const contact = entities.find((entity) => entity['name'] === 'acme.CustomerContact')!;
