@@ -80,8 +80,8 @@ import { TM_DETAILS_SCOPE, TmDetailsScope } from './tm-details-scope';
       overflow: auto;
     }
 
-    /* The field grid: 10 × 18 px gaps and the card's body padding; from sm, 24 px above and below and 32 px at
-       the sides, so a notice over the band's top never covers the first labels. Its columns stop widening at
+    /* The field grid: 10 × 18 px gaps and the card's body padding; from sm, more room around the fields: 24 px
+       above and below and 32 px at the sides. Its columns stop widening at
        the card's --tm-details-fields-max-width (960 px for both), so a wide monitor does not stretch a label from its value. */
     .tm-details-card__grid {
       display: grid;

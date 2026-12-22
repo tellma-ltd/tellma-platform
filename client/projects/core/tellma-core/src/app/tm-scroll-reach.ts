@@ -10,7 +10,7 @@
 // The shell's main and the details page's band both scroll, and each keeps
 // itself reachable through this.
 
-/** The elements the keyboard reaches with Tab, which make a scrolled region reachable through them. */
+/** The elements the keyboard reaches with Tab while they show, which make a scrolled region reachable through them. */
 const TABBABLE = [
   'a[href]',
   'area[href]',
@@ -29,7 +29,8 @@ const TABBABLE = [
 
 /**
  * Keeps a scrolling region reachable from the keyboard: a tab stop while it scrolls with nothing in it the
- * keyboard reaches, and otherwise at its resting tab index. It follows the region's size and its content.
+ * keyboard reaches, and otherwise at its resting tab index. It follows the region's size and its content, and
+ * counts no control that is hidden or inert.
  *
  * @param region - The scrolling region.
  * @param rest - The region's tab index while it needs none of its own: `-1` to stay a target that script and
@@ -40,7 +41,9 @@ export function tmScrollReach(region: HTMLElement, rest: -1 | null): () => void 
   // --- The tab index the region needs now ---
   const update = (): void => {
     const scrolls = region.scrollHeight > region.clientHeight || region.scrollWidth > region.clientWidth;
-    const next = scrolls && region.querySelector(TABBABLE) === null ? 0 : rest;
+    // A control kept in the page out of sight, such as in a section shown before this one, is no way in.
+    const reached = (control: Element): boolean => control.checkVisibility({ visibilityProperty: true }) && control.closest('[inert]') === null;
+    const next = scrolls && ![...region.querySelectorAll(TABBABLE)].some(reached) ? 0 : rest;
     if (next === null) {
       region.removeAttribute('tabindex');
     } else if (region.getAttribute('tabindex') !== String(next)) {
@@ -48,11 +51,11 @@ export function tmScrollReach(region: HTMLElement, rest: -1 | null): () => void 
     }
   };
 
-  // --- Re-read when the region resizes, or its content changes ---
+  // --- Re-read when the region resizes, or its content changes, shows or hides ---
   const resized = new ResizeObserver(update);
   resized.observe(region);
   const changed = new MutationObserver(update);
-  changed.observe(region, { childList: true, subtree: true });
+  changed.observe(region, { childList: true, subtree: true, attributeFilter: ['hidden', 'inert'] });
   update();
   return () => {
     resized.disconnect();

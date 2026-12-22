@@ -97,7 +97,7 @@ export interface TmLauncherSheetHost {
       <div class="tm-launcher__sheet-head">
         <label class="tm-launcher__field">
           <tm-icon [svg]="searchIcon" />
-          <input type="text" class="tm-launcher__sheet-input" autocomplete="off" spellcheck="false" dir="auto" [placeholder]="host.searchLabel()" [attr.aria-label]="host.searchLabel()" [value]="host.launcher.query()" [attr.aria-activedescendant]="host.activeId()" [attr.aria-controls]="host.listboxId" [attr.aria-describedby]="host.hintId" aria-autocomplete="list" aria-expanded="true" role="combobox" [attr.aria-keyshortcuts]="host.keyShortcuts" (input)="host.typed($event)" (keydown)="host.keydown($event)" (keyup)="host.keyup()" (compositionstart)="host.composing.set(true)" (compositionend)="host.compositionEnd()" />
+          <input type="text" class="tm-launcher__sheet-input" autocomplete="off" spellcheck="false" [placeholder]="host.searchLabel()" [attr.aria-label]="host.searchLabel()" [value]="host.launcher.query()" [attr.aria-activedescendant]="host.activeId()" [attr.aria-controls]="host.listboxId" [attr.aria-describedby]="host.hintId" aria-autocomplete="list" aria-expanded="true" role="combobox" [attr.aria-keyshortcuts]="host.keyShortcuts" (input)="host.typed($event)" (keydown)="host.keydown($event)" (keyup)="host.keyup()" (compositionstart)="host.composing.set(true)" (compositionend)="host.compositionEnd()" />
         </label>
         <button type="button" class="tm-launcher__close" [attr.cdkFocusInitial]="host.sheetFocus() === 'close' ? '' : null" [attr.aria-label]="host.text('close')" (click)="host.launcher.close('escape')">
           <tm-icon [svg]="closeIcon" />

@@ -66,7 +66,7 @@ function clampTo(value: number, max: number): number {
         [src]="imageUrl()"
         alt=""
         draggable="false"
-        [style.width.px]="displayWidth()"
+        [style.width.%]="displayWidth()"
         [style.transform]="imageTransform()"
       />
     </div>
@@ -113,7 +113,7 @@ export class ɵTmImageEditPane {
   /** Pixel dimensions of the image being fitted. */
   readonly naturalWidth = input.required<number>();
   readonly naturalHeight = input.required<number>();
-  /** The fixed viewport (the component box). */
+  /** The viewport (the component box), whose ratio the crop takes; the box may be drawn smaller. */
   readonly boxWidth = input.required<number>();
   readonly boxHeight = input.required<number>();
   /** Restores a previous fit (lossless re-edit); null starts at cover. */
@@ -194,14 +194,17 @@ export class ɵTmImageEditPane {
     return clampTo(raw, this.naturalHeight() - this.rectHeight());
   });
 
-  /** CSS px per source px at the current zoom. */
-  private readonly displayScale = computed(() => this.boxWidth() / this.rectWidth());
-
-  protected readonly displayWidth = computed(() => this.naturalWidth() * this.displayScale());
-  protected readonly imageTransform = computed(() => {
-    const scale = this.displayScale();
-    return `translate(${-this.rectX() * scale}px, ${-this.rectY() * scale}px)`;
-  });
+  /** The whole image's width in percent of the drawn box, so the crop holds at any drawn size. */
+  protected readonly displayWidth = computed(
+    () => 100 / (this.rectWidth() / this.naturalWidth()),
+  );
+  /** Pan of the image, in percent of its own drawn size, so the crop rect's origin lands on the box. */
+  protected readonly imageTransform = computed(
+    () =>
+      `translate(${-100 * (this.rectX() / this.naturalWidth())}%, ${
+        -100 * (this.rectY() / this.naturalHeight())
+      }%)`,
+  );
 
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private pinchDistance: number | null = null;
@@ -264,7 +267,9 @@ export class ɵTmImageEditPane {
       return;
     }
     if (this.dragging) {
-      const scale = untracked(this.displayScale);
+      // CSS px per source px, by the box as drawn, so the image follows the pointer.
+      const scale =
+        (event.currentTarget as HTMLElement).clientWidth / untracked(this.rectWidth);
       this.panBy(
         -(event.clientX - previous.x) / scale,
         -(event.clientY - previous.y) / scale,

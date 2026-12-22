@@ -22,9 +22,10 @@ import {
 /**
  * Search-as-you-type behaviour for a native `<input>`: the timing of the
  * `search` output, an undoable clear, and the search input's attributes
- * (`type="search"`, `dir="auto"`, `enterkeyhint="search"`). `tm-search-field`
- * is this directive in field chrome; put it on an input directly for
- * custom chrome, such as a launcher.
+ * (`type="search"`, `enterkeyhint="search"`). `tm-search-field` is this
+ * directive in field chrome; put it on an input directly for custom chrome,
+ * such as a launcher. The input takes the app's direction, whatever the
+ * language of the query.
  *
  * `value` updates on every input event, for instant feedback. `search`
  * emits the query on both edges of a burst of typing:
@@ -61,7 +62,6 @@ import {
   host: {
     class: 'tm-search',
     type: 'search',
-    dir: 'auto',
     enterkeyhint: 'search',
     autocomplete: 'off',
     '(input)': 'onInput($event)',

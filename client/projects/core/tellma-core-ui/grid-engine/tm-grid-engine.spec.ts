@@ -306,6 +306,101 @@ describe('TmGridEngine', () => {
     });
   });
 
+  describe('reconcileColumns', () => {
+    /** The default columns with one more before them. */
+    const LED = [{ key: 'z' }, { key: 'a' }, { key: 'b' }, { key: 'c' }];
+    /** The default columns. */
+    const ABC = [{ key: 'a' }, { key: 'b' }, { key: 'c' }];
+
+    it('keeps the active cell, the ranges and an open editor on their own columns, both ways', () => {
+      const h = makeEngine(makeRows(3));
+      h.engine.clickCell({ row: 0, col: 1 });
+      h.engine.dragTo({ row: 1, col: 2 });
+      h.engine.edit.openEdit({ row: 0, col: 1 }, 'edit');
+      for (const [columns, shift] of [
+        [LED, 1],
+        [ABC, 0],
+      ] as const) {
+        h.columnChange(columns);
+        expect(h.engine.nav.activeCell()).toEqual({ row: 0, col: 1 + shift });
+        expect(h.engine.selection.activeRange()).toEqual({
+          anchor: { row: 0, col: 1 + shift },
+          focus: { row: 1, col: 2 + shift },
+          kind: 'cells',
+        });
+        expect(h.engine.edit.session()?.cell).toEqual({ row: 0, col: 1 + shift });
+      }
+      h.columnChange(LED);
+      h.engine.edit.commitText('typed');
+      expect(h.rows()[0]).toMatchObject({ a: 'a1', b: 'typed', c: 'c1' });
+      expect(h.notices).toEqual([]);
+    });
+
+    it('follows a reorder, and leaves whole-row and whole-grid selections as they are', () => {
+      const h = makeEngine(makeRows(2));
+      h.engine.clickCell({ row: 0, col: 0 });
+      h.columnChange([{ key: 'c' }, { key: 'b' }, { key: 'a' }]);
+      expect(h.engine.nav.activeCell()).toEqual({ row: 0, col: 2 });
+      h.engine.selection.selectRows(1, 1, false);
+      h.columnChange(ABC);
+      expect(h.engine.selection.activeRect()).toEqual({ top: 1, bottom: 1, left: 0, right: 2 });
+      h.engine.selection.selectAll();
+      h.columnChange(LED);
+      expect(h.engine.selection.activeRect()).toEqual({ top: 0, bottom: 1, left: 0, right: 3 });
+    });
+
+    it('moves to the nearest column left when its own goes, dropping a range it held alone', () => {
+      const h = makeEngine(makeRows(2));
+      h.engine.clickCell({ row: 1, col: 1 });
+      h.engine.selection.selectCols(1, 1, false);
+      h.columnChange([{ key: 'a' }, { key: 'c' }]);
+      // The active cell takes the column that slid in, as one cell: the next
+      // column is never left selected whole.
+      expect(h.engine.nav.activeCell()).toEqual({ row: 1, col: 1 });
+      expect(h.engine.selection.ranges()).toEqual([
+        { anchor: { row: 1, col: 1 }, focus: { row: 1, col: 1 }, kind: 'cells' },
+      ]);
+      // A range that loses its last column keeps the ones it still has.
+      h.engine.clickCell({ row: 0, col: 0 });
+      h.engine.dragTo({ row: 0, col: 1 });
+      h.columnChange([{ key: 'a' }]);
+      expect(h.engine.selection.activeRect()).toEqual({ top: 0, bottom: 0, left: 0, right: 0 });
+      h.columnChange([]);
+      expect(h.engine.nav.activeCell()).toBeNull();
+    });
+
+    it('cancels an editor whose column goes, with a notice, and writes nothing', () => {
+      const h = makeEngine(makeRows(1));
+      h.engine.clickCell({ row: 0, col: 1 });
+      h.engine.edit.openEdit({ row: 0, col: 1 }, 'edit');
+      h.columnChange([{ key: 'a' }, { key: 'c' }]);
+      expect(h.engine.edit.session()).toBeNull();
+      expect(h.notices).toEqual([{ kind: 'editorCancelled', removed: 'column' }]);
+      expect(h.rows()).toEqual(makeRows(1));
+    });
+
+    it("keeps a Tab run's origin on its column, so Enter returns there", () => {
+      const h = makeEngine(makeRows(3));
+      h.engine.clickCell({ row: 0, col: 0 });
+      h.engine.nav.setActive(h.engine.nav.tab(false) as { row: number; col: number }, {
+        keepTabRun: true,
+      });
+      h.columnChange(LED);
+      expect(h.engine.nav.activeCell()).toEqual({ row: 0, col: 2 });
+      expect(h.engine.nav.enterTarget(false)).toEqual({ row: 1, col: 1 });
+    });
+
+    it('does nothing when no column moves, so nothing re-renders or re-announces', () => {
+      const h = makeEngine(makeRows(2));
+      h.engine.clickCell({ row: 0, col: 1 });
+      const ranges = h.engine.selection.ranges();
+      const active = h.engine.nav.activeCell();
+      h.columnChange([...ABC, { key: 'd' }]);
+      expect(h.engine.selection.ranges()).toBe(ranges);
+      expect(h.engine.nav.activeCell()).toBe(active);
+    });
+  });
+
   describe('dispose', () => {
     it('aborts outstanding paste resolutions and clears the pending marks', () => {
       const h = makeEngine(makeRows(2), {

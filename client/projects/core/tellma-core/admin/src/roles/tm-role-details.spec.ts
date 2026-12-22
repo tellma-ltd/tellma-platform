@@ -306,6 +306,18 @@ describe('the role page', () => {
   }
 
   /**
+   * The header of the permissions grid's active cell.
+   *
+   * @param rendered - The rendering.
+   * @returns The header's text.
+   */
+  function activeColumn(rendered: TmTestRendered): string | undefined {
+    const root: HTMLElement = rendered.fixture.nativeElement.querySelector('tm-role-permissions');
+    const col = root.querySelector('[role="gridcell"][tabindex="0"]')?.getAttribute('data-col');
+    return root.querySelector(`[data-tm-colhdr][data-col="${col}"]`)?.textContent?.trim();
+  }
+
+  /**
    * Undoes the permissions grid's last change with Mod+Z on its active cell.
    *
    * @param rendered - The rendering.
@@ -597,6 +609,37 @@ describe('the role page', () => {
       expect(await grid.getStatus(2)).toBeNull();
       // No row is marked, so the status column is not drawn.
       expect(await headers()).toEqual(['Core_Permission_Resource', 'Core_Permission_Action', 'Core_Permission_Filter', 'Core_Permission_Notes']);
+    });
+
+    it('keeps the active cell on its own column when the status column comes, and writes the next key there', async () => {
+      await start();
+      const rendered = await render(role({ permissions: (role()['permissions'] as TmJsonObject[]).slice(0, 2) }), { problems: [] });
+      await edit(rendered);
+      const cells = await (await rendered.loader.getHarness(TmPermissionsEditorHarness)).getGrid();
+      expect((await cells.getHeaderTexts())[0]!.trim()).toBe('Core_Permission_Resource');
+      // Action is the second column; clearing it marks the row, which draws the status column before it.
+      await cells.clickCell(0, 1);
+      await cells.pressKeys(TestKey.DELETE);
+      await tmSettle();
+      expect((await cells.getHeaderTexts())[0]!.trim()).toBe('Status');
+      expect(activeColumn(rendered)).toBe('Core_Permission_Action');
+      await paste(rendered, 'Create and edit');
+      expect(permissions(rendered)[0]).toEqual(expect.objectContaining({ resource: 'acme.Customer', action: 'Save', filter: 'CreatedById = me()' }));
+    });
+
+    it('keeps the active cell on its own column when the status column goes, and writes the next key there', async () => {
+      await start();
+      const rendered = await render();
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      const cells = await grid.getGrid();
+      // The last marked row is mended, so the status column before Resource goes.
+      await grid.pick(2, 'resource', 'Customers');
+      await tmSettle();
+      expect((await cells.getHeaderTexts())[0]!.trim()).toBe('Core_Permission_Resource');
+      expect(activeColumn(rendered)).toBe('Core_Permission_Resource');
+      await paste(rendered, 'Settings: General');
+      expect(permissions(rendered)[2]).toEqual(expect.objectContaining({ resource: 'core.Settings.General', action: 'Read' }));
     });
 
     it('counts a read once, not again when Edit then Cancel returns to view mode, nor when the tab renders again', async () => {

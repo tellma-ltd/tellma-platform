@@ -429,6 +429,52 @@ describe('tm-image', () => {
     expect(query<HTMLImageElement>(fixture, '.tm-image__crop-view img')!.style.transform).toBe(shown);
   });
 
+  it('crops alike in a box its page draws narrower: the image follows the pointer, and the fit keeps its ratio', async () => {
+    setupFetcher();
+    const fixture = TestBed.createComponent(Host);
+    const host = fixture.componentInstance;
+    host.size.set(200);
+    host.mode.set('edit');
+    await fixture.whenStable();
+    await until(fixture, () => query(fixture, '[data-tm-image-action="replace"]') !== null);
+    // A box asked for at 200 px, drawn at 100 px.
+    const box = query<HTMLElement>(fixture, 'tm-image')!;
+    box.style.setProperty('max-inline-size', '100px');
+    box.style.setProperty('block-size', 'auto', 'important');
+    await pickFile(fixture, await pngBlob(300, 100));
+
+    // The cover fit fills the drawn box: a third of the picture, 300 px of it across the 100 px box.
+    const surface = query<HTMLElement>(fixture, '.tm-image__crop')!;
+    const shown = (): DOMRect => query<HTMLElement>(fixture, '.tm-image__crop-img')!.getBoundingClientRect();
+    // Its height is known once the picture has loaded.
+    await until(fixture, () => shown().height > 0);
+    const start = shown();
+    expect([box.offsetWidth, box.offsetHeight]).toEqual([100, 100]);
+    expect(start.width).toBeCloseTo(300, 1);
+    expect(start.height).toBeCloseTo(100, 1);
+
+    // A 20 px drag moves the picture 20 px under the pointer.
+    surface.setPointerCapture = () => undefined;
+    const pointer = (type: string, clientX: number): PointerEvent =>
+      new PointerEvent(type, { pointerId: 1, clientX, clientY: 50, bubbles: true });
+    surface.dispatchEvent(pointer('pointerdown', 60));
+    surface.dispatchEvent(pointer('pointermove', 40));
+    surface.dispatchEvent(pointer('pointerup', 40));
+    await fixture.whenStable();
+    expect(shown().left - start.left).toBeCloseTo(-20, 1);
+
+    // The committed fit is what it is at full size, and the preview shows it where the pane did.
+    const fit = host.edits.at(-1)!.fit;
+    expect(fit.rect.x).toBeCloseTo(1 / 3 + 20 / 300, 4);
+    expect(fit.rect.width).toBeCloseTo(1 / 3, 4);
+    const committed = shown();
+    query<HTMLButtonElement>(fixture, '.tm-image__done')!.click();
+    await until(fixture, () => query(fixture, '.tm-image__crop-view') !== null);
+    const preview = query<HTMLElement>(fixture, '.tm-image__crop-view img')!.getBoundingClientRect();
+    expect(preview.left).toBeCloseTo(committed.left, 1);
+    expect(preview.width).toBeCloseTo(committed.width, 1);
+  });
+
   it('re-fitting an existing image fetches the ORIGINAL and emits blob: null', async () => {
     const control = setupFetcher();
     const fixture = TestBed.createComponent(Host);

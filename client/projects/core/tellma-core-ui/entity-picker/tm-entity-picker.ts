@@ -194,6 +194,10 @@ function isThenable<T>(
  * that keeps a code beside a name in another script in order. Every line,
  * and every part, is its own bidirectional run.
  *
+ * Bidi: the input takes the app's direction, as every text input does, so a
+ * picked label reads in edit mode as it does in view mode, from the start
+ * edge.
+ *
  * @tmGroup form-control
  * @tmA11yNotes Editable combobox with a listbox popup: DOM focus stays on
  *   the input while aria-activedescendant tracks the highlighted option
@@ -224,7 +228,6 @@ function isThenable<T>(
       class="tm-input tm-entity-picker__input"
       autocomplete="off"
       spellcheck="false"
-      dir="auto"
       [id]="controlId()"
       [class.tm-input--in-field]="!!formField || emits()"
       [expanded]="expanded()"

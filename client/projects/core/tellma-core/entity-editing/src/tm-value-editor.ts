@@ -154,6 +154,12 @@ function valueOf(property: TmEditedProperty): TmValueDescriptor {
       position: relative;
       max-inline-size: 100%;
     }
+    /* Where the image does not fit, it narrows with its ratio, so its buttons and the crop bar stay on screen. The
+       image sets its size inline, which the automatic height has to outrank. */
+    .tm-value-editor__image > tm-image {
+      max-inline-size: 100%;
+      block-size: auto !important;
+    }
     /* The ring over an image: out of the flow, so nothing under the field moves as an upload starts and ends, in the
        corner across from the image's own buttons, on a disc that sets it off from any picture. */
     .tm-value-editor__image > .tm-value-editor__ring {

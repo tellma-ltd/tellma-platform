@@ -17,7 +17,9 @@ import { tmRegisterAdminStrings } from '../tm-admin-strings';
 // dark theme. An empty signature shows the paper's box as an empty image
 // editor draws it, a subtle fill with the image glyph, so the tab keeps its
 // shape and reads the same in both modes. Edit mode keeps the kit's image
-// editor, in a box of the paper's size.
+// editor, in a box of the paper's size. Where 480 px do not fit, both modes
+// narrow the paper with its ratio; the field takes every column of its card,
+// so the paper has the card's whole width.
 
 /** The paper's size, which the editor's box takes too. */
 const PAPER = { width: 480, height: 220 } as const;
@@ -48,7 +50,7 @@ const SIGNATURE_KIND = 'user-signature';
       box-sizing: border-box;
       inline-size: 480px;
       max-inline-size: 100%;
-      block-size: 220px;
+      aspect-ratio: 480 / 220;
       border: var(--border-width) solid var(--border-default);
       border-radius: var(--radius-sm);
       background: var(--surface-paper);
@@ -72,7 +74,7 @@ const SIGNATURE_KIND = 'user-signature';
     }
   `,
   template: `
-    <tm-field [path]="path()" [labelKey]="labelKey()" [imageSize]="paper">
+    <tm-field [path]="path()" [labelKey]="labelKey()" [imageSize]="paper" [span]="2">
       <!-- View: the image on the paper, or the empty box with the image glyph -->
       <ng-template tmFieldView let-value>
         @if (srcOf(value); as src) {

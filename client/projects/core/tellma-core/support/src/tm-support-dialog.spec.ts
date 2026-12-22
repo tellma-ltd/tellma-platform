@@ -306,7 +306,7 @@ describe('TmSupportDialog', () => {
       const dialog = await openDialog(rig);
       const textarea = dialogElement().querySelector('textarea')!;
       expect(textarea.getAttribute('maxlength')).toBe('2000');
-      expect(textarea.getAttribute('dir')).toBe('auto');
+      expect(textarea.hasAttribute('dir')).toBe(false);
       await dialog.setMessage('x'.repeat(1799));
       expect(await dialog.getCounter()).toBeNull();
       await dialog.setMessage('x'.repeat(1800));

@@ -15,8 +15,8 @@
      bare input with no field around it falls back to the default step. */
   font-size: var(--tm-field-font-size, var(--field-font-size));
   color: var(--field-text);
-  /* Inherit the container's alignment: a bare field follows its dir="auto"
-     base direction (start), while a grid cell editor picks up the column's
+  /* Inherit the container's alignment: a bare field reads from the start
+     edge of the app's direction, while a grid cell editor picks up the column's
      alignment — so a number editor is right-aligned like its committed value,
      not left while editing then right after commit. */
   text-align: inherit;

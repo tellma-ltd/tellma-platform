@@ -168,7 +168,7 @@ export const TM_LOCALE_AR_STRINGS = {
       rowsDeleted: `تم حذف ${rowsCounted}{kept, plural, =0 {} one {؛ تعذر حذف صف واحد} two {؛ تعذر حذف صفين} few {؛ تعذر حذف # صفوف} many {؛ تعذر حذف # صفا} other {؛ تعذر حذف # صف}}`,
       rowsMoved: `تم نقل ${rowsCounted}`,
       moveRejected: 'يتعذر نقل الصف إلى داخل شجرته الفرعية',
-      editorCancelledRowRemoved: 'تم إلغاء التحرير — تمت إزالة الصف',
+      editorCancelled: 'تم إلغاء التحرير — تمت إزالة {removed, select, row {الصف} other {العمود}}',
       resolved:
         'تمت مطابقة {count, plural, zero {# تسمية} one {تسمية واحدة} two {تسميتين} few {# تسميات} many {# تسمية} other {# تسمية}}{errors, plural, =0 {} one {، واحدة لم تتطابق} two {، اثنتان لم تتطابقا} few {، # لم تتطابق} many {، # لم تتطابق} other {، # لم تتطابق}}',
       lazyLoadFailed: 'تعذر تحميل الصفوف الفرعية',

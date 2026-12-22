@@ -426,8 +426,8 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
 
     /* In the picker's modal: a flex item of the page's column, which the modal's body bounds, so the band's height is
        definite: a size container takes none from its content. The body has no padding, so the band's grey, its
-       padding and its rule run to the modal's edges as they run to the page's, and the status strip overlays the
-       band's padding, never a card's fields. */
+       padding and its rule run to the modal's edges as they run to the page's, and the status strip takes its own
+       row above the band. */
     .tm-details--picker {
       flex: 1 1 auto;
       block-size: auto;
@@ -756,7 +756,9 @@ export class TmDetailsFrame implements OnInit {
   /**
    * The entity's actions its declaration promotes to the toolbar, in the
    * declaration's order as the toolbar shows them, whose places the first
-   * frame holds until the record's actions load.
+   * frame holds until the record's actions load. An action whose `visible`
+   * judges the record is left out, as the loaded actions leave it out until
+   * the record arrives.
    */
   protected readonly promoted = computed(() => {
     if (this.settings()) {
@@ -764,7 +766,7 @@ export class TmDetailsFrame implements OnInit {
     }
     const { declaration, actions } = this.controller.descriptor();
     const entries = declaration['actions'];
-    const names = Array.isArray(entries) ? (entries as readonly TmEntityActionDeclaration<string>[]).filter((entry) => entry.button === true).map((entry) => entry.name) : [];
+    const names = Array.isArray(entries) ? (entries as readonly TmEntityActionDeclaration<string>[]).filter((entry) => entry.button === true && entry.visible === undefined).map((entry) => entry.name) : [];
     return names.flatMap((name) => actions.filter((action) => action.name === name));
   });
 

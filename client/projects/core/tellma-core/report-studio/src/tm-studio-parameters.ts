@@ -81,7 +81,7 @@ const DISPLAYS: Readonly<Partial<Record<string, readonly TmReportDisplay[]>>> = 
         <!-- The label in each content slot, the key as the placeholder. -->
         @for (slot of state.slots(); track slot.slot) {
           <tm-form-field [label]="slot.symbol === '' ? text('item.label') : text('item.labelSlot', { language: slot.symbol })" size="sm">
-            <input tmInput [dir]="slot.dir" [value]="labelOf(card.parameter, slot.suffix)" [placeholder]="card.name" (valueChange)="setLabel(card, slot.suffix, $event)" />
+            <input tmInput [value]="labelOf(card.parameter, slot.suffix)" [placeholder]="card.name" (valueChange)="setLabel(card, slot.suffix, $event)" />
           </tm-form-field>
         }
 

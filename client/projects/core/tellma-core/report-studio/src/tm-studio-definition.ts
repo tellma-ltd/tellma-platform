@@ -85,12 +85,12 @@ let nextId = 0;
       <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'general', heading: text('section.general') }" />
       @for (slot of state.slots(); track slot.slot) {
         <tm-form-field [label]="slotted('general.title', slot.symbol)" size="sm">
-          <input tmInput [attr.data-member]="'title' + slot.suffix" [dir]="slot.dir" [value]="member('title' + slot.suffix)" [placeholder]="state.defaultTitle()" [readonly]="!state.editable()" (valueChange)="state.setMember('title' + slot.suffix, $event)" />
+          <input tmInput [attr.data-member]="'title' + slot.suffix" [value]="member('title' + slot.suffix)" [placeholder]="state.defaultTitle()" [readonly]="!state.editable()" (valueChange)="state.setMember('title' + slot.suffix, $event)" />
         </tm-form-field>
       }
       @for (slot of state.slots(); track slot.slot) {
         <tm-form-field [label]="slotted('general.description', slot.symbol)" size="sm">
-          <textarea tmInput rows="2" [attr.data-member]="'description' + slot.suffix" [dir]="slot.dir" [value]="member('description' + slot.suffix)" [readonly]="!state.editable()" (valueChange)="state.setMember('description' + slot.suffix, $event)"></textarea>
+          <textarea tmInput rows="2" [attr.data-member]="'description' + slot.suffix" [value]="member('description' + slot.suffix)" [readonly]="!state.editable()" (valueChange)="state.setMember('description' + slot.suffix, $event)"></textarea>
         </tm-form-field>
       }
       <details class="tm-studio-definition__more">

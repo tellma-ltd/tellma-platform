@@ -40,6 +40,29 @@ describe('tmScrollReach', () => {
     stop();
   });
 
+  it.each(['hidden', 'inert'] as const)('counts no control in %s content, and follows the attribute as it comes and goes', async (attribute) => {
+    const text = document.createElement('div');
+    text.style.blockSize = '5000px';
+    const section = document.createElement('div');
+    section.innerHTML = '<a href="#there">Go</a>';
+    region.append(section, text);
+    const stop = tmScrollReach(region, null);
+    // The link is the keyboard's way in.
+    expect(region.hasAttribute('tabindex')).toBe(false);
+    section.toggleAttribute(attribute, true);
+    await vi.waitFor(() => expect(region.tabIndex, 'the region becomes a tab stop').toBe(0));
+    section.toggleAttribute(attribute, false);
+    await vi.waitFor(() => expect(region.hasAttribute('tabindex'), 'the region leaves the tab order').toBe(false));
+    stop();
+  });
+
+  it('counts no control its styles hide', () => {
+    region.innerHTML = '<div style="block-size: 5000px"><button type="button" style="visibility: hidden">Go</button></div>';
+    const stop = tmScrollReach(region, null);
+    expect(region.tabIndex).toBe(0);
+    stop();
+  });
+
   it('takes the region out of the tab order once it fits, and follows it no more once stopped', async () => {
     const text = document.createElement('div');
     text.style.blockSize = '5000px';

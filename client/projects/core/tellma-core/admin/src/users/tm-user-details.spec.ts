@@ -20,6 +20,7 @@ import { TmTabGroupHarness } from '@tellma/core-ui-testing';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
+import { TmMeProfileLayout } from '../me/tm-me-profile-layout';
 import { TmUserDetails, TmUserStateBadge } from './tm-user-details';
 
 // The user page over the recorded user model, its layout rendered in a fake
@@ -305,7 +306,8 @@ describe('the user page', () => {
       expect(paper.querySelector('tm-icon')).not.toBeNull();
       // The paper is 480 wide, or as wide as the tab allows on a narrower screen.
       const { width, height } = paper.getBoundingClientRect();
-      expect([width, height]).toEqual([Math.min(480, paper.parentElement!.clientWidth), 220]);
+      expect(width).toBe(Math.min(480, paper.parentElement!.clientWidth));
+      expect(height).toBeCloseTo((width * 220) / 480, 1);
     });
 
     it('draws a signature on its 480 by 220 paper, in its own tab, in the paper colour', async () => {
@@ -319,11 +321,81 @@ describe('the user page', () => {
         expect(box.querySelector('img')!.getAttribute('src')).toBe('/17/blobs/user-signature/31');
         expect(box.querySelector('img')!.getAttribute('alt')).toBe('Signature');
         const { width, height } = box.getBoundingClientRect();
-        expect([width, height]).toEqual([Math.min(480, box.parentElement!.clientWidth), 220]);
+        expect(width).toBe(Math.min(480, box.parentElement!.clientWidth));
+        expect(height).toBeCloseTo((width * 220) / 480, 1);
         expect(getComputedStyle(box).backgroundColor).toBe(paper);
       } finally {
         document.documentElement.style.removeProperty('--surface-paper');
       }
+    });
+
+    /** Picks a 300 by 100 picture in the signature's editor, as the file dialog hands it over, and waits for the crop pane. */
+    async function pickSignature(signature: HTMLElement): Promise<void> {
+      const canvas = new OffscreenCanvas(300, 100);
+      canvas.getContext('2d')!.fillRect(0, 0, 300, 100);
+      const files = new DataTransfer();
+      files.items.add(new File([await canvas.convertToBlob({ type: 'image/png' })], 'signature.png', { type: 'image/png' }));
+      const input = signature.querySelector<HTMLInputElement>('input[type="file"]')!;
+      input.files = files.files;
+      input.dispatchEvent(new Event('change'));
+      await tmSettleUntil(() => signature.querySelector('.tm-image__done') !== null, 'the crop pane opens');
+    }
+
+    /** Whether each control lies wholly inside a box, as a user needs to reach it. */
+    function reachable(controls: readonly Element[], box: HTMLElement): boolean[] {
+      const outer = box.getBoundingClientRect();
+      return controls.map((control) => {
+        const { left, right, width } = control.getBoundingClientRect();
+        return width > 0 && left >= outer.left && right <= outer.right;
+      });
+    }
+
+    for (const [viewport, dir] of [
+      [390, 'ltr'],
+      [390, 'rtl'],
+      [320, 'ltr'],
+      [320, 'rtl'],
+    ] as const) {
+      it(`keeps the signature's edit controls inside its tab at ${viewport} px, ${dir}`, async () => {
+        await start();
+        rig.api.respond('blobs/user-signature', () => ({ id: 61, kind: 'user-signature', contentType: 'image/png', size: '512' }));
+        const rendered = await render();
+        const page = rendered.fixture.nativeElement as HTMLElement;
+        page.style.inlineSize = `${viewport}px`;
+        page.dir = dir;
+        await (await rendered.loader.getHarness(TmTabGroupHarness)).selectTab('Signature');
+        await edit(rendered);
+        const signature = page.querySelector<HTMLElement>('tm-signature-field')!;
+        const panel = signature.closest<HTMLElement>('.tm-tab-group__panel')!;
+        const image = signature.querySelector<HTMLElement>('tm-image')!;
+
+        // The paper keeps its ratio as it narrows.
+        const { width, height } = image.getBoundingClientRect();
+        expect(width).toBeLessThanOrEqual(viewport);
+        expect(width / height).toBeCloseTo(480 / 220, 1);
+
+        // The crop bar's zoom and Done, then the three actions of a picked signature.
+        await pickSignature(signature);
+        expect(reachable([...signature.querySelectorAll('.tm-image__zoom, .tm-image__done')], panel)).toEqual([true, true]);
+        signature.querySelector<HTMLElement>('.tm-image__done')!.click();
+        await tmSettleUntil(() => signature.querySelectorAll('[data-tm-image-action]').length === 3, 'the actions show');
+        expect(reachable([...signature.querySelectorAll('[data-tm-image-action]')], panel)).toEqual([true, true, true]);
+      });
+    }
+
+    it("spans My settings' signature card, so the paper has room for its full size beside one-column fields", async () => {
+      await start();
+      const rendered = await render(user(), TmMeProfileLayout);
+      const page = rendered.fixture.nativeElement as HTMLElement;
+      page.style.inlineSize = '700px';
+      rendered.details.edit();
+      await tmSettleUntil(() => page.querySelector('tm-signature-field tm-image') !== null, 'the editor shows');
+      const { width, height } = page.querySelector('tm-signature-field tm-image')!.getBoundingClientRect();
+      expect([width, height]).toEqual([480, 220]);
+      // On a phone the editor stays inside the card.
+      page.style.inlineSize = '320px';
+      const card = page.querySelector<HTMLElement>('tm-signature-field')!.closest<HTMLElement>('tm-card')!;
+      expect(reachable([page.querySelector('tm-signature-field tm-image')!], card)).toEqual([true]);
     });
   });
 
@@ -439,6 +511,21 @@ describe('the user page', () => {
 
       await undo(rendered);
       expect(memberships(rendered)[0]).toMatchObject({ startsAt: null, endsAt: null });
+    });
+
+    it('changes nothing when a stored window is reopened and committed as it stands', async () => {
+      await start();
+      // The bounds as the server writes them: seven fraction digits, at the stored offset.
+      const window = { startsAt: '2026-11-25T11:00:00.0000000+00:00', endsAt: '2026-11-25T12:00:00.0000000+00:00' };
+      const rendered = await render(user({ roleMemberships: [{ id: 73, userId: 7, roleId: 3, ...window, notes: null }] }));
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmMembershipsHarness);
+
+      await grid.openPeriod(0);
+      expect(await (await grid.getWindowEditor()).getBounds()).toEqual({ starts: 'Date and time', ends: '1 hour' });
+      await commitPane(rendered);
+      expect(memberships(rendered)[0]).toMatchObject(window);
+      expect(rendered.record.dirty()).toBe(false);
     });
 
     it('reopens a stored window as its duration or as Custom, and Permanent clears both bounds', async () => {
@@ -869,9 +956,10 @@ describe('the user page', () => {
       });
       await openInvite([7]);
       await choose(inviteLabel());
-      // The alert shows once the error presenter's code has loaded.
-      await tmSettleUntil(() => modals().at(-1)!.querySelector('.tm-action-dialog__failure') !== null, 'the alert shows');
-      expect(modals().at(-1)!.querySelector('.tm-action-dialog__failure')?.textContent).toContain('Huda has already joined.');
+      // The alert shows once the error presenter's code has loaded, and its live region takes the text just after it is in the page.
+      const alert = (): string => modals().at(-1)!.querySelector('.tm-action-dialog__failure')?.textContent?.trim() ?? '';
+      await tmSettleUntil(() => alert() !== '', 'the alert shows');
+      expect(alert()).toContain('Huda has already joined.');
       expect(dialogText()).toContain('Invite Huda?');
       expect(telemetry('tm.admin.users.invite')).toEqual([{ count: '1', outcome: 'invalid' }]);
     });

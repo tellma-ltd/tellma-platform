@@ -7,7 +7,7 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { manualChangeDetection } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { type DeferBlockFixture, DeferBlockState, TestBed } from '@angular/core/testing';
+import { DeferBlockBehavior, type DeferBlockFixture, DeferBlockState, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import {
   type TmActionMetadata,
@@ -636,6 +636,23 @@ describe("the details page's record actions", () => {
       const menu = await page.openActions();
       const labels = (await Promise.all((await menu.getGroups()).map((group) => group.getItemLabels()))).flat();
       expect(labels).toContain('Archive');
+    });
+
+    it("hold no place, before the actions' code loads, for a promoted action the declaration's visible judges", async () => {
+      // Every deferred block holds its placeholder until a test renders it, so the actions' code never lands.
+      await start({
+        deferBlocks: DeferBlockBehavior.Manual,
+        actions: [
+          { name: 'set-credit-limit', button: true },
+          { name: 'archive', button: true, visible: () => true },
+        ],
+      });
+      await rig.router.navigateByUrl('/17/customers/5');
+      await tmSettleUntil(() => document.querySelector('.tm-details__promoted') !== null, 'the places are held');
+
+      expect(document.querySelector('tm-details-actions')).toBeNull();
+      const held = [...document.querySelectorAll<HTMLButtonElement>('.tm-details__promoted')];
+      expect(held.map((button) => [button.getAttribute('aria-label'), button.disabled])).toEqual([['Set credit limit', true]]);
     });
 
     it('disable every other record action while one write runs, and enable them once it ends', async () => {

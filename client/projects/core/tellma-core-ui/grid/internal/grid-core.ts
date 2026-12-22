@@ -486,6 +486,8 @@ interface ColumnInternal<T> extends ɵTmGridColumnVm {
 
 /** One rendered cell's view model. */
 export interface ɵTmGridCellVm {
+  /** The column's identity, which keeps the cell's element (and an editor in it) as columns come and go. */
+  readonly columnId: string;
   /** Data-column index. */
   readonly colIndex: number;
   /** `aria-colindex` (offset by the row-header column). */
@@ -1107,9 +1109,12 @@ export class ɵTmGridCore<T>
   /**
    * The cell whose popup pane shows read-only (F2 on a popup column's cell
    * the user cannot edit), or `null`. It has no editor session: nothing it
-   * shows commits.
+   * shows commits. The column is held by its identity, so the pane stays on
+   * its cell as other columns come and go.
    */
-  readonly popupViewSignal = signal<TmRowCol | null>(null);
+  readonly popupViewSignal = signal<{ readonly row: number; readonly columnId: string } | null>(
+    null,
+  );
   /** The read-only view asked for before the editing code arrived, opened when it does. */
   private pendingPopupView: TmRowCol | null = null;
   /** The editing cell's editor outlet, or `null` while none renders. */
@@ -1198,7 +1203,7 @@ export class ɵTmGridCore<T>
   /** Whether an async clipboard read was denied (degrades menu Paste, §8.5). */
   private readonly pasteReadDenied = signal(false);
   private readonly transientNoticeSignal = signal<string | null>(null);
-  private transientNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+  private transientNoticeTimer: ReturnType<typeof setTimeout> | undefined;
   /** The row `scrollToRow` flashes and its keyframes (`1` or `2`), or `null`. */
   private readonly flashRowId = signal<{ readonly id: TmRowId; readonly keyframes: 1 | 2 } | null>(
     null,
@@ -1216,11 +1221,11 @@ export class ɵTmGridCore<T>
    */
   private pressLongPressed = false;
   /** Debounces the checked-count announcement across toggle bursts. */
-  private checkedAnnounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private checkedAnnounceTimer: ReturnType<typeof setTimeout> | undefined;
   /** Kills superseded find-scan chains (re-query, rows change, destroy). */
   private findGeneration = 0;
   /** Debounces query keystrokes into one scan. */
-  private findDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private findDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   /** The find bar's input, while the bar is open (Mod+F re-focus target). */
   private findInput: HTMLElement | null = null;
 
@@ -2388,10 +2393,7 @@ export class ɵTmGridCore<T>
 
   /** Clears a running flash. */
   private endFlash(): void {
-    if (this.flashTimer !== undefined) {
-      clearTimeout(this.flashTimer);
-      this.flashTimer = undefined;
-    }
+    clearTimeout(this.flashTimer);
     if (untracked(this.flashRowId) !== null) {
       this.flashRowId.set(null);
     }
@@ -3126,7 +3128,10 @@ export class ɵTmGridCore<T>
       return true;
     }
     this.closePopupView({ refocus: false });
-    this.popupViewSignal.set(cell);
+    this.popupViewSignal.set({
+      row: cell.row,
+      columnId: untracked(this.columnsInternal)[cell.col].id,
+    });
     if (!editing.view(cell)) {
       this.popupViewSignal.set(null);
       return false;
@@ -3982,14 +3987,12 @@ export class ɵTmGridCore<T>
    * (a fresh notice restarts the clock; destroy clears the timer).
    */
   private showTransientNotice(key: string): void {
-    if (this.transientNoticeTimer !== null) {
-      clearTimeout(this.transientNoticeTimer);
-    }
+    clearTimeout(this.transientNoticeTimer);
     this.transientNoticeSignal.set(untracked(this.deps.translate(key)));
-    this.transientNoticeTimer = setTimeout(() => {
-      this.transientNoticeTimer = null;
-      this.transientNoticeSignal.set(null);
-    }, TRANSIENT_NOTICE_MS);
+    this.transientNoticeTimer = setTimeout(
+      () => this.transientNoticeSignal.set(null),
+      TRANSIENT_NOTICE_MS,
+    );
   }
 
   private createEngine(): TmGridEngine<T> {
@@ -4025,6 +4028,11 @@ export class ɵTmGridCore<T>
           // (nothing lands on the clipboard) — surface the reason visibly too.
           if (notice.kind === 'copyRefusedMisaligned') {
             this.showTransientNotice('grid.announce.copyRefused');
+          }
+          // The engine dropped the session with its row or column: the mounted
+          // editor goes too, and the focus it held returns to the active cell.
+          if (notice.kind === 'editorCancelled') {
+            this.cancelEditor({ refocus: true });
           }
           // A structural op reselects (the moved/inserted rows, a delete's
           // fallback cell); its spoken notice IS the event, so mute the coarse
@@ -4537,6 +4545,7 @@ export class ɵTmGridCore<T>
           }
         }
         return {
+          columnId: column.id,
           colIndex: column.index,
           ariaColIndex: column.ariaColIndex,
           text,
@@ -4552,10 +4561,15 @@ export class ɵTmGridCore<T>
           displayTemplate,
           displayCtx,
           editing:
+            // By the column's identity: a column that comes or goes renders
+            // once before the session's index follows it, and a render that
+            // moved the flag off this cell would destroy the editor in it.
             (session !== null &&
               session.cell.row === viewIndex &&
-              session.cell.col === column.index) ||
-            (popupView !== null && popupView.row === viewIndex && popupView.col === column.index),
+              session.columnId === column.id) ||
+            (popupView !== null &&
+              popupView.row === viewIndex &&
+              popupView.columnId === column.id),
           invalid,
           // The placeholder row included: its cells in readonly COLUMNS are
           // just as uneditable before materialization as after, and styling
@@ -5015,10 +5029,7 @@ export class ɵTmGridCore<T>
       this.activateFindMatch(match);
     }
     this.findGeneration += 1; // kills any in-flight scan
-    if (this.findDebounceTimer !== null) {
-      clearTimeout(this.findDebounceTimer);
-      this.findDebounceTimer = null;
-    }
+    clearTimeout(this.findDebounceTimer);
     this.findQuerySignal.set('');
     this.findMatchesSignal.set([]);
     this.findActiveIndexSignal.set(-1);
@@ -6203,6 +6214,18 @@ export class ɵTmGridCore<T>
   private setupEffects(): void {
     const injector = this.deps.injector;
 
+    // A column that comes, goes or moves: the active cell, the ranges and an
+    // open editor stay on their own columns. Created first, so a content
+    // switch in the same render persists the outgoing selection by its own
+    // columns, and the incoming one is not moved after it is restored.
+    effect(
+      () => {
+        this.engineColumns();
+        untracked(() => this.engine.reconcileColumns());
+      },
+      { injector },
+    );
+
     // Store registration + restore; content switches snapshot-out/load-in.
     effect(
       () => {
@@ -6354,7 +6377,9 @@ export class ɵTmGridCore<T>
         const active = this.engine.nav.activeCell();
         if (
           view !== null &&
-          (active === null || active.row !== view.row || active.col !== view.col)
+          (active === null ||
+            active.row !== view.row ||
+            this.columnsInternal()[active.col]?.id !== view.columnId)
         ) {
           untracked(() => this.closePopupView({ refocus: false }));
         }
@@ -6758,13 +6783,11 @@ export class ɵTmGridCore<T>
           if (first || !changed || !enabled) {
             return;
           }
-          if (this.checkedAnnounceTimer !== null) {
-            clearTimeout(this.checkedAnnounceTimer);
-          }
-          this.checkedAnnounceTimer = setTimeout(() => {
-            this.checkedAnnounceTimer = null;
-            this.announceCheckedCount();
-          }, CHECKED_ANNOUNCE_DEBOUNCE_MS);
+          clearTimeout(this.checkedAnnounceTimer);
+          this.checkedAnnounceTimer = setTimeout(
+            () => this.announceCheckedCount(),
+            CHECKED_ANNOUNCE_DEBOUNCE_MS,
+          );
         });
       },
       { injector },
@@ -6785,10 +6808,7 @@ export class ɵTmGridCore<T>
         this.engine.annotations.invalidCount();
         untracked(() => {
           this.findGeneration += 1;
-          if (this.findDebounceTimer !== null) {
-            clearTimeout(this.findDebounceTimer);
-            this.findDebounceTimer = null;
-          }
+          clearTimeout(this.findDebounceTimer);
           if (!open || query === '') {
             this.findMatchesSignal.set([]);
             this.findActiveIndexSignal.set(-1);
@@ -6796,10 +6816,10 @@ export class ɵTmGridCore<T>
             return;
           }
           const generation = this.findGeneration;
-          this.findDebounceTimer = setTimeout(() => {
-            this.findDebounceTimer = null;
-            this.runFindScan(query, generation);
-          }, FIND_DEBOUNCE_MS);
+          this.findDebounceTimer = setTimeout(
+            () => this.runFindScan(query, generation),
+            FIND_DEBOUNCE_MS,
+          );
         });
       },
       { injector },
@@ -6872,25 +6892,13 @@ export class ɵTmGridCore<T>
   private onDestroy(): void {
     this.destroyed = true;
     this.treeExpansion?.destroy(); // in-flight lazy child loads complete silently
-    if (this.flashTimer !== undefined) {
-      clearTimeout(this.flashTimer);
-      this.flashTimer = undefined;
-    }
+    clearTimeout(this.flashTimer);
     this.endDrag();
     this.warmupGeneration += 1; // kills any in-flight warm-up chain
     this.findGeneration += 1; // kills any in-flight find-scan chain
-    if (this.transientNoticeTimer !== null) {
-      clearTimeout(this.transientNoticeTimer);
-      this.transientNoticeTimer = null;
-    }
-    if (this.checkedAnnounceTimer !== null) {
-      clearTimeout(this.checkedAnnounceTimer);
-      this.checkedAnnounceTimer = null;
-    }
-    if (this.findDebounceTimer !== null) {
-      clearTimeout(this.findDebounceTimer);
-      this.findDebounceTimer = null;
-    }
+    clearTimeout(this.transientNoticeTimer);
+    clearTimeout(this.checkedAnnounceTimer);
+    clearTimeout(this.findDebounceTimer);
     // The editing code's load and its preload end here, with no report.
     this.endLoad?.();
     this.cancelPreload?.();

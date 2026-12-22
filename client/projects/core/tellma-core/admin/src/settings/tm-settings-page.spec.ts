@@ -396,6 +396,19 @@ describe('the settings page', () => {
     expect(document.querySelector<HTMLElement>('[data-tm-settings-section="general"]')!.checkVisibility()).toBe(false);
   });
 
+  it('gives the title focus on Edit when the shown section holds no field the user may edit and no other was visited', async () => {
+    await start([...grants(['General']), ...grants(['invoicing'], ['Read', 'Save'])]);
+    const harness = await open('/17/settings');
+    const button = document.querySelector<HTMLButtonElement>('.tm-details__edit')!;
+    button.focus();
+    await (await harness.getDetailsPage())!.click('edit');
+    await tmSettleUntil(() => context()?.details.mode() === 'edit', 'edit mode starts');
+    await tmSettle();
+
+    expect(await harness.getCurrentSection()).toBe('General');
+    expect(document.activeElement).toBe(document.querySelector('tm-settings-page [tmPageTitle]'));
+  });
+
   it("marks the section of a failed save's error, and its summary item leads to the field, in a section not visited yet too", async () => {
     await start(grants(['General', 'invoicing'], ['Read', 'Save']));
     const harness = await open('/17/settings/general');

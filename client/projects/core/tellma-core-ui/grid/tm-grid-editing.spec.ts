@@ -138,6 +138,48 @@ class LateFieldHost {
   readonly makeRow = (): Line => ({ id: 200, name: null, qty: null, active: false, unit: null });
 }
 
+/**
+ * A grid whose first column comes and goes, as a status column that is drawn
+ * only while some row has a status, and whose Unit column can go too.
+ */
+@Component({
+  imports: [TmGrid, TmGridColumn],
+  template: `
+    <tm-grid
+      gridId="column-set-grid"
+      [field]="f"
+      [rowId]="rowId"
+      [newRow]="makeRow"
+      style="block-size: 300px"
+    >
+      @if (flagged()) {
+        <tm-grid-column header="Flag" [value]="flag" [readonly]="true" [width]="40" />
+      }
+      <tm-grid-column key="name" header="Name" [width]="140" />
+      <tm-grid-column key="qty" type="number" header="Qty" [width]="100" />
+      @if (withUnit()) {
+        <tm-grid-column key="unit" header="Unit" [width]="100" />
+      }
+    </tm-grid>
+  `,
+})
+class ColumnSetHost {
+  /** The rows. */
+  readonly model = signal<Line[]>(makeLines());
+  /** The rows' form. */
+  readonly f = form(this.model);
+  /** Whether the leading column is there. */
+  readonly flagged = signal(false);
+  /** Whether the Unit column is there. */
+  readonly withUnit = signal(true);
+  /** The leading column's value. */
+  readonly flag = (row: Line): string => (row.id === 1 ? '!' : '');
+  /** A row's identity. */
+  readonly rowId = (row: Line): number => row.id;
+  /** A new row. */
+  readonly makeRow = (): Line => ({ id: 200, name: null, qty: null, active: false, unit: null });
+}
+
 /** A bare consumer control implementing TmCellEditor (DoD 14). */
 @Component({
   selector: 'tm-test-cell-editor',
@@ -276,6 +318,106 @@ beforeEach(() => {
 
 afterEach(() => {
   document.documentElement.style.removeProperty('--grid-status-icon-size');
+});
+
+describe('tm-grid (a column that comes and goes)', () => {
+  /** Renders the grid and activates the given cell of its first row with a press. */
+  async function open(col: number): Promise<{
+    fixture: ComponentFixture<ColumnSetHost>;
+    host: ColumnSetHost;
+    scroller: HTMLElement;
+  }> {
+    TestBed.configureTestingModule({ providers: [provideTellmaUi()] });
+    const fixture = TestBed.createComponent(ColumnSetHost);
+    await stable(fixture);
+    const scroller = (fixture.nativeElement as HTMLElement).querySelector(
+      '.tm-grid__scroller',
+    ) as HTMLElement;
+    pointerPress(cellAt(scroller, 0, col)!);
+    await stable(fixture);
+    return { fixture, host: fixture.componentInstance, scroller };
+  }
+
+  it('keeps the active cell, its focus and the next key on their column', async () => {
+    const { fixture, host, scroller } = await open(0);
+    host.flagged.set(true);
+    await stable(fixture);
+    expect(document.activeElement).toBe(cellAt(scroller, 0, 1));
+    expect(cellAt(scroller, 0, 1)!.textContent!.trim()).toBe('Alpha');
+    keydown(document.activeElement!, 'Delete');
+    await stable(fixture);
+    expect(host.model()[0]).toMatchObject({ id: 1, name: null, qty: 10, unit: null });
+
+    // The column goes again: the active cell is still the name's.
+    host.flagged.set(false);
+    await stable(fixture);
+    expect(document.activeElement).toBe(cellAt(scroller, 0, 0));
+    const input = (keydown(document.activeElement!, 'Z'), editorInput(scroller)!);
+    typeInto(input, 'Zeta');
+    keydown(input, 'Enter');
+    await stable(fixture);
+    expect(host.model()[0]).toMatchObject({ id: 1, name: 'Zeta', qty: 10, unit: null });
+  });
+
+  it('keeps an open editor, its focus and its text on their column, and commits there', async () => {
+    const { fixture, host, scroller } = await open(0);
+    keydown(document.activeElement!, 'N');
+    const input = editorInput(scroller)!;
+    typeInto(input, 'New');
+    for (const flagged of [true, false, true]) {
+      host.flagged.set(flagged);
+      await stable(fixture);
+      // The same editor, not a new one: the text, the caret and a dropdown survive.
+      expect(editorInput(scroller)).toBe(input);
+      expect(document.activeElement).toBe(input);
+      expect(input.closest('[data-tm-cell]')).toBe(cellAt(scroller, 0, flagged ? 1 : 0));
+    }
+    keydown(input, 'Tab');
+    await stable(fixture);
+    expect(host.model()[0]).toMatchObject({ id: 1, name: 'New', qty: 10, unit: null });
+    expect(document.activeElement).toBe(cellAt(scroller, 0, 2));
+  });
+
+  it('keeps a selected range on its columns', async () => {
+    const { fixture, host, scroller } = await open(0);
+    keydown(document.activeElement!, 'ArrowRight', { shiftKey: true });
+    await stable(fixture);
+    host.flagged.set(true);
+    await stable(fixture);
+    const selected = (): string[] =>
+      [...scroller.querySelectorAll('[data-tm-cell][aria-selected="true"]')].map(
+        (cell) => `${cell.getAttribute('data-row')},${cell.getAttribute('data-col')}`,
+      );
+    expect(selected()).toEqual(['0,1', '0,2']);
+    host.flagged.set(false);
+    await stable(fixture);
+    expect(selected()).toEqual(['0,0', '0,1']);
+  });
+
+  it('returns the focus to the grid when the edited row goes, with the editor cancelled', async () => {
+    const { fixture, host, scroller } = await open(0);
+    keydown(document.activeElement!, 'x');
+    host.model.update((lines) => lines.slice(1));
+    await stable(fixture);
+    expect(editorInput(scroller)).toBeNull();
+    expect(host.model().map((line) => line.name)).toEqual(['Beta', 'Gamma']);
+    expect(document.activeElement).toBe(cellAt(scroller, 0, 0));
+  });
+
+  it('cancels an editor whose own column goes, writes nothing and says so', async () => {
+    const { fixture, host, scroller } = await open(2);
+    keydown(document.activeElement!, 'x');
+    typeInto(editorInput(scroller)!, 'box');
+    host.withUnit.set(false);
+    await stable(fixture);
+    expect(editorInput(scroller)).toBeNull();
+    expect(host.model().map((line) => line.unit)).toEqual([null, 'kg', null]);
+    // The nearest column takes the active cell, and the grid keeps the focus.
+    expect(document.activeElement).toBe(cellAt(scroller, 0, 1));
+    await expect
+      .poll(() => document.querySelector('.cdk-live-announcer-element')?.textContent)
+      .toBe('Editing cancelled — the column was removed');
+  });
 });
 
 describe('tm-grid (editing)', () => {
@@ -2453,7 +2595,6 @@ describe('tm-grid entity columns (descriptions, label parts, display parts)', ()
       keydown(scroller, 'I');
       await stable(fixture);
       const input = scroller.querySelector<HTMLInputElement>('.tm-entity-picker__input')!;
-      expect(input.getAttribute('dir')).toBe('auto');
       typeInto(input, 'INV');
       await stable(fixture);
       const rows = optionRows();
@@ -2461,7 +2602,7 @@ describe('tm-grid entity columns (descriptions, label parts, display parts)', ()
       const optionRun = rows[0].querySelector('.tm-entity-picker__option-label > bdi')!;
       expect(optionRun.textContent).toBe('INV-0011 - نقد');
       // The dropdown row and the display cell agree: both take the label's
-      // own first-strong direction, as the picker's input does.
+      // own first-strong direction.
       expect(codeLeftOfName(cellRun)).toBe(true);
       expect(codeLeftOfName(optionRun)).toBe(true);
     } finally {

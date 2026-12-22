@@ -29,6 +29,19 @@ test.describe('axe floor', () => {
   }
 });
 
+for (const dir of ['ltr', 'rtl'] as const) {
+  test(`the query reads from the start edge of the ${dir} page, whatever its language`, async ({
+    page,
+  }) => {
+    await page.goto(storyUrl('search-field', { dir }));
+    const input = page.getByTestId('search-main').getByRole('searchbox');
+    for (const query of ['INV-1001', 'فاتورة 7']) {
+      await input.fill(query);
+      expect(await input.evaluate((el) => getComputedStyle(el).direction)).toBe(dir);
+    }
+  });
+}
+
 test('the clear button clears, emits and refocuses; Mod+Z brings the text back @cross-engine', async ({
   page,
 }) => {

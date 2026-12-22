@@ -37,12 +37,13 @@ describe('TmGridEditState', () => {
       expect(h.engine.edit.session()).toBeNull();
     });
 
-    it('success: the session carries cell, rowId, mode, and seed', () => {
+    it('success: the session carries cell, rowId, columnId, mode, and seed', () => {
       const h = makeEngine(makeRows(2));
       expect(h.engine.edit.openEdit({ row: 1, col: 1 }, 'enter', 'x')).toBe(true);
       expect(h.engine.edit.session()).toEqual({
         cell: { row: 1, col: 1 },
         rowId: 2,
+        columnId: 'b',
         mode: 'enter',
         seedText: 'x',
       });
@@ -448,7 +449,7 @@ describe('TmGridEditState', () => {
       const current = h.rows();
       h.externalChange([current[0], current[2]]);
       expect(h.engine.edit.session()).toBeNull();
-      expect(h.notices).toContainEqual({ kind: 'editorCancelledRowRemoved' });
+      expect(h.notices).toContainEqual({ kind: 'editorCancelled', removed: 'row' });
     });
   });
 });

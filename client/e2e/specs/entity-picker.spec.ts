@@ -964,6 +964,8 @@ test.describe('RTL & locale', () => {
     // Inline end in RTL is the PHYSICAL LEFT.
     expect(magnifierBox.x).toBeLessThan(inputBox.x);
     await field.fill('Al');
+    // Latin text reads from the page's start edge too: the input takes the page's direction.
+    expect(await field.evaluate((element) => getComputedStyle(element).direction)).toBe('rtl');
     await expect(options(page)).toHaveCount(2);
     await expect(
       page.locator('.cdk-overlay-connected-position-bounding-box'),

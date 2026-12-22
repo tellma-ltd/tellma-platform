@@ -388,7 +388,6 @@ function refusedScreenshot(error: unknown): boolean {
               #message
               tmInput
               rows="4"
-              dir="auto"
               [attr.maxlength]="messageMax"
               [readonly]="locked()"
               [(value)]="messageText"

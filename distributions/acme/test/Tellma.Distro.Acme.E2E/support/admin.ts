@@ -24,6 +24,8 @@ import { DETAILS, DETAILS_TEXT, openTenant } from './details';
 export interface AdminText {
   /** The users' Sign-in tab. */
   readonly signInTab: string;
+  /** The users' Signature tab. */
+  readonly signatureTab: string;
   /** The users' Access tab. */
   readonly accessTab: string;
   /** The title row's badge of a person never invited. */
@@ -70,6 +72,7 @@ export interface AdminText {
 export const ADMIN_TEXT: Readonly<Record<AcmeLanguage, AdminText>> = {
   en: {
     signInTab: 'Sign-in',
+    signatureTab: 'Signature',
     accessTab: 'Access',
     notInvited: 'Not invited',
     invited: 'Invited',
@@ -93,6 +96,7 @@ export const ADMIN_TEXT: Readonly<Record<AcmeLanguage, AdminText>> = {
   },
   ar: {
     signInTab: 'تسجيل الدخول',
+    signatureTab: 'التوقيع',
     accessTab: 'الصلاحيات',
     notInvited: 'لم تتم دعوته',
     invited: 'مدعو',

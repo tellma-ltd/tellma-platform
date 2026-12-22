@@ -24,6 +24,8 @@ export interface TmGridEditSession {
    * new-row placeholder (the row materializes only at commit).
    */
   readonly rowId: TmRowId | null;
+  /** The edited column's identity. */
+  readonly columnId: string;
   /**
    * `edit` (opened by Enter/F2/double-click: horizontal arrows move the
    * caret) or `enter` (opened by typing: horizontal arrows commit and
@@ -92,11 +94,13 @@ export class TmGridEditState<T = unknown> {
    */
   openEdit(cell: TmRowCol, mode: 'edit' | 'enter', seedText?: string): boolean {
     const model = this.options.model;
-    if (!model.isCellEditable(cell) || model.columnAt(cell.col)?.type === 'boolean') {
+    const column = model.columnAt(cell.col);
+    if (!model.isCellEditable(cell) || column.type === 'boolean') {
       return false;
     }
-    const rowId = model.isPlaceholder(cell.row) ? null : (model.rowAt(cell.row)?.id ?? null);
-    this.sessionSignal.set({ cell, rowId, mode, seedText });
+    // The placeholder row has no view, so its session has no row id.
+    const rowId = model.rowAt(cell.row)?.id ?? null;
+    this.sessionSignal.set({ cell, rowId, columnId: column.id, mode, seedText });
     return true;
   }
 
@@ -257,9 +261,10 @@ export class TmGridEditState<T = unknown> {
   }
 
   /**
-   * Re-points the open session at a new view position after the rows moved
-   * under it (external data changes) — the session's identity is its row
-   * id; the coordinate is derived.
+   * Re-points the open session at a new view position after the rows or the
+   * columns moved under it (external data changes, a column that comes or
+   * goes) — the session's identity is its row and column ids; the
+   * coordinate is derived.
    */
   relocateSession(cell: TmRowCol): void {
     const session = untracked(this.sessionSignal);

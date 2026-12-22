@@ -64,8 +64,6 @@ export interface ɵTmStudioSlot {
   readonly suffix: '' | '2' | '3';
   /** The language's symbol, such as `EN`; empty when the tenant has one language. */
   readonly symbol: string;
-  /** The language's direction. */
-  readonly dir: 'ltr' | 'rtl';
 }
 
 /** An option of the Root select. Internal. */
@@ -268,7 +266,6 @@ export class ɵTmStudioState {
         slot,
         suffix: slot === 1 ? '' : (String(slot) as '2' | '3'),
         symbol: shape === 1 ? '' : (languages[slot - 1]?.symbol ?? String(slot)),
-        dir: languages[slot - 1]?.isRightToLeft === true ? 'rtl' : 'ltr',
       }));
   });
 
