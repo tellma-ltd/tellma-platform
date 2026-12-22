@@ -386,6 +386,21 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-601 — The spec round is done; what it left open (2026-12-21)
+
+- **Done:** docs/specs/0002 to 0035 and ARCHITECTURE.md carry the register (all sections), the 74 round 3 rulings and the numbered names of PC-ML01. Every row is accounted for. The review checked every D-596 row and every older row: about 35 were wrong or incomplete and are fixed, and five requirements lost by accident are restored. New register rows from here on are applied by the batch's landing or by a short follow-up before the merge to `main`.
+- **Deviation from the cap:** the reviewer ran six short read-only checkers, so for about half an hour more than four agents were at work. They ran no builds.
+- **The status line:** specs no longer call themselves frozen. 0010 still amends 0001 to 0009, and a correction may be made in either.
+- **Rulings of the orchestrator:**
+  - Text direction: the entity picker, the search field, the launcher's inputs, the support message and a report's text parameter follow the app (round 3 item 1). Number and time fields keep `dir="auto"`, because they hold digits.
+  - Excel import: a column in a language the tenant lacks is ignored with a warning (0019 §8.2). The naming design's §3.8 gives way.
+  - `tenant-schema-behind` is answered to active members only (#116's ruling). PC-FB48 builds it, and 0011 §3.3 and 0012 §4.3 follow.
+  - A job row that a stopping host releases untouched does not count toward the interruption limit: nothing was attempted.
+  - Stored formats: every stored document whose shape PC-ML01 changes goes up one version; the specs follow its landing.
+  - `commit-unknown` keeps the client kind `unavailable`, without a retry.
+- **Left as worded:** 32 rules whose figure or name no ruling gives. The batch that builds one completes the sentence. The list is in the review report (scratchpad spec-round/review-report.md), with 11 places where code and text differ and no row decides.
+- **For Ahmad:** the line under the email preview (0032 §10.2), and #145 (global sign-out).
+
 ## D-600 — The next window: spec round, PC-HT03, the naming switch and more issues, 16 hours (2026-12-21)
 
 - **Ahmad, verbatim:** "As soon as you receive a message from @[Tellma platform-core human testing] letting you know that PC-HT03 is ready. Proceed with the following: 1. Update the specs, (include the the rulings in …\\.tmp\\round-3-design-changes.md), commit and push (start this first) 2. Pick up PC-HT03. 3. Pick up as much of the remaining work as can be completed in the next 16-hour window in parallel with the `Name1, Name2, Name3` item and PC-HT03, the 6-hour window is extended. Mark anything you pick up that's on GitHub `In Progress`, and `Close` it when it's merged to platform-core."
