@@ -7,7 +7,8 @@ import type { Page, Route } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
-import { DETAILS, enterEdit, field, firstRow, landed, openTenant } from '../support/details';
+import { DETAILS, enterEdit, field, firstRow, landed } from '../support/details';
+import { openReadingClient } from '../support/entity';
 import { settleRead } from '../support/search';
 
 // A page chunk that fails to load (spec 0024 §4.4, §11): with no newer
@@ -148,7 +149,9 @@ test.describe('a chunk that fails to load', () => {
     lang,
     text,
   }) => {
-    const client = await openTenant(page, cast.admin);
+    // The worker is blocked here, so the tenant opens cold, with no warm-up.
+    await signInAs(page, cast.admin);
+    const client = await openReadingClient(page, '/1');
     const [retail] = await firstRow(page, client, 'centers', 'Id', "Code = 'BU-RTL'");
     await page.goto(`/1/centers/${String(retail)}`);
     await landed(page);

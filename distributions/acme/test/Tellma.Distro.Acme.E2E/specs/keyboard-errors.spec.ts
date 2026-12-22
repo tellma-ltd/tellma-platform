@@ -34,14 +34,30 @@ import { openReadingClient } from '../support/entity';
 // Enter; the boot page is a landmark whose heading takes the focus; an
 // in-app navigation moves the focus to the new page's title; and the error
 // dialog of a failed save takes the focus on its primary button, closes
-// with Escape and gives the focus back to the button that saved.
+// with Escape and gives the focus back to the button that saved. The dialog
+// offers Try again only when the server said that nothing was saved; when
+// the save may have gone through, it offers Close alone.
 
-/** The server error dialog's title and primary button; an Arabic imperative takes either gender's form. */
-const SERVER_ERROR: Readonly<
-  Record<AcmeLanguage, { readonly title: string; readonly retry: string | RegExp }>
+/** A failed save's dialogs: their titles and buttons; an Arabic imperative takes either gender's form. */
+const SAVE_ERROR: Readonly<
+  Record<
+    AcmeLanguage,
+    {
+      /** The title when nothing was saved. */
+      readonly busy: string;
+      /** The title when the save may have gone through. */
+      readonly unknown: string;
+      /** Try again. */
+      readonly retry: string | RegExp;
+    }
+  >
 > = {
-  en: { title: 'Something went wrong', retry: 'Try again' },
-  ar: { title: 'حدث خطأ ما', retry: /^(?:حاول|حاولي) مرة أخرى$/u },
+  en: { busy: 'Acme is busy', unknown: "We couldn't confirm this", retry: 'Try again' },
+  ar: {
+    busy: 'Acme مشغول',
+    unknown: 'تعذّر علينا التأكد من ذلك',
+    retry: /^(?:حاول|حاولي) مرة أخرى$/u,
+  },
 };
 
 test.describe('keyboard and errors', () => {
@@ -131,20 +147,35 @@ test.describe('keyboard and errors', () => {
     await enterEdit(page);
     // A save with no change only leaves edit mode: an edit the server never sees gives it something to send.
     await field(page, 'Code').locator('input').fill(`${DETAILS_CUSTOMERS[lang].geometry}-K`);
-    await fakeProblem(page, 'web/customers/save', { status: 500, code: 'internal-error' });
+    const stop = await fakeProblem(page, 'web/customers/save', {
+      status: 503,
+      code: 'dependency-unavailable',
+    });
 
-    // --- Save from the keyboard: the server error dialog opens with the focus on Try again ---
+    // --- Save from the keyboard: nothing was saved, so the dialog opens with the focus on Try again ---
     const save = page.locator(DETAILS.save);
     await save.focus();
     await page.keyboard.press('Enter');
-    const words = SERVER_ERROR[lang];
-    const dialog = page.getByRole('alertdialog', { name: words.title, exact: true });
+    const words = SAVE_ERROR[lang];
+    const dialog = page.getByRole('alertdialog', { name: words.busy, exact: true });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: words.retry })).toBeFocused();
 
     // --- Escape closes it, and the focus is back on Save ---
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+    await expect(save).toBeFocused();
+    await stop();
+
+    // --- A save that may have gone through: no Try again, and the focus is on Close all the same ---
+    await fakeProblem(page, 'web/customers/save', { status: 500, code: 'internal-error' });
+    await page.keyboard.press('Enter');
+    const unknown = page.getByRole('alertdialog', { name: words.unknown, exact: true });
+    await expect(unknown).toBeVisible();
+    await expect(unknown.getByRole('button', { name: words.retry })).toHaveCount(0);
+    await expect(unknown.getByRole('button').last()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(unknown).toHaveCount(0);
     await expect(save).toBeFocused();
     // --- The edit is discarded, so no draft of it stays ---
     await page.locator(DETAILS.cancel).click();
