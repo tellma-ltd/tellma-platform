@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -1315,7 +1313,7 @@ and Jeddah (12) have the rest.
 
 | Leaf row | `sum(Amount)` | `sum(Amount, …'Corporate')` | `count(Amount)` |
 |---|---|---|---|
-| 10 | 2,000.0000 | 500.0000 | 1 |
+| 10 | 2,000.0000 | 500.0000 | 2 |
 | 11 | 30,000.0000 | 9,000.0000 | 4 |
 | 12 | 20,000.0000 | 4,000.0000 | 2 |
 
@@ -1324,12 +1322,13 @@ truncated as SQL Server truncates:
 
 | Row | Sales | Corporate share | Average line |
 |---|---|---|---|
-| Head office | 52,000.0000 | 13,500 / 52,000 = 0.259615 | 52,000 / 7 = 7,428.571428 |
-| — Head office (direct) | 2,000.0000 | 0.250000 | 2,000.000000 |
+| Head office | 52,000.0000 | 13,500 / 52,000 = 0.259615 | 52,000 / 8 = 6,500.000000 |
+| — Head office (direct) | 2,000.0000 | 0.250000 | 1,000.000000 |
 | — Riyadh | 30,000.0000 | 0.300000 | 7,500.000000 |
 | — Jeddah | 20,000.0000 | 0.200000 | 10,000.000000 |
 
-Averaging the children's shares would give 0.25, and averaging their averages would give 6,500.
+Averaging the children's shares would give 0.25, and averaging their averages would give
+6,166.67.
 With `having: "sum(Amount) >= 5000"`, leaf row 10 fails in SQL. Head office then has no phantom
 child, and both Head office and the total show 50,000.
 

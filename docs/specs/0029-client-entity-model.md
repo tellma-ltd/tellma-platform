@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -1515,7 +1513,7 @@ its Firefox and WebKit runs are nightly.
 - **Reference distribution.** Acme builds on spec 0018 §1.4's server composition and adds the
   `customers` declaration (§3). It brings a cacheable navigation, an enum, a decimal, an avatar, a
   child collection and `set-credit-limit`'s generated dialog. Tenant 1 (`en` + `ar`) exercises
-  twins and slot fallback. The e2e's restricted role holds a filtered `Read` on `gl.Center`.
+  numbered slots and their fallback. The e2e's restricted role holds a filtered `Read` on `gl.Center`.
 
 ## Decisions record
 

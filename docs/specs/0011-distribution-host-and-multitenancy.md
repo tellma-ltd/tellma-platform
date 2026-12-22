@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -20,7 +18,7 @@ tenant scope for background work, the distribution's own BFF session over the sh
 authority of spec 0003, the CSRF posture of the cookie-authenticated JSON surface, the provisioning
 seam and the migrator commands, and the distribution's information, health and admin surfaces.
 
-It builds on four frozen specs. Spec 0001 supplies the table types the catalog and the membership
+It builds on four earlier specs. Spec 0001 supplies the table types the catalog and the membership
 reconciliation ride on, and the `EXECUTE ON TYPE` grants the migrator emits. Spec 0003 fixes the
 distribution's role as a confidential relying party (BFF cookie, refresh-anchored liveness,
 back-channel logout by `sid`, the `401 insufficient_user_authentication` step-up challenge) and the
@@ -599,8 +597,8 @@ Built-in checks registered by this spec, each an `IStartupCheck` named `core.<ch
 the securables audit, natural-key backing, version-tag registry, language catalogue, calendar
 registry, blob kinds and handler keys. A sibling check sets `RequiresInfrastructure` when it reads
 configuration, options, the host environment or a store, as spec 0017's `blobs`, spec 0021's
-`notification-options` and `realtime-hosting`, spec 0022's `outbox.sender` and spec 0013's
-`core.time-zones` do; the others read the composition alone. A check that needs the catalog and
+`host.realtime-hosting`, spec 0022's `outbox.sender` and spec 0013's `core.time-zones` do; the
+others read the composition alone. A check that needs the catalog and
 finds it unreachable reports nothing: reachability is a readiness concern (§3.4), never a startup
 failure.
 

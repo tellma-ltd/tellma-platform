@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -25,7 +23,7 @@ every round trip, after spec 0012's schema guard, and bumped as the last stateme
 commit — by the batch executor of spec 0012, from declarations on entity classes, never by service
 code. A service author cannot forget to bump a tag because no service ever bumps one.
 
-The spec builds on the frozen engine and conventions: spec 0008 fixes `today()` as the current
+The spec builds on the existing engine and conventions: spec 0008 fixes `today()` as the current
 date in the tenant's zone and `TimeZone` as the backend zone name (spec 0008 §10.6, §13.1),
 reserves the calendar codes `'gc'`, `'uq'`, `'et'` (spec 0008 §10.4), and keys its caches on schema
 identity (spec 0008 §16); spec 0001 supplies the standalone table types and the reserved seed
@@ -98,7 +96,8 @@ spec 0014 as well — this spec supplies the cache primitive and the tags they v
 
 Contract blocks are C# sketches: names and shapes are normative; `using` directives, XML
 documentation, cancellation-token parameters (but for §3.1's cache loads), method bodies and
-accessibility details are omitted, so a block is never pasted into code. SQL statements are the exact shape to emit.
+accessibility details are omitted, so a block is never pasted into code. SQL statements are the exact
+shape to emit.
 
 | Project | What this spec adds | Dependency edges |
 |---|---|---|
@@ -951,7 +950,7 @@ public sealed record SettingKeyDescriptor(          // a key as the settings pag
     string LabelKey,                                // Setting_<key with '.' -> '_'>
     string? DescriptionKey);                        // Setting_<…>_Description, only when a neutral Strings resource of the composition declares it (§10.1)
 
-public sealed record SettingCategoryDescriptor(     // one settings tab
+public sealed record SettingCategoryDescriptor(     // one category of the settings page
     string Name,
     string Resource,                                // core.Settings.General for general, else core.Settings.<Name> (§5.5)
     int Order,                                      // the tab order
@@ -1237,7 +1236,7 @@ The stamps are per row, so two administrators editing different keys never confl
   from `details` (`EntryStamps`), or `null` when no row was read.
 - **Overwrite.** `Concurrency = Override` skips every stamp check.
 
-**Example —** Farah and Omar open the `gl` settings tab together. Farah saves
+**Example —** Farah and Omar open the `gl` settings category together. Farah saves
 `gl.posting.autoNumberOnPost` with its entry stamp; Omar then saves `gl.posting.defaultCenterId`
 with its own. Both succeed, because neither patch lists the other's key or a typed member.
 
@@ -2133,7 +2132,7 @@ suite.
   declared by two assemblies refused; `ServerStrings` entries absent; the emitted files are spec
   0024's to pin.
 - **Client metadata**: `SettingsClientAssetContributor` writes the four sections of §1.2 for a
-  composition with two categories, a grouped key and an enum key; categories in tab order, groups
+  composition with two categories, a grouped key and an enum key; categories in the page's order, groups
   per §5.3, `DescriptionKey` only where the resource exists; each language with its default
   region, offered regions and native digits.
 - **Labels**: every chain of §7.6, including navigations, collections and actions, and each

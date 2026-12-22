@@ -3,15 +3,14 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
-Specs 0001–0009 are implemented and frozen. Their text is the record of what shipped and is never
-edited. When a later design needs one of them to change, the change is written here as an
-amendment. This spec is the one home for those amendments.
+Specs 0001–0009 were implemented before the specs this one was written with. When that later design
+needs one of them to change, the change is written here as an amendment. This spec is the one home
+for those amendments. A later correction may be made in either place: in the amended spec's own text,
+or in the amendment.
 
 It has one part per target spec. Each part carries its own Testing, Definition of done, Decisions
 record and Review flags, so it is implemented and merged on its own:
@@ -128,8 +127,8 @@ Other specs that carry parts of this design:
 
 **Non-goals (explicitly out of scope)**
 
-- **Editing specs 0001–0009.** Their text stays as merged; an amendment here supersedes only the
-  section it names.
+- **Restating specs 0001–0009.** An amendment here supersedes only the section it names; the rest of
+  that spec stands.
 - **New library components** — spec 0023 owns them. This spec changes existing entry points,
   including promoting existing code into a new one (§D.1).
 - **How consumers use the seams** — each consumer spec owns its use; this spec names the consumer.
@@ -162,12 +161,12 @@ Other specs that carry parts of this design:
 Every amendment has a letter-dotted number: the part's letter, then its place in the part (§A.1 …
 §A.12, §B.1 …). Two citation forms appear:
 
-- **"0004 §8.2"** names a section of a frozen spec.
+- **"0004 §8.2"** names a section of an amended spec.
 - **"spec 0030 §6.2"** names a section of a designed spec.
 
 Each amendment opens with three labels in one short paragraph:
 
-- **Target** — the frozen spec's section that the amendment replaces or extends. Everything else
+- **Target** — the amended spec's section that the amendment replaces or extends. Everything else
   in that spec stands.
 - **Requested by** — the specs whose design needs it.
 - **Why** — the need, in a few words.
@@ -186,8 +185,8 @@ internal to its package.
 
 **Vocabulary**
 
-- **Frozen spec** — one of specs 0001–0009, implemented and never edited.
-- **Amendment** — one numbered change to a frozen spec.
+- **Amended spec** — one of specs 0001–0009, implemented before this one.
+- **Amendment** — one numbered change to an amended spec.
 - **Consumer** — a spec whose design needs an amendment.
 - **Entry point** — the primary `@tellma/core-ui` (written `.` in budget tables) or a secondary
   entry point such as `@tellma/core-ui/grid`.
@@ -5040,7 +5039,7 @@ Windows and Linux; none is nightly.
 ### Part F — Decisions record
 
 1. **One home for engine amendments: the data access layer's items live here, and spec 0012
-   §11.2 points here** — a frozen spec changes only through this spec (§F.1–§F.7, §F.16).
+   §11.2 points here** — every change to the engine is then read in one place (§F.1–§F.7, §F.16).
 2. **`QueryexLanguage.Version` stays 1** — no stored text changes meaning: each new form binds only
    under a host opt-in or a code 0008 reserved, §F.18 renames members, not language, and §F.22's
    removed ids name no stored text. A version 2 with dual compilation was the alternative (§F.0).

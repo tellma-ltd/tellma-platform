@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -1474,8 +1472,8 @@ user sees, and a copied value pastes into a spreadsheet, a document or a shell u
   isolating element, while the string API stays plain (spec 0029 §5).
 - **Where no markup reaches:**
   - an `<input>` or `<textarea>` value takes the app's direction, whatever its content, so a value
-    reads the same in edit mode as in view mode. A number input keeps `dir="auto"`, so its minus
-    sign stays at the left (spec 0002 §7);
+    reads the same in edit mode as in view mode (spec 0002 §7). A number or a time input keeps
+    `dir="auto"`, because it holds digits (spec 0005 §5, spec 0023 §6.4);
   - `<option>` text and a plain `title` are plain strings on an element with `dir="auto"`;
   - accessible names are plain, since screen readers read the logical order;
   - `document.title` is plain (§4.4).

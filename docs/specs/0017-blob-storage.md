@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -25,7 +23,7 @@ owner, who uploaded a file, or what content type to serve — and storage listin
 operation Azure lifecycle rules, Azurite and the file system all handle differently. Records hold
 only the reference.
 
-The spec builds on the frozen platform: table types (spec 0001) for the `IdList` parameter the
+The spec builds on the existing platform: table types (spec 0001) for the `IdList` parameter the
 sweep binds, the identity server's BFF cookie session (spec 0003 §4) under which the blob endpoints
 authenticate, the sandbox context of spec 0007 §3 (which blob stores never consult — writing to the
 platform's own storage is not an external side effect), and the Queryex engine (spec 0008) through

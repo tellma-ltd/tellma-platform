@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -19,7 +17,7 @@ jobs with explicit missed and overlap policies, the credentials model every job 
 linkage, the administrative surface, and the guard that keeps a restored backup from replaying a
 year of queued work.
 
-It builds on the frozen base:
+It builds on the existing base:
 
 - **Spec 0001's table types** carry the standalone row lists the statements bind.
 - **Spec 0003's session rules** govern nothing here directly, but they fix the identity model

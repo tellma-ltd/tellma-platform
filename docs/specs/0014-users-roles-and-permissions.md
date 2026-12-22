@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -23,7 +21,7 @@ hold; the in-transaction invariants that make a tenant lockout impossible; the d
 permissions a deployment invalidates; and the bootstrap that seeds the system user, the
 Administrator role and the first individual administrator.
 
-The design builds on three frozen specs. Spec 0001 gives every table its user-defined table type and
+The design builds on three earlier specs. Spec 0001 gives every table its user-defined table type and
 its reserved id band. Spec 0003 gives the distribution its callers: OIDC relying parties behind a
 BFF cookie, `sub` as the stable identity key, a bulk invite API that creates-or-gets an identity by
 email, and step-up as a `401 insufficient_user_authentication` challenge. Spec 0008 gives row-level

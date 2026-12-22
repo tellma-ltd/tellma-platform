@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -93,7 +91,7 @@ documentation comments, bodies and cancellation tokens are omitted.
 | Part | Holds | Loaded | Budget (gzip) |
 |---|---|---|---|
 | `@tellma/core` primary | the widget contracts; the `core.Dashboard` declaration's eager part and the four Core widget types (§12.1) | eager | 0.25 KB |
-| `@tellma/core/dashboards`, main module | the home page, the grid and tile, and the layout and binding functions | lazy route | 13 KB |
+| `@tellma/core/dashboards`, main module | the home page, the grid and tile, and the layout and binding functions | lazy route; its tile scheduler is a chunk of its own, loaded once a tile refreshes by itself (§11.1) | 13 KB; the scheduler 1 KB |
 | page chunk | `TmDashboardPage`, the parameter bar and present mode | through `tmDashboardPage()` (§12.1) | 15 KB |
 | report widget chunk | the `core.report` body (§9.1) | through that type's `component`, so a dashboard without a report widget never downloads it | 3.1 KB |
 | editor surface, four chunks | `TmDashboardEditor`; the gallery; the widget dialog; the dashboard settings dialog | the editor on Edit, prefetched on its hover and focus; each of the others on its first use, so entering Edit downloads only the editor | 25.5 KB in all: the editor 12.2, the gallery 3.05, the widget dialog 4.05, the settings dialog 6.2 |
@@ -104,8 +102,8 @@ documentation comments, bodies and cancellation tokens are omitted.
 - **Main module exports.** `TmHomeHost`, `TmHomePage`, `TmHomeGreeting`, `TM_HOME_WIDGETS`,
   `TmDashboardGrid`, `TmDashboardTile`, `injectTmWidget`, `TmWidgetContext`, `tmPackDashboard`,
   `tmDashboardModel`, `TmTileState`, `TmPlacement`, `tmBindWidgetArguments` and `tmDashboardPage`.
-- **Imports.** The main module imports the primary and `/attention` (`TmAssignmentList`,
-  `TmAttention`). The page chunk imports `/details`. The page and report widget chunks reach
+- **Imports.** The main module imports the primary, `/attention` (`TmAttention`) and
+  `/attention-rows` (`TmAssignmentList`, `TmAttentionText`). The page chunk imports `/details`. The page and report widget chunks reach
   `/reports` only through `import()`, which ng-packagr emits as its own file, and the share and
   transfer dialogs load from `/sharing` through the primary's `tmShareDialog` and
   `tmTransferDialog` (spec 0034 §1). The home route therefore never loads `/details`, `/entity`,

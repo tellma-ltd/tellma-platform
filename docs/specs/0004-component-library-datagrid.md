@@ -3,8 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 2 July 2026
 
-**Status:** Frozen **historical** record of the design and its reasoning at authoring time. It is not
-updated as the code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 

@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -17,7 +15,7 @@ POST-only surface, the request headers that carry language, calendar, zone and c
 the limits, and the Tellma Tenant MCP server with its eight generic tools and its resource-server
 authentication.
 
-It builds on the frozen specs it sits above. Spec 0008 supplies the query language whose text
+It builds on the specs it sits above. Spec 0008 supplies the query language whose text
 travels in request bodies and whose diagnostics become `400 query-invalid` problems; its parameter
 slots `today()`, `now()` and `TimeZone` are bound by the host under the rule this spec fixes (the
 tenant zone, never a header). Spec 0003 supplies the identity model: the distribution is an OIDC
@@ -868,9 +866,11 @@ exposed on MCP.
   0033 §11) alike — as `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` with
   `Content-Disposition: attachment; filename="<ascii>"; filename*=UTF-8''<utf8>` and no
   `Content-Length` (chunked); compression is off for the stream (§8.4). A synchronous request above
-  the thresholds of spec 0019 §2.3 fails with that spec's 413 or 422, whose message names the
-  `/start` route, and is never promoted to background. A custom export has no background path: its
-  413 names no `/start` route, and `reports/export/start` refuses its key (`400 bad-request`).
+  the thresholds of spec 0019 §2.3 fails with that spec's 413 or 422, and is never promoted to
+  background. An export's 413 names the `/start` route only when that route can take the request: a
+  child sheet above its cap names none, because the cap is the same on both routes. An import's 422
+  names no route. A custom export has no background path: its 413 names no `/start` route, and
+  `reports/export/start` refuses its key (`400 bad-request`).
   `export/start`, `export-for-import/start` and `import/start` take the request records of their
   synchronous routes, `import/start`'s adding `Atomic` (spec 0019's `StartImportRequest`), and
   return `JobAccepted(JobId, null)` for the exports and `JobAccepted(JobId, ImportId)` for

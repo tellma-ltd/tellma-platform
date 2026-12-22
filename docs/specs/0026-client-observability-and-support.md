@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -80,7 +78,7 @@ documentation comments, bodies and cancellation tokens are omitted.
 | `@tellma/core` primary, folders `observe/`, `requests/`, `context/`, `support/` | `TmTelemetry`, `TmErrorHandler`, `TmRequestLog`, `TmAppVersion`, `TmPageContexts`, `TmPageActions`, `provideTmPageScope`, `TmSupport`, `TM_HELP_ARTICLES` | eager; this spec's share 5.25 KB gzip (spec 0024 §12) |
 | `@tellma/core` primary, dynamic chunks | the telemetry pipeline with error capture and redaction (§3, §4); the load-metrics collector (§5.2) | at idle, after first render |
 | `@tellma/core/page-snapshot` | `tmSerializePageContext` (§9.6) | lazy, by its callers |
-| `@tellma/core/support` | `TmSupportDialog`, `TmScreenCapture`, `TM_DISPLAY_MEDIA`, `tmBuildSupportDump`, `TmDiagnosticsPanel` (`tm-diagnostics`), `TmSupportDumpSummary`, `TmSupportRequestDetails` | on demand, worker group `on-demand` (spec 0024 §5.3); ≤ 25 KB gzip |
+| `@tellma/core/support` | `TmSupportDialog`, `TmScreenCapture`, `TM_DISPLAY_MEDIA`, `tmBuildSupportDump`, `TmDiagnosticsPanel` (`tm-diagnostics`), `TmSupportDumpSummary`, `TmSupportRequestDetails` | on demand, worker group `on-demand` (spec 0024 §5.3); ≤ 15 KB gzip |
 | `@tellma/core-testing` | `TmFakeTelemetry` (records items, sends nothing), `tmFakeDisplayMedia()` (a canvas `captureStream`), `TmPageContextHarness` (reads the registry, invokes actions) | tests |
 | `@tellma/core-tools/eslint` | `tm/telemetry-names`: literal event names and action ids match §3.2 and §9.3 | lint |
 | `Tellma.Core.Abstractions.Api` | `ClientTelemetryBatch`, `ClientTelemetryItem`, `ClientTelemetryOptions`, `ClientTelemetryNames` | — |
@@ -1059,8 +1057,8 @@ The dialog has six states. Its notices are spec 0005's `tm-alert` (spec 0005 §1
   - administrators only: "Your administrators have been notified."
   - `providerAccess` only: "The {displayName} support team has been notified."
   - neither: "Quote it when you talk to support."
-- **Fields.** The message holds at most 2,000 characters, with `dir="auto"` and a counter from
-  1,800. View shows the dump as read-only LTR monospace JSON.
+- **Fields.** The message holds at most 2,000 characters, with a counter from 1,800. It takes the app's
+  direction, like every text input (spec 0002 §7). View shows the dump as read-only LTR monospace JSON.
 - **Keyboard and ARIA.** `role="dialog"` is labelled by the title, and focus starts in the message.
   Ctrl+Enter sends. Escape and Cancel abort an upload in flight, but a sent `submit` is awaited.
   Capture progress is announced politely.

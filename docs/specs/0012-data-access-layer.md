@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -17,7 +15,7 @@ update and delete statements, the tree statements), the id allocator, the Querye
 (the EF-model schema adapter, the materializer), the telemetry that makes the round-trip budget
 observable, and the analyzers that keep hand-written SQL and hard-coded ordinals out of the code.
 
-It builds on three frozen specs:
+It builds on three earlier specs:
 
 - **Spec 0001 — table types.** A class opts in with `[TableType]`; its UDTT is a row image
   addressed only through the model; every bulk list (`IdList`, `BigIdList`, `GuidList`,
@@ -2021,7 +2019,7 @@ from the settings load that rides the connect prologue (spec 0013) before its fi
 
 ### 11.2 Engine amendments
 
-Spec 0008 is frozen. The engine changes this spec relies on are spec 0010 Part F's:
+The engine changes this spec relies on amend spec 0008. They are spec 0010 Part F's:
 
 - key-set restrictions (§F.1), `level()` (§F.2) and the prologue/body split (§F.3);
 - paging slots (§F.4) and versioned leaves (§F.6);

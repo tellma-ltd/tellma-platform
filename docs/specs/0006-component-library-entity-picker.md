@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 30 July 2026
 
-**Status:** Frozen **historical** record of the design and its reasoning, revised once as the
-implementation landed so that it describes what shipped. It is not updated thereafter as the code or
-its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -188,7 +186,7 @@ place of the calendar button.
 
 - The input carries `role="combobox"` semantics via `ngCombobox` (`aria-expanded`,
   `aria-controls`, `aria-activedescendant` into the portaled listbox), `aria-autocomplete="list"`,
-  `dir="auto"`, and `autocomplete="off"`/`spellcheck="false"` so browser
+  and `autocomplete="off"`/`spellcheck="false"` so browser
   autofill and spellcheck never fight the dropdown. `aria-autocomplete` is asserted by the picker
   after render: aria derives it from the LIVE popup, so a closed picker would otherwise announce a
   combobox with no autocomplete — the opposite of what typing here does.
@@ -680,8 +678,8 @@ deliberate strengthenings:
 
 - All geometry is logical: the magnifier sits at the inline end, the panel positions flip via
   `Directionality`, option padding/ellipsis are logical, the check glyph mirrors position with
-  the layout. The input is `dir="auto"`; option rows inherit the ambient
-  direction and rely on the Unicode bidi algorithm for mixed-script labels.
+  the layout. The input takes the app's direction, like every text input (spec 0002 §7); option rows
+  inherit it too, and rely on the Unicode bidi algorithm for mixed-script labels.
 - New built-in strings, resolved through `TM_UI_TRANSLATE` with English in-package and Arabic in
   `@tellma/locale-ar`: the Create…, Edit…, and Advanced search… captions and default modal
   titles, the magnifier `aria-label`, "No results", "Search failed", the truncation hint, the ICU

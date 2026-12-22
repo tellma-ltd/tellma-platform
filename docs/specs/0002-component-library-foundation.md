@@ -3,9 +3,8 @@
 - **Author:** Ahmad Akra
 - **Date:** 29 June 2026
 
-**Status:** Frozen **historical** record of the design and its reasoning at authoring time. It is not
-updated as the code or its dependencies evolve. The research analysis that preceded it is superseded
-here.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided. The research
+analysis that preceded it is superseded here.
 
 **Departures from the research analysis's locked decisions** (superseded where they conflict):
 - **D12 → no Storybook.** `@storybook/angular` has no Angular 22 support, and running it on

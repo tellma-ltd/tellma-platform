@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 August 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -71,9 +69,8 @@ one implementation behind it.
   integration** — each arrives with its own spec, consuming this engine's public API.
 - **A client-side evaluator** — the monolith evaluated some expressions in TypeScript on the
   client; whether and how the platform does is a client-spec question.
-- **Non-Gregorian calendar codes** — the calendar-argument surface ships now, with `'gc'` alone
-  implemented; `'uq'` and `'et'` are reserved and their emission strategies recorded (§10.4), to
-  land with the Locale packs as additive registry changes.
+- **Non-Gregorian calendar codes** — this spec defines the calendar argument and `'gc'`; spec 0010
+  §F.11 and §F.19 define `'uq'` and `'et'`, as additive registry changes (§10.4).
 - **Multi-valued parameters** (`x in (@Centres)`) — deferred. Adding them later is additive:
   parameter types come from caller declarations, so stored expressions cannot change meaning when
   list declarations become possible.
@@ -1607,15 +1604,15 @@ backend's own default and is the other defensible reading, which is why the choi
 and by a corpus row rather than left to the emit template.
 
 `cal` is `String`, `LiteralOnly`, `MemberOf(CalendarCodes)` — a compile-time selector that chooses
-an emit template. **This version implements `'gc'` (Gregorian, the default) only**; `'uq'`
-(Umm al-Qura) and `'et'` (Ethiopian) are reserved codes that today produce QX3101.
+an emit template. **This spec defines `'gc'` (Gregorian, the default).** Spec 0010 defines the other
+two, and the language surface does not change with them:
 
-The reserved codes land with the Locale packs as additive registry changes, and their emission
-strategies are recorded here so the language surface is known not to change: `'et'` is
-algorithmic and emits as inline date arithmetic; `'uq'` is table-based (no closed formula exists)
-and emits lookups against a host-provided Hijri month-map table named through the schema contract,
-seeded from .NET's Umm al-Qura data — with `Nullable` results, since dates outside the mapped
-range have no answer.
+- `'et'` (Ethiopian, spec 0010 §F.19) is accepted under every schema. It is algorithmic and emits as
+  inline date arithmetic.
+- `'uq'` (Umm al-Qura, spec 0010 §F.11) is accepted when the schema maps its months; on a schema
+  without the map it is QX3101. It is table-based (no closed formula exists) and emits lookups
+  against a host-provided Hijri month-map table named through the schema contract, seeded from .NET's
+  Umm al-Qura data — with `Nullable` results, since dates outside the mapped range have no answer.
 
 `startOfWeek`, like `weekday`, takes no calendar — the seven-day cycle is universal — while
 `week` takes one because week *numbering* restarts with the calendar's year. An ISO week belongs
@@ -2812,9 +2809,9 @@ The load-bearing decisions, where not already evident above:
 13. **String predicates match literally via metacharacter-free emission** — `CHARINDEX`-style
     templates rather than `LIKE` with escaping, so computed patterns need no in-SQL rewriting —
     a deliberate trade of `startsWith` prefix seeks for immunity to escaping defects (§10.9).
-14. **Calendar codes are compile-time selectors; v1 implements `'gc'`** — `'uq'` and `'et'` are
-    reserved with their emission strategies recorded (inline arithmetic; host-provided month
-    map), landing with the Locale packs as additive registry changes (§10.4).
+14. **Calendar codes are compile-time selectors** — `'gc'` here, and `'uq'` (a host-provided month
+    map) and `'et'` (inline arithmetic) in spec 0010 §F.11 and §F.19, as additive registry changes
+    that leave the language surface as it is (§10.4).
 15. **`local` gates calendar operations on `DateTimeOffset`** — the zone question becomes a
     compile error with a named fix instead of a row-by-row wrong answer; IANA ids in the
     language, resolved to backend zone names at compile time (§10.3).

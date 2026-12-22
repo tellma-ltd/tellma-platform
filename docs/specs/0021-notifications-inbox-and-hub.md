@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -36,7 +34,7 @@ the server. Publishers never see SignalR: they call `IClientEventPublisher`, whi
 post-commit hook the notifier uses, so an event is never observed for a transaction that did not
 commit.
 
-The design rests on the frozen specs and the sibling specs written with it. Spec 0012's `IDataBatch`
+The design rests on the earlier specs and the sibling specs written with it. Spec 0012's `IDataBatch`
 is the only way any statement here reaches SQL Server: a notification insert is a fixed-text
 statement appended to the caller's persist batch, so notifying a hundred recipients costs zero
 additional round trips, and its ids are taken inside the statement rather than from the allocator's

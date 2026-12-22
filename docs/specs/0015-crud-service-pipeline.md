@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -28,7 +26,7 @@ The pipeline consumes:
 - **Spec 0013:** the version tags.
 - **Spec 0011:** the request context and feature composition.
 - **Spec 0016:** the wire records.
-- **Spec 0008's frozen engine.** Every user- or permission-authored expression compiles through
+- **Spec 0008's engine.** Every user- or permission-authored expression compiles through
   `QueryexEngine.CompileQuery` (spec 0008 §2). Row-level security composes as a `FilterTree`
   (spec 0008 §2.3). Several compiled queries and model-emitted statements concatenate into one
   command through `BatchOrdinal` (spec 0008 §13.1).

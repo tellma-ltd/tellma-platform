@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -254,7 +252,7 @@ Its actions, extras, reports, data and settings:
   invoices and assignments (§6.3).
 - **Settings.** `AcmeSettings` declares the keys below (spec 0013 §5.3). `Strings.resx` and
   `Strings.ar.resx` carry their labels and descriptions, the `Acme_Settings_*` keys of the
-  invoicing tab (spec 0032 §7.5), and the labels of every entity, member and action (spec 0013
+  invoicing category (spec 0032 §7.5), and the labels of every entity, member and action (spec 0013
   §10.1).
 
 | Setting key | Type | Default | Category | Visibility |

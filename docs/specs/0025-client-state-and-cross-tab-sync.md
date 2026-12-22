@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -96,7 +94,7 @@ documentation comments, bodies and cancellation tokens are omitted.
   then.
 - **`@tellma/core/page-names` (lazy, platform-internal).** `ɵtmPageNames`, the names recents and
   pins show in the active language (§13).
-- **`@tellma/core/realtime` (lazy, leader tab only).** Same package, 18 KB gzip with the library.
+- **`@tellma/core/realtime` (lazy, leader tab only).** Same package, 16 KB gzip with the library.
   It holds `tmCreateHub` over `@microsoft/signalr`, which is pinned to the server's ASP.NET Core
   major and imported nowhere else. It is platform-internal, and its API golden says so.
 - **Server.** `ClientSyncService` in `Tellma.Core`, namespace `Tellma.Core.Client`, with its records

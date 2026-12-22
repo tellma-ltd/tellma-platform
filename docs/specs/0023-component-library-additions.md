@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -106,7 +104,7 @@ the platform owner's explicit decision.
 | `counter` | `TmCounter` (`tm-counter`), `TmCounterPlacement`, `TmCounterTone` | — | indicator | 1.5 | `TmCounterHarness` |
 | `badge` | `TmBadge` (`tm-badge`), `TmBadgeTone`; re-exports `counter` | `icon`, `counter` | indicator | 1.25 | — |
 | `initials` | `tmInitials`, `tmAvatarTone` | — | — | 0.5 | — |
-| `avatar` | `TmAvatar` (`tm-avatar`), `TmAvatarSize`; re-exports `initials` | `image`, `icon`, `initials` | media | 2 | `TmAvatarHarness` |
+| `avatar` | `TmAvatar` (`tm-avatar`), `TmAvatarSize`; re-exports `initials` | `image`, `icon`, `initials` | media | 1.9 | `TmAvatarHarness` |
 | `chip` | `TmChip` (`tm-chip`), `TmChipSet` (`tm-chip-set`) | `icon`, `badge`, `tooltip` | indicator | 5.29 | `TmChipHarness`, `TmChipSetHarness` |
 | `progress-ring` | `TmProgressRing` (`tm-progress-ring`) | — | indicator | 1.5 | — |
 | `progress` | `TmProgressBar` (`tm-progress-bar`); re-exports `progress-ring` | `progress-ring` | indicator | 2 | `TmProgressBarHarness` |
@@ -116,18 +114,18 @@ the platform owner's explicit decision.
 | `banner` | `TmBannerBar` (`tm-banner-bar`) | `icon` | indicator | 2.28 | `TmBannerBarHarness` |
 | `empty-state` | `TmEmptyState` (`tm-empty-state`) | `icon` | indicator | 1.23 | `TmEmptyStateHarness` |
 | `busy-overlay` | `TmBusyOverlay` | `spinner` | overlay | 2.53 | `TmBusyOverlayHarness` |
-| `confirm` | `TmConfirm`, `TmConfirmOptions`, `TmConfirmChoice` | `modal`, `button`, `icon` | overlay | 2 | `TmConfirmHarness` |
+| `confirm` | `TmConfirm`, `TmConfirmOptions`, `TmConfirmChoice` | `modal`, `button`, `icon` | overlay | 1.99 | `TmConfirmHarness` |
 | `error-dialog` | `TmErrorDialog`, `TmErrorDialogOptions`, `TmErrorDialogAction`, `TmErrorDialogButton` | `modal`, `button`, `copy`, `icon`, `description-list` | overlay | 3.89 | `TmErrorDialogHarness` |
 | `radio` | `TmRadioGroup` (`tm-radio-group`), `TmRadio` (`tm-radio`) | — | form-control | 3.3 | `TmRadioGroupHarness`, `TmRadioHarness` |
 | `segmented` | `TmSegmented` (`tm-segmented`), `TmSegment` (`tm-segment`) | `icon`, `tooltip` | form-control | 3.61 | `TmSegmentedHarness` |
 | `switch` | `TmSwitch` (`tm-switch`) | `tooltip` | form-control | 2.88 | `TmSwitchHarness` |
 | `search-input` | `TmSearch` (`input[tmSearch]`) | — | form-control | 1.2 | — |
-| `search-field` | `TmSearchField` (`tm-search-field`) | `form-field`, `input`, `icon`, `search-input` | form-control | 2 | `TmSearchFieldHarness` |
+| `search-field` | `TmSearchField` (`tm-search-field`) | `form-field`, `input`, `icon`, `search-input` | form-control | 1.75 | `TmSearchFieldHarness` |
 | `date-range` | `TmDateRange` (`tm-date-range`), `TmDateRangeValue`, `tmDateRangeOrder` | `date-picker`, `form-field` | form-control | 2.3 | `TmDateRangeHarness` |
 | `date-time` | `TmTimeField` (`tm-time-field`), `TmDateTimeField` (`tm-date-time-field`) | `date-picker`, `form-field`, `l10n` | form-control | 5.23 | `TmTimeFieldHarness`, `TmDateTimeFieldHarness` |
 | `card` | `TmCard` (`tm-card`) | `counter`, `icon` | layout | 2.8 | `TmCardHarness` |
 | `page-header` | `TmPageHeader` (`tm-page-header`) | `icon` | layout | 1.39 | — |
-| `description-list` | `TmDescriptionList` (`dl[tmDescriptionList]`) | — | layout | 1 | — |
+| `description-list` | `TmDescriptionList` (`dl[tmDescriptionList]`) | — | layout | 0.78 | — |
 | `splitter` | `TmSplitter` (`tm-splitter`), `TmSplitterPane` (`[tmSplitterPane]`) | — | layout | 3.03 | `TmSplitterHarness` |
 | `pager` | `TmPager` (`tm-pager`) | `button`, `icon`, `select` | collection | 4.2 | `TmPagerHarness` |
 | `tree` | `TmTree` (`tm-tree`), `TmTreeNode` (`ng-template[tmTreeNode]`), `TmTreeNodeState` | `icon`, `drag-drop`, `spinner` | collection | 5.09 | `TmTreeHarness`, `TmTreeNodeHarness` |
@@ -881,7 +879,8 @@ declare class TmSearchField {                         // tm-search-field: tm-for
   clears the text, emits and refocuses the input.
 - **Clearing is undoable.** The clear button and Escape clear through an edit, selecting the text
   and running `document.execCommand('delete')`, so Mod+Z brings the text back as one undo step.
-- **The input** is `type="search"` (native cancel hidden), `dir="auto"`, `enterkeyhint="search"`.
+- **The input** is `type="search"` (native cancel hidden), `enterkeyhint="search"`. It takes the
+  app's direction, like every text input (spec 0002 §7).
 
 **Example —** the customers search box: `<tm-search-field [(value)]="q" (search)="query.set($event)"
 [ariaLabel]="t('Search customers')" />`. Farah types "jed", 30 ms per key:
@@ -938,7 +937,8 @@ declare class TmDateTimeField {                       // tm-date-time-field: For
 
 - **Time text.** The field shows the locale's hour cycle and digits, formatted by `tmFormatTime`
   over a fixed UTC instant (spec 0010 §D.4), so `l10n` gains no time-of-day type: "14:30" in
-  en-GB, "2:30 PM" in en-US, "٢:٣٠ م" in ar-SA. It is `dir="auto"` with tabular digits.
+  en-GB, "2:30 PM" in en-US, "٢:٣٠ م" in ar-SA. Its digits are tabular. Unlike a text
+  input, it is `dir="auto"`, because it holds digits, as the number field does (spec 0005 §5).
 - **Parsing** accepts native and Latin digits, `14`, `1430`, `14:30`, and the locale's day-period
   text ("pm", "م"). The field is `--date-time-time-width` wide (112 px), which holds the widest
   locale's text. The text reformats on blur. Unparseable text is the field's `parse` error, as

@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -81,9 +79,9 @@ documentation comments, bodies and cancellation tokens are omitted.
 | Entry point | Exports | Loaded | Budget (gzip) |
 |---|---|---|---|
 | `@tellma/core-ui/pivot` | `TmPivot` (`tm-pivot`), `TmPivotModel`, `TmPivotMember`, `TmPivotCell`, `TmPivotWidths` | with the pivot renderer | 15 KB |
-| `@tellma/core-ui/chart` | `TmChart` (`tm-chart`), `TmChartSpec` and its parts, `TM_CHART_SPEC_SCHEMA`, `tmValidateChartSpec` | with the chart renderer; the engine chunk on the first plotted spec | 9 KB; the engine 200 KB (spec 0024 §12) |
+| `@tellma/core-ui/chart` | `TmChart` (`tm-chart`), `TmChartSpec` and its parts, `TM_CHART_SPEC_SCHEMA`, `tmValidateChartSpec` | with the chart renderer; the engine chunk on the first plotted spec | 6.87 KB; the engine 200 KB (spec 0024 §12) |
 | `@tellma/core` primary | `tmCodedReport` and its types (§2.2), `tmInlineReport`, `TmReportRef`, `TmReportArgs`, `tmShareDialog`, `tmTransferDialog`, the wire mirrors (types only), the eager parts of §2.3's declarations | eager | 0.25 KB |
-| `@tellma/core/reports` | `TmReportHost`, `injectTmReportHost`, `TmReportDrillEvent`, `TmReportOverlay`, `TmReportParameterField`, `TmReportCell`, `tmReportArgsFromUrl`, `tmReportArgsToUrl`, `TmReportPage`, `TmCodedReportPage`, `TmReportsPage` | lazy | 22 KB |
+| `@tellma/core/reports` | `TmReportHost`, `injectTmReportHost`, `TmReportDrillEvent`, `TmReportOverlay`, `TmReportParameterField`, `TmReportCell`, `tmReportArgsFromUrl`, `tmReportArgsToUrl`, `TmReportPage`, `TmCodedReportPage`, `TmReportsPage` | lazy | 20.5 KB |
 | `@tellma/core/sharing` | `TmShareDialog`, a shell over an internal body chunk; `TmTransferDialog` | lazy, when a dialog opens; the user or role picker is a deferred chunk of its own | 10.5 KB in all when the share dialog opens: the entry point 2.2, its body 8.3; 11.5 KB once a picker shows, which is 1; shared dependencies excluded |
 | `@tellma/core/report-studio` | `TmReportStudio`, `TmReportStudioPage` | lazy, worker group `on-demand` (spec 0024 §5.3) | 38.5 KB in all: the entry 12.5, the definition editor 11.15, Preview 1.7, the checks 8 (§12.7), the item editor 5.05 |
 
@@ -527,7 +525,7 @@ interface TmReportParameter {                             // primary, types only
 | `Numeric` with `entity` | `tm-entity-field [entity]` (spec 0029 §14) | pick, clear | `p.Customer=1012` |
 | `Numeric`: `number`, `integer`, `percent` | `input[tmNumber]`: `format.decimals` as its minimum and maximum (0 for `integer` or an `integer` parameter), `percent`, and `format.grouping` (spec 0010 §D.15) | Enter, blur | `p.Year=2026` |
 | `enum`; `Numeric`: `monthName`, `weekdayName` | `tm-select` of the choices or the named enum's values in declaration order, or the twelve or thirteen months in `format.calendar` (else Gregorian), or the seven days; "Any" first when optional | selection | `p.Month=3` |
-| `String`: `text` | `input[tmInput]`, `dir="auto"` | Enter, blur | `p.Region=East` |
+| `String`: `text` | `input[tmInput]` | Enter, blur | `p.Region=East` |
 | `Bool`: `bool` | `tm-select`: Any (optional only), Yes, No | selection | `p.Posted=true` |
 | `Date` | `tm-date-picker` in `format.calendar`, else the viewer's calendar | pick, Enter, blur | `p.AsOf=2026-10-01` |
 | `DateTime` | `tm-date-picker`; the day at `T00:00:00` | as `Date` | `p.Since=2026-10-01T00:00:00` |
@@ -631,7 +629,8 @@ a summary row drills through to its rows.
 - **Grid.** `gridId` is `report.<id|key|inline.name>[.<stateScope>]`, such as `report.42.d3.w118`;
   an unnamed inline report gets a per-instance id, so its widths are not remembered. It takes
   `rowActivation="row"` (spec 0010 §C.1) and `rowHeaders: false` (spec 0010 §C.6). Rows are
-  zebra-striped and 30 px tall, under a frozen header, with the stable gutter (spec 0010 §C.7).
+  zebra-striped and 30 px tall, under a frozen header, and its columns hold still as the scrollbar
+  comes and goes (spec 0010 §C.7).
 - **Columns.** One grid column per `ReportColumn`; each cell is a `tm-report-cell` over
   `table.columnOrdinals[i]`. Widths never depend on data: text and navigations `flex 1.6` (at least
   160 px), numbers 120 px, dates 110 px, booleans 72 px, images 56 px.
@@ -801,7 +800,7 @@ interface TmPivotCell { readonly row: number; readonly column: number; readonly 
 | a column header | Alt+ArrowDown, Alt+ArrowUp | expand, collapse the column |
 | any cell | Mod+C | copy its text |
 
-- **Keys** match through `kbd` (spec 0023 §3.2), so Mod is Cmd on macOS and Ctrl elsewhere.
+- **Keys** match through `keys` (spec 0023 §3.2), so Mod is Cmd on macOS and Ctrl elsewhere.
 - **One tab stop.** The pivot is a `treegrid` with a roving tabindex, carrying `aria-readonly`,
   `aria-rowcount` and `aria-colcount`.
 - **Headers and rows.** `columnheader` cells carry `aria-colindex`, `aria-colspan` and
