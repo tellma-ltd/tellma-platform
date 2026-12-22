@@ -242,3 +242,71 @@ it answers `Active`, as the finding says. The line for spec 0018 §3.3, after th
 **R1-4: fixed** as suggested: once the action committed, `Detach` returns before it looks at the token.
 `Nothing_cancels_what_follows_the_commit_...` calls it after the commit, with and without an expired
 limit.
+
+### After the fixes
+
+Reviewed `f78f32192` and the merge `1ca254e81` by reading; no build or test was run. The merge has no
+conflict edits in `src` or `test` and leaves this batch's source as reviewed. CI run 51033974905 on the
+head was skipped, so the full gate is still owed. **0 blocking, 0 major, 0 minor new; nothing from R1-5
+on. All four findings are closed. Safe to integrate, subject to that gate.**
+
+**R1-1: holds.** Below, A is the lost first attempt and B the re-run; a row's *recipient* is the user it
+references. Ids are never reused, so a recipient that exists now existed at every earlier moment.
+
+*Can a committed batch run twice? I found no way.*
+- **A committed before the probe.** If it wrote an email, the first read finds it: `Committed`. If it
+  wrote none, every recipient's deletion had committed before A's locking check, so the later second
+  read sees them gone: `Unknown`. The order of the two reads is what makes this right under
+  read-committed snapshot: a recipient still visible to the second read was there for A's check.
+- **A commits after the probe's first read.** The verdict can be `NotCommitted`, and B runs. If B writes
+  an email, its recipient exists at B's locking check, so A wrote the same row: B collides on
+  `PK_OutgoingEmails`, rolls back, and the answer is `Committed`. If B would write none, it throws 50422
+  and rolls back, whether or not A committed.
+- **A resumes only after B committed.** The foreign key from an email to its recipient does not cascade,
+  so B's email keeps its recipient from being deleted. A finds that recipient, writes the same row and
+  collides.
+- **A deletion uncommitted during the probe.** The second read sees the recipient, so `NotCommitted`. A
+  cannot have left that recipient out and committed, since its locking check waits for the deletion. If
+  the deletion then commits and no other recipient is left, B throws and the second probe says `Unknown`.
+- **A partly dropped set.** B's set is never larger than A's, because recipients only disappear. One
+  shared row is enough for the collision.
+
+*Can an uncommitted batch be reported as committed? No.* `Committed` needs a probed row found under a
+locking read, or a collision with one. The ids are this batch's own, and no attempt but a committed one
+leaves a row.
+
+*Can it repeat without end? No.* 50422 is in the platform's band, so it is `Final`: the executor
+probes once more and surfaces an answer, never another run. That probe cannot say `NotCommitted`, since
+B's locking check saw committed deletions, so the internal code reaches no caller. Lost connections in a
+row stay within `RetryAttempts`, and the action's limit cuts the waits between them.
+
+*Do other batches behave as before? Yes.* Without a skipping save, the probe's text, parameter and
+verdicts are the same, and so is the save's text. The per-attempt parameter exists only in a skipping
+save, and is false when another table's rows are the ones probed. The probe now uses a reader in place
+of a scalar call, for the same one count.
+
+*Is `Unknown` still possible after one ordinary lost connection?* Not for an invite with an email whose
+recipient still exists. It remains when:
+- every emailed user was deleted meanwhile;
+- the invite writes no email at all, such as when the identity server refused everyone. That batch only
+  updates, so it has nothing to probe, as before this checkpoint;
+- the probe itself cannot get an answer within its own retries.
+
+*Tests.* `UserIdentityActionTests.LostConnection.cs` ends a real session before the commit, closes a real
+connection after it, and stages the late commit with another writer. The late collision on an email's
+key has no test of its own here; the executor path is the one plain saves already use.
+
+**R1-2: holds.** The test asserts the `ActionWriteBackExpired` entry, which only the limit writes. By
+reading, the limit falls in the third attempt, well inside the five re-runs, and a surviving recipient
+keeps the probe from ending the action first.
+
+**R1-3: holds.** A written row always holds the answered subject while its lock is held, so the new
+condition is true only for a row left out. Gone and different still come first. The new test stages the
+move during the lock wait. One harmless change: a row left out as different and unlinked before the read
+is answered `Unique` rather than `Users.SubjectMismatch`; either way it is reported as not written.
+
+**R1-4: holds.** After the commit of a detached run, `Detach` returns before it reads the token, and
+`Resume` starts no clock. A run that never detached still follows the request, as documented.
+
+**Owed outside this branch.** The specs on `platform-core` do not have these yet: spec 0018 §3.3 the third
+condition of `[Taken]`, and spec 0012 §6.5 the probe's second read and the re-run's rollback.
