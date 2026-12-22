@@ -31,6 +31,75 @@ test.describe('axe floor (popup open included)', () => {
   }
 });
 
+test.describe('the first open on a slow connection', () => {
+  /** The compiled definition of the calendar, which marks the file that holds it. */
+  const CALENDAR = /selectors:\s*\[\["tm-date-popup"\]\]/;
+
+  /** The popup while its calendar's code loads. */
+  const shell = (page: Page) => page.locator('.tm-date-picker__shell');
+
+  /** Holds the calendar's code back until the returned function is called. */
+  async function holdCalendar(page: Page): Promise<() => void> {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\.js(\?.*)?$/, async (route) => {
+      const response = await route.fetch();
+      if (CALENDAR.test(await response.text())) {
+        await held;
+      }
+      await route.fulfill({ response });
+    });
+    return release;
+  }
+
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
+  for (const dir of ['ltr', 'rtl'] as const) {
+    test(`the popup shows at its calendar's size, focus kept in the input until it lands (${dir})`, async ({
+      page,
+    }) => {
+      const release = await holdCalendar(page);
+      await page.goto(storyUrl('date-picker', { dir }));
+      const input = page.getByTestId('picker-due').locator('.tm-date-picker__input');
+      await input.focus();
+      await input.press('Alt+ArrowDown');
+      await expect(shell(page)).toBeVisible();
+      await expect(input).toBeFocused();
+      const before = await shell(page).boundingBox();
+      await expectNoAxeViolations(page);
+
+      release();
+      await expect(popup(page).locator('.tm-date-popup__day[tabindex="0"]')).toBeFocused();
+      await expect(shell(page)).toHaveCount(0);
+      expect(await popup(page).boundingBox()).toEqual(before);
+    });
+  }
+
+  test('Escape dismisses it, and the calendar that lands afterwards opens nothing', async ({
+    page,
+  }) => {
+    const release = await holdCalendar(page);
+    await page.goto(storyUrl('date-picker'));
+    const input = page.getByTestId('picker-due').locator('.tm-date-picker__input');
+    await input.focus();
+    await input.press('Alt+ArrowDown');
+    await expect(shell(page)).toBeVisible();
+    await input.press('Escape');
+    await expect(shell(page)).toHaveCount(0);
+
+    const landed = page.waitForResponse(
+      async (response) => response.url().includes('.js') && CALENDAR.test(await response.text()),
+    );
+    release();
+    await landed;
+    await page.waitForTimeout(300);
+    await expect(popup(page)).toHaveCount(0);
+    await expect(input).toBeFocused();
+  });
+});
+
 test.describe('typed entry + popup selection (DoD 5/7)', () => {
   test('typing commits ISO; the popup opens on the committed day and selects', async ({
     page,

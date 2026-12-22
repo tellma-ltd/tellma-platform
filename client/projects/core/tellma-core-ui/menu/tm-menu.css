@@ -11,18 +11,18 @@
 /* The host generates no box: the panel opens beside its anchor or in the
    overlay container, never inside the host, and the host holds nothing
    else. So a menu placed among a flex or grid row's items is no item of
-   that row and adds no gap of its own. */
-.tm-menu {
-  display: contents;
-}
-
-/* The row set adds no box of its own: its rows are the list's rows. */
+   that row and adds no gap of its own. Nor does the row set: its rows are
+   the list's rows. */
+.tm-menu,
 .tm-menu-rows {
   display: contents;
 }
 
-/* A submenu's host holds only the anchor of its overlay. */
-.tm-menu-submenu {
+/* A submenu's host holds only the anchor of its overlay, which stays
+   attached while its parent row exists; the panel shows only while that row
+   is expanded. */
+.tm-menu-submenu,
+.tm-menu__panel--closed {
   display: none;
 }
 
@@ -43,12 +43,6 @@
    row lines up with the row that opened it. */
 .tm-menu__panel--sub {
   margin-block-start: calc(-1 * (var(--menu-panel-padding) + var(--border-width)));
-}
-
-/* A submenu's overlay stays attached while its parent row exists; the
-   panel shows only while that row is expanded. */
-.tm-menu__panel--closed {
-  display: none;
 }
 
 /* The header block: full-bleed above the rows, closed by a divider. */
@@ -98,6 +92,15 @@
   text-decoration: none;
 }
 
+/* The current page's link: weight and an accent bar, apart from a hovered
+   row's fill. The bar is a border, which follows the direction and which
+   forced colors keep. */
+.tm-menu__item[aria-current] {
+  padding-inline-start: calc(var(--menu-item-padding-x) - var(--focus-ring-width));
+  border-inline-start: var(--focus-ring-width) solid var(--accent);
+  font-weight: var(--weight-medium);
+}
+
 .tm-menu__item[data-active='true'] {
   background: var(--surface-hover);
   color: var(--text-strong);
@@ -126,7 +129,6 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  color: var(--field-icon);
 }
 
 .tm-menu__icon > * {
@@ -155,25 +157,23 @@
 
 /* Trailing parts, in order: detail, new-tab glyph, shortcut caps, submenu
    chevron. Each keeps a little breathing room from what precedes it. */
-.tm-menu__detail {
-  flex: none;
-  margin-inline-start: var(--space-4);
-  color: var(--text-secondary);
-}
-
+.tm-menu__detail,
 .tm-menu__shortcut {
   flex: none;
   margin-inline-start: var(--space-4);
 }
 
+.tm-menu__detail {
+  color: var(--text-secondary);
+}
+
+.tm-menu__icon,
 .tm-menu__external,
 .tm-menu__chevron {
   color: var(--field-icon);
 }
 
-.tm-menu__item[aria-disabled='true'] .tm-menu__detail,
-.tm-menu__item[aria-disabled='true'] .tm-menu__external,
-.tm-menu__item[aria-disabled='true'] .tm-menu__chevron {
+.tm-menu__item[aria-disabled='true'] :is(.tm-menu__detail, .tm-menu__external, .tm-menu__chevron) {
   color: inherit;
 }
 
@@ -193,7 +193,6 @@
 }
 
 .tm-menu__separator {
-  block-size: 0;
   margin-block: var(--space-1);
   margin-inline: calc(-1 * var(--menu-panel-padding));
   border-block-start: var(--border-width) solid var(--divider);
@@ -212,11 +211,8 @@
 
 /* ---- Forced colors ---- */
 
+/* The panel's border needs no rule: forced colors draw it in CanvasText. */
 @media (forced-colors: active) {
-  .tm-menu__panel {
-    border-color: CanvasText;
-  }
-
   .tm-menu__item[data-active='true'] {
     background: Highlight;
     color: HighlightText;

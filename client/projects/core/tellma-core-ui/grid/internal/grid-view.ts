@@ -64,12 +64,7 @@ export type ɵTmGridDeferredLoader = () => Promise<ɵTmGridDeferredParts>;
  */
 export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('TmGridDeferred', {
   providedIn: 'root',
-  factory: () => () =>
-    Promise.all([import('./grid-deferred'), import('./grid-recovery')]).then(([parts, module]) => ({
-      contextMenu: parts.ɵTmGridContextMenu,
-      touchHandles: parts.ɵTmGridTouchHandles,
-      recovery: module.ɵTmGridRecovery,
-    })),
+  factory: () => () => import('./grid-deferred').then((chunk) => chunk.ɵtmGridDeferredParts()),
 });
 
 /**
@@ -114,7 +109,6 @@ export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('Tm
       [attr.aria-rowcount]="core().ariaRowCount()"
       [attr.aria-colcount]="core().ariaColCount()"
       [attr.aria-busy]="core().loading() ? 'true' : null"
-      [attr.aria-describedby]="core().rowMode() ? core().rowHintId : null"
       [tabindex]="core().containerTabindex()"
       (keydown)="core().onKeydown($event)"
       (pointerdown)="core().onPointerDown($event)"
@@ -395,12 +389,6 @@ export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('Tm
       </div>
     </div>
 
-    @if (core().rowMode()) {
-      <!-- The scroller's row-activation hint. -->
-      <span class="tm-visually-hidden" [id]="core().rowHintId">{{
-        core().rowActivationHint()
-      }}</span>
-    }
     <!-- The navigable headers' hidden hints. -->
     @for (hint of core().headerHints(); track hint.id) {
       <span class="tm-visually-hidden" [id]="hint.id">{{ hint.text }}</span>

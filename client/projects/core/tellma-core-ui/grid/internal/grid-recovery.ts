@@ -18,11 +18,10 @@ import type { ɵTmGridEditingCode, ɵTmGridRecoverySource } from './grid-core';
 
 /** The recovery's English strings, under `gridRecovery`; a locale pack carries the same table. */
 const STRINGS = {
-  failed:
-    'The editor didn’t load, so {count, plural, one {1 cell isn’t} other {# cells aren’t}} looked up yet.',
+  failed: 'The editor didn’t load, so the text you typed isn’t looked up yet.',
   retry: 'Retry',
   discard: 'Discard',
-  discarded: '{count, plural, one {1 entry} other {# entries}} discarded',
+  discarded: 'Typed text discarded',
 };
 
 /** The waits before each automatic attempt, in ms: three attempts, each after twice the wait before it. */
@@ -133,9 +132,11 @@ export class ɵTmGridRecovery {
   );
 
   /** What the band says once every attempt has failed. */
-  protected readonly failedText = this.counted('gridRecovery.failed');
+  protected readonly failedText = this.translate('gridRecovery.failed');
   /** What it says while an attempt runs or is to come. */
-  protected readonly pendingText = this.counted('grid.cellErrors.pending');
+  protected readonly pendingText = computed(() =>
+    this.translate('grid.cellErrors.pending', { count: this.core().pendingCount() })(),
+  );
   /** Retry's label. */
   protected readonly retryText = this.translate('gridRecovery.retry');
   /** Discard's label. */
@@ -172,8 +173,6 @@ export class ɵTmGridRecovery {
    */
   protected discard(): void {
     const core = this.core();
-    // Read now: the count falls as each request settles.
-    const discarded = this.translate('gridRecovery.discarded', { count: core.pendingCount() })();
     const before = new Map<string, unknown>();
     for (const { request, text, rowId, value } of core.deferredLabels()) {
       const cell = `${typeof rowId} ${rowId} ${request.columnId}`;
@@ -191,7 +190,7 @@ export class ɵTmGridRecovery {
     core.deferredLabels.set([]);
     core.focus();
     // Replaces what the grid says of settled requests, which counts them as looked up.
-    void this.announcer.announce(discarded, 'polite');
+    void this.announcer.announce(untracked(this.translate('gridRecovery.discarded')), 'polite');
   }
 
   /** Makes one attempt; the grid ignores it while another load runs. */
@@ -200,10 +199,5 @@ export class ɵTmGridRecovery {
     const failure = untracked(core.editingFailure);
     this.attempts.update((count) => count + 1);
     core.loadEditing((load) => ɵtmReloadEditingCode(failure, load));
-  }
-
-  /** A string that counts the cells waiting. */
-  private counted(key: string): () => string {
-    return computed(() => this.translate(key, { count: this.core().pendingCount() })());
   }
 }

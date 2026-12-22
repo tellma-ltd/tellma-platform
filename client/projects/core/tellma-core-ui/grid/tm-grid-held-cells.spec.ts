@@ -14,6 +14,7 @@ import { TmGridHarness } from '@tellma/core-ui-testing';
 
 import { TmGrid } from './tm-grid';
 import { TmGridColumn } from './tm-grid-column';
+import { TmGridEditorDef } from './tm-grid-templates';
 
 // The cells whose model value is not what they show, which a page that saves
 // the rows reads before it writes them, and the commit of an editor still
@@ -31,7 +32,7 @@ interface Line {
 
 /** A grid with a number column and an entity column whose resolver the test answers. */
 @Component({
-  imports: [TmGrid, TmGridColumn],
+  imports: [TmGrid, TmGridColumn, TmGridEditorDef],
   template: `
     <tm-grid
       gridId="held"
@@ -41,7 +42,10 @@ interface Line {
       style="block-size: 240px"
     >
       <tm-grid-column key="amount" type="number" header="Amount" [readonly]="locked()" [width]="120" />
-      <tm-grid-column key="agentId" type="entity" header="Agent" [width]="120" [resolvePastedLabels]="resolve" />
+      <tm-grid-column key="agentId" type="entity" header="Agent" [width]="120" [resolvePastedLabels]="resolve">
+        <!-- An entity column without a search or an editor of its own is read-only. -->
+        <input *tmGridEditor />
+      </tm-grid-column>
     </tm-grid>
   `,
 })
@@ -88,7 +92,14 @@ describe('tm-grid held cells', () => {
     await harness.commitEditor();
     await harness.openEditor(0, 0, 'type', 'abc');
     await harness.commitEditor();
-    await harness.clickCell(0, 1);
+    // Enter left the second row's amount active: up, then across to the first row's agent.
+    for (const key of ['ArrowUp', 'ArrowRight']) {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
+      await harness.getRowCount();
+    }
+    expect(await harness.getActiveCell()).toEqual({ row: 0, col: 1 });
     const data = new DataTransfer();
     data.setData('text/plain', 'Bob');
     document.querySelector('.tm-grid__scroller')!.dispatchEvent(

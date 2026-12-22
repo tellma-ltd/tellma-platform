@@ -245,7 +245,7 @@ describe('tm-grid recovery of its editing code', () => {
     await pass(600_000);
     expect(loader.calls).toBe(4);
     expect(root().querySelector('.tm-grid__status [role=alert]')!.textContent).toBe(
-      'The editor didn’t load, so 1 cell isn’t looked up yet.',
+      'The editor didn’t load, so the text you typed isn’t looked up yet.',
     );
     expect(cell(0, 0)).toBe('Bob');
     expect(fixture.componentInstance.grid().heldCells()).toEqual([

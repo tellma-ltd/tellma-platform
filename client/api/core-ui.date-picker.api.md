@@ -29,10 +29,12 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     readonly dateStyle: _angular_core.InputSignal<TmDateStyle>;
     protected readonly describedByAttr: Signal<string | null>;
     readonly describedByIds: Signal<readonly string[]>;
+    protected readonly dialogLabel: Signal<string>;
     readonly dirty: _angular_core.InputSignalWithTransform<boolean, unknown>;
     readonly disabled: _angular_core.InputSignalWithTransform<boolean, unknown>;
     protected readonly effectivePlaceholder: Signal<string>;
     readonly errors: _angular_core.InputSignal<readonly ValidationError.WithOptionalFieldTree[]>;
+    protected readonly failedText: Signal<string>;
     focus(options?: FocusOptions): void;
     protected readonly formField: TmFormField | null;
     protected readonly glyphs: {
@@ -45,7 +47,7 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     readonly localizedErrors: () => readonly TmFieldError[];
     readonly maxDate: _angular_core.InputSignal<string | undefined>;
     readonly minDate: _angular_core.InputSignal<string | undefined>;
-    protected onBlur(): void;
+    protected onBlur(event: FocusEvent): void;
     onContainerClick(): void;
     protected onFocus(): void;
     protected onInput(): void;

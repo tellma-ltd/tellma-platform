@@ -4,7 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 import { Component, signal } from '@angular/core';
-import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import {
+  DeferBlockBehavior,
+  DeferBlockState,
+  TestBed,
+  type ComponentFixture,
+  type DeferBlockFixture,
+} from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TranslocoService } from '@jsverse/transloco';
 import { form, FormField, required } from '@angular/forms/signals';
@@ -509,6 +515,94 @@ describe('tm-date-picker', () => {
       expect(input.value).toBe('3/5/2026');
       expect(editor.text()).toBe('3/5/2026');
     });
+  });
+});
+
+describe('tm-date-picker while its calendar loads', () => {
+  /** The popup's parts, over a page whose deferred calendar loads when a test says so. */
+  interface Loading {
+    /** The page. */
+    readonly fixture: ComponentFixture<Host>;
+    /** The control's input. */
+    readonly input: HTMLInputElement;
+    /** Renders a state of the popup's deferred block. */
+    readonly render: (state: DeferBlockState) => Promise<void>;
+  }
+
+  /** Renders the page and opens the popup, its calendar not loaded. */
+  async function openLoading(): Promise<Loading> {
+    TestBed.configureTestingModule({
+      providers: [provideTellmaUi({ availableLangs: ['en', 'ar'] })],
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+    });
+    const fixture = TestBed.createComponent(Host);
+    await fixture.whenStable();
+    const input = fixture.nativeElement.querySelector('.tm-date-picker__input') as HTMLInputElement;
+    input.focus();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+    fixture.detectChanges();
+    const render = async (state: DeferBlockState): Promise<void> => {
+      const [block] = (await fixture.getDeferBlocks()) as [DeferBlockFixture];
+      await block.render(state);
+      await fixture.whenStable();
+    };
+    return { fixture, input, render };
+  }
+
+  /** The popup's element, whichever state it is in. */
+  const popup = (input: HTMLInputElement): HTMLElement | null =>
+    document.getElementById(input.getAttribute('aria-controls')!);
+
+  it("shows the popup in the key's own turn, named and busy, focus still in the input", async () => {
+    const { input } = await openLoading();
+    const shell = popup(input)!;
+    expect(shell.getAttribute('role')).toBe('dialog');
+    expect(shell.getAttribute('aria-busy')).toBe('true');
+    expect(shell.getAttribute('aria-label')).toBe('Choose date');
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('gives way to the calendar when it arrives, which then takes focus', async () => {
+    const { input, render } = await openLoading();
+    await render(DeferBlockState.Complete);
+    const calendar = popup(input)!;
+    expect(calendar.classList).toContain('tm-date-popup-host');
+    expect(calendar.contains(document.activeElement)).toBe(true);
+  });
+
+  it('Escape closes it, and the next open shows it again', async () => {
+    const { fixture, input } = await openLoading();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await fixture.whenStable();
+    expect(popup(input)).toBeNull();
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(input);
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+    await fixture.whenStable();
+    expect(popup(input)!.getAttribute('aria-busy')).toBe('true');
+  });
+
+  it('closes when focus moves on to another control, so a late calendar takes no focus', async () => {
+    const { fixture, input } = await openLoading();
+    const next = document.body.appendChild(document.createElement('button'));
+    next.focus();
+    await fixture.whenStable();
+    expect(popup(input)).toBeNull();
+    expect(document.activeElement).toBe(next);
+    next.remove();
+  });
+
+  it('says so when the calendar does not load, and typing still works', async () => {
+    const { fixture, input, render } = await openLoading();
+    await render(DeferBlockState.Error);
+    const failed = popup(input)!;
+    expect(failed.querySelector('[role=alert]')!.textContent).toBe(
+      'The calendar didn’t load. Type the date instead.',
+    );
+    expect(failed.hasAttribute('aria-busy')).toBe(false);
+    await type(fixture, input, '3/5/2026');
+    expect(fixture.componentInstance.model().due).toBe('2026-03-05');
   });
 });
 

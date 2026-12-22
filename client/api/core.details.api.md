@@ -5,15 +5,21 @@
 ```ts
 
 import { AfterViewInit } from '@angular/core';
+import { ApplicationRef } from '@angular/core';
+import { CdkConnectedOverlay } from '@angular/cdk/overlay';
+import { CdkConnectedOverlayConfig } from '@angular/cdk/overlay';
+import { ConnectedPosition } from '@angular/cdk/overlay';
 import { DestroyableInjector } from '@angular/core';
 import { DestroyRef } from '@angular/core';
 import { EnvironmentProviders } from '@angular/core';
 import { FieldTree } from '@angular/forms/signals';
+import { FlexibleOverlayPopoverLocation } from '@angular/cdk/overlay';
 import * as i0 from '@angular/core';
 import { InjectionToken } from '@angular/core';
 import { Injector } from '@angular/core';
 import { InputSignal } from '@angular/core';
 import { InputSignalWithTransform } from '@angular/core';
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { LogicFn } from '@angular/forms/signals';
 import * as lucide from 'lucide';
 import { ModelSignal } from '@angular/core';
@@ -26,6 +32,7 @@ import { Signal } from '@angular/core';
 import { TemplateRef } from '@angular/core';
 import { Type } from '@angular/core';
 import { ValidationError } from '@angular/forms/signals';
+import { ViewContainerRef } from '@angular/core';
 import { WritableSignal } from '@angular/core';
 
 // @public
@@ -133,6 +140,10 @@ export interface TmDetailsChange<T> {
 
 // @public
 export interface TmDetailsCollectionRef {
+    commitEdit?(): void;
+    readonly held: Signal<readonly TmDetailsHeldCell[]>;
+    readonly invalid: Signal<number>;
+    readonly pending: Signal<number>;
     readonly ready: Signal<boolean>;
     reveal(rowId: TmId, options?: {
         readonly flash?: boolean;
@@ -224,6 +235,13 @@ export class TmDetailsHeaderBand {
     constructor();
     static ɵdir: i0.ɵɵDirectiveDeclaration<TmDetailsHeaderBand, "ng-template[tmDetailsHeaderBand]", never, {}, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsHeaderBand, never>;
+}
+
+// @public
+export interface TmDetailsHeldCell {
+    readonly column: string;
+    readonly message: string | null;
+    readonly rowId: TmId;
 }
 
 // @public

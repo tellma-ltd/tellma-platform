@@ -9,5 +9,20 @@
 // when one of them is wanted sooner. No part imports the grid's own code
 // other than its types, so the chunk shares nothing with the entry point.
 
-export { ɵTmGridContextMenu } from './grid-context-menu';
-export { ɵTmGridTouchHandles } from './touch-handles';
+import { ɵTmGridContextMenu } from './grid-context-menu';
+import type { ɵTmGridDeferredParts } from './grid-view';
+import { ɵTmGridTouchHandles } from './touch-handles';
+
+/**
+ * The parts, with the recovery of a failed editing load from a chunk of its
+ * own, fetched right after this one: it has to be in memory before the
+ * network fails, since that failure is what it recovers from.
+ */
+export async function ɵtmGridDeferredParts(): Promise<ɵTmGridDeferredParts> {
+  const { ɵTmGridRecovery } = await import('./grid-recovery');
+  return {
+    contextMenu: ɵTmGridContextMenu,
+    touchHandles: ɵTmGridTouchHandles,
+    recovery: ɵTmGridRecovery,
+  };
+}

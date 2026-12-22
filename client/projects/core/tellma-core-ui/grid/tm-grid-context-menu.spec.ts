@@ -92,12 +92,7 @@ async function until(condition: () => boolean, what: string): Promise<void> {
  * @returns The parts.
  */
 async function realParts(): Promise<ɵTmGridDeferredParts> {
-  const module = await import('./internal/grid-deferred');
-  return {
-    contextMenu: module.ɵTmGridContextMenu,
-    touchHandles: module.ɵTmGridTouchHandles,
-    recovery: module.ɵTmGridRecovery,
-  };
+  return (await import('./internal/grid-deferred')).ɵtmGridDeferredParts();
 }
 
 /**

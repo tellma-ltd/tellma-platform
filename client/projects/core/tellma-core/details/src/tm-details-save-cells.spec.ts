@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import type { TmBlobDescriptor, TmEntitiesChunk, TmJsonObject, TmQueryRowSet } from '@tellma/core';
 import { TmChildGridHarness, TmDetailsPageHarness, type TmDetailsSummaryHarness, type TmFakeApiCall, tmTestEntities } from '@tellma/core-testing';
@@ -358,15 +358,5 @@ describe("the details save flow over a child grid's cells", () => {
     await saveByKey();
     await tmSettleUntil(() => written().length === 1, 'the record is written');
     expect((written()[0]!['contacts'] as TmJsonObject[])[0]!['amount']).toBe('99');
-  });
-
-  it('refuses for a collection that counts held cells without naming them, listing it whole', async () => {
-    await editContacts();
-    const pending = signal(1);
-    details().registerCollection('Contacts', { ...collection(), pending, held: undefined }, rig.router.fixture.debugElement.injector.get(DestroyRef));
-    await details().save();
-    expect(await items()).toEqual(['Contacts: Not ready to save yet.']);
-    pending.set(0);
-    expect(await details().save()).toBe(true);
   });
 });

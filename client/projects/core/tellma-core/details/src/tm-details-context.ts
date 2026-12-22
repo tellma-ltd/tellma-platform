@@ -82,12 +82,12 @@ export interface TmDetailsCollectionRef {
   readonly ready: Signal<boolean>;
   /** Its columns and rows as displayed. */
   readonly visible: Signal<TmVisibleData>;
-  /** How many of its cells are still being looked up; Save refuses while there is any. */
+  /** How many of its cells are still being looked up. */
   readonly pending: Signal<number>;
-  /** How many of its cells hold rejected text, such as a bad number; Save refuses while there is any. */
+  /** How many of its cells hold rejected text, such as a bad number. */
   readonly invalid: Signal<number>;
-  /** Those cells, which a refused Save lists and reveals; a collection without it is listed as a whole. */
-  readonly held?: Signal<readonly TmDetailsHeldCell[]>;
+  /** Those cells, pending and invalid: Save refuses while there is any, and lists and reveals them. */
+  readonly held: Signal<readonly TmDetailsHeldCell[]>;
   /** Commits the editor open in it, so a Save by its shortcut sends the text the user sees; nothing to commit when absent. */
   commitEdit?(): void;
   /**

@@ -5,6 +5,8 @@
 
 import type { Locator, Page } from '@playwright/test';
 
+import { signInAs } from '@tellma/core-testing/e2e';
+
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import {
   DETAILS,
@@ -30,7 +32,7 @@ const EDITING_CODE = 'selectors:[["tm-grid-status-bar"]]';
 /** The texts the flows match, in each language. */
 const TEXT: Readonly<Record<AcmeLanguage, { amount: RegExp; discard: string; stalled: RegExp }>> = {
   en: { amount: /‘abc’ is not a valid/, discard: 'Discard', stalled: /The editor didn’t load/ },
-  ar: { amount: /«abc» ليست قيمة/, discard: 'تجاهل', stalled: /لم يتم تحميل المحرر/ },
+  ar: { amount: /«abc» ليست قيمة/, discard: 'تجاهل', stalled: /تعذر تحميل المحرر/ },
 };
 
 /**
@@ -127,7 +129,11 @@ test.describe('an invoice line that holds no value to save', () => {
       page: Page,
       user: string,
     ): Promise<{ readonly cell: Locator; readonly before: string }> {
-      const client = await openTenant(page, user);
+      // The app starts cold here: `openTenant` waits for the service worker, which these tests block.
+      await signInAs(page, user);
+      const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
+      await page.goto('/1');
+      const client = (await call).headers()['tellma-client']!;
       const id = await invoiceId(page, client, INVOICE);
       await page.goto(`/1/sales-invoices/${id}`);
       await landed(page);

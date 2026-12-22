@@ -320,7 +320,7 @@
 }
 
 .tm-grid__row--emphasis {
-  --tm-grid-row-bg: var(--surface-subtle);
+  --tm-grid-row-bg: var(--grid-emphasis-bg);
   --tm-grid-row-weight: var(--weight-semibold);
 }
 

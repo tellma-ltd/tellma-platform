@@ -39,6 +39,7 @@ import {
   TM_UI_TRANSLATE,
   TmL10n,
   tmResolveFieldErrors,
+  ɵtmRegisterUiStrings,
 } from '@tellma/core-ui';
 import { TM_FORM_FIELD_CONTROL, TmFormField } from '@tellma/core-ui/form-field';
 import { TmIcon } from '@tellma/core-ui/icon';
@@ -53,6 +54,9 @@ import {
 import { ɵTmDatePopup } from './internal/tm-date-popup';
 
 let nextUniqueId = 0;
+
+/** The control's own English strings, under `datePopup`; a locale pack carries the same table. */
+const STRINGS = { failed: 'The calendar didn’t load. Type the date instead.' };
 
 /** Air kept between the popup and the window edge, when choosing a side and when sliding it inside. */
 const POPUP_VIEWPORT_MARGIN = 8;
@@ -115,7 +119,7 @@ const POPUP_VIEWPORT_MARGIN = 8;
       [attr.aria-busy]="pending() ? 'true' : null"
       (input)="onInput()"
       (focus)="onFocus()"
-      (blur)="onBlur()"
+      (blur)="onBlur($event)"
       (keydown)="onInputKeydown($event)"
     />
     <!-- Drawn HERE, not by the enclosing field: appended after this whole
@@ -154,6 +158,27 @@ const POPUP_VIEWPORT_MARGIN = 8;
           (cancelled)="closePopup(true)"
           (rendered)="anchored.reanchor()"
         />
+      } @placeholder {
+        <!-- The popup while the calendar's code loads: the same dialog at the same size, so the
+             key that opened it is answered in its frame and nothing resizes when the calendar
+             draws. Focus stays in the input until then. -->
+        <div
+          class="tm-date-picker__shell"
+          role="dialog"
+          aria-busy="true"
+          [id]="popupId"
+          [attr.aria-label]="dialogLabel()"
+        ></div>
+      } @error {
+        <!-- The code did not load, and a deferred block never asks again: typing still works -->
+        <div
+          class="tm-date-picker__shell"
+          role="dialog"
+          [id]="popupId"
+          [attr.aria-label]="dialogLabel()"
+        >
+          <p class="tm-date-picker__failed" role="alert">{{ failedText() }}</p>
+        </div>
       }
     </ng-template>
   `,
@@ -241,6 +266,10 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
   protected readonly activeCalendar = computed(() => this.calendar() ?? this.l10n.calendar());
   /** The localized calendar-button label. */
   protected readonly toggleLabel = computed(() => this.translate('datePicker.chooseDate')());
+  /** The popup's accessible name before its calendar arrives, which then names itself the same. */
+  protected readonly dialogLabel = computed(() => this.translate('datePicker.dialogLabel')());
+  /** What the popup says when its calendar did not load. */
+  protected readonly failedText = computed(() => this.translate('datePopup.failed')());
   /** The placeholder in effect: the input, else the locale's field-order hint. */
   protected readonly effectivePlaceholder = computed(
     () =>
@@ -398,6 +427,7 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     this.rawText.parseErrors;
 
   constructor() {
+    ɵtmRegisterUiStrings('datePopup', STRINGS);
     this.cellHost?.register(this);
 
     // A control that goes disabled/readonly while its calendar is open
@@ -645,7 +675,17 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
   }
 
   /** Blur commit: canonical reformat, only when the text actually changed. */
-  protected onBlur(): void {
+  protected onBlur(event: FocusEvent): void {
+    // While the calendar's code loads, focus is still in the input. Once it moves on to another
+    // control the popup closes, or the calendar would arrive and take focus away from there.
+    const next = event.relatedTarget;
+    if (
+      next instanceof Element &&
+      !this.hostElement.contains(next) &&
+      next.closest(`#${this.popupId}`) === null
+    ) {
+      this.closePopup(false);
+    }
     if (this.cellHost === null && this.elementOrThrow.value !== this.textAtFocus) {
       this.commitTypedText();
     }

@@ -325,12 +325,25 @@ for (const dir of ['ltr', 'rtl'] as const) {
         await expect(activeCell(page)).toBeFocused();
       });
 
-      test('the scroller describes the row-activation keys', async ({ page }) => {
-        const hintId = await gridScroller(page).getAttribute('aria-describedby');
-        expect(hintId).toBeTruthy();
-        await expect(page.locator(`[id="${hintId}"]`)).toHaveText(
-          'Press Enter to open a row. Press F2 to reach a link in a cell.',
-        );
+      test('says the row-activation keys when Tab brings focus in, and nothing for a press', async ({
+        page,
+      }) => {
+        const said = page.locator('.cdk-live-announcer-element');
+        const hint = 'Press Enter to open a row. Press F2 to reach a link in a cell.';
+
+        // --- A press on a cell ---
+        await cell(page, 1, 1).click();
+        await expect(activeCell(page)).toBeFocused();
+        // Longer than the announcer's own delay, so a hint would have shown by now.
+        await page.waitForTimeout(400);
+        await expect(said.filter({ hasText: hint })).toHaveCount(0);
+
+        // --- Out by Tab, and back by Shift+Tab ---
+        await page.keyboard.press('Tab');
+        await expect(activeCell(page)).not.toBeFocused();
+        await page.keyboard.press('Shift+Tab');
+        await expect(said.filter({ hasText: hint })).toHaveCount(1);
+        expect(await gridScroller(page).getAttribute('aria-describedby')).toBeNull();
       });
     });
 
@@ -547,9 +560,32 @@ for (const dir of ['ltr', 'rtl'] as const) {
         await expect(total).toHaveCSS('font-weight', '600');
         await expect(total).toHaveCSS(
           'background-color',
-          await resolvedColor(page, '--surface-subtle'),
+          await resolvedColor(page, '--grid-emphasis-bg'),
         );
       });
+
+      for (const theme of ['light', 'dark'] as const) {
+        test(`the totals row's tint stands apart from the stripe and from a plain row (${theme})`, async ({
+          page,
+        }) => {
+          await gotoGrid(page, 'grid-search-page', { dir, theme });
+          await page.getByTestId('toggle-totals').click();
+          await setScrollTop(page, 1_000_000);
+          await expect(cell(page, 50, 2)).toHaveCSS('font-weight', '600');
+          const background = (viewIndex: number): Promise<string> =>
+            cell(page, viewIndex, 2).evaluate((element) => {
+              // A transparent cell shows its row, and that the scroller.
+              let painted: Element | null = element;
+              while (getComputedStyle(painted!).backgroundColor === 'rgba(0, 0, 0, 0)') {
+                painted = painted!.parentElement;
+              }
+              return getComputedStyle(painted!).backgroundColor;
+            });
+          const tints = await Promise.all([50, 49, 48].map(background));
+          expect(new Set(tints).size, tints.join(' | ')).toBe(3);
+          await expectNoAxeViolations(page);
+        });
+      }
 
       test('no row-number column and no corner; the checkbox column comes first', async ({
         page,

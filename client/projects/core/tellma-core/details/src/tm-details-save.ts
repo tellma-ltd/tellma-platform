@@ -226,7 +226,8 @@ class TmDetailsSaveRun<T> {
     // --- A clean edit returns to view mode and sends nothing; an upload in flight is a change still arriving, and
     // rejected text in a cell that was empty leaves the record clean, yet the user still has it to fix ---
     const running = untracked(uploads.running).size > 0;
-    if (this.#mode === 'edit' && !untracked(record.dirty) && !running && this.#cellProblems().length === 0) {
+    const clean = (): boolean => this.#mode === 'edit' && !untracked(record.dirty) && this.#cellProblems().length === 0;
+    if (!running && clean()) {
       this.#host.leaveClean(record);
       return true;
     }
@@ -248,7 +249,7 @@ class TmDetailsSaveRun<T> {
         return this.#uploadFailed();
       }
       // An upload that landed with nothing else changed leaves nothing to write.
-      if (this.#mode === 'edit' && !untracked(record.dirty) && this.#cellProblems().length === 0) {
+      if (clean()) {
         this.#release();
         this.#host.leaveClean(record);
         return true;
@@ -582,15 +583,7 @@ class TmDetailsSaveRun<T> {
     const found = [...untracked(record.uploads.failed)].map((path) => {
       // An upload's path joins json names and row indices with dots, such as `attachments.0.fileId`.
       const segments = path.split('.').map((segment) => (/^\d+$/.test(segment) ? Number(segment) : segment));
-      const target = this.#walk(segments);
-      return {
-        json: segments.slice(0, target.path.length),
-        names: target.path,
-        code: 'upload-failed',
-        message,
-        resolved: target.resolved,
-        fixed: computed(() => !record.uploads.failed().has(path)),
-      };
+      return this.#problem(segments, 'upload-failed', message, () => !record.uploads.failed().has(path));
     });
     return this.#refuse(found);
   }
@@ -655,31 +648,37 @@ class TmDetailsSaveRun<T> {
   }
 
   /**
+   * A problem the client found at a path, placed on the deepest node the path reaches.
+   *
+   * @param segments - The path's json names and row indices.
+   * @param code - Its code.
+   * @param message - Its message.
+   * @param fixed - Whether it has cleared.
+   * @returns The problem.
+   */
+  #problem(segments: readonly TmErrorPathSegment[], code: string, message: string, fixed: () => boolean): TmSaveProblem {
+    const { path, resolved } = this.#walk(segments);
+    return { json: segments.slice(0, path.length), names: path, code, message, resolved, fixed: computed(fixed) };
+  }
+
+  /**
    * The cells the rendered collections hold back, still being looked up or
-   * holding text their grid rejected, each a problem on its cell; one on the
-   * collection, when it does not name them. The working copy has their cleared values, which pass the form's
-   * own rules, so nothing else would refuse a save that loses their text.
+   * holding text their grid rejected, each a problem on its cell. The working
+   * copy has their cleared values, which pass the form's own rules, so nothing
+   * else would refuse a save that loses their text.
    *
    * @returns The problems.
    */
   #cellProblems(): TmSaveProblem[] {
     const record = this.#record;
     const found: TmSaveProblem[] = [];
-    for (const [name, { pending, invalid, held }] of untracked(record.collections)) {
-      const count = computed(() => pending() + invalid());
+    for (const [name, { held }] of untracked(record.collections)) {
       const json = this.#descriptor.child(name)?.json ?? name;
       const rows = (untracked(record.model) as Readonly<Record<string, readonly TmJsonObject[] | undefined>>)[json] ?? [];
-      for (const cell of untracked(count) === 0 ? [] : untracked(held ?? signal([null]))) {
-        const segments = cell === null ? [json] : [json, rows.findIndex((row) => row['id'] === cell.rowId), cell.column];
-        const target = this.#walk(segments);
-        found.push({
-          json: segments.slice(0, target.path.length),
-          names: target.path,
-          code: cell?.message ? 'parse' : 'pending',
-          message: cell?.message ?? this.#text('held'),
-          resolved: target.resolved,
-          fixed: computed(() => count() === 0 || (cell !== null && !held!().some((other) => other.rowId === cell.rowId && other.column === cell.column))),
-        });
+      for (const { rowId, column, message } of untracked(held)) {
+        const segments = [json, rows.findIndex((row) => row['id'] === rowId), column];
+        const fixed = (): boolean => !held().some((cell) => cell.rowId === rowId && cell.column === column);
+        found.push(this.#problem(segments, message ? 'parse' : 'pending', message ?? this.#text('held'), fixed));
       }
     }
     return found;
@@ -719,19 +718,7 @@ class TmDetailsSaveRun<T> {
         if (rows === undefined) {
           continue;
         }
-        const own = untracked(rows().errors).filter((error) => error.kind !== SERVER);
-        untracked(tmResolveFieldErrors(signal(own), translate)).forEach((error, index) => {
-          const kind = own[index]!.kind;
-          const at = [...json, collection.json];
-          found.push({
-            json: at,
-            names: [...names, collection.name],
-            code: kind,
-            message: error.message,
-            resolved: true,
-            fixed: computed(() => !this.#node(at)().errors().some((shown) => shown.kind === kind)),
-          });
-        });
+        visit(rows, [...json, collection.json], [...names, collection.name], undefined);
         const value = untracked(rows().value);
         const child = untracked(() => entities.get(collection.entity));
         for (let index = 0; Array.isArray(value) && index < value.length; index++) {

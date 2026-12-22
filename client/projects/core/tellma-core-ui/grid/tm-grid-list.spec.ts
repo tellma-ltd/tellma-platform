@@ -79,6 +79,7 @@ function makeRows(count: number, from = 0): readonly Row[] {
     .paint-probe {
       --grid-active-row-bg: rgb(7, 8, 9);
       --surface-selected: rgb(10, 11, 12);
+      --grid-emphasis-bg: rgb(13, 14, 15);
     }
     .test-tint {
       --tm-grid-row-bg: rgb(1, 2, 3);
@@ -488,22 +489,56 @@ describe('tm-grid row activation', () => {
     }
   });
 
-  it('marks the active row, describes the scroller and shows pointer rows only in row mode', async () => {
+  it('marks the active row and shows pointer rows only in row mode', async () => {
     const { fixture, host, scroller } = await setup();
     press(cellAt(scroller, 1, 1));
     await stable(fixture);
-    const hintId = scroller.getAttribute('aria-describedby')!;
-    expect(document.getElementById(hintId)?.textContent).toBe(
-      'Press Enter to open a row. Press F2 to reach a link in a cell.',
-    );
     expect(rowAt(scroller, 1).classList).toContain('tm-grid__row--active');
     expect(getComputedStyle(cellAt(scroller, 1, 1)).cursor).toBe('pointer');
 
     host.mode.set('none');
     await stable(fixture);
-    expect(scroller.hasAttribute('aria-describedby')).toBe(false);
     expect(rowAt(scroller, 1).classList).not.toContain('tm-grid__row--active');
     expect(getComputedStyle(cellAt(scroller, 1, 1)).cursor).toBe('default');
+  });
+
+  it('says how rows open each time the keyboard brings focus in from outside, and never for a move inside', async () => {
+    const { fixture, host, scroller } = await setup();
+    const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+    const said = (): string[] => announce.mock.calls.map((call) => String(call[0]));
+    const hint = 'Press Enter to open a row. Press F2 to reach a link in a cell.';
+    const search = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('.search')!;
+
+    // --- Onto the scroller, the first time ---
+    search.focus();
+    scroller.focus();
+    await stable(fixture);
+    expect(said()).toEqual([hint]);
+    // Nothing on the scroller repeats it.
+    expect(scroller.hasAttribute('aria-describedby')).toBe(false);
+
+    // --- Moves inside: silent ---
+    keydown(document.activeElement!, 'ArrowDown');
+    await stable(fixture);
+    keydown(document.activeElement!, 'ArrowDown');
+    await stable(fixture);
+    expect(scroller.querySelector('[data-tm-cell][tabindex="0"]')).toBe(document.activeElement);
+    expect(said()).toEqual([hint]);
+
+    // --- Out and back, straight onto the active cell ---
+    const active = document.activeElement as HTMLElement;
+    search.focus();
+    active.focus();
+    await stable(fixture);
+    expect(said()).toEqual([hint, hint]);
+
+    // --- A grid whose rows do not open says nothing ---
+    host.mode.set('none');
+    await stable(fixture);
+    search.focus();
+    active.focus();
+    await stable(fixture);
+    expect(said()).toEqual([hint, hint]);
   });
 
   it("keeps every behavior of today with rowActivation 'none'", async () => {
@@ -1117,6 +1152,17 @@ describe('tm-grid rowClass and rowHeaders', () => {
     host.rowClass.set(undefined);
     await stable(fixture);
     expect(rowAt(scroller, 1).classList).not.toContain('tm-grid__row--muted');
+  });
+
+  it('paints an emphasized row in its own tint, on a striped row as on a plain one', async () => {
+    const { scroller } = await setup((h) => {
+      h.mode.set('none');
+      h.rowClass.set((row) => (row.id === 2 || row.id === 3 ? 'tm-grid__row--emphasis' : null));
+    });
+    const background = (row: number): string =>
+      getComputedStyle(cellAt(scroller, row, 1)).backgroundColor;
+    expect([2, 3].map(background)).toEqual(['rgb(13, 14, 15)', 'rgb(13, 14, 15)']);
+    expect([0, 1].map(background)).not.toContain('rgb(13, 14, 15)');
   });
 
   it('paints the active and checked tints over a row class', async () => {
