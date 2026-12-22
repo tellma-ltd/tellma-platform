@@ -79,6 +79,9 @@ namespace Tellma.Core.Tests.Notifications
                 ],
                 _log);
             Assert.Equal(1, fixture.Host.Persists);
+
+            // --- The frame was told of both senders before either delivered ---
+            Assert.Equal([typeof(RecordingSender), typeof(RecordingSender)], fixture.Host.Senders);
         }
 
         [Fact]
@@ -393,12 +396,15 @@ namespace Tellma.Core.Tests.Notifications
             }
         }
 
-        /// <summary>A job frame's write host that counts its persists.</summary>
+        /// <summary>The delivery job's frame, which counts its persists and keeps the senders it was told of before any delivered.</summary>
         /// <param name="log">The shared log.</param>
-        private sealed class CountingHost(List<string> log) : IOpenWriteHost
+        private sealed class CountingHost(List<string> log) : IOpenWriteHost, INotificationDeliveryFrame
         {
             /// <summary>How many persists ran.</summary>
             public int Persists { get; private set; }
+
+            /// <summary>The senders admitted.</summary>
+            public List<Type> Senders { get; } = [];
 
             /// <inheritdoc />
             public WriteHostKind Kind => WriteHostKind.Job;
@@ -408,6 +414,13 @@ namespace Tellma.Core.Tests.Notifications
 
             /// <inheritdoc />
             public IConfirmations Confirmations => throw new NotSupportedException();
+
+            /// <inheritdoc />
+            public void AdmitSenders(IEnumerable<Type> senders)
+            {
+                Assert.Empty(log);
+                Senders.AddRange(senders);
+            }
 
             /// <inheritdoc />
             public Task<EnlistmentOutcome> PersistAsync(CancellationToken cancellationToken = default)

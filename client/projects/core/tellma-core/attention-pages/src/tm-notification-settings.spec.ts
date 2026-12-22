@@ -6,7 +6,7 @@
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { ɵTM_API_UPDATES, ɵTmChunkRecovery, TmApiError, type TmLaunchDocs, TmLocalization, TmPageActions, TmPageContexts, TmPreferences } from '@tellma/core';
+import { ɵTM_API_UPDATES, ɵTmChunkRecovery, TmApiError, type TmLaunchDocs, TmLocalization, type TmNotificationChannelMetadata, TmPageActions, TmPageContexts, TmPreferences } from '@tellma/core';
 import { tmNotificationToastsKey } from '@tellma/core/attention';
 import { TmNotificationSettingsHarness } from '@tellma/core-testing';
 import { TmErrorDialogHarness } from '@tellma/core-ui-testing';
@@ -98,13 +98,18 @@ function saves(rig: TmAttentionRig): unknown[] {
 /**
  * Enters tenant 17 and renders the section.
  *
- * @param options - The launch documents, the stored rows and the user.
+ * @param options - The launch documents, the stored rows, the user, and the channels when not the platform's.
  * @returns What the test drives.
  */
 async function setUp(
-  options: { readonly docs?: Partial<TmLaunchDocs>; readonly rows?: readonly TmNotificationPreference[]; readonly user?: TmNotificationSettingsUser } = {},
+  options: {
+    readonly docs?: Partial<TmLaunchDocs>;
+    readonly rows?: readonly TmNotificationPreference[];
+    readonly user?: TmNotificationSettingsUser;
+    readonly channels?: readonly TmNotificationChannelMetadata[];
+  } = {},
 ): Promise<Setup> {
-  const rig = await tmAttentionRig(options.docs ?? {}, { notificationTypes: TYPES });
+  const rig = await tmAttentionRig(options.docs ?? {}, { notificationTypes: TYPES, ...(options.channels === undefined ? {} : { notificationChannels: options.channels }) });
   rig.api.respond('notification-preferences/get', options.rows ?? []);
   rig.api.respond('users/notification-preferences/get', options.rows ?? []);
   rig.api.respond('users/preferences/get', { preferences: { 'notifications.toasts': 'false' } });
@@ -683,6 +688,31 @@ describe('tm-notification-settings', () => {
     await section.sendTest('email');
     await tmSettle();
     expect((await section.getTestRows())[0]?.result).toBe("Email isn't set up for this server.");
+  });
+
+  it('says a refused email address was refused, announces it and links to the profile', async () => {
+    const { rig, section } = await setUp();
+    rig.api.respond('users/me/test-notification', 'Rejected');
+    await section.sendTest('email');
+    const text = 'Your email address was refused. Check it in your profile, or ask your administrator for help.';
+    await tmSettleUntil(() => document.querySelector('.cdk-live-announcer-element')?.textContent === text);
+    // The result shows inline: the call succeeded, so no error dialog opens.
+    expect((await section.getTestRows())[0]).toMatchObject({ pending: false, result: text, link: '/17/me/profile' });
+    expect(document.querySelector('tm-error-dialog-content')).toBeNull();
+  });
+
+  it('names another channel whose provider refused the message, with no link, and links a missing address on it', async () => {
+    const { rig, section } = await setUp({ channels: [{ key: 'inbox', defaultEnabled: true }, { key: 'email', defaultEnabled: false }, { key: 'sms', defaultEnabled: true }] });
+    rig.api.respond('users/me/test-notification', 'Rejected');
+    await section.sendTest('sms');
+    await tmSettle();
+    const row = async (): Promise<unknown> => (await section.getTestRows()).find((candidate) => candidate.channel === 'SMS');
+    expect(await row()).toMatchObject({ result: 'The SMS message was refused. Ask your administrator for help.', link: null });
+
+    rig.api.respond('users/me/test-notification', 'NoContactAddress');
+    await section.sendTest('sms');
+    await tmSettle();
+    expect(await row()).toMatchObject({ result: 'Add a contact address in your profile first.', link: '/17/me/profile' });
   });
 
   it('shows the action error dialog when a test fails, and frees the button with no result', async () => {

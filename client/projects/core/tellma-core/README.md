@@ -1121,7 +1121,9 @@ the values stay; a read-only tenant saves the switches but disables "Send a test
 The test card has one row per channel beyond the inbox, with the address the channel would use (the
 contact email, else the email, for `email`; no SMS channel is registered yet, so no other channel
 resolves one) and "Send a test" (`users/me/test-notification`), whose
-result shows beside it and is announced politely.
+result shows beside it and is announced politely. A missing address, and an email address the
+provider refused, link to the profile that corrects them; a refusal on another channel names the
+channel.
 
 Given `[user]="id"`, the section reads and saves that user's set through
 `users/notification-preferences/get` and `save` and their pop-up value through

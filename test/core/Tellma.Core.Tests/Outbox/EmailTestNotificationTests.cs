@@ -32,8 +32,8 @@ namespace Tellma.Core.Tests.Outbox
     ///     The email channel's test send with no database, over a capturing sender: one internal
     ///     message to the connected user's contact address, else their sign-in address, in their
     ///     language and calendar and at the tenant's current time; no contact address and no email
-    ///     sender each answered without a send; and a transport that fails, refuses or throws reported
-    ///     as an unavailable email dependency, its warning never naming the address.
+    ///     sender each answered without a send; a message the provider refused answered as rejected; and a
+    ///     transport that fails or throws reported as an unavailable email dependency, its warning never naming the address.
     /// </summary>
     public sealed class EmailTestNotificationTests : IDisposable
     {
@@ -134,22 +134,21 @@ namespace Tellma.Core.Tests.Outbox
         [Theory]
         [InlineData(EmailSendOutcome.TransientFailure)]
         [InlineData(EmailSendOutcome.Rejected)]
-        public async Task A_transport_that_fails_or_refuses_is_an_unavailable_email_dependency_a_refusal_marked_and_logged_with_no_address_of_its_own(EmailSendOutcome outcome)
+        public async Task A_message_the_provider_refused_is_answered_and_a_transport_that_failed_is_an_unavailable_email_dependency_each_logged_with_no_address_of_its_own(EmailSendOutcome outcome)
         {
             CapturingEmailSender sender = _registrations.AddCapturingEmail();
             sender.OnSending((_, _) => new EmailSendResult(outcome, Error: "550 mailbox unavailable"));
 
-            DependencyUnavailableException refused = await Assert.ThrowsAsync<DependencyUnavailableException>(
-                () => Channel(Profile("ada@example.com", null)).SendTestAsync(TestContext.Current.CancellationToken));
-
-            Assert.Equal("email", refused.Dependency);
+            Task<TestNotificationResult> test = Channel(Profile("ada@example.com", null)).SendTestAsync(TestContext.Current.CancellationToken);
             if (outcome == EmailSendOutcome.Rejected)
             {
-                _ = Assert.IsType<TestMessageRejectedException>(refused.InnerException);
+                Assert.Equal(TestNotificationResult.Rejected, await test);
             }
             else
             {
-                Assert.Null(refused.InnerException);
+                DependencyUnavailableException failed = await Assert.ThrowsAsync<DependencyUnavailableException>(() => test);
+                Assert.Equal("email", failed.Dependency);
+                Assert.Null(failed.InnerException);
             }
 
             // The channel adds no address of its own to the warning; the transport's detail is there.

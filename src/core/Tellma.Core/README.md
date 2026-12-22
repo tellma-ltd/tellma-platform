@@ -1317,7 +1317,9 @@ attempts, failure notices to the inbox alone, run in a read-only tenant). It rea
 recipients and their stored preferences in one round trip, negotiates each active recipient's
 localization once from their preferences and the tenant's settings, and hands each delivering
 channel, in registration order, the recipients who receive it; then it persists the enlisted writes
-once. A channel that throws fails the claim, and the job retries.
+once. Its frame admits the channels' senders as participants (`INotificationDeliveryFrame`), and no
+other frame does, so a sender that declares `IEnlists<TTarget>` and is contributed by its class
+writes its own rows with the delivery's completion. A channel that throws fails the claim, and the job retries.
 
 `NotificationRetentionHandler` runs `core.notification-retention`, a built-in schedule (id 2) at
 03:30 every day. It deletes read rows older than `ReadRetention`, then unread rows older than
@@ -1506,9 +1508,10 @@ the outbox: to their contact address, else their sign-in address, rendered in th
 language and calendar but in the tenant's time zone (`Email_TestNotification_Subject` and
 `Email_TestNotification_Text`, given the tenant's name and the time sent). A caller with no address,
 or one the outbox would refuse, answers `NoContactAddress`; a host with no email sender answers
-`NotConfigured`; a sent or sandboxed message answers `Sent`. A transport that throws, rejects the
-message or fails transiently is raised as the `email` dependency unavailable, logged as
-`TestEmailFailed` or `TestEmailNotSent` with the transport's detail (the channel adds no address
+`NotConfigured`; a sent or sandboxed message answers `Sent`, and one the provider refused
+`Rejected`. A transport that throws or fails transiently is raised as the `email` dependency
+unavailable. A send that threw is logged as `TestEmailFailed`, and a refusal or a transient failure
+as `TestEmailNotSent`, with the transport's detail (the channel adds no address
 of its own, but the detail may quote one).
 
 ## Entity stacks
@@ -2075,8 +2078,8 @@ tenant, in a job that runs on one and in a provisioning step, refused in any oth
 - **Enlisting.** A writer that declares `IEnlists<TTarget>` adds a save (`EnlistSaveAsync`) or a
   delete by ids (`EnlistDelete`) of the target's stack to a frame. The frame admits it only for a
   pair the registry holds, from a participant of the frame (the host's service, companions and
-  components, a group's own participants, the class an open frame was opened for, or the email
-  outbox, which every frame admits so that any code with a host can enqueue mail), and only
+  components, a group's own participants, the class an open frame was opened for, a channel's
+  sender in the frame of `core.notification-delivery` alone, or the email outbox, which every frame admits so that any code with a host can enqueue mail), and only
   while a pipeline frame validates or before an open frame's `PersistAsync`. A write to the
   writer's own stack is admitted from the open frame of that stack's API action alone, and a root
   id enlisted twice with one target in one frame is refused at the second. The injected
@@ -2878,7 +2881,7 @@ Every member reaches their own row without a role grant, through the users' memb
 | `me/save` | 3 | loads the caller's row with every mapped column and the last modifier's names, refuses a moved stamp as a conflict before anything is enlisted (unless `Override`), another modifier's name left out for a caller whose `Read` of `core.User` is not unrestricted or who is below the step-up it asks for, copies the request's eight members onto the stored row with the memberships left out, and enlists it through the action's open frame, its paths without the row index, so the users' rules run and no `Save` grant is asked |
 | `me/locale` | 1 | validates in memory (`Users.LocaleEmpty` at `language`, `Users.LocaleResetConflict` at `reset`, then the save's locale rules, each value stored as its set spells it), then one persist batch: the access guards' lock, the update of the caller's row (each member set, `NULL` for each reset; an unchanged value writes no row), the invariants and the stored values; a read-only tenant admits it |
 | `me/preferences/set`, `me/preferences/delete` | 1 | checks the keys and values in memory (paths `items[i].key`, `keys[i]`), then the bag's statement with the key cap asserted inside it (`Users.TooManyPreferenceKeys` at the request), then the bag; the answer carries the caller's moved preferences tag; a read-only tenant admits them |
-| `me/test-notification` | 0 | refuses the `inbox` (`Users.ChannelNotTestable`) and an unregistered channel (`Notifications.UnknownChannel`), both at `channel`; answers `NotConfigured` for a channel with no sender, else the sender's `SendTestAsync` from the connected user (a due connect prologue runs alone first); each answer and each unavailable transport is counted on `tellma.users.test_notifications` (tags `channel`, `outcome`: `Sent`, `NoContactAddress`, `NotConfigured`, `Unavailable`, and `Rejected` for a message a platform channel's transport refused outright, still answered as the dependency unavailable) |
+| `me/test-notification` | 0 | refuses the `inbox` (`Users.ChannelNotTestable`) and an unregistered channel (`Notifications.UnknownChannel`), both at `channel`; answers `NotConfigured` for a channel with no sender, else the sender's `SendTestAsync` from the connected user (a due connect prologue runs alone first); each answer and each unavailable transport is counted on `tellma.users.test_notifications` (tags `channel`, `outcome`: `Sent`, `NoContactAddress`, `NotConfigured`, `Rejected` and `Unavailable`) |
 
 `client/sync` (`Client/ClientSyncService`, member-only, idempotent, hidden from agents) is the one
 call a browser tab revalidates a tenant's cached documents with. It takes the tags the tab holds

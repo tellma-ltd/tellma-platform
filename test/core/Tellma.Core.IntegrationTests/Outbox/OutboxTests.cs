@@ -28,7 +28,8 @@ namespace Tellma.Core.IntegrationTests.Outbox
     ///     attached as a copy, a frame that throws before persisting and a completion that fails after
     ///     it each leaving only the staged blobs, a refused blob reference reported at its path, and the email notification channel
     ///     enqueuing one email per addressed recipient with the delivery job's completion, skipping a
-    ///     recipient whose address cannot be stored, or none when the job fails. Every batch's writes
+    ///     recipient whose address cannot be stored, or none when the job fails, and a channel's sender that writes rows of its own committing them with
+    ///     that completion, losing them with a failed attempt and refused in another job's frame. Every batch's writes
     ///     are audited against change tracking.
     /// </summary>
     /// <param name="fixture">The class's database, reset before each test.</param>
@@ -291,6 +292,60 @@ namespace Tellma.Core.IntegrationTests.Outbox
 
             Assert.Empty(await fixture.RowsAsync("SELECT [Id] FROM [core].[OutgoingEmails];"));
             Assert.Empty(await fixture.RowsAsync($"SELECT [Id] FROM [core].[Jobs] WHERE [HandlerKey] = N'{OutgoingEmailService.SendHandlerKey}';"));
+        }
+
+        [Fact]
+        public async Task A_channel_sender_that_writes_rows_commits_them_with_the_delivery_jobs_completion_beside_the_emails()
+        {
+            fixture.Sms.Payload = "sms";
+            await PreferEmailAsync(AdaId);
+            await NotifyAsync(new NotificationRequest(FixtureNotifications.Shipped, [CyId, AdaId], null, FixtureNotifications.ShipmentResource, 42, null, null));
+
+            PolledJob polled = Assert.Single(await JobPollDriver.PollOnceAsync(fixture.Tenant, [Delivery], Token, Token));
+
+            // --- One row per recipient of the channel, and the email channel's own row untouched by it ---
+            Assert.Equal((PolledJobEnd.Completed, JobStatus.Succeeded), (polled.End, polled.Status));
+            Assert.Equal(["sms Cy", "sms Ada"], (await fixture.RowsAsync("SELECT [Payload] FROM [fixture].[Shipments] ORDER BY [Id];")).Select(static row => (string)row["Payload"]!));
+            Assert.Equal([(object?)AdaId], (await fixture.RowsAsync("SELECT [RecipientUserId] FROM [core].[OutgoingEmails];")).Select(static row => row["RecipientUserId"]));
+        }
+
+        [Fact]
+        public async Task A_channel_senders_rows_are_lost_with_a_delivery_that_fails_and_written_once_when_it_runs_again()
+        {
+            // --- The sender writes, then throws: nothing of the attempt commits ---
+            fixture.Sms.Payload = "sms";
+            fixture.Sms.Fails = true;
+            await NotifyAsync(new NotificationRequest(FixtureNotifications.Shipped, [AdaId], null, FixtureNotifications.ShipmentResource, 42, null, null));
+            PolledJob failed = Assert.Single(await JobPollDriver.PollOnceAsync(fixture.Tenant, [Delivery], Token, Token));
+            Assert.NotEqual(JobStatus.Succeeded, failed.Status);
+            Assert.Empty(await fixture.RowsAsync("SELECT [Id] FROM [fixture].[Shipments];"));
+
+            // --- The next attempt writes them once ---
+            fixture.Sms.Fails = false;
+            await SqlServerFixture.ExecuteAsync(
+                fixture.ConnectionString,
+                string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Jobs] SET [DueAt] = DATEADD(second, -5, SYSUTCDATETIME()) WHERE [Id] = {failed.JobId};"));
+            PolledJob delivered = Assert.Single(await JobPollDriver.PollOnceAsync(fixture.Tenant, [Delivery], Token, Token));
+            Assert.Equal(JobStatus.Succeeded, delivered.Status);
+            Assert.Equal("sms Ada", Assert.Single(await fixture.RowsAsync("SELECT [Payload] FROM [fixture].[Shipments];"))["Payload"]);
+        }
+
+        [Fact]
+        public async Task A_channel_sender_that_writes_rows_is_refused_in_the_frame_of_another_job()
+        {
+            fixture.Sms.Payload = "sms";
+            InvalidOperationException? refused = null;
+            fixture.Script.Probe = async (_, context) =>
+            {
+                INotificationChannel sender = context.Services.GetServices<INotificationChannel>().Single(static channel => channel.Key == FixtureNotifications.SmsChannel);
+                refused = await Assert.ThrowsAsync<InvalidOperationException>(() => sender.DeliverAsync(context.Host, null!, [], Token));
+            };
+            _ = await fixture.InsertJobAsync(JobRunKeys.Probe, WellKnownIds.SystemUserId);
+
+            _ = Assert.Single(await JobPollDriver.PollOnceAsync(fixture.Tenant, [JobRunKeys.Probe], Token, Token));
+
+            Assert.Contains("takes no part in that frame", Assert.IsType<InvalidOperationException>(refused).Message, StringComparison.Ordinal);
+            Assert.Empty(await fixture.RowsAsync("SELECT [Id] FROM [fixture].[Shipments];"));
         }
 
         /// <summary>A plain internal message to Ada.</summary>

@@ -43,6 +43,9 @@ namespace Tellma.Core.Crud.Enlistment
         /// <summary>The root ids an enlistment already claimed, by the target's resource.</summary>
         private readonly HashSet<(string Resource, long Id)> _claimed = [];
 
+        /// <summary>The classes admitted once the frame ran: the senders of a notification delivery job's frame, and none in any other.</summary>
+        private readonly HashSet<Type> _admitted = [];
+
         /// <summary>Whether the rounds closed: no group admits enlistment any more.</summary>
         private volatile bool _closed;
 
@@ -90,12 +93,24 @@ namespace Tellma.Core.Crud.Enlistment
             }
         }
 
+        /// <summary>Admits a class the frame was not opened for as its participant.</summary>
+        /// <param name="writer">The class.</param>
+        public void Admit(Type writer)
+        {
+            ArgumentNullException.ThrowIfNull(writer);
+            lock (_gate)
+            {
+                _ = _admitted.Add(writer);
+            }
+        }
+
         // Spec 0015 §13.3: a participant is a class the host's frame was opened for, or one attached
         // to the stack of a group enlisted inside it. A class outside them would write another stack
         // from a frame that never asked for it. The email outbox is the one exception: spec 0022 §3
         // admits it in every frame, so any participant, a notification channel among them, can
-        // enqueue mail through it with the frame it was handed.
-        /// <summary>Whether a writer takes part in the host's frame: one of its participants, or the email outbox, which every frame admits.</summary>
+        // enqueue mail through it with the frame it was handed. A notification channel's sender that
+        // writes rows of its own takes part in the delivery job's frame alone, which admits it by class.
+        /// <summary>Whether a writer takes part in the host's frame: one of its participants, a class it admitted, or the email outbox, which every frame admits.</summary>
         /// <param name="writer">The writer's class.</param>
         /// <returns>True when it does.</returns>
         public bool IsParticipant(Type writer)
@@ -104,6 +119,14 @@ namespace Tellma.Core.Crud.Enlistment
             if (writer == typeof(EmailOutbox) || Attached(participants, writer))
             {
                 return true;
+            }
+
+            lock (_gate)
+            {
+                if (_admitted.Contains(writer))
+                {
+                    return true;
+                }
             }
 
             StackRegistry registry = Services.Registry;

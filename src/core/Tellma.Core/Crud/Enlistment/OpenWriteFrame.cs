@@ -13,6 +13,7 @@ using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud.Save;
 using Tellma.Core.Crud.Validation;
 using Tellma.Core.Data.Queries;
+using Tellma.Core.Notifications;
 
 namespace Tellma.Core.Crud.Enlistment
 {
@@ -26,7 +27,7 @@ namespace Tellma.Core.Crud.Enlistment
     // whose persist this frame's waits for. The frame is registered for the scope's persists, so a
     // tenant-state verdict judges a nested persist by the frame (§5.1).
     /// <summary>The frame of an API action, a job's handler or a provisioning step.</summary>
-    internal sealed partial class OpenWriteFrame : EnlistmentFrame, IOpenWriteHost
+    internal sealed partial class OpenWriteFrame : EnlistmentFrame, IOpenWriteHost, INotificationDeliveryFrame
     {
         /// <summary>The scope's write services.</summary>
         private readonly SaveOperation _services;
@@ -306,6 +307,25 @@ namespace Tellma.Core.Crud.Enlistment
         public void NestedComposing(bool entering)
         {
             _ = entering ? Interlocked.Increment(ref _nested) : Interlocked.Decrement(ref _nested);
+        }
+
+        // Spec 0015 §13.3: the senders take part in the delivery job's frame and in no other, so the
+        // frame judges the class it was opened for rather than trust its caller. What a sender may
+        // write is unchanged: its declared pair, the target and the frame's phase are checked as any writer's.
+        /// <inheritdoc />
+        public void AdmitSenders(IEnumerable<Type> senders)
+        {
+            ArgumentNullException.ThrowIfNull(senders);
+            if (_openedFor != typeof(NotificationDeliveryHandler))
+            {
+                throw new InvalidOperationException($"The frame of {Operation} admits no notification channel's sender. Only the notification delivery job's frame does.");
+            }
+
+            foreach (Type sender in senders)
+            {
+                EnsureAdmits(sender);
+                Rounds.Admit(sender);
+            }
         }
 
         /// <inheritdoc />

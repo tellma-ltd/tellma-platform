@@ -64,6 +64,6 @@ export class TmNotificationSettingsPage {
 export type TmNotificationSettingsUser = 'me' | number;
 
 // @public
-export type TmTestNotificationResult = 'NoContactAddress' | 'NotConfigured' | 'Sent';
+export type TmTestNotificationResult = 'NoContactAddress' | 'NotConfigured' | 'Rejected' | 'Sent';
 
 ```

@@ -124,6 +124,8 @@ export const TM_ATTENTION_STRINGS_AR: TmStringTree = {
       noEmail: `${addressed('أضف', 'أضيفي')} عنوان بريد إلكتروني في ملفك الشخصي أولًا.`,
       noContact: `${addressed('أضف', 'أضيفي')} عنوان تواصل في ملفك الشخصي أولًا.`,
       notConfigured: '{channel} غير مُعدّ على هذا الخادم.',
+      emailRejected: `رُفض عنوان بريدك الإلكتروني. ${addressed('تحقق', 'تحققي')} منه في ملفك الشخصي، أو ${addressed('اطلب', 'اطلبي')} المساعدة من المسؤول.`,
+      rejected: `رُفضت رسالة {channel}. ${addressed('اطلب', 'اطلبي')} المساعدة من المسؤول.`,
     },
     // The section's page actions.
     actions: {
