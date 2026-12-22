@@ -1263,10 +1263,10 @@ namespace Tellma.Distro.Acme.IntegrationTests
 
             (ReportKind Kind, string Document)[] reports =
             [
-                (ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" }, { "path": "Name" } ], "orderBy": [ { "term": 0 } ] } }"""),
-                (ReportKind.Summary, /*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "path": "CustomerType" }, { "expr": "count()" }, { "expr": "sum(CreditLimit)" } ], "totals": true } }"""),
-                (ReportKind.Pivot, /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "CustomerType" } ], "columns": [], "measures": [ { "expr": "count()" } ], "rowTotals": true, "columnTotals": true } }"""),
-                (ReportKind.Chart, /*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "bar", "dimensions": [ { "path": "CustomerType" } ], "measure": { "expr": "sum(CreditLimit)" } } }"""),
+                (ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" }, { "path": "Name" } ], "orderBy": [ { "term": 0 } ] } }"""),
+                (ReportKind.Summary, /*lang=json,strict*/ """{ "formatVersion": 2, "summary": { "columns": [ { "path": "CustomerType" }, { "expr": "count()" }, { "expr": "sum(CreditLimit)" } ], "totals": true } }"""),
+                (ReportKind.Pivot, /*lang=json,strict*/ """{ "formatVersion": 2, "pivot": { "rows": [ { "path": "CustomerType" } ], "columns": [], "measures": [ { "expr": "count()" } ], "rowTotals": true, "columnTotals": true } }"""),
+                (ReportKind.Chart, /*lang=json,strict*/ """{ "formatVersion": 2, "chart": { "type": "bar", "dimensions": [ { "path": "CustomerType" } ], "measure": { "expr": "sum(CreditLimit)" } } }"""),
             ];
             List<string> codes = await ColumnAsync(development.Acme.TenantConnectionString(Sandbox), "SELECT [Code] FROM [acme].[Customers] ORDER BY [Code];");
 

@@ -46,11 +46,11 @@ import { TmReportHost } from './tm-report-host';
 // Cancel and for the bar's hold run on a fake clock.
 
 /** A list's document. */
-const LIST_DOCUMENT: TmReportDocument = { formatVersion: 1, list: { columns: [{ path: 'Name' }] } };
+const LIST_DOCUMENT: TmReportDocument = { formatVersion: 2, list: { columns: [{ path: 'Name' }] } };
 
 /** A summary's document, with a ratio measure the calculation errors name. */
 const SUMMARY_DOCUMENT: TmReportDocument = {
-  formatVersion: 1,
+  formatVersion: 2,
   parameters: [{ key: 'From', type: 'Date', label1: 'From date', required: true }],
   summary: { columns: [{ path: 'Name' }, { expr: 'sum(Amount) / sum(Qty)', label1: 'Unit price' }], totals: true },
 };
@@ -227,7 +227,7 @@ function ownComponent(): TmEntityRigOptions {
  * @returns The reference; a new object, with a new document, each call.
  */
 function inlineList(path: string): { readonly inline: TmInlineReport } {
-  return { inline: { root: 'acme.Customer', kind: 'List', document: { formatVersion: 1, list: { columns: [{ path }] } } } };
+  return { inline: { root: 'acme.Customer', kind: 'List', document: { formatVersion: 2, list: { columns: [{ path }] } } } };
 }
 
 /**
@@ -1175,7 +1175,7 @@ describe('TmReportHost', () => {
 
     it("labels a pivot's measure by its pointer into the document's measures", async () => {
       const pivot: TmReportDocument = {
-        formatVersion: 1,
+        formatVersion: 2,
         pivot: { rows: [{ path: 'Name' }], columns: [], measures: [{ expr: 'sum(Amount)', label1: 'Sales' }, { expr: 'sum(Amount) / sum(Qty)', label1: 'Margin' }] },
       };
       const harness = await failing({ reason: 'divide-by-zero', pointer: '/pivot/measures/1', row: ['Riyadh'], column: [] }, { id: 42 }, pivot);
@@ -1215,7 +1215,7 @@ describe('TmReportHost', () => {
       });
       const { calls, harness: harnessOf, page } = await mount((page, rig) => {
         rig.api.respond('reports/run', big);
-        page.document.set({ formatVersion: 1, summary: { columns: [{ path: 'Name' }], totals: true } });
+        page.document.set({ formatVersion: 2, summary: { columns: [{ path: 'Name' }], totals: true } });
       });
       const harness = await harnessOf();
       const footer = await harness.getFooter();
@@ -1349,7 +1349,7 @@ describe('TmReportHost', () => {
       expect(calls().length).toBe(3);
       expect(bodyOf(calls()[2])).toEqual(
         expect.objectContaining({
-          inline: expect.objectContaining({ document: { formatVersion: 1, list: { columns: [{ path: 'Code' }] } } }),
+          inline: expect.objectContaining({ document: { formatVersion: 2, list: { columns: [{ path: 'Code' }] } } }),
           arguments: { From: '2026-01-01' },
         }),
       );
@@ -1376,7 +1376,7 @@ describe('TmReportHost', () => {
       await tmSettle();
       expect(calls().length).toBe(1);
       expect(bodyOf(calls()[0])).toEqual(
-        expect.objectContaining({ inline: expect.objectContaining({ document: { formatVersion: 1, list: { columns: [{ path: 'Code' }] } } }) }),
+        expect.objectContaining({ inline: expect.objectContaining({ document: { formatVersion: 2, list: { columns: [{ path: 'Code' }] } } }) }),
       );
       expect(peek()).toEqual(expect.objectContaining({ skeleton: false, reloading: true }));
       expect(page.host().result()).toBe(LIST);

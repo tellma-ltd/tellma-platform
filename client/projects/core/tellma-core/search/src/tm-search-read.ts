@@ -98,7 +98,7 @@ const COMPARED = ['search', 'filters', 'namedFilters', 'orderBy', 'skip', 'take'
  *
  * @example
  * ```ts
- * tmSearchRereads(held, next); // true after a switch to Arabic under a text order, `coalesce(Name2, Name)`
+ * tmSearchRereads(held, next); // true after a switch to Arabic under a text order, `coalesce(Name2, Name1)`
  * ```
  */
 export function tmSearchRereads(held: TmSearchRequest, next: TmSearchRequest): boolean {

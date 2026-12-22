@@ -43,7 +43,7 @@ import { TmReportHost } from './tm-report-host';
 // its securable).
 
 /** A stored summary's document: one dimension, no parameters. */
-const DOCUMENT = { formatVersion: 1, parameters: [], summary: { rows: [{ path: 'Name' }], measures: [] } } as unknown as TmReportDocument;
+const DOCUMENT = { formatVersion: 2, parameters: [], summary: { rows: [{ path: 'Name' }], measures: [] } } as unknown as TmReportDocument;
 
 /** The stored report: Ahmad's summary of customers. */
 const REPORT: TmJsonObject = {

@@ -29,7 +29,7 @@ function subtag(code: string): string {
 /**
  * A tenant's name in the active language, and its other names. The active
  * language's position among the tenant's content languages, matched by
- * language subtag, picks `name`, `name2` or `name3`; without a match, or
+ * language subtag, picks `name1`, `name2` or `name3`; without a match, or
  * when that name is empty, the first name shows.
  *
  * @param membership - The membership.

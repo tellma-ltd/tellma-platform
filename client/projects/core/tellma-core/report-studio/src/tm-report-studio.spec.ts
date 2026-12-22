@@ -75,7 +75,7 @@ import { tmEndInset, tmGapOf } from '../../src/routes/tm-layout.testing.util';
 
 /** A stored summary of customers: their names, and the sum of their credit. */
 const DOCUMENT = {
-  formatVersion: 1,
+  formatVersion: 2,
   summary: { columns: [{ path: 'Name' }, { expr: 'sum(CreditLimit)' }] },
 } as unknown as TmReportDocument;
 
@@ -805,7 +805,7 @@ describe('the report studio', () => {
       savesAs9();
       await save();
       await tmSettleUntil(() => calls('reports/save').length === 1, 'the save goes');
-      expect(written(calls('reports/save')[0]!)).toEqual({ formatVersion: 1, summary: { columns: [{ path: 'Name' }] } });
+      expect(written(calls('reports/save')[0]!)).toEqual({ formatVersion: 2, summary: { columns: [{ path: 'Name' }] } });
     });
 
     it("keeps each report type's terms through a switch, and writes the active type's alone", async () => {
@@ -904,7 +904,7 @@ describe('the report studio', () => {
       await tmSettle();
       const landed = await studio();
 
-      expect(written(calls('reports/save')[0]!)).toEqual({ formatVersion: 1, summary: { columns: [{ expr: 'sum(CreditLimit)' }] } });
+      expect(written(calls('reports/save')[0]!)).toEqual({ formatVersion: 2, summary: { columns: [{ expr: 'sum(CreditLimit)' }] } });
       expect([calls('reports/get').length, calls('reports/run').length]).toEqual([0, 0]);
       expect(await (await page()).getMode()).toBe('edit');
       expect([await landed.isCollapsed('fields'), await (await landed.getSplitter())!.getValue()]).toEqual([true, size]);
@@ -968,7 +968,7 @@ describe('the report studio', () => {
       await save();
       await tmSettleUntil(() => calls('reports/save').length === 1, 'the save goes');
       expect(written(calls('reports/save')[0]!)).toEqual({
-        formatVersion: 1,
+        formatVersion: 2,
         chart: { type: 'column', dimensions: [{ path: 'CustomerType' }], measure: { expr: 'sum(CreditLimit)' } },
       });
     });

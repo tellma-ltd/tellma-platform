@@ -2079,7 +2079,7 @@ export interface TmReportDocument {
     readonly chart?: TmReportChart;
     readonly drillColumns?: readonly string[];
     readonly filter?: string;
-    readonly formatVersion: 1;
+    readonly formatVersion: 2;
     readonly list?: TmReportList;
     readonly parameters?: readonly TmReportParameter[];
     readonly pivot?: TmReportPivot;

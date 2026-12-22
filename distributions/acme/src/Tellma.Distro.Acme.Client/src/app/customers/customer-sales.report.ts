@@ -18,7 +18,7 @@ export const customerSales = tmInlineReport('acme.customer-sales', {
   kind: 'Summary',
   titleKey: 'Acme_Customer_SalesByMonth',
   document: {
-    formatVersion: 1,
+    formatVersion: 2,
     filter: 'Invoice.CustomerId = @Customer',
     parameters: [{ key: 'Customer', type: 'Numeric', entity: 'acme.Customer' }],
     summary: {

@@ -45,7 +45,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                 ["title1"] = "",
                 ["root"] = "gl.Center",
                 ["kind"] = "List",
-                ["definitionJson"] = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""",
+                ["definitionJson"] = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""",
             }))).Expect(HttpStatusCode.OK);
             int id = Assert.Single(Wire.IdsOf(saved));
             JsonObject report = Assert.Single(Wire.Entities(saved));
@@ -109,7 +109,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                 ["root"] = "gl.Center",
                 ["kind"] = "List",
                 ["definitionJson"] = /*lang=json,strict*/ """
-                    { "formatVersion": 1, "parameters": [ { "key": "Except", "type": "String" } ], "filter": "Code != @Except", "list": { "columns": [ { "path": "Code" }, { "path": "Name" } ] } }
+                    { "formatVersion": 2, "parameters": [ { "key": "Except", "type": "String" } ], "filter": "Code != @Except", "list": { "columns": [ { "path": "Code" }, { "path": "Name" } ] } }
                     """,
             }))).Expect(HttpStatusCode.OK);
             int id = Assert.Single(Wire.IdsOf(saved));
@@ -142,7 +142,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                 {
                     ["root"] = "gl.Center",
                     ["kind"] = "Summary",
-                    ["document"] = JsonNode.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "path": "CenterType" }, { "expr": "count()" } ], "totals": true } }"""),
+                    ["document"] = JsonNode.Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "summary": { "columns": [ { "path": "CenterType" }, { "expr": "count()" } ], "totals": true } }"""),
                 },
                 ["dashboardId"] = int.MaxValue,
             })).Expect(HttpStatusCode.OK);
@@ -159,7 +159,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                 {
                     ["root"] = "gl.Center",
                     ["kind"] = "List",
-                    ["document"] = JsonNode.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "Except", "type": "String", "required": true } ], "filter": "Code != @Except", "list": { "columns": [ { "path": "Code" } ] } }"""),
+                    ["document"] = JsonNode.Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "parameters": [ { "key": "Except", "type": "String", "required": true } ], "filter": "Code != @Except", "list": { "columns": [ { "path": "Code" } ] } }"""),
                 },
             })).ExpectProblem(HttpStatusCode.UnprocessableEntity, "validation");
             JsonNode error = Assert.Single(problem["errors"]!.AsArray())!;
@@ -180,10 +180,10 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                 ["title1"] = "Centers that will break",
                 ["root"] = "gl.Center",
                 ["kind"] = "List",
-                ["definitionJson"] = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }""",
+                ["definitionJson"] = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ] } }""",
             }))).Expect(HttpStatusCode.OK);
             int id = Assert.Single(Wire.IdsOf(saved));
-            const string Broken = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Nonesuch > 1", "list": { "columns": [ { "path": "Code" } ] } }""";
+            const string Broken = /*lang=json,strict*/ """{ "formatVersion": 2, "filter": "Nonesuch > 1", "list": { "columns": [ { "path": "Code" } ] } }""";
             Assert.Equal(1, await deployment.ScalarAsync<int>(
                 Tenant,
                 string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Reports] SET [DefinitionJson] = N'{Broken}', [ModifiedAt] = SYSDATETIMEOFFSET() WHERE [Id] = {id}; SELECT @@ROWCOUNT;")));
@@ -200,7 +200,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                 {
                     ["root"] = "gl.Center",
                     ["kind"] = "List",
-                    ["document"] = JsonNode.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Nonesuch" } ] } }"""),
+                    ["document"] = JsonNode.Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Nonesuch" } ] } }"""),
                 },
             })).ExpectProblem(HttpStatusCode.UnprocessableEntity, "validation");
             JsonNode error = Assert.Single(rule["errors"]!.AsArray())!;
@@ -224,7 +224,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                 ["root"] = "gl.Center",
                 ["kind"] = "List",
                 ["definitionJson"] = /*lang=json,strict*/ """
-                    { "formatVersion": 1, "parameters": [ { "key": "Code", "type": "String", "required": true } ], "filter": "Code = @Code", "list": { "columns": [ { "path": "Code" }, { "path": "Name" } ] } }
+                    { "formatVersion": 2, "parameters": [ { "key": "Code", "type": "String", "required": true } ], "filter": "Code = @Code", "list": { "columns": [ { "path": "Code" }, { "path": "Name" } ] } }
                     """,
             }))).Expect(HttpStatusCode.OK);
             int id = Assert.Single(Wire.IdsOf(saved));

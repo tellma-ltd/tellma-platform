@@ -171,7 +171,7 @@ test.describe("the home route's transfer", () => {
       root: 'acme.SalesInvoiceLine',
       kind: 'Chart',
       document: {
-        formatVersion: 1,
+        formatVersion: 2,
         chart: {
           type: 'column',
           dimensions: [{ expr: 'Center.Name1' }],

@@ -774,7 +774,7 @@ export class ɵTmStudioState {
     for (const kind of ɵTM_STUDIO_KINDS) {
       const block = document[ɵTM_STUDIO_BLOCKS[kind]];
       if (block !== undefined) {
-        terms[kind] = { formatVersion: 1, [ɵTM_STUDIO_BLOCKS[kind]]: block } as TmReportDocument;
+        terms[kind] = { formatVersion: 2, [ɵTM_STUDIO_BLOCKS[kind]]: block } as TmReportDocument;
       }
     }
     return terms;

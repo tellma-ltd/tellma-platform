@@ -5,6 +5,7 @@
 
 using System.Collections.Frozen;
 using System.Text.Json;
+using Tellma.Core.Abstractions.Errors;
 
 namespace Tellma.Core.Api
 {
@@ -14,6 +15,12 @@ namespace Tellma.Core.Api
     /// </summary>
     internal sealed class LocalizedMemberException : JsonException
     {
+        /// <summary>
+        ///     The <c>arguments.reason</c> of the refused request; <c>arguments.path</c> says where the
+        ///     member stands.
+        /// </summary>
+        public const string Reason = "localized-member";
+
         /// <summary>Creates the exception without a member.</summary>
         public LocalizedMemberException()
         {
@@ -49,6 +56,19 @@ namespace Tellma.Core.Api
                     : path == Member || path.EndsWith($".{Member}", StringComparison.Ordinal) ? path
                     : $"{path}.{Member}";
             }
+        }
+
+        /// <summary>The refusal of a request whose payload is read on its own, outside the web host's body binding.</summary>
+        /// <param name="payload">The request's member that holds the payload, such as <c>arguments</c>.</param>
+        /// <returns>The exception to throw, with the reason and the member's path from the request's root.</returns>
+        public BadRequestException ToBadRequest(string payload)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(payload);
+            return new BadRequestException(Message, new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["reason"] = Reason,
+                ["path"] = $"{payload}.{MemberPath}",
+            });
         }
 
         /// <summary>Refuses a member that has the name of a multilingual group.</summary>

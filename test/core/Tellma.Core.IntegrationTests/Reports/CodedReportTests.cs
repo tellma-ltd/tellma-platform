@@ -480,7 +480,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// <summary>The widgets' total price per kind, of one kind, due by a date: the date's default is the document's today().</summary>
         private const string Totals = /*lang=json,strict*/ """
             {
-              "formatVersion": 1,
+              "formatVersion": 2,
               "parameters": [ { "key": "AsOf", "type": "Date", "required": true, "default": "today()" }, { "key": "Kind", "type": "String", "required": true } ],
               "filter": "Kind = @Kind and DueOn <= @AsOf",
               "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price)" } ] }
@@ -489,12 +489,12 @@ namespace Tellma.Core.IntegrationTests.Reports
 
         /// <summary>Every widget's code.</summary>
         private const string Every = /*lang=json,strict*/ """
-            { "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }
+            { "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ] } }
             """;
 
         /// <summary>A list whose column is a path the widgets do not have.</summary>
         private const string Broken = /*lang=json,strict*/ """
-            { "formatVersion": 1, "list": { "columns": [ { "path": "Nonesuch" } ] } }
+            { "formatVersion": 2, "list": { "columns": [ { "path": "Nonesuch" } ] } }
             """;
 
         /// <summary>The widgets' total, by the document; its kind is the record's date default.</summary>

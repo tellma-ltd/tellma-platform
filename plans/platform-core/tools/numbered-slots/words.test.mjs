@@ -46,6 +46,7 @@ const cases = [
   ['a 2 with no 3 beside it', 'ts', '`${width}2`', []],
   ['an unquoted key beside its slot 2', 'ts', 'const row: TmJsonObject = { title: null, title2: null, description: null };', ['key:title']],
   ['an unquoted key with no slot beside it', 'ts', "open({ title: 'Edit', label2: null });", []],
+  ['an unquoted key in the C# spelling, which an untyped request holds', 'ts', 'body: { entities: [{ Id: 0, Title: report.title }] }', ['key:Title']],
   ['an unquoted key after a spread', 'ts', 'labelOf({ ...term, label: undefined, label2: undefined });', ['key:label']],
   ["a type's member, which rename.mjs renames", 'ts', 'interface Row { readonly name: string; readonly name3?: string }', []],
 

@@ -47,7 +47,7 @@ export type TmReportRef =
  *   root: 'acme.SalesInvoiceLine',
  *   kind: 'Summary',
  *   titleKey: 'Acme_Customer_SalesByMonth',
- *   document: { formatVersion: 1, summary: { columns: [{ expr: 'startOfMonth(Invoice.PostingDate)' }, { expr: 'sum(Amount)' }] } },
+ *   document: { formatVersion: 2, summary: { columns: [{ expr: 'startOfMonth(Invoice.PostingDate)' }, { expr: 'sum(Amount)' }] } },
  * });
  * ```
  */

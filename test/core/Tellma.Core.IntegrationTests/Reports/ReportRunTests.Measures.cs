@@ -25,7 +25,7 @@ namespace Tellma.Core.IntegrationTests.Reports
     {
         /// <summary>A summary whose ratio divides by zero in SQL in every group.</summary>
         private const string ZeroDivisor = /*lang=json,strict*/ """
-            { "formatVersion": 1, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price) / sum(Price - Price)" } ] } }
+            { "formatVersion": 2, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price) / sum(Price - Price)" } ] } }
             """;
 
         // --- Measure failures (spec 0033 §8.11) ---
@@ -81,7 +81,7 @@ namespace Tellma.Core.IntegrationTests.Reports
 
             // Each kind's divisor is non-zero, but Plain's three 2s and Fancy's two -3s cancel out.
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price) / sum(if(Kind = 'Plain', 2, -3))" } ], "totals": true } }
+                { "formatVersion": 2, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price) / sum(if(Kind = 'Plain', 2, -3))" } ], "totals": true } }
                 """;
 
             ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => fixture.RunAsync(subject, Inline(ReportKind.Summary, Document)));

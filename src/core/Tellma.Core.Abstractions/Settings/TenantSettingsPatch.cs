@@ -5,6 +5,7 @@
 
 using System.Text.Json;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Localization;
 
 namespace Tellma.Core.Abstractions.Settings
@@ -49,7 +50,7 @@ namespace Tellma.Core.Abstractions.Settings
     /// <param name="Concurrency">Whether the stamps are compared; <c>Override</c> skips every comparison.</param>
     public sealed record TenantSettingsPatch(
         IReadOnlyList<string> Fields,
-        string? Name1 = null,
+        [property: Multilingual] string? Name1 = null,
         string? Name2 = null,
         string? Name3 = null,
         string? PrimaryLanguage = null,

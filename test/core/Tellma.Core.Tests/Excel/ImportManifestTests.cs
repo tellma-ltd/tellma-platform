@@ -39,8 +39,9 @@ namespace Tellma.Core.Tests.Excel
                 ["Contraptions", "Contraptions · Components", "Components · Remarks"],
                 manifest.Columns.Select(static column => column.Sheet).Distinct());
 
-            ImportManifestColumn[] names = [.. manifest.Columns.Where(static column => column.Path == "Name")];
-            Assert.Equal([("", 4, "en"), ("", 5, "ar")], names.Select(static column => (column.Collection, column.Column, column.Language)));
+            ImportManifestColumn[] names = [.. manifest.Columns.Where(static column => column.Path is "Name1" or "Name2")];
+            Assert.Equal([("Name1", 4, "en"), ("Name2", 5, "ar")], names.Select(static column => (column.Path, column.Column, column.Language)));
+            Assert.All(names, static column => Assert.Equal("", column.Collection));
             Assert.Equal("Parts", manifest.Columns.First(static column => column.Sheet == "Contraptions · Components").Collection);
         }
 

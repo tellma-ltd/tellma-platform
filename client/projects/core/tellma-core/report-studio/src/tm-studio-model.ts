@@ -322,7 +322,7 @@ export function ɵtmStudioParse(definition: TmJson | undefined, kind: TmReportKi
       parsed = null;
     }
   }
-  const document = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as TmReportDocument) : { formatVersion: 1 as const };
+  const document = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as TmReportDocument) : { formatVersion: 2 as const };
   const block = ɵTM_STUDIO_BLOCKS[kind];
   return document[block] === undefined ? { ...document, [block]: ɵtmStudioEmptyBlock(kind) } : document;
 }

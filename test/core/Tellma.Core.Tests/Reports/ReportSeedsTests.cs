@@ -193,7 +193,7 @@ namespace Tellma.Core.Tests.Reports
         public void The_label_keys_are_collected_wherever_the_document_names_one()
         {
             string document = /*lang=json,strict*/ """
-                { "formatVersion": 1,
+                { "formatVersion": 2,
                   "parameters": [ { "key": "Year", "labelKey": "K_Year" } ],
                   "pivot": { "rows": [ { "path": "Center", "attributes": [ { "path": "Code", "labelKey": "K_Code" } ] } ],
                              "measures": [ { "expr": "count()", "labelKey": "K_Lines" } ] } }

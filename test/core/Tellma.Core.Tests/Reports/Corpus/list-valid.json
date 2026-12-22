@@ -3,7 +3,7 @@
   "kind": "List",
   "expected": [],
   "document": {
-    "formatVersion": 1,
+    "formatVersion": 2,
     "filter": "Price > 0",
     "list": {
       "columns": [

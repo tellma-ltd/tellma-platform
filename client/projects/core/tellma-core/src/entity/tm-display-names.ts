@@ -373,7 +373,7 @@ export class TmDisplayNames {
    *
    * @param entity - The entity's name.
    * @param navigation - The navigation path the entity is reached through, such as `Parent`.
-   * @returns The paths, such as `['Parent.Id', 'Parent.Name', 'Parent.Name2']`.
+   * @returns The paths, such as `['Parent.Id', 'Parent.Name1', 'Parent.Name2']`.
    * @throws Error for an entity the metadata does not list.
    */
   select(entity: string, navigation?: string): readonly string[] {

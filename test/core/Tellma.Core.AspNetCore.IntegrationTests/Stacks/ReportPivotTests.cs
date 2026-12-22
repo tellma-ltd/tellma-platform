@@ -51,7 +51,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             // --- Sales by center and quarter, as the sample report lays them out ---
             JsonNode sales = await RunAsync(admin, /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "Year", "labelKey": "Acme_Report_Year", "required": true, "default": "year(today())", "type": "Numeric", "display": "integer", "format": { "grouping": false } } ],
                   "filter": "year(Invoice.PostingDate) = @Year",
                   "pivot": {
@@ -97,7 +97,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
 
             // --- A descending dimension says so on the wire, so a client sorting its members again by text keeps the direction ---
             JsonNode descending = await RunAsync(admin, $$"""
-                { "formatVersion": 1, "filter": "year(Invoice.PostingDate) = {{Year}}", "pivot": { "rows": [ { "path": "Center", "order": "desc" } ], "columns": [ { "expr": "quarter(Invoice.PostingDate)", "order": "desc" } ], "measures": [ { "expr": "count()" } ] } }
+                { "formatVersion": 2, "filter": "year(Invoice.PostingDate) = {{Year}}", "pivot": { "rows": [ { "path": "Center", "order": "desc" } ], "columns": [ { "expr": "quarter(Invoice.PostingDate)", "order": "desc" } ], "measures": [ { "expr": "count()" } ] } }
                 """);
             Assert.Equal(["desc", "desc", null], descending["columns"]!.AsArray().Select(static column => column!["order"]?.GetValue<string>()));
             Assert.Equal(["4", "3", "2", "1"], descending["cube"]!["columnMembers"]!.AsArray()
@@ -109,7 +109,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                 [ { "expr": "sum(Amount)" }, { "expr": "sum(Amount, Invoice.Customer.CustomerType = 'Corporate') / sum(Amount)" }, { "expr": "avg(Amount)" } ]
                 """;
             JsonNode shares = await RunAsync(admin, $$"""
-                { "formatVersion": 1, "filter": "year(Invoice.PostingDate) = {{Year}}", "pivot": { "rows": [ { "path": "Center" } ], "columns": [], "measures": {{Measures}}, "rowTotals": true } }
+                { "formatVersion": 2, "filter": "year(Invoice.PostingDate) = {{Year}}", "pivot": { "rows": [ { "path": "Center" } ], "columns": [], "measures": {{Measures}}, "rowTotals": true } }
                 """);
             Assert.Equal(
                 [
@@ -125,7 +125,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
 
             // --- Under a having the head office's own line fails in SQL: no phantom, and the subtotals cover the survivors ---
             JsonNode having = await RunAsync(admin, $$"""
-                { "formatVersion": 1, "filter": "year(Invoice.PostingDate) = {{Year}}", "pivot": { "rows": [ { "path": "Center" } ], "columns": [], "measures": {{Measures}}, "having": "sum(Amount) >= 5000", "rowTotals": true } }
+                { "formatVersion": 2, "filter": "year(Invoice.PostingDate) = {{Year}}", "pivot": { "rows": [ { "path": "Center" } ], "columns": [], "measures": {{Measures}}, "having": "sum(Amount) >= 5000", "rowTotals": true } }
                 """);
             Assert.Equal(
                 [

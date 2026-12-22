@@ -26,12 +26,12 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_documents_key_ignores_its_whitespace_and_member_order()
         {
-            ReportDocument compact = Parse(/*lang=json,strict*/ """{"formatVersion":1,"filter":"Price > 0","list":{"columns":[{"path":"Code"}],"top":5}}""");
+            ReportDocument compact = Parse(/*lang=json,strict*/ """{"formatVersion":2,"filter":"Price > 0","list":{"columns":[{"path":"Code"}],"top":5}}""");
             ReportDocument spread = Parse(/*lang=json,strict*/ """
                 {
                   "list": { "top": 5, "columns": [ { "path": "Code" } ] },
                   "filter": "Price > 0",
-                  "formatVersion": 1
+                  "formatVersion": 2
                 }
                 """);
 
@@ -42,8 +42,8 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_documents_key_changes_with_its_text_root_kind_shape_and_slot()
         {
-            ReportDocument document = Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }""");
-            ReportDocument other = Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "code" } ] } }""");
+            ReportDocument document = Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ] } }""");
+            ReportDocument other = Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "code" } ] } }""");
             ReportPlanKey key = Inline(document);
 
             Assert.NotEqual(key, Inline(other));
@@ -167,7 +167,7 @@ namespace Tellma.Core.Tests.Reports
         /// <returns>The plan.</returns>
         private ReportPlan PlanOf(string path)
         {
-            return fixture.Plan("fixture.Widget", ReportKind.List, $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "{{path}}" } ] } }""");
+            return fixture.Plan("fixture.Widget", ReportKind.List, $$"""{ "formatVersion": 2, "list": { "columns": [ { "path": "{{path}}" } ] } }""");
         }
     }
 }

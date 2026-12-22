@@ -89,7 +89,7 @@ test.describe('centers', () => {
     try {
       // --- A grouping center under the group with one operating center under it; the grouping one deactivated ---
       const save = async (code: string, type: string, parentId: unknown): Promise<number> => {
-        const entity = { Code: code, Name: `E2E ${code}`, CenterType: type, ParentId: parentId };
+        const entity = { Code: code, Name1: `E2E ${code}`, CenterType: type, ParentId: parentId };
         const answer = await call(page, client, 'centers/save', {
           entities: [entity],
           returnEntities: false,

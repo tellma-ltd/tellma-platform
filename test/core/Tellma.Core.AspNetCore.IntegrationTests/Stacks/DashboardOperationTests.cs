@@ -39,7 +39,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                 ["title1"] = "Centers on a dashboard",
                 ["root"] = "gl.Center",
                 ["kind"] = "List",
-                ["definitionJson"] = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""",
+                ["definitionJson"] = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""",
             }))).Expect(HttpStatusCode.OK);
             int report = Assert.Single(Wire.IdsOf(savedReport));
             JsonNode saved = (await admin.PostAsync(Tenant, "dashboards/save", Wire.Save(new JsonObject

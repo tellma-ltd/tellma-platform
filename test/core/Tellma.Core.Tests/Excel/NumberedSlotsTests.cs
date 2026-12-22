@@ -83,14 +83,14 @@ namespace Tellma.Core.Tests.Excel
         }
 
         [Fact]
-        public void An_editable_export_writes_each_slot_under_the_groups_name_and_accepts_both()
+        public void An_editable_export_writes_each_slot_by_its_own_name_and_accepts_the_groups()
         {
             using ExportScope scope = new(composition.Services, "en", "en", "ar");
 
             ExcelSheetPlan whole = Plan<Widget>(scope, new ExportForImportRequest { Columns = ["Name"], Children = [] }).Sheets[0];
             ExcelSheetPlan first = Plan<Widget>(scope, new ExportForImportRequest { Columns = ["Name1"], Children = [] }).Sheets[0];
 
-            Assert.Equal(["Id", "Stamp", "Code", "Name", "Name"], whole.Columns.Select(static column => column.PathText));
+            Assert.Equal(["Id", "Stamp", "Code", "Name1", "Name2"], whole.Columns.Select(static column => column.PathText));
             Assert.Equal(["Id", "ModifiedAt", "Code", "Name1", "Name2"], whole.Query.SelectPaths);
             Assert.Equal(["Id", "ModifiedAt", "Code", "Name1"], first.Query.SelectPaths);
             Assert.Equal([$"Title ({scope.Symbol("en")})", $"Title ({scope.Symbol("ar")})"], whole.Columns.Skip(3).Select(static column => column.Header));
@@ -100,7 +100,7 @@ namespace Tellma.Core.Tests.Excel
         [InlineData(null)]
         [InlineData("Name")]
         [InlineData("Name1")]
-        public void A_reference_in_a_multilingual_key_is_written_under_the_groups_name(string? requested)
+        public void A_reference_in_a_multilingual_key_is_written_in_its_slot(string? requested)
         {
             using ExportScope scope = new(composition.Services, "en", "en", "ar");
             Dictionary<string, string>? keys = requested is null ? null : new() { ["RoleId"] = requested };
@@ -108,7 +108,7 @@ namespace Tellma.Core.Tests.Excel
             ExcelSheetPlan sheet = Plan<User>(scope, new ExportForImportRequest { Children = [new ExportCollection(nameof(User.RoleMemberships), Columns: null, keys, Children: null)] }).Sheets[1];
 
             ExcelColumnSpec role = Assert.Single(sheet.Columns, static column => column.Role == ExcelColumnRole.Reference);
-            Assert.Equal(("Role.Name", "en"), (role.PathText, role.Language));
+            Assert.Equal(("Role.Name1", "en"), (role.PathText, role.Language));
             Assert.Contains("Role.Name1", sheet.Query.SelectPaths);
         }
 

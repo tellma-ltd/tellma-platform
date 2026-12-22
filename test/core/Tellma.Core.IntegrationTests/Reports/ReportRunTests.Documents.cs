@@ -21,12 +21,12 @@ namespace Tellma.Core.IntegrationTests.Reports
     {
         /// <summary>A list whose filter reads a property the widgets do not have.</summary>
         private const string UnknownFilter = /*lang=json,strict*/ """
-            { "formatVersion": 1, "filter": "Nonesuch > 1", "list": { "columns": [ { "path": "Code" } ] } }
+            { "formatVersion": 2, "filter": "Nonesuch > 1", "list": { "columns": [ { "path": "Code" } ] } }
             """;
 
         /// <summary>A list whose column is a path the widgets do not have.</summary>
         private const string UnknownColumn = /*lang=json,strict*/ """
-            { "formatVersion": 1, "list": { "columns": [ { "path": "Nonesuch" } ] } }
+            { "formatVersion": 2, "list": { "columns": [ { "path": "Nonesuch" } ] } }
             """;
 
         // --- Documents that fail at run (spec 0033 §8.3 steps 1 and 5) ---
@@ -90,7 +90,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             (_, string subject) = await fixture.SeedCallerAsync("Default no longer compiles", ReadWidgets);
             const string Valid = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "Least", "type": "Numeric", "default": "5" }, { "key": "Since", "type": "Date", "default": "today()" } ],
                   "filter": "Price >= @Least and DueOn >= @Since",
                   "list": { "columns": [ { "path": "Code" } ] }

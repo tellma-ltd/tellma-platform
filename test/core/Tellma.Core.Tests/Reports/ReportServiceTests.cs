@@ -127,9 +127,9 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Theory]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "running": true } ] } }""", "/list/columns/0/running")]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "lst": { } }""", "/lst")]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "radar", "dimensions": [], "measure": { "path": "Id" } } }""", "/chart/type")]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name", "running": true } ] } }""", "/list/columns/0/running")]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "lst": { } }""", "/lst")]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "chart": { "type": "radar", "dimensions": [], "measure": { "path": "Id" } } }""", "/chart/type")]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": "one" }""", "/formatVersion")]
         [InlineData("""null""", "")]
         public async Task A_document_that_fails_to_bind_is_refused_with_the_members_pointer(string json, string pointer)
@@ -145,13 +145,13 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Theory]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "heatmap", "dimensions": [], "measure": { "path": "Id" } } }""", "/chart/type", ReportValidationCodes.ChartTypeUnsupported)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "display": "currency" } ] } }""", "/list/columns/0/display", ReportValidationCodes.DisplayIncompatible)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ], "having": "count() > 1" } }""", "/list/having", ReportValidationCodes.HavingNotAllowed)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { } }""", "/list/columns", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "chart": { "type": "heatmap", "dimensions": [], "measure": { "path": "Id" } } }""", "/chart/type", ReportValidationCodes.ChartTypeUnsupported)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name", "display": "currency" } ] } }""", "/list/columns/0/display", ReportValidationCodes.DisplayIncompatible)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ], "having": "count() > 1" } }""", "/list/having", ReportValidationCodes.HavingNotAllowed)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { } }""", "/list/columns", ReportValidationCodes.UnknownMember)]
         [InlineData(/*lang=json,strict*/ """{ "list": { "columns": [ { "path": "Name" } ] } }""", "/formatVersion", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""", "/formatVersion", ReportValidationCodes.FormatUnsupported)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Nope" } ] } }""", "/list/columns/0/path", ReportValidationCodes.UnknownPath)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""", "/formatVersion", ReportValidationCodes.FormatUnsupported)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Nope" } ] } }""", "/list/columns/0/path", ReportValidationCodes.UnknownPath)]
         public async Task A_structural_violation_is_refused_with_its_code_at_the_members_pointer(string json, string pointer, string code)
         {
             Report row = SharingKit.Row();
@@ -168,7 +168,7 @@ namespace Tellma.Core.Tests.Reports
         public async Task A_document_over_256_KiB_is_refused_before_it_is_read()
         {
             Report row = SharingKit.Row();
-            row.DefinitionJson = $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "label1": "{{new string('a', 256 * 1024)}}" } ] } }""";
+            row.DefinitionJson = $$"""{ "formatVersion": 2, "list": { "columns": [ { "path": "Name", "label1": "{{new string('a', 256 * 1024)}}" } ] } }""";
             SaveContext<Report> context = _kit.Save(system: false, (row, null));
 
             await _kit.Hooks.ValidateAsync(context);
@@ -193,7 +193,7 @@ namespace Tellma.Core.Tests.Reports
         public async Task Save_stores_a_bare_path_expression_as_its_path()
         {
             Report row = SharingKit.Row();
-            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "expr": "Email", "label1": "Who" } ] } }""";
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "expr": "Email", "label1": "Who" } ] } }""";
             SaveContext<Report> context = _kit.Save(system: false, (row, null));
 
             await _kit.Hooks.ValidateAsync(context);
@@ -207,7 +207,7 @@ namespace Tellma.Core.Tests.Reports
         public async Task Save_stores_each_referenced_parameter_with_its_inferred_type_and_entity()
         {
             Report row = SharingKit.Row();
-            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "Unused", "type": "String" } ], "filter": "Id = @Who and Name1 = @Name", "list": { "columns": [ { "path": "Name" } ] } }""";
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 2, "parameters": [ { "key": "Unused", "type": "String" } ], "filter": "Id = @Who and Name1 = @Name", "list": { "columns": [ { "path": "Name" } ] } }""";
             SaveContext<Report> context = _kit.Save(system: false, (row, null));
 
             await _kit.Hooks.ValidateAsync(context);
@@ -223,7 +223,7 @@ namespace Tellma.Core.Tests.Reports
         public async Task Save_refuses_a_document_whose_statement_does_not_compile()
         {
             Report row = SharingKit.Row();
-            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "expr": "count()" } ] } }""";
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "expr": "count()" } ] } }""";
             SaveContext<Report> context = _kit.Save(system: false, (row, null));
 
             await _kit.Hooks.ValidateAsync(context);
@@ -245,13 +245,13 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Theory]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "path": "Name", "label1": "Renamed" } ] } }""", false)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 2", "list": { "columns": [ { "path": "Name" } ] } }""", true)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "expr": "Id * 1" } ] } }""", true)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "expr": "Email" } ] } }""", false)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "filter": "Id > 1", "list": { "columns": [ { "path": "Name", "label1": "Renamed" } ] } }""", false)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "filter": "Id > 2", "list": { "columns": [ { "path": "Name" } ] } }""", true)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "filter": "Id > 1", "list": { "columns": [ { "expr": "Id * 1" } ] } }""", true)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "filter": "Id > 1", "list": { "columns": [ { "expr": "Email" } ] } }""", false)]
         public async Task An_update_keeps_its_stored_version_unless_an_expression_changed(string json, bool changed)
         {
-            const string Stored = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "path": "Name" } ] } }""";
+            const string Stored = /*lang=json,strict*/ """{ "formatVersion": 2, "filter": "Id > 1", "list": { "columns": [ { "path": "Name" } ] } }""";
             Report before = SharingKit.Row(id: 5);
             before.DefinitionJson = Stored;
             before.QueryexVersion = QueryexLanguage.Version;
@@ -291,10 +291,10 @@ namespace Tellma.Core.Tests.Reports
         public async Task A_save_that_changes_an_expression_takes_the_current_version_over_a_stored_one_the_engine_does_not_compile()
         {
             Report before = SharingKit.Row(id: 5);
-            before.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "path": "Name" } ] } }""";
+            before.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 2, "filter": "Id > 1", "list": { "columns": [ { "path": "Name" } ] } }""";
             before.QueryexVersion = QueryexLanguage.Version + 1;
             Report row = SharingKit.Row(id: 5);
-            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 2", "list": { "columns": [ { "path": "Name" } ] } }""";
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 2, "filter": "Id > 2", "list": { "columns": [ { "path": "Name" } ] } }""";
             SaveContext<Report> context = _kit.Save(system: false, (row, before));
 
             await _kit.Hooks.ValidateAsync(context);
@@ -324,7 +324,7 @@ namespace Tellma.Core.Tests.Reports
             Assert.True(ReportDocuments.TryParse(
                 /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "From", "default": "startOfYear(today())" }, { "key": "To" } ],
                   "filter": "Date >= @From",
                   "pivot": {
@@ -432,7 +432,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public async Task An_inline_run_binds_its_document_and_ignores_a_dashboard()
         {
-            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""");
+            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""");
             ReportInline inline = new("core.User", ReportKind.List, document.RootElement, "users-page", "Users");
 
             _ = await _kit.Service.RunReportAsync(new ReportRunRequest(null, inline, null, DashboardId: 3, Take: 50));
@@ -449,7 +449,7 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(false, false)]
         public async Task A_run_names_exactly_one_of_a_stored_and_an_inline_report(bool stored, bool inline)
         {
-            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""");
+            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""");
             ReportRunRequest request = new(stored ? 7 : null, inline ? new ReportInline("core.User", ReportKind.List, document.RootElement, null, null) : null, null);
 
             _ = await Assert.ThrowsAsync<BadRequestException>(() => _kit.Service.RunReportAsync(request));
@@ -472,7 +472,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public async Task An_inline_document_that_does_not_bind_is_its_problem_at_the_document()
         {
-            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "colour": "red" } ] } }""");
+            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name", "colour": "red" } ] } }""");
             ReportRunRequest request = new(null, new ReportInline("core.User", ReportKind.List, document.RootElement, null, null), null);
 
             ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => _kit.Service.RunReportAsync(request));
@@ -486,7 +486,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public async Task An_inline_report_without_a_root_or_a_known_kind_is_a_bad_request()
         {
-            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""");
+            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""");
 
             _ = await Assert.ThrowsAsync<BadRequestException>(() => _kit.Service.RunReportAsync(new ReportRunRequest(null, new ReportInline(null!, ReportKind.List, document.RootElement, null, null), null)));
             _ = await Assert.ThrowsAsync<BadRequestException>(() => _kit.Service.RunReportAsync(new ReportRunRequest(null, new ReportInline("core.User", (ReportKind)42, document.RootElement, null, null), null)));

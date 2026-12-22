@@ -41,9 +41,9 @@ namespace Tellma.Core.IntegrationTests.Reports
         public async Task A_child_roots_rows_and_totals_follow_the_owners_filtered_read_rebased_through_the_owner_navigation()
         {
             (_, string subject) = await fixture.SeedCallerAsync("Child viewer", ReadPlainWidgets);
-            const string List = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Notes" } ] } }""";
+            const string List = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Notes" } ] } }""";
             const string Summary = /*lang=json,strict*/ """
-                { "formatVersion": 1, "summary": { "columns": [ { "path": "Widget" }, { "expr": "count()" } ], "totals": true } }
+                { "formatVersion": 2, "summary": { "columns": [ { "path": "Widget" }, { "expr": "count()" } ], "totals": true } }
                 """;
 
             ReportResult list = await fixture.RunAsync(subject, Inline(ReportRunDatabase.Parts, ReportKind.List, List));
@@ -62,7 +62,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Owner path", ReadPlainWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "filter": "Widget.Price > 20", "list": { "columns": [ { "path": "Notes" }, { "path": "Widget.Code" } ] } }
+                { "formatVersion": 2, "filter": "Widget.Price > 20", "list": { "columns": [ { "path": "Notes" }, { "path": "Widget.Code" } ] } }
                 """;
 
             ReportResult result = await fixture.RunAsync(subject, Inline(ReportRunDatabase.Parts, ReportKind.List, Document));
@@ -85,7 +85,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Grandchild viewer", ReadPlainWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "list": { "columns": [ { "path": "Text" }, { "path": "WidgetPart.Notes" }, { "path": "WidgetPart.Widget.Code" } ], "orderBy": [ { "term": 0 } ] } }
+                { "formatVersion": 2, "list": { "columns": [ { "path": "Text" }, { "path": "WidgetPart.Notes" }, { "path": "WidgetPart.Widget.Code" } ], "orderBy": [ { "term": 0 } ] } }
                 """;
 
             ReportResult result = await fixture.RunAsync(subject, Inline(ReportRunDatabase.PartNotes, ReportKind.List, Document));
@@ -108,7 +108,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         public async Task A_child_or_grandchild_root_is_refused_to_a_viewer_who_may_not_read_its_owner()
         {
             (_, string subject) = await fixture.SeedCallerAsync("No owner grant");
-            const string Document = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Id" } ] } }""";
+            const string Document = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Id" } ] } }""";
 
             ForbiddenException child = await Assert.ThrowsAsync<ForbiddenException>(() => fixture.RunAsync(subject, Inline(ReportRunDatabase.Parts, ReportKind.List, Document)));
             ForbiddenException grandchild = await Assert.ThrowsAsync<ForbiddenException>(() => fixture.RunAsync(subject, Inline(ReportRunDatabase.PartNotes, ReportKind.List, Document)));
@@ -124,7 +124,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Child exporter", ReadPlainWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "list": { "columns": [ { "path": "Notes", "label1": "Notes" }, { "path": "Widget.Code", "label1": "Widget" } ], "orderBy": [ { "term": 0 } ] } }
+                { "formatVersion": 2, "list": { "columns": [ { "path": "Notes", "label1": "Notes" }, { "path": "Widget.Code", "label1": "Widget" } ], "orderBy": [ { "term": 0 } ] } }
                 """;
 
             await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);

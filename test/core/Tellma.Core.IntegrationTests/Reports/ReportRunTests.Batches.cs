@@ -33,7 +33,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             (_, string subject) = await fixture.SeedCallerAsync("Batches", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "Least", "type": "Numeric", "default": "20" } ],
                   "filter": "Price >= @Least",
                   "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price) / count()" } ], "totals": true }

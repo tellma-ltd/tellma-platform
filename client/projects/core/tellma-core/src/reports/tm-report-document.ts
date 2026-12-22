@@ -155,7 +155,7 @@ export interface TmReportChart {
  * @example
  * ```ts
  * const document: TmReportDocument = {
- *   formatVersion: 1,
+ *   formatVersion: 2,
  *   filter: 'Invoice.CustomerId = @Customer',
  *   parameters: [{ key: 'Customer', type: 'Numeric', entity: 'acme.Customer' }],
  *   summary: { columns: [{ expr: 'startOfMonth(Invoice.PostingDate)' }, { expr: 'sum(Amount)' }] },
@@ -164,7 +164,7 @@ export interface TmReportChart {
  */
 export interface TmReportDocument {
   /** The document format's version: `1`. */
-  readonly formatVersion: 1;
+  readonly formatVersion: 2;
   /** The parameters, in the order of the parameter bar. */
   readonly parameters?: readonly TmReportParameter[];
   /** A condition on the root's rows. */

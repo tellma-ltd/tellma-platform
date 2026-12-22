@@ -48,7 +48,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
         private const string Notice = "core.report.shared";
 
         /// <summary>A list of the users' names, the document every report here holds.</summary>
-        private const string Definition = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""";
+        private const string Definition = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""";
 
         /// <summary>The test's cancellation.</summary>
         private static CancellationToken Token => TestContext.Current.CancellationToken;

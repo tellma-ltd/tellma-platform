@@ -640,7 +640,7 @@ export async function saveReport(page: Page, client: string, report: SavedReport
     entities: [
       {
         Id: 0,
-        Title: report.title,
+        Title1: report.title,
         Root: report.root,
         Kind: report.kind,
         DefinitionJson: JSON.stringify(report.document),

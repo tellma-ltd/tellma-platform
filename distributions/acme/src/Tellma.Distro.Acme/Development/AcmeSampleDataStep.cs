@@ -52,7 +52,7 @@ namespace Tellma.Distro.Acme.Development
     ///         assigned only while it has no assignment at all, so a developer's hand-off is kept.
     ///     </para>
     ///     <para>
-    ///         A row's <c>Name</c> is its name in the tenant's primary language, else its English
+    ///         A row's <c>Name1</c> is its name in the tenant's primary language, else its English
     ///         name; <c>Name2</c> and <c>Name3</c> are its names in the second and third languages,
     ///         else null. The invoices' posting dates count back from today, in UTC, and the
     ///         memberships' windows count from the step's run.

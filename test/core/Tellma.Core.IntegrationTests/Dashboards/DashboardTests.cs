@@ -43,13 +43,13 @@ namespace Tellma.Core.IntegrationTests.Dashboards
         private const string Resource = "core.Dashboard";
 
         /// <summary>A list of the widgets' codes.</summary>
-        private const string Codes = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }""";
+        private const string Codes = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ] } }""";
 
         /// <summary>A list of the widget parts' ordinals, a report over a child root.</summary>
-        private const string Parts = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Ordinal" } ] } }""";
+        private const string Parts = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Ordinal" } ] } }""";
 
         /// <summary>A list of widgets due by an <c>AsOf</c> that is required with no default.</summary>
-        private const string Dated = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "AsOf", "type": "Date", "required": true, "label1": "As of" } ], "filter": "DueOn <= @AsOf or DueOn = null", "list": { "columns": [ { "path": "Code" } ] } }""";
+        private const string Dated = /*lang=json,strict*/ """{ "formatVersion": 2, "parameters": [ { "key": "AsOf", "type": "Date", "required": true, "label1": "As of" } ], "filter": "DueOn <= @AsOf or DueOn = null", "list": { "columns": [ { "path": "Code" } ] } }""";
 
         /// <summary>The coded report the composed feature declares, and its securable's resource.</summary>
         private const string CodedKey = "coded-widgets";

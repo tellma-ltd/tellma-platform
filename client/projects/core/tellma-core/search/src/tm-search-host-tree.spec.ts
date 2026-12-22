@@ -53,7 +53,7 @@ function center(id: number, parent: number | null, name: string, subtree = 1): T
     Id: id,
     ParentId: parent,
     Code: `CC-${id}`,
-    Name: name,
+    Name1: name,
     Name2: name,
     SubtreeCount: subtree,
     ActiveSubtreeCount: subtree,
@@ -113,7 +113,7 @@ function searched(all: readonly TmCenterRow[]): (call: TmFakeApiCall) => TmJsonO
   return (call) => {
     const body = call.body as TmJsonObject;
     const text = String(body['search'] ?? '').toLowerCase();
-    const matches = all.filter((row) => String(row['Name']).toLowerCase().includes(text));
+    const matches = all.filter((row) => String(row['Name1']).toLowerCase().includes(text));
     // Each match's parents up to its root, once each, the matches themselves left out.
     const byId = new Map(all.map((row) => [row['Id'], row]));
     const ancestors = new Map<TmJson, TmCenterRow>();

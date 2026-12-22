@@ -775,3 +775,172 @@ which that test does not open. CI has to show it green.
 `initialJs` 243.95 of a 244 warning line, with `searchRoute` at 120.90 of 121.
 
 **Not run here:** the integration, end-to-end and browser suites. They run in CI on this commit.
+
+## Stage 2, review 1
+
+Reviewed: `git diff fabe4b37 f3956a727` (497 files, +5566/-3402), read from git only. No build and no test was run.
+**1 blocking, 1 major, 6 minor.**
+
+### Findings
+
+#### S2-1 (blocking): the Acme E2E helpers still save with the group's name, which the server now refuses
+
+All under `distributions/acme/test/Tellma.Distro.Acme.E2E/`:
+
+- `support/dashboards.ts:420` sends `Title: dashboard.title`, and `:428` sends `Title: widget.title ?? null`, to `dashboards/save`.
+- `support/reports.ts:643` sends `Title: report.title` to `reports/save`.
+- `specs/centers.spec.ts:92` sends `` Name: `E2E ${code}` `` to `centers/save`.
+- `specs/dashboard-journeys.spec.ts:327` reads `stored.title`. `ReadDashboard` (`support/dashboards.ts:514`) declares `title`, but the wire now has `title1`.
+
+**Failure.** Each save answers 400 `bad-request` (`localized-member`) where the helper expects 200. Even a null widget title is
+refused. `stored.title` is `undefined`. Every spec that saves through the helpers fails: dashboard-axe, -feedback, -geometry, -hang,
+-journeys and -widths, chart-rtl, home-transfer, pivot-rtl, pivot-sticky, refresh-scheduler, report-axe, -journeys and -keyboard,
+warm-launch, and centers (by reading which specs call the helpers, not from a run).
+
+**Why it was missed.** The bodies passed to `call()` are untyped, so `tsc` is silent. The sweep does not report an unquoted key with no
+`2` or `3` beside it. The notes say the lines of the suites not run here were read one by one; these were not caught.
+
+**Fix.** `Title1`, `Name1`, `title1`. Teach the sweep the unquoted key, or type the helpers' entities from the generated Acme types.
+Two more in the same suite, which I do not expect to fail today:
+- `support/dashboards.ts`, `DashboardParameterJson.label`: the server's record is strict and now has `label1`. I saw no caller that sends it.
+- `specs/entity-access.spec.ts:32`, `RELATED_SELECT`: lacks `Parent.Name1`, so the check no longer covers slot 1.
+
+#### S2-2 (major): a report document changed shape, but its format version is still 1
+
+`src/core/Tellma.Core/Reports/ReportDocuments.cs:33` (`FormatVersion = 1`, compared at :63). Also `ReportDocument.cs:19`, the client's
+`tm-report-document.ts:167`, `tm-studio-model.ts:325` and `tm-studio-state.ts:777`, and the seeds (`sales-by-center.json:2`, `AcmeReports.cs:51`,
+`customer-sales.report.ts:21`).
+
+Terms, choices and parameters went from `label` to `label1`. D-601 rules: "every stored document whose shape PC-ML01 changes goes up one
+version; the specs follow its landing."
+
+**Failure.** A stored version 1 document with a `label` passes the version check and is then refused as `Report.UnknownMember` at the
+label. It should be `Report.FormatUnsupported`. An older build reading a new document has the same problem the other way round.
+
+**Fix.** Raise it to 2 on the server, in the client's literal types, the seeds, the schema (it follows the constant) and the goldens; add
+a test that version 1 is refused with `FormatUnsupported`. Spec 0033 §3.1 still shows `formatVersion: 1` beside `label1`, so it needs the edit.
+
+**Needs a ruling.** Dashboard parameters (`DashboardParameter.cs:32`) changed the same way and have no version of their own to raise. An
+old `ParametersJson` with `label` is refused by the strict record. If the orchestrator decides that nothing stored exists yet and version 1
+stands, D-601 should say so.
+
+#### S2-3 (minor): `settings/save` does not refuse `name`
+
+`src/core/Tellma.Core.Abstractions/Settings/TenantSettingsPatch.cs:52` has no `[property: Multilingual]` on `Name1`; `MeSaveRequest.cs:32` has it.
+`LocalizedMembers.Of(typeof(TenantSettingsPatch))` is therefore empty and `name` is counted as an unknown member and skipped.
+
+**Failure.** `{"fields":["Name1"],"name":"X"}` answers "required" instead of naming the wrong member. `{"fields":["Name2"],"name2":"x","name":"y"}`
+succeeds and drops `name` silently. Spec 0016 says a body that carries a group's name at any depth is 400. The notes say the settings body is
+covered. No wrong value is ever written, hence minor.
+
+**Fix.** Add the attribute, check what it changes in the emitted contracts, and add a test.
+
+#### S2-4 (minor): an action's arguments read by `ActionRun` lose the reason and the path
+
+`src/core/Tellma.Core/Crud/Actions/ActionRun.cs:185-198` turns `LocalizedMemberException` into a plain `BadRequestException(detail)`.
+
+**Failure.** A caller that hands `ExecuteActionAsync` raw JSON (the MCP `act` path does) gets 400 without `reason: "localized-member"` and `path`,
+unlike the HTTP routes. The message still names the member.
+
+**Fix.** Catch it first and pass `reason` and `MemberPath` as the exception's arguments.
+
+#### S2-5 (minor): the MCP tools report the wrong path for constructor-made records
+
+`src/core/Tellma.Core.Mcp/Tools/ActionTool.cs:261-270` and `StackWriter.cs:134-141` use `exception.Path`, not `LocalizedMemberException.MemberPath`.
+`MemberPath` exists because the serializer's path stops at the object when a constructor makes it.
+
+**Failure.** The path is `input` where it should be `input.name`. I found no MCP test of the refusal.
+
+**Fix.** Use `MemberPath` for this exception, and add one test each for a record write and an action.
+
+#### S2-6 (minor): the Excel manifest and the spec disagree on the path of a multilingual column
+
+`src/core/Tellma.Core/Excel/ExportPlanner.cs:417-418` and `:465` write the group's name with a language (`Name` + `ar`). Spec 0019 §5.3 and §8.3, as
+edited in the spec round, say an editable file writes the numbered slot with its language (`Name2` + `ar`), "never as the group's name".
+`ExportManifestTests.cs:52` and `ExportPlannerTests.cs:46` pin the old form.
+
+**Failure.** None at import: both forms resolve to the language's slot. A file written now differs from the documented format.
+
+**Fix.** Write the slot's name, or correct the spec. If it belongs to a later stage, say so in the notes.
+
+#### S2-7 (minor): fake rows in two client specs still have no slot 1
+
+`client/projects/core/tellma-core/search/src/tm-search-host-tree.spec.ts:56` and `tm-search-picker-page.spec.ts:91-93` hold `Name` beside `Name2`. The fake
+answers `row[term] ?? null`, so a select of `Name1` returns null.
+
+**Failure.** The specs still pass, but slot 1 is always blank in their trees, so a regression that shows or searches the wrong slot is hidden.
+
+**Fix.** Rename the key, and the two fake searches that read `row['Name']`.
+
+#### S2-8 (minor): comments still describe the slots as `Name`, `Name2`, `Name3`
+
+- C#: `Localization/LocalizationContext.cs:35`, `Localization/LocalizedText.cs:14-15`, `Settings/MultilingualShape.cs:10`, `Settings/TenantSettings.cs:67`
+  (all in `src/core/Tellma.Core.Abstractions`); `Api/RelatedEntitiesJsonConverter.cs:18` (`"name"` on a `core.User` row);
+  `src/core/Tellma.Core/Data/Batches/ResultSetCursor.cs:142`, whose code reads `Name1`.
+- TypeScript, in `client/projects/core/tellma-core`: `entity/src/tm-filter.ts:310`, `entity/src/tm-select-plan.ts:310`, `search/src/tm-search-read.ts:101`,
+  `src/entity/tm-display-names.ts:376`, `src/entity/tm-select-plan-types.ts:67`, `src/reports/tm-report-result.ts:168`,
+  `shell/src/tenantless/tm-tenant-names.ts:32`.
+
+**Failure.** Published examples show selects and wire members that no longer exist.
+
+**Fix.** Number slot 1 in each.
+
+### Holds only once stage 3 lands
+
+Not counted, since the notes say stages 2 to 6 integrate together. They break if stage 2 ships alone.
+
+- The path picker in `fields` mode offers only the group (`tm-path-tree.ts` lists slots for `columns` alone), so it inserts `Name`, which no
+  expression resolves yet.
+- The MCP `select` description (`src/core/Tellma.Core.Mcp/Tools/RowTools.cs:156`) suggests `Code, Name, Parent.Name`.
+
+### Checked and found right
+
+- **Migrations.** All four sets were compared with the ones they replace, the rename taken out. The only differences are the renamed columns and
+  indexes (`UX_Roles_Name1`, `IX_*_IsActive_Name1`), the table types' hashes and names, and the clean-up lists; in the catalog's, also the tool
+  version (10.0.11 to 10.0.16) and a header line. Each snapshot equals its designer file. The filtered indexes on slots 2 and 3 and the
+  catalog's `CK_Tenants_Names` stand. No trace of a hand edit, and no reference to an old migration id outside `plans/`.
+- **Browser and cache versions.** `tenants`, `me`, `entity:`, `inbox`, `assignments`, `MeFormatVersion` and `CachedEntitySet` went up by one.
+  `settings` rightly stayed, because its names are an array. A details draft is reconciled through its write contract's fingerprint.
+- **The refusal** over HTTP: any depth, any case, a null value included. Types without slots keep their plain `Name`. Strict types keep their
+  own refusal.
+- **Metadata validation** of anchors, taken group names, collation and one-slot display names, with tests.
+- **The `property` argument** names the group in the walker, save, persist failures, import and settings; the path keeps the slot.
+- **Excel import.** A language wins over the slot named, and a language the tenant lacks is ignored with a warning (spec 0019 §8.2, D-601).
+- **Over-reach.** Every `...1` member in `src` and Acme's source is a real slot or predates the change. Connector, identity and one-language
+  names are untouched.
+- **C# tests that build JSON.** I found no remaining group name on a multilingual entity. The `"name"` bodies left are plain models or action
+  arguments; `"path": "Name"` in reports is the group, as intended.
+- **AGENTS.md.** No added line in `src`, `client`, `distributions` or `test` names a PC id, `plans/` or `docs/`. One spec section is cited, in an
+  inline comment, which is allowed.
+
+### Not covered
+
+- Nothing was built or run. The E2E failures in S2-1 are traced by reading.
+- The mechanical hunks were classified by script, not read one by one. Leftovers in the client's spec files were only sampled.
+- The regenerated goldens and `client/api` reports were not compared line by line.
+- The seeds changed by hand in `RoleConfiguration`, `UserConfiguration` and `SettingsConfiguration` were checked only through the migrations.
+- Bundle size ceilings, and `plans/platform-core/tools/numbered-slots` itself.
+
+### Responses
+
+All eight are fixed, in one commit of their own.
+
+- **S2-1.** Fixed. The whole E2E project was read again for request bodies and rows built by hand, not only the five places: `Title1`, `Name1` and
+  `title1`, `DashboardParameterJson.label1`, `Parent.Name1` in `RELATED_SELECT`, and one more, the suggestion list in `search-axe.spec.ts`, which
+  gives column paths (`Name1`). The sweep now lists an unquoted key in the C# spelling (`Title: 'x'`) as well, with a test. That spelling is what
+  made it miss these. It found 18 more such lines in the whole repository, none of them slot 1's.
+- **S2-2.** Fixed as ruled. `ReportDocuments.FormatVersion` is 2, with the client's literal type, the studio, the seeds, the schema and the goldens. Version 1 with
+  a `label` is refused as `Report.FormatUnsupported`, and so is version 3. The other stored documents, checked against the same rule: dashboard
+  parameters stay without a version (the ruling); `LocalizedText` is an array and kept its shape; the Excel manifest stays at 1, because its
+  reader takes the group's name and a slot's alike, before and after this change, and 0019 shows 1; the browser's stores went up in stage 2;
+  a job's request is stored with column paths, which name what they named. Spec 0033 §3.1's example needs `formatVersion: 2`.
+- **S2-3.** Fixed. `TenantSettingsPatch.Name1` is an anchor, so `name` is refused at its path. Tested beside `MeSaveRequest`.
+- **S2-4.** Fixed. `LocalizedMemberException.ToBadRequest(payload)` makes the refusal with `reason` and the path below the payload's name, and every
+  reader outside the web host's binding uses it. `ActionRun` answers `arguments.title`. Tested with raw JSON.
+- **S2-5.** Fixed. `save` answers `entities[1].title`. An entity action's input is now read in the tool, as an API action's was, so both answer under
+  `input`, which is the argument the caller sent, and not under the pipeline's `arguments`. A wrong type in an entity action's input is
+  answered under `input` too. Tests: a record write over the protocol, and an action's input made by a constructor.
+- **S2-6.** Fixed, the specs winning. A multilingual column is written as `Name2` with `ar`, and a reference in a multilingual key as `Role.Name2` with
+  `ar`. The importer reads both forms, as before.
+- **S2-7.** Fixed, with the two fake searches.
+- **S2-8.** Fixed, and four more of the same: `LocalizedText.Names`, `MultilingualGroup`, `ActionArguments.SlotsOf` and `AcmeSampleDataStep`.

@@ -211,8 +211,10 @@ namespace Tellma.Core.Mcp.Tools
             switch (action)
             {
                 // --- An entity action answering its targets: their ids and names ---
-                case EntityActionDescriptor when IsEntitiesResult(action.ResultType):
-                    WrittenRecords written = await writer.ActAsync(services, action.Name, ids, input, cancellationToken).ConfigureAwait(false);
+                case EntityActionDescriptor targets when IsEntitiesResult(action.ResultType):
+                    WrittenRecords written = await writer
+                        .ActAsync(services, action.Name, ids, Input(action.Name, targets.ArgumentsType, input), cancellationToken)
+                        .ConfigureAwait(false);
                     JsonObject records = new()
                     {
                         ["entity"] = stack.Resource,
@@ -222,14 +224,16 @@ namespace Tellma.Core.Mcp.Tools
                     return records.ToJsonString(TellmaJson.Options);
 
                 // --- An entity action answering a result of its own ---
-                case EntityActionDescriptor:
-                    object? own = await writer.ActForResultAsync(services, action.Name, action.ResultType, ids, input, cancellationToken).ConfigureAwait(false);
+                case EntityActionDescriptor answering:
+                    object? own = await writer
+                        .ActForResultAsync(services, action.Name, action.ResultType, ids, Input(action.Name, answering.ArgumentsType, input), cancellationToken)
+                        .ConfigureAwait(false);
                     return Rendered(stack, action, own, options);
 
                 // --- An API action: its body read into its request type, then the invoker ---
                 case ApiActionDescriptor api:
                     object? result = await services.GetRequiredService<IApiActionInvoker>()
-                        .InvokeAsync(api, Body(api, input), cancellationToken)
+                        .InvokeAsync(api, Input(api.Name, api.RequestType, input), cancellationToken)
                         .ConfigureAwait(false);
                     return Rendered(stack, action, result, options);
 
@@ -238,33 +242,44 @@ namespace Tellma.Core.Mcp.Tools
             }
         }
 
-        /// <summary>An API action's body, read from the call's input into the action's request type.</summary>
-        /// <param name="action">The action.</param>
+        /// <summary>An action's arguments, or an API action's body, read from the call's input into the action's own type.</summary>
+        /// <param name="action">The action's name.</param>
+        /// <param name="type">The type the action takes; null for an action that takes none.</param>
         /// <param name="input">The input; null for none.</param>
-        /// <returns>The body; null for an action that takes none.</returns>
-        private static object? Body(ApiActionDescriptor action, JsonElement? input)
+        /// <returns>The arguments; null for an action that takes none.</returns>
+        /// <exception cref="Abstractions.Errors.BadRequestException">The input does not read as the type, or is there when the action takes none, or is not when it takes one.</exception>
+        internal static object? Input(string action, Type? type, JsonElement? input)
         {
-            if (action.RequestType is not Type type)
+            if (type is null)
             {
                 return input is null
                     ? null
-                    : throw ToolArguments.Invalid(InputArgument, $"The action '{action.Name}' takes no input.");
+                    : throw ToolArguments.Invalid(InputArgument, $"The action '{action}' takes no input.");
             }
 
             if (input is not JsonElement element)
             {
-                throw ToolArguments.Invalid(InputArgument, $"The action '{action.Name}' takes its arguments in input.");
+                throw ToolArguments.Invalid(InputArgument, $"The action '{action}' takes its arguments in input.");
             }
 
             try
             {
                 return element.Deserialize(type, LocalizedMembers.PayloadOptions)
-                    ?? throw ToolArguments.Invalid(InputArgument, $"The action '{action.Name}' takes its arguments in input.");
+                    ?? throw ToolArguments.Invalid(InputArgument, $"The action '{action}' takes its arguments in input.");
+            }
+            catch (LocalizedMemberException localized)
+            {
+                throw localized.ToBadRequest(InputArgument);
             }
             catch (JsonException exception)
             {
                 string path = exception.Path is { Length: > 1 } jsonPath ? InputArgument + jsonPath[1..] : InputArgument;
                 throw ToolArguments.Invalid(path, $"The input does not read as the action's arguments: {exception.Message}");
+            }
+            catch (Exception refused) when (refused is NotSupportedException or ArgumentException)
+            {
+                // The type's own constructor or converter refused a value.
+                throw ToolArguments.Invalid(InputArgument, $"The input does not read as the action's arguments: {refused.Message}");
             }
         }
 

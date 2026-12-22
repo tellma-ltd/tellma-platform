@@ -139,7 +139,7 @@ namespace Tellma.Core.Data.Batches
         ///     Reads a concurrency guard's conflict set, on which the reader stands, and reports its
         ///     rows for the exception its <c>THROW</c> becomes. The set's columns are <c>Id</c>,
         ///     <c>Reason</c> (<c>'C'</c> or <c>'M'</c> for missing), <c>ModifiedAt</c>,
-        ///     <c>ModifiedById</c>, <c>Name</c>, <c>Name2</c> and <c>Name3</c>.
+        ///     <c>ModifiedById</c>, <c>Name1</c>, <c>Name2</c> and <c>Name3</c>.
         /// </summary>
         /// <param name="set">The reader, positioned on the conflict set.</param>
         /// <param name="cancellationToken">Cancels the read.</param>

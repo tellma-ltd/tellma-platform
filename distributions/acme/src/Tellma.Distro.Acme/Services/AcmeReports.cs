@@ -48,7 +48,7 @@ namespace Tellma.Distro.Acme.Services
         ///     headroom left and whether the customer is over the limit, least headroom first.
         /// </summary>
         private static readonly ReportDocument CreditExposure = new(
-            FormatVersion: 1,
+            FormatVersion: 2,
             Parameters:
             [
                 Parameter(nameof(CreditExposureArguments.AsOf), "Date", required: true, @default: "today()", entity: null),

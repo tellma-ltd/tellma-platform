@@ -3381,8 +3381,9 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   sheet is `Id`, `Stamp` (from `ModifiedAt`, when the entity has it), then every property the import
   writes in declaration order (never one the server owns or derives, a blob reference, a JSON
   document, a binary, a hierarchy path or one excluded from Excel): a multilingual group as one
-  column per tenant language, a foreign key as one reference column in the requested key, else the
-  target's natural key, else its surrogate `Id`. Each selected collection, at every depth, is a sheet
+  column per tenant language, its path the slot (`Name2`) and its language beside it, a foreign key
+  as one reference column in the requested key, else the target's natural key, else its surrogate
+  `Id`. Each selected collection, at every depth, is a sheet
   of its own led by the reference to its owner row, named by the parent's and the collections' labels
   joined by ` · ` with leading segments dropped while the name is longer than 31 characters, its
   query riding its owner's. A columns subset keeps the natural key's columns; an unknown column,

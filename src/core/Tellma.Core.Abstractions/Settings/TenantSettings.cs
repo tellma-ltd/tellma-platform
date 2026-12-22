@@ -64,7 +64,7 @@ namespace Tellma.Core.Abstractions.Settings
         /// <summary>The <see cref="VersionTagNames.Settings" /> tag these settings are current for.</summary>
         public required VersionTag Tag { get; init; }
 
-        /// <summary>The tenant's display name in each content language, by position 1 to 3 (<c>Name</c>, <c>Name2</c>, <c>Name3</c>); null where unset.</summary>
+        /// <summary>The tenant's display name in each content language, by position 1 to 3 (<c>Name1</c>, <c>Name2</c>, <c>Name3</c>); null where unset.</summary>
         public required IReadOnlyList<string?> Names { get; init; }
 
         /// <summary>The content languages, one to three, in position order.</summary>

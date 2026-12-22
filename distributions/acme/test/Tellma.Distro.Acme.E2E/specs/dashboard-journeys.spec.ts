@@ -324,7 +324,7 @@ test.describe('the Sales overview journeys', () => {
 
     // --- The stored dashboard: §10.2's parameters, its three widgets, and the binding ---
     const stored = await readDashboard(page, client, id);
-    expect(stored.title).toBe(title);
+    expect(stored.title1).toBe(title);
     expect(JSON.parse(stored.parametersJson ?? 'null')).toMatchObject([
       { key: 'Customer', type: 'Numeric', entity: 'acme.Customer' },
       { key: 'Year', type: 'Numeric', required: true },

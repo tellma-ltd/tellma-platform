@@ -88,9 +88,9 @@ function answer(all: readonly TmRow[]): (call: TmFakeApiCall) => TmJsonObject {
 
 /** One center as the fake server holds it: West (1) with Jeddah (10), and East (2). */
 const CENTERS: readonly TmRow[] = [
-  { Id: 1, ParentId: null, Code: 'CC-1', Name: 'West', Name2: 'West', SubtreeCount: 2, ActiveSubtreeCount: 2, IsActive: true },
-  { Id: 2, ParentId: null, Code: 'CC-2', Name: 'East', Name2: 'East', SubtreeCount: 1, ActiveSubtreeCount: 1, IsActive: true },
-  { Id: 10, ParentId: 1, Code: 'CC-10', Name: 'Jeddah', Name2: 'Jeddah', SubtreeCount: 1, ActiveSubtreeCount: 1, IsActive: true },
+  { Id: 1, ParentId: null, Code: 'CC-1', Name1: 'West', Name2: 'West', SubtreeCount: 2, ActiveSubtreeCount: 2, IsActive: true },
+  { Id: 2, ParentId: null, Code: 'CC-2', Name1: 'East', Name2: 'East', SubtreeCount: 1, ActiveSubtreeCount: 1, IsActive: true },
+  { Id: 10, ParentId: 1, Code: 'CC-10', Name1: 'Jeddah', Name2: 'Jeddah', SubtreeCount: 1, ActiveSubtreeCount: 1, IsActive: true },
 ];
 
 /**
@@ -103,7 +103,7 @@ const CENTERS: readonly TmRow[] = [
 function centersFound(call: TmFakeApiCall): TmJsonObject {
   const body = call.body as TmJsonObject;
   const text = String(body['search'] ?? '');
-  const matches = CENTERS.filter((row) => String(row['Name']).includes(text));
+  const matches = CENTERS.filter((row) => String(row['Name1']).includes(text));
   // Each match's parents up to its root, the matches themselves left out.
   const ancestors = CENTERS.filter((row) => !matches.includes(row) && matches.some((match) => match['ParentId'] === row['Id']));
   const terms = String(body['select']).split(',');

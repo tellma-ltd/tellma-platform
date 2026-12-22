@@ -71,12 +71,6 @@ namespace Tellma.Core.AspNetCore.Problems
         /// <summary>The <c>arguments.reason</c> of a body that is not well-formed JSON.</summary>
         public const string MalformedJsonReason = "malformed-json";
 
-        /// <summary>
-        ///     The <c>reason</c> of a body that names a multilingual group, such as <c>name</c>, where only
-        ///     its slots are written; <c>path</c> says where.
-        /// </summary>
-        public const string LocalizedMemberReason = "localized-member";
-
         /// <summary>The <c>arguments.dependency</c> of a busy image processor.</summary>
         public const string ImagingDependency = "imaging";
 
@@ -306,7 +300,7 @@ namespace Tellma.Core.AspNetCore.Problems
                 {
                     Arguments = new Dictionary<string, object?>(StringComparer.Ordinal)
                     {
-                        ["reason"] = LocalizedMemberReason,
+                        ["reason"] = LocalizedMemberException.Reason,
                         ["path"] = localized.MemberPath,
                     },
                 },

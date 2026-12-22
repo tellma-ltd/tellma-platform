@@ -257,7 +257,7 @@ namespace Tellma.Core.Client
 
         /// <summary>
         ///     The multilingual groups of an arguments type, found as an entity's are: an anchor
-        ///     <c>P</c> marked <see cref="MultilingualAttribute" /> and its twins <c>P2</c> and
+        ///     <c>P1</c> marked <see cref="MultilingualAttribute" /> and its twins <c>P2</c> and
         ///     <c>P3</c>, found by name. A member named like a twin without an anchor is an ordinary
         ///     member.
         /// </summary>

@@ -12,7 +12,8 @@
  *   built  A name, or a suffix, that code completes: `Name{slot}`, `` `Title${…}` ``,
  *          `'title' + suffix`, `` `${path}2` `` beside `` `${path}3` ``, or the list `'', '2', '3'`.
  *          Only a person can tell what slot 1 becomes, so sweep.mjs never changes one.
- *   key    An unquoted key beside its slot 2 or 3 in TypeScript: `title: null, title2: null`. The
+ *   key    An unquoted key in TypeScript, spelled as C# does (`Title: 'Sales'`, which only a request's
+ *          or a row's untyped object holds), or beside its slot 2 or 3 (`title: null, title2: null`). The
  *          compiler accepts any key in a TmJsonObject, and beside a spread, so rename.mjs never
  *          hears of it. A person decides. A type's readonly member is rename.mjs's, by the manifest.
  *
@@ -114,7 +115,7 @@ function within(text, language) {
   if (language === 'ts') {
     for (const match of text.matchAll(UNQUOTED)) {
       const around = text.slice(Math.max(0, match.index - BESIDE), match.index + BESIDE);
-      if (kinds[match.index] === CODE && new RegExp(String.raw`(?<![\w$.])${match[1]}[23]:`).test(around)) {
+      if (kinds[match.index] === CODE && (/[A-Z]/.test(match[1][0]) || new RegExp(String.raw`(?<![\w$.])${match[1]}[23]:`).test(around))) {
         words.push({ index: match.index, length: match[1].length, kind: 'key' });
       }
     }

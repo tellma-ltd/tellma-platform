@@ -185,7 +185,7 @@ namespace Tellma.Core.Tests.Sharing
                 Title1 = title,
                 Root = "core.User",
                 Kind = ReportKind.List,
-                DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""",
+                DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""",
                 QueryexVersion = QueryexLanguage.Version,
                 OwnerId = owner,
             };

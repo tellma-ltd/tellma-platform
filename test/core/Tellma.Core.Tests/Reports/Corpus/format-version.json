@@ -8,11 +8,12 @@
     }
   ],
   "document": {
-    "formatVersion": 2,
+    "formatVersion": 1,
     "list": {
       "columns": [
         {
-          "path": "Name"
+          "path": "Name",
+          "label": "Name"
         }
       ]
     }

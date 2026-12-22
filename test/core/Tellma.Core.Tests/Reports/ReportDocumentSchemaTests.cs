@@ -91,7 +91,7 @@ namespace Tellma.Core.Tests.Reports
             JsonNode term = list["columns"]!["items"]!["properties"]!;
             JsonNode format = term["format"]!["properties"]!;
 
-            Assert.Equal(1, Bound(schema["properties"]!["formatVersion"], "const"));
+            Assert.Equal(2, Bound(schema["properties"]!["formatVersion"], "const"));
             Assert.Equal((null, 20), Items(schema["properties"]!["parameters"]));
             Assert.Equal((null, 50), Items(schema["properties"]!["drillColumns"]));
             Assert.Equal((1, 100), Items(list["columns"]));

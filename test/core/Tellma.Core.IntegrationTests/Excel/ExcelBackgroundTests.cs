@@ -121,7 +121,7 @@ namespace Tellma.Core.IntegrationTests.Excel
         public async Task A_report_export_start_runs_the_report_in_the_background_and_notifies_its_requester_of_the_workbook()
         {
             await SeedWidgetsAsync(3);
-            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }""");
+            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }""");
             ReportExportRequest request = new(null, new ReportInline(Widgets, ReportKind.List, document.RootElement.Clone(), Name: null, Title: "Codes"), null, null);
 
             // --- The start enqueues a job labelled with the report's title, and no row ---

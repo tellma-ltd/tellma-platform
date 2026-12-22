@@ -59,6 +59,9 @@ namespace Tellma.Core.Crud.Actions
         /// <summary>The path the arguments' errors are reported under.</summary>
         private const string ArgumentsProperty = "Arguments";
 
+        /// <summary>The request's member that holds the arguments, as the wire spells it.</summary>
+        private const string WireArguments = "arguments";
+
         /// <summary>The built-in action that deactivates rows; the other built-in activates them.</summary>
         private const string Deactivate = "deactivate";
 
@@ -188,6 +191,10 @@ namespace Tellma.Core.Crud.Actions
             {
                 return json.Deserialize(type, LocalizedMembers.PayloadOptions)
                     ?? throw new BadRequestException($"The arguments of the action '{_descriptor.Name}' are null.");
+            }
+            catch (LocalizedMemberException localized)
+            {
+                throw localized.ToBadRequest(WireArguments);
             }
             catch (Exception failure) when (failure is JsonException or NotSupportedException or ArgumentException)
             {

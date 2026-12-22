@@ -37,7 +37,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
         private const string Resource = "core.Report";
 
         /// <summary>A list of the users' names, the document every report here holds.</summary>
-        private const string Definition = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""";
+        private const string Definition = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""";
 
         /// <summary>The data securable the resolver's own tests ask about: the roles, which no bespoke criterion reads.</summary>
         private static readonly SecurableRef RoleRead = new(CoreResources.Role, AccessActions.Read);

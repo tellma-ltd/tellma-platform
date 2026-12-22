@@ -5,7 +5,10 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Entities;
+using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Api;
 
 namespace Tellma.Core.Tests.Api
@@ -28,6 +31,28 @@ namespace Tellma.Core.Tests.Api
 
             Assert.Contains($"'{member}1', '{member}2' and '{member}3'", refused.Message, StringComparison.Ordinal);
             Assert.Equal((member, path ?? member), (refused.Member, refused.MemberPath));
+        }
+
+        [Theory]
+        [InlineData(typeof(TenantSettingsPatch))]
+        [InlineData(typeof(MeSaveRequest))]
+        public void A_request_made_by_its_constructor_refuses_the_groups_own_name_beside_its_slots(Type request)
+        {
+            LocalizedMemberException refused = Assert.Throws<LocalizedMemberException>(
+                () => JsonSerializer.Deserialize("""{"fields":["Name2"],"name1":"x","name2":"x","name":"y"}""", request, LocalizedMembers.PayloadOptions));
+
+            Assert.Equal("name", refused.MemberPath);
+        }
+
+        [Fact]
+        public void A_refusal_read_outside_the_web_hosts_binding_names_the_reason_and_the_path_under_its_payload()
+        {
+            LocalizedMemberException refused = Assert.Throws<LocalizedMemberException>(
+                () => JsonSerializer.Deserialize<Board>("""{"parts":[{"title":"Top"}]}""", LocalizedMembers.PayloadOptions));
+
+            BadRequestException problem = refused.ToBadRequest("arguments");
+
+            Assert.Equal(("localized-member", "arguments.parts[0].title"), (problem.Arguments["reason"], problem.Arguments["path"]));
         }
 
         [Fact]

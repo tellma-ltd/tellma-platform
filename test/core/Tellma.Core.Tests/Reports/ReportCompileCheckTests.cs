@@ -34,7 +34,7 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(ReportKind.Pivot, /*lang=json,strict*/ """{ "pivot": { "rows": [ { "path": "Kind" } ], "columns": [], "measures": [ { "path": "Price" } ] } }""", "/pivot/measures/0/path", "QX4011", 5)]
         public void A_term_the_kinds_grouping_refuses_is_an_invalid_expression_at_the_term(ReportKind kind, string block, string pointer, string code, int length)
         {
-            string json = "{ \"formatVersion\": 1, " + block[1..];
+            string json = "{ \"formatVersion\": 2, " + block[1..];
 
             ReportProblem problem = Assert.Single(fixture.Check("fixture.Widget", kind, json).Problems);
 
@@ -49,7 +49,7 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(true)]
         public void A_measure_C_sharp_cannot_roll_up_is_refused_only_when_totals_roll_it_up(bool totals)
         {
-            string json = $$"""{ "formatVersion": 1, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price) % 2" } ], "totals": {{(totals ? "true" : "false")}} } }""";
+            string json = $$"""{ "formatVersion": 2, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price) % 2" } ], "totals": {{(totals ? "true" : "false")}} } }""";
 
             IReadOnlyList<(string Pointer, string Code)> problems = fixture.Problems("fixture.Widget", ReportKind.Summary, json);
 
@@ -59,7 +59,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_refused_construct_carries_the_engines_own_arguments()
         {
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Kind" } ], "columns": [], "measures": [ { "expr": "count()" }, { "expr": "sum(Price) % 2" } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "pivot": { "rows": [ { "path": "Kind" } ], "columns": [], "measures": [ { "expr": "count()" }, { "expr": "sum(Price) % 2" } ] } }""";
 
             ReportProblem problem = Assert.Single(fixture.Check("fixture.Widget", ReportKind.Pivot, json).Problems);
 
@@ -72,7 +72,7 @@ namespace Tellma.Core.Tests.Reports
         {
             // Each column expands into a key and three name twins, behind a grandchild's identity columns.
             string columns = string.Join(", ", Enumerable.Repeat(/*lang=json,strict*/ """{ "path": "WidgetPart.Widget.CreatedBy" }""", ReportValidator.MaxListColumns));
-            string json = $$"""{ "formatVersion": 1, "list": { "columns": [ {{columns}} ] } }""";
+            string json = $$"""{ "formatVersion": 2, "list": { "columns": [ {{columns}} ] } }""";
 
             ReportValidation validation = fixture.Check("fixture.WidgetPartNote", ReportKind.List, json);
 
@@ -91,9 +91,9 @@ namespace Tellma.Core.Tests.Reports
             string text = JsonSerializer.Serialize("Code = '" + new string('x', QueryexLimits.Default.MaxInputLength) + "'");
             string json = member switch
             {
-                "column" => $$"""{ "formatVersion": 1, "list": { "columns": [ { "expr": {{text}} } ] } }""",
-                "orderBy" => $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "expr": {{text}} } ] } }""",
-                _ => $$"""{ "formatVersion": 1, "filter": {{text}}, "list": { "columns": [ { "path": "Code" } ] } }""",
+                "column" => $$"""{ "formatVersion": 2, "list": { "columns": [ { "expr": {{text}} } ] } }""",
+                "orderBy" => $$"""{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "expr": {{text}} } ] } }""",
+                _ => $$"""{ "formatVersion": 2, "filter": {{text}}, "list": { "columns": [ { "path": "Code" } ] } }""",
             };
 
             Assert.Empty(fixture.Problems("fixture.Widget", ReportKind.List, json));
@@ -106,7 +106,7 @@ namespace Tellma.Core.Tests.Reports
             int half = QueryexProfiles.ReportLimits.MaxInputLength / 2;
             string first = "Code = '" + new string('x', half) + "'";
             string second = "Code = '" + new string('y', half) + "'";
-            string json = $$"""{ "formatVersion": 1, "list": { "columns": [ { "expr": {{JsonSerializer.Serialize(first)}} }, { "expr": {{JsonSerializer.Serialize(second)}} } ] } }""";
+            string json = $$"""{ "formatVersion": 2, "list": { "columns": [ { "expr": {{JsonSerializer.Serialize(first)}} }, { "expr": {{JsonSerializer.Serialize(second)}} } ] } }""";
 
             ReportProblem problem = Assert.Single(fixture.Check("fixture.Widget", ReportKind.List, json).Problems);
 
@@ -128,7 +128,7 @@ namespace Tellma.Core.Tests.Reports
                 attributes += """, { "expr": "Parent.Id + @X" }""";
             }
 
-            string json = $$"""{ "formatVersion": 1, "parameters": [ { "key": "X", "type": "Numeric" } ], "pivot": { "rows": [ { "path": "Parent", "attributes": [ {{attributes}} ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""";
+            string json = $$"""{ "formatVersion": 2, "parameters": [ { "key": "X", "type": "Numeric" } ], "pivot": { "rows": [ { "path": "Parent", "attributes": [ {{attributes}} ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""";
 
             ReportValidation validation = fixture.Check("fixture.Node", ReportKind.Pivot, json);
             Assert.True(ReportDocuments.TryParse(json, out ReportDocument? document, out _));
@@ -152,7 +152,7 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(/*lang=json,strict*/ """[ { "term": 0 }, { "term": 0, "desc": true } ]""")]
         public void A_problem_in_an_ordering_that_names_a_column_is_at_the_ordering(string orderBy)
         {
-            string json = $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "orderBy": {{orderBy}} } }""";
+            string json = $$"""{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ], "orderBy": {{orderBy}} } }""";
 
             ReportProblem problem = Assert.Single(fixture.Check("fixture.Widget", ReportKind.List, json).Problems);
 
@@ -169,7 +169,7 @@ namespace Tellma.Core.Tests.Reports
         {
             string json = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "Unused", "type": "String" }, { "key": "on", "label1": "From" } ],
                   "filter": "Price > @Min and DueOn >= @On",
                   "list": { "columns": [ { "path": "Code" } ] }
@@ -188,7 +188,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_parameter_referenced_only_in_a_having_or_an_ordering_is_kept()
         {
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price)" } ], "having": "sum(Price) > @Min", "orderBy": [ { "expr": "sum(Price) * @Weight" } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price)" } ], "having": "sum(Price) > @Min", "orderBy": [ { "expr": "sum(Price) * @Weight" } ] } }""";
 
             ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.Summary, json);
 
@@ -201,7 +201,7 @@ namespace Tellma.Core.Tests.Reports
         {
             string json = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "X", "type": "Numeric" } ],
                   "pivot": { "rows": [ { "path": "Parent", "attributes": [ { "expr": "Parent.Id = @X or Parent.Id = @Y" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] }
                 }
@@ -218,7 +218,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_parameter_no_expression_constrains_needs_a_stated_type()
         {
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "A" }, { "key": "C", "type": "Numeric" } ], "filter": "@A = @B and @C = @C", "list": { "columns": [ { "path": "Code" } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "parameters": [ { "key": "A" }, { "key": "C", "type": "Numeric" } ], "filter": "@A = @B and @C = @C", "list": { "columns": [ { "path": "Code" } ] } }""";
 
             ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.List, json);
 
@@ -231,7 +231,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_stated_type_must_be_the_inferred_one()
         {
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "On", "type": "String" } ], "filter": "DueOn >= @On", "list": { "columns": [ { "path": "Code" } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "parameters": [ { "key": "On", "type": "String" } ], "filter": "DueOn >= @On", "list": { "columns": [ { "path": "Code" } ] } }""";
 
             ReportProblem problem = Assert.Single(fixture.Check("fixture.Widget", ReportKind.List, json).Problems);
 
@@ -243,7 +243,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void Conflicting_uses_of_an_untyped_parameter_are_reported_at_each_use()
         {
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Price > @P and DueOn > @P", "list": { "columns": [ { "path": "Code" } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "filter": "Price > @P and DueOn > @P", "list": { "columns": [ { "path": "Code" } ] } }""";
 
             ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.List, json);
 
@@ -257,7 +257,7 @@ namespace Tellma.Core.Tests.Reports
         public void An_added_parameter_whose_key_is_not_a_valid_key_is_refused_where_it_is_used()
         {
             string key = "K" + new string('k', 64);
-            string json = $$"""{ "formatVersion": 1, "filter": "Price > @{{key}}", "list": { "columns": [ { "path": "Code" } ] } }""";
+            string json = $$"""{ "formatVersion": 2, "filter": "Price > @{{key}}", "list": { "columns": [ { "path": "Code" } ] } }""";
 
             ReportProblem problem = Assert.Single(fixture.Check("fixture.Widget", ReportKind.List, json).Problems);
 
@@ -268,7 +268,7 @@ namespace Tellma.Core.Tests.Reports
         public void Parameters_added_past_the_cap_are_refused_at_the_list()
         {
             string uses = string.Join(" and ", Enumerable.Range(0, 21).Select(static index => $"Price > @P{index}"));
-            string json = $$"""{ "formatVersion": 1, "filter": "{{uses}}", "list": { "columns": [ { "path": "Code" } ] } }""";
+            string json = $$"""{ "formatVersion": 2, "filter": "{{uses}}", "list": { "columns": [ { "path": "Code" } ] } }""";
 
             ReportProblem problem = Assert.Single(fixture.Check("fixture.Widget", ReportKind.List, json).Problems);
 
@@ -287,7 +287,7 @@ namespace Tellma.Core.Tests.Reports
         public void A_parameter_compared_with_a_key_or_a_foreign_key_takes_the_entity_it_points_at(string root, string filter, string? entity)
         {
             // A child entity is not one a picker can list.
-            string json = $$"""{ "formatVersion": 1, "filter": "{{filter}}", "list": { "columns": [ { "path": "Id" } ] } }""";
+            string json = $$"""{ "formatVersion": 2, "filter": "{{filter}}", "list": { "columns": [ { "path": "Id" } ] } }""";
 
             ReportValidation validation = fixture.Check(root, ReportKind.List, json);
 
@@ -301,7 +301,7 @@ namespace Tellma.Core.Tests.Reports
         [InlineData("fixture.Widget", ReportValidationCodes.ParameterEntityIncompatible)]
         public void A_stated_entity_must_be_the_implied_one(string entity, string? code)
         {
-            string json = $$"""{ "formatVersion": 1, "parameters": [ { "key": "Who", "entity": "{{entity}}" } ], "filter": "CreatedById = @Who", "list": { "columns": [ { "path": "Code" } ] } }""";
+            string json = $$"""{ "formatVersion": 2, "parameters": [ { "key": "Who", "entity": "{{entity}}" } ], "filter": "CreatedById = @Who", "list": { "columns": [ { "path": "Code" } ] } }""";
 
             ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.List, json);
 
@@ -315,7 +315,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_stated_entity_stands_where_none_is_implied()
         {
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "Who", "type": "Numeric", "entity": "core.User" } ], "filter": "CreatedById = @Who or Price = @Who", "list": { "columns": [ { "path": "Code" } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "parameters": [ { "key": "Who", "type": "Numeric", "entity": "core.User" } ], "filter": "CreatedById = @Who or Price = @Who", "list": { "columns": [ { "path": "Code" } ] } }""";
 
             ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.List, json);
 
@@ -327,7 +327,7 @@ namespace Tellma.Core.Tests.Reports
         public void A_parameter_with_a_display_of_its_own_takes_no_implied_entity()
         {
             // An entity picker has no number display, so inferring one would store a document save refuses.
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "Who", "display": "integer" } ], "filter": "CreatedById = @Who", "list": { "columns": [ { "path": "Code" } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "parameters": [ { "key": "Who", "display": "integer" } ], "filter": "CreatedById = @Who", "list": { "columns": [ { "path": "Code" } ] } }""";
 
             ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.List, json);
 
@@ -342,7 +342,7 @@ namespace Tellma.Core.Tests.Reports
         {
             string json = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "Min", "default": "Price" }, { "key": "On", "default": "'x'" }, { "key": "C", "default": "@Min" }, { "key": "From", "default": "'2026-01-01'" }, { "key": "To", "default": "startOfMonth(today(), 'uq')" } ],
                   "filter": "Price > @Min and DueOn >= @On and Code = @C and DueOn >= @From and DueOn < @To",
                   "list": { "columns": [ { "path": "Code" } ] }
@@ -360,7 +360,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_default_of_a_removed_parameter_is_not_compiled()
         {
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "Gone", "type": "Numeric", "default": "Price" } ], "list": { "columns": [ { "path": "Code" } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "parameters": [ { "key": "Gone", "type": "Numeric", "default": "Price" } ], "list": { "columns": [ { "path": "Code" } ] } }""";
 
             ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.List, json);
 
@@ -373,7 +373,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void The_check_compiles_a_new_document_under_the_current_version()
         {
-            ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }""");
+            ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ] } }""");
 
             Assert.Equal(QueryexLanguage.Version, validation.QueryexVersion);
         }

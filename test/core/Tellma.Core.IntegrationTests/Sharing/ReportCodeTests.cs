@@ -23,7 +23,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
     public sealed class ReportCodeTests(ConnectDatabase fixture) : IClassFixture<ConnectDatabase>
     {
         /// <summary>A list of the users' names.</summary>
-        private const string Definition = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""";
+        private const string Definition = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""";
 
         /// <summary>The test's cancellation token.</summary>
         private static CancellationToken Token => TestContext.Current.CancellationToken;

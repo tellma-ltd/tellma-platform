@@ -55,7 +55,7 @@ const SCHEMA: ɵTmStudioSchema = {
  * @returns The document.
  */
 function doc(members: Readonly<Record<string, unknown>>): TmReportDocument {
-  return { formatVersion: 1, ...members } as unknown as TmReportDocument;
+  return { formatVersion: 2, ...members } as unknown as TmReportDocument;
 }
 
 describe('the studio rules', () => {

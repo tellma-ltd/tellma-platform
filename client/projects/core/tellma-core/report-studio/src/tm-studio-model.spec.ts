@@ -137,7 +137,7 @@ describe("the studio's rules", () => {
       const a = { path: 'Name' };
       const b = { path: 'Code' };
       const c = { path: 'CreditLimit' };
-      const start: TmReportDocument = { formatVersion: 1, list: { columns: [a, b, c], orderBy: [{ term: 2, desc: true }, { term: 0 }, { expr: 'Id' }] } };
+      const start: TmReportDocument = { formatVersion: 2, list: { columns: [a, b, c], orderBy: [{ term: 2, desc: true }, { term: 0 }, { expr: 'Id' }] } };
       const moved = ɵtmStudioWithTerms(start, 'List', 'columns', [c, a, b]);
       expect(moved.list?.orderBy).toEqual([{ term: 0, desc: true }, { term: 1 }, { expr: 'Id' }]);
       const removed = ɵtmStudioWithTerms(start, 'List', 'columns', [b, c]);
@@ -145,7 +145,7 @@ describe("the studio's rules", () => {
     });
 
     it('drops the attributes once a second row joins', () => {
-      const start: TmReportDocument = { formatVersion: 1, pivot: { rows: [{ path: 'Currency', attributes: [{ path: 'Currency.Name' }] }], columns: [], measures: [] } };
+      const start: TmReportDocument = { formatVersion: 2, pivot: { rows: [{ path: 'Currency', attributes: [{ path: 'Currency.Name' }] }], columns: [], measures: [] } };
       expect(ɵtmStudioTerms(start, 'Pivot', 'attributes')).toEqual([{ path: 'Currency.Name' }]);
       const two = ɵtmStudioWithTerms(start, 'Pivot', 'rows', [...start.pivot!.rows, { path: 'CustomerType' }]);
       expect(two.pivot?.rows).toEqual([{ path: 'Currency' }, { path: 'CustomerType' }]);
@@ -154,7 +154,7 @@ describe("the studio's rules", () => {
     it('turns totals off when a summary loses its last aggregating column', () => {
       const name = { path: 'Name' };
       const sum = { expr: 'sum(CreditLimit)' };
-      const start: TmReportDocument = { formatVersion: 1, summary: { columns: [name, sum], totals: true } };
+      const start: TmReportDocument = { formatVersion: 2, summary: { columns: [name, sum], totals: true } };
       expect(ɵtmStudioWithTerms(start, 'Summary', 'columns', [sum, name]).summary?.totals).toBe(true);
       expect(ɵtmStudioWithTerms(start, 'Summary', 'columns', [name]).summary).toEqual({ columns: [name] });
       expect(ɵtmStudioWithTerms(start, 'Summary', 'columns', [name, { path: 'CreditLimit' }]).summary).toEqual({ columns: [name, { path: 'CreditLimit' }] });
@@ -171,28 +171,28 @@ describe("the studio's rules", () => {
 
   describe('the saved document', () => {
     it("parses an unreadable definition as an empty one of the kind", () => {
-      expect(ɵtmStudioParse('{nope', 'Pivot')).toEqual({ formatVersion: 1, pivot: { rows: [], columns: [], measures: [] } });
-      expect(ɵtmStudioParse('{"formatVersion":1,"list":{"columns":[{"path":"Name"}]}}', 'List').list?.columns).toEqual([{ path: 'Name' }]);
+      expect(ɵtmStudioParse('{nope', 'Pivot')).toEqual({ formatVersion: 2, pivot: { rows: [], columns: [], measures: [] } });
+      expect(ɵtmStudioParse('{"formatVersion":2,"list":{"columns":[{"path":"Name"}]}}', 'List').list?.columns).toEqual([{ path: 'Name' }]);
     });
 
     it("writes the active kind's block alone, pruned, with drill-through columns for every kind but a list", () => {
       const document: TmReportDocument = {
-        formatVersion: 1,
+        formatVersion: 2,
         parameters: [],
         filter: '  ',
         list: { columns: [{ path: 'Name' }], orderBy: [] },
         summary: { columns: [{ path: 'Code' }], having: ' ' },
         drillColumns: ['Name'],
       };
-      expect(ɵtmStudioWritten(document, 'List')).toEqual({ formatVersion: 1, list: { columns: [{ path: 'Name' }] } });
-      expect(ɵtmStudioWritten(document, 'Summary')).toEqual({ formatVersion: 1, summary: { columns: [{ path: 'Code' }] }, drillColumns: ['Name'] });
+      expect(ɵtmStudioWritten(document, 'List')).toEqual({ formatVersion: 2, list: { columns: [{ path: 'Name' }] } });
+      expect(ɵtmStudioWritten(document, 'Summary')).toEqual({ formatVersion: 2, summary: { columns: [{ path: 'Code' }] }, drillColumns: ['Name'] });
     });
   });
 
   describe('a new root', () => {
     it('clears paths and expressions, keeping the parameters and every other setting of each type', () => {
       const document = {
-        formatVersion: 1,
+        formatVersion: 2,
         parameters: [{ key: 'from', type: 'Date' }],
         filter: 'CreditLimit > 0',
         drillColumns: ['Name'],
@@ -202,7 +202,7 @@ describe("the studio's rules", () => {
         chart: { type: 'line', dimensions: [{ path: 'Code' }], measure: { expr: 'count(Id)' }, order: 'desc', orderBy: 'measure', top: 5, options: { markers: true } },
       } as unknown as TmReportDocument;
       expect(ɵtmStudioRerooted(document, 'Chart')).toEqual({
-        formatVersion: 1,
+        formatVersion: 2,
         parameters: [{ key: 'from', type: 'Date' }],
         list: { columns: [], top: 50 },
         summary: { columns: [], top: 10 },
@@ -210,7 +210,7 @@ describe("the studio's rules", () => {
         chart: { type: 'line', dimensions: [], top: 5, orderBy: 'measure', order: 'desc', options: { markers: true } },
       });
       // The active type's block is there even when the session never opened it.
-      expect(ɵtmStudioRerooted({ formatVersion: 1 } as TmReportDocument, 'Pivot')).toEqual({ formatVersion: 1, pivot: { rows: [], columns: [], measures: [] } });
+      expect(ɵtmStudioRerooted({ formatVersion: 2 } as TmReportDocument, 'Pivot')).toEqual({ formatVersion: 2, pivot: { rows: [], columns: [], measures: [] } });
     });
   });
 

@@ -65,21 +65,21 @@ namespace Tellma.Core.Mcp.Tools
         /// <param name="services">The request's services.</param>
         /// <param name="action">The action's name.</param>
         /// <param name="ids">The target ids.</param>
-        /// <param name="input">The action's arguments as JSON; null for none.</param>
+        /// <param name="input">The action's arguments, in the type it takes; null for none.</param>
         /// <param name="cancellationToken">Cancels the action's reads and validation.</param>
         /// <returns>The target records, read back.</returns>
-        public abstract Task<WrittenRecords> ActAsync(IServiceProvider services, string action, IReadOnlyList<long> ids, JsonElement? input, CancellationToken cancellationToken);
+        public abstract Task<WrittenRecords> ActAsync(IServiceProvider services, string action, IReadOnlyList<long> ids, object? input, CancellationToken cancellationToken);
 
         /// <summary>Runs an entity action that answers a result of its own.</summary>
         /// <param name="services">The request's services.</param>
         /// <param name="action">The action's name.</param>
         /// <param name="resultType">The action's result type.</param>
         /// <param name="ids">The target ids.</param>
-        /// <param name="input">The action's arguments as JSON; null for none.</param>
+        /// <param name="input">The action's arguments, in the type it takes; null for none.</param>
         /// <param name="cancellationToken">Cancels the action's reads and validation.</param>
         /// <returns>The action's result.</returns>
         public abstract Task<object?> ActForResultAsync(
-            IServiceProvider services, string action, Type resultType, IReadOnlyList<long> ids, JsonElement? input, CancellationToken cancellationToken);
+            IServiceProvider services, string action, Type resultType, IReadOnlyList<long> ids, object? input, CancellationToken cancellationToken);
 
         /// <summary>Builds the writer closed over a stack's types: a tree's when its entity is one.</summary>
         /// <param name="stack">The stack.</param>
@@ -109,7 +109,7 @@ namespace Tellma.Core.Mcp.Tools
         /// <param name="service">The stack's service.</param>
         /// <param name="action">The action's name.</param>
         /// <param name="ids">The target ids.</param>
-        /// <param name="input">The action's arguments as JSON; null for none.</param>
+        /// <param name="input">The action's arguments, in the type it takes; null for none.</param>
         /// <param name="cancellationToken">Cancels the action.</param>
         /// <returns>The action's result.</returns>
         private delegate Task<object?> ResultCall(EntityService<TEntity, TKey> service, string action, IReadOnlyList<TKey> ids, object? input, CancellationToken cancellationToken);
@@ -134,6 +134,10 @@ namespace Tellma.Core.Mcp.Tools
                     records.Add(entities[index].Deserialize<TEntity>(LocalizedMembers.PayloadOptions)
                         ?? throw ToolArguments.Invalid(at, $"The record at '{at}' must be a JSON object."));
                 }
+                catch (LocalizedMemberException localized)
+                {
+                    throw localized.ToBadRequest(at);
+                }
                 catch (JsonException exception)
                 {
                     string member = exception.Path is { Length: > 1 } jsonPath ? at + jsonPath[1..] : at;
@@ -156,12 +160,11 @@ namespace Tellma.Core.Mcp.Tools
         }
 
         /// <inheritdoc />
-        public override async Task<WrittenRecords> ActAsync(IServiceProvider services, string action, IReadOnlyList<long> ids, JsonElement? input, CancellationToken cancellationToken)
+        public override async Task<WrittenRecords> ActAsync(IServiceProvider services, string action, IReadOnlyList<long> ids, object? input, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(services);
             ArgumentNullException.ThrowIfNull(ids);
 
-            // The arguments reach the pipeline as the JSON they arrived as, which it reads into the action's record.
             EntitiesResult<TEntity> result = await Service(services)
                 .ExecuteActionAsync(action, WireIds.ToKeys<TKey>(ids, IdsPath), input, new ActionOptions(ReturnEntities: true), cancellationToken)
                 .ConfigureAwait(false);
@@ -170,7 +173,7 @@ namespace Tellma.Core.Mcp.Tools
 
         /// <inheritdoc />
         public override Task<object?> ActForResultAsync(
-            IServiceProvider services, string action, Type resultType, IReadOnlyList<long> ids, JsonElement? input, CancellationToken cancellationToken)
+            IServiceProvider services, string action, Type resultType, IReadOnlyList<long> ids, object? input, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(services);
             ArgumentNullException.ThrowIfNull(resultType);
@@ -195,7 +198,7 @@ namespace Tellma.Core.Mcp.Tools
         /// <param name="service">The stack's service.</param>
         /// <param name="action">The action's name.</param>
         /// <param name="ids">The target ids.</param>
-        /// <param name="input">The action's arguments as JSON; null for none.</param>
+        /// <param name="input">The action's arguments, in the type it takes; null for none.</param>
         /// <param name="cancellationToken">Cancels the action.</param>
         /// <returns>The action's result.</returns>
         private static async Task<object?> ResultAsync<TResult>(

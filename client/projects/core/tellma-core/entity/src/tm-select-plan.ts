@@ -307,7 +307,7 @@ const RESERVED = new Set(['id', 'get', 'constructor']);
  * @example
  * ```ts
  * const plan = tmSelectPlan(inject(TmEntities).get('gl.Center'), ['Code', 'Name', 'Parent']);
- * // plan.select === 'Id,Code,Name,Name2,Parent.Id,Parent.Code' in a two-language tenant
+ * // plan.select === 'Id,Code,Name1,Name2,Parent.Id,Parent.Code' in a two-language tenant
  * const rows = plan.rows(result);
  * ```
  */

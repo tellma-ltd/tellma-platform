@@ -860,7 +860,7 @@ namespace Tellma.Core.Tests.Dashboards
                 Title1 = "Overdue",
                 Root = "fixture.Widget",
                 Kind = ReportKind.List,
-                DefinitionJson = $$"""{ "formatVersion": 1, "parameters": {{parameters}}, "list": { "columns": [ { "path": "Name" } ] } }""",
+                DefinitionJson = $$"""{ "formatVersion": 2, "parameters": {{parameters}}, "list": { "columns": [ { "path": "Name" } ] } }""",
             };
         }
 

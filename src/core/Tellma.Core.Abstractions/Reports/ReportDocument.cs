@@ -16,7 +16,7 @@ namespace Tellma.Core.Abstractions.Reports
     // default (a chart's type, a threshold's value) that the document never stated.
 
     /// <summary>A stored report's definition document: its parameters, its row filter, its one kind block and its drill-through columns.</summary>
-    /// <param name="FormatVersion">The document's format version; 1.</param>
+    /// <param name="FormatVersion">The document's format version; 2.</param>
     /// <param name="Parameters">The parameters a run binds; null for none.</param>
     /// <param name="Filter">A query language predicate over the root, at row level; null for none.</param>
     /// <param name="List">The block of a list report.</param>

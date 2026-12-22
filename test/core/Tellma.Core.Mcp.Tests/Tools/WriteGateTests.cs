@@ -6,7 +6,11 @@
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using System.Text.Json;
+using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Mcp.Tests.Hosting;
+using Tellma.Core.Mcp.Tools;
 
 namespace Tellma.Core.Mcp.Tests.Tools
 {
@@ -107,7 +111,7 @@ namespace Tellma.Core.Mcp.Tests.Tools
         }
 
         [Theory]
-        [InlineData(/*lang=json,strict*/ """{"entity":"core.Report","action":"run","input":{"inline":{"root":"core.User","kind":"List","document":{"formatVersion":1,"list":{"columns":[{"path":"Name"}]}}}}}""", "run")]
+        [InlineData(/*lang=json,strict*/ """{"entity":"core.Report","action":"run","input":{"inline":{"root":"core.User","kind":"List","document":{"formatVersion":2,"list":{"columns":[{"path":"Name"}]}}}}}""", "run")]
         [InlineData(/*lang=json,strict*/ """{"entity":"core.Report","action":"audience","input":{"id":1}}""", "audience")]
         [InlineData(/*lang=json,strict*/ """{"entity":"core.Dashboard","action":"audience","input":{"id":1}}""", "audience")]
         public async Task A_report_run_and_an_audience_are_answered_as_unknown_actions_outside_the_report_lanes(string arguments, string action)
@@ -141,6 +145,42 @@ namespace Tellma.Core.Mcp.Tests.Tools
 
             Assert.Contains("\"code\":\"bad-request\"", refused, StringComparison.Ordinal);
             Assert.Contains(path, refused, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task A_save_that_names_a_multilingual_group_is_refused_with_the_reason_and_the_member_s_path()
+        {
+            string refused = await RefusedAsync(1, McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.Report","entities":[{"id":0,"title1":"Sales"},{"id":0,"title":"Sales"}]}""");
+
+            Assert.Contains("\"code\":\"bad-request\"", refused, StringComparison.Ordinal);
+            Assert.Contains("\"reason\":\"localized-member\"", refused, StringComparison.Ordinal);
+            Assert.Contains("\"path\":\"entities[1].title\"", refused, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void An_action_s_input_that_names_a_multilingual_group_is_refused_at_the_member_even_where_a_constructor_makes_the_record()
+        {
+            using var input = JsonDocument.Parse(/*lang=json,strict*/ """{"name1":"Ada","name":"Ada"}""");
+
+            BadRequestException refused = Assert.Throws<BadRequestException>(() => ActionTool.Input("me/save", typeof(MeSaveRequest), input.RootElement));
+
+            Assert.Equal(("localized-member", "input.name"), (refused.Arguments["reason"], refused.Arguments["path"]));
+        }
+
+        [Fact]
+        public void An_action_s_input_is_read_into_the_type_it_takes_and_refused_where_none_or_one_is_expected()
+        {
+            using var input = JsonDocument.Parse(/*lang=json,strict*/ """{"id":"many"}""");
+
+            Assert.Null(ActionTool.Input("retry", null, null));
+            Assert.Equal("input", Path(() => ActionTool.Input("retry", null, input.RootElement)));
+            Assert.Equal("input", Path(() => ActionTool.Input("audience", typeof(IdRequest), null)));
+            Assert.Equal("input.id", Path(() => ActionTool.Input("audience", typeof(IdRequest), input.RootElement)));
+
+            static object? Path(Func<object?> read)
+            {
+                return Assert.Throws<BadRequestException>(read).Arguments["path"];
+            }
         }
 
         [Fact]

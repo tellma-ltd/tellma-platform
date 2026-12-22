@@ -49,10 +49,10 @@ namespace Tellma.Core.Tests.Excel
             // --- The column table: the parent's twins by language, the memberships' reference in its key ---
             IReadOnlyDictionary<string, ExcelRawCell>[] columns = [.. rows.Skip(15)];
             Assert.Equal(
-                [("Id", "Id", ""), ("Stamp", "Stamp", ""), ("Email", "Property", ""), ("Name", "Property", "en"), ("Name", "Property", "ar")],
+                [("Id", "Id", ""), ("Stamp", "Stamp", ""), ("Email", "Property", ""), ("Name1", "Property", "en"), ("Name2", "Property", "ar")],
                 columns.Where(static row => !row.ContainsKey("B")).Select(static row => (row["E"].Text, row["G"].Text, Text(row, "H"))));
             IReadOnlyDictionary<string, ExcelRawCell> role = columns.Single(static row => Text(row, "B") == "RoleMemberships" && row["G"].Text == "Reference");
-            Assert.Equal(("Role.Name", "ar", "core.Role", "Natural"), (role["E"].Text, role["H"].Text, role["I"].Text, role["J"].Text));
+            Assert.Equal(("Role.Name2", "ar", "core.Role", "Natural"), (role["E"].Text, role["H"].Text, role["I"].Text, role["J"].Text));
             IReadOnlyDictionary<string, ExcelRawCell> owner = columns.Single(static row => Text(row, "B") == "RoleMemberships" && row["G"].Text == "ParentReference");
             Assert.Equal(("User.Id", "core.User"), (owner["E"].Text, owner["I"].Text));
         }

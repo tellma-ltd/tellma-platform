@@ -48,7 +48,7 @@ namespace Tellma.Core.Tests.Reports
                 ReportKind.List,
                 /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "filter": "Price > @Min",
                   "list": {
                     "columns": [ { "path": "Code" }, { "path": "Name" }, { "path": "Kind" }, { "path": "CreatedBy" }, { "path": "Image" }, { "expr": "Price * 2" } ],
@@ -61,14 +61,14 @@ namespace Tellma.Core.Tests.Reports
             ["list-grandchild"] = new(
                 "fixture.WidgetPartNote",
                 ReportKind.List,
-                /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Text" }, { "path": "WidgetPart.Ordinal" } ], "top": 50 } }""",
+                /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Text" }, { "path": "WidgetPart.Ordinal" } ], "top": 50 } }""",
                 Skip: 40),
             ["summary"] = new(
                 "fixture.Widget",
                 ReportKind.Summary,
                 /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "summary": {
                     "columns": [ { "path": "CreatedBy" }, { "path": "Kind" }, { "expr": "sum(Price)" }, { "expr": "count()" }, { "expr": "sum(Price) / count()" } ],
                     "having": "count() > 1",
@@ -79,13 +79,13 @@ namespace Tellma.Core.Tests.Reports
             ["chart"] = new(
                 "fixture.Widget",
                 ReportKind.Chart,
-                /*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "bar", "dimensions": [ { "path": "CreatedBy" }, { "path": "Kind" } ], "measure": { "expr": "sum(Price)" }, "orderBy": "measure", "order": "desc" } }"""),
+                /*lang=json,strict*/ """{ "formatVersion": 2, "chart": { "type": "bar", "dimensions": [ { "path": "CreatedBy" }, { "path": "Kind" } ], "measure": { "expr": "sum(Price)" }, "orderBy": "measure", "order": "desc" } }"""),
             ["pivot"] = new(
                 "fixture.Widget",
                 ReportKind.Pivot,
                 /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "pivot": {
                     "rows": [ { "path": "CreatedBy", "attributes": [ { "path": "CreatedBy.Email" } ] } ],
                     "columns": [ { "path": "Kind" } ],
@@ -99,7 +99,7 @@ namespace Tellma.Core.Tests.Reports
                 ReportKind.Pivot,
                 /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "Under", "type": "Numeric" } ],
                   "pivot": {
                     "rows": [ { "path": "Node", "order": "desc", "attributes": [ { "path": "Node.Name" }, { "path": "Node.Parent" }, { "expr": "descendantOf(Node.Id, @Under)" } ] } ],
@@ -115,14 +115,14 @@ namespace Tellma.Core.Tests.Reports
             ["omitted-parameter"] = new(
                 "fixture.Widget",
                 ReportKind.Summary,
-                /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Price > @Min and Kind = @Kind", "summary": { "columns": [ { "path": "Kind" }, { "expr": "count()" } ] } }""",
+                /*lang=json,strict*/ """{ "formatVersion": 2, "filter": "Price > @Min and Kind = @Kind", "summary": { "columns": [ { "path": "Kind" }, { "expr": "count()" } ] } }""",
                 Omitted: ["Min"]),
             ["defaults"] = new(
                 "fixture.Widget",
                 ReportKind.List,
                 /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "From", "default": "startOfMonth(today())" }, { "key": "Min", "default": "10 * 2" } ],
                   "filter": "DueOn >= @From and Price > @Min",
                   "list": { "columns": [ { "path": "Code" } ] }
@@ -132,15 +132,15 @@ namespace Tellma.Core.Tests.Reports
             ["umm-al-qura"] = new(
                 "fixture.Widget",
                 ReportKind.Summary,
-                /*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "expr": "year(DueOn, 'uq')" }, { "expr": "month(DueOn, 'uq')" }, { "expr": "count()" } ] } }"""),
+                /*lang=json,strict*/ """{ "formatVersion": 2, "summary": { "columns": [ { "expr": "year(DueOn, 'uq')" }, { "expr": "month(DueOn, 'uq')" }, { "expr": "count()" } ] } }"""),
             ["ethiopic"] = new(
                 "fixture.Widget",
                 ReportKind.Chart,
-                /*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "line", "dimensions": [ { "expr": "month(DueOn, 'et')" } ], "measure": { "expr": "count()" } } }"""),
+                /*lang=json,strict*/ """{ "formatVersion": 2, "chart": { "type": "line", "dimensions": [ { "expr": "month(DueOn, 'et')" } ], "measure": { "expr": "count()" } } }"""),
             ["start-of-quarter"] = new(
                 "fixture.Widget",
                 ReportKind.Chart,
-                /*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "column", "dimensions": [ { "expr": "startOfQuarter(DueOn)" } ], "measure": { "expr": "sum(Price)" }, "top": 8 } }"""),
+                /*lang=json,strict*/ """{ "formatVersion": 2, "chart": { "type": "column", "dimensions": [ { "expr": "startOfQuarter(DueOn)" } ], "measure": { "expr": "sum(Price)" }, "top": 8 } }"""),
         };
 
         /// <summary>The cases' names.</summary>

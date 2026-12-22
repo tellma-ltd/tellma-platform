@@ -39,7 +39,7 @@ namespace Tellma.Core.IntegrationTests.Migrator
         private const string Taken = "seeds.taken";
 
         /// <summary>A gadget list, the document a user's report holds.</summary>
-        private const string UserDocument = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Id" } ] } }""";
+        private const string UserDocument = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Id" } ] } }""";
 
         /// <summary>The test's cancellation token.</summary>
         private static CancellationToken Token => TestContext.Current.CancellationToken;

@@ -284,7 +284,7 @@ for (const theme of ['light', 'dark'] as const) {
           root: 'acme.SalesInvoiceLine',
           kind: 'List',
           document: {
-            formatVersion: 1,
+            formatVersion: 2,
             parameters: [{ key: 'Year', required: true, type: 'Numeric' }],
             filter: 'year(Invoice.PostingDate) = @Year',
             list: { columns: [{ expr: 'Id' }] },
@@ -304,7 +304,7 @@ for (const theme of ['light', 'dark'] as const) {
           root: 'acme.SalesInvoiceLine',
           kind: 'Chart',
           document: {
-            formatVersion: 1,
+            formatVersion: 2,
             chart: {
               type: 'column',
               dimensions: [{ expr: 'Center.Name1' }],

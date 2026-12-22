@@ -6,7 +6,7 @@
   "properties": {
     "formatVersion": {
       "type": "integer",
-      "const": 1
+      "const": 2
     },
     "parameters": {
       "type": [
