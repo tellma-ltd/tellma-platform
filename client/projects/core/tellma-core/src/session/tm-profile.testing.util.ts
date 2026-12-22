@@ -36,9 +36,10 @@ export function tmProfileCookieValue(value: unknown): string {
  *
  * @param sub - The user's subject identifier.
  * @param locale - The user's locale, or `null`.
+ * @param sh - The session's handle; by default one handle per user.
  * @returns The cookie string.
  */
-export function tmProfileCookies(sub: string, locale: string | null = null): string {
-  const value = tmProfileCookieValue({ v: 2, sub, sh: `sh-${sub}`, name: 'Farah Nasser', email: 'farah@acme.example', locale });
+export function tmProfileCookies(sub: string, locale: string | null = null, sh = `sh-${sub}`): string {
+  const value = tmProfileCookieValue({ v: 2, sub, sh, name: 'Farah Nasser', email: 'farah@acme.example', locale });
   return `theme=dark; tellma.profile=${value}`;
 }

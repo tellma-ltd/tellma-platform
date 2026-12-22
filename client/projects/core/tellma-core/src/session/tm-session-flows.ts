@@ -43,7 +43,7 @@ import { TM_STATE_PARTS } from '../state/tm-state-parts';
 import { TmUrls } from '../urls/tm-urls';
 import { type TmProfile, tmParseProfileCookie } from './tm-profile';
 import { TmSession } from './tm-session';
-import { type TmSessionEnd, tmWriteSessionEnd } from './tm-session-end';
+import { TM_SESSION_END_KEY, type TmSessionEnd, tmWriteSessionEnd } from './tm-session-end';
 import { TM_SESSION_HOST } from './tm-session-host';
 import { TM_PROFILE_COOKIE_DELETE, TmSessionPaths } from './tm-session-paths';
 
@@ -68,7 +68,9 @@ import { TM_PROFILE_COOKIE_DELETE, TmSessionPaths } from './tm-session-paths';
 //   a tab that is already signing out ignores: it is the echo of its own
 //   sign-out;
 // - the expiry path: the clean-up, the stale cookie, the broadcast and the
-//   session-ended dialog, or the sign-in-failed page right after a sign-in;
+//   session-ended dialog, or the sign-in-failed page right after a sign-in.
+//   The session's end, or a new session's cookie, can reach the tab while
+//   that clean-up still runs, and neither is undone by it;
 // - the changed-user path, and the re-check triggers of §8.8, among them a
 //   page that comes back from the back-forward cache after it left, which
 //   leaves again at once, hidden.
@@ -368,12 +370,16 @@ export class TmSessionFlows {
    * dialog, whose Sign in waits for them. Right after a sign-in the sign-in
    * is failing, so the boot's sign-in-failed page shows instead, and its
    * Try again signs in. A tab that starts leaving during the clean-up, for
-   * the signed-out page or for another user, does none of the rest.
+   * the signed-out page or for another user, does none of the rest. When
+   * the cookie names a new session by then, the user or another one signed
+   * in during the clean-up: the cookie stays and the other tabs hear
+   * nothing, and the new session's own start tells this tab.
    *
    * @param source - What found the expiry: the cookie check, or a `401` from the server.
    */
   expired(source: 'cookie' | '401'): void {
     const sub = this.#sub();
+    const sh = this.#handle();
     // Spec 0024 §8.6 step 2: the expiry keeps the drafts, and the boot record's user and tenant.
     const done = this.#cleanUp(sub, false).then(() => {
       // The session's end can reach the tab during the clean-up: another tab's
@@ -382,10 +388,17 @@ export class TmSessionFlows {
       if (this.#leaving) {
         return;
       }
+      this.#keepEnd({ event: 'expired', source });
+      // The cookie itself is asked, not the messages: a sign-in sets it well
+      // before the new page announces its session. One that appeared where
+      // there was none is a new session's too.
+      const now = this.#handle();
+      if (now !== undefined && now !== sh) {
+        return;
+      }
       // After a 401 the cookie may still be present; deleting it keeps the
       // returning boot from running the app again into the same 401.
       this.#host.writeCookie(TM_PROFILE_COOKIE_DELETE);
-      this.#keepEnd({ event: 'expired', source });
       if (sub !== null) {
         this.#bus.post({ type: 'session.expired', sub });
       }
@@ -439,7 +452,7 @@ export class TmSessionFlows {
     const sub = this.#sub();
     if (sub !== null && untracked(this.#paths.state) !== 'signing-out') {
       // The session that ended is the one the cookie names; the other tabs check it against theirs.
-      void this.#signedOut(sub, 'elsewhere', tmParseProfileCookie(this.#host.cookies())?.sh);
+      void this.#signedOut(sub, 'elsewhere', this.#handle());
     }
   }
 
@@ -578,7 +591,7 @@ export class TmSessionFlows {
     // From here the tab is leaving: the server's session-ended push and the
     // other tabs' signed-out messages are the echo of this sign-out.
     this.#leaving = true;
-    const sh = tmParseProfileCookie(this.#host.cookies())?.sh;
+    const sh = this.#handle();
     this.#telemetry.event('tm.session.signed-out', { origin: 'self' });
     this.#telemetry.flush();
     this.#paths.state.set('signing-out');
@@ -702,6 +715,11 @@ export class TmSessionFlows {
     return current !== null && current.sh !== sh ? current : null;
   }
 
+  /** The handle of the session the cookie names now, or `undefined` when it names none. */
+  #handle(): string | undefined {
+    return tmParseProfileCookie(this.#host.cookies())?.sh;
+  }
+
   /**
    * Leaves the tab for good with a replace, so the page it leaves is not in
    * the history.
@@ -751,10 +769,10 @@ export class TmSessionFlows {
   /**
    * The session clean-up: every user's stored data, in a
    * time box; every other `tm` store but the store's database and the boot
-   * record, and on expiry the drafts; then, on a sign-out, the boot
-   * record's user and last tenant and the user's drafts. An expiry whose
-   * sweep did not apply leaves the boot record naming no user, so the next
-   * launch sweeps again; it keeps the last tenant.
+   * record, and on expiry the drafts and the kept session end; then, on a
+   * sign-out, the boot record's user and last tenant and the user's drafts.
+   * An expiry whose sweep did not apply leaves the boot record naming no
+   * user, so the next launch sweeps again; it keeps the last tenant.
    *
    * @param sub - The user, or `null`.
    * @param signOut - Whether the session ended by signing out, rather than expiring.
@@ -769,7 +787,13 @@ export class TmSessionFlows {
     ]);
     clearTimeout(box);
     await this.#injector.get(TmClientCache).clearAll({
-      keep: (name) => name === TM_STORE_DATABASE || name === TM_BOOT_RECORD_KEY || (!signOut && name.startsWith(TM_DRAFT_KEY_PREFIX)),
+      // An expiry's sweep may have waited while a sign-out or another user's
+      // session reached the tab, which kept its end and is leaving: that
+      // record stays. A sign-out writes its own once this returns.
+      keep: (name) =>
+        name === TM_STORE_DATABASE ||
+        name === TM_BOOT_RECORD_KEY ||
+        (!signOut && (name === TM_SESSION_END_KEY || name.startsWith(TM_DRAFT_KEY_PREFIX))),
     });
     if (signOut) {
       store.boot.patch({ sub: null, lastTenantId: null });
