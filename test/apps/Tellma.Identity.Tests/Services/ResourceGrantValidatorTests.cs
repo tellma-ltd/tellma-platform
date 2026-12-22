@@ -52,7 +52,7 @@ namespace Tellma.Identity.Tests.Services
         {
             Assert.Null(await FindRefusedAsync(Client(CliId, [Origin])));
             Assert.Null(await FindRefusedAsync(Client(CliId, [Origin + "/17/mcp"])));
-            Assert.Null(await FindRefusedAsync(Client(CliId, [Origin, Origin + "/17/mcp", Origin + "/18/mcp"])));
+            Assert.Null(await FindRefusedAsync(Client(CliId, [Origin + "/18/mcp"])));
             Assert.Empty(Audits);
         }
 
@@ -212,10 +212,8 @@ namespace Tellma.Identity.Tests.Services
                 await FindRefusedAsync(new ResourceGrantRequest(
                     CliId, [resource], [Scopes.OpenId, TellmaIdentityConstants.ApiScope, TellmaIdentityConstants.IdentityScope], null, null)));
 
-            // Without the management scope the same request stands, and so does one naming several
-            // resources of the one distribution: they are one place.
+            // Without the management scope the same request stands.
             Assert.Null(await FindRefusedAsync(Client(CliId, [resource])));
-            Assert.Null(await FindRefusedAsync(Client(CliId, [Origin, Origin + "/17/mcp"])));
         }
 
         [Theory]
@@ -234,19 +232,81 @@ namespace Tellma.Identity.Tests.Services
 
         [Theory]
         [InlineData(Origin, Origin + "/17/mcp")]
+        [InlineData(Origin + "/17/mcp", Origin)]
         [InlineData(Origin + "/17/mcp", Origin + "/18/mcp")]
         [InlineData(OtherOrigin + "/1/mcp", OtherOrigin)]
-        public async Task An_interactive_grant_may_combine_resources_of_one_distribution(string first, string second)
+        public async Task An_interactive_grant_naming_a_tenant_s_resource_names_no_other(string first, string second)
         {
-            Assert.Null(await FindRefusedAsync(Client(DocumentClientId, [first, second])));
+            // The document client holds both origins, so each resource is granted on its own; the
+            // refusal names the one that completes the pair.
+            Assert.Equal(second, await FindRefusedAsync(Client(DocumentClientId, [first, second])));
+            Assert.Equal(DocumentClientId, Assert.Single(Audits).ClientId);
         }
 
         [Fact]
-        public async Task A_stored_grant_request_is_never_refused_for_its_combination()
+        public async Task A_tenant_s_resource_beside_two_others_is_refused_wherever_it_stands()
+        {
+            string tenant = Origin + "/17/mcp";
+            Assert.Equal(tenant, await FindRefusedAsync(Client(DocumentClientId, [Origin, OtherOrigin, tenant])));
+            Assert.Equal(tenant, await FindRefusedAsync(Client(DocumentClientId, [Origin, tenant, OtherOrigin])));
+            Assert.Equal(Origin, await FindRefusedAsync(Client(DocumentClientId, [tenant, Origin, OtherOrigin])));
+        }
+
+        [Theory]
+        [InlineData(null, Origin)]
+        [InlineData(null, Origin + "/17/mcp")]
+        [InlineData(GrantTypes.ClientCredentials, Origin)]
+        [InlineData(GrantTypes.TokenExchange, Origin + "/17/mcp")]
+        public async Task One_resource_named_twice_is_one_resource(string? grantType, string resource)
+        {
+            Assert.Null(await FindRefusedAsync(new ResourceGrantRequest(
+                CliId, [resource, resource], [TellmaIdentityConstants.ApiScope], grantType, null)));
+        }
+
+        [Theory]
+        [InlineData(GrantTypes.AuthorizationCode)]
+        [InlineData(GrantTypes.DeviceCode)]
+        [InlineData(GrantTypes.RefreshToken)]
+        public async Task A_stored_origin_grant_never_yields_a_token_for_a_tenant_and_anything_else(string grantType)
+        {
+            // The origin covers every tenant under it, so each resource is within the grant; one
+            // token carrying two of them is refused all the same.
+            string[] stored = [Origin];
+            Assert.Equal(Origin + "/17/mcp", await FindRefusedAsync(Stored(grantType, stored, [Origin, Origin + "/17/mcp"])));
+            Assert.Equal(Origin, await FindRefusedAsync(Stored(grantType, stored, [Origin + "/17/mcp", Origin])));
+            Assert.Equal(Origin + "/18/mcp", await FindRefusedAsync(Stored(grantType, stored, [Origin + "/17/mcp", Origin + "/18/mcp"])));
+            Assert.Equal(3, Audits.Count);
+            Assert.All(Audits, static audit => Assert.Equal(AuditActions.ResourceRefused, audit.Action));
+
+            // One tenant named twice is still one tenant.
+            Assert.Null(await FindRefusedAsync(Stored(grantType, stored, [Origin + "/17/mcp", Origin + "/17/mcp"])));
+        }
+
+        [Theory]
+        [InlineData(GrantTypes.AuthorizationCode)]
+        [InlineData(GrantTypes.DeviceCode)]
+        [InlineData(GrantTypes.RefreshToken)]
+        public async Task A_stored_grant_of_a_tenant_and_another_resource_is_redeemed_for_one_of_them_alone(string grantType)
+        {
+            // A grant made before the rule: naming nothing would carry both audiences over.
+            string[] stored = [Origin, Origin + "/17/mcp"];
+            Assert.Equal(Origin + "/17/mcp", await FindRefusedAsync(Stored(grantType, stored, [])));
+            Assert.Equal(CliId, Assert.Single(Audits).ClientId);
+
+            // Naming either narrows the grant to it.
+            Assert.Null(await FindRefusedAsync(Stored(grantType, stored, [Origin])));
+            Assert.Null(await FindRefusedAsync(Stored(grantType, stored, [Origin + "/17/mcp"])));
+        }
+
+        [Fact]
+        public async Task A_stored_grant_without_a_tenant_s_resource_is_not_refused_for_its_combination()
         {
             // The combination was decided when the grant was made; a later request only narrows it.
-            Assert.Null(await FindRefusedAsync(new ResourceGrantRequest(
-                CliId, [Origin, Origin + "/17/mcp"], [TellmaIdentityConstants.IdentityScope], GrantTypes.RefreshToken, [Origin])));
+            string[] stored = [TellmaIdentityConstants.ControlPlaneAudience, TellmaIdentityConstants.IdentityAudience];
+            Assert.Null(await FindRefusedAsync(Stored(GrantTypes.RefreshToken, stored, [])));
+            Assert.Null(await FindRefusedAsync(Stored(GrantTypes.RefreshToken, stored, stored)));
+            Assert.Null(await FindRefusedAsync(Stored(GrantTypes.RefreshToken, [Origin + "/17/mcp"], [])));
+            Assert.Empty(Audits);
         }
 
         [Fact]

@@ -128,7 +128,7 @@ Maps the tenantless platform routes and returns the tenant route groups:
 | `GET /bff/user` | `Tellma.Web`; the user and the tenants the membership hints list |
 | `POST /bff/backchannel-logout` | anonymous; the identity server's logout tokens |
 | `POST /api/client-telemetry` | `Tellma.Web`; the SPA's telemetry relay (see [The client telemetry relay](#the-client-telemetry-relay)) |
-| `/id/...` | the engine's own, in in-proc mode; an engine endpoint that states no authorization is anonymous, and an anonymous one authenticates the engine's sign-in cookie, never the platform's session |
+| `/id/...` | the engine's own, in in-proc mode; an engine endpoint that states no authorization is anonymous, and an anonymous one authenticates the engine's sign-in cookie, never the platform's session; that cookie is sent to and read under `/id` alone, so no other route reads the engine's store for it |
 | `POST /api/webhooks/{key}` | anonymous; the webhook receivers, when the Azure web defaults compose them |
 | `/{tenantId}/hub`, `POST /{tenantId}/hub/negotiate` | the realtime hub on the `Hub` group, a member's read; unless `Tellma:Realtime:Enabled` is false |
 | the SPA's files and the navigation fallback | anonymous |
@@ -150,8 +150,10 @@ answers it.
 | `Tenantless` | `/api` | each endpoint's own | none; each calls `AsTenantlessEndpoint` | each endpoint's own | none |
 
 The anonymous platform routes (the information document, the health probes, the protected-resource
-metadata, the OpenAPI document and the sign-in challenge) take `tellma-anonymous`. The identity
-server's back-channel logout takes none: its caller is one server, never a browser.
+metadata and the OpenAPI document) take `tellma-anonymous`. The sign-in, `/bff/login`, takes
+`tellma-login`, a bucket of its own: an office behind one public address signs in together, and its
+probes and documents never spend its sign-ins. The identity server's back-channel logout takes none:
+its caller is one server, never a browser.
 
 ### The admin surface's support requests
 
@@ -280,7 +282,7 @@ one global limiter runs, per endpoint, the chain of the policies its metadata na
 (`IRatePolicyMetadata`, which `RequireRatePolicy(policy)` and `[RatePolicy(policy)]` on an action's
 method add): the route's own policy first, then `tellma-user`, then `tellma-tenant`, so a request
 queued on its route policy holds no tenant permit, and a later refusal releases the permits taken
-before it. `tellma-blobs`, `tellma-telemetry`, `tellma-anonymous` and `tellma-mcp` stand alone:
+before it. `tellma-blobs`, `tellma-telemetry`, `tellma-anonymous`, `tellma-login` and `tellma-mcp` stand alone:
 an endpoint under one runs under neither `tellma-user` nor `tellma-tenant`. Wherever `tellma-user`
 runs, an implied `tellma-user-across-tenants` runs just ahead of it, which no endpoint names: both
 per-tenant policies are keyed by the route's tenant id before membership is known, so the cap keeps
@@ -292,6 +294,7 @@ one account that walks tenant ids to a bounded rate and a bounded number of part
 | `tellma-user` | tenant and caller | `RequestsPerMinutePerUser` 600, sliding minute of 6 segments |
 | `tellma-tenant` | tenant | `ConcurrentRequestsPerTenant` 64 concurrent |
 | `tellma-anonymous` | client address (IPv6 by its /64) | `AnonymousRequestsPerMinutePerIp` 60, fixed minute |
+| `tellma-login` | client address (IPv6 by its /64) | `LoginRequestsPerMinutePerIp` 300, sliding minute: `/bff/login` alone |
 | `tellma-export`, `tellma-import` | tenant and caller | `ConcurrentExportsPerUser` 2, `ConcurrentImportsPerUser` 1 concurrent |
 | `tellma-reports` | tenant, caller and lane | interactive `ConcurrentReportsPerUser` 4, queue `ReportQueuePerUser` 8; batch `ConcurrentBatchReportsPerUser` 6, queue `BatchReportQueuePerUser` 24 |
 | `tellma-test-notifications` | caller | `TestNotificationsPerHourPerUser` 10, fixed hour: a member's test messages to themselves, each a real send to an address nobody verified |

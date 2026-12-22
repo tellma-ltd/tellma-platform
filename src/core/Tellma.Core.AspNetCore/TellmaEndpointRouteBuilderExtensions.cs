@@ -100,10 +100,11 @@ namespace Tellma.Core.AspNetCore
             }
 
             // --- The BFF: sign-in, sign-out and the back-channel logout are anonymous; the user needs a session ---
-            // The sign-in is under the per-address rate; the back-channel logout is the identity
-            // server's call, which a shared address would starve.
+            // The sign-in is under a per-address rate of its own, wide enough for an office behind one
+            // address and apart from the public documents' rate; the back-channel logout is the
+            // identity server's call, which a shared address would starve.
             (IEndpointConventionBuilder login, IEndpointConventionBuilder backchannel, IEndpointConventionBuilder[] session) = BffEndpoints.Map(app);
-            _ = Anonymous(Platform(login, BffEndpoints.TenantlessReason));
+            _ = Platform(login, BffEndpoints.TenantlessReason).RequireRatePolicy(TellmaRatePolicies.Login);
             _ = Platform(backchannel, BffEndpoints.TenantlessReason);
 
             foreach (IEndpointConventionBuilder endpoint in session)
@@ -281,7 +282,7 @@ namespace Tellma.Core.AspNetCore
                 .WithMetadata(PlatformEndpointMetadata.Instance);
         }
 
-        /// <summary>Puts an anonymous endpoint under the per-address rate.</summary>
+        /// <summary>Puts a public document or a probe under the anonymous per-address rate.</summary>
         /// <param name="builder">The endpoint.</param>
         /// <returns>The endpoint, for chaining.</returns>
         private static IEndpointConventionBuilder Anonymous(IEndpointConventionBuilder builder)

@@ -29,7 +29,7 @@ namespace Tellma.Identity.Services
     ///     The resources of the grant a presented authorization code, device code or refresh
     ///     token carries. When set, the request is evaluated against these alone, never against
     ///     the client's own grants, so a later request can narrow the original audience but never
-    ///     widen it.
+    ///     widen it. A request that then names no resource asks for all of these.
     /// </param>
     public sealed record ResourceGrantRequest(
         string ClientId,
@@ -63,6 +63,13 @@ namespace Tellma.Identity.Services
     ///             matched exactly.
     ///         </item>
     ///         <item>
+    ///             A tenant's MCP resource is a token's only audience: whatever the grant type, a
+    ///             request naming one names no other resource, neither its distribution's origin nor
+    ///             another tenant's. A request presenting a stored grant is held to this too, both
+    ///             for what it names and, when it names nothing, for the grant it would redeem
+    ///             whole; naming one resource still narrows such a grant to it.
+    ///         </item>
+    ///         <item>
     ///             One token for a distribution is valid in one place: a machine request naming a
     ///             distribution's resource names no other resource, and an interactive request
     ///             naming one neither asks for the management scope nor names a second
@@ -94,22 +101,25 @@ namespace Tellma.Identity.Services
         public const int MaxQuotedResourceLength = 512;
 
         /// <summary>
-        ///     Finds the first requested resource the requester does not hold, and audits it. A
-        ///     request that names no resource has nothing to refuse.
+        ///     Finds the first resource the requester may not have in its token, because it does not
+        ///     hold it or because it cannot ride with the others, and audits it. A request that
+        ///     names no resource has nothing to refuse, unless it redeems a stored grant whose own
+        ///     resources cannot share a token.
         /// </summary>
         /// <param name="request">The request's resources and context.</param>
         /// <param name="cancellationToken">Aborts the operation.</param>
-        /// <returns>The refused resource, or null when every requested resource is granted.</returns>
+        /// <returns>The refused resource, or null when the token may carry every one of them.</returns>
         public async Task<string?> FindRefusedAsync(ResourceGrantRequest request, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
 
-            if (request.RequestedResources.Count == 0)
-            {
-                return null;
-            }
+            // --- One resource named twice is one resource ---
+            request = request with { RequestedResources = [.. request.RequestedResources.Distinct(StringComparer.Ordinal)] };
 
-            string? refused = await FindRefusedCoreAsync(request, cancellationToken);
+            // --- Naming none asks for the stored grant's own resources, or for nothing to be checked ---
+            string? refused = request.RequestedResources.Count > 0
+                ? await FindRefusedCoreAsync(request, cancellationToken)
+                : FindRefusedBesideTenantResource([.. (request.StoredResources ?? []).Distinct(StringComparer.Ordinal)]);
             if (refused is not null)
             {
                 await RecordRefusalAsync(request, refused, cancellationToken);
@@ -177,11 +187,35 @@ namespace Tellma.Identity.Services
                 }
             }
 
-            // Every resource is held; the combination must also be one place. A request against a
-            // stored grant only narrows a combination that was itself accepted, so it is exempt.
+            // Every resource is held; the combination must also be one place. A tenant's MCP
+            // resource stands alone for every grant type, a stored grant's included: an origin
+            // grant covers every tenant under it, so holding each is no reason to combine them.
+            if (FindRefusedBesideTenantResource([.. request.RequestedResources]) is { } beside)
+            {
+                return beside;
+            }
+
+            // Past that, a request against a stored grant only narrows a combination that was
+            // itself accepted, so the rules below are not asked again.
             return request.StoredResources is null
                 ? await FindRefusedCombinationAsync(request, cancellationToken)
                 : null;
+        }
+
+        /// <summary>
+        ///     Refuses a tenant's MCP resource beside any other: its endpoint accepts only a token
+        ///     whose whole audience is itself, and one that also opened the distribution's API or
+        ///     another tenant would give each of them a credential to the others. The shape alone
+        ///     decides, whichever distribution it names.
+        /// </summary>
+        /// <param name="resources">The distinct resources one token would carry.</param>
+        /// <returns>The resource that completes the refused combination, or null.</returns>
+        private static string? FindRefusedBesideTenantResource(string[] resources)
+        {
+            int tenant = resources.Length > 1
+                ? Array.FindIndex(resources, static resource => ResourceGrantEvaluator.TryParseTenantResource(resource, out _, out _))
+                : -1;
+            return tenant < 0 ? null : resources[Math.Max(tenant, 1)];
         }
 
         /// <summary>
@@ -190,9 +224,8 @@ namespace Tellma.Identity.Services
         ///     resource names nothing else: not a second distribution, not the control-plane
         ///     audience, not the management one. An interactive grant that names a distribution's
         ///     resource never also asks for the management scope, and never names a resource of a
-        ///     second distribution; resources of the one distribution (its origin, its tenants'
-        ///     endpoints) may be combined, since they are one place. A client that needs more asks
-        ///     for more tokens.
+        ///     second distribution. A client that needs more asks for more tokens. A tenant's MCP
+        ///     resource beside another never reaches this: it was already refused.
         /// </summary>
         /// <returns>The resource that completes a refused combination, or null.</returns>
         private async Task<string?> FindRefusedCombinationAsync(ResourceGrantRequest request, CancellationToken cancellationToken)

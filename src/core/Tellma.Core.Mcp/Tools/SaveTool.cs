@@ -62,10 +62,10 @@ namespace Tellma.Core.Mcp.Tools
                 throw new LimitExceededException(LimitNames.MaxSaveCount, entities.Count, stack.Limits.MaxSaveCount);
             }
 
-            // --- The token, bound to the records exactly as sent ---
+            // --- The token, bound to the records exactly as sent: one given for other records refuses the save ---
             JsonElement sent = JsonSerializer.SerializeToElement(entities);
             ConfirmationBinding binding = WriteFlow.Bind(services, McpToolNames.Save, stack, action: null, ConfirmationHashes.Of([], sent));
-            ConfirmationCheck? check = WriteFlow.Check(services, arguments.String(WriteFlow.ConfirmationArgument), binding);
+            ConfirmationCheck? check = WriteFlow.CheckSameCall(services, arguments.String(WriteFlow.ConfirmationArgument), binding);
 
             // --- The save, as the details page's, its stamps always compared ---
             SaveOptions save = new() { Concurrency = ConcurrencyMode.Check, Source = SaveSource.Agent, ReturnEntities = true };

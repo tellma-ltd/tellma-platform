@@ -21,6 +21,7 @@ using Tellma.Core.Abstractions.Email;
 using Tellma.Core.AspNetCore.Hosting;
 using Tellma.Core.Email;
 using Tellma.Core.Testing.Email;
+using Tellma.Identity;
 using Tellma.Identity.Data;
 using Tellma.Identity.Data.Entities;
 using Tellma.Identity.Services.Audit;
@@ -35,8 +36,9 @@ namespace Tellma.Core.AspNetCore.Tests.Hosting
     ///     The in-proc identity mode against the real engine: its protocol endpoints and pages are
     ///     reachable under its path base without a session cookie, the platform's CSRF control leaves
     ///     its forms to the engine's own antiforgery, its own sign-in and the platform's session never
-    ///     stand in for each other, and its mail goes through the platform's email pipeline live,
-    ///     outside any tenant.
+    ///     stand in for each other, its sign-in cookie is read and its session store asked under its
+    ///     path base alone, and its mail goes through the platform's email pipeline live, outside any
+    ///     tenant.
     /// </summary>
     public sealed partial class InProcIdentityTests(InProcIdentityTests.Host fixture) : IClassFixture<InProcIdentityTests.Host>
     {
@@ -163,6 +165,7 @@ namespace Tellma.Core.AspNetCore.Tests.Hosting
             await using (AsyncServiceScope scope = fixture.Test.Services.CreateAsyncScope())
             {
                 DefaultHttpContext probe = new() { RequestServices = scope.ServiceProvider };
+                probe.Request.Path = "/id/Identity/Account/Login";
                 probe.Request.Headers.Cookie = cookie;
                 AuthenticateResult accepted = await probe.AuthenticateAsync(IdentityConstants.ApplicationScheme);
                 Assert.True(accepted.Succeeded);
@@ -182,29 +185,165 @@ namespace Tellma.Core.AspNetCore.Tests.Hosting
             string cookies = fixture.EngineCookie("sid-2", new Claim(ClaimTypes.NameIdentifier, "sub-2"))
                 + "; " + fixture.Test.Cookie();
 
-            // --- The page's form and its antiforgery cookie ---
-            using HttpRequestMessage get = new(HttpMethod.Get, "/id/Identity/Account/Logout");
-            get.Headers.Add("Cookie", cookies);
-            using HttpResponseMessage page = await fixture.Client.SendAsync(get, TestContext.Current.CancellationToken);
-            Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-            string html = await page.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-            string token = AntiforgeryField().Match(html).Groups["value"].Value;
-            string antiforgery = string.Join("; ", page.Headers.GetValues("Set-Cookie").Select(static header => header.Split(';')[0]));
-
-            // --- The sign-out, posted as the browser posts it ---
-            using HttpRequestMessage post = new(HttpMethod.Post, "/id/Identity/Account/Logout")
-            {
-                Content = new FormUrlEncodedContent([new KeyValuePair<string, string>("__RequestVerificationToken", WebUtility.HtmlDecode(token))]),
-            };
-            post.Headers.Add("Cookie", cookies + "; " + antiforgery);
-            post.Headers.Add("Sec-Fetch-Site", "same-origin");
-            post.Headers.Add("Origin", TellmaTestHost.PublicOrigin);
-            using HttpResponseMessage response = await fixture.Client.SendAsync(post, TestContext.Current.CancellationToken);
+            using HttpResponseMessage response = await SignOutAsync(cookies);
 
             // The page saw the engine's user, not the platform's session, so that session ended
             // and the engine's distributions are told.
             Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
             Assert.Contains(("sid-2", "sub-2"), fixture.Logouts.Terminated);
+        }
+
+        // ------------------------------------------------------------------------------------------
+        // The reach of the engine's sign-in cookie
+        // ------------------------------------------------------------------------------------------
+
+        [Theory]
+        [InlineData("GET", "/1/api/web/probe", HttpStatusCode.OK)]
+        [InlineData("POST", "/1/api/web/probe", HttpStatusCode.OK)]
+        [InlineData("GET", "/1/blobs/probe/image/7", HttpStatusCode.OK)]
+        [InlineData("POST", "/1/hub/negotiate", HttpStatusCode.OK)]
+        [InlineData("GET", "/bff/user", HttpStatusCode.OK)]
+        [InlineData("GET", "/api/distribution-info", HttpStatusCode.OK)]
+        [InlineData("GET", "/health/live", HttpStatusCode.OK)]
+        [InlineData("GET", "/idle", null)]
+        public async Task A_request_outside_the_engine_never_reads_its_sessions_whatever_sign_in_cookies_arrive(string method, string path, HttpStatusCode? expected)
+        {
+            // --- The platform's session, the engine's cookie as a hostile or broken client may send it anywhere, and one an earlier engine issued for the whole origin ---
+            // Both of the engine's are old enough for the security stamp's check too, which reads the
+            // user from a database this host does not have.
+            DateTimeOffset issued = fixture.Test.Time.GetUtcNow().AddMinutes(-30);
+            string cookies = string.Join(
+                "; ",
+                fixture.EngineCookie("sid-api", issued, new Claim(ClaimTypes.NameIdentifier, "sub-1")),
+                fixture.RootEngineCookie("sid-api-root", issued, new Claim(ClaimTypes.NameIdentifier, "sub-1")),
+                fixture.Test.Cookie());
+            int calls = fixture.Sessions.Calls;
+
+            using HttpRequestMessage request = TellmaTestHost.SpaRequest(new HttpMethod(method), path, cookies, method == "POST" ? "{}" : null);
+            using HttpResponseMessage response = await fixture.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+            // --- Answered as without them, with no call to the engine's session store and no change to its cookies ---
+            if (expected is { } status)
+            {
+                Assert.Equal(status, response.StatusCode);
+            }
+
+            Assert.True((int)response.StatusCode < 500, $"{method} {path} answered {(int)response.StatusCode}.");
+            Assert.Equal(calls, fixture.Sessions.Calls);
+            Assert.DoesNotContain(SetCookies(response), static header => header.StartsWith(TellmaIdentityConstants.SsoCookieName, StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task A_bearer_request_that_carries_the_engine_s_cookies_never_reads_its_sessions()
+        {
+            string cookies = fixture.EngineCookie("sid-bearer", new Claim(ClaimTypes.NameIdentifier, "sub-1"))
+                + "; " + fixture.RootEngineCookie("sid-bearer-root", null, new Claim(ClaimTypes.NameIdentifier, "sub-1"));
+            int calls = fixture.Sessions.Calls;
+
+            using HttpRequestMessage request = TellmaTestHost.BearerRequest(HttpMethod.Get, "/1/api/v1/probe", TellmaTestHost.UserToken());
+            request.Headers.Add("Cookie", cookies);
+            using HttpResponseMessage response = await fixture.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(calls, fixture.Sessions.Calls);
+        }
+
+        [Theory]
+        [InlineData("/id/Identity/Account/Logout")]
+        [InlineData("/ID/Identity/Account/Logout")]
+        public async Task An_engine_request_checks_the_session_of_its_cookie_once(string path)
+        {
+            string cookie = fixture.EngineCookie("sid-engine", new Claim(ClaimTypes.NameIdentifier, "sub-1"));
+            int checks = fixture.Sessions.Checks;
+
+            using HttpResponseMessage response = await GetAsync(path, cookie);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(checks + 1, fixture.Sessions.Checks);
+        }
+
+        [Fact]
+        public async Task An_engine_request_with_an_ended_session_signs_no_one_in_and_deletes_the_cookie_under_the_path_base()
+        {
+            string cookie = fixture.EngineCookie("sid-ended", new Claim(ClaimTypes.NameIdentifier, "sub-1"));
+            _ = await fixture.Sessions.TerminateAsync("sid-ended", TestContext.Current.CancellationToken);
+
+            using HttpResponseMessage response = await GetAsync("/id/Identity/Manage/Index", cookie);
+
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            Assert.Contains("/id/Identity/Account/Login", response.Headers.Location!.ToString(), StringComparison.Ordinal);
+            AssertDeleted(response, TellmaIdentityConstants.InProcSsoCookieName, "/id");
+        }
+
+        [Fact]
+        public async Task A_session_store_that_cannot_answer_fails_the_engine_s_request_and_no_other()
+        {
+            string cookies = fixture.EngineCookie("sid-fault", new Claim(ClaimTypes.NameIdentifier, "sub-1")) + "; " + fixture.Test.Cookie();
+            fixture.Sessions.Failing = true;
+            try
+            {
+                // --- The engine never admits a session it could not check, and leaves the cookie for the store's return ---
+                using HttpResponseMessage engine = await GetAsync("/id/Identity/Account/Logout", cookies);
+                Assert.Equal(HttpStatusCode.InternalServerError, engine.StatusCode);
+                Assert.DoesNotContain(SetCookies(engine), static header => header.StartsWith(TellmaIdentityConstants.InProcSsoCookieName, StringComparison.Ordinal));
+
+                // --- The distribution's own API does not depend on it ---
+                using HttpRequestMessage request = TellmaTestHost.SpaRequest(HttpMethod.Get, "/1/api/web/probe", cookies);
+                using HttpResponseMessage api = await fixture.Client.SendAsync(request, TestContext.Current.CancellationToken);
+                Assert.Equal(HttpStatusCode.OK, api.StatusCode);
+            }
+            finally
+            {
+                fixture.Sessions.Failing = false;
+            }
+
+            using HttpResponseMessage recovered = await GetAsync("/id/Identity/Account/Logout", cookies);
+            Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
+        }
+
+        [Fact]
+        public async Task A_cookie_issued_for_the_whole_origin_signs_no_one_in_and_goes_with_the_engine_s_next_answer()
+        {
+            // --- Alone: a live session's cookie, which the engine no longer reads ---
+            string root = fixture.RootEngineCookie("sid-root", null, new Claim(ClaimTypes.NameIdentifier, "sub-root"));
+            int calls = fixture.Sessions.Calls;
+            using HttpResponseMessage response = await GetAsync("/id/Identity/Manage/Index", root);
+
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            Assert.Contains("/id/Identity/Account/Login", response.Headers.Location!.ToString(), StringComparison.Ordinal);
+            Assert.Equal(calls, fixture.Sessions.Calls);
+            AssertDeleted(response, TellmaIdentityConstants.SsoCookieName, "/");
+        }
+
+        [Fact]
+        public async Task A_split_cookie_issued_for_the_whole_origin_goes_with_all_its_parts()
+        {
+            string name = TellmaIdentityConstants.SsoCookieName;
+            using HttpResponseMessage response = await GetAsync("/id/Identity/Account/Login", $"{name}=chunks-2; {name}C1=first; {name}C2=second");
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            AssertDeleted(response, name, "/");
+            AssertDeleted(response, name + "C1", "/");
+            AssertDeleted(response, name + "C2", "/");
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task A_sign_out_with_both_cookies_ends_the_engine_s_own_session_and_deletes_both(bool rootLast)
+        {
+            // --- A browser sends the longer path first; no order lets the old cookie stand in for the engine's own ---
+            string suffix = rootLast ? "last" : "first";
+            string own = fixture.EngineCookie("sid-own-" + suffix, new Claim(ClaimTypes.NameIdentifier, "sub-own"));
+            string root = fixture.RootEngineCookie("sid-old-" + suffix, null, new Claim(ClaimTypes.NameIdentifier, "sub-old"));
+
+            using HttpResponseMessage response = await SignOutAsync(rootLast ? own + "; " + root : root + "; " + own);
+
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            Assert.Contains(("sid-own-" + suffix, "sub-own"), fixture.Logouts.Terminated);
+            Assert.DoesNotContain(fixture.Logouts.Terminated, static ended => ended.Subject == "sub-old");
+            AssertDeleted(response, TellmaIdentityConstants.InProcSsoCookieName, "/id");
+            AssertDeleted(response, TellmaIdentityConstants.SsoCookieName, "/");
         }
 
         // ------------------------------------------------------------------------------------------
@@ -257,6 +396,61 @@ namespace Tellma.Core.AspNetCore.Tests.Hosting
             Assert.DoesNotContain(fixture.Capture.Captured, email => ReferenceEquals(email.Message, message));
         }
 
+        /// <summary>Reads a page as a browser holding cookies does.</summary>
+        /// <param name="path">The page's path.</param>
+        /// <param name="cookies">The <c>Cookie</c> header's value.</param>
+        /// <returns>The answer.</returns>
+        private async Task<HttpResponseMessage> GetAsync(string path, string cookies)
+        {
+            using HttpRequestMessage request = new(HttpMethod.Get, path);
+            request.Headers.Add("Cookie", cookies);
+            return await fixture.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        }
+
+        /// <summary>Signs a browser out at the engine's sign-out page: opens its form, then posts it.</summary>
+        /// <param name="cookies">The browser's cookies.</param>
+        /// <returns>The answer to the posted form.</returns>
+        private async Task<HttpResponseMessage> SignOutAsync(string cookies)
+        {
+            // --- The page's form and its antiforgery cookie, without the cookies the page deletes ---
+            using HttpResponseMessage page = await GetAsync("/id/Identity/Account/Logout", cookies);
+            Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+            string html = await page.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            string token = AntiforgeryField().Match(html).Groups["value"].Value;
+            string antiforgery = SetCookies(page).Select(static header => header.Split(';')[0]).Single(static cookie => cookie.Contains("Antiforgery", StringComparison.Ordinal));
+
+            // --- The sign-out, posted as the browser posts it ---
+            using HttpRequestMessage post = new(HttpMethod.Post, "/id/Identity/Account/Logout")
+            {
+                Content = new FormUrlEncodedContent([new KeyValuePair<string, string>("__RequestVerificationToken", WebUtility.HtmlDecode(token))]),
+            };
+            post.Headers.Add("Cookie", cookies + "; " + antiforgery);
+            post.Headers.Add("Sec-Fetch-Site", "same-origin");
+            post.Headers.Add("Origin", TellmaTestHost.PublicOrigin);
+            return await fixture.Client.SendAsync(post, TestContext.Current.CancellationToken);
+        }
+
+        /// <summary>The cookies an answer sets or deletes.</summary>
+        /// <param name="response">The answer.</param>
+        /// <returns>The <c>Set-Cookie</c> headers.</returns>
+        private static string[] SetCookies(HttpResponseMessage response)
+        {
+            return response.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? headers) ? [.. headers] : [];
+        }
+
+        /// <summary>Asserts that an answer deletes a cookie at the path it was issued for.</summary>
+        /// <param name="response">The answer.</param>
+        /// <param name="name">The cookie's name.</param>
+        /// <param name="path">The path.</param>
+        private static void AssertDeleted(HttpResponseMessage response, string name, string path)
+        {
+            string header = Assert.Single(SetCookies(response), header => header.StartsWith(name + "=", StringComparison.Ordinal));
+            string[] parts = header.Split("; ");
+            Assert.Equal(name + "=", parts[0]);
+            Assert.Contains("path=" + path, parts);
+            Assert.Contains("expires=Thu, 01 Jan 1970 00:00:00 GMT", parts);
+        }
+
         /// <summary>One in-proc host for the suite, its database-bound background services removed.</summary>
         public sealed class Host : IAsyncLifetime
         {
@@ -289,15 +483,49 @@ namespace Tellma.Core.AspNetCore.Tests.Hosting
             /// <returns>The cookie, as a <c>Cookie</c> header carries it.</returns>
             internal string EngineCookie(string sid, params Claim[] claims)
             {
+                return EngineCookie(sid, null, claims);
+            }
+
+            /// <summary>A sign-in cookie the engine accepts, issued at a given time.</summary>
+            /// <param name="sid">The session the cookie belongs to.</param>
+            /// <param name="issued">When it was issued; now when null.</param>
+            /// <param name="claims">The principal's other claims.</param>
+            /// <returns>The cookie, as a <c>Cookie</c> header carries it.</returns>
+            internal string EngineCookie(string sid, DateTimeOffset? issued, params Claim[] claims)
+            {
                 CookieAuthenticationOptions engine = Test.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
+                return $"{engine.Cookie.Name}={Ticket(engine, sid, issued, claims)}";
+            }
+
+            /// <summary>
+            ///     A sign-in cookie as an earlier engine issued it, for the whole of the host's origin:
+            ///     the same ticket, under that cookie's name.
+            /// </summary>
+            /// <param name="sid">The session the cookie belongs to, held as active.</param>
+            /// <param name="issued">When it was issued; now when null.</param>
+            /// <param name="claims">The principal's other claims.</param>
+            /// <returns>The cookie, as a <c>Cookie</c> header carries it.</returns>
+            internal string RootEngineCookie(string sid, DateTimeOffset? issued, params Claim[] claims)
+            {
+                CookieAuthenticationOptions engine = Test.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
+                return $"{TellmaIdentityConstants.SsoCookieName}={Ticket(engine, sid, issued, claims)}";
+            }
+
+            /// <summary>A protected ticket of the engine's sign-in, its session held as active.</summary>
+            /// <param name="engine">The engine's cookie options.</param>
+            /// <param name="sid">The session.</param>
+            /// <param name="issued">When it was issued; now when null.</param>
+            /// <param name="claims">The principal's other claims.</param>
+            /// <returns>The cookie's value.</returns>
+            private string Ticket(CookieAuthenticationOptions engine, string sid, DateTimeOffset? issued, Claim[] claims)
+            {
                 DateTimeOffset now = Test.Time.GetUtcNow();
                 Sessions.Start(sid);
                 ClaimsPrincipal principal = new(new ClaimsIdentity([.. claims, new Claim("sid", sid)], IdentityConstants.ApplicationScheme));
-                string value = engine.TicketDataFormat.Protect(new AuthenticationTicket(
+                return engine.TicketDataFormat.Protect(new AuthenticationTicket(
                     principal,
-                    new AuthenticationProperties { IssuedUtc = now, ExpiresUtc = now.AddHours(1) },
+                    new AuthenticationProperties { IssuedUtc = issued ?? now, ExpiresUtc = now.AddHours(1) },
                     IdentityConstants.ApplicationScheme));
-                return $"{engine.Cookie.Name}={value}";
             }
 
             /// <inheritdoc />
@@ -394,6 +622,21 @@ namespace Tellma.Core.AspNetCore.Tests.Hosting
             /// <summary>Every session started, by identifier: true while it is active, false once it has ended.</summary>
             private readonly ConcurrentDictionary<string, bool> _active = new(StringComparer.Ordinal);
 
+            /// <summary>The count behind <see cref="Checks" />.</summary>
+            private int _checks;
+
+            /// <summary>The count behind <see cref="Calls" />.</summary>
+            private int _calls;
+
+            /// <summary>How many times a cookie's session was checked, failed checks included.</summary>
+            public int Checks => Volatile.Read(ref _checks);
+
+            /// <summary>How many times the store was read or written for a request that presented a cookie: its checks and its activity marks.</summary>
+            public int Calls => Volatile.Read(ref _calls);
+
+            /// <summary>Whether every check fails, as a store that cannot answer does.</summary>
+            public bool Failing { get; set; }
+
             /// <summary>Holds a session as active.</summary>
             /// <param name="sid">The session's identifier.</param>
             public void Start(string sid)
@@ -446,12 +689,17 @@ namespace Tellma.Core.AspNetCore.Tests.Hosting
             /// <inheritdoc />
             public Task<bool> IsActiveAsync(string sid, CancellationToken cancellationToken)
             {
-                return Task.FromResult(_active.GetValueOrDefault(sid));
+                _ = Interlocked.Increment(ref _checks);
+                _ = Interlocked.Increment(ref _calls);
+                return Failing
+                    ? Task.FromException<bool>(new InvalidOperationException("The session store is unavailable (test fault)."))
+                    : Task.FromResult(_active.GetValueOrDefault(sid));
             }
 
             /// <inheritdoc />
             public Task TouchAsync(string sid, CancellationToken cancellationToken)
             {
+                _ = Interlocked.Increment(ref _calls);
                 return Task.CompletedTask;
             }
 

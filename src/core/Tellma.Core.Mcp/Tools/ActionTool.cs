@@ -117,8 +117,9 @@ namespace Tellma.Core.Mcp.Tools
             }
             else
             {
-                // A token for other input confirms nothing: the call runs, and a warning it raises again is answered afresh.
-                check = WriteFlow.Check(services, token, binding);
+                // A token for other input refuses the call. One used, expired or malformed confirms
+                // nothing: the call runs, and a warning it raises again is answered afresh.
+                check = WriteFlow.CheckSameCall(services, token, binding);
             }
 
             // --- The action, through the operation its kind and result select ---

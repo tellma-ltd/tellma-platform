@@ -361,13 +361,14 @@ namespace Tellma.Identity.IntegrationTests.Flows
             }
         }
 
-        /// <summary>Asserts that an answer deletes the sign-in cookie.</summary>
+        /// <summary>Asserts that an answer deletes the sign-in cookie, which a standalone authority issues for its whole origin.</summary>
         /// <param name="response">The answer.</param>
         private static void AssertCookieDeleted(HttpResponseMessage response)
         {
             Assert.Contains(
                 response.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? cookies) ? cookies : [],
-                cookie => cookie.StartsWith(TellmaIdentityConstants.SsoCookieName + "=;", StringComparison.Ordinal));
+                cookie => cookie.StartsWith(TellmaIdentityConstants.SsoCookieName + "=;", StringComparison.Ordinal)
+                    && cookie.Split("; ").Contains("path=/", StringComparer.Ordinal));
         }
 
         /// <summary>

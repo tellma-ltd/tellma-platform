@@ -86,8 +86,8 @@ namespace Tellma.Core.AspNetCore
         ///     Puts a hand-mapped endpoint under one of the <see cref="TellmaRatePolicies" />. On the web
         ///     and blob groups it chains ahead of the group's per-user and per-tenant policies;
         ///     <see cref="TellmaRatePolicies.Blobs" />, <see cref="TellmaRatePolicies.Telemetry" />,
-        ///     <see cref="TellmaRatePolicies.Anonymous" /> and <see cref="TellmaRatePolicies.Mcp" />
-        ///     stand alone in their place.
+        ///     <see cref="TellmaRatePolicies.Anonymous" />, <see cref="TellmaRatePolicies.Login" /> and
+        ///     <see cref="TellmaRatePolicies.Mcp" /> stand alone in their place.
         /// </summary>
         /// <typeparam name="TBuilder">The convention builder's type.</typeparam>
         /// <param name="builder">The endpoint.</param>

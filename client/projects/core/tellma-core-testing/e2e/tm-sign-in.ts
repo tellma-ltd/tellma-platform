@@ -41,6 +41,9 @@ const LANDING = '/tenants';
 /** The landing's stand-in, for a navigation that starts there. */
 const LANDING_STUB = '<!doctype html><title>Signed in</title>';
 
+/** The path the identity engine is served under, in the app's own origin. */
+const IDENTITY_BASE = '/id/';
+
 /** The identity engine's sign-in page, where a round trip stops when the engine needs a code. */
 const LOGIN_PAGE = /\/id\/Identity\/Account\/Login(?:$|[?#])/;
 
@@ -179,7 +182,12 @@ async function tmSessionCookies(browser: Browser, email: string): Promise<readon
     }
 
     // --- The session: both app cookies, for this principal ---
-    const cookies = await scratch.cookies(host.origin);
+    // Playwright picks the cookies of an address by their paths too, and the
+    // identity engine's sign-in is for the engine's own path: the origin alone
+    // would leave it out, and every later sign-in would ask for a code. All of
+    // the context's cookies would add what an abandoned round trip left for
+    // the BFF's callback, which no later sign-in may carry.
+    const cookies = await scratch.cookies([host.origin, `${host.origin}${IDENTITY_BASE}`]);
     const profile = cookies.find((cookie) => cookie.name === 'tellma.profile');
     const signedInAs = profile ? parseProfile(profile.value)?.email : undefined;
     if (

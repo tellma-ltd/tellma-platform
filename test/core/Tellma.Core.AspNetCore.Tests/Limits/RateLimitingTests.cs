@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +28,9 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
     /// </summary>
     public sealed class RateLimitingTests
     {
+        /// <summary>The address of the one proxy the hosts behind a proxy trust.</summary>
+        private const string Proxy = "10.0.0.4";
+
         private static CancellationToken Token => TestContext.Current.CancellationToken;
 
         [Fact]
@@ -204,6 +208,94 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
         }
 
         [Fact]
+        public async Task An_office_behind_one_address_signs_in_together_past_the_anonymous_rate()
+        {
+            await using TellmaTestHost host = await TellmaTestHost.StartAsync(BehindProxy);
+
+            // --- Twice the anonymous rate, from one public address through the deployment's proxy ---
+            for (int i = 0; i < 120; i++)
+            {
+                Assert.Equal(HttpStatusCode.Redirect, await SignInAsync(host, Proxy, "203.0.113.7"));
+            }
+        }
+
+        [Fact]
+        public async Task Sign_ins_past_the_rate_are_refused_with_retry_after_and_logged_under_their_own_policy()
+        {
+            CapturingLoggerProvider logs = new();
+            await using TellmaTestHost host = await TellmaTestHost.StartAsync(options =>
+            {
+                options.Settings["Tellma:Api:LoginRequestsPerMinutePerIp"] = "1";
+                options.ConfigureServices = services => services.AddSingleton<ILoggerProvider>(logs);
+            });
+
+            using HttpResponseMessage first = await host.Client.GetAsync("/bff/login", Token);
+            using HttpResponseMessage second = await host.Client.GetAsync("/bff/login", Token);
+
+            Assert.Equal(HttpStatusCode.Redirect, first.StatusCode);
+            Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+            Assert.Equal("rate-limited", (await Problem.ReadAsync(second)).Code);
+            Assert.Equal(TimeSpan.FromSeconds(10), second.Headers.RetryAfter?.Delta);
+            CapturedEvent logged = Assert.Single(logs.Events, static captured => captured.EventName == "ApiRequestRejected");
+            Assert.Equal(TellmaRatePolicies.Login, logged.Members["RatePolicy"]);
+
+            // --- The refused sign-in pushed nothing to the identity server ---
+            _ = Assert.Single(host.IdentityServer.Requests, static request => request.Path == "/connect/par");
+        }
+
+        [Fact]
+        public async Task Sign_ins_and_public_documents_never_spend_each_others_rate()
+        {
+            await using TellmaTestHost host = await TellmaTestHost.StartAsync(static options =>
+            {
+                options.Settings["Tellma:Api:AnonymousRequestsPerMinutePerIp"] = "1";
+                options.Settings["Tellma:Api:LoginRequestsPerMinutePerIp"] = "2";
+            });
+
+            // --- Documents past their rate leave the sign-ins theirs... ---
+            string[] paths = ["/health/live", "/health/live", "/bff/login", "/bff/login", "/bff/login"];
+            var statuses = new HttpStatusCode[paths.Length];
+            for (int i = 0; i < paths.Length; i++)
+            {
+                using HttpResponseMessage response = await host.Client.GetAsync(paths[i], Token);
+                statuses[i] = response.StatusCode;
+            }
+
+            Assert.Equal(
+                [HttpStatusCode.OK, HttpStatusCode.TooManyRequests, HttpStatusCode.Redirect, HttpStatusCode.Redirect, HttpStatusCode.TooManyRequests],
+                statuses);
+
+            // --- ...and sign-ins past theirs leave the documents' alone ---
+            await using TellmaTestHost other = await TellmaTestHost.StartAsync(static options => options.Settings["Tellma:Api:LoginRequestsPerMinutePerIp"] = "1");
+            using HttpResponseMessage spent = await other.Client.GetAsync("/bff/login", Token);
+            using HttpResponseMessage refused = await other.Client.GetAsync("/bff/login", Token);
+            using HttpResponseMessage document = await other.Client.GetAsync("/health/live", Token);
+            Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, document.StatusCode);
+        }
+
+        [Fact]
+        public async Task Sign_ins_through_a_proxy_are_limited_by_the_client_the_proxy_names()
+        {
+            await using TellmaTestHost host = await TellmaTestHost.StartAsync(static options =>
+            {
+                BehindProxy(options);
+                options.Settings["Tellma:Api:LoginRequestsPerMinutePerIp"] = "1";
+            });
+
+            // --- Two clients of one proxy hold a window each ---
+            Assert.Equal(HttpStatusCode.Redirect, await SignInAsync(host, Proxy, "203.0.113.7"));
+            Assert.Equal(HttpStatusCode.Redirect, await SignInAsync(host, Proxy, "203.0.113.8"));
+
+            // --- An address the client itself claims, ahead of the one the proxy saw, buys no fresh window ---
+            Assert.Equal(HttpStatusCode.TooManyRequests, await SignInAsync(host, Proxy, "198.51.100.1, 203.0.113.7"));
+
+            // --- A caller that is no proxy of the deployment is known by its own address, whatever it claims ---
+            Assert.Equal(HttpStatusCode.Redirect, await SignInAsync(host, "192.0.2.44", "198.51.100.2"));
+            Assert.Equal(HttpStatusCode.TooManyRequests, await SignInAsync(host, "192.0.2.44", "198.51.100.3"));
+        }
+
+        [Fact]
         public async Task The_tenant_groups_and_the_public_documents_carry_their_policies()
         {
             await using TellmaTestHost host = await TellmaTestHost.StartAsync();
@@ -219,6 +311,30 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
             Assert.Equal([TellmaRatePolicies.Anonymous], Policies(endpoints, "/health/live"));
             Assert.Equal([TellmaRatePolicies.Anonymous], Policies(endpoints, "/health/ready"));
             Assert.Equal([TellmaRatePolicies.Telemetry], Policies(endpoints, "/api/client-telemetry"));
+            Assert.Equal([TellmaRatePolicies.Login], Policies(endpoints, "/bff/login"));
+        }
+
+        /// <summary>Puts a host behind one trusted proxy, each request coming from the peer it names.</summary>
+        /// <param name="options">The host's options.</param>
+        private static void BehindProxy(TestHostOptions options)
+        {
+            options.Settings["Tellma:ForwardedHeaders:Enabled"] = "true";
+            options.Settings["Tellma:ForwardedHeaders:KnownProxies:0"] = Proxy;
+            options.ConfigureServices = static services => services.AddSingleton<IStartupFilter, PeerAddressFilter>();
+        }
+
+        /// <summary>Starts a sign-in through a connection from a peer, with the forwarded address it names.</summary>
+        /// <param name="host">The host, behind a proxy.</param>
+        /// <param name="peer">The address the connection comes from.</param>
+        /// <param name="forwardedFor">The <c>X-Forwarded-For</c> header.</param>
+        /// <returns>The answer's status.</returns>
+        private static async Task<HttpStatusCode> SignInAsync(TellmaTestHost host, string peer, string forwardedFor)
+        {
+            using HttpRequestMessage request = new(HttpMethod.Get, "/bff/login");
+            request.Headers.Add(PeerAddressFilter.Header, peer);
+            request.Headers.Add("X-Forwarded-For", forwardedFor);
+            using HttpResponseMessage response = await host.Client.SendAsync(request, Token);
+            return response.StatusCode;
         }
 
         /// <summary>The policy names an endpoint's metadata carries, in order.</summary>
@@ -248,6 +364,27 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
                 .Where(static member => member.Name != "instance")
                 .ToDictionary(static member => member.Name, static member => member.Value, StringComparer.Ordinal);
             return JsonSerializer.Serialize(members);
+        }
+
+        /// <summary>Gives each request the connection address a header names, which the in-memory server has none of.</summary>
+        private sealed class PeerAddressFilter : IStartupFilter
+        {
+            /// <summary>The header naming the address.</summary>
+            public const string Header = "Test-Peer-Address";
+
+            /// <inheritdoc />
+            public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
+            {
+                return app =>
+                {
+                    _ = app.Use(static (context, following) =>
+                    {
+                        context.Connection.RemoteIpAddress = IPAddress.Parse(context.Request.Headers[Header].ToString());
+                        return following(context);
+                    });
+                    next(app);
+                };
+            }
         }
     }
 }
