@@ -75,7 +75,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             string inserted = await McpCalls.CallAsync(client, McpToolNames.Save, Save(Center(0, code, "Inserted by an agent")));
             JsonObject saved = Assert.IsType<JsonObject>(Assert.Single(McpCalls.Json(inserted)["saved"]!.AsArray()));
             long id = McpCalls.Id(saved["id"]);
-            Assert.Equal("Inserted by an agent", saved["name1"]!.GetValue<string>());
+            Assert.Equal("Inserted by an agent", saved["name"]!.GetValue<string>());
 
             // --- query and aggregate: the new center found by its code ---
             string table = await McpCalls.CallAsync(client, McpToolNames.Query, $$"""{"entity":"gl.Center","select":"Id, Code","filter":"Code = '{{code}}'"}""");

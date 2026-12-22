@@ -972,3 +972,18 @@ Commits: `c573d1a62` (stage 3), the path picker's and `7d7e5a7e7` (stage 4), `c5
 
 The server followed `SearchKind` already. The cached picker search did for the match, but searched every natural key, declared searchable or not. It now
 searches what the server does.
+
+### The rename's changes to test assertions, read again
+
+Three assertions in `Tellma.Core.Mcp.IntegrationTests` were renamed wrongly and failed: the write tools answer each record with one `name`, its display name in
+the reader's language, which is no slot. They read `name` again. The other changed assertions (379 lines in tests, specs and browser flows that name a
+numbered member) were listed again, to find one that is wrong and still passes:
+
+- **28 negative ones** (absent, null, refused, not equal), which a wrong name could satisfy: read one by one. Each has the member on its model or row, or
+  stands beside a positive assertion of the same member.
+- **351 positive ones**: a server test's would fail, as Mcp's did. A client spec's could pass if its fake answer was renamed with it, so the shapes the client
+  writes by hand were compared with the server's records: the membership (`BffEndpoints` writes `name1`), the settings, the reports' and dashboards'
+  documents and results, and the coded reports. All agree.
+
+Stage 2 had also dropped three cases of `ReportValidatorTests` that keep a bare `Name` an expression, and changed a fourth to `upper(Name1)`, since `Name` did not
+resolve then. They are back as they were.

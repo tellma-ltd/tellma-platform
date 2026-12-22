@@ -103,6 +103,39 @@ test.describe('entity language switch', () => {
     expect(await readsBeforeBarrier(page, reads), 'the switch read nothing').toEqual([]);
   });
 
+  // An order by the name is an order by the text the reader sees, so the server says the page
+  // answers one language and the switch reads it again, once (spec 0029 §6.2).
+  test('the customers ordered by name are read again, once, in the other language', async ({
+    page,
+    lang,
+  }) => {
+    const other: AcmeLanguage = lang === 'en' ? 'ar' : 'en';
+    await settleSearch(page, 'customers', () => page.goto('/1/customers?order=Name'));
+    const sorted = await gridRows(page).first().innerText();
+
+    const reads = recordEntityReads(page);
+    const answered = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/customers/query'),
+    );
+    await switchLanguage(page, lang, other);
+    const answer = (await (await answered).json()) as {
+      localized?: boolean;
+      rows: { columns: { name: string }[]; rows: string[][] };
+    };
+    expect(answer.localized, 'the page answers one language').toBe(true);
+
+    // The grid shows the answer's rows, which start with another customer than the first
+    // language's order did.
+    const slot = other === 'en' ? 'Name1' : 'Name2';
+    const first =
+      answer.rows.rows[0]![answer.rows.columns.findIndex((column) => column.name === slot)]!;
+    expect(sorted).not.toContain(first);
+    await expect(gridRows(page).first()).toContainText(first);
+    expect(await readsBeforeBarrier(page, reads), 'the switch read the page once').toEqual([
+      '/1/api/web/customers/query',
+    ]);
+  });
+
   test("a customer's details title re-renders its display name in the other language with no request", async ({
     page,
     lang,

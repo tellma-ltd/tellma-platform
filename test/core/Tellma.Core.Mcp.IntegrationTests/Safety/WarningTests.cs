@@ -51,7 +51,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
 
             // --- The same call with its token, which the mismatch did not spend: saved ---
             JsonObject saved = McpCalls.Json(await McpCalls.CallAsync(client, McpToolNames.Save, WithConfirmation(arguments, token)));
-            Assert.Equal("Flagged by an agent", saved["saved"]![0]!["name1"]!.GetValue<string>());
+            Assert.Equal("Flagged by an agent", saved["saved"]![0]!["name"]!.GetValue<string>());
             Assert.Equal(1, await CountAsync(client, code));
         }
 

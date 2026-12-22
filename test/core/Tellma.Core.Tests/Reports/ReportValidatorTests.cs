@@ -469,7 +469,7 @@ namespace Tellma.Core.Tests.Reports
                 {
                   "formatVersion": 2,
                   "parameters": [ { "key": "Min", "type": "numeric" } ],
-                  "summary": { "columns": [ { "expr": " ( Code ) ", "label1": "Who" }, { "expr": "Price + 1" }, { "expr": "[DueOn]" }, { "expr": "upper(Name1)" }, { "expr": "sum(Price)" }, { "expr": "Price" } ], "having": "sum(Price) > @Min" }
+                  "summary": { "columns": [ { "expr": " ( Code ) ", "label1": "Who" }, { "expr": "Price + 1" }, { "expr": "[DueOn]" }, { "expr": "Name" }, { "expr": "sum(Price)" }, { "expr": "Price" } ], "having": "sum(Price) > @Min" }
                 }
                 """;
 
@@ -480,7 +480,7 @@ namespace Tellma.Core.Tests.Reports
             ReportDocument stored = JsonSerializer.Deserialize<ReportDocument>(validation.Rewritten, TellmaJson.Options)!;
             Assert.Equal("Numeric", stored.Parameters![0].Type);
             Assert.Equal(
-                [("Code", null), (null, "Price + 1"), ("DueOn", null), (null, "upper(Name1)"), (null, "sum(Price)"), ("Price", null)],
+                [("Code", null), (null, "Price + 1"), ("DueOn", null), (null, "Name"), (null, "sum(Price)"), ("Price", null)],
                 stored.Summary!.Columns.Select(static column => (column.Path, column.Expr)));
             Assert.Equal("Who", stored.Summary.Columns[0].Label1);
             Assert.Equal(validation.Document, stored with { Parameters = validation.Document!.Parameters, Summary = validation.Document.Summary });
@@ -502,10 +502,15 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Theory]
+        [InlineData(/*lang=json,strict*/ """{ "expr": "Name", "display": "enum", "format": { "choices": [ { "value": "a", "label1": "A" } ] } }""")]
+        [InlineData(/*lang=json,strict*/ """{ "expr": "Name" }""")]
         [InlineData(/*lang=json,strict*/ """{ "expr": "Kind" }""")]
+        [InlineData(/*lang=json,strict*/ """{ "expr": "CreatedBy.Name" }""")]
         public void A_bare_path_expression_the_path_would_read_or_display_otherwise_stays_an_expression(string column)
         {
-            // An enum property displays as text as an expression and by its labels as a path.
+            // A multilingual name is one text, the reader's, as an expression and groups by all its
+            // slots as a path; an enum property displays as text as an expression and by its labels
+            // as a path.
             ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.List, List(column));
 
             Assert.Empty(validation.Problems);
