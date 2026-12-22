@@ -375,3 +375,59 @@ identity server answered (new: UserIdentityActionTests `A_caller_deactivated_whi
 The one failure is DataQueryTests `Two_pages_of_one_query_share_one_plan`, a known flake: its scan of the server's plan
 cache timed out while three suites ran. It passed alone on the merged tree. **Not run:** e2e, and the client checks (this
 batch changes no client file; PC-FB47 and PC-HT03 bring theirs in with the merge).
+
+### After the fixes
+
+Checked at 9e4841c47 by reading only: commits b89d9f7d3 and 9e4841c47, and the conflicts of the merges 0802c7073
+(ProblemMapper's usings) and d2203196c (the Core.AspNetCore README). Both resolutions keep both sides.
+0 blocking, 0 major, 1 minor. **Safe to land** once CI run 51050528865 is green; it was still running when I looked.
+
+R1-1 to R1-6 are fixed, and each has a test that would fail without its fix.
+
+**R1-7 (minor): a write whose commit is unknown can still be answered as if the tenant did not exist.**
+`src/core/Tellma.Core.Mcp/Hosting/McpToolCallFilter.cs:155-168`
+
+- **What happens.** `ConfirmedAsync` exempts `CommittedResultLostException` and `PartialFailureException`. It does not
+  exempt a write that lost its connection where nothing could tell whether it committed: a
+  `DependencyUnavailableException` over a `DataAccessAmbiguousException` whose verdict is `Unknown`.
+- **Scenario.** A confirmed delete of a stack with no delete validator, or a built-in action such as activate, sends one
+  round trip, the persist itself. The server commits and the response is lost, so no prologue was read and the
+  membership still counts as unverified. The filter then checks it. If the caller was deactivated in between, they get
+  404 `tenant-not-found`, which reads as a refusal, in place of the 503 that sends them to look at the record.
+- **How likely.** Very low: a lost connection and a deactivation within moments of each other. A save ran its validation
+  round first, so it is already verified. If the check itself fails, the answer is the same 503. Nothing is lost or
+  written twice.
+- **Fix.** Return the answer unchanged when its causes hold a `DataAccessAmbiguousException` that is not `NotCommitted`,
+  as `UserService.CommitUnknown` already tests. Add the case to WriteFlowTests or the filter's tests. It can follow in
+  a later batch.
+
+**The four points asked**
+
+- **The front door ahead of the origin check and the SDK: no defect found.**
+  - *A member's answers.* The same 17 requests are pinned for a member. When the membership cannot be checked, the
+    handshake answers without the tenant's name, as documented.
+  - *The body.* It is buffered once in memory, under the endpoint's own limit, never on disk, and rewound even when the
+    read fails, so the SDK reads it from the start. The cost is a second copy in memory, at most 8 MB by default.
+  - *The response* is not wrapped, so streaming is untouched.
+  - *A foreign origin.* The policy authenticates the bearer scheme alone, so a cross-site request that carries only
+    cookies is 401 before the door, and causes no connect. One with a valid token now costs a connect or a check, and
+    is charged `tellma-mcp`; the same token without an `Origin` could already cause both.
+- **No write refused after its commit, R1-7 apart.** A committed save, delete or mutating entity action marks the caller
+  confirmed before anything else can run, a commit proven by the probe included. A mutating API action and a
+  distribution's tool are confirmed before they run, so no check follows them. The web surface checks nothing after its
+  handler.
+- **The write-back under the guard is right, against the owner's words.**
+  - #71 item 8a says an operation *may* finish under its original permissions, and that a change *need not* interrupt
+    it. That permits finishing and does not promise it, and it speaks of permissions, not of membership.
+  - #72 item 18, which rules on this write-back, says to keep "authorization and transaction checks".
+  - 0014's persist re-check voids the write of a caller deactivated since the prologue. The fix round adds a test of
+    that behaviour and does not change it.
+  - What is left behind: people were invited and the tenant does not record it. No membership results, and another
+    administrator can invite them again, which repairs the row and may repeat the mail. Nothing logs that this happened;
+    a warning with the number of answered users would help support. I do not count that as a finding.
+- **A plain warm web read still pays nothing.** The fixes touch neither `TenantAccessFilter` nor the connector. The new
+  `ConfirmMembershipAsync` is called only from the MCP project. Every tenant request now allocates one small permit
+  holder at its end.
+
+**For reading CI:** Tellma.Core.AspNetCore.Tests and the Acme integration tests were not run on the merged tree, and
+Tellma.Core.Tests and Tellma.Core.IntegrationTests only in part. No e2e suite has run on this batch at all.
