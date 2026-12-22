@@ -290,7 +290,7 @@ namespace Tellma.Core.Tests.Users
             Task<IReadOnlyList<InviteResult>> running = kit.Service.RunInviteAsync(context);
             if (recorder.Statements.Count > 0)
             {
-                recorder.Complete();
+                recorder.CompleteWriteBack();
             }
 
             Assert.True(context.CompletePersisted());

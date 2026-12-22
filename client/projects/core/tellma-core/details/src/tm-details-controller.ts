@@ -712,6 +712,10 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   readonly title: Signal<TmDetailsTitle> = computed(() => {
     const source = this.source();
     const record = this.#record();
+    const fixed = source.title?.();
+    if (fixed !== undefined) {
+      return { parts: null, text: fixed };
+    }
     if (source.titleKey !== undefined) {
       return { parts: null, text: this.#l10n.ɵtext(source.titleKey)() };
     }
@@ -1046,7 +1050,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
 
   /**
    * Enters edit mode: no copy and no request; focus goes to the first
-   * editable field, and the mode is announced, unless the entry is quiet. A
+   * editable field on screen, else to the title, and the mode is announced, unless the entry is quiet. A
    * routed page whose hatch edits on its own route has no edit mode, so it
    * does nothing there.
    *
@@ -1067,11 +1071,14 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     this.#announce(this.#l10n.ɵtext('tm.details.editing', { name: this.title().text })());
     afterNextRender(
       () => {
-        for (const field of record.fields().values()) {
-          if (field.editable()) {
-            field.focus();
-            return;
-          }
+        // Focusing a field opens its tab, so only a field on screen takes it: Edit leaves the user on the tab they
+        // chose. With none there, such as on a tab the user may not edit, focus goes to the title, since the Edit
+        // button that had it is gone.
+        const field = [...record.fields().values()].find((candidate) => candidate.editable() && (candidate.shown?.() ?? true));
+        if (field !== undefined) {
+          field.focus();
+        } else {
+          this.ɵfocusEdit();
         }
       },
       { injector: this.#injector },

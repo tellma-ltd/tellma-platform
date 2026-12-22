@@ -245,7 +245,11 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
       min-block-size: 0;
     }
 
+    /* Edge to edge under the header, as the page's grid is: square corners, and the page's grey under the rows. */
     .tm-search-tree-grid__grid {
+      --tm-grid-radius: 0;
+      --tm-grid-fill: var(--surface-subtle);
+
       flex: 1 1 auto;
       min-block-size: 0;
     }

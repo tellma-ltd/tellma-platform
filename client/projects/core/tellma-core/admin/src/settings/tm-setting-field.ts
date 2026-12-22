@@ -32,7 +32,7 @@ import { TmButton } from '@tellma/core-ui/button';
 import { TmChip, TmChipSet } from '@tellma/core-ui/chip';
 import { TmIcon } from '@tellma/core-ui/icon';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
-import { ɵTM_DETAILS_SCOPE, ɵtmFieldEditorLoader } from '@tellma/core/details';
+import { ɵTM_DETAILS_SCOPE, ɵtmElementShown, ɵtmFieldEditorLoader } from '@tellma/core/details';
 import { TmValue } from '@tellma/core/entity';
 import Lock from 'lucide/dist/esm/icons/lock.mjs';
 
@@ -78,8 +78,8 @@ type TmSettingView =
 
 /**
  * One settings key as a field of a details card, its view and editor drawn
- * from the key's type. The generic settings tabs render one per key, and a
- * feature's own tab body renders the keys it shows.
+ * from the key's type. The generic settings bodies render one per key, and a
+ * feature's own body renders the keys it shows.
  *
  * @example
  * ```html
@@ -214,8 +214,10 @@ type TmSettingView =
       color: var(--text-secondary);
     }
 
+    /* The hint sits close under its value box, as tm-form-field's does, so Edit moves nothing below it. */
     .tm-setting-field__hint {
       margin: 0;
+      margin-block-start: calc(var(--space-1) / 2 - var(--tm-setting-field-label-gap));
       color: var(--text-secondary);
       font-size: var(--field-hint-font-size);
       line-height: var(--leading-snug);
@@ -366,7 +368,7 @@ export class TmSettingField {
   readonly #injector = inject(Injector);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
-  /** The card or tab around the field. */
+  /** The card or section around the field. */
   readonly #scope = inject(ɵTM_DETAILS_SCOPE, { optional: true });
 
   /** The key's name, such as `acme.invoicing.prefix`. */
@@ -521,7 +523,7 @@ export class TmSettingField {
         const life = lifetime.get(DestroyRef);
         this.#details.registerField(
           `entries.${key}`,
-          { labelKey: this.labelKey() ?? meta.labelKey, label: this.label, editable: this.editing, secret: meta.visibility === 'Secret', focus: () => this.#focus() },
+          { labelKey: this.labelKey() ?? meta.labelKey, label: this.label, editable: this.editing, secret: meta.visibility === 'Secret', focus: () => this.#focus(), shown: () => ɵtmElementShown(this.#element) },
           life,
         );
         // An error shows once its field is touched or dirty, and only while the record is edited.
@@ -594,7 +596,7 @@ export class TmSettingField {
     });
   }
 
-  /** Focuses the field: opens its tab, expands its card, then focuses its control or its value box. */
+  /** Focuses the field: shows its section, expands its card, then focuses its control or its value box. */
   #focus(): void {
     this.#scope?.reveal();
     afterNextRender(

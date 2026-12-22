@@ -59,7 +59,7 @@ export class TmImage {
     protected onDelete(): void;
     protected onFilePicked(event: Event): Promise<void>;
     protected onFitCommitted(fit: TmImageFit): void;
-    protected onFitDone(): void;
+    protected onFitDone(fit: TmImageFit): void;
     protected onRefit(): Promise<void>;
     readonly placeholder: _angular_core.Signal<TmImagePlaceholder | undefined>;
     readonly placeholderOnError: _angular_core.InputSignalWithTransform<boolean, unknown>;

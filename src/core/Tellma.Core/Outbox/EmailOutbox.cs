@@ -76,6 +76,14 @@ namespace Tellma.Core.Outbox
                 }
             }
 
+            // One enlisted save writes every row, so whether it may leave a row out is the call's.
+            bool skips = requests[0].SkipIfRecipientGone;
+            if (requests.Any(request => request.SkipIfRecipientGone != skips
+                || (skips && (request.Message.Attachments is { Count: > 0 } || request.BlobAttachments is { Count: > 0 }))))
+            {
+                throw new ArgumentException("Emails skipped when their recipient is gone are enqueued in a call of their own, and carry no attachments.", nameof(requests));
+            }
+
             OutboxOptions limits = options.Value;
             IBlobService? blobs = requests.Any(static request => request.Message.Attachments is { Count: > 0 } || request.BlobAttachments is { Count: > 0 })
                 ? services.GetRequiredService<IBlobService>()
@@ -114,7 +122,8 @@ namespace Tellma.Core.Outbox
             // Spec 0022 §9.2 counts one per row, by its request's source, once the frame committed
             // them: the rows' sources are noted here and counted by the stack's commit effect.
             metrics.Took(rows, requests);
-            return await this.EnlistSaveAsync(host, rows).ConfigureAwait(false);
+            return await this.EnlistSaveAsync(
+                host, rows, new EnlistSaveOptions { SkipIfGone = skips ? nameof(OutgoingEmail.RecipientUserId) : null }).ConfigureAwait(false);
         }
 
         /// <summary>

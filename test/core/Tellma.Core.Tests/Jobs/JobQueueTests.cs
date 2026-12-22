@@ -5,6 +5,7 @@
 
 using Microsoft.Data.SqlClient.Server;
 using Microsoft.Extensions.DependencyInjection;
+using System.Data;
 using System.Diagnostics;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Jobs;
@@ -102,6 +103,43 @@ namespace Tellma.Core.Tests.Jobs
                 StringComparison.Ordinal);
             Assert.Equal([new TableName("core", "Jobs"), new TableName("jobs", "Shipments")], statement.Writes.OrderBy(static table => table.Delimited, StringComparer.Ordinal));
             Assert.Equal([42L, 43L], Rows(statement).Select(static row => row["OwnerId"]));
+        }
+
+        [Fact]
+        public async Task An_enqueue_that_allows_for_a_missing_row_gives_it_no_job_and_its_member_no_id()
+        {
+            DataBatch batch = _harness.Batch(BatchPurpose.Persist);
+            Shipment kept = new() { Id = 42 };
+            Shipment gone = new() { Id = 43 };
+
+            BatchResult<IReadOnlyList<int>> result = Queue(UserScope).Enqueue(
+                batch, [.. new[] { gone, kept }.Select(static row => new JobRequest("acme.ship", null, null, null, null, row) { SkipIfEntityGone = true })]);
+
+            // --- The missing row takes no id, so neither the insert nor the update sees its request ---
+            BatchStatement statement = Assert.Single(batch.Statements);
+            Assert.Contains("FROM @tb0_t0 AS [r] WHERE [r].[OwnerId] IS NULL OR EXISTS (SELECT 1 FROM [jobs].[Shipments] AS [o] WHERE [o].[Id] = [r].[OwnerId]);", statement.Text, StringComparison.Ordinal);
+            Assert.Contains(
+                "IF @tb0_aff <> (SELECT COUNT(*) FROM @tb0_t0 AS [r] INNER JOIN @tb0_jobIds AS [i] ON [i].[Ordinal] = [r].[Ordinal] WHERE [r].[OwnerId] IS NOT NULL) THROW",
+                statement.Text,
+                StringComparison.Ordinal);
+
+            // --- The statement answers the second request alone ---
+            using DataTable ids = new();
+            _ = ids.Columns.Add("Ordinal", typeof(int));
+            _ = ids.Columns.Add("JobId", typeof(int));
+            _ = ids.Rows.Add(1, 900);
+            using DataTableReader reader = ids.CreateDataReader();
+            ResultSetCursor cursor = new(reader);
+            await statement.Reader!(cursor, TestContext.Current.CancellationToken);
+            cursor.ApplyCompletions();
+
+            Assert.Equal([0, 900], result.Value);
+        }
+
+        [Fact]
+        public void One_call_enqueues_only_requests_that_agree_on_a_missing_row()
+        {
+            _ = AssertRefused<ArgumentException>(UserScope, [Ship(42), Ship(43) with { SkipIfEntityGone = true }], "a call of their own");
         }
 
         [Fact]

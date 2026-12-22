@@ -150,7 +150,7 @@ export const TM_SHELL_STRINGS_AR: TmStringTree = {
     server: 'الخادم',
     platform: 'المنصة',
     diagnostics: 'التشخيص',
-    unknown: '—',
+    unknown: '–',
     serverNewer: `يعمل الخادم بالإصدار {server}. ${imperative('أعد', 'أعيدي')} التحميل للتحديث.`,
     updating: 'جارٍ جلب التحديث…',
     updateFailed: `تعذّر تنزيل التحديث. ${imperative('تحقّق', 'تحقّقي')} من اتصالك ثم ${imperative('حاول', 'حاولي')} مجددًا.`,

@@ -110,6 +110,19 @@ namespace Tellma.Core.Users
             Message = "{Count} tenant membership hint(s) could not be recorded; the reconciliation repairs them.")]
         public static partial void MembershipHintFailed(ILogger logger, Exception exception, int count);
 
+        /// <summary>
+        ///     An activation or a deactivation committed, but the accounts it read back were lost with
+        ///     the connection, so its effects ran on the accounts loaded before it: a service client
+        ///     issued in between may survive a deactivation.
+        /// </summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="count">The users the action targeted.</param>
+        [LoggerMessage(
+            EventName = "UserAccountsNotReadBack",
+            Level = LogLevel.Warning,
+            Message = "The accounts of {Count} activated or deactivated user(s) were not read back after the commit; the effects ran on the accounts loaded before it.")]
+        public static partial void UserAccountsNotReadBack(ILogger logger, int count);
+
         /// <summary>A provisioning run invited the tenant's first administrator through the identity server.</summary>
         /// <param name="logger">The logger.</param>
         /// <param name="tenantId">The tenant.</param>

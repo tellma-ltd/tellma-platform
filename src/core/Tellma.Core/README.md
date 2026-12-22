@@ -372,8 +372,16 @@ update of rows that changed or whose children did, stamped. Unchanged rows are s
 binary-collated `EXCEPT`, so a no-op leaves no history row. Every blob-reference column has a
 capture table of old and new ids, which the `SaveHandle` names with the saved, new and touched
 root sets. Above `Tellma:Data:LargeBatchThreshold` rows in any table every data-modifying statement
-carries `OPTION (RECOMPILE)`. A save needs its batch in one transaction. Once the batch ran, the
-rows carry the stamps the statement wrote and the new rows count as existing. The allocator meters
+carries `OPTION (RECOMPILE)`. An enlisted save may name a foreign key of the root that decides
+whether a new row is written (the internal `EnlistSaveOptions.SkipIfGone`): the statement then checks
+each new row's reference once, holding the referenced row to the commit, writes only the rows whose
+reference still exists, and returns the ids it left out, so a row deleted by another writer costs its
+own dependants and not the whole batch. Such rows carry no child. A commit probe that finds any of
+them proves the commit. One that finds none also reads the referenced rows (`LeftOutRows`): when one
+of them still exists, a commit would have written the row that names it, so the batch did not commit
+and runs again; when all are gone the outcome stays unknown. A re-run after such a verdict rolls back
+if it would write none of the rows, since nothing would then show that the attempt before it had
+committed after all. A save needs its batch in one transaction. Once the batch ran, the rows carry the stamps the statement wrote and the new rows count as existing. The allocator meters
 `tellma.data.ids.*`, the emitter `tellma.data.rows.saved` and `tellma.data.concurrency.conflicts`.
 
 A tree save (`[Tree]`) runs the tree statements after its root update, in the same statement:
@@ -1389,7 +1397,10 @@ email attachment as it is, and a committed blob as a copy, so each email owns it
 kind keeps no thumbnail. The rows are `Pending`, their addresses stored as RFC 5322 lists
 (`"Name" <address>`, joined by `, `). `OutgoingEmailService` enqueues each new row's
 `core.outgoing-email` job in the same persist, run as the system user with no requester and due
-at the row's `SendAfter`; the rows' blobs commit with it. On a rollback only the staged blobs
+at the row's `SendAfter`; the rows' blobs commit with it. A producer that loaded its recipients before
+waiting on another system may ask that an email whose recipient's row is gone be left out, with its
+job, instead of failing the frame on the row's foreign key (the internal
+`EmailEnqueueRequest.SkipIfRecipientGone`, for a call's every request, without attachments). On a rollback only the staged blobs
 remain, and their staging deadline expires them. The blob service and store are resolved only for
 a call with attachments, so a channel sender's tenantless gate scope needs neither.
 
@@ -1985,7 +1996,16 @@ no row and every id is not found.
   batch exists: its table-valued parameters and declared tables are named by the recording
   (`ReservedSqlNames.RecordingPrefix`, `@tm_rec<n>_…`) and keep those names wherever the recording
   lands, one recording's per batch, while an append that answers at once from its batch (a raw save or delete, a cache read) is
-  `InvalidOperationException`. `await context.PersistAsync()` holds the method until the persist
+  `InvalidOperationException`. A method that calls another system between the round trips calls
+  `context.BeginExternalOperation()` immediately before it, which throws when the request is cancelled
+  already. From the call's answer on, the rounds, the enlistments and the persist no longer observe the
+  request's cancellation, so what the other system did is recorded; they run under the server's own
+  limit instead, `Tellma:Data:WriteBackTimeout` (30 s, at most an hour), whose clock starts when the
+  pipeline goes on after the call. A finish that runs past it is a `DependencyUnavailableException`
+  (`database`) with nothing written, logged as `ActionWriteBackExpired`; a persist already sent runs to
+  its end under its command timeout, and nothing cancels what follows the commit.
+  `context.CancellationToken` is the request's before the call, which takes it, and the run's after.
+  `await context.PersistAsync()` holds the method until the persist
   committed, after which its appends answer what they read. Only the suspension on that await tells
   the pipeline the task has finished composing: calling `PersistAsync()`, or holding its awaitable
   while another system answers, signals nothing, so what the flow then writes or reports belongs to
@@ -2751,29 +2771,44 @@ The two identity actions call the identity server between the action's round tri
 transaction open, once every validator has spoken (`ActionContext.ValidatedAsync`, which resumes the
 method at the validation's quiet point without a round trip of its own, and answers false when an
 error, an unconfirmed warning or the tenant's state will refuse the action, so the identity server is
-never called for an action that will not persist):
+never called for an action that will not persist). An invite then finishes under the server's own limit
+(`ActionContext.BeginExternalOperation`), so a request cancelled after the identity server answered, in
+full or in part, still records the answer; `issue-credentials` keeps following the request, since the
+one-time secret would reach nobody, and deletes the client it created:
 
 - **`invite`** sends one invitation per target in request order (the user's language or the tenant's
-  first, the name in that language's content slot, the tenant's link, and a lookup only on a sandbox),
-  then appends one write-back statement to the persist batch: each answered user's account linked
-  unless it holds another, `InvitedAt` and `InviteStatus` written on success, `LastInviteError`
-  replaced, the row stamped, and every answered user's preferences tag moved. Users whose stored
-  account differs from the one answered come back as `Users.SubjectMismatch`, untouched; a sandbox's
-  unknown address or credential-less account is `Users.SandboxRequiresExistingIdentity`. Once the
-  action committed, the users who gained an account are recorded in the membership directory. A
-  prefix the identity server answered is recorded and raised as `partial-failure` with the ids never
-  attempted. A recompose of the persist replays the write-back and never calls the identity server
-  again, the welcome emails it enlisted included: their rows reference no blob, so the outbox's one
-  validator judged nothing a moved permission set could change. Every answered user with a status whose loaded row holds no account or the one answered is
-  sent a welcome email through the outbox with the action's frame, so it commits with the write-back:
-  to their contact address, else their sign-in address, in their own negotiated language and content
-  slot (`Email_UserAdded_Subject`, `_Text` and `_Html` in Core's server resources, naming the tenant,
-  the caller and the tenant's link, and telling an invited or reinvited user to set up their sign-in
-  first). A user whose address the outbox would refuse is skipped and logged as
-  `WelcomeEmailSkipped`; the invite stands. The same users are noticed with `core.user.added` through
-  the action's `Notify` (arguments `tenantName` and `actorName`, both every content slot; no target;
-  the caller as actor, none for the platform; deduplicated by the type's key, so a re-invite before
-  the user read the first adds none), one request per `MaxRecipientsPerRequest` users.
+  first, the name in that language's content slot, the tenant's link, and a lookup only on a
+  sandbox), then appends one write-back statement to the persist batch: each answered user's account
+  linked unless it holds another, `InvitedAt` and `InviteStatus` written on success,
+  `LastInviteError` replaced, the row stamped, and every answered user's preferences tag moved. The
+  statement then answers, for every one of them, whether the row still exists, whether it is active,
+  whether it names another account and whether the account answered is taken, and the first of these
+  that stopped the write is the user's own error, the others' writes standing: a row deleted
+  meanwhile is `Entity.NotFound`, with no membership hint, no notice and no welcome email; one whose
+  stored account differs from the one answered is `Users.SubjectMismatch`, untouched; and one whose
+  account another user holds, or another user of the invite was answered too, is `Unique`,
+  untouched. Only a write another request commits between that check and the unique index still
+  fails the whole action, as `Unique`. A sandbox's unknown address or credential-less account is
+  `Users.SandboxRequiresExistingIdentity`. Once the action committed, the users who gained an
+  account are recorded in the membership directory, each active or not as the write-back found the
+  row, not as it was loaded. A prefix the identity server answered is recorded and raised as
+  `partial-failure` with the ids never attempted; so is the prefix of a call the request's
+  cancellation cut short. A call cancelled before it answered, or a write-back that fails, records
+  nothing though the identity server may have sent its message already, so inviting the user again
+  can send it twice. A recompose of the persist replays the write-back and never calls the identity
+  server again, the welcome emails it enlisted included: their rows reference no blob, so the
+  outbox's one validator judged nothing a moved permission set could change. Every answered user
+  with a status whose loaded row holds no account or the one answered, and whose account no other
+  user of the invite was answered, is sent a welcome email through the outbox with the action's
+  frame, so it commits with the write-back: to their contact address, else their sign-in address, in
+  their own negotiated language and content slot (`Email_UserAdded_Subject`, `_Text` and `_Html` in
+  Core's server resources, naming the tenant, the caller and the tenant's link, and telling an
+  invited or reinvited user to set up their sign-in first). A user whose address the outbox would
+  refuse is skipped and logged as `WelcomeEmailSkipped`; the invite stands. The same users are
+  noticed with `core.user.added` through the action's `Notify` (arguments `tenantName` and
+  `actorName`, both every content slot; no target; the caller as actor, none for the platform;
+  deduplicated by the type's key, so a re-invite before the user read the first adds none), one
+  request per `MaxRecipientsPerRequest` users.
 - **`issue-credentials`** (single target) creates a client, joins the account on its first
   credentials, links it to the client only while it is still active and still names the client it was
   loaded with (else `Users.Inactive` or `Users.CredentialsConcurrent`, and nothing commits), and
@@ -2789,7 +2824,11 @@ never called for an action that will not persist):
 
 After a committed `deactivate`, every session listener is told of each linked user, the membership
 hints turn inactive and a service account's client is deleted; after `activate`, the hints turn
-active. These effects, like the actions' own, run outside any transaction and log a failure
+active. The accounts are the ones the action's own persist batch read back after its update, so
+credentials another request issued after the targets were loaded are revoked too, and an issue that
+finds the account inactive is refused: reactivating always needs `issue-credentials` again. A commit
+whose results were lost with the connection falls back on the loaded rows and logs
+`UserAccountsNotReadBack`. These effects, like the actions' own, run outside any transaction and log a failure
 (`ServiceAccountDeleteFailed`, `ServiceAccountClientKept`, `UserAccessRevocationFailed`, `UserMembershipHintFailed`) rather than
 throw. `UserAccessCriteria` grants every member `Read` of their own user row (`Id = me()`). Invites
 are counted on `tellma.users.invites` (meter `Tellma.Core`, tag `outcome`: `Invited`, `Reinvited`,
@@ -3043,7 +3082,8 @@ not ended (`Pending`, `Running`, `Held`, `PendingConfirmation`, read with `READC
 concurrent enqueue's committed job is seen), and when it stamps fewer rows than the requests name, a
 row being missing or held, the statement throws `50422` with `JobEnqueueCodes.OwnerUnavailable` and
 the batch rolls back; a statement that finds no open transaction throws
-`JobEnqueueCodes.OutsideTransaction`. `RunAsUserId` defaults to the request's, else the system user
+`JobEnqueueCodes.OutsideTransaction`. The one missing row it allows for is one the save before it was
+let to leave out (the internal `JobRequest.SkipIfEntityGone`), which gets no job. `RunAsUserId` defaults to the request's, else the system user
 in a system scope, else the scope's user. The scope's confirmed keys, the current W3C trace parent,
 the label and the arguments (at most 64 KB of JSON) are stored with each job. Once the batch
 commits, the in-memory rows take their job ids and this host's pollers for the tenant are woken

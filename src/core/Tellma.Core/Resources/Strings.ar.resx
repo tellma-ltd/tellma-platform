@@ -1139,10 +1139,10 @@
     <value>يحتوي على {actual, number}، والحد الأقصى المسموح به {maximum, number}.</value>
   </data>
   <data name="Problem_validation" xml:space="preserve">
-    <value>فشل التحقق من القيم</value>
+    <value>{scope, select, records {تعذّر إتمام ذلك} other {فشل التحقق من القيم}}</value>
   </data>
   <data name="Problem_validation_Detail" xml:space="preserve">
-    <value>صحّح القيم المشار إليها وحاول مرة أخرى.</value>
+    <value>{scope, select, records {لم يتغيّر شيء.} other {صحّح القيم المشار إليها وحاول مرة أخرى.}}</value>
   </data>
   <data name="Problem_blob_rejected" xml:space="preserve">
     <value>رُفض الملف</value>

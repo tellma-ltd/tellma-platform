@@ -456,7 +456,8 @@ describe('tm-entity-picker', () => {
       expect(input.getAttribute('aria-expanded')).toBe('false');
       expect(input.getAttribute('autocomplete')).toBe('off');
       expect(input.getAttribute('spellcheck')).toBe('false');
-      expect(input.getAttribute('dir')).toBe('auto');
+      // The app's direction, whatever the language of the text.
+      expect(input.hasAttribute('dir')).toBe(false);
       const label = fixture.nativeElement.querySelector('label') as HTMLLabelElement;
       expect(label.htmlFor).toBe(input.id);
       // aria derives list autocomplete from the registered listbox popup —

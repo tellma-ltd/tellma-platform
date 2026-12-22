@@ -17,10 +17,12 @@ namespace Tellma.Core.Users
 {
     // Spec 0018 §3.3 step 3: the welcome email, the one message a user keeps to find the
     // distribution again. It is enqueued through the action's frame, so its rows commit or roll back
-    // with the write-back: a cancel after the identity server answered loses both, and the retry that
-    // re-invites re-emails. Each email renders in its recipient's own localization, never the
-    // caller's, and a recipient whose email the outbox would refuse is skipped with a warning, since
-    // one bad address must never fail an invite the identity server already answered.
+    // with the write-back. A request cancelled after the identity server answered loses neither, but a
+    // write-back that fails, or a call cancelled before it answered, does: the retry that re-invites
+    // then has the identity server send its message again. Each email renders in its recipient's own
+    // localization, never the caller's, and a recipient whose email the outbox would refuse is skipped
+    // with a warning, since one bad address must never fail an invite the identity server already
+    // answered.
     public partial class UserService<TUser>
     {
         /// <summary>The resource of the welcome email's subject. Arguments: <c>tenantName</c>, <c>actorName</c>, <c>link</c> and <c>status</c>.</summary>
@@ -37,7 +39,8 @@ namespace Tellma.Core.Users
 
         /// <summary>
         ///     The users an invite added, who receive its notice and its welcome email: every answered
-        ///     user with a status whose loaded row holds no account or the one answered.
+        ///     user with a status whose loaded row holds no account or the one answered, and whose
+        ///     account no other user was answered too, since the write-back then links neither.
         /// </summary>
         /// <param name="targets">The loaded targets in request order.</param>
         /// <param name="outcomes">The answered users' write-back rows, in request order.</param>
@@ -50,6 +53,15 @@ namespace Tellma.Core.Users
             ArgumentNullException.ThrowIfNull(outcomes);
             ArgumentNullException.ThrowIfNull(answered);
 
+            // --- The accounts answered for more than one user, compared in binary as the column is ---
+            var repeated = outcomes
+                .Select(static outcome => outcome.Subject)
+                .OfType<string>()
+                .CountBy(static subject => subject, StringComparer.Ordinal)
+                .Where(static pair => pair.Value > 1)
+                .Select(static pair => pair.Key)
+                .ToHashSet(StringComparer.Ordinal);
+
             // --- A status, and an account the row holds or gains ---
             List<(TUser User, InviteStatus Status)> added = [];
             for (int index = 0; index < outcomes.Count; index++)
@@ -57,6 +69,7 @@ namespace Tellma.Core.Users
                 TUser user = targets[index];
                 if (answered[index].Status is InviteStatus status
                     && outcomes[index].Subject is string subject
+                    && !repeated.Contains(subject)
                     && (user.Subject is null || string.Equals(user.Subject, subject, StringComparison.Ordinal)))
                 {
                     added.Add((user, status));
@@ -175,7 +188,12 @@ namespace Tellma.Core.Users
                 },
                 RecipientUserId: user.Id,
                 RegardingEntity: CoreResources.User,
-                RegardingId: user.Id);
+                RegardingId: user.Id)
+            {
+                // The user may be deleted while the identity server answers: their email is then left
+                // out, never the reason the whole write-back fails.
+                SkipIfRecipientGone = true,
+            };
 
             // The outbox's own rules are the last word on what it accepts.
             return EmailOutbox.IsWellFormed(request) ? request : null;

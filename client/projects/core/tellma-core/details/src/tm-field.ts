@@ -50,7 +50,8 @@ import Lock from 'lucide/dist/esm/icons/lock.mjs';
 
 import type { TmDetailsFieldRef } from './tm-details-context';
 import { injectTmDetailsRecord, tmDevMode } from './tm-details-record';
-import { TM_DETAILS_SCOPE } from './tm-details-scope';
+import { ɵtmDeclaredTones } from './tm-declared-tones';
+import { TM_DETAILS_SCOPE, ɵtmElementShown } from './tm-details-scope';
 import type { ɵTmFieldCell, ɵTmFieldEditing } from './tm-field-cell';
 
 // A labelled value of the record (spec 0031 §6.2): the path resolves
@@ -209,7 +210,7 @@ const TWIN = /^(.+?)([23])$/;
 
     /* A cell, with the field size ladder tm-form-field uses, so both modes measure the same. */
     .tm-field__cell {
-      --tm-details-image-size: 72px;
+      --tm-details-image-size: 90px;
       --tm-details-field-height: var(--field-height);
       --tm-details-field-font-size: var(--field-font-size);
       --tm-details-field-padding-x: var(--field-padding-x);
@@ -314,8 +315,10 @@ const TWIN = /^(.+?)([23])$/;
       color: var(--text-secondary);
     }
 
+    /* The hint sits close under its value box, as tm-form-field's does, nearer its own field than the next one. */
     .tm-field__hint {
       margin: 0;
+      margin-block-start: calc(var(--space-1) / 2 - var(--tm-details-field-label-gap));
       color: var(--text-secondary);
       font-size: var(--field-hint-font-size);
       line-height: var(--leading-snug);
@@ -341,6 +344,7 @@ const TWIN = /^(.+?)([23])$/;
         [class.tm-field__cell--lg]="size() === 'lg'"
         [class.tm-field__cell--wide]="cell.wide"
         [attr.data-tm-field]="cell.mark"
+        [style.--tm-details-image-size]="cell.image && imageSize() ? imageSize()!.height + 'px' : null"
       >
         @if (loading()) {
           <!-- Loading with nothing held: a skeleton in the value box, and neither template. -->
@@ -380,7 +384,7 @@ const TWIN = /^(.+?)([23])$/;
                 <ng-container [ngTemplateOutlet]="view.template" [ngTemplateOutletContext]="viewContext(cell)" />
               </span>
             } @else {
-              <tm-value class="tm-field__value" [property]="cell.view" [value]="valueOf(cell)" />
+              <tm-value class="tm-field__value" [property]="cell.view" [value]="valueOf(cell)" [tones]="tones()" />
             }
             @if (locked) {
               <tm-icon class="tm-field__lock" [svg]="lockIcon" [label]="readOnlyText()" />
@@ -422,6 +426,17 @@ export class TmField {
 
   /** The help text's key, shown under the field in both modes. */
   readonly hintKey: InputSignal<string | undefined> = input<string | undefined>(undefined);
+
+  /** An image's box in pixels, in both modes, such as a signature's wide one; the 90 px square thumbnail when omitted. */
+  readonly imageSize: InputSignal<{ readonly width: number; readonly height: number } | undefined> = input<
+    { readonly width: number; readonly height: number } | undefined
+  >(undefined);
+
+  /**
+   * An enum's values the editor does not offer, such as a kind only the
+   * system creates; a record that already holds one still shows it.
+   */
+  readonly omitValues: InputSignal<readonly string[]> = input<readonly string[]>([]);
 
   /** Reserved for a help popover; renders nothing. */
   readonly helpKey: InputSignal<string | undefined> = input<string | undefined>(undefined);
@@ -482,6 +497,9 @@ export class TmField {
 
   /** The path's resolution against the record's entity. */
   readonly #resolution = computed(() => this.#entities.resolve(this.#record.descriptor.name, this.path()));
+
+  /** An enum's badge tones, when the entity's declaration lists the path under `badges`; `null` shows the value as text. */
+  protected readonly tones = computed(() => ɵtmDeclaredTones(this.#entities, this.#record.descriptor.name, this.path()));
 
   /** The cells: one, or one per admitted slot of a group; none for a slot the tenant's shape leaves out. */
   protected readonly cells: Signal<readonly ɵTmFieldCell[]> = computed(() => {
@@ -635,6 +653,8 @@ export class TmField {
           template: computed(() => this.editTemplate()?.template ?? null) as Signal<TemplateRef<unknown> | null>,
           filter: this.filter,
           offerCreate: this.create,
+          imageSize: this.imageSize,
+          omitValues: this.omitValues,
           creating: computed(() => this.#record.mode() === 'create'),
           blob: computed(() => {
             const view = cell.view;
@@ -661,6 +681,7 @@ export class TmField {
       label: cell.label,
       editable: computed(() => this.editing(cell)),
       focus: () => this.#focus(cell),
+      shown: () => ɵtmElementShown(this.#element.querySelector<HTMLElement>(`[data-tm-field="${CSS.escape(cell.key)}"]`)),
     };
     this.#record.registerField(cell.key, ref, destroyRef);
     // An error shows once its field is touched or dirty, and only while the record is edited.

@@ -11,6 +11,7 @@ using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Api;
 using Tellma.Core.Crud.Query;
 using Tellma.Core.Queryex;
@@ -67,6 +68,24 @@ namespace Tellma.Core.AspNetCore.Problems
 
         /// <summary>The problem code of every validation failure, an import's included.</summary>
         public const string ValidationCode = "validation";
+
+        /// <summary>
+        ///     The argument a validation failure words its title and detail by: <see cref="FieldsScope" />
+        ///     when an error names a field to correct, else <see cref="RecordsScope" />.
+        /// </summary>
+        public const string ScopeArgument = "scope";
+
+        /// <summary>The <c>arguments.scope</c> of a validation failure with an error on a field.</summary>
+        public const string FieldsScope = "fields";
+
+        /// <summary>
+        ///     The <c>arguments.scope</c> of a validation failure whose every error refuses a record, the
+        ///     targets or the request as a whole, with no field to correct.
+        /// </summary>
+        public const string RecordsScope = "records";
+
+        /// <summary>The property segment an action's targets may be reported under.</summary>
+        private const string IdsProperty = "Ids";
 
         /// <summary>The <c>arguments.reason</c> of a body that is not well-formed JSON.</summary>
         public const string MalformedJsonReason = "malformed-json";
@@ -151,6 +170,11 @@ namespace Tellma.Core.AspNetCore.Problems
                 ValidationException validation => new(StatusCodes.Status422UnprocessableEntity, validation.Code)
                 {
                     Errors = [.. validation.Errors.Select(error => Validation(error, context))],
+                    // The title and detail ask to correct the highlighted values only when there are some.
+                    Arguments = new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        [ScopeArgument] = validation.Errors.Any(static error => NamesField(error.Path)) ? FieldsScope : RecordsScope,
+                    },
                 },
                 ImportException import => Import(import),
                 BlobRejectedException blob => Blob(blob),
@@ -364,6 +388,27 @@ namespace Tellma.Core.AspNetCore.Problems
                 Path = ValidationPaths.Render(error.Path, context.Root),
                 Entity = ValidationPaths.OwnerOfLastProperty(error.Path, context.Root, context.RowType),
             };
+        }
+
+        /// <summary>
+        ///     Whether a validation path names a field: a property past the row's index, or past an
+        ///     action target's <c>Ids[i]</c>, which names the target itself.
+        /// </summary>
+        /// <param name="path">The path.</param>
+        /// <returns>True when the path names a property of a row; false for a row, a target or the request as a whole.</returns>
+        private static bool NamesField(ValidationPath path)
+        {
+            IReadOnlyList<PathSegment> segments = path.Segments;
+            int start = segments is [PropertySegment { Name: IdsProperty }, IndexSegment, ..] ? 2 : 0;
+            for (int i = start; i < segments.Count; i++)
+            {
+                if (segments[i] is PropertySegment)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>An import's errors at their cells, with how many exist and which rows were committed.</summary>

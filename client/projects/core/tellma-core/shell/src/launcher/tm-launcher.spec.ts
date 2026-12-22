@@ -7,8 +7,9 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { TestKey } from '@angular/cdk/testing';
 import { type HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { ChangeDetectionStrategy, Component, type Provider, signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { ChangeDetectionStrategy, Component, DestroyRef, type Provider, signal } from '@angular/core';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import {
   TM_LAUNCHER_PROVIDERS,
   type TmLaunchDocs,
@@ -23,6 +24,7 @@ import {
   tmPage,
   type TmFeature,
   TmUrls,
+  ɵTmLeaveChecks,
 } from '@tellma/core';
 import { TmLauncherHarness, TmTenantShellHarness, tmWarmTenant } from '@tellma/core-testing';
 import { TmModal, type TmModalRef } from '@tellma/core-ui/modal';
@@ -307,6 +309,7 @@ describe('the launcher', () => {
   let rig: TmAppRig;
   let shell: TmTenantShellHarness;
   let loader: HarnessLoader;
+  let fixture: ComponentFixture<unknown>;
   let alpha: TmTestProvider;
   let beta: TmTestProvider;
   const viewport = [window.innerWidth, window.innerHeight] as const;
@@ -358,7 +361,8 @@ describe('the launcher', () => {
     });
     const router = await tmNavigate('/17/credit-review');
     await tmSettleUntil(() => document.querySelector('tm-tenant-shell tm-app-bar') !== null, 'the tenant shell renders');
-    loader = TestbedHarnessEnvironment.documentRootLoader(router.fixture);
+    fixture = router.fixture;
+    loader = TestbedHarnessEnvironment.documentRootLoader(fixture);
     shell = await loader.getHarness(TmTenantShellHarness);
     if (options.load === undefined) {
       // The bar loads the chunk once the browser is idle, which a busy runner may not grant within
@@ -804,6 +808,43 @@ describe('the launcher', () => {
       expect(document.activeElement).toBe(button);
       expect(launcher().state()).toBe('closed');
       expect(events('tm.launcher.opened')).toHaveLength(2);
+    });
+
+    it('gives focus back before it opens a page, so a question the page being left asks does not open the launcher again', async () => {
+      const button = pageButton();
+      await start();
+      // The page being left asks before every navigation away, as one with unsaved changes does.
+      let answer!: (leave: boolean) => void;
+      const ask = async (): Promise<boolean> => {
+        const dialog = TestBed.inject(TmModal).open(TmTestDialog, { size: 'sm', title: 'Leave without saving?' });
+        const leave = await new Promise<boolean>((resolve) => (answer = resolve));
+        dialog.close();
+        await dialog.closed;
+        return leave;
+      };
+      const host = fixture.debugElement.query(By.css('tm-route-host'));
+      host.injector.get(ɵTmLeaveChecks).add(ask, host.injector.get(DestroyRef));
+
+      // A row chosen by Enter and by a click, answered Stay and then Leave. The app is not stable while the question
+      // waits, so the test sends the events itself.
+      for (const [by, leave] of [['key', false], ['click', true]] as const) {
+        button.focus();
+        expect(press(MOD_K, button)).toBe(true);
+        await tmSettle();
+        await (await loader.getHarness(TmLauncherHarness)).type('approv');
+        expect(document.activeElement).toBe(field());
+        if (by === 'key') {
+          press({ key: 'Enter' }, field());
+        } else {
+          document.querySelector<HTMLElement>('.tm-launcher [role="option"][href]')!.click();
+        }
+        await tmSettleUntil(() => document.querySelector('tm-test-dialog') !== null, 'the question shows');
+        answer(leave);
+        await tmSettleUntil(() => document.querySelector('tm-test-dialog') === null, 'the question closes');
+        await settled();
+        expect({ by, state: launcher().state(), inField: document.activeElement === field() }).toEqual({ by, state: 'closed', inField: false });
+      }
+      await tmSettleUntil(() => rig.router.url === '/17/approvals', 'the page opens');
     });
 
     it("has the tenant shell's pin commands by default: Pin this page, then Manage pins…", async () => {

@@ -202,6 +202,7 @@ export interface TmGridDataModelOptions<T = unknown> {
 // @public
 export interface TmGridEditSession {
     readonly cell: TmRowCol;
+    readonly columnId: string;
     readonly mode: 'edit' | 'enter';
     readonly rowId: TmRowId | null;
     readonly seedText?: string;
@@ -266,6 +267,7 @@ export class TmGridEngine<T = unknown> {
     readonly nav: TmGridNav;
     get orderSnapshot(): TmGridOrderSnapshot;
     reconcile(): void;
+    reconcileColumns(): void;
     restoreExpansion(ids: ReadonlySet<TmRowId>): void;
     resyncOrder(): void;
     seedExpansion(): void;
@@ -408,7 +410,7 @@ export class TmGridNav {
     readonly activeCell: Signal<TmRowCol | null>;
     enterTarget(backward: boolean): TmRowCol | null;
     reclamp(): void;
-    remapTabRun(resolveRow: (oldViewRow: number) => number): void;
+    remapTabRun(axis: keyof TmRowCol, resolve: (oldIndex: number) => number): void;
     resetTabRun(): void;
     setActive(cell: TmRowCol | null, opts?: {
         keepTabRun?: boolean;
@@ -431,7 +433,8 @@ export interface TmGridNavOptions {
 export type TmGridNotice = {
     readonly kind: 'copyRefusedMisaligned';
 } | {
-    readonly kind: 'editorCancelledRowRemoved';
+    readonly kind: 'editorCancelled';
+    readonly removed: 'column' | 'row';
 } | {
     readonly kind: 'moveIntoDescendantRejected';
 } | {
@@ -580,7 +583,7 @@ export class TmGridSelectionModel {
     readonly ranges: Signal<readonly TmGridRange[]>;
     rectOf(range: TmGridRange): TmGridRect;
     rects(): readonly TmGridRect[];
-    remap(before: TmGridOrderSnapshot): void;
+    remap(axis: keyof TmRowCol, resolve: (oldIndex: number) => number): void;
     restore(snapshot: TmGridSelectionSnapshot): {
         restored: boolean;
         activeCell: TmRowCol | null;

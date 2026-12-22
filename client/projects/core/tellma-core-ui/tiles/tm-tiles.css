@@ -33,6 +33,13 @@
   scrollbar-gutter: stable;
 }
 
+/* A tree's one column does not depend on the width, so its rows run to the
+   edge, as a grid's do, until a scrollbar shows and takes its room. The
+   divided list keeps the gutter: its width decides whether it is a list. */
+:host([data-layout='tree']) .tm-tiles__scroller {
+  scrollbar-gutter: auto;
+}
+
 /* The lattice keeps the page's inset from the list's edges, inside the
    scroll area. */
 .tm-tiles__canvas {

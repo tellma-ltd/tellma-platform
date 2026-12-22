@@ -28,7 +28,7 @@ import Scale from 'lucide/dist/esm/icons/scale.mjs';
  * @example
  * ```ts
  * export const centersOverride = tmEntity('gl.Center', {
- *   columns: ['Code', 'Name', 'CenterType', 'Manager', 'IsActive'],
+ *   columns: ['Name', 'Code', 'CenterType', 'Manager', 'IsActive'],
  *   details: () => import('./my-center-details'),
  * });
  * ```

@@ -192,7 +192,8 @@ namespace Tellma.Core.Outbox
                 OutgoingEmail row = save.Entities[index];
                 if (save.Before(index) is null && row.JobId is null)
                 {
-                    requests.Add(SendRequest(row));
+                    // A row the save may leave out has no job either.
+                    requests.Add(SendRequest(row) with { SkipIfEntityGone = save.MaySkipRows });
                 }
             }
 

@@ -20,6 +20,7 @@ import {
 } from './tm-grid-history';
 import { TmGridNav } from './tm-grid-nav';
 import { TmGridSelectionModel } from './tm-grid-selection';
+import { tmNearestSurvivor } from './tm-grid-survivor';
 import type { TmGridMotion, TmGridRange, TmRowCol } from './tm-grid-types';
 
 /**
@@ -34,6 +35,8 @@ export class TmGridEngine<T = unknown> {
   private readonly options: TmGridEngineOptions<T>;
   /** The visible order as of the last reconcile — what remapping keys off. */
   private lastOrder: TmGridOrderSnapshot;
+  /** The column ids as of the last column reconcile. */
+  private lastColumnIds: readonly string[] = [];
 
   /** The data model (rows × columns, tree flattening, placeholder). */
   readonly model: TmGridDataModel<T>;
@@ -520,94 +523,59 @@ export class TmGridEngine<T = unknown> {
    * bound rows change for any reason other than the engine's own writes.
    */
   reconcile(): void {
-    const before = this.lastOrder;
-    const active = untracked(() => this.nav.activeCell());
+    const ids = this.lastOrder.visibleIds;
+    // A row past the captured order is the placeholder, which the order
+    // never contains: it didn't vanish, so what sat on it FOLLOWS it to its
+    // new index (data growth/shrink shifts it). Without this, the
+    // vanished-row fallback below yanks the active cell up onto the last
+    // data row — e.g. right after Enter ends a Tab run onto the placeholder.
+    const resolve = (oldRow: number): number =>
+      oldRow < ids.length
+        ? this.model.viewIndexOfRow(ids[oldRow])
+        : this.model.placeholderIndex();
     // The editor first. A virtual placeholder session (rowId === null)
     // follows the placeholder's new index (cancelling if it disappeared); a
     // session on a surviving row relocates, revealing it when it fell into a
     // collapsed subtree; one whose row vanished cancels with a notice.
     const session = untracked(() => this.edit.session());
     if (session !== null) {
-      if (session.rowId === null) {
-        const placeholder = this.model.placeholderIndex();
-        if (placeholder === -1) {
-          this.edit.cancel();
-          this.options.host.onNotice?.({ kind: 'editorCancelledRowRemoved' });
-        } else if (placeholder !== session.cell.row) {
-          this.edit.relocateSession({ row: placeholder, col: session.cell.col });
-        }
-      } else if (this.model.modelIndexOfRow(session.rowId) === -1) {
-        this.edit.cancel();
-        this.options.host.onNotice?.({ kind: 'editorCancelledRowRemoved' });
-      } else {
-        let viewRow = this.model.viewIndexOfRow(session.rowId);
-        if (viewRow === -1) {
-          this.model.expandAncestorsOf(session.rowId);
-          viewRow = this.model.viewIndexOfRow(session.rowId);
-        }
-        if (viewRow !== -1) {
-          this.edit.relocateSession({ row: viewRow, col: session.cell.col });
-        } else {
-          this.edit.cancel();
-          this.options.host.onNotice?.({ kind: 'editorCancelledRowRemoved' });
-        }
+      const { rowId, cell } = session;
+      if (rowId !== null && this.model.viewIndexOfRow(rowId) === -1) {
+        this.model.expandAncestorsOf(rowId);
       }
+      const row =
+        rowId === null ? this.model.placeholderIndex() : this.model.viewIndexOfRow(rowId);
+      this.followEditor({ row, col: cell.col }, 'row');
     }
-    this.selection.remap(before);
-    if (active !== null) {
-      if (active.row >= before.visibleIds.length) {
-        // The active cell sat on the placeholder row — a row the captured
-        // order never contains. It didn't vanish; it FOLLOWS the placeholder
-        // to its new index (data growth/shrink shifts it). Without this, the
-        // vanished-row fallback below yanks the cell up onto the last data
-        // row — e.g. right after Enter ends a Tab run onto the placeholder.
-        const placeholder = this.model.placeholderIndex();
-        if (placeholder !== -1) {
-          this.nav.setActive({ row: placeholder, col: active.col }, { keepTabRun: true });
-        } else {
-          this.nav.reclamp();
-        }
-      } else {
-        const oldId = before.visibleIds[active.row];
-        const newIndex = oldId === undefined ? -1 : this.model.viewIndexOfRow(oldId);
-        if (newIndex !== -1) {
-          this.nav.setActive({ row: newIndex, col: active.col }, { keepTabRun: true });
-        } else {
-          // The active row vanished: mirror the selection's fallback — the
-          // nearest surviving row in the old order, same column — instead of
-          // holding the stale (now-clamped) view index.
-          const fallback = this.nearestSurvivingIndex(active.row, before);
-          if (fallback !== -1) {
-            this.nav.setActive({ row: fallback, col: active.col }, { keepTabRun: true });
-          } else {
-            this.nav.reclamp();
-          }
-        }
-      }
-    } else {
-      this.nav.reclamp();
-    }
-    // A structural change can leave the active cell with NO selection covering
-    // it — a row delete drops its range entirely (remap resolves nothing). Re-
-    // establish a 1×1 selection at the settled active cell so the moved-down
-    // cell reads as selected (its row/column headers highlight) and row ops
-    // keep a target, instead of an orphaned active cell with an empty selection.
-    const settledActive = untracked(() => this.nav.activeCell());
-    if (settledActive !== null && untracked(() => this.selection.ranges()).length === 0) {
-      this.selection.collapseTo(settledActive);
-    }
-    this.nav.remapTabRun((oldRow) => {
-      if (oldRow >= before.visibleIds.length) {
-        // A run whose origin was the placeholder row follows the placeholder
-        // (the captured order never contains it), ending only when it's gone.
-        return this.model.placeholderIndex();
-      }
-      const id = before.visibleIds[oldRow];
-      return id === undefined ? -1 : this.model.viewIndexOfRow(id);
-    });
+    this.followCells('row', ids.length, resolve);
     this.annotations.prune(this.model);
     this.clipboard.reconcileCut();
     this.syncOrder();
+  }
+
+  /**
+   * Reconciles the state that addresses columns by index after the column
+   * set changed (one added, removed or moved): the ranges, the active cell
+   * and an open editor stay on their own columns. What sat on a column that
+   * went moves to the nearest one left, except an editor, which cancels with
+   * a notice. The component layer calls this whenever its columns change; a
+   * change that moves no column does nothing.
+   */
+  reconcileColumns(): void {
+    const before = this.lastColumnIds;
+    const ids = untracked(() => this.options.columns()).map((column) => column.id);
+    this.lastColumnIds = ids;
+    if (before.every((id, col) => id === ids[col])) {
+      return;
+    }
+    const session = untracked(() => this.edit.session());
+    if (session !== null) {
+      this.followEditor(
+        { row: session.cell.row, col: ids.indexOf(session.columnId) },
+        'column',
+      );
+    }
+    this.followCells('col', before.length, (oldCol) => ids.indexOf(before[oldCol]));
   }
 
   /**
@@ -636,30 +604,53 @@ export class TmGridEngine<T = unknown> {
 
   // ---- internals ----
 
+  /** Moves the open editor to its cell's new position, or cancels it with a notice when the cell is gone. */
+  private followEditor(cell: TmRowCol, removed: 'row' | 'column'): void {
+    if (cell.row === -1 || cell.col === -1) {
+      this.edit.cancel();
+      this.options.host.onNotice?.({ kind: 'editorCancelled', removed });
+    } else {
+      this.edit.relocateSession(cell);
+    }
+  }
+
   /**
-   * The nearest surviving view index around an old view row (searching the
-   * before-order outward), or -1 when nothing in that neighbourhood survived.
+   * Moves the ranges, the active cell and the Tab run's origin along an axis
+   * whose rows or columns changed. `count` is how many there were, the
+   * placeholder row aside, and `resolve` gives an old index's new one, or -1.
    */
-  private nearestSurvivingIndex(oldRow: number, before: TmGridOrderSnapshot): number {
-    const ids = before.visibleIds;
-    for (let distance = 1; distance < ids.length; distance++) {
-      // Successor before predecessor: on a tie the row that slid up into the
-      // vacated position wins (the spreadsheet convention on a row delete).
-      for (const candidate of [oldRow + distance, oldRow - distance]) {
-        if (candidate < 0 || candidate >= ids.length) {
-          continue;
-        }
-        const id = ids[candidate];
-        if (id === undefined) {
-          continue;
-        }
-        const index = this.model.viewIndexOfRow(id);
-        if (index !== -1) {
-          return index;
-        }
+  private followCells(
+    axis: keyof TmRowCol,
+    count: number,
+    resolve: (oldIndex: number) => number,
+  ): void {
+    // The ranges leave the placeholder row out: a row that lands where it was
+    // must not join a selection the user made before it.
+    this.selection.remap(axis, (old) => (old < count ? resolve(old) : -1));
+    const active = untracked(() => this.nav.activeCell());
+    if (active !== null) {
+      // The active row or column vanished: mirror the selection's fallback —
+      // the nearest surviving one in the old order — instead of holding the
+      // stale index; with none left the cell only clamps.
+      const from = active[axis];
+      const index = tmNearestSurvivor(from, 0, Math.max(count - 1, from), resolve);
+      if (index !== -1) {
+        this.nav.setActive({ ...active, [axis]: index }, { keepTabRun: true });
       }
     }
-    return -1;
+    this.nav.reclamp();
+    // A structural change can leave the active cell with NO selection covering
+    // it — a row delete drops its range entirely (remap resolves nothing). Re-
+    // establish a 1×1 selection at the settled active cell so the moved-down
+    // cell reads as selected (its row/column headers highlight) and row ops
+    // keep a target, instead of an orphaned active cell with an empty selection.
+    const settledActive = untracked(() => this.nav.activeCell());
+    if (settledActive !== null && untracked(() => this.selection.ranges()).length === 0) {
+      this.selection.collapseTo(settledActive);
+    }
+    // A Tab run whose origin was the placeholder row follows the placeholder
+    // too, ending only when it's gone.
+    this.nav.remapTabRun(axis, resolve);
   }
 
   /** First activation: cell 0,0 when the grid has any cell. */

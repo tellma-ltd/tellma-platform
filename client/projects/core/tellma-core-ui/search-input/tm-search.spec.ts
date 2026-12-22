@@ -269,7 +269,8 @@ describe('TmSearch timing', () => {
   it('carries the search input attributes', () => {
     const { input } = setup();
     expect(input.type).toBe('search');
-    expect(input.getAttribute('dir')).toBe('auto');
+    // The app's direction, whatever the language of the query.
+    expect(input.hasAttribute('dir')).toBe(false);
     expect(input.getAttribute('enterkeyhint')).toBe('search');
   });
 

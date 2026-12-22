@@ -50,7 +50,7 @@ import { gridRows, settled } from '../support/search';
 // shows its title row, its toolbar, its layout's labels and its fields
 // within that second too, from the record the device remembered (spec 0031
 // §3.3, §13, §18), and so do the stock admin pages built on it, a role's
-// page and a settings tab, and My settings: its hub, which shows Profile,
+// page and a settings section, and My settings: its hub, which shows Profile,
 // and its Language & region section with its fields' values, rendered from
 // the stored documents alone (spec 0032 §8, §14). The app bar's bell and
 // tray show their badges from the device too, with every server request
@@ -167,7 +167,7 @@ const FIELD_LABEL = '[data-tm-field] .tm-field__label';
  * showed, measured in the page from the document's start.
  *
  * @param page - The page, navigating to a details page.
- * @param label - The first label's selector: a layout field's, or a settings tab's key.
+ * @param label - The first label's selector: a layout field's, or a settings key's.
  * @returns The time, in milliseconds.
  */
 function detailsShownAt(page: Page, label = FIELD_LABEL): Promise<number> {
@@ -424,7 +424,7 @@ test.describe('warm launch', () => {
     await hold.release();
   });
 
-  test("a role's page and the Invoicing settings tab show their title row, toolbar and labels within a second with every server request held", async ({
+  test("a role's page and the Invoicing settings show their title row, toolbar and labels within a second with every server request held", async ({
     page,
     cast,
   }) => {
@@ -438,7 +438,7 @@ test.describe('warm launch', () => {
     await page.goto('/1');
     const client = (await call).headers()['tellma-client']!;
     const [role] = await firstRow(page, client, 'roles', 'Id', "Code = 'Sales'");
-    // A settings tab labels its keys in its own fields, which the page marks by key.
+    // A settings section labels its keys in its own fields, which the page marks by key.
     const pages = [
       { path: `/1/roles/${String(role)}`, label: FIELD_LABEL },
       { path: '/1/settings/invoicing', label: '[data-tm-setting] .tm-setting-field__label' },
@@ -619,9 +619,12 @@ function sourcesWhere(
  * @returns The shifts, each with the sources left, without those left with none.
  */
 function withoutBandAppearance(shifts: readonly AcmeShift[]): AcmeShift[] {
-  /** Whether a source is the details body moving down. */
+  /**
+   * Whether a source is the details body moving down. The scrolling band fills the body and is a
+   * positioned box, so the browser may report the one move on either.
+   */
   const bodyDown = (source: AcmeShift['sources'][number]): boolean =>
-    source.node.startsWith('div.tm-details__body') &&
+    /^(div\.tm-details__body|section\.tm-details__band)/.test(source.node) &&
     rectOf(source.currentRect).y > rectOf(source.previousRect).y;
   const appearance = shifts.findIndex((shift) => shift.sources.some(bodyDown));
   return sourcesWhere(

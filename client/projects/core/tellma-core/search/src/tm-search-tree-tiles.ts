@@ -94,9 +94,13 @@ const CONTEXT_CLASS = 'tm-tiles__item--context';
       min-block-size: 0;
     }
 
+    /* The rows run edge to edge on the page's grey, under the line a grid draws there: they have the header's own
+       surface, or near it, so a fainter one would leave the two as one. */
     .tm-search-tree-tiles__tiles {
       flex: 1 1 auto;
       min-block-size: 0;
+      background: var(--surface-subtle);
+      border-block-start: var(--border-width) solid var(--border-default);
     }
 
     .tm-search-tree-tiles__context {

@@ -97,7 +97,7 @@ namespace Tellma.Core.Crud.Actions
             BatchOutcome outcome;
             try
             {
-                outcome = await Services.Runner.RunAsync(BatchPurpose.Persist, ComposePersistAsync, static (_, outcome) => outcome, _cancellationToken).ConfigureAwait(false);
+                outcome = await Services.Runner.RunAsync(BatchPurpose.Persist, ComposePersistAsync, static (_, outcome) => outcome, _cancellation?.Token ?? _cancellationToken).ConfigureAwait(false);
             }
             catch (DataAccessAmbiguousException ambiguous) when (ambiguous.Verdict == CommitVerdict.Committed)
             {
@@ -388,6 +388,8 @@ namespace Tellma.Core.Crud.Actions
         /// <returns>The method's failure after the commit; null when it returned, or for a built-in action.</returns>
         private async Task<ExceptionDispatchInfo?> ResumeMethodAsync()
         {
+            // Committed: nothing cancels what follows an action that called another system.
+            _cancellation?.Commit();
             _ = _context?.CompletePersisted();
             if (_methodTask is not Task method)
             {

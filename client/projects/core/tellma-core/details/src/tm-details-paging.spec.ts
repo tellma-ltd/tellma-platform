@@ -12,6 +12,7 @@ import { TmApiError, type TmEntityDescriptor, type TmJsonObject, TmPageActions, 
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 import { TmDetailsPageHarness, TmPageContextHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmConfirmHarness } from '@tellma/core-ui-testing';
+import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmLoadTestPage, tmSettle, tmSettleUntil, tmWaitUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
@@ -335,17 +336,24 @@ describe('the details pager', () => {
     return (await (await page()).getPager())!.getStatusText();
   }
 
+  /** The viewport before the test widened it, restored after it. */
+  let viewport: readonly [number, number];
+
   beforeEach(async () => {
     TmTestPagingLayout.latest = null;
     gone = new Set();
     delay = 0;
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestPagingLayout));
+    // The pager is drawn from sm up: a phone's toolbar has no room for it.
+    viewport = [window.innerWidth, window.innerHeight];
+    await browser.viewport(1280, 900);
     await start();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.useRealTimers();
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestPage));
+    await browser.viewport(...viewport);
   });
 
   it('steps from record 52 of 293 to page 3 and Backs through every record to the list, highlighted', async () => {
@@ -591,6 +599,15 @@ describe('the details pager', () => {
     await landed(5);
     expect([await pager.getStatusText(), await pager.isPreviousDisabled(), await pager.isNextDisabled()]).toEqual(['1 / 3', true, false]);
     expect(queries()).toEqual([]);
+  });
+
+  it('draws no pager on a header narrower than sm, where the toolbar has no room for it, and draws it again when wider', async () => {
+    TestBed.inject(TmPageState).remember(tmPageStateKey(FROM), unpaged([5, 6, 7]));
+    await openWithState(6);
+    await browser.viewport(500, 900);
+    await tmSettleUntil(() => document.querySelector('tm-details-pager') === null, 'the pager goes below sm');
+    await browser.viewport(1280, 900);
+    await tmSettleUntil(() => document.querySelector('tm-details-pager') !== null, 'the pager comes back at sm');
   });
 
   it('keeps the pager’s slot empty for a record the snapshot does not hold', async () => {

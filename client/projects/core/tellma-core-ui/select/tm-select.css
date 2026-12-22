@@ -225,6 +225,12 @@
   box-shadow: inset calc(-1 * var(--focus-ring-width)) 0 0 var(--accent);
 }
 
+/* The keyboard on a committed row: the ring takes the marker's place, on
+   the committed row's own tint. */
+.tm-option__row[data-active='true'][aria-selected='true'] {
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring-color);
+}
+
 .tm-option__content {
   flex: 1;
   min-inline-size: 0;
@@ -281,6 +287,13 @@
   .tm-option__row[aria-selected='true'] {
     background: Highlight;
     color: HighlightText;
+  }
+
+  /* On the committed row's fill, the ring is drawn inside it in the row's
+     ink: in the fill's own colour it would not show. */
+  .tm-option__row[data-active='true'][aria-selected='true'] {
+    outline-color: HighlightText;
+    outline-offset: calc(-2 * var(--focus-ring-width));
   }
 
   /* A selected row's parts (the option's content, the check, the

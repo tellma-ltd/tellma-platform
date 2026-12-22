@@ -432,6 +432,23 @@ const mod: KeyboardEventInit = tmIsApplePlatform() ? { metaKey: true } : { ctrlK
 // Section: header navigation.
 
 describe('tm-grid header navigation', () => {
+  it('spans its columns with the header and each row when they overflow the view, so a row rule runs to the last', async () => {
+    TestBed.configureTestingModule({ providers: [provideTellmaUi()] });
+    const fixture = TestBed.createComponent(PlainHost);
+    const root = fixture.nativeElement as HTMLElement;
+    // The row header's width, a token a unit test's page does not load, which the column template reads.
+    root.style.setProperty('--grid-row-header-width', '34px');
+    // A view narrower than the two fixed columns, which scroll sideways inside it; no row-end column.
+    root.querySelector<HTMLElement>('tm-grid')!.style.inlineSize = '150px';
+    await stable(fixture);
+    const scroller = root.querySelector<HTMLElement>('.tm-grid__scroller')!;
+    expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+    // The plain look draws a row's rule and band on the row's own box, which reaches the columns' end.
+    for (const box of root.querySelectorAll<HTMLElement>('.tm-grid__header, .tm-grid__row')) {
+      expect(Math.abs(box.getBoundingClientRect().width - scroller.scrollWidth)).toBeLessThanOrEqual(1);
+    }
+  });
+
   it('keeps headers as they are without sortable columns or header actions', async () => {
     TestBed.configureTestingModule({ providers: [provideTellmaUi()] });
     const fixture = TestBed.createComponent(PlainHost);
@@ -1050,6 +1067,33 @@ describe('tm-grid row-end column', () => {
     expect(getComputedStyle(active).boxShadow).toBe('none');
     // The range is still there.
     expect(dispatchClipboard(scroller, 'copy').getData('text/plain')).toBe('Item 0\r\nItem 1\r\n');
+  });
+
+  it('draws the active ring only while the grid holds focus or its page keys it', async () => {
+    const { fixture, scroller } = await setup();
+    const root = fixture.nativeElement as HTMLElement;
+    // The tokens the ring paints with, which a unit test's page does not load.
+    root.style.setProperty('--focus-ring-width', '2px');
+    root.style.setProperty('--grid-selection-border', 'rgb(4, 5, 6)');
+    await activate(fixture, scroller, 0, 0);
+    const active = cellAt(scroller, 0, 0);
+    expect(getComputedStyle(active).boxShadow).toContain('rgb(4, 5, 6)');
+
+    // Focus leaves the grid: the cell stays active, but its ring goes, since the keys no longer act there.
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    try {
+      outside.focus();
+      await stable(fixture);
+      expect(active.classList).toContain('tm-grid__cell--active');
+      expect(getComputedStyle(active).boxShadow).toBe('none');
+
+      // A page whose keys drive the grid from where focus rests keeps the ring.
+      root.querySelector('tm-grid')!.classList.add('tm-grid--keyed');
+      expect(getComputedStyle(active).boxShadow).toContain('rgb(4, 5, 6)');
+    } finally {
+      outside.remove();
+    }
   });
 
   it('hands copy to the range a drag from the row-end cell selects', async () => {

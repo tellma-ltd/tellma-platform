@@ -195,11 +195,14 @@ interface TmToolbarAction {
           }
         }
       }
-      <!-- The Actions menu, in the placeholder's place: natively disabled while none of its items can run or say why it cannot. -->
-      <button tmButton class="tm-details__actions" type="button" [disabled]="!openable()" [tmMenuTriggerFor]="actionsMenu">
-        {{ text('tm.details.actions') }}<tm-icon name="chevron-down" />
-      </button>
-      <tm-menu #actionsMenu [items]="menu()" [aria-label]="text('tm.details.actions')" />
+      <!-- The Actions menu, in the placeholder's place: natively disabled while none of its items can run or say why it
+           cannot. A settings page has it only when it registers actions of its own. -->
+      @if (hasMenu()) {
+        <button tmButton class="tm-details__actions" type="button" [disabled]="!openable()" [tmMenuTriggerFor]="actionsMenu">
+          {{ text('tm.details.actions') }}<tm-icon name="chevron-down" />
+        </button>
+        <tm-menu #actionsMenu [items]="menu()" [aria-label]="text('tm.details.actions')" />
+      }
     }
   `,
 })
@@ -315,6 +318,9 @@ export class TmDetailsActions implements OnInit {
     ];
     return [page, pick(this.#record()), others, pick(this.#deletes())].filter((items) => items.length > 0).map((items): TmMenuGroup => ({ group: true, items }));
   });
+
+  /** Whether the toolbar has the menu: always on a record's page, and on a settings page while the menu has an item. */
+  protected readonly hasMenu = computed(() => this.#kind() !== 'settings' || this.menu().length > 0);
 
   /** Whether the menu has an item that can run or says why it cannot, so it opens. */
   protected readonly openable = computed(() => this.menu().some((group) => group.items.some((entry) => entry.disabled !== true)));
@@ -435,7 +441,11 @@ export class TmDetailsActions implements OnInit {
         const name = record?.[json] === false ? 'activate' : 'deactivate';
         const visible = descriptor.actions.find((action) => action.name === name)?.declaration?.visible;
         const userId = launch.docs.me()?.user.id;
-        return visible === undefined || record === undefined || (userId !== undefined && visible(record as never, { userId })) ? name : null;
+        // A `visible` that judges the record waits for it, so the menu never offers what the record then takes away.
+        if (visible === undefined) {
+          return name;
+        }
+        return record !== undefined && userId !== undefined && visible(record as never, { userId }) ? name : null;
       });
       this.#follow(which, (name, destroyRef) =>
         register(
@@ -480,7 +490,11 @@ export class TmDetailsActions implements OnInit {
     const offered = computed(
       () => {
         const record = controller.record()?.entity();
-        return entityActions.offered(entity, record === undefined ? {} : { record });
+        // Before the record arrives, an action whose `visible` judges the record waits for it: offering it at
+        // once would show every such action while the record loads, then take away those it hides.
+        return record === undefined
+          ? entityActions.offered(entity).filter((action) => action.declaration?.visible === undefined)
+          : entityActions.offered(entity, { record });
       },
       { equal: (a, b) => a.length === b.length && a.every((action, index) => action === b[index]) },
     );

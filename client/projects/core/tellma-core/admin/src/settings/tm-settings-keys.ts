@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type TmJson, type TmJsonObject, type TmLocalization, type TmSettingKeyMetadata, TmDecimals, type TmValueDescriptor } from '@tellma/core';
+import { type TmJson, type TmJsonObject, type TmLocalization, type TmSettingCategoryMetadata, type TmSettingKeyMetadata, TmDecimals, type TmValueDescriptor } from '@tellma/core';
 
 // What the settings page reads off a key's metadata (spec 0032 §7.3, §7.4):
 // the type facts its view and editor take, the control it edits with, its
@@ -289,6 +289,17 @@ export function tmSettingEnumKey(enumType: string, value: string): string {
  */
 export function tmSettingEnumLabel(l10n: TmLocalization, key: TmSettingKeyMetadata, value: string): string {
   return key.enumType === undefined ? tmHumanizeName(value) : l10n.ɵtext(tmSettingEnumKey(key.enumType, value), undefined, tmHumanizeName(value))();
+}
+
+/**
+ * A category's label: its key in the string pack, else its name humanized.
+ *
+ * @param l10n - The localization service.
+ * @param category - The category.
+ * @returns The label, such as "Invoicing".
+ */
+export function tmSettingCategoryLabel(l10n: TmLocalization, category: TmSettingCategoryMetadata): string {
+  return l10n.ɵtext(category.labelKey, undefined, tmHumanizeName(category.name))();
 }
 
 /**

@@ -638,6 +638,7 @@ describe('the categorical and sequential colour groups', () => {
     const pairs = [
       ['--avatar-bg', '--avatar-text'],
       ['--counter-neutral-bg', '--counter-neutral-text'],
+      ['--counter-subtle-bg', '--counter-subtle-text'],
       ['--counter-accent-bg', '--counter-accent-text'],
       ['--counter-attention-bg', '--counter-attention-text'],
       ['--badge-accent-bg', '--badge-accent-text'],

@@ -6,13 +6,14 @@
 import { type Locator, type Page } from '@playwright/test';
 
 import { ACME_TENANTS, expect, test } from '../support/acme';
+import { permissionCell } from '../support/admin';
 import { DETAILS, firstRow, landed, openTenant } from '../support/details';
 
 // The stock admin pages right to left at a phone's, a tablet's and a small
 // laptop's width (spec 0032 §14): the Arabic project's administrator reads
 // the users' search page and the sample New user with its memberships'
 // Period pane open, a role's permissions with a Filter cell's popup open
-// and its members, the Invoicing settings tab in view and edit mode, the
+// and its members, the Invoicing settings in view and edit mode, the
 // access page's holders, the centers' tree and a center, the schedules'
 // search page with its Job column and a built-in schedule (its badge, its
 // status aside and Run now, which move below lg) in view and edit mode, and
@@ -119,20 +120,20 @@ test.describe('the stock admin pages right to left at narrow widths', () => {
       await expectFits(page, 'the Sales role');
       await checkPopup(
         page,
-        permissions.nth(1).locator('[role="gridcell"]').nth(3),
+        await permissionCell(permissions.nth(1), 'filter'),
         "a Filter cell's popup",
       );
       await page.getByRole('tab').nth(1).click();
       await expect(page.locator('tm-role-members')).toBeVisible();
       await expectFits(page, "the role's members");
 
-      // --- The Invoicing settings tab, in view mode, then in edit mode, cancelled unchanged ---
+      // --- The Invoicing settings, in view mode, then in edit mode, cancelled unchanged ---
       await page.goto(`/${ACME_TENANTS.sandbox}/settings/invoicing`);
       await expect(page.locator('.acme-invoicing-tab__preview')).toBeVisible();
-      await expectFits(page, 'the Invoicing tab');
+      await expectFits(page, 'the Invoicing settings');
       await page.locator(DETAILS.edit).click();
       await expect(page.locator(DETAILS.save)).toBeVisible();
-      await expectFits(page, 'the Invoicing tab in edit mode');
+      await expectFits(page, 'the Invoicing settings in edit mode');
       await page.locator(DETAILS.cancel).click();
       await expect(page.locator(DETAILS.edit)).toBeVisible();
 

@@ -143,7 +143,7 @@ export const TM_UI_STRINGS_EN = {
         "{count, plural, one {1 row} other {# rows}} deleted{kept, plural, =0 {} other {; # can't be deleted}}",
       rowsMoved: '{count, plural, one {1 row} other {# rows}} moved',
       moveRejected: 'Cannot move a row into its own subtree',
-      editorCancelledRowRemoved: 'Editing cancelled — the row was removed',
+      editorCancelled: 'Editing cancelled — the {removed, select, row {row} other {column}} was removed',
       resolved:
         '{count, plural, one {1 label} other {# labels}} resolved{errors, plural, =0 {} one {, 1 not matched} other {, # not matched}}',
       lazyLoadFailed: 'Could not load child rows',

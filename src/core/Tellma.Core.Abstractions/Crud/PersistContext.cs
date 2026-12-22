@@ -176,6 +176,12 @@ namespace Tellma.Core.Abstractions.Crud
         /// <summary>The before images, parallel to <see cref="PersistContext{TEntity}.Entities" /> and null for an insert; set by the pipeline.</summary>
         internal IReadOnlyList<TEntity?>? BeforeImages { get; init; }
 
+        /// <summary>
+        ///     Whether the save leaves out a new row whose reference is gone when it runs, so a
+        ///     statement composed after it may find a new row missing; set by the pipeline.
+        /// </summary>
+        internal bool MaySkipRows { get; init; }
+
         /// <summary>The before image of a payload row; null for an insert.</summary>
         /// <param name="index">The payload index, zero-based.</param>
         /// <returns>The before image, or null for an insert.</returns>

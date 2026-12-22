@@ -122,7 +122,7 @@ function numberOf(value: TmJson | undefined): number | null {
         @case ('text') {
           <input
             tmInput
-            [attr.dir]="field.parameter().type === 'Guid' ? 'ltr' : 'auto'"
+            [attr.dir]="field.parameter().type === 'Guid' ? 'ltr' : null"
             [class.tm-report-parameter-field__guid]="field.parameter().type === 'Guid'"
             [value]="textValue()"
             [required]="required()"

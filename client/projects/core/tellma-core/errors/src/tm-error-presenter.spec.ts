@@ -353,6 +353,16 @@ describe('TmErrorPresenter', () => {
       await presented;
     });
 
+    it('shows a validation refusal with no reference', async () => {
+      const { presenter, dialog } = await setUp();
+      const error = new TmApiError({ kind: 'validation', status: 422, code: 'validation', traceId: '0af7651916cd43dd8448eb211c80319c' });
+      const presented = presenter.present(error, { kind: 'action' });
+      expect(dialog.open).toBeDefined();
+      expect(dialog.open?.reference).toBeUndefined();
+      dialog.answer('close');
+      await presented;
+    });
+
     it('shows nothing for a read the page renders inline, a cancel or an ended session', async () => {
       const { presenter, dialog } = await setUp();
       await presenter.present(new TmApiError({ kind: 'server', status: 500 }), { kind: 'read' });

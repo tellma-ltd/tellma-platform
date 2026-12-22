@@ -23,6 +23,9 @@ import { TestBed } from '@angular/core/testing';
 import { TmApiError, ɵTM_API_UPDATES, ɵTmChunkRecovery, type TmId, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
 import { TmEntityFieldHarness, TmEntityMultiFieldHarness, TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmModalHarness } from '@tellma/core-ui-testing';
+import type { TmEntityPick, TmEntityPickerPageData } from '@tellma/core-ui/entity-picker';
+import { TmModal, type TmModalConfig, type TmModalRef } from '@tellma/core-ui/modal';
+import type { TmEntityPickerContext } from '@tellma/core/entity';
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 import { page as browser } from 'vitest/browser';
 
@@ -413,6 +416,31 @@ describe('the search picker page', () => {
     return document.querySelector('tm-search-picker-page') !== null;
   }
 
+  /**
+   * Answers the Create page a picker's New opens as its Save would, with a
+   * saved record; every other modal opens as it does.
+   *
+   * @param pick - The saved record's pick.
+   * @returns The configs the Create page opened with, as it opens.
+   */
+  function saveOnCreate(pick: TmEntityPick<TmId, TmJsonObject>): TmModalConfig[] {
+    const modal = TestBed.inject(TmModal);
+    const open = modal.open.bind(modal);
+    const opened: TmModalConfig[] = [];
+    vi.spyOn(modal, 'open').mockImplementation(((content: Type<unknown>, config: TmModalConfig = {}) => {
+      const context = (config.data as TmEntityPickerPageData | undefined)?.context as TmEntityPickerContext | undefined;
+      if (context?.kind !== 'create') {
+        return open(content, config);
+      }
+      opened.push(config);
+      return { closed: Promise.resolve({ via: 'api', value: pick }) } as unknown as TmModalRef<unknown>;
+    }) as typeof modal.open);
+    return opened;
+  }
+
+  /** The record the Create page saves in the New tests. */
+  const zed: TmEntityPick<TmId, TmJsonObject> = { id: 99, label: 'C-099 - Zed', item: { id: 99, code: 'C-099', name1: 'Zed' } };
+
   it('registers its own grid id beside the page’s, and shows the title, the pager and the views alone', async () => {
     await start();
     await openAdvanced('single');
@@ -424,9 +452,9 @@ describe('the search picker page', () => {
     expect(host.querySelector('h1')).toBeNull();
     const title = document.querySelector('.tm-modal-panel--lg [role="dialog"], [role="dialog"]')!.getAttribute('aria-labelledby')!;
     expect(pickerField().getAttribute('aria-describedby') ?? '').toContain(title);
-    // No Refresh, no Create, no column editor, no checkboxes; the pager and the view toggle stay.
+    // No Refresh, no column editor, no checkboxes; the pager and the view toggle stay, and New stands for Create.
     expect(host.querySelector('[data-tm-refresh]')).toBeNull();
-    expect(host.querySelector('[data-tm-create]')).toBeNull();
+    expect(host.querySelector('[data-tm-create]')?.textContent?.trim()).toBe('New customer');
     expect(host.querySelector('[data-tm-columns]')).toBeNull();
     expect(host.querySelector('[data-tm-checkcell]')).toBeNull();
     expect(host.querySelector('tm-pager')).not.toBeNull();
@@ -437,6 +465,43 @@ describe('the search picker page', () => {
     expect(grid.height).toBeGreaterThan(0);
     expect([grid.top >= pane.top, grid.bottom <= pane.bottom + 1]).toEqual([true, true]);
     expect(pickerRows()).toHaveLength(3);
+  });
+
+  it('runs the picker’s Create as its New, over the page with the search text, and a single picker picks the saved record', async () => {
+    await start();
+    await openAdvanced('single', 'Customer 1');
+    const opened = saveOnCreate(zed);
+
+    pickerHost()!.querySelector<HTMLButtonElement>('[data-tm-create]')!.click();
+    await tmSettleUntil(() => !modalOpen(), 'the modal closes with the pick');
+    // The Create page opens as the picker's own Create does: the field's filter, the search text, a flush body.
+    expect(opened).toEqual([
+      expect.objectContaining({
+        size: 'lg',
+        panelClass: 'tm-modal-panel--flush',
+        data: { query: 'Customer 1', context: { entity: 'acme.Customer', filter: 'CreditLimit > 0', kind: 'create' } },
+      }),
+    ]);
+    expect(testFields().value()).toBe(99);
+    expect(await (await (await singleField()).getPicker()).getQueryText()).toBe('C-099 - Zed');
+  });
+
+  it('adds the record a multi-picker’s New saves to its selection, which Done closes with', async () => {
+    await start();
+    await openAdvanced('multi');
+    saveOnCreate(zed);
+    // The saved record's name, as the server answers the field's read of it.
+    rig.names.remember('acme.Customer', [zed.item!]);
+    const done = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>('.tm-search-picker-page__done')!;
+
+    pickerHost()!.querySelector<HTMLButtonElement>('[data-tm-create]')!.click();
+    await tmSettleUntil(() => done().textContent?.trim() === 'Done (1)', 'the selection gains the saved record');
+    expect(modalOpen()).toBe(true);
+
+    done().click();
+    await tmSettleUntil(() => !modalOpen(), 'the modal closes');
+    expect(testFields().values()).toEqual([99]);
+    expect(await (await multiField()).getChipLabels()).toEqual(['C-099 - Zed']);
   });
 
   it('publishes an overlay search context above the routed page’s', async () => {

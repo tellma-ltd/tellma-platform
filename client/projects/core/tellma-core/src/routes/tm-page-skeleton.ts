@@ -11,14 +11,14 @@ import type { TmRouteSkeleton } from '../app/tm-route-data';
 
 // The skeletons a route host draws in the click's frame (spec 0024 §4.4), on
 // 0023's page-header layout: the standard header's two rows for search,
-// details and plain pages, and for the My settings hub beside its nav's
-// column or under its menu's bar; the compact header's one row for reports
+// details and plain pages, and for My settings and the settings beside
+// their nav's column or under its menu's bar; the compact header's one row for reports
 // and dashboards; and the home page's greeting over its three tile frames,
 // in the dashboard column. Each body has its family's final geometry; the
 // page specs pin zero shift against their own pages. The boxes are global
 // stylesheets' (tm-page-skeleton.css), so the first frame's code carries no
 // component stylesheet for them; the home skeleton's are the dashboard
-// stylesheet's, and the hub's frame My settings' (tm-me.css), which the pages
+// stylesheet's, and the nav's frame My settings' (tm-me.css), which the pages
 // themselves draw with, so each pair shares one set of rules.
 
 /** The skeleton of one page family, drawn while its page loads. */
@@ -71,7 +71,7 @@ import type { TmRouteSkeleton } from '../app/tm-route-data';
         </div>
       }
       @case ('me') {
-        <!-- My settings: the hub's frame (the global stylesheet's), its nav's links from md up or its menu's bar
+        <!-- My settings and the settings: their frame (the global stylesheet's), its nav's links from md up or its menu's bar
              below md, beside or over the section's standard header and body. -->
         <div class="tm-me-frame">
           <div class="tm-me-frame__nav tm-me-frame__bar">

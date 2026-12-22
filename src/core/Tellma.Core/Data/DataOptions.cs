@@ -16,11 +16,23 @@ namespace Tellma.Core.Data
         /// <summary>The configuration section the options bind from.</summary>
         public const string SectionPath = "Tellma:Data";
 
+        /// <summary>The longest <see cref="WriteBackTimeout" />.</summary>
+        private static readonly TimeSpan MaxWriteBackTimeout = TimeSpan.FromHours(1);
+
         /// <summary>The command timeout of read, validation and persist round trips; 30 seconds by default.</summary>
         public TimeSpan CommandTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
         /// <summary>The command timeout of maintenance round trips; 600 seconds by default.</summary>
         public TimeSpan MaintenanceCommandTimeout { get; set; } = TimeSpan.FromSeconds(600);
+
+        /// <summary>
+        ///     How long an action whose method called another system may take to finish once the call
+        ///     answered: its remaining validation rounds and the opening, the waits and the re-runs of
+        ///     its persist. The caller's cancellation no longer stops it, so that what the other system
+        ///     did is recorded. A persist already sent runs to its end, bounded by
+        ///     <see cref="CommandTimeout" />. 30 seconds by default, at most one hour.
+        /// </summary>
+        public TimeSpan WriteBackTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
         /// <summary>The re-runs after the first attempt of a round trip that failed transiently; 3 by default, four attempts in all.</summary>
         public int RetryAttempts { get; set; } = 3;
@@ -48,6 +60,7 @@ namespace Tellma.Core.Data
             {
                 (nameof(CommandTimeout), CommandTimeout),
                 (nameof(MaintenanceCommandTimeout), MaintenanceCommandTimeout),
+                (nameof(WriteBackTimeout), WriteBackTimeout),
                 (nameof(RetryBaseDelay), RetryBaseDelay),
                 (nameof(SlowRoundTripThreshold), SlowRoundTripThreshold),
             })
@@ -56,6 +69,11 @@ namespace Tellma.Core.Data
                 {
                     yield return new ValidationResult($"{SectionPath}:{name} is {value}; it must be positive.", [name]);
                 }
+            }
+
+            if (WriteBackTimeout > MaxWriteBackTimeout)
+            {
+                yield return new ValidationResult($"{SectionPath}:{nameof(WriteBackTimeout)} is {WriteBackTimeout}; it must be at most {MaxWriteBackTimeout}.", [nameof(WriteBackTimeout)]);
             }
 
             // --- Counts: the retry count may be zero, the rest must be positive ---

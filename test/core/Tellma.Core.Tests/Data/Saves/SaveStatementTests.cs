@@ -369,6 +369,101 @@ namespace Tellma.Core.Tests.Data.Saves
         }
 
         [Fact]
+        public async Task A_save_may_leave_out_the_new_rows_whose_reference_is_gone()
+        {
+            Allocator.Replenish(1, typeof(Crate), 100, 199);
+            Crate kept = new() { Name = "kept", LabelId = 5 };
+            Crate gone = new() { Name = "gone", LabelId = 6 };
+            using IdReservation reservation = Allocator.Reserve(_harness.Batch(BatchPurpose.Validate), typeof(Crate), [kept, gone]);
+            reservation.Assign([kept, gone]);
+            DataBatch batch = _harness.Batch(BatchPurpose.Persist);
+
+            SaveHandle handle = batch.Save([kept, gone], ConcurrencyMode.Override, nameof(Crate.LabelId));
+
+            // --- The reference is checked once, held to the commit, and the insert follows the verdict ---
+            BatchStatement statement = Assert.Single(batch.Statements);
+            Assert.Contains(
+                """
+                INSERT INTO @tb0_saved ([Id])
+                SELECT s.[Id] FROM @tb0_t0 AS s
+                WHERE s.[LabelId] IS NULL OR EXISTS (SELECT 1 FROM [core].[Blobs] AS r WITH (REPEATABLEREAD) WHERE r.[Id] = s.[LabelId])
+                UNION SELECT [Id] FROM @tb0_t1;
+                IF @tb0_p2 = 1 AND NOT EXISTS (SELECT 1 FROM @tb0_t0 AS s JOIN @tb0_saved AS v ON v.[Id] = s.[Id])
+                    THROW 50422, N'Save.NothingProves', 1;
+                """.ReplaceLineEndings("\n"),
+                statement.Text,
+                StringComparison.Ordinal);
+            Assert.Contains("FROM @tb0_t0 AS s JOIN @tb0_saved AS v ON v.[Id] = s.[Id];", statement.Text, StringComparison.Ordinal);
+            Assert.EndsWith("SELECT s.[Id] FROM @tb0_t0 AS s WHERE NOT EXISTS (SELECT 1 FROM @tb0_saved AS v WHERE v.[Id] = s.[Id]);\n", statement.Text, StringComparison.Ordinal);
+            Assert.True(batch.Probe!.Partial);
+            Assert.NotNull(batch.Probe.References);
+
+            // --- A re-run after a not-committed verdict must write one of the rows the probe looks for ---
+            BatchParameter mustProve = statement.Parameters.Single(static parameter => parameter.Name == "@tb0_p2");
+            Assert.Equal((SqlDbType.Bit, false), (mustProve.Create().SqlDbType, mustProve.Create().Value));
+            batch.FollowsNotCommitted = true;
+            Assert.Equal(true, mustProve.Create().Value);
+
+            // --- The round trip: no stamped root, the receipt row, then the row left out ---
+            using DataTable stamped = new();
+            _ = stamped.Columns.Add("Id", typeof(int));
+            using DataTable receipt = new();
+            _ = receipt.Columns.Add("Stamp", typeof(DateTimeOffset));
+            _ = receipt.Columns.Add("ChildUpdated", typeof(int));
+            _ = receipt.Columns.Add("Deleted", typeof(int));
+            _ = receipt.Rows.Add(DateTimeOffset.UnixEpoch, 0, 0);
+            using DataTable left = new();
+            _ = left.Columns.Add("Id", typeof(int));
+            _ = left.Rows.Add(gone.Id);
+            using DataTableReader reader = new([stamped, receipt, left]);
+            ResultSetCursor cursor = new(reader);
+            await statement.Reader!(cursor, Token);
+            await cursor.EndAsync(Token);
+            cursor.ApplyCompletions();
+
+            Assert.Equal([gone.Id], handle.Skipped!.Value);
+            Assert.Equal(1, handle.Receipt.Value.Inserted);
+        }
+
+        [Fact]
+        public void A_save_whose_rows_are_not_the_probe_s_never_has_to_write_one_on_a_re_run()
+        {
+            DataBatch batch = _harness.Batch(BatchPurpose.Persist);
+            batch.DeclareInsertedRoots(new TableName("core", "Jobs"), [1]);
+            _ = batch.Save([new Crate { Id = 5, Name = "a", LabelId = 5 }], ConcurrencyMode.Override, nameof(Crate.LabelId));
+
+            batch.FollowsNotCommitted = true;
+
+            Assert.False(batch.Probe!.Partial);
+            Assert.Equal(false, Assert.Single(batch.Statements).Parameters.Single(static parameter => parameter.Name == "@tb0_p2").Create().Value);
+        }
+
+        [Fact]
+        public void The_text_that_leaves_rows_out_is_never_the_plain_save_s()
+        {
+            DataBatch skipping = _harness.Batch(BatchPurpose.Persist);
+            _ = skipping.Save([new Crate { Id = 5, Name = "a" }], ConcurrencyMode.Check, nameof(Crate.LabelId));
+            DataBatch plain = _harness.Batch(BatchPurpose.Persist);
+            SaveHandle handle = plain.Save([new Crate { Id = 5, Name = "a" }]);
+
+            Assert.DoesNotContain("REPEATABLEREAD", Assert.Single(plain.Statements).Text, StringComparison.Ordinal);
+            Assert.Contains("REPEATABLEREAD", Assert.Single(skipping.Statements).Text, StringComparison.Ordinal);
+            Assert.Null(handle.Skipped);
+        }
+
+        [Fact]
+        public void Rows_are_left_out_only_by_a_key_to_another_table_and_never_with_children()
+        {
+            DataBatch batch = _harness.Batch(BatchPurpose.Persist);
+            Crate parent = new() { Id = 5, Name = "a", Compartments = [new Compartment { Id = 6, CrateId = 5 }] };
+
+            _ = Assert.Throws<ArgumentException>(() => batch.Save([parent], ConcurrencyMode.Check, nameof(Crate.LabelId)));
+            _ = Assert.Throws<ArgumentException>(() => batch.Save([new Crate { Id = 5, Name = "a" }], ConcurrencyMode.Check, nameof(Crate.Name)));
+            _ = Assert.Throws<ArgumentException>(() => batch.Save([new Crate { Id = 5, Name = "a" }], ConcurrencyMode.Check, nameof(Crate.OuterId)));
+            Assert.Empty(batch.Statements);
+        }
+
+        [Fact]
         public async Task A_conflict_set_is_read_for_the_exception_and_completes_no_receipt()
         {
             DataBatch batch = _harness.Batch(BatchPurpose.Persist);

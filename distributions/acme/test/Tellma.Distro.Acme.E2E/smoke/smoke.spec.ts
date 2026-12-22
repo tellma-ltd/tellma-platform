@@ -112,10 +112,12 @@ test('a fresh deployment signs its administrator in and serves search, details a
 
   await test.step("the settings page shows the tenant's settings, ready to edit", async () => {
     await page.goto(`${tenant}/settings`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
-    // The General tab opens first and reads the tenant's own name back from its settings.
-    await expect(page.getByRole('tab', { name: 'General', selected: true })).toBeVisible();
-    const general = page.getByRole('tabpanel', { name: 'General' });
+    // The General section opens first, its name the page's title, and reads the tenant's own name back from its settings.
+    await expect(page.getByRole('heading', { level: 1, name: 'General' })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'General' }),
+    ).toHaveAttribute('aria-current', 'page');
+    const general = page.locator('[data-tm-settings-section="general"]');
     await expect(general.getByRole('heading', { level: 2, name: 'Organization' })).toBeVisible();
     await expect(general).toContainText(SMOKE_TENANT.name);
     await expect(page.getByRole('button', { name: TEXT.edit, exact: true })).toBeVisible();

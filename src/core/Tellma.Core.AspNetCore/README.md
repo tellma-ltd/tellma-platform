@@ -106,7 +106,8 @@ Installs the pipeline in this order and nothing else:
 15. the tenant middleware, which binds a tenant request's tenant and principal and hands the
     request's aborted token (linked to its timeout) to the scope's `DataCancellation`, so a client
     that goes away, or a request that outlives its timeout, cancels its reads, validations and retry
-    waits.
+    waits; an action whose method called another system switches the scope to its own limit until it
+    ends.
 
 Every answer of a `Web`, `Api` or MCP endpoint that states no caching of its own carries
 `Cache-Control: no-store`, refusals included. A distribution's own middleware goes between

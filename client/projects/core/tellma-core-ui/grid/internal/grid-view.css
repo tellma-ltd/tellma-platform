@@ -123,11 +123,13 @@
   block-size: var(--grid-row-height);
 }
 
-/* With a row-end column, the header and the rows are never narrower than
-   their tracks' minimums: a sticky row-end cell keeps to its row's box, so a
-   row only as wide as the view would carry the cell off on a sideways scroll. */
-.tm-grid__scroller--row-end .tm-grid__header,
-.tm-grid__scroller--row-end .tm-grid__row {
+/* The header and the rows are never narrower than their tracks' minimums,
+   so a row's box spans its columns when they overflow the view: the plain
+   look's row rule and band are the row's own, which would otherwise end at
+   the view's edge on a sideways scroll, and a sticky row-end cell keeps to
+   its row's box, which would carry it off. */
+.tm-grid__header,
+.tm-grid__row {
   min-inline-size: min-content;
 }
 
@@ -428,11 +430,28 @@
    still shows over it, and the ring keeps a selected errored cell reading
    as errored. The active ring below wins the box-shadow. */
 .tm-grid__cell.tm-grid__cell--error {
+  --tm-grid-error-ring: inset 0 0 0 var(--border-width) var(--grid-error-border);
+
   background-color: var(--grid-error-bg);
-  box-shadow: inset 0 0 0 var(--border-width) var(--grid-error-border);
+  box-shadow: var(--tm-grid-error-ring);
 }
 
 .tm-grid__cell.tm-grid__cell--active {
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--grid-selection-border);
+}
+
+/* The active ring marks where the keys act, so it shows only while they act
+   there: the grid holds focus, or its page says its keys drive the grid from
+   where focus rests (`tm-grid--keyed`, restored below). Once focus leaves,
+   Enter and Ctrl+C go elsewhere, and a ring would say otherwise. The range
+   fill stays, as a selection stays in a window that lost focus, and an
+   errored active cell keeps its error ring. An active find match keeps its
+   own ring, and a list that hides the range (below) wins over both rules. */
+:host(:not(:focus-within)) .tm-grid__cell.tm-grid__cell--active:not(.tm-grid__cell--find-active) {
+  box-shadow: var(--tm-grid-error-ring, none);
+}
+
+:host-context(.tm-grid--keyed) .tm-grid__cell.tm-grid__cell--active:not(.tm-grid__cell--find-active) {
   box-shadow: inset 0 0 0 var(--focus-ring-width) var(--grid-selection-border);
 }
 
@@ -728,6 +747,26 @@
      active cell of a range stays distinguishable. */
   .tm-grid__cell.tm-grid__cell--active {
     box-shadow: none;
+    outline: var(--focus-ring-width) solid var(--tm-grid-overlay-ink, Highlight);
+    outline-offset: calc(-1 * var(--focus-ring-width));
+  }
+
+  /* Out of focus, the active ring goes as it does above: an active cell
+     draws no outline, or its error's dashes, unless the page's keys drive
+     the grid. The active find match keeps its outline (below). */
+  :host(:not(:focus-within)) .tm-grid__cell.tm-grid__cell--active:not(.tm-grid__cell--find-active, .tm-grid__cell--error) {
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list --
+       nothing in the grid holds focus here, so no focus indicator is removed:
+       this is the active-cell marker, which returns with focus. */
+    outline: none;
+  }
+
+  :host(:not(:focus-within)) .tm-grid__cell.tm-grid__cell--active.tm-grid__cell--error:not(.tm-grid__cell--find-active) {
+    outline: var(--border-width) dashed var(--tm-grid-overlay-ink, CanvasText);
+    outline-offset: calc(-2 * var(--border-width));
+  }
+
+  :host-context(.tm-grid--keyed) .tm-grid__cell.tm-grid__cell--active:not(.tm-grid__cell--find-active) {
     outline: var(--focus-ring-width) solid var(--tm-grid-overlay-ink, Highlight);
     outline-offset: calc(-1 * var(--focus-ring-width));
   }

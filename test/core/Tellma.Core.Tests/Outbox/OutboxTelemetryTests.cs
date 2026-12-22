@@ -18,7 +18,8 @@ namespace Tellma.Core.Tests.Outbox
 {
     /// <summary>
     ///     The outbox's instruments: the emails enqueued counted by their request's source, which is
-    ///     one of a closed set; the emails settled counted by state; and the wait of each one sent.
+    ///     one of a closed set, and none for a call refused before it enlists anything; the emails
+    ///     settled counted by state; and the wait of each one sent.
     /// </summary>
     public sealed class OutboxTelemetryTests : IDisposable
     {
@@ -113,6 +114,32 @@ namespace Tellma.Core.Tests.Outbox
 
             Assert.Equal("requests", refused.ParamName);
             Assert.Contains("at 1", refused.Message, StringComparison.Ordinal);
+            Assert.Empty(enqueued.GetMeasurementSnapshot());
+        }
+
+        [Fact]
+        public async Task Emails_skipped_when_their_recipient_is_gone_are_refused_beside_others_or_with_attachments_before_anything_is_enlisted()
+        {
+            using MetricCollector<long> enqueued = Collector<long>(OutboxTelemetryNames.Enqueued);
+            var context = RequestContext.Tenantless(new GregorianCalendarSystem(), DateTimeOffset.UnixEpoch);
+            EmailOutbox outbox = new(_services, new FixedContextAccessor(context), Options.Create(new OutboxOptions()), new OutboxMetrics(Meters));
+            EmailEnqueueRequest other = Request(EmailEnqueueRequest.ApiSource);
+            EmailEnqueueRequest skipped = other with { SkipIfRecipientGone = true };
+            EmailMessage attached = skipped.Message with { Attachments = [new EmailAttachment("a.png", "image/png", new byte[4])] };
+
+            foreach (EmailEnqueueRequest[] requests in new EmailEnqueueRequest[][]
+            {
+                [skipped, other],
+                [other, skipped],
+                [skipped, skipped with { Message = attached }],
+                [skipped with { BlobAttachments = [new EmailBlobAttachment(OutgoingEmailAttachment.BlobKind, 7)] }],
+            })
+            {
+                ArgumentException refused = await Assert.ThrowsAsync<ArgumentException>(
+                    () => outbox.EnqueueAsync(Refusing.Of<IWriteHost>(), requests, TestContext.Current.CancellationToken));
+                Assert.Contains("a call of their own", refused.Message, StringComparison.Ordinal);
+            }
+
             Assert.Empty(enqueued.GetMeasurementSnapshot());
         }
 

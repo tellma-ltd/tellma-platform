@@ -24,8 +24,9 @@ import {
 // toward the inline end; a slash label's segments read in the page's
 // direction, the first at the inline start; and an expression stays left to
 // right in a right-to-left page, while its status line follows the page.
-// The content beside them keeps its own direction (§18 RTL): a name's
-// input in each language slot takes that language's direction, a number is
+// The content beside them keeps its own direction (§18 RTL), save a name's
+// input in each language slot, which takes the page's direction whatever its
+// language, as the product owner decided on 2026-12-19; a number is
 // set against the cell's physical right, and a filter's argument is
 // isolated in a <bdi>. Both projects run it, so each direction is checked
 // against its own.
@@ -164,9 +165,10 @@ test.describe('content direction', () => {
     await releaseUserWrites(page);
   });
 
-  test("a name's input in each language slot takes that language's direction", async ({
+  test("a name's input in each language slot takes the page's direction", async ({
     page,
     text,
+    lang,
   }) => {
     await settleSearch(page, 'customers', () => page.goto('/1/customers?order=Code'));
     const record = page.waitForResponse((response) =>
@@ -176,14 +178,15 @@ test.describe('content direction', () => {
     expect((await record).status()).toBe(200);
     await page.getByRole('button', { name: text.edit, exact: true }).click();
 
-    // Name is the English slot and Name2 the Arabic one, in either page direction.
+    // Name marks the English slot, Name1, and Name2 the Arabic one: both read in the page's direction.
+    const pageDirection = lang === 'ar' ? 'rtl' : 'ltr';
     const direction = (field: string): Promise<string> =>
       page
         .locator(`[data-tm-field="${field}"] input`)
         .evaluate((element) => getComputedStyle(element).direction);
     await expect(page.locator('[data-tm-field="Name2"] input')).toBeVisible();
-    expect(await direction('Name')).toBe('ltr');
-    expect(await direction('Name2')).toBe('rtl');
+    expect(await direction('Name')).toBe(pageDirection);
+    expect(await direction('Name2')).toBe(pageDirection);
     await page.getByRole('button', { name: text.cancel, exact: true }).click();
     await expect(page.getByRole('button', { name: text.edit, exact: true })).toBeVisible();
   });

@@ -77,7 +77,7 @@ const PAUSED_REASONS: ReadonlySet<string> = new Set(['OwnerInactive', 'Exhausted
           <span class="tm-schedule-details__cron" dir="ltr">{{ value }}</span>
         </ng-template>
         <ng-template tmFieldEdit let-field let-label="label">
-          <input tmInput class="tm-schedule-details__cron" dir="ltr" spellcheck="false" maxlength="128" [formField]="textField(field)" [attr.aria-label]="label" />
+          <input tmInput class="tm-input--boxed tm-schedule-details__cron" dir="ltr" spellcheck="false" maxlength="128" [formField]="textField(field)" [attr.aria-label]="label" />
         </ng-template>
       </tm-field>
       <tm-time-zone-field path="TimeZoneId" />

@@ -29,7 +29,7 @@ interface TmInviteResult {
   readonly id: TmId;
   /** `Invited`, `Reinvited` or `Active`; `null` when the row failed. */
   readonly status: string | null;
-  /** Why the row failed: a `Users.*` code, or the identity server's text. */
+  /** Why the row failed: a code such as `Users.SubjectMismatch` or `Unique`, or the identity server's text. */
   readonly error: string | null;
 }
 
@@ -51,8 +51,8 @@ type TmInviteOutcome = 'ok' | 'mixed' | 'invalid' | 'partial' | 'error';
 /** The results' texts by status, under `tm.admin.invite`. */
 const STATUS_KEYS: Readonly<Record<string, string>> = { Invited: 'invited', Reinvited: 'reinvited', Active: 'active' };
 
-/** A server error code, such as `Users.SubjectMismatch`. */
-const ERROR_CODE = /^[A-Z][A-Za-z0-9]*(\.[A-Z][A-Za-z0-9]*)+$/u;
+/** A server error code, such as `Users.SubjectMismatch`; `Unique` is the one without a dot. */
+const ERROR_CODE = /^(?:Unique|[A-Z][A-Za-z0-9]*(?:\.[A-Z][A-Za-z0-9]*)+)$/u;
 
 /**
  * The results an answer lists, by user.

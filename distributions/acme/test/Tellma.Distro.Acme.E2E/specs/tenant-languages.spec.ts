@@ -6,7 +6,7 @@
 import { type Locator, type Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { saveStepped, withPasskey } from '../support/admin';
+import { permissionCell, saveStepped, withPasskey } from '../support/admin';
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import { DETAILS } from '../support/details';
 import { storeLanguage } from '../support/shell';
@@ -220,25 +220,23 @@ test.describe("a tenant's content languages", () => {
     const roleName = `E2E drift ${Date.now()}`;
     await page.locator('[data-tm-field="Name"] input').first().fill(roleName);
     const permissions = page.locator('tm-role-permissions');
-    // Enter opens a cell's picker: the status column comes first.
-    await permissions
-      .locator('.tm-grid__row--placeholder')
-      .locator('[role="gridcell"]')
-      .nth(1)
-      .click();
+    // Enter opens a cell's picker.
+    await (
+      await permissionCell(permissions.locator('.tm-grid__row--placeholder'), 'resource')
+    ).click();
     await page.keyboard.press('Enter');
     await page
       .getByRole('option', { name: new RegExp(`^${words.customers}`, 'u') })
       .first()
       .click();
     const row = permissions.locator('[role="row"]').filter({ hasText: words.customers }).first();
-    await row.locator('[role="gridcell"]').nth(2).click();
+    await (await permissionCell(row, 'action')).click();
     await page.keyboard.press('Enter');
     await page
       .getByRole('option', { name: new RegExp(`^${words.read}`, 'u') })
       .first()
       .click();
-    await row.locator('[role="gridcell"]').nth(3).click();
+    await (await permissionCell(row, 'filter')).click();
     await page.keyboard.press('Enter');
     const editor = page.locator('[data-tm-popup] textarea.tm-expression-editor__input');
     await editor.fill(NAME2_FILTER);

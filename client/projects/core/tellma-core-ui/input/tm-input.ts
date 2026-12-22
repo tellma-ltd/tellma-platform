@@ -49,11 +49,12 @@ let nextUniqueId = 0;
  * below). Textareas are not grid cell editors (cells are single-line) and
  * never register with a cell host.
  *
- * Bidi: `dir="auto"` picks each field's base direction from its own content,
- * independent of page direction; alignment is inherited from the container
- * rather than pinned, so a standalone field follows that base direction while
- * a grid cell editor adopts the column's alignment — a number editor stays
- * right-aligned while editing, matching its committed value.
+ * Bidi: the field takes the app's direction, whatever the language of its
+ * content, so an Arabic value in an English form reads as the same value
+ * does in view mode, from the start edge, and an English value in an Arabic
+ * form likewise. Alignment is inherited from the container rather than
+ * pinned, so a grid cell editor adopts the column's alignment — a number
+ * editor stays right-aligned while editing, matching its committed value.
  *
  * @tmGroup form-control
  * @tmA11yNotes Native input/textarea semantics; aria-invalid/aria-required/
@@ -64,7 +65,6 @@ let nextUniqueId = 0;
   providers: [{ provide: TM_FORM_FIELD_CONTROL, useExisting: TmInput }],
   host: {
     class: 'tm-input',
-    dir: 'auto',
     '[id]': 'controlId()',
     '[class.tm-input--in-field]': '!!formField',
     '[class.tm-input--multiline]': 'isTextarea',

@@ -22,6 +22,22 @@ namespace Tellma.Core.Data.Batches
         public SaveHandle Save<TEntity>(IReadOnlyList<TEntity> rows, ConcurrencyMode concurrency = ConcurrencyMode.Check)
             where TEntity : class
         {
+            return Save(rows, concurrency, skipIfGone: null);
+        }
+
+        /// <summary>
+        ///     Appends a save that may leave new rows out: one whose reference through
+        ///     <paramref name="skipIfGone" /> names a row that no longer exists when the statement runs
+        ///     is not written, and its id is in the handle's <see cref="SaveHandle.Skipped" />.
+        /// </summary>
+        /// <typeparam name="TEntity">The root entity.</typeparam>
+        /// <param name="rows">The roots; none carries a child when rows may be left out.</param>
+        /// <param name="concurrency">Whether an update's stamp is compared.</param>
+        /// <param name="skipIfGone">The root's foreign-key member that decides; null writes every row.</param>
+        /// <returns>The save's handle.</returns>
+        internal SaveHandle Save<TEntity>(IReadOnlyList<TEntity> rows, ConcurrencyMode concurrency, string? skipIfGone)
+            where TEntity : class
+        {
             ArgumentNullException.ThrowIfNull(rows);
             EnsureComposing();
             if (!Enum.IsDefined(concurrency))
@@ -39,15 +55,21 @@ namespace Tellma.Core.Data.Batches
             // save, so its table is declared among the writes but needs no authority.
             SavePlan plan = _executor.Saves.Plan(typeof(TEntity));
             CheckAuthority(plan.Aggregate);
+            ReferenceMetadata? reference = skipIfGone is null ? null : plan.SkippingReference(skipIfGone);
             int userId = Connection.UserId
                 ?? throw new InvalidOperationException("A save stamps the rows it writes with the current user, and the scope has none. Save in a scope that carries a user.");
 
             // --- The payload, sorted by table into new and existing rows ---
             var payload = SavePayload.Collect(plan, [.. rows.Cast<object>()], _executor.Allocator);
+            if (reference is not null && plan.Nodes.Skip(1).Any(node => payload[node] is { New.Count: > 0 } or { Existing.Count: > 0 }))
+            {
+                throw new ArgumentException($"A save that may leave {plan.Root.Entity.Name} rows out writes no child row, whose parent might be one of them.", nameof(rows));
+            }
 
             // --- The statement: its parameters bound in the plan's order, its names declared ---
             BatchResult<SaveReceipt> receipt = new();
             BatchResult<HashSet<long>> stamped = new();
+            BatchResult<IReadOnlySet<long>>? skipped = reference is null ? null : new();
             StatementDraft draft = Begin();
 
             // A tree's cycle fence and depth limit name the entity they refuse.
@@ -76,6 +98,12 @@ namespace Tellma.Core.Data.Batches
 
                 _ = draft.Scalar(concurrency == ConcurrencyMode.Override);
                 _ = draft.Scalar(userId);
+                if (reference is not null)
+                {
+                    // The rows declared below are the probe's only when nothing declared any before.
+                    bool probed = Probe is null && payload[plan.Root].New.Count > 0;
+                    _ = draft.PerAttempt(() => probed && FollowsNotCommitted);
+                }
 
                 saved = draft.Name(ReservedSqlNames.StatementNames.Saved);
                 created = draft.Name(ReservedSqlNames.StatementNames.New);
@@ -95,7 +123,7 @@ namespace Tellma.Core.Data.Batches
 
                 // A table above the threshold makes every data-modifying statement plan for its rows.
                 bool recompile = payload.LargestTable > _executor.Saves.LargeBatchThreshold;
-                string text = _executor.Saves.Text(plan, recompile, draft.Ordinal);
+                string text = _executor.Saves.Text(plan, recompile, draft.Ordinal, reference);
 
                 int ordinal = draft.Ordinal;
                 string entity = plan.Root.Entity.Name;
@@ -124,7 +152,19 @@ namespace Tellma.Core.Data.Batches
                     int childUpdated = set.GetInt32(1);
                     int deleted = set.GetInt32(2);
                     cursor.CountRows(stampedIds.Count + 1);
-                    cursor.Complete(receipt, new SaveReceipt(stamp, payload.Inserted, stampedIds.Count + childUpdated, deleted));
+
+                    // --- The new rows left out, when the save may leave some out ---
+                    int inserted = payload.Inserted;
+                    if (skipped is not null)
+                    {
+                        DbDataReader left = await cursor.NextAsync(ordinal, cancellationToken).ConfigureAwait(false);
+                        HashSet<long> skippedIds = await SaveEmitter.ReadIdsAsync(left, cancellationToken).ConfigureAwait(false);
+                        inserted -= skippedIds.Count;
+                        cursor.CountRows(skippedIds.Count);
+                        cursor.Complete(skipped, skippedIds);
+                    }
+
+                    cursor.Complete(receipt, new SaveReceipt(stamp, inserted, stampedIds.Count + childUpdated, deleted));
                     cursor.Complete(stamped, stampedIds);
                 });
             }
@@ -142,13 +182,14 @@ namespace Tellma.Core.Data.Batches
 
             // --- What the round trip needs: the inserted roots for the commit probe, one transaction, kept ids ---
             List<object> newRoots = payload[plan.Root].New;
+            LeftOutRows? leftOut = reference is null ? null : LeftOut(reference, newRoots);
             if (plan.Root.IsLong)
             {
-                DeclareInsertedRoots(plan.Root.Entity.Table, [.. newRoots.Select(row => PayloadRows.KeyOf(plan.Root.Entity, row))]);
+                DeclareInsertedRoots(plan.Root.Entity.Table, [.. newRoots.Select(row => PayloadRows.KeyOf(plan.Root.Entity, row))], leftOut);
             }
             else
             {
-                DeclareInsertedRoots(plan.Root.Entity.Table, [.. newRoots.Select(row => checked((int)PayloadRows.KeyOf(plan.Root.Entity, row)))]);
+                DeclareInsertedRoots(plan.Root.Entity.Table, [.. newRoots.Select(row => checked((int)PayloadRows.KeyOf(plan.Root.Entity, row)))], leftOut);
             }
 
             _holds.UnionWith(payload.Holds);
@@ -171,7 +212,7 @@ namespace Tellma.Core.Data.Batches
                 return Task.CompletedTask;
             });
 
-            return new SaveHandle(receipt, new SqlIdentifier(saved), new SqlIdentifier(created), new SqlIdentifier(touched), captures);
+            return new SaveHandle(receipt, new SqlIdentifier(saved), new SqlIdentifier(created), new SqlIdentifier(touched), captures) { Skipped = skipped };
         }
 
         /// <summary>
@@ -208,6 +249,19 @@ namespace Tellma.Core.Data.Batches
                     modifiedById?.Setter(row, userId);
                 }
             }
+        }
+
+        /// <summary>What the commit probe needs to know of a save that may leave new rows out.</summary>
+        /// <param name="reference">The reference that decides.</param>
+        /// <param name="rows">The new rows.</param>
+        /// <returns>The rows they reference.</returns>
+        private static LeftOutRows LeftOut(ReferenceMetadata reference, List<object> rows)
+        {
+            List<long> ids = [.. rows
+                .Select(reference.ForeignKey.Getter)
+                .Where(static id => id is not null)
+                .Select(static id => Convert.ToInt64(id, CultureInfo.InvariantCulture))];
+            return new LeftOutRows(reference.Target.Table, ids, reference.Target.Key.ClrType == typeof(long), AnyUnconditional: ids.Count < rows.Count);
         }
 
         /// <summary>A root's audit property, by name, when the entity has one.</summary>

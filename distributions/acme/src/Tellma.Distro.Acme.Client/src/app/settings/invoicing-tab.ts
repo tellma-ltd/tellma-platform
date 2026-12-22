@@ -8,7 +8,7 @@ import { TmServerText } from '@tellma/core';
 import { injectTmSettings, TmSettingField } from '@tellma/core/admin';
 import { TmDetailsKit } from '@tellma/core/details';
 
-// Acme's own body for the settings page's Invoicing tab (spec 0032 §7.5):
+// Acme's own body for the settings page's Invoicing section (spec 0032 §7.5):
 // the numbering keys in one card, then the next invoice number they make,
 // which follows the working copy as the user types, so the administrator
 // sees the effect of a prefix or a padding before saving it.
@@ -35,9 +35,9 @@ export function acmeNextInvoiceNumber(prefix: unknown, padding: unknown): string
 }
 
 /**
- * The Invoicing tab's body: the invoice prefix and padding, each a settings
+ * The Invoicing section's body: the invoice prefix and padding, each a settings
  * field that the page's modes and grants govern, and a line with the next
- * invoice number they make. The settings page loads it with the tab, in a
+ * invoice number they make. The settings page loads it with the section, in a
  * chunk of its own.
  */
 @Component({
@@ -51,6 +51,7 @@ export function acmeNextInvoiceNumber(prefix: unknown, padding: unknown): string
       margin: 0;
       color: var(--text-secondary);
       font-family: var(--font-ui);
+      font-size: var(--field-font-size);
     }
   `,
   template: `

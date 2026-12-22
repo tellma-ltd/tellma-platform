@@ -139,7 +139,7 @@ interface StoryInstant {
       <dt>Zones mismatch now</dt>
       <dd data-testid="i18n-zone-mismatch">{{ l10n.zoneMismatch() ? 'yes' : 'no' }}</dd>
       <dt>Zone label now</dt>
-      <dd data-testid="i18n-zone-label">{{ l10n.zoneLabel() || '—' }}</dd>
+      <dd data-testid="i18n-zone-label">{{ l10n.zoneLabel() || '–' }}</dd>
       <dt>Display zone name</dt>
       <dd data-testid="i18n-zone-name">{{ zoneName() }}</dd>
     </dl>

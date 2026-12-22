@@ -11,7 +11,7 @@ import { storyUrl } from '../support/story-map';
 /**
  * Browser battery for tmInput + tm-form-field (DoD 4/15): axe floor,
  * live-region mechanism, focus-ring, forced-colors, reduced-motion, and the
- * bidi dir="auto" behavior under both directions.
+ * fields' direction, the page's whatever their content, under both directions.
  */
 
 test.describe('axe floor (DoD 4)', () => {
@@ -175,19 +175,21 @@ test.describe('forced-colors + reduced-motion gates (DoD 15)', () => {
   });
 });
 
-test.describe('bidi dir="auto" (§7, DoD 15)', () => {
+// Spec 0002 §7 (DoD 15) had a field take its base direction from its own content; human testing
+// moved it to the page's, so a value reads the same in a form as it does in view mode.
+test.describe('bidi: a field takes the page direction', () => {
   for (const dir of ['ltr', 'rtl'] as const) {
-    test(`field base direction follows its own content in a ${dir} root`, async ({ page }) => {
+    test(`field base direction follows the ${dir} root, whatever its content`, async ({ page }) => {
       await page.goto(storyUrl('input', { dir }));
 
       const arabicFirst = page.getByTestId('input-bidi-ar');
       const englishFirst = page.getByTestId('input-bidi-en');
 
-      await expect(arabicFirst).toHaveAttribute('dir', 'auto');
-      // Computed direction resolves from the CONTENT's first strong
-      // character — independent of the page direction.
-      expect(await arabicFirst.evaluate((el) => getComputedStyle(el).direction)).toBe('rtl');
-      expect(await englishFirst.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+      // No direction of its own: both fields inherit the root's, whichever
+      // language their content starts with.
+      await expect(arabicFirst).not.toHaveAttribute('dir');
+      expect(await arabicFirst.evaluate((el) => getComputedStyle(el).direction)).toBe(dir);
+      expect(await englishFirst.evaluate((el) => getComputedStyle(el).direction)).toBe(dir);
     });
   }
 });

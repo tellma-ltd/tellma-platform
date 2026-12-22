@@ -176,7 +176,7 @@ export const TM_UI_STRINGS_EN: {
             readonly rowsDeleted: "{count, plural, one {1 row} other {# rows}} deleted{kept, plural, =0 {} other {; # can't be deleted}}";
             readonly rowsMoved: "{count, plural, one {1 row} other {# rows}} moved";
             readonly moveRejected: "Cannot move a row into its own subtree";
-            readonly editorCancelledRowRemoved: "Editing cancelled — the row was removed";
+            readonly editorCancelled: "Editing cancelled — the {removed, select, row {row} other {column}} was removed";
             readonly resolved: "{count, plural, one {1 label} other {# labels}} resolved{errors, plural, =0 {} one {, 1 not matched} other {, # not matched}}";
             readonly lazyLoadFailed: "Could not load child rows";
             readonly errorJump: "Error {index, number} of {count, number}";

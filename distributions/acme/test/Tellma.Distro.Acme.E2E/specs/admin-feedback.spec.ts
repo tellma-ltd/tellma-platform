@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { ACME_TENANTS, expect, test } from '../support/acme';
+import { permissionCell } from '../support/admin';
 import { DETAILS, firstRow, landed, openTenant } from '../support/details';
 import { shownFrame, watchFrame } from '../support/shell';
 
@@ -37,7 +38,7 @@ test.describe('admin feedback', () => {
 
     // --- F2 on a Filter cell, in view mode: its popup, read-only ---
     const permissions = page.locator('tm-role-permissions');
-    await permissions.locator('[role="row"]').nth(1).locator('[role="gridcell"]').nth(3).click();
+    await (await permissionCell(permissions.locator('[role="row"]').nth(1), 'filter')).click();
     await watchFrame(page, 'keydown', '[data-tm-popup]', { key: 'F2' });
     await page.keyboard.press('F2');
     frames['filter popup'] = await shownFrame(page, "the Filter cell's popup, the page's first");
@@ -57,14 +58,14 @@ test.describe('admin feedback', () => {
     await page.locator(DETAILS.cancel).click();
     await expect(page.locator(DETAILS.edit)).toBeVisible();
 
-    // --- A settings tab, from a click, once an earlier visit loaded its chunk ---
+    // --- A settings section, from a click, once an earlier visit loaded its chunk ---
     await page.goto(`/${ACME_TENANTS.sandbox}/settings/invoicing`);
     await expect(page.locator('.acme-invoicing-tab__preview')).toBeVisible();
-    await page.getByRole('tab').nth(0).click();
+    await page.locator('.tm-section-nav__link').nth(0).click();
     await expect(page.locator('.acme-invoicing-tab__preview')).toBeHidden();
     await watchFrame(page, 'click', '.acme-invoicing-tab__preview');
-    await page.getByRole('tab').nth(1).click();
-    frames['settings tab'] = await shownFrame(page, 'the Invoicing tab');
+    await page.locator('.tm-section-nav__link').nth(1).click();
+    frames['settings section'] = await shownFrame(page, 'the Invoicing section');
 
     test.info().annotations.push({ type: 'feedback frames', description: JSON.stringify(frames) });
     for (const [what, frame] of Object.entries(frames)) {

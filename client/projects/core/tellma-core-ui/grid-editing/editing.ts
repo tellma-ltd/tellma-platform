@@ -166,7 +166,7 @@ export interface ɵTmGridEditingHost<T> {
     fallback?: TmLabelResolution<unknown>,
   ): void;
   /** The cell whose popup pane shows read-only, or `null`; such a view has no session. */
-  readonly popupViewSignal: Signal<TmRowCol | null>;
+  readonly popupViewSignal: Signal<object | null>;
   /** Closes the read-only view and, when asked, returns focus to the active cell. */
   closePopupView(opts: { refocus: boolean }): void;
   /** Whether a node sits in a popup pane itself, not in an overlay nested inside it. */

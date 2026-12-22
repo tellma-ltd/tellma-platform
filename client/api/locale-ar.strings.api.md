@@ -121,7 +121,7 @@ export const TM_LOCALE_AR_STRINGS: {
             readonly rowsDeleted: "تم حذف {count, plural, zero {# صف} one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}{kept, plural, =0 {} one {؛ تعذر حذف صف واحد} two {؛ تعذر حذف صفين} few {؛ تعذر حذف # صفوف} many {؛ تعذر حذف # صفا} other {؛ تعذر حذف # صف}}";
             readonly rowsMoved: "تم نقل {count, plural, zero {# صف} one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}";
             readonly moveRejected: "يتعذر نقل الصف إلى داخل شجرته الفرعية";
-            readonly editorCancelledRowRemoved: "تم إلغاء التحرير — تمت إزالة الصف";
+            readonly editorCancelled: "تم إلغاء التحرير — تمت إزالة {removed, select, row {الصف} other {العمود}}";
             readonly resolved: "تمت مطابقة {count, plural, zero {# تسمية} one {تسمية واحدة} two {تسميتين} few {# تسميات} many {# تسمية} other {# تسمية}}{errors, plural, =0 {} one {، واحدة لم تتطابق} two {، اثنتان لم تتطابقا} few {، # لم تتطابق} many {، # لم تتطابق} other {، # لم تتطابق}}";
             readonly lazyLoadFailed: "تعذر تحميل الصفوف الفرعية";
             readonly errorJump: "الخطأ {index, number} من {count, number}";

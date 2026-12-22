@@ -54,5 +54,13 @@ namespace Tellma.Core.Abstractions.Jobs
         int? RequestedById,
         int? RunAsUserId,
         IJobEntity? Entity,
-        JobMessage? Label = null);
+        JobMessage? Label = null)
+    {
+        /// <summary>
+        ///     Whether no job is enqueued when the row <see cref="Entity" /> names does not exist by the
+        ///     time the statement runs, because the save before it left the row out; false by default,
+        ///     which fails the batch.
+        /// </summary>
+        internal bool SkipIfEntityGone { get; init; }
+    }
 }

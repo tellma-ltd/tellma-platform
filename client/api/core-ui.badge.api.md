@@ -34,6 +34,6 @@ export class TmCounter {
 export type TmCounterPlacement = 'inline' | 'overlay';
 
 // @public
-export type TmCounterTone = 'accent' | 'attention' | 'neutral';
+export type TmCounterTone = 'accent' | 'attention' | 'neutral' | 'subtle';
 
 ```

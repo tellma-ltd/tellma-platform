@@ -443,14 +443,18 @@ export class TmErrorPresenter {
     }
   }
 
-  /** The 400 dialog: the words, the server's items, the reference, and Close. */
+  /**
+   * The 400 dialog: the words, the server's items, the reference, and Close.
+   * A validation refusal shows no reference: the user corrects it from the
+   * items, and a trace id is for reporting a fault.
+   */
   async #badRequest(error: TmApiError, view: TmErrorView): Promise<void> {
     const raw = view.permission;
     await this.#injector.get(TmErrorDialog).show({
       title: untracked(view.title),
       message: untracked(view.message),
       items: untracked(view.items),
-      reference: view.traceId ?? undefined,
+      reference: error.kind === 'validation' ? undefined : (view.traceId ?? undefined),
       ...(raw === null ? {} : { details: [{ label: this.#l10n.ɵtext('tm.errors.details.permission')(), value: raw, code: true }] }),
     });
   }

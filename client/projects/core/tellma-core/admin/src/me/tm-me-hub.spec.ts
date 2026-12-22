@@ -383,7 +383,7 @@ describe('the My settings hub', () => {
       expect(document.querySelector('.tm-me-hub__scope')).toBeNull();
       await open('/17/me', 'Profile');
       await landed();
-      expect(document.querySelector('.tm-me-profile-layout__scope')?.textContent?.trim()).toBe('Applies in Acme Trading only.');
+      expect(document.querySelector('tm-me-profile-layout tm-scope-line')?.textContent?.trim()).toBe('Applies in Acme Trading only.');
     });
 
     it("publishes each section's page context: Language & region and Display in edit mode and never dirty", async () => {
@@ -420,6 +420,37 @@ describe('the My settings hub', () => {
       expect(document.title).toBe('Profile · My settings · Acme');
       expect(callsSince(before)).toEqual([]);
       expect(await (await profile()).isEnabled('edit')).toBe(true);
+    });
+
+    it('shows neither an Active badge nor an Actions menu, which a profile has no use for', async () => {
+      await start();
+      await open('/17/me', 'Profile');
+      await landed();
+      // The record's actions have loaded: their component stands in the toolbar.
+      await tmSettleUntil(() => document.querySelector('tm-me-hub tm-details-actions') !== null, 'the record actions load');
+      await tmSettle();
+      expect(document.querySelector('tm-me-hub .tm-details__actions')).toBeNull();
+      expect(document.querySelector('tm-me-hub .tm-details__badge')).toBeNull();
+    });
+
+    it("stands the scope line at the band's padding, with the card one gap under it", async () => {
+      await start({}, 2);
+      await open('/17/me', 'Profile');
+      await landed();
+      for (const { width, padding } of [
+        { width: 1280, padding: 14 },
+        { width: 412, padding: 10 },
+      ]) {
+        await page.viewport(width, 900);
+        await tmSettle();
+        const band = document.querySelector('tm-me-hub .tm-details__band')!;
+        // The tokens are not loaded here, so the test sets the band's padding, which they would give.
+        (band as HTMLElement).style.setProperty('--tm-details-band-padding', `${padding}px`);
+        const top = band.getBoundingClientRect().top;
+        const line = document.querySelector('tm-me-profile-layout tm-scope-line')!.getBoundingClientRect();
+        const card = document.querySelector('tm-me-profile-layout tm-details-card')!.getBoundingClientRect();
+        expect({ width, line: Math.abs(line.top - top - padding) <= 1, gap: Math.round(card.top - line.bottom) }).toEqual({ width, line: true, gap: 10 });
+      }
     });
 
     it('saves the eight members with the base stamp, and adopts the result as the me document', async () => {
@@ -733,6 +764,29 @@ describe('the My settings hub', () => {
       expect(navLinks().find((link) => link.current === 'page')?.name).toBe('Notifications');
       const contexts = TestBed.inject(TmPageContexts);
       expect([contexts.current()?.routeTemplate, (contexts.current()?.state() as { readonly category: string }).category]).toEqual(['/:t/me/notifications', 'notifications']);
+    });
+
+    it("says a change's save status in the header, with Try again after a failure, and takes no room for it over the cards", async () => {
+      await start();
+      rig.api.respond('notification-preferences/get', []);
+      rig.api.respond('notification-preferences/save', () => {
+        throw new TmApiError({ kind: 'server', status: 500 });
+      });
+      await open('/17/me/notifications', 'Notifications');
+      const line = (): HTMLElement => document.querySelector<HTMLElement>('tm-me-hub tm-page-header .tm-me-hub__status-line')!;
+      const cell = (): HTMLInputElement | undefined =>
+        [...document.querySelectorAll<HTMLInputElement>('.tm-notification-settings__grid input')].find((input) => !input.disabled);
+      await tmSettleUntil(() => cell() !== undefined, 'the switches render');
+      expect(line().textContent?.trim()).toBe('');
+      expect(document.querySelector('.tm-notification-settings__header')).toBeNull();
+
+      cell()!.click();
+      await tmSettleUntil(() => line().querySelector('button') !== null, 'the save fails');
+      expect(line().querySelector('[role="status"]')?.textContent?.trim()).toBe("Couldn't save your changes");
+      rig.api.respond('notification-preferences/save', (call: TmFakeApiCall) => call.body);
+      line().querySelector('button')!.click();
+      await tmSettleUntil(() => line().textContent?.trim() === 'All changes saved', 'the save succeeds');
+      expect(line().querySelector('button')).toBeNull();
     });
   });
 

@@ -93,9 +93,15 @@ package name from its one stylesheet):
   `styles/tm-description-list.css`, `styles/tm-drop-target.css`. A
   directive has no view of its own to carry styles, so its appearance ships
   as a global sheet; skipping these leaves buttons, text/number/search
-  inputs, description lists and drop targets unstyled. The
+  inputs, description lists and drop targets unstyled. A `tmInput` that no
+  `tm-form-field` draws a box around, such as one of several controls in a
+  labelled group, draws the same box itself with the class
+  `tm-input--boxed`. The
   authoritative list is `package.json`'s `"tellma".docs.globalStyles`, keyed
-  by the entry point that needs it.
+  by the entry point that needs it;
+- `styles/tm-link.css`, which puts every hyperlink on the theme (the link
+  ink at medium weight, underlined on hover) unless its component styles
+  it, so no link shows the browser's own blue.
 
 Icons draw from data, not from a font or a sprite. The library registers no
 icon names: register the ones the application uses once, importing each

@@ -66,8 +66,12 @@ namespace Tellma.Core.Jobs
         ///     The table of the rows whose <c>JobId</c> the statement sets, through each request's
         ///     <see cref="JobRequestList.OwnerId" />; null when no request names an owner.
         /// </param>
-        /// <returns>The new job ids in request order, once the batch executed and the statement ran.</returns>
-        public static BatchResult<IReadOnlyList<int>> Enqueue(DataBatch batch, IReadOnlyList<JobRequestList> requests, TableName? owners)
+        /// <param name="skipMissingOwners">
+        ///     Whether a request whose row does not exist enqueues nothing, because the save before the
+        ///     statement left the row out; false fails the batch on one.
+        /// </param>
+        /// <returns>The new job ids in request order, 0 for a request that enqueued nothing, once the batch executed and the statement ran.</returns>
+        public static BatchResult<IReadOnlyList<int>> Enqueue(DataBatch batch, IReadOnlyList<JobRequestList> requests, TableName? owners, bool skipMissingOwners = false)
         {
             ArgumentNullException.ThrowIfNull(batch);
             ArgumentNullException.ThrowIfNull(requests);
@@ -83,6 +87,15 @@ namespace Tellma.Core.Jobs
                 string affected = draft.Name(ReservedSqlNames.StatementNames.Affected);
                 string rows = draft.Table(requests);
 
+                // A row the save before it left out gets no job: its request takes no id, so neither
+                // the insert nor the owners' update sees it.
+                string present = skipMissingOwners && owners is not null
+                    ? $" WHERE [r].[OwnerId] IS NULL OR EXISTS (SELECT 1 FROM {owners.Delimited} AS [o] WHERE [o].[Id] = [r].[OwnerId])"
+                    : string.Empty;
+                string named = skipMissingOwners
+                    ? $"{rows} AS [r] INNER JOIN {jobIds} AS [i] ON [i].[Ordinal] = [r].[Ordinal] WHERE [r].[OwnerId] IS NOT NULL"
+                    : $"{rows} WHERE [OwnerId] IS NOT NULL";
+
                 // --- The text: ids from the sequence inside the statement, never from the allocator's buffer ---
                 // The insert and the owners' update commit together or not at all, so a batch whose
                 // statements autocommit is refused before either runs.
@@ -91,7 +104,7 @@ namespace Tellma.Core.Jobs
                     .Append(CultureInfo.InvariantCulture, $"DECLARE {first} sql_variant, {count} int = (SELECT COUNT(*) FROM {rows}), {affected} int;\n")
                     .Append(CultureInfo.InvariantCulture, $"DECLARE {jobIds} TABLE ([Ordinal] int NOT NULL PRIMARY KEY, [JobId] int NOT NULL);\n")
                     .Append(CultureInfo.InvariantCulture, $"IF {count} > 0 EXEC sys.sp_sequence_get_range @sequence_name = N'{JobsSequence}', @range_size = {count}, @range_first_value = {first} OUTPUT;\n")
-                    .Append(CultureInfo.InvariantCulture, $"INSERT INTO {jobIds} ([Ordinal], [JobId]) SELECT [r].[Ordinal], CAST({first} AS int) + [r].[Ordinal] FROM {rows} AS [r];\n")
+                    .Append(CultureInfo.InvariantCulture, $"INSERT INTO {jobIds} ([Ordinal], [JobId]) SELECT [r].[Ordinal], CAST({first} AS int) + [r].[Ordinal] FROM {rows} AS [r]{present};\n")
                     .Append(CultureInfo.InvariantCulture, $"INSERT INTO {Jobs.Delimited} ([Id], [HandlerKey], [LabelKey], [LabelArgumentsJson], [Status], [DueAt], [Attempts], [ArgumentsJson], [TraceParent], [ConfirmedKeys], [RunAsUserId], [RequestedById], [CreatedAt])\n")
                     .Append(CultureInfo.InvariantCulture, $"SELECT [i].[JobId], [r].[HandlerKey], [r].[LabelKey], [r].[LabelArgumentsJson], '{JobStatus.Pending}', COALESCE([r].[DueAt], SYSUTCDATETIME()), 0, [r].[ArgumentsJson], [r].[TraceParent], [r].[ConfirmedKeys], [r].[RunAsUserId], [r].[RequestedById], SYSUTCDATETIME()\n")
                     .Append(CultureInfo.InvariantCulture, $"FROM {rows} AS [r] INNER JOIN {jobIds} AS [i] ON [i].[Ordinal] = [r].[Ordinal];\n");
@@ -110,7 +123,7 @@ namespace Tellma.Core.Jobs
                         .Append(CultureInfo.InvariantCulture, $"INNER JOIN {jobIds} AS [i] ON [i].[Ordinal] = [r].[Ordinal]\n")
                         .Append(CultureInfo.InvariantCulture, $"WHERE [o].[JobId] IS NULL OR NOT EXISTS (SELECT 1 FROM {Jobs.Delimited} AS [a] WITH (READCOMMITTEDLOCK) WHERE [a].[Id] = [o].[JobId] AND [a].[Status] IN ({ActiveStatuses}));\n")
                         .Append(CultureInfo.InvariantCulture, $"SET {affected} = @@ROWCOUNT;\n")
-                        .Append(CultureInfo.InvariantCulture, $"IF {affected} <> (SELECT COUNT(*) FROM {rows} WHERE [OwnerId] IS NOT NULL) THROW {TellmaSqlErrors.Invariant}, N'{JobEnqueueCodes.OwnerUnavailable}', 1;\n");
+                        .Append(CultureInfo.InvariantCulture, $"IF {affected} <> (SELECT COUNT(*) FROM {named}) THROW {TellmaSqlErrors.Invariant}, N'{JobEnqueueCodes.OwnerUnavailable}', 1;\n");
                 }
 
                 _ = text.Append(CultureInfo.InvariantCulture, $"SELECT [Ordinal], [JobId] FROM {jobIds} ORDER BY [Ordinal];");
@@ -124,20 +137,22 @@ namespace Tellma.Core.Jobs
                 batch.Append(draft, text.ToString(), writes, idempotent: false, reader: async (cursor, cancellationToken) =>
                 {
                     DbDataReader set = await cursor.NextAsync(ordinal, cancellationToken).ConfigureAwait(false);
-                    List<int> ids = new(expected);
+                    int[] ids = new int[expected];
+                    int read = 0;
                     while (await set.ReadAsync(cancellationToken).ConfigureAwait(false))
                     {
-                        ids.Add(set.GetInt32(1));
+                        ids[set.GetInt32(0)] = set.GetInt32(1);
+                        read++;
                     }
 
-                    if (ids.Count != expected)
+                    if (read != expected && !skipMissingOwners)
                     {
                         throw new InvalidOperationException(string.Create(
                             CultureInfo.InvariantCulture,
-                            $"The enqueue statement at {ordinal} returned {ids.Count} job ids for {expected} requests."));
+                            $"The enqueue statement at {ordinal} returned {read} job ids for {expected} requests."));
                     }
 
-                    cursor.CountRows(ids.Count);
+                    cursor.CountRows(read);
                     cursor.Complete(result, ids);
                 });
                 return result;

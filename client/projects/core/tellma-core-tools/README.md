@@ -245,7 +245,7 @@ frozen row-end column, rows reaching the inline end, one rule per row, the filte
 the hover tint: 119.55 on the fixture's build; then to 120.5 for the search page's chunk-error
 view, a chunk of its own that does not load shown in the rows' place with Try again: the search
 entry point 31.45 to 31.99 KB, 120.11 on the fixture's build),
-`detailsRoute` (89.5, raised from 82.5 for the details page's drafts, state restoration and
+`detailsRoute` (90, raised from 82.5 for the details page's drafts, state restoration and
 child-row link, an estimate from the entry point's +2.34 KB; then for the stock admin pages, whose
 entry point shares the details code: 85.05 KB measured on Acme's build; then for paging through
 search results, the picker's Create and Edit page and the page context: 84.36 before on CI, 85.86
@@ -253,7 +253,8 @@ after on a local Release build of Acme, 86.49 with the admin pages; then to 87 w
 page's selection bar, whose new lazy chunks split the shared chunks further: 86.55 on Acme's build,
 86.78 with the stock users pages; then for the page hatch, the compact header and the page action
 bar's element: 88.83 on a local Release build of Acme; then for the record that follows its
-entity's shape and the one list URL: 89.17 on a local Release build of Acme), `echartsEngine` (200, raised from the 170 the platform's budgets set, pending the product owner's
+entity's shape and the one list URL: 89.17 on a local Release build of Acme; then for the
+human-testing fixes to the details page: 89.63 on the fixture's build), `echartsEngine` (200, raised from the 170 the platform's budgets set, pending the product owner's
 ruling: no build reached the engine until the coded reports' route joined the route table, and the
 first that did measured it at 199.83 KB),
 `workerShell` (warn 1,536), `corePrimaryFirstFrame` (56, raised from 55 for the stock admin

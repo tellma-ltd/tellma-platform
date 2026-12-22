@@ -48,6 +48,14 @@ export interface TmDetailsFieldRef {
   /** Focuses the control: opens its tab, expands its card, then focuses it. */
   focus(): void;
   /**
+   * Whether the field is on screen now, neither on another tab nor in a
+   * collapsed card: Edit focuses the first editable field that is. A field
+   * that omits it counts as shown.
+   *
+   * @returns Whether it is.
+   */
+  shown?(): boolean;
+  /**
    * The field's own wording of a server error, in place of the server's,
    * which the error summary lists; absent, or `null` for a code, keeps the
    * server's message.

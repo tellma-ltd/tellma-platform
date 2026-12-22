@@ -127,6 +127,18 @@ namespace Tellma.Core.Data.Batches
             return name;
         }
 
+        /// <summary>Binds a <c>bit</c> scalar parameter, <c>@tb{ordinal}_p{n}</c>, whose value is read anew on every attempt.</summary>
+        /// <param name="value">Reads the value for the attempt about to be sent.</param>
+        /// <returns>The parameter's name.</returns>
+        public string PerAttempt(Func<bool> value)
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            string name = ReservedSqlNames.Statement(Ordinal, ReservedSqlNames.StatementNames.Scalar(_scalars));
+            _parameters.Add(new AttemptParameter(name, value));
+            _scalars++;
+            return name;
+        }
+
         /// <summary>Binds rows of a table type as a table-valued parameter, <c>@tb{ordinal}_t{n}</c>.</summary>
         /// <typeparam name="TRow">The row type: a standalone table type or an entity with a table type.</typeparam>
         /// <param name="rows">The rows, enumerated anew each time the command is sent.</param>

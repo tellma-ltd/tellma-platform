@@ -1139,10 +1139,10 @@
     <value>It has {actual, number}, and the most allowed is {maximum, number}.</value>
   </data>
   <data name="Problem_validation" xml:space="preserve">
-    <value>Validation failed</value>
+    <value>{scope, select, records {Couldn’t complete this} other {Validation failed}}</value>
   </data>
   <data name="Problem_validation_Detail" xml:space="preserve">
-    <value>Correct the highlighted values and try again.</value>
+    <value>{scope, select, records {Nothing was changed.} other {Correct the highlighted values and try again.}}</value>
   </data>
   <data name="Problem_blob_rejected" xml:space="preserve">
     <value>The file was rejected</value>

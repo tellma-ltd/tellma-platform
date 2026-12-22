@@ -6,6 +6,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from '../support/acme';
+import { permissionCell } from '../support/admin';
 import { DETAILS, firstRow, landed, openTenant } from '../support/details';
 
 // The permissions editor's stable layout (spec 0032 §5.3, §14): the grid and
@@ -13,11 +14,15 @@ import { DETAILS, firstRow, landed, openTenant } from '../support/details';
 // Filter cell's popup, a save the server refuses with a 422 on a row's
 // filter, and Cancel back to the stored role. The popup takes no layout
 // space and a row's error shows on its status marker, so no row grows. The
-// flow runs on the sample Sales role. The server never sees the save: the
-// flow answers it with the 422 itself, so the role never changes. Each box
-// is read relative to the grid's top-start corner, so the error summary
-// above the layout may move the grid but never a row within it. The
-// pull-request tier runs it at 1440 px, the nightly tier at 390 px too.
+// status column is drawn only while some row is marked, so after the 422 a
+// row keeps its height and its place in the column, and on a narrow screen
+// it widens by that column. The flow runs on the sample Sales role. The
+// server never sees the save: the flow answers it with the 422 itself, so
+// the role never changes. Each box is read relative to the grid's top-start
+// corner, within its scrolled content, so the error summary above the
+// layout may move the grid, and a cell scrolled into view may scroll its
+// rows, but neither moves a row within it. The pull-request tier runs it at
+// 1440 px, the nightly tier at 390 px too.
 
 /** Each width, and whether the nightly tier alone runs it. */
 const WIDTHS = [
@@ -39,17 +44,47 @@ function isSave(url: URL): boolean {
  * The boxes of the grid and its rows, each relative to the grid's top-start corner.
  *
  * @param page - The page.
- * @returns One `x,y,width,height` line for the grid, then one per row, rounded to the pixel.
+ * @returns One `x,y,width,height` line for the grid, then one per row, rounded to the pixel, each row's as if
+ * its scrollers were at rest.
  */
 function gridBoxes(page: Page): Promise<string[]> {
   return page.locator('tm-role-permissions [role="grid"]').evaluate((grid) => {
     const origin = grid.getBoundingClientRect();
     return [grid, ...grid.querySelectorAll('[role="row"]')].map((element) => {
       const box = element.getBoundingClientRect();
-      return [box.x - origin.x, box.y - origin.y, box.width, box.height]
+      // A row's scroll offset: what each scroller from the row up to the grid has scrolled it by. A scroller's
+      // scrollLeft is negative right to left, so adding it undoes the scroll in either direction.
+      let [left, top] = [0, 0];
+      if (element !== grid) {
+        for (
+          let scroller = element.parentElement;
+          scroller !== null;
+          scroller = scroller.parentElement
+        ) {
+          left += scroller.scrollLeft;
+          top += scroller.scrollTop;
+          if (scroller === grid) {
+            break;
+          }
+        }
+      }
+      return [box.x - origin.x + left, box.y - origin.y + top, box.width, box.height]
         .map((value) => Math.round(value))
         .join(',');
     });
+  });
+}
+
+/**
+ * Each box's vertical extent, which a column that is drawn or dropped leaves alone.
+ *
+ * @param boxes - The boxes, as {@link gridBoxes} reads them.
+ * @returns One `y,height` line per box.
+ */
+function heights(boxes: readonly string[]): string[] {
+  return boxes.map((box) => {
+    const [, y, , height] = box.split(',');
+    return `${y ?? ''},${height ?? ''}`;
   });
 }
 
@@ -76,7 +111,7 @@ test.describe('role editor geometry', () => {
       expect(editing.slice(1, loaded.length), 'the rows after Edit').toEqual(loaded.slice(1));
 
       // --- Typing in the first row's Filter popup, then Escape ---
-      await rows.nth(1).locator('[role="gridcell"]').nth(3).click();
+      await (await permissionCell(rows.nth(1), 'filter')).click();
       await page.keyboard.press('F2');
       const editor = page.locator('[data-tm-popup] textarea.tm-expression-editor__input');
       await expect(editor).toBeFocused();
@@ -110,7 +145,8 @@ test.describe('role editor geometry', () => {
       await page.keyboard.type(' ');
       await page.locator(DETAILS.save).click();
       await expect(page.locator('tm-details-summary')).toBeVisible();
-      expect(await gridBoxes(page), 'after a 422').toEqual(editing);
+      // The marked row draws the status column, which may widen the rows, never move or grow them down.
+      expect(heights(await gridBoxes(page)), 'after a 422').toEqual(heights(editing));
 
       // --- Cancel, back to the stored role ---
       await page.context().unroute(isSave);

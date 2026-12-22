@@ -80,7 +80,7 @@ export interface TmMembershipWindowWords {
 export type TmWindowStart = 'now' | 'at';
 
 /** How the editor's Ends is chosen: a duration after the start, or a date and time. */
-export type TmWindowEnd = '1h' | '4h' | '8h' | '1d' | '1w' | 'custom';
+export type TmWindowEnd = '1h' | '4h' | '1d' | '1w' | 'custom';
 
 /** The editor's choices. */
 export interface TmWindowDraft {
@@ -92,7 +92,10 @@ export interface TmWindowDraft {
   readonly startsAt: string | null;
   /** How the end is chosen. */
   readonly end: TmWindowEnd;
-  /** The end's date and time, when it is chosen `custom`. */
+  /**
+   * The end's date and time, when it is chosen `custom`. With a duration, the
+   * stored end, which is written as it is while the duration still ends there.
+   */
   readonly endsAt: string | null;
 }
 
@@ -106,7 +109,6 @@ const HOUR = 60 * MINUTE;
 export const TM_WINDOW_DURATIONS: Readonly<Record<Exclude<TmWindowEnd, 'custom'>, number>> = {
   '1h': HOUR,
   '4h': 4 * HOUR,
-  '8h': 8 * HOUR,
   '1d': 24 * HOUR,
   '1w': 7 * 24 * HOUR,
 };
@@ -191,19 +193,27 @@ export function tmNextWindowBoundary(windows: Iterable<Partial<TmMembershipWindo
 
 /**
  * The editor's choices for a stored window: Permanent for one with no
- * bound, else Time-limited with both bounds as they are, the start `at`
- * its stored instant and the end `custom`, so reopening a window writes it
- * back unchanged. A Permanent window that turns Time-limited starts Now and
- * lasts an hour.
+ * bound, else Time-limited with the start `at` its stored instant and the
+ * end the duration that separates the two bounds when it is one the editor
+ * offers, else `custom`. Either way the draft keeps the stored end, so
+ * reopening a window writes it back unchanged: a duration counts from the
+ * stored start, not from the reopening. A Permanent window that turns Time-limited starts Now
+ * and lasts an hour.
  *
  * @param window - The stored window.
  * @returns The choices.
  */
 export function tmWindowDraft(window: TmMembershipWindowValue): TmWindowDraft {
   const limited = window.startsAt !== null || window.endsAt !== null;
-  return limited
-    ? { limited, start: 'at', startsAt: window.startsAt, end: 'custom', endsAt: window.endsAt }
-    : { limited, start: 'now', startsAt: null, end: '1h', endsAt: null };
+  if (!limited) {
+    return { limited, start: 'now', startsAt: null, end: '1h', endsAt: null };
+  }
+  // The duration a window chosen as "4 hours" was written with: the end exactly that long after the start.
+  const start = ɵtmReadInstant(window.startsAt);
+  const end = ɵtmReadInstant(window.endsAt);
+  const span = start === null || end === null ? null : end - start;
+  const duration = (Object.keys(TM_WINDOW_DURATIONS) as Exclude<TmWindowEnd, 'custom'>[]).find((key) => TM_WINDOW_DURATIONS[key] === span);
+  return { limited, start: 'at', startsAt: window.startsAt, end: duration ?? 'custom', endsAt: window.endsAt };
 }
 
 /**
@@ -211,7 +221,8 @@ export function tmWindowDraft(window: TmMembershipWindowValue): TmWindowDraft {
  * bounds `null`; Now writes the commit instant cut to the minute; a
  * duration writes the start plus that duration, counted from the commit
  * instant when the start is unbounded; `at` and Custom write their date and
- * time. A computed instant is written in the display zone with its offset.
+ * time. A computed instant is written in the display zone with its offset,
+ * unless it is the end the choices hold already, which keeps its own text.
  *
  * @param draft - The choices.
  * @param now - The commit instant, in epoch milliseconds.
@@ -234,5 +245,7 @@ export function tmWindowWrites(draft: TmWindowDraft, now: number, timeZone: stri
     return { startsAt, endsAt: draft.endsAt };
   }
   const from = draft.start === 'now' ? minute : (ɵtmReadInstant(draft.startsAt) ?? minute);
-  return { startsAt, endsAt: ɵtmFormatOffsetInstant(from + TM_WINDOW_DURATIONS[draft.end], timeZone) };
+  const to = from + TM_WINDOW_DURATIONS[draft.end];
+  // The same instant in other text would count as a change of the record.
+  return { startsAt, endsAt: ɵtmReadInstant(draft.endsAt) === to ? draft.endsAt : ɵtmFormatOffsetInstant(to, timeZone) };
 }

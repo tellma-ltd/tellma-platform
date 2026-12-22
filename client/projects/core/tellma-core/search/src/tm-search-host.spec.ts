@@ -1246,7 +1246,7 @@ describe('TmSearchHost', () => {
       expect(await page.getSearchPlaceholder()).toBe('Search');
       expect(input.getAttribute('aria-label')).toBe('Search');
       expect(input.getAttribute('type')).toBe('search');
-      expect(input.getAttribute('dir')).toBe('auto');
+      expect(input.hasAttribute('dir')).toBe(false);
       expect(input.maxLength).toBe(200);
       // The description reads the page's title, then how to move through the results.
       const [title, hint] = input.getAttribute('aria-describedby')!.split(' ');

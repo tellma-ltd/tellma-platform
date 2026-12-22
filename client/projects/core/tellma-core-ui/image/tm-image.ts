@@ -146,7 +146,7 @@ interface FittingSession {
           [boxHeight]="height()"
           [initialFit]="session.initialFit"
           (fitCommitted)="onFitCommitted($event)"
-          (done)="onFitDone()"
+          (done)="onFitDone($event)"
         />
       }
     } @else {
@@ -157,7 +157,7 @@ interface FittingSession {
               [src]="preview()!.url"
               [alt]="alt()"
               draggable="false"
-              [style.width.px]="previewWidth()"
+              [style.width.%]="previewWidth()"
               [style.transform]="previewTransform()"
             />
           </div>
@@ -281,7 +281,10 @@ export class TmImage {
   readonly alt = input.required<string>();
   /** Box shape; `circle` clips via border-radius. */
   readonly shape = input<'rect' | 'circle'>('rect');
-  /** CSS px of the box — fixed for the component's lifetime. */
+  /**
+   * CSS px of the box — fixed for the component's lifetime. Where a page's
+   * style draws the box narrower at the same ratio, the crop follows it.
+   */
   readonly width = input.required<number>();
   /** CSS px of the box — fixed for the component's lifetime. */
   readonly height = input.required<number>();
@@ -405,21 +408,20 @@ export class TmImage {
       (this.editSrc() !== undefined && !this.deleted() && this.status() === 'ready'),
   );
 
-  /** The local preview rendered cropped per its fit — pure CSS transform. */
+  /**
+   * The local preview rendered cropped per its fit — pure CSS transform. In
+   * percent of the box, so the crop holds in a box drawn narrower than
+   * `width`.
+   */
   protected readonly previewWidth = computed(() => {
     const preview = this.preview();
-    return preview === null ? 0 : preview.width * this.previewScale(preview);
+    return preview === null ? 0 : 100 / preview.fit.rect.width;
   });
   /** Pan of the preview `img` so the fit rect's origin lands on the box. */
   protected readonly previewTransform = computed(() => {
-    const preview = this.preview();
-    if (preview === null) {
-      return '';
-    }
-    const scale = this.previewScale(preview);
-    return `translate(${-preview.fit.rect.x * preview.width * scale}px, ${
-      -preview.fit.rect.y * preview.height * scale
-    }px)`;
+    const rect = this.preview()?.fit.rect;
+    // In percent of the image's own drawn size.
+    return rect === undefined ? '' : `translate(${-100 * rect.x}%, ${-100 * rect.y}%)`;
   });
 
   constructor() {
@@ -743,17 +745,23 @@ export class TmImage {
     this.imageChange.emit({ blob: session?.pickedBlob ?? null, fit });
   }
 
-  /** Closes the fit pane, keeping a picked file as the local preview. */
-  protected onFitDone(): void {
+  /**
+   * Closes the fit pane, keeping a picked file as the local preview, cropped
+   * by the fit the pane showed. The remembered fit cannot stand for it: the
+   * edit the pane committed can come back as a new `src` (a host that
+   * uploads each fit, as the details editor does), and a new `src` forgets
+   * the fit.
+   *
+   * @param fit - The fit the pane showed when Done was pressed.
+   */
+  protected onFitDone(fit: TmImageFit): void {
     const session = untracked(this.fitting);
     if (session === null) {
       return;
     }
     this.fitting.set(null);
+    this.lastCommittedFit = fit;
     if (session.pickedBlob !== null) {
-      const fit =
-        this.lastCommittedFit ??
-        tmCoverFit(session.width, session.height, untracked(this.width), untracked(this.height));
       this.discardPreview();
       this.preview.set({
         url: session.url,
@@ -780,10 +788,6 @@ export class TmImage {
   }
 
   // ---- internals ----
-
-  private previewScale(preview: LocalPreview): number {
-    return untracked(this.width) / (preview.fit.rect.width * preview.width);
-  }
 
   private discardPreview(): void {
     const preview = untracked(this.preview);

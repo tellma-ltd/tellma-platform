@@ -95,6 +95,39 @@ describe('tm-multi-select', () => {
       expect(host.emissions).toEqual([[4], [2, 4], [1, 2, 4]]);
     });
 
+    it('the active row draws the same ring whether it is selected or not', async () => {
+      const { fixture, select } = await setup(Host);
+      // The tokens are not loaded here: the ring's and the marker's, each of its own colour.
+      const root = document.documentElement.style;
+      const tokens = {
+        '--focus-ring-width': '2px',
+        '--focus-ring-color': 'rgb(1, 2, 3)',
+        '--accent': 'rgb(4, 5, 6)',
+      };
+      for (const [name, value] of Object.entries(tokens)) {
+        root.setProperty(name, value);
+      }
+      try {
+        const ring = (): string => {
+          const row = document.querySelector('.tm-option__row[data-active="true"]')!;
+          return getComputedStyle(row).boxShadow;
+        };
+        await select.toggle('Sale');
+        await settle(fixture);
+        expect(activeText()).toBe('Sale');
+        const selected = ring();
+        await select.toggle('Sale');
+        await settle(fixture);
+        expect(activeText()).toBe('Sale');
+        expect(ring()).toContain('rgb(1, 2, 3)');
+        expect(selected).toBe(ring());
+      } finally {
+        for (const name of Object.keys(tokens)) {
+          root.removeProperty(name);
+        }
+      }
+    });
+
     it('a click toggles and keeps the panel open; a second click deselects', async () => {
       const { fixture, select } = await setup(Host);
       const host = fixture.componentInstance;

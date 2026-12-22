@@ -67,7 +67,7 @@ function isOwnSchedule(schedule: unknown): boolean {
 
 /**
  * The users' lazy part: the grid's columns and order, the tiles, the state
- * as a badge, and Invite, Issue credentials and Preferences, each shown to
+ * as a badge, the picker's email line, and Invite, Issue credentials and Preferences, each shown to
  * the users it applies to.
  */
 export const tmUsersPart: TmEntityDeclaration = tmEntity('core.User', {
@@ -78,6 +78,8 @@ export const tmUsersPart: TmEntityDeclaration = tmEntity('core.User', {
   tile: { image: 'Image', title: 'Name', subtitle: 'Email', topEnd: 'Kind', badge: 'State' },
   // The state shows as a badge in every grid and tile.
   badges: { State: TM_USER_STATE_TONES },
+  // A picker row's second line is the email, which tells people of the same name apart.
+  picker: { description: ['Email'] },
   actions: [
     {
       name: 'invite',

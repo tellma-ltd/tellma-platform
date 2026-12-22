@@ -142,6 +142,8 @@ export interface TestHarness {
   readonly writer: FakeWriter;
   /** Reconciles after an EXTERNAL rows change (the component-layer effect). */
   externalChange(next: readonly TestRow[]): void;
+  /** Reconciles after the column set changed (the component-layer effect). */
+  columnChange(next: readonly TestColumnSpec[]): void;
 }
 
 /** Options of {@link makeEngine}. */
@@ -176,7 +178,7 @@ export function makeEngine(
   const engineOptions: TmGridEngineOptions<TestRow> = {
     rows: () => rows(),
     rowId: (row) => row.id,
-    columns: () => columns,
+    columns: () => columns(),
     editable: () => editable(),
     canAddRows: () => canAddRows(),
     locale: () => options.locale ?? 'en',
@@ -194,10 +196,11 @@ export function makeEngine(
       onWarn: (warning) => warnings.push(warning),
     },
   };
-  const columns = makeColumns(
-    options.columns ?? [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+  const columns = signal(
+    makeColumns(options.columns ?? [{ key: 'a' }, { key: 'b' }, { key: 'c' }]),
   );
   const engine = new TmGridEngine<TestRow>(engineOptions);
+  engine.reconcileColumns(); // the component layer's first run, which only takes the columns in
   return {
     engine,
     rows,
@@ -211,6 +214,10 @@ export function makeEngine(
     externalChange: (next) => {
       rows.set(next);
       engine.reconcile();
+    },
+    columnChange: (next) => {
+      columns.set(makeColumns(next));
+      engine.reconcileColumns();
     },
   };
 }

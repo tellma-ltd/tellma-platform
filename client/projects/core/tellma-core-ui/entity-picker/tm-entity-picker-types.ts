@@ -90,6 +90,12 @@ export type TmEntityPickerPage =
       /** The modal title; defaults to a localized per-page-kind title. */
       title?: string;
       /**
+       * An extra CSS class on the modal's panel, as `TmModalConfig.panelClass`
+       * takes it: `tm-modal-panel--flush` drops the body's padding, for a
+       * page that runs its content to the modal's edges.
+       */
+      panelClass?: string;
+      /**
        * Anything the page needs to know about where it was opened from —
        * which entity a page shared by many entities serves, say. The picker
        * never reads it: it reaches the page untouched as
