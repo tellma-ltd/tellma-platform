@@ -16,6 +16,7 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Api;
 using Tellma.Core.Crud.Details;
 using Tellma.Core.Crud.Save;
 using Tellma.Core.Data.Queries;
@@ -185,7 +186,7 @@ namespace Tellma.Core.Crud.Actions
         {
             try
             {
-                return json.Deserialize(type, TellmaJson.Options)
+                return json.Deserialize(type, LocalizedMembers.PayloadOptions)
                     ?? throw new BadRequestException($"The arguments of the action '{_descriptor.Name}' are null.");
             }
             catch (Exception failure) when (failure is JsonException or NotSupportedException or ArgumentException)

@@ -12,6 +12,7 @@ using System.Text.Json.Nodes;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Api;
 using Tellma.Core.Mcp.Confirmations;
 using Tellma.Core.Mcp.Rendering;
 
@@ -257,7 +258,7 @@ namespace Tellma.Core.Mcp.Tools
 
             try
             {
-                return element.Deserialize(type, TellmaJson.Options)
+                return element.Deserialize(type, LocalizedMembers.PayloadOptions)
                     ?? throw ToolArguments.Invalid(InputArgument, $"The action '{action.Name}' takes its arguments in input.");
             }
             catch (JsonException exception)

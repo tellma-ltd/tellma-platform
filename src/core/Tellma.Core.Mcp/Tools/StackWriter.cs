@@ -12,6 +12,7 @@ using System.Text.Json;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Entities;
+using Tellma.Core.Api;
 
 namespace Tellma.Core.Mcp.Tools
 {
@@ -130,7 +131,7 @@ namespace Tellma.Core.Mcp.Tools
                 string at = string.Create(CultureInfo.InvariantCulture, $"{path}[{index}]");
                 try
                 {
-                    records.Add(entities[index].Deserialize<TEntity>(TellmaJson.Options)
+                    records.Add(entities[index].Deserialize<TEntity>(LocalizedMembers.PayloadOptions)
                         ?? throw ToolArguments.Invalid(at, $"The record at '{at}' must be a JSON object."));
                 }
                 catch (JsonException exception)
