@@ -49,6 +49,13 @@ leaves the decision to the launch probe. To install them on such a machine, run 
    without a password, the script emits a `::warning::` that names the packages still missing,
    and carries on to the probe instead of failing.
 
+   Before the retry, `dpkg --configure -a` finishes whatever the stopped attempt left half installed;
+   without it apt refuses every later install. And when the first attempt's output shows packages
+   arriving, the mirrors are slow rather than out, so the retry may take 480 seconds instead of 150
+   and goes on from the packages already downloaded. An outage never shows that, so it still ends
+   after a little over five minutes. The longest case, mirrors that send packages and then stop,
+   ends after about eleven.
+
    `install-deps` starts with `apt-get update`, which fails as a whole when any one source cannot
    be read, so a third-party repository on the runner image (`packages.microsoft.com`, for one,
    which has refused some cloud regions with 403 and "no longer signed") would otherwise block the
@@ -75,6 +82,7 @@ leaves the decision to the launch probe. To install them on such a machine, run 
 | --- | --- | --- |
 | Reachable | Any | Dependencies installed, the browsers launch, the step passes. |
 | Reachable, but a third-party source fails | Any | That source's file is set aside with a warning, the retry installs the dependencies, the step passes. |
+| Reachable but slow | Any | The first attempt is stopped, the retry gets the longer limit and installs the dependencies, the step passes. |
 | Unreachable | All present (only fonts or other optional packages missing) | A warning on the run's summary page; the browsers launch; the step passes. |
 | Unreachable | A shared library missing | The launch probe fails with Playwright's list of missing libraries; the step fails. |
 | Any | Nothing missing | apt is skipped; the browsers launch; the step passes. |

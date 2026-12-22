@@ -18,10 +18,15 @@ set -euo pipefail
 # A healthy `install-deps` takes seconds on a hosted runner. When the mirrors' host names stop
 # resolving, apt waits about 20 seconds on each lookup and one run takes eight minutes or more
 # before it gives up, so each attempt is cut short and only one retry is made: enough to ride out
-# a blip, and bounded at a little over five minutes when the outage lasts.
+# a blip, and bounded at a little over five minutes when the outage lasts. A mirror that answers
+# slowly is another matter: WebKit's packages are 140 MB, which can take longer than that limit. Once
+# an attempt has shown that packages do arrive, the next one gets the long limit.
 readonly deps_attempts=2
 readonly deps_attempt_timeout_seconds=150
+readonly deps_slow_attempt_timeout_seconds=480
 readonly deps_retry_delay_seconds=20
+# Finishing the packages that a stopped attempt left half installed takes seconds.
+readonly deps_repair_timeout_seconds=120
 # A headless launch and a screenshot of a blank page take a few seconds.
 readonly probe_timeout_seconds=120
 # Where the runner's extra apt sources live, and the suffix that sets one aside: apt reads only
@@ -59,6 +64,17 @@ is_ubuntu_source() {
   host=${host##*@}
   host=${host%%:*}
   [[ $host == ubuntu.com || $host == *.ubuntu.com ]]
+}
+
+# Succeeds when an attempt's output shows apt fetching or unpacking the packages themselves, which
+# it does only after it has announced their size: the mirrors work, however slowly. The lines of
+# `apt-get update` come before that announcement and prove nothing about the packages.
+packages_were_arriving() {
+  awk '
+    /^Need to get / { announced = 1 }
+    announced && /^(Get:[0-9]+ https?:|Selecting previously unselected package |Unpacking |Setting up )/ { arriving = 1 }
+    END { exit !arriving }
+  ' "$1"
 }
 
 # Prints the files in the extra apt sources folder that define a source URI, leaving out any file
@@ -181,14 +197,29 @@ if [[ $(uname -s) == Linux ]]; then
     else
       # Bounded retries, each attempt cut off by the root `timeout` above. Each attempt's output is
       # shown as it comes and kept, so a failed one can be read for the apt sources it could not
-      # reach.
+      # reach and for whether packages were arriving.
       attempts=$deps_attempts
+      attempt_timeout=$deps_attempt_timeout_seconds
       for ((attempt = 1; ; attempt++)); do
         echo "==> Installing the OS dependencies (attempt $attempt of $attempts)"
         attempt_log="$work_dir/install-deps-$attempt.log"
-        if "${as_root[@]}" timeout --kill-after=15 "$deps_attempt_timeout_seconds" "${cli[@]}" install-deps "${browsers[@]}" 2>&1 | tee "$attempt_log"; then
+        if "${as_root[@]}" timeout --kill-after=15 "$attempt_timeout" "${cli[@]}" install-deps "${browsers[@]}" 2>&1 | tee "$attempt_log"; then
           deps_status=installed
           break
+        fi
+
+        # A limit that falls while dpkg is unpacking leaves packages half installed, and apt then
+        # refuses to do anything until dpkg has finished them, so every retry would fail at once.
+        # With nothing to finish this does nothing. dpkg must not wait for an answer nobody can give.
+        if ((attempt < attempts)) && ! "${as_root[@]}" env DEBIAN_FRONTEND=noninteractive \
+          timeout --kill-after=15 "$deps_repair_timeout_seconds" dpkg --configure -a </dev/null; then
+          echo "::warning title=Playwright OS dependencies::dpkg could not finish the packages that attempt $attempt left half installed, so the retry may fail for that reason."
+        fi
+
+        # Packages were arriving, so the mirrors are slow rather than out: the next attempt gets the
+        # long limit. It goes on from the packages already downloaded, which apt keeps.
+        if packages_were_arriving "$attempt_log"; then
+          attempt_timeout=$deps_slow_attempt_timeout_seconds
         fi
 
         # `install-deps` runs `apt-get update` first, and one unreachable source fails the whole
@@ -235,7 +266,7 @@ if [[ $(uname -s) == Linux ]]; then
           deps_status=unavailable
           break
         fi
-        echo "Attempt $attempt failed; retrying in ${deps_retry_delay_seconds}s."
+        echo "Attempt $attempt failed; retrying in ${deps_retry_delay_seconds}s, for at most ${attempt_timeout}s."
         sleep "$deps_retry_delay_seconds"
       done
 
