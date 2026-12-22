@@ -124,6 +124,12 @@ namespace Tellma.Core.Tests.Crud.Writes
             Assert.Equal(passed, _action.Token.IsCancellationRequested);
             Assert.Equal((CancellationToken.None, CancellationToken.None), (_action.MethodToken, _data.Token));
             Assert.False(_action.Expired(new OperationCanceledException()));
+
+            // --- The method may still call another system, and stays uncancelled ---
+            _action.Detach();
+            _action.Resume();
+            _clock.Advance(Limit * 10);
+            Assert.Equal((CancellationToken.None, CancellationToken.None), (_action.MethodToken, _data.Token));
         }
 
         [Fact]

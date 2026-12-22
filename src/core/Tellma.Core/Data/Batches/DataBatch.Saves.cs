@@ -98,6 +98,12 @@ namespace Tellma.Core.Data.Batches
 
                 _ = draft.Scalar(concurrency == ConcurrencyMode.Override);
                 _ = draft.Scalar(userId);
+                if (reference is not null)
+                {
+                    // The rows declared below are the probe's only when nothing declared any before.
+                    bool probed = Probe is null && payload[plan.Root].New.Count > 0;
+                    _ = draft.PerAttempt(() => probed && FollowsNotCommitted);
+                }
 
                 saved = draft.Name(ReservedSqlNames.StatementNames.Saved);
                 created = draft.Name(ReservedSqlNames.StatementNames.New);
@@ -176,13 +182,14 @@ namespace Tellma.Core.Data.Batches
 
             // --- What the round trip needs: the inserted roots for the commit probe, one transaction, kept ids ---
             List<object> newRoots = payload[plan.Root].New;
+            LeftOutRows? leftOut = reference is null ? null : LeftOut(reference, newRoots);
             if (plan.Root.IsLong)
             {
-                DeclareInsertedRoots(plan.Root.Entity.Table, [.. newRoots.Select(row => PayloadRows.KeyOf(plan.Root.Entity, row))], partial: reference is not null);
+                DeclareInsertedRoots(plan.Root.Entity.Table, [.. newRoots.Select(row => PayloadRows.KeyOf(plan.Root.Entity, row))], leftOut);
             }
             else
             {
-                DeclareInsertedRoots(plan.Root.Entity.Table, [.. newRoots.Select(row => checked((int)PayloadRows.KeyOf(plan.Root.Entity, row)))], partial: reference is not null);
+                DeclareInsertedRoots(plan.Root.Entity.Table, [.. newRoots.Select(row => checked((int)PayloadRows.KeyOf(plan.Root.Entity, row)))], leftOut);
             }
 
             _holds.UnionWith(payload.Holds);
@@ -242,6 +249,19 @@ namespace Tellma.Core.Data.Batches
                     modifiedById?.Setter(row, userId);
                 }
             }
+        }
+
+        /// <summary>What the commit probe needs to know of a save that may leave new rows out.</summary>
+        /// <param name="reference">The reference that decides.</param>
+        /// <param name="rows">The new rows.</param>
+        /// <returns>The rows they reference.</returns>
+        private static LeftOutRows LeftOut(ReferenceMetadata reference, List<object> rows)
+        {
+            List<long> ids = [.. rows
+                .Select(reference.ForeignKey.Getter)
+                .Where(static id => id is not null)
+                .Select(static id => Convert.ToInt64(id, CultureInfo.InvariantCulture))];
+            return new LeftOutRows(reference.Target.Table, ids, reference.Target.Key.ClrType == typeof(long), AnyUnconditional: ids.Count < rows.Count);
         }
 
         /// <summary>A root's audit property, by name, when the entity has one.</summary>

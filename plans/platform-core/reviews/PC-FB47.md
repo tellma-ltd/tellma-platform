@@ -25,7 +25,8 @@ off showed it. The email's row is therefore left out, with its job, when its rec
 - The save statement checks each new row's reference once under `REPEATABLEREAD`, writes the rows whose
   reference exists and returns the ids it left out. The plain save's text is unchanged.
 - The job statement allows for a missing owner row only when asked.
-- A commit probe over such a save answers unknown, not "not committed", when it finds no row.
+- A commit probe that finds no row of such a save asks whether a recipient still exists. If one does,
+  the batch did not commit and runs again; if all are gone, the outcome is unknown (R1-1).
 
 **A user deactivated while the identity server answers.** The hint's `IsActive` is the write-back's.
 
@@ -104,4 +105,140 @@ code `Unique` (its pattern asked for a dotted code).
 
 ### Findings
 
+Reviewed `9faa8ddf..a5ece785f` by reading; no build or test was run. The branch has no CI evidence yet:
+its only run (51021290578) was skipped. **0 blocking, 2 major, 2 minor.**
+
+**R1-1 (major). One lost connection or command timeout now loses an invite's whole write-back, where it used to be re-run.**
+`src/core/Tellma.Core/Data/Batches/CommitProbe.cs:111`, reached from `DataBatch.Saves.cs:181, 185` and
+`DataExecutor.cs` (`case RetryAction.Probe`).
+- The welcome email's save is the only statement of an invite's persist that declares rows to probe, and
+  it is now always `partial`. A probe that finds none of the rows answers `Unknown`, not `NotCommitted`.
+- Error -2 (the command timeout), 10053, 10054, 64 and 233 are `Ambiguous` (`DataErrors.AmbiguousNumbers`).
+  The write-back is not idempotent, so each of them goes to the probe.
+- Scenario: the identity server invites 200 users and answers. The connection drops, or one row stays
+  locked past `CommandTimeout`, before the persist commits. Before this change the probe said
+  `NotCommitted` and the executor sent the batch again (spec 0012 §6.5). Now the first such failure ends
+  the invite as `DependencyUnavailableException("database")`. No user is recorded, and inviting again
+  sends the mail again. Nobody needs to have been deleted.
+- This works against #122, which exists to keep what Identity already did, and it leaves most of
+  `WriteBackTimeout` unused. The notes state the probe's new answer but not this consequence.
+- Fix: let the probe tell the two cases apart. Pass it the new rows' references too. When no row is
+  found but at least one reference is null or still names a row, the batch did not commit: ids are never
+  reused, so that recipient existed at the time and its email would have been written. Answer
+  `NotCommitted` then, and `Unknown` only when every reference is gone. Read the referenced table
+  without a locking hint, or the probe waits on the lock that caused the timeout.
+- Tests: an invite whose connection is killed before the commit is re-run and commits once; the same
+  with every recipient deleted answers unknown.
+
+**R1-2 (major). The test of the server's limit passes without the limit ever firing.**
+`test/core/Tellma.Core.IntegrationTests/Users/UserIdentityActionTests.cs:443-477`.
+- The test sets `CommandTimeout` to 1 s, `WriteBackTimeout` to 3 s and `RetryAttempts` to 100, and says
+  "only the limit ends them". By R1-1 the first timeout, at about 1 s, goes to the probe, finds no
+  email, answers `Unknown` and ends the action. That is the same
+  `DependencyUnavailableException("database")` with nothing written, so every assertion holds.
+- Remove the clock (`ActionCancellation.Resume`) and the test should still pass. This is by reading the
+  retry rules; running it with the limit at one hour would settle it.
+- So no test against a real database covers the bounded finish. The unit test
+  `A_finish_past_the_servers_limit_…` covers it over a scripted batch only.
+- Fix: after R1-1, also assert that `ActionWriteBackExpired` was logged once, or that the inner
+  exception is an `OperationCanceledException`.
+
+**R1-3 (minor). A row the write-back skipped can still be answered `Invited`, with a membership hint.**
+`src/core/Tellma.Core/Users/UserService.Invite.cs:258-267`.
+- The `SELECT` works out again why a row was not written, rather than reading whether it was. Under
+  read-committed snapshot the two statements see different moments.
+- Scenario: Bob is answered subject S, which Ann holds. The `UPDATE` starts, sees Ann and will skip Bob,
+  then waits on another target's locked row. Ann is deleted and that commits. The `UPDATE` finishes. The
+  `SELECT` finds Bob present, not different and not taken, so `WrittenUser.Error` is null. Bob is
+  answered `Invited` and S is hinted, though his `Subject` is still null.
+- That is #69's second race again through another door, and the ruling asks the write-back to identify
+  every id it did not update. The window is normally tiny, but a lock wait widens it. The next invite
+  repairs it, hence minor.
+- Fix: a written row always holds the subject it was answered. Count a row whose answered subject is not
+  null and whose stored one is null as taken:
+  `OR (o.[Subject] IS NOT NULL AND u.[Id] IS NOT NULL AND u.[Subject] IS NULL)` in `[Taken]`. No round
+  trip is added. Spec 0018 §3.3 prints the same SQL, so it needs the same line.
+
+**R1-4 (minor). `BeginExternalOperation()` can throw after the action committed.**
+`src/core/Tellma.Core/Crud/Actions/ActionCancellation.cs:103-111`.
+- `Detach` checks `_own.IsCancellationRequested` before `_committed`. When the limit passes while the
+  sent persist is still running, the persist commits and the token stays cancelled.
+- Scenario: a method calls one system, awaits `PersistAsync()`, then calls
+  `BeginExternalOperation()` for a second one. It gets an `OperationCanceledException`, and a
+  value-returning action is answered `committed-result-lost`. The class comment and the property's docs
+  say nothing cancels what follows the commit. No action in the tree does this today.
+- Fix: test `_committed` first when `_detached` is set, and extend
+  `Nothing_cancels_what_follows_the_commit_…` with a `Detach()` after the commit.
+
+**A request cancelled while a chunk is with the identity server.** Yes: it leaves mail sent and nothing
+recorded for that chunk. A chunk is up to 1,000 users, so this is usually the whole invite.
+- `IdentityServerClient` passes the request's token to the call, and only earlier chunks are answered as
+  a prefix. With no earlier chunk the cancellation is raised and nothing is written.
+- The identity server stops at the user it is on, but by design still queues the mail of the users it
+  had finished (`InvitationService.InviteAsync`, its `finally`).
+- The owner's ruling on #122 settles it as accepted behaviour. It starts the protection once Identity
+  "has done its work and answered", and asks for repeat mail to be documented. Spec 0018 §3.3
+  (*Cancellation*) names this case, "when the call is cut before its answer arrives". The code matches.
+  Letting an in-flight chunk ignore the request would be a new decision; the notes already ask it.
+
+**Checked, with no finding:**
+- **The two settled points.** Keeping `issue-credentials` out creates no defect: it follows the request
+  throughout and deletes its new client on a failed persist. The 30 s default creates none by itself.
+- **`ActionCancellation`.** `Detach` disposes the link outside the gate, which waits for a running
+  callback, so it cannot deadlock. If the request is cancelled in between, the remote call gets a token
+  that is already cancelled and sends nothing. The rounds wait for every task before the run is
+  disposed, and the scope's token is given back. Nothing here observes the host stopping: a finish still
+  running at the shutdown timeout is lost, as any request is.
+- **Actions that never call it.** The run's token is cancelled with the request's, the scope's token is
+  never touched and no clock starts. One difference: a cancellation may name the run's token, not the
+  request's. No code in `src/core` compares it. The one-round-trip path is unchanged.
+- **The skipping save.** The reference is decided once and held to the commit; the insert, the saved
+  set, the job statement and the commit effects all follow it. The plain save's text is unchanged.
+- **Scope.** The new reads touch only the action's own target ids, in the tenant's own database, after
+  the authorised update.
+- **Duplicates and deactivation.** Subjects compare in binary on both sides. The deactivation reads
+  subjects after its update holds the rows, so both orders against an issue are right.
+- **The race tests** commit the other write between the load and the persist, so they stage the race
+  and, by reading, fail without the fix. The exception is R1-2.
+- **A per-user failure** (gone, different or taken) loses no other user's write-back.
+- **Repository rules.** No checkpoint ids or `plans/` paths in code, and no spec named in XML or TSDoc
+  comments. The commit message lists the tests run, and they cover the touched code.
+
 ### Responses
+
+**R1-1: fixed.**
+- The probe now also gets the new rows' references (`LeftOutRows`). When it finds no email, it answers
+  `NotCommitted` if an email has no recipient or a recipient still exists, else `Unknown`. The second
+  read is a statement of its own after the first, with no locking hint. In one statement the two reads
+  would share a snapshot, and a recipient deleted while the probe waited would still look present.
+- **A second hole, found while fixing.** The server may still be running the first attempt when the
+  probe answers `NotCommitted`. A plain save is safe: if that attempt commits later, the re-run collides
+  with its primary key. A skipping save is not: if every recipient is deleted in between, neither attempt
+  writes an email, nothing collides and the batch commits twice. A re-run after such a verdict therefore
+  rolls back when it would write none of the probed rows (`Save.NothingProves`, seen by no caller), and
+  the second probe answers `Unknown`. When it writes at least one, that recipient existed for the first
+  attempt too, so a late commit collides.
+- **Tests**, on a real database, in `UserIdentityActionTests.LostConnection.cs` with `PersistFault`:
+  the session ended before the commit (nobody deleted, one deleted while Identity answers, one deleted
+  between the attempts): runs again, one email each; the connection closed after the commit (nobody or
+  one deleted): one attempt, `committed-result-lost`; every recipient gone, committed or not: unknown,
+  one attempt; the late commit above. With the new rollback switched off, the last one fails because the
+  batch runs twice.
+
+**R1-2: fixed.** The test asserts that `ActionWriteBackExpired` was logged once. It allows five re-runs,
+so without the limit it ends in seconds rather than hours. **Proved locally:** with the limit pushed out
+by an hour the action still ended as an unavailable database, and the test failed on the missing log
+entry. The change was reverted.
+
+**R1-3: fixed** with the suggested line. A new test holds one target's row, lets the account's holder
+move to another account while the update waits, and checks the skipped user is `Unique`. Without the line
+it answers `Active`, as the finding says. The line for spec 0018 §3.3, after the second `OR EXISTS` of
+`[Taken]`:
+
+```sql
+           OR (o.[Subject] IS NOT NULL AND u.[Id] IS NOT NULL AND u.[Subject] IS NULL)
+```
+
+**R1-4: fixed** as suggested: once the action committed, `Detach` returns before it looks at the token.
+`Nothing_cancels_what_follows_the_commit_...` calls it after the commit, with and without an expired
+limit.

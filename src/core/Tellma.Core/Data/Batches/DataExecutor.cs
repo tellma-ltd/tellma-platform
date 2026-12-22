@@ -555,6 +555,7 @@ namespace Tellma.Core.Data.Batches
                         }
 
                         notCommitted = failure;
+                        batch.FollowsNotCommitted = true;
                         probedNow = true;
                         retryClass = DataMetrics.AmbiguousClass;
                         break;

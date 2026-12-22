@@ -94,6 +94,26 @@ namespace Tellma.Core.Data.Batches
         }
     }
 
+    /// <summary>A <c>bit</c> parameter whose value is read each time the command is sent.</summary>
+    /// <param name="name">The parameter name.</param>
+    /// <param name="value">Reads the value for the attempt about to be sent.</param>
+    internal sealed class AttemptParameter(string name, Func<bool> value)
+        : BatchParameter(name)
+    {
+        /// <inheritdoc />
+        public override SqlParameter Create()
+        {
+            return new SqlParameter(Name, SqlDbType.Bit) { Value = value() };
+        }
+
+        /// <inheritdoc />
+        public override bool BindsSame(BatchParameter other)
+        {
+            // The value moves between attempts, so only the same parameter binds the same value.
+            return ReferenceEquals(other, this);
+        }
+    }
+
     /// <summary>A table-valued parameter: rows of a table type, streamed through the binder on every attempt.</summary>
     /// <param name="name">The parameter name.</param>
     /// <param name="rows">The row list, by reference.</param>

@@ -7,6 +7,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using System.Globalization;
@@ -26,6 +27,7 @@ using Tellma.Core.Data;
 using Tellma.Core.Data.Ids;
 using Tellma.Core.IntegrationTests.Access;
 using Tellma.Testing.Support.Identity;
+using Tellma.Testing.Support.Logging;
 
 namespace Tellma.Core.IntegrationTests.Users
 {
@@ -35,14 +37,15 @@ namespace Tellma.Core.IntegrationTests.Users
     ///     decision, service credentials issued, rotated and revoked, refused when the account changed
     ///     while its client was created or deleted when a deactivation overtakes them, users deleted or
     ///     deactivated while the identity server answers their invitation, an account another user
-    ///     holds, an invite whose request is cancelled around the answer, an invite answered in part, a recomposed persist that calls the identity server once,
+    ///     holds, an invite whose request is cancelled around the answer or whose write-back loses its
+    ///     connection, an invite answered in part, a recomposed persist that calls the identity server once,
     ///     the welcome emails and the added users' notices committed with the invite's write-back, an unconfirmed warning that calls it never, the round-trip budgets of
     ///     the users' writes, no transaction open while the identity server is called, and a user delete
     ///     that takes the rows its keys cascade to.
     /// </summary>
     /// <param name="fixture">The two tenant databases and their composition.</param>
     [Trait("Category", "Integration")]
-    public sealed class UserIdentityActionTests(ConnectDatabase fixture) : IClassFixture<ConnectDatabase>, IAsyncLifetime
+    public sealed partial class UserIdentityActionTests(ConnectDatabase fixture) : IClassFixture<ConnectDatabase>, IAsyncLifetime
     {
         /// <summary>The scripted identity server the instance calls.</summary>
         private readonly ScriptedIdentityClient _identity = new();
@@ -227,6 +230,40 @@ namespace Tellma.Core.IntegrationTests.Users
             Assert.Equal((ValidationPath.Root, ValidationCodes.Unique), (error.Path, error.Code));
             Assert.Equal(nameof(User.Subject), error.Arguments["property"]);
             Assert.Null((await RowAsync(ada)).Subject);
+        }
+
+        [Fact]
+        public async Task An_account_its_holder_gives_up_while_the_write_back_waits_is_still_refused_to_the_user_it_left_unlinked()
+        {
+            (_, string admin) = await fixture.SeedAdministratorAsync("Ann");
+            int holder = await SeedNewAsync("Holder");
+            int bob = await SeedNewAsync("Bob");
+            int cal = await SeedNewAsync("Cal");
+            _ = await InviteAsync(admin, holder);
+            string held = (await RowAsync(holder)).Subject!;
+            _memberships.Clear();
+            await using SqlConnection other = new(fixture.ConnectionString(ConnectDatabase.TenantA));
+            await other.OpenAsync(Token);
+            await using var locking = (SqlTransaction)await other.BeginTransactionAsync(Token);
+            _identity.OnInvite = async (invitations, cancellation) =>
+            {
+                // The update sees the holder when it starts, then waits for Cal's row.
+                await using SqlCommand hold = new(Invariant($"UPDATE [core].[Users] SET [Name] = [Name] WHERE [Id] = {cal};"), other, locking);
+                _ = await hold.ExecuteNonQueryAsync(cancellation);
+                return [.. invitations.Select(invitation => new IdentityInvitationResult(
+                    invitation.Email, invitation.Email == Email(bob) ? held : ScriptedIdentityClient.SubjectOf(invitation.Email), InviteStatus.Active, null))];
+            };
+
+            Task<IReadOnlyList<InviteResult>> inviting = InviteAsync(admin, bob, cal);
+            await UntilBlockedByAsync(other, inviting);
+
+            await fixture.ExecuteAsync(ConnectDatabase.TenantA, Invariant($"UPDATE [core].[Users] SET [Subject] = N'{held}-moved' WHERE [Id] = {holder};"));
+            await locking.CommitAsync(Token);
+
+            // By the time the statement reads what it wrote, nobody holds the account: Bob does not either.
+            Assert.Equal([new InviteResult(bob, null, ValidationCodes.Unique), new InviteResult(cal, InviteStatus.Active, null)], await inviting);
+            Assert.Null((await RowAsync(bob)).Subject);
+            Assert.Equal([(ConnectDatabase.TenantA, ScriptedIdentityClient.SubjectOf(Email(cal)))], _memberships.Hints());
         }
 
         // --- A user another writer deletes or deactivates while the identity server answers ---
@@ -446,13 +483,17 @@ namespace Tellma.Core.IntegrationTests.Users
             int ada = await SeedNewAsync("Ada");
             UserRow before = await RowAsync(ada);
 
-            // The re-runs alone would last for hours: only the limit ends them.
-            await using ServiceProvider instance = fixture.CreateInstance(configure: services => Scripted(services.PostConfigure<DataOptions>(static options =>
-            {
-                options.CommandTimeout = TimeSpan.FromSeconds(1);
-                options.WriteBackTimeout = TimeSpan.FromSeconds(3);
-                options.RetryAttempts = 100;
-            })));
+            // The limit passes while the persist is still being sent again. Without it the attempts
+            // would run out some seconds later, which ends the action the same way but logs no expiry.
+            StateCapturingLoggerProvider logs = new();
+            await using ServiceProvider instance = fixture.CreateInstance(configure: services => Scripted(services
+                .AddSingleton<ILoggerProvider>(logs)
+                .PostConfigure<DataOptions>(static options =>
+                {
+                    options.CommandTimeout = TimeSpan.FromSeconds(1);
+                    options.WriteBackTimeout = TimeSpan.FromSeconds(3);
+                    options.RetryAttempts = 5;
+                })));
             await using SqlConnection other = new(fixture.ConnectionString(ConnectDatabase.TenantA));
             await other.OpenAsync(Token);
             await using var holding = (SqlTransaction)await other.BeginTransactionAsync(Token);
@@ -470,6 +511,7 @@ namespace Tellma.Core.IntegrationTests.Users
             await holding.RollbackAsync(Token);
 
             Assert.Equal("database", expired.Dependency);
+            _ = Assert.Single(logs.Entries, static entry => entry.EventId.Name == "ActionWriteBackExpired");
             Assert.Equal(before, await RowAsync(ada));
             Assert.Empty(_memberships.Records());
             Assert.Empty(await NoticesAsync(ada));

@@ -92,7 +92,7 @@ namespace Tellma.Core.Crud.Actions
         ///     Takes the run off the caller's cancellation, the method being about to call another
         ///     system. A second call stops the clock the finish after the first one started.
         /// </summary>
-        /// <exception cref="OperationCanceledException">The caller, or the limit after an earlier call, cancelled the action already: nothing may be called.</exception>
+        /// <exception cref="OperationCanceledException">The caller, or the limit after an earlier call, cancelled the action before it committed: nothing may be called.</exception>
         public void Detach()
         {
             // --- The caller's cancellation no longer reaches the run; waiting for one that is on its
@@ -100,6 +100,13 @@ namespace Tellma.Core.Crud.Actions
             _link.Dispose();
             lock (_gate)
             {
+                // The limit may have passed while the persist ran to its commit: a later call to
+                // another system is still the method's to make.
+                if (_committed && _detached)
+                {
+                    return;
+                }
+
                 if (_own.IsCancellationRequested)
                 {
                     throw new OperationCanceledException("The action was cancelled before it called another system.", _detached ? Token : _caller);

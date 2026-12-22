@@ -372,10 +372,12 @@ carries `OPTION (RECOMPILE)`. An enlisted save may name a foreign key of the roo
 whether a new row is written (the internal `EnlistSaveOptions.SkipIfGone`): the statement then checks
 each new row's reference once, holding the referenced row to the commit, writes only the rows whose
 reference still exists, and returns the ids it left out, so a row deleted by another writer costs its
-own dependants and not the whole batch. Such rows carry no child, and since the save may leave them
-all out, a commit probe that finds none of them answers unknown rather than not committed. A save
-needs its batch in one transaction. Once the batch ran, the
-rows carry the stamps the statement wrote and the new rows count as existing. The allocator meters
+own dependants and not the whole batch. Such rows carry no child. A commit probe that finds any of
+them proves the commit. One that finds none also reads the referenced rows (`LeftOutRows`): when one
+of them still exists, a commit would have written the row that names it, so the batch did not commit
+and runs again; when all are gone the outcome stays unknown. A re-run after such a verdict rolls back
+if it would write none of the rows, since nothing would then show that the attempt before it had
+committed after all. A save needs its batch in one transaction. Once the batch ran, the rows carry the stamps the statement wrote and the new rows count as existing. The allocator meters
 `tellma.data.ids.*`, the emitter `tellma.data.rows.saved` and `tellma.data.concurrency.conflicts`.
 
 A tree save (`[Tree]`) runs the tree statements after its root update, in the same statement:

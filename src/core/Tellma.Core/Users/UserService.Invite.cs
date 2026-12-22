@@ -242,7 +242,8 @@ namespace Tellma.Core.Users
             // agree; an action composes one write-back, so its batch declares the variable once. The
             // unique index on the subject still decides between this statement and a concurrent write.
             // The update links no subject the set repeats, so the reads after it still find each
-            // subject that was taken before it.
+            // subject that was taken before it. A row the update left out holds no account, whatever
+            // became of the one that held it since: a written row always holds the one answered.
             return batch.Sql(
                 $"""
                 DECLARE @inviteNow datetimeoffset(7) = SYSUTCDATETIME();
@@ -262,6 +263,7 @@ namespace Tellma.Core.Users
                     CASE WHEN u.[Subject] <> o.[Subject] THEN 1 ELSE 0 END AS [Differs],
                     CASE WHEN EXISTS (SELECT 1 FROM [core].[Users] AS x WHERE x.[Subject] = o.[Subject] AND x.[Id] <> o.[UserId])
                            OR EXISTS (SELECT 1 FROM {rows} AS x WHERE x.[Subject] = o.[Subject] AND x.[UserId] <> o.[UserId])
+                           OR (o.[Subject] IS NOT NULL AND u.[Id] IS NOT NULL AND u.[Subject] IS NULL)
                          THEN 1 ELSE 0 END AS [Taken]
                 FROM {rows} AS o LEFT JOIN [core].[Users] AS u ON u.[Id] = o.[UserId];
                 """,

@@ -41,6 +41,13 @@ namespace Tellma.Core.Data.Saves
         /// <summary>The collation every compared character column carries, so a case-only edit is a change.</summary>
         private const string Binary = " COLLATE " + DatabaseCollations.Binary;
 
+        /// <summary>
+        ///     The code a re-run is refused with when it would write none of the rows that prove
+        ///     whether the attempt before it committed. The executor then probes again and answers
+        ///     that the outcome is unknown, so the code reaches no caller.
+        /// </summary>
+        public const string NothingProvesCode = "Save.NothingProves";
+
         /// <summary>The text written so far.</summary>
         private readonly StringBuilder _text = new();
 
@@ -189,6 +196,13 @@ namespace Tellma.Core.Data.Saves
                 Line($"SELECT s.[Id] FROM {Tvp(root.NewTable)} AS s");
                 Line($"WHERE s.{reference} IS NULL OR EXISTS (SELECT 1 FROM {_skipping.Target.Table.Delimited} AS r WITH (REPEATABLEREAD) WHERE r.[Id] = s.{reference})");
                 Statement($"UNION SELECT [Id] FROM {Tvp(root.ExistingTable)}");
+
+                // A re-run after a not-committed verdict commits only if it writes at least one new
+                // row. That row's reference exists now, so it existed for the first attempt too: had
+                // that one committed since, it wrote the same row, and this insert collides with it.
+                // A re-run that writes none could follow a commit unseen, so it is rolled back.
+                Line($"IF {Scalar(2)} = 1 AND NOT EXISTS (SELECT 1 FROM {Tvp(root.NewTable)} AS s JOIN {saved} AS v ON v.[Id] = s.[Id])");
+                Line($"    THROW {TellmaSqlErrors.Invariant.ToString(CultureInfo.InvariantCulture)}, N'{NothingProvesCode}', 1;");
             }
 
             WriteGuard(root);

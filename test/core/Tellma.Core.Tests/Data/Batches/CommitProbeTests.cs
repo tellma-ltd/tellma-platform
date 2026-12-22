@@ -12,7 +12,8 @@ using Tellma.Core.Data.Batches;
 namespace Tellma.Core.Tests.Data.Batches
 {
     /// <summary>
-    ///     The commit probe: its verdicts, its one autocommit statement over the distinct ids, how it
+    ///     The commit probe: its verdicts, its autocommit statement over the distinct ids and the one
+    ///     over the rows they reference, how it
     ///     recognises the re-run's collision with the probed rows' primary key, and which of its own
     ///     failures it runs again after.
     /// </summary>
@@ -39,12 +40,41 @@ namespace Tellma.Core.Tests.Data.Batches
         }
 
         [Theory]
-        [InlineData(3, 3, CommitVerdict.Committed)]
-        [InlineData(1, 3, CommitVerdict.Committed)]
-        [InlineData(0, 3, CommitVerdict.Unknown)]
-        public void Of_a_batch_that_may_leave_rows_out_any_row_is_a_commit_and_none_proves_nothing(long found, int expected, CommitVerdict verdict)
+        [InlineData(3, true, CommitVerdict.Committed)]
+        [InlineData(1, false, CommitVerdict.Committed)]
+        [InlineData(0, true, CommitVerdict.NotCommitted)]
+        [InlineData(0, false, CommitVerdict.Unknown)]
+        public void Of_a_batch_that_may_leave_rows_out_any_row_is_a_commit_and_none_is_unknown_unless_one_was_certain(long found, bool anyCertain, CommitVerdict verdict)
         {
-            Assert.Equal(verdict, CommitProbe.Verdict(found, expected, partial: true));
+            Assert.Equal(verdict, CommitProbe.PartialVerdict(found, anyCertain));
+        }
+
+        [Fact]
+        public void A_batch_that_may_leave_every_row_out_is_also_probed_for_the_rows_it_references_after_its_own()
+        {
+            TableName users = new("core", "Users");
+            var probe = CommitProbe.ForIds(Jobs, [5, 7], _harness.Executor.Binder, new LeftOutRows(users, [3, 3, 4], IsLong: false, AnyUnconditional: false));
+
+            // --- A statement of its own, after the locking one, and with no locking hint ---
+            Assert.True(probe.Partial);
+            Assert.Equal(
+                """
+                SELECT COUNT_BIG(*) FROM [core].[Jobs] WITH (READCOMMITTEDLOCK, FORCESEEK) WHERE [Id] IN (SELECT [Id] FROM @tb0_t0);
+                SELECT CASE WHEN EXISTS (SELECT 1 FROM [core].[Users] WHERE [Id] IN (SELECT [Id] FROM @tb0_t1)) THEN 1 ELSE 0 END;
+                """.ReplaceLineEndings("\n"),
+                probe.Text);
+            SqlParameter references = probe.References!();
+            Assert.Equal(("@tb0_t1", probe.Parameter().TypeName), (references.ParameterName, references.TypeName));
+
+            // --- A key of the other width binds the other id list ---
+            var big = CommitProbe.ForIds(Jobs, [5], _harness.Executor.Binder, new LeftOutRows(users, [3], IsLong: true, AnyUnconditional: false));
+            Assert.NotEqual(references.TypeName, big.References!().TypeName);
+
+            // --- A row that references none is always written, so the first statement answers alone ---
+            var certain = CommitProbe.ForIds(Jobs, [5, 7], _harness.Executor.Binder, new LeftOutRows(users, [3], IsLong: false, AnyUnconditional: true));
+            Assert.True(certain.Partial);
+            Assert.Null(certain.References);
+            Assert.DoesNotContain("[core].[Users]", certain.Text, StringComparison.Ordinal);
         }
 
         [Fact]

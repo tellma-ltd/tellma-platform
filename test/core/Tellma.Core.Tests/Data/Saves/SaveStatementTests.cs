@@ -388,12 +388,21 @@ namespace Tellma.Core.Tests.Data.Saves
                 SELECT s.[Id] FROM @tb0_t0 AS s
                 WHERE s.[LabelId] IS NULL OR EXISTS (SELECT 1 FROM [core].[Blobs] AS r WITH (REPEATABLEREAD) WHERE r.[Id] = s.[LabelId])
                 UNION SELECT [Id] FROM @tb0_t1;
+                IF @tb0_p2 = 1 AND NOT EXISTS (SELECT 1 FROM @tb0_t0 AS s JOIN @tb0_saved AS v ON v.[Id] = s.[Id])
+                    THROW 50422, N'Save.NothingProves', 1;
                 """.ReplaceLineEndings("\n"),
                 statement.Text,
                 StringComparison.Ordinal);
             Assert.Contains("FROM @tb0_t0 AS s JOIN @tb0_saved AS v ON v.[Id] = s.[Id];", statement.Text, StringComparison.Ordinal);
             Assert.EndsWith("SELECT s.[Id] FROM @tb0_t0 AS s WHERE NOT EXISTS (SELECT 1 FROM @tb0_saved AS v WHERE v.[Id] = s.[Id]);\n", statement.Text, StringComparison.Ordinal);
             Assert.True(batch.Probe!.Partial);
+            Assert.NotNull(batch.Probe.References);
+
+            // --- A re-run after a not-committed verdict must write one of the rows the probe looks for ---
+            BatchParameter mustProve = statement.Parameters.Single(static parameter => parameter.Name == "@tb0_p2");
+            Assert.Equal((SqlDbType.Bit, false), (mustProve.Create().SqlDbType, mustProve.Create().Value));
+            batch.FollowsNotCommitted = true;
+            Assert.Equal(true, mustProve.Create().Value);
 
             // --- The round trip: no stamped root, the receipt row, then the row left out ---
             using DataTable stamped = new();
@@ -414,6 +423,19 @@ namespace Tellma.Core.Tests.Data.Saves
 
             Assert.Equal([gone.Id], handle.Skipped!.Value);
             Assert.Equal(1, handle.Receipt.Value.Inserted);
+        }
+
+        [Fact]
+        public void A_save_whose_rows_are_not_the_probe_s_never_has_to_write_one_on_a_re_run()
+        {
+            DataBatch batch = _harness.Batch(BatchPurpose.Persist);
+            batch.DeclareInsertedRoots(new TableName("core", "Jobs"), [1]);
+            _ = batch.Save([new Crate { Id = 5, Name = "a", LabelId = 5 }], ConcurrencyMode.Override, nameof(Crate.LabelId));
+
+            batch.FollowsNotCommitted = true;
+
+            Assert.False(batch.Probe!.Partial);
+            Assert.Equal(false, Assert.Single(batch.Statements).Parameters.Single(static parameter => parameter.Name == "@tb0_p2").Create().Value);
         }
 
         [Fact]
