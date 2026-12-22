@@ -11,13 +11,14 @@ using Tellma.Core.AspNetCore.Routing;
 
 namespace Tellma.Core.AspNetCore.Limits
 {
-    // Spec 0016 §8.2: the policies, their partitions and the one chain an endpoint takes. ASP.NET
-    // Core applies one limiter per endpoint, so every policy an endpoint's metadata names is chained
-    // into one, in a fixed order: the route's own policy first (so a request queued there holds no
-    // tenant permit), then tellma-user, then tellma-tenant. Wherever tellma-user runs, an implied
-    // per-account cap across tenants runs just ahead of it: tellma-user and tellma-tenant are keyed by
-    // the route's tenant id before membership is known, so without it one account walking tenant ids
-    // would get a fresh bucket, and fresh partitions, per id.
+    // Spec 0016 §8.2: the policies, their partitions and the two chains an endpoint takes. The limits
+    // that need no tenant run ahead of it, in the framework's limiter: the client address's, the
+    // telemetry rate, and on every tenant endpoint an implied cap on one account's requests to all
+    // tenants together, which bounds an account that walks tenant ids. The others run inside the
+    // access guard, once the caller is known to be a member of a tenant whose state serves the
+    // request: the route's own policy first (so a request queued there holds no tenant permit), then
+    // tellma-user, then tellma-tenant. An agent's tool call takes that same second chain for the
+    // action it runs, beside the tellma-mcp its endpoint charged.
 
     /// <summary>What a policy partitions its callers by.</summary>
     internal enum RatePartitionKind
@@ -35,6 +36,16 @@ namespace Tellma.Core.AspNetCore.Limits
         ClientAddress,
     }
 
+    /// <summary>When a policy's permit is taken.</summary>
+    internal enum RateStage
+    {
+        /// <summary>Ahead of the tenant, for every caller: the policy needs to know no tenant.</summary>
+        BeforeTenant,
+
+        /// <summary>Inside the tenant's access guard, for its members alone.</summary>
+        InTenant,
+    }
+
     /// <summary>One rate or concurrency policy: its name, its place in a chain and its partition.</summary>
     /// <param name="Name">The policy's name, one of <see cref="TellmaRatePolicies" />.</param>
     /// <param name="Order">Its place in a chain, lowest first.</param>
@@ -46,11 +57,16 @@ namespace Tellma.Core.AspNetCore.Limits
         /// <summary>Whether its partition names a tenant, so only a tenant route can take it.</summary>
         public bool NeedsTenant => Partition is RatePartitionKind.TenantSubject or RatePartitionKind.Tenant;
 
+        /// <summary>When its permit is taken. A route policy of a tenant's endpoint waits for the tenant even when its partition names none.</summary>
+        public RateStage Stage => Partition == RatePartitionKind.ClientAddress || Name is TellmaRatePolicies.Telemetry or RatePolicies.UserAcrossTenants
+            ? RateStage.BeforeTenant
+            : RateStage.InTenant;
+
         /// <summary>Whether it is a route's own policy rather than one the tenant groups stamp on every endpoint.</summary>
-        public bool IsRoutePolicy => Name is not (TellmaRatePolicies.User or TellmaRatePolicies.Tenant or RatePolicies.UserAcrossTenants);
+        public bool IsRoutePolicy => Name is not (TellmaRatePolicies.User or TellmaRatePolicies.Tenant or RatePolicies.UserAcrossTenants or RatePolicies.BlobsPerUser);
     }
 
-    /// <summary>The policies one endpoint chains, in order, and whether its report lane follows the priority.</summary>
+    /// <summary>The policies one endpoint chains in one stage, in order, and whether its report lane follows the priority.</summary>
     /// <param name="Policies">The policies, in chain order.</param>
     /// <param name="HonorsPriority">Whether <c>Tellma-Priority</c> chooses the report lane.</param>
     internal sealed record RateChainSpec(IReadOnlyList<RatePolicyDefinition> Policies, bool HonorsPriority)
@@ -67,12 +83,27 @@ namespace Tellma.Core.AspNetCore.Limits
     {
         /// <summary>
         ///     The name of the implied cap on one account's requests to every tenant together, which
-        ///     runs wherever <c>tellma-user</c> does and which no endpoint names.
+        ///     runs on every tenant endpoint and which no endpoint names.
         /// </summary>
         public const string UserAcrossTenants = "tellma-user-across-tenants";
 
-        /// <summary>The implied cap across tenants, ahead of the per-tenant user rate so a refusal there creates no per-tenant partition.</summary>
+        /// <summary>The implied cap across tenants, ahead of the tenant so a refusal there asks nothing of one and creates no per-tenant partition.</summary>
         public static readonly RatePolicyDefinition AcrossTenants = new(UserAcrossTenants, 9, RatePartitionKind.Subject, HasLanes: false, ReplacesUserAndTenant: false);
+
+        /// <summary>
+        ///     The name of the implied cap on one user's blob reads in a tenant, which runs wherever
+        ///     <see cref="TellmaRatePolicies.Blobs" /> does and which no endpoint names.
+        /// </summary>
+        public const string BlobsPerUser = "tellma-blobs-user";
+
+        /// <summary>The implied cap on a user's blob reads, ahead of the tenant's so a read waiting its user's turn holds no place of the tenant's.</summary>
+        public static readonly RatePolicyDefinition UsersBlobs = new(BlobsPerUser, 3, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: true);
+
+        /// <summary>The user's rate, as every tool call names it.</summary>
+        private static readonly RatePolicyAttribute ToolCallUser = new(TellmaRatePolicies.User);
+
+        /// <summary>The tenant's concurrency, as every tool call names it.</summary>
+        private static readonly RatePolicyAttribute ToolCallTenant = new(TellmaRatePolicies.Tenant);
 
         /// <summary>Every policy, by name.</summary>
         public static readonly IReadOnlyDictionary<string, RatePolicyDefinition> All = new RatePolicyDefinition[]
@@ -81,38 +112,62 @@ namespace Tellma.Core.AspNetCore.Limits
             new(TellmaRatePolicies.Anonymous, 0, RatePartitionKind.ClientAddress, HasLanes: false, ReplacesUserAndTenant: true),
             new(TellmaRatePolicies.Login, 0, RatePartitionKind.ClientAddress, HasLanes: false, ReplacesUserAndTenant: true),
             new(TellmaRatePolicies.Telemetry, 1, RatePartitionKind.Subject, HasLanes: false, ReplacesUserAndTenant: true),
+            // The agents' endpoint takes its own alone; a tool call then takes the user's and the tenant's (ForToolCall).
             new(TellmaRatePolicies.Mcp, 2, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: true),
-            new(TellmaRatePolicies.Blobs, 3, RatePartitionKind.Tenant, HasLanes: false, ReplacesUserAndTenant: true),
-            new(TellmaRatePolicies.Export, 4, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: false),
-            new(TellmaRatePolicies.Import, 5, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: false),
-            new(TellmaRatePolicies.Reports, 6, RatePartitionKind.TenantSubject, HasLanes: true, ReplacesUserAndTenant: false),
-            new(TellmaRatePolicies.TestNotifications, 7, RatePartitionKind.Subject, HasLanes: false, ReplacesUserAndTenant: false),
+            new(TellmaRatePolicies.Blobs, 4, RatePartitionKind.Tenant, HasLanes: false, ReplacesUserAndTenant: true),
+            new(TellmaRatePolicies.Export, 5, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: false),
+            new(TellmaRatePolicies.Import, 6, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: false),
+            new(TellmaRatePolicies.Reports, 7, RatePartitionKind.TenantSubject, HasLanes: true, ReplacesUserAndTenant: false),
+            new(TellmaRatePolicies.TestNotifications, 8, RatePartitionKind.Subject, HasLanes: false, ReplacesUserAndTenant: false),
 
             // --- Then the user's rate and the tenant's concurrency, the last permit taken ---
             new(TellmaRatePolicies.User, 10, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: false),
             new(TellmaRatePolicies.Tenant, 11, RatePartitionKind.Tenant, HasLanes: false, ReplacesUserAndTenant: false),
         }.ToDictionary(static policy => policy.Name, StringComparer.Ordinal);
 
-        /// <summary>Every policy the limiter runs: those an endpoint names, and the implied cap across tenants.</summary>
-        public static IEnumerable<RatePolicyDefinition> Running => All.Values.Append(AcrossTenants);
+        /// <summary>Every policy the limiter runs: those an endpoint names, and the two implied caps.</summary>
+        public static IEnumerable<RatePolicyDefinition> Running => [.. All.Values, AcrossTenants, UsersBlobs];
 
         /// <summary>
-        ///     The chain an endpoint's metadata selects: each policy it names once, the per-user and
-        ///     per-tenant ones dropped under a route policy that replaces them, the cap across tenants
-        ///     added wherever the per-user one stays, in chain order.
+        ///     The chain an endpoint's metadata selects in one stage: each policy it names once, the
+        ///     per-user and per-tenant ones dropped under a route policy that replaces them, the user's
+        ///     own cap added under the blobs' policy and the cap across tenants on every tenant
+        ///     endpoint, in chain order.
         /// </summary>
         /// <param name="metadata">The endpoint's metadata.</param>
-        /// <returns>The chain; <see cref="RateChainSpec.None" /> when the endpoint names no policy.</returns>
+        /// <param name="stage">The stage.</param>
+        /// <returns>The chain; <see cref="RateChainSpec.None" /> when no policy of the stage applies.</returns>
         /// <exception cref="InvalidOperationException">The metadata names a policy that does not exist, which the startup audit refuses.</exception>
-        public static RateChainSpec Resolve(EndpointMetadataCollection metadata)
+        public static RateChainSpec Resolve(EndpointMetadataCollection metadata, RateStage stage)
         {
             ArgumentNullException.ThrowIfNull(metadata);
-            IReadOnlyList<IRatePolicyMetadata> named = metadata.GetOrderedMetadata<IRatePolicyMetadata>();
-            if (named.Count == 0)
-            {
-                return RateChainSpec.None;
-            }
+            return Resolve(metadata.GetOrderedMetadata<IRatePolicyMetadata>(), metadata.GetMetadata<TenantEndpointMetadata>() is not null, stage);
+        }
 
+        /// <summary>
+        ///     The chain an agent's tool call takes inside its tenant, which is the one its work would
+        ///     take over the web surface: the policies of the action it runs, then the user's and the
+        ///     tenant's. An agent's report runs in the interactive lane, whatever headers its client sends.
+        /// </summary>
+        /// <param name="action">The policies the action declares; empty for a tool that runs none.</param>
+        /// <returns>The chain.</returns>
+        public static RateChainSpec ForToolCall(IReadOnlyList<IRatePolicyMetadata> action)
+        {
+            ArgumentNullException.ThrowIfNull(action);
+
+            // The endpoint already charged the cap across tenants and tellma-mcp, once each.
+            RateChainSpec chain = Resolve([.. action, ToolCallUser, ToolCallTenant], tenantEndpoint: false, RateStage.InTenant);
+            return chain with { HonorsPriority = false };
+        }
+
+        /// <summary>The chain a set of named policies makes in one stage.</summary>
+        /// <param name="named">The policies named.</param>
+        /// <param name="tenantEndpoint">Whether an endpoint of a tenant names them, which brings the cap across tenants.</param>
+        /// <param name="stage">The stage.</param>
+        /// <returns>The chain; <see cref="RateChainSpec.None" /> when no policy of the stage applies.</returns>
+        /// <exception cref="InvalidOperationException">A policy named does not exist.</exception>
+        private static RateChainSpec Resolve(IReadOnlyList<IRatePolicyMetadata> named, bool tenantEndpoint, RateStage stage)
+        {
             // --- Each named policy once; a priority is honored where any metadata of the report policy honors it ---
             Dictionary<string, RatePolicyDefinition> policies = new(StringComparer.Ordinal);
             bool honorsPriority = false;
@@ -131,13 +186,20 @@ namespace Tellma.Core.AspNetCore.Limits
                 _ = policies.Remove(TellmaRatePolicies.Tenant);
             }
 
-            // --- The per-tenant user rate brings the account's cap across tenants with it ---
-            if (policies.ContainsKey(TellmaRatePolicies.User))
+            // --- The blobs' policy brings the caller's own allowance of the tenant's reads ---
+            if (policies.ContainsKey(TellmaRatePolicies.Blobs))
+            {
+                policies[BlobsPerUser] = UsersBlobs;
+            }
+
+            // --- Every endpoint of a tenant brings the account's cap across tenants, whatever it names ---
+            if (tenantEndpoint)
             {
                 policies[UserAcrossTenants] = AcrossTenants;
             }
 
-            return new RateChainSpec([.. policies.Values.OrderBy(static policy => policy.Order)], honorsPriority);
+            RatePolicyDefinition[] staged = [.. policies.Values.Where(policy => policy.Stage == stage).OrderBy(static policy => policy.Order)];
+            return staged.Length == 0 ? RateChainSpec.None : new RateChainSpec(staged, honorsPriority && staged.Any(static policy => policy.HasLanes));
         }
 
         /// <summary>
@@ -175,10 +237,15 @@ namespace Tellma.Core.AspNetCore.Limits
                     problems.Add(Problem(where, $"lets Tellma-Priority choose a lane of the rate policy '{definition.Name}', which has no lanes.", $"Honor the priority on {TellmaRatePolicies.Reports} alone."));
                 }
 
-                // --- A tenant's partition needs the tenant the route names ---
+                // --- A tenant's partition needs the tenant the route names; a permit taken inside the
+                // tenant's guard needs the guard, which no other route runs ---
                 if (definition.NeedsTenant && !tenantRoute)
                 {
                     problems.Add(Problem(where, $"takes the rate policy '{definition.Name}', whose partition is the tenant, on a route that names no tenant.", "Map the endpoint on a tenant group, or take a tenantless policy."));
+                }
+                else if (definition.Stage == RateStage.InTenant && !tenantRoute)
+                {
+                    problems.Add(Problem(where, $"takes the rate policy '{definition.Name}', whose permit the tenant's access guard takes, on a route that names no tenant, so nothing would ever enforce it.", "Map the endpoint on a tenant group, or take a policy enforced ahead of the tenant."));
                 }
             }
 

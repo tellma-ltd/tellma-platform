@@ -13,15 +13,19 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Api;
+using Tellma.Core.AspNetCore.Limits;
+using Tellma.Core.Crud;
 using Tellma.Core.Mcp.Confirmations;
+using Tellma.Core.Mcp.Hosting;
 using Tellma.Core.Mcp.Rendering;
+using Tellma.Core.Reports;
 
 namespace Tellma.Core.Mcp.Tools
 {
     // Spec 0016 §11.5: an entity action reaches the service's action operation, the overload its
     // result type selects, its input passed as the JSON it arrived as; an API action reaches the
     // action invoker with its body read into the action's request type. A destructive action is
-    // confirmed exactly as a delete is.
+    // confirmed exactly as a delete is. The action takes the limits its web route takes (§8.2).
     /// <summary>
     ///     <c>tellma_action</c>: runs one of a stack's actions, the built-in <c>activate</c> and
     ///     <c>deactivate</c> among them, on target records by id or, for an API action, with a body.
@@ -56,6 +60,9 @@ namespace Tellma.Core.Mcp.Tools
         private const int EnvelopeRoom = 512;
 
         /// <inheritdoc />
+        public override bool TakesOwnPermits => true;
+
+        /// <inheritdoc />
         protected override async Task<CallToolResult> InvokeAsync(ToolCall call, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(call);
@@ -83,6 +90,21 @@ namespace Tellma.Core.Mcp.Tools
             JsonElement? input = arguments.Object(InputArgument);
             ConfirmationBinding binding = WriteFlow.Bind(services, McpToolNames.Action, stack, action, ConfirmationHashes.Of(ids, input));
             string? token = arguments.String(WriteFlow.ConfirmationArgument);
+
+            // --- The permits the action's route takes: its own policy's, the user's and the tenant's ---
+            // Ahead of the confirmation, so a call the limits refuse leaves the user's token unspent.
+            IReadOnlyList<IRatePolicyMetadata> policies = ActionRatePolicies.Of(
+                action, services.GetRequiredService<StackRegistry>(), services.GetRequiredService<CodedReportRegistry>());
+            McpRequestAccess access = services.GetRequiredService<McpRequestAccess>();
+            await access.TakePermitsAsync(policies, cancellationToken).ConfigureAwait(false);
+
+            // --- The caller, confirmed before an API action writes ---
+            // It writes through batches of its own, which may verify nobody, and a failure to confirm
+            // the caller after them must not hide what they committed.
+            if (action is ApiActionDescriptor { Mutation: true })
+            {
+                await access.RequireConfirmedAsync(cancellationToken).ConfigureAwait(false);
+            }
 
             // --- A destructive action: confirmed as a delete is, by a preview's token or a form ---
             ConfirmationCheck? check;
@@ -124,7 +146,7 @@ namespace Tellma.Core.Mcp.Tools
             }
 
             // --- The action, through the operation its kind and result select ---
-            string text = await WriteFlow.RunAsync(services, binding, check, () => RunAsync(services, stack, action, ids, input, options, cancellationToken)).ConfigureAwait(false);
+            string text = await WriteFlow.RunAsync(services, binding, check, action.Mutation, () => RunAsync(services, stack, action, ids, input, options, cancellationToken)).ConfigureAwait(false);
             return Text(services, text, truncated: false);
         }
 

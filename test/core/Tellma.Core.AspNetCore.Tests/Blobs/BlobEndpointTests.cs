@@ -234,7 +234,27 @@ namespace Tellma.Core.AspNetCore.Tests.Blobs
         }
 
         [Fact]
-        public async Task A_client_that_stops_reading_holds_the_tenant_s_one_permit_until_the_deadline_frees_it()
+        public async Task A_page_of_a_hundred_images_is_served_whole_to_one_user_under_the_default_limits()
+        {
+            ScriptedBlobStore store = new(static () => new BlobContent(new MemoryStream(Bytes), Bytes.Length));
+            await using TellmaTestHost host = await StartAsync(store);
+            string cookie = host.Cookie();
+
+            // --- All asked for at once, as a cold grid of thumbnails asks over one connection ---
+            HttpResponseMessage[] images = await Patience.WaitAsync(Task.WhenAll(
+                Enumerable.Range(0, 100).Select(_ => host.Client.SendAsync(TellmaTestHost.SpaRequest(HttpMethod.Get, Address, cookie), Token))));
+
+            Assert.All(images, static image =>
+            {
+                using (image)
+                {
+                    Assert.Equal(HttpStatusCode.OK, image.StatusCode);
+                }
+            });
+        }
+
+        [Fact]
+        public async Task A_client_that_stops_reading_holds_the_user_s_and_the_tenant_s_one_permit_until_the_deadline_frees_both()
         {
             // --- One blob permit, no queue, and no minimum data rate: only the deadline can end the hold ---
             const long Length = 64L * 1024 * 1024;
@@ -244,6 +264,8 @@ namespace Tellma.Core.AspNetCore.Tests.Blobs
                 store,
                 static settings =>
                 {
+                    settings["Tellma:Api:ConcurrentBlobReadsPerUser"] = "1";
+                    settings["Tellma:Api:BlobReadQueuePerUser"] = "0";
                     settings["Tellma:Api:ConcurrentBlobReadsPerTenant"] = "1";
                     settings["Tellma:Api:BlobReadQueuePerTenant"] = "0";
                 },
@@ -271,9 +293,10 @@ namespace Tellma.Core.AspNetCore.Tests.Blobs
             long produced = await zeros.SettledAsync(Token);
             Assert.InRange(produced, 1, Length - 1);
 
-            // --- While it holds the only permit, a second download is refused ---
-            using (HttpResponseMessage refused = await host.Client.SendAsync(HeldCopy(cookie), Token))
+            // --- While it holds the only permits, a second download is refused, the user's own and another's ---
+            foreach (string caller in new[] { cookie, host.Cookie("sub-2") })
             {
+                using HttpResponseMessage refused = await host.Client.SendAsync(HeldCopy(caller), Token);
                 Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
             }
 

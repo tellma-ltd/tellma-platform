@@ -342,9 +342,10 @@ namespace Tellma.Core.Abstractions.Tests.Access
 
             Assert.Equal("Tellma:Access", AccessOptions.SectionPath);
             Assert.Equal(
-                (300, 32, 2048, TimeSpan.FromHours(2), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(5), 1024, 32768, TimeSpan.FromSeconds(5), 500),
+                (300, 32, 2048, TimeSpan.FromHours(2), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(5), 1024, 32768, TimeSpan.FromSeconds(5), 500, TimeSpan.FromSeconds(10), 16),
                 (options.MaxPermissionsPerRole, options.MaxRolesPerUser, options.MaxFilterLength, options.PermissionsMaxAge, options.ActivityStampInterval,
-                    options.FastDenyWindow, options.MaxPreferenceKeys, options.MaxPreferenceValueBytes, options.SecurityLockTimeout, options.MaxHolders));
+                    options.FastDenyWindow, options.MaxPreferenceKeys, options.MaxPreferenceValueBytes, options.SecurityLockTimeout, options.MaxHolders,
+                    options.MembershipCheckTimeout, options.ConcurrentMembershipChecksPerTenant));
             Assert.Empty(Validate(options));
         }
 
@@ -358,6 +359,7 @@ namespace Tellma.Core.Abstractions.Tests.Access
             Assert.Equal([nameof(AccessOptions.MaxPreferenceKeys)], Validate(new AccessOptions { MaxPreferenceKeys = 0 }));
             Assert.Equal([nameof(AccessOptions.MaxPreferenceValueBytes)], Validate(new AccessOptions { MaxPreferenceValueBytes = 0 }));
             Assert.Equal([nameof(AccessOptions.MaxHolders)], Validate(new AccessOptions { MaxHolders = 0 }));
+            Assert.Equal([nameof(AccessOptions.ConcurrentMembershipChecksPerTenant)], Validate(new AccessOptions { ConcurrentMembershipChecksPerTenant = 0 }));
             Assert.Empty(Validate(new AccessOptions { MaxFilterLength = 1 }));
         }
 
@@ -367,6 +369,7 @@ namespace Tellma.Core.Abstractions.Tests.Access
             Assert.Equal([nameof(AccessOptions.PermissionsMaxAge)], Validate(new AccessOptions { PermissionsMaxAge = TimeSpan.Zero }));
             Assert.Equal([nameof(AccessOptions.FastDenyWindow)], Validate(new AccessOptions { FastDenyWindow = TimeSpan.FromSeconds(-1) }));
             Assert.Equal([nameof(AccessOptions.SecurityLockTimeout)], Validate(new AccessOptions { SecurityLockTimeout = TimeSpan.Zero }));
+            Assert.Equal([nameof(AccessOptions.MembershipCheckTimeout)], Validate(new AccessOptions { MembershipCheckTimeout = TimeSpan.Zero }));
             Assert.Equal([nameof(AccessOptions.FastDenyWindow)], Validate(new AccessOptions { FastDenyWindow = TimeSpan.FromHours(3) }));
             Assert.Equal([nameof(AccessOptions.ActivityStampInterval)], Validate(new AccessOptions { ActivityStampInterval = TimeSpan.FromSeconds(59) }));
             Assert.Empty(Validate(new AccessOptions { FastDenyWindow = TimeSpan.FromHours(2) }));

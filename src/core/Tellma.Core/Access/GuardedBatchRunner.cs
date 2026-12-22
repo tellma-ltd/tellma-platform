@@ -31,6 +31,7 @@ namespace Tellma.Core.Access
     /// <param name="loggerFactory">Creates the access logger.</param>
     /// <param name="tagMetrics">The version-tag instruments, which meter an exhausted re-run; null in a composition without them.</param>
     /// <param name="recompositions">Receives the cause of every re-entered compose; null in a composition that counts none.</param>
+    /// <param name="membership">Verifies the caller before a schema refusal is told; null in a composition without requests.</param>
     /// <param name="evaluator">The scope's evaluator, which decides the scope's required grants again before a recompose; null in a composition without one.</param>
     internal sealed class GuardedBatchRunner(
         IScopeConnection connection,
@@ -41,6 +42,7 @@ namespace Tellma.Core.Access
         ILoggerFactory loggerFactory,
         VersionTagMetrics? tagMetrics = null,
         RecomposeLog? recompositions = null,
+        IMembershipVerifier? membership = null,
         AccessEvaluator? evaluator = null) : IGuardedBatchRunner
     {
         /// <summary>The access logger.</summary>
@@ -86,6 +88,14 @@ namespace Tellma.Core.Access
                 try
                 {
                     outcome = await batch.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (TenantUnavailableException behind) when (behind.Code == TenantProblemCodes.SchemaBehind && membership is not null && !holder.Current.IsSystem)
+                {
+                    // The schema refusal precedes the prologue, so nothing yet verified a connection
+                    // that came from the cache: a caller deactivated since is told no more than a
+                    // stranger is (spec 0016 §5.5).
+                    await EnsureMemberAsync(membership, behind, cancellationToken).ConfigureAwait(false);
+                    throw;
                 }
                 catch (BatchAssertionFailedException refused) when (refused.Number == TellmaSqlErrors.CallerInvalid)
                 {
@@ -157,6 +167,38 @@ namespace Tellma.Core.Access
                 // recomposed batch and the read render in it. A culture set inside the refresh would
                 // not flow back here, so it is applied in this method.
                 holder.Current.ApplyCultures();
+            }
+        }
+
+        /// <summary>Refuses a caller the users' table no longer names as an active member.</summary>
+        /// <param name="membership">Reads the users' table.</param>
+        /// <param name="behind">The schema refusal the caller would be told.</param>
+        /// <param name="cancellationToken">Cancels the read.</param>
+        /// <returns>A task that completes when the caller may be told.</returns>
+        /// <exception cref="TenantNotFoundException">The caller is not an active member.</exception>
+        private async Task EnsureMemberAsync(IMembershipVerifier membership, TenantUnavailableException behind, CancellationToken cancellationToken)
+        {
+            // A scope that runs by its user's id alone names no subject to look up, and answers nobody.
+            if (holder.Current.Subject is null)
+            {
+                return;
+            }
+
+            bool active;
+            try
+            {
+                active = await membership.IsActiveMemberAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception unread) when (unread is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                // The caller connected, so they were a member a moment ago: the refusal stands.
+                TenancyLog.SchemaRefusalUnverified(_logger, behind.TenantId, unread);
+                return;
+            }
+
+            if (!active)
+            {
+                throw new TenantNotFoundException(behind.TenantId);
             }
         }
 

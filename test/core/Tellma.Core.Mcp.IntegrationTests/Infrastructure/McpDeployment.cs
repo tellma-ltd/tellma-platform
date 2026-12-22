@@ -117,7 +117,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
         /// <summary>The centers reader's subject: a read filtered to some centers, and no save.</summary>
         internal static string RestrictedSubject => AcmeDevelopmentPrincipals.CenterReader.Subject;
 
-        /// <summary>The sales member's subject, active until the one case that deactivates it, which no other case uses.</summary>
+        /// <summary>The sales member's subject, which the cases that deactivate a member share, and no other case uses.</summary>
         internal static string DeactivationSubject => AcmeDevelopmentPrincipals.SalesMember.Subject;
 
         /// <summary>The live tenant's root center.</summary>
@@ -267,14 +267,15 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
             return await McpClient.CreateAsync(transport, options, cancellationToken: Token);
         }
 
-        /// <summary>Deactivates a member of the live tenant in its database, behind the running hosts' backs.</summary>
+        /// <summary>Deactivates or reactivates a member of the live tenant in its database, behind the running hosts' backs.</summary>
         /// <param name="email">The member's email.</param>
+        /// <param name="active">Whether the member is active from then on.</param>
         /// <returns>A task that completes when the row is written.</returns>
-        internal Task DeactivateAsync(string email)
+        internal Task SetActiveAsync(string email, bool active)
         {
             return SqlServerFixture.ExecuteAsync(
                 Acme.TenantConnectionString(LiveTenant),
-                $"UPDATE [core].[Users] SET [IsActive] = 0 WHERE [Email] = N'{email}';");
+                $"UPDATE [core].[Users] SET [IsActive] = {(active ? 1 : 0)} WHERE [Email] = N'{email}';");
         }
 
         /// <summary>

@@ -102,6 +102,7 @@ namespace Tellma.Core.Mcp.Tools
                 services,
                 binding,
                 check,
+                commits: true,
                 () => writer.DeleteAsync(services, ids, withDescendants, cancellationToken)).ConfigureAwait(false);
             return Text(services, JsonSerializer.Serialize(deleted, TellmaJson.Options), truncated: false);
         }

@@ -8,14 +8,16 @@ using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using System.Globalization;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Data;
 using Tellma.Core.Tenancy;
 
 namespace Tellma.Core.Tests.Tenancy
 {
     /// <summary>
-    ///     The access guard of a tenant request: the verdict of every state for reads, mutations and
-    ///     mutations allowed when read-only; the initializers in order; the bound user; the assurance
-    ///     bar; and the outcome each verdict counts.
+    ///     The access guard of a tenant request: the initializers in order, the membership first; the
+    ///     verdict of every state for reads, mutations and mutations allowed when read-only; the
+    ///     permits; the assurance bar; what a caller nobody verified may learn; and the outcome each
+    ///     verdict counts.
     /// </summary>
     public class TenantAccessGuardTests
     {
@@ -23,7 +25,7 @@ namespace Tellma.Core.Tests.Tenancy
 
         private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-        // --- Step 1: the state verdict ---
+        // --- The state verdict, told to members alone ---
 
         [Theory]
         [InlineData(TenantState.Active, false, false)]
@@ -40,7 +42,7 @@ namespace Tellma.Core.Tests.Tenancy
             using MetricCollector<long> resolutions = Resolutions(harness);
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant(state));
 
-            await Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(isMutation, null, allowWhenReadOnly), Inputs, Token);
+            await Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(isMutation, null, allowWhenReadOnly), Inputs, null, Token);
 
             Assert.Equal(InitializerRegistrations.UserId, Current(scope).UserId);
             Assert.Equal(["served"], Outcomes(resolutions));
@@ -54,7 +56,7 @@ namespace Tellma.Core.Tests.Tenancy
         [InlineData(TenantState.Suspended, false, true, "tenant-suspended", "suspended")]
         [InlineData(TenantState.Suspended, true, false, "tenant-suspended", "suspended")]
         [InlineData(TenantState.Suspended, true, true, "tenant-suspended", "suspended")]
-        public async Task A_state_that_refuses_the_request_says_which_before_any_initializer_runs(
+        public async Task A_state_that_refuses_the_request_says_which_to_a_member_verified_first(
             TenantState state, bool isMutation, bool allowWhenReadOnly, string code, string outcome)
         {
             await using TenantContextHarness harness = await TenantContextHarness.CreateAsync(configure: static services => services.AddConnectingInitializer());
@@ -62,14 +64,223 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant(state));
 
             TenantUnavailableException refused = await Assert.ThrowsAsync<TenantUnavailableException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(isMutation, null, allowWhenReadOnly), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(isMutation, null, allowWhenReadOnly), Inputs, null, Token));
 
             Assert.Equal((code, 17, (TenantState?)state, null), (refused.Code, refused.TenantId, refused.State, refused.RetryAfter));
             Assert.Equal([outcome], Outcomes(resolutions));
 
-            // The verdict needs no tenant database: membership is verified only in a state that serves.
-            Assert.Empty(harness.Services.GetRequiredService<InitializerLog>().Calls);
-            Assert.Null(Current(scope).UserId);
+            // The connection ran first, and one the cache served was verified before the state was told.
+            Assert.Equal(["connect"], harness.Services.GetRequiredService<InitializerLog>().Names);
+            Assert.Equal(["confirm"], harness.Membership.Calls);
+        }
+
+        [Theory]
+        [InlineData(TenantState.Active)]
+        [InlineData(TenantState.ReadOnly)]
+        [InlineData(TenantState.Frozen)]
+        [InlineData(TenantState.Suspended)]
+        public async Task A_stranger_learns_no_state_and_takes_no_permit(TenantState state)
+        {
+            await using TenantContextHarness harness = await TenantContextHarness.CreateAsync(configure: static services => services
+                .AddInitializer("connect", 100, static context => throw new TenantNotFoundException(context.RequireTenant().Id)));
+            using MetricCollector<long> resolutions = Resolutions(harness);
+            await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant(state));
+            int taken = 0;
+
+            _ = await Assert.ThrowsAsync<TenantNotFoundException>(() => Guard(scope).EnsureAccessAsync(
+                new TenantAccessRequirement(true, new RequireAssuranceMetadata("mfa", null)), Inputs, _ => Task.FromResult(++taken), Token));
+
+            Assert.Equal(0, taken);
+            Assert.Equal(["not_member"], Outcomes(resolutions));
+        }
+
+        [Fact]
+        public async Task A_member_deactivated_since_the_connection_was_cached_learns_no_state()
+        {
+            await using TenantContextHarness harness = await TenantContextHarness.CreateAsync(configure: static services => services.AddConnectingInitializer());
+            using MetricCollector<long> resolutions = Resolutions(harness);
+            harness.Membership.Confirm = new TenantNotFoundException(17);
+            await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant(TenantState.Suspended));
+
+            _ = await Assert.ThrowsAsync<TenantNotFoundException>(
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
+
+            Assert.Equal(["not_member"], Outcomes(resolutions));
+        }
+
+        [Fact]
+        public async Task A_state_is_not_told_when_the_membership_cannot_be_verified()
+        {
+            await using TenantContextHarness harness = await TenantContextHarness.CreateAsync(configure: static services => services.AddConnectingInitializer());
+            using MetricCollector<long> resolutions = Resolutions(harness);
+            harness.Membership.Confirm = Exhausted();
+            await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant(TenantState.Suspended));
+
+            DependencyUnavailableException refused = await Assert.ThrowsAsync<DependencyUnavailableException>(
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
+
+            Assert.Equal("database", refused.Dependency);
+            Assert.Empty(Outcomes(resolutions));
+        }
+
+        // --- The permits ---
+
+        [Fact]
+        public async Task The_permits_are_taken_after_the_verdict_and_before_the_assurance_bar()
+        {
+            await using TenantContextHarness harness = await TenantContextHarness.CreateAsync(configure: static services => services.AddConnectingInitializer());
+            await using AsyncServiceScope refused = harness.BindRequest(TenantContextHarness.Tenant(TenantState.Suspended));
+            await using AsyncServiceScope barred = harness.BindRequest(TenantContextHarness.Tenant());
+            int taken = 0;
+            Task TakeAsync(CancellationToken cancellationToken)
+            {
+                Assert.Equal(Token, cancellationToken);
+                Assert.Equal(InitializerRegistrations.UserId, Current(barred).UserId);
+                taken++;
+                return Task.CompletedTask;
+            }
+
+            _ = await Assert.ThrowsAsync<TenantUnavailableException>(
+                () => Guard(refused).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, TakeAsync, Token));
+            Assert.Equal(0, taken);
+
+            _ = await Assert.ThrowsAsync<StepUpRequiredException>(
+                () => Guard(barred).EnsureAccessAsync(new TenantAccessRequirement(false, new RequireAssuranceMetadata("mfa", null)), Inputs, TakeAsync, Token));
+            Assert.Equal(1, taken);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task A_refused_permit_is_told_to_a_member_alone(bool deactivated)
+        {
+            await using TenantContextHarness harness = await TenantContextHarness.CreateAsync(configure: static services => services.AddConnectingInitializer());
+            using MetricCollector<long> resolutions = Resolutions(harness);
+            harness.Membership.Confirm = deactivated ? new TenantNotFoundException(17) : null;
+            await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
+            TimeoutException busy = new("Busy.");
+
+            Exception refused = await Assert.ThrowsAnyAsync<Exception>(
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, _ => Task.FromException(busy), Token));
+
+            // A recent verification suffices, so a member refused over and over costs no round trip each.
+            Assert.Equal(["confirm-recent"], harness.Membership.Calls);
+            if (deactivated)
+            {
+                _ = Assert.IsType<TenantNotFoundException>(refused);
+                Assert.Equal(["not_member"], Outcomes(resolutions));
+            }
+            else
+            {
+                Assert.Same(busy, refused);
+                Assert.Empty(Outcomes(resolutions));
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task A_permit_refused_after_the_admission_is_told_to_a_member_alone(bool deactivated)
+        {
+            await using TenantContextHarness harness = await TenantContextHarness.CreateAsync(configure: static services => services.AddConnectingInitializer());
+            await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
+            await Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token);
+            harness.Membership.Confirm = deactivated ? new TenantNotFoundException(17) : null;
+            TimeoutException busy = new("Busy.");
+
+            // --- Permits held cost no verification ---
+            await Guard(scope).TakePermitsAsync(static _ => Task.CompletedTask, Token);
+            Assert.Empty(harness.Membership.Calls);
+
+            // --- A refusal does, and a caller deactivated since hears nothing of the tenant's load ---
+            Exception refused = await Assert.ThrowsAnyAsync<Exception>(() => Guard(scope).TakePermitsAsync(_ => Task.FromException(busy), Token));
+            Assert.Equal(["confirm-recent"], harness.Membership.Calls);
+            Assert.Equal(deactivated, refused is TenantNotFoundException);
+            Assert.Equal(!deactivated, ReferenceEquals(busy, refused));
+        }
+
+        [Fact]
+        public async Task A_served_request_asks_for_no_verification_of_its_own()
+        {
+            await using TenantContextHarness harness = await TenantContextHarness.CreateAsync(configure: static services => services.AddConnectingInitializer());
+            await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
+
+            await Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, static _ => Task.CompletedTask, Token);
+
+            Assert.Empty(harness.Membership.Calls);
+        }
+
+        // --- A membership that cannot be verified ---
+
+        /// <summary>The failures that leave a membership unverified, by name.</summary>
+        public static TheoryData<string> Unverified => ["exhausted", "timeout", "pool", "defect"];
+
+        [Theory]
+        [MemberData(nameof(Unverified))]
+        public async Task A_caller_nothing_says_knows_the_tenant_is_answered_as_for_a_missing_one(string failure)
+        {
+            await using TenantContextHarness harness = await TenantContextHarness.CreateAsync(
+                configure: services => services.AddInitializer("connect", 100, _ => throw Failure(failure)));
+            using MetricCollector<long> resolutions = Resolutions(harness);
+            harness.Membership.Known = false;
+            await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
+
+            _ = await Assert.ThrowsAsync<TenantNotFoundException>(
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
+
+            Assert.Equal(["not_member"], Outcomes(resolutions));
+        }
+
+        [Theory]
+        [MemberData(nameof(Unverified))]
+        public async Task A_caller_who_knows_the_tenant_is_told_what_failed(string failure)
+        {
+            Exception thrown = Failure(failure);
+            await using TenantContextHarness harness = await TenantContextHarness.CreateAsync(
+                configure: services => services.AddInitializer("connect", 100, _ => throw thrown));
+            await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
+
+            Exception told = await Assert.ThrowsAnyAsync<Exception>(
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
+
+            // The exhausted retry becomes the dependency's; anything else passes as it is.
+            if (failure == "exhausted")
+            {
+                Assert.Same(thrown, Assert.IsType<DependencyUnavailableException>(told).InnerException);
+            }
+            else
+            {
+                Assert.Same(thrown, told);
+            }
+        }
+
+        [Theory]
+        // The users' table decides, whatever else says the caller knows the tenant.
+        [InlineData(true, false, false, true)]
+        [InlineData(false, false, true, false)]
+        // It cannot be read either: what the caller already knows decides.
+        [InlineData(true, true, true, true)]
+        [InlineData(true, true, false, false)]
+        public async Task A_schema_behind_the_application_is_told_to_an_active_member_alone(bool active, bool unreadable, bool known, bool told)
+        {
+            await using TenantContextHarness harness = await TenantContextHarness.CreateAsync(configure: static services => services
+                .AddInitializer("connect", 100, static context => throw SchemaBehind(context)));
+            harness.Membership.Active = active;
+            harness.Membership.ActiveFailure = unreadable ? new TimeoutException("Unreadable.") : null;
+            harness.Membership.Known = known;
+            await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
+
+            Exception refused = await Assert.ThrowsAnyAsync<Exception>(
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
+
+            if (told)
+            {
+                Assert.Equal("tenant-schema-behind", Assert.IsType<TenantUnavailableException>(refused).Code);
+            }
+            else
+            {
+                _ = Assert.IsType<TenantNotFoundException>(refused);
+            }
         }
 
         [Theory]
@@ -84,14 +295,14 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant(state));
 
             TenantNotFoundException refused = await Assert.ThrowsAsync<TenantNotFoundException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(isMutation, null), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(isMutation, null), Inputs, null, Token));
 
             Assert.Equal(17, refused.TenantId);
             Assert.Equal([outcome], Outcomes(resolutions));
             Assert.Empty(harness.Services.GetRequiredService<InitializerLog>().Calls);
         }
 
-        // --- Step 2: the initializers ---
+        // --- The initializers ---
 
         [Fact]
         public async Task The_initializers_run_in_order_each_on_the_result_of_the_one_before()
@@ -104,7 +315,7 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
             RequestContext bound = Current(scope);
 
-            await Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token);
+            await Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token);
 
             IReadOnlyList<InitializerCall> calls = harness.Services.GetRequiredService<InitializerLog>().Calls;
             Assert.Equal(["connect", "tags", "negotiate"], calls.Select(static call => call.Name));
@@ -134,7 +345,7 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
 
             InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
 
             Assert.Contains("bound the caller's user", failure.Message, StringComparison.Ordinal);
             Assert.Empty(Outcomes(resolutions));
@@ -147,7 +358,7 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
 
             _ = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
         }
 
         [Fact]
@@ -160,7 +371,7 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
 
             TenantNotFoundException refused = await Assert.ThrowsAsync<TenantNotFoundException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
 
             Assert.Equal(17, refused.TenantId);
             Assert.Equal(["connect"], harness.Services.GetRequiredService<InitializerLog>().Names);
@@ -177,7 +388,7 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
 
             TenantUnavailableException refused = await Assert.ThrowsAsync<TenantUnavailableException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
 
             Assert.Equal("catalog-unavailable", refused.Code);
             Assert.Equal(["catalog_unavailable"], Outcomes(resolutions));
@@ -187,13 +398,12 @@ namespace Tellma.Core.Tests.Tenancy
         public async Task A_failure_that_is_no_tenancy_verdict_passes_through_uncounted()
         {
             await using TenantContextHarness harness = await TenantContextHarness.CreateAsync(configure: static services => services
-                .AddInitializer("connect", 100, static context => throw new TenantUnavailableException(
-                    context.RequireTenant().Id, null, TenantProblemCodes.SchemaBehind, TimeSpan.FromSeconds(30))));
+                .AddInitializer("connect", 100, static context => throw SchemaBehind(context)));
             using MetricCollector<long> resolutions = Resolutions(harness);
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
 
             TenantUnavailableException refused = await Assert.ThrowsAsync<TenantUnavailableException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
 
             Assert.Equal("tenant-schema-behind", refused.Code);
             Assert.Empty(Outcomes(resolutions));
@@ -207,7 +417,7 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
 
             InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
 
             Assert.Contains("ScriptedInitializer returned no context", failure.Message, StringComparison.Ordinal);
         }
@@ -231,7 +441,7 @@ namespace Tellma.Core.Tests.Tenancy
             RequestContext bound = Current(scope);
 
             InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
 
             Assert.Contains("changed the tenant, the principal or the user", failure.Message, StringComparison.Ordinal);
             Assert.Same(bound, Current(scope));
@@ -246,7 +456,7 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
 
             InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
 
             Assert.Contains("ScriptedInitializer changed the tenant, the principal or the user", failure.Message, StringComparison.Ordinal);
             Assert.Equal(InitializerRegistrations.UserId, Current(scope).UserId);
@@ -262,7 +472,7 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
 
             InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
 
             Assert.Contains("changed the tenant, the principal or the user", failure.Message, StringComparison.Ordinal);
             Assert.Equal(InitializerRegistrations.UserId, Current(scope).UserId);
@@ -289,7 +499,7 @@ namespace Tellma.Core.Tests.Tenancy
 
             try
             {
-                await Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token);
+                await Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token);
 
                 // --- The step's ambient change ended with the guard's call ---
                 Assert.Equal((original.Name, originalUi.Name), (CultureInfo.CurrentCulture.Name, CultureInfo.CurrentUICulture.Name));
@@ -316,7 +526,7 @@ namespace Tellma.Core.Tests.Tenancy
             await cancelled.CancelAsync();
 
             _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, cancelled.Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, cancelled.Token));
 
             Assert.Empty(harness.Services.GetRequiredService<InitializerLog>().Calls);
         }
@@ -335,7 +545,7 @@ namespace Tellma.Core.Tests.Tenancy
 
             // Not found even for a suspended tenant: the state's own refusal would confirm the tenant exists.
             _ = await Assert.ThrowsAsync<TenantNotFoundException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(true, null), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(true, null), Inputs, null, Token));
 
             Assert.Equal(["not_member"], Outcomes(resolutions));
             Assert.Empty(harness.Services.GetRequiredService<InitializerLog>().Calls);
@@ -349,7 +559,7 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant(), PrincipalKind.System, "system");
 
             InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
 
             Assert.Contains("the platform's own principal", failure.Message, StringComparison.Ordinal);
             Assert.Empty(Outcomes(resolutions));
@@ -364,14 +574,14 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope bound = harness.BindRequest(TenantContextHarness.Tenant());
 
             InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => Guard(unbound).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token));
+                () => Guard(unbound).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token));
 
             Assert.Contains("not bound to a tenant", failure.Message, StringComparison.Ordinal);
-            _ = await Assert.ThrowsAsync<ArgumentNullException>(() => Guard(bound).EnsureAccessAsync(null!, Inputs, Token));
-            _ = await Assert.ThrowsAsync<ArgumentNullException>(() => Guard(bound).EnsureAccessAsync(new TenantAccessRequirement(false, null), null!, Token));
+            _ = await Assert.ThrowsAsync<ArgumentNullException>(() => Guard(bound).EnsureAccessAsync(null!, Inputs, null, Token));
+            _ = await Assert.ThrowsAsync<ArgumentNullException>(() => Guard(bound).EnsureAccessAsync(new TenantAccessRequirement(false, null), null!, null, Token));
         }
 
-        // --- Step 3: the assurance bar ---
+        // --- The assurance bar ---
 
         [Theory]
         // No age on the bar: the class alone decides.
@@ -406,7 +616,7 @@ namespace Tellma.Core.Tests.Tenancy
             RequireAssuranceMetadata bar = new("mfa", maxAgeSeconds is { } maxAge ? TimeSpan.FromSeconds(maxAge) : null);
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant(), assurance: held);
 
-            Task ensure = Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(true, bar), Inputs, Token);
+            Task ensure = Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(true, bar), Inputs, null, Token);
 
             if (meets)
             {
@@ -430,7 +640,7 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant(), assurance: null);
 
             StepUpRequiredException stepUp = await Assert.ThrowsAsync<StepUpRequiredException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, new RequireAssuranceMetadata("mfa", null)), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, new RequireAssuranceMetadata("mfa", null)), Inputs, null, Token));
 
             Assert.Equal(("mfa", null), (stepUp.Acr, stepUp.MaxAge));
         }
@@ -446,7 +656,7 @@ namespace Tellma.Core.Tests.Tenancy
             harness.Time.Advance(TimeSpan.FromMinutes(10));
 
             await Guard(scope).EnsureAccessAsync(
-                new TenantAccessRequirement(false, new RequireAssuranceMetadata("mfa", TimeSpan.FromSeconds(300))), Inputs, Token);
+                new TenantAccessRequirement(false, new RequireAssuranceMetadata("mfa", TimeSpan.FromSeconds(300))), Inputs, null, Token);
         }
 
         [Fact]
@@ -457,12 +667,12 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope unbarred = harness.BindRequest(TenantContextHarness.Tenant(), PrincipalKind.ServiceAccount, "client-1");
 
             IndividualRequiredException refused = await Assert.ThrowsAsync<IndividualRequiredException>(
-                () => Guard(barred).EnsureAccessAsync(new TenantAccessRequirement(false, new RequireAssuranceMetadata("mfa", null)), Inputs, Token));
+                () => Guard(barred).EnsureAccessAsync(new TenantAccessRequirement(false, new RequireAssuranceMetadata("mfa", null)), Inputs, null, Token));
 
             Assert.Equal("individual-required", refused.Code);
 
             // Without a bar the same service account is served.
-            await Guard(unbarred).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, Token);
+            await Guard(unbarred).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token);
             Assert.Equal(InitializerRegistrations.UserId, Current(unbarred).UserId);
         }
 
@@ -474,7 +684,7 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant(), PrincipalKind.ServiceAccount, "client-1");
 
             _ = await Assert.ThrowsAsync<TenantNotFoundException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, new RequireAssuranceMetadata("mfa", null)), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, new RequireAssuranceMetadata("mfa", null)), Inputs, null, Token));
         }
 
         [Fact]
@@ -484,9 +694,38 @@ namespace Tellma.Core.Tests.Tenancy
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant(TenantState.Suspended), PrincipalKind.ServiceAccount, "client-1");
 
             TenantUnavailableException refused = await Assert.ThrowsAsync<TenantUnavailableException>(
-                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, new RequireAssuranceMetadata("mfa", null)), Inputs, Token));
+                () => Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, new RequireAssuranceMetadata("mfa", null)), Inputs, null, Token));
 
             Assert.Equal("tenant-suspended", refused.Code);
+        }
+
+        /// <summary>A failure that leaves a membership unverified.</summary>
+        /// <param name="name">Its name.</param>
+        /// <returns>The failure.</returns>
+        private static Exception Failure(string name)
+        {
+            return name switch
+            {
+                "exhausted" => Exhausted(),
+                "timeout" => new DependencyUnavailableException("database", null, new TimeoutException("Too slow.")),
+                "pool" => new InvalidOperationException("No pooled connection came free in time."),
+                _ => new NotSupportedException("A defect."),
+            };
+        }
+
+        /// <summary>A round trip that exhausted its retries.</summary>
+        /// <returns>The failure.</returns>
+        private static DataAccessRetryExhaustedException Exhausted()
+        {
+            return new DataAccessRetryExhaustedException(new TimeoutException("Still failing."), 3);
+        }
+
+        /// <summary>The refusal of a database whose schema is behind the application.</summary>
+        /// <param name="context">The context.</param>
+        /// <returns>The refusal.</returns>
+        private static TenantUnavailableException SchemaBehind(RequestContext context)
+        {
+            return new TenantUnavailableException(context.RequireTenant().Id, null, TenantProblemCodes.SchemaBehind, TimeSpan.FromSeconds(30));
         }
 
         /// <summary>The guard of a scope.</summary>

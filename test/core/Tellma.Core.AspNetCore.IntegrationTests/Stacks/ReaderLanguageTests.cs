@@ -33,7 +33,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                 JsonNode english = (await admin.PostAsync(Tenant, route, query, In("en"))).Expect(HttpStatusCode.OK);
                 JsonNode arabic = (await admin.PostAsync(Tenant, route, query, In("ar"))).Expect(HttpStatusCode.OK);
 
-                Assert.All(new[] { english, arabic }, static answer => Assert.True(answer["localized"]!.GetValue<bool>()));
+                Assert.All([english, arabic], static answer => Assert.True(answer["localized"]!.GetValue<bool>()));
                 Assert.NotEmpty(Wire.Rows(english));
                 Assert.All(Wire.Rows(english), static row => Assert.Equal(Text(row, 2), Text(row, 1)));
                 Assert.All(Wire.Rows(arabic), static row => Assert.Equal(Text(row, 3) ?? Text(row, 2), Text(row, 1)));
@@ -70,7 +70,8 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             JsonObject customer = Assert.Single(Wire.Entities((await admin.PostAsync(Tenant, "customers/get", new JsonObject { ["id"] = id }, In("ar"))).Expect(HttpStatusCode.OK)));
 
             Assert.False(customer.ContainsKey("name"));
-            Assert.All(new[] { "name1", "name2" }, slot => Assert.False(string.IsNullOrEmpty(customer[slot]!.GetValue<string>())));
+            Assert.False(string.IsNullOrEmpty(customer["name1"]!.GetValue<string>()));
+            Assert.False(string.IsNullOrEmpty(customer["name2"]!.GetValue<string>()));
         }
 
         /// <summary>Sets the language a request is read in.</summary>

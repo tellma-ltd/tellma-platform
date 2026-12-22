@@ -387,6 +387,7 @@ From PC-ML01 (stages 2 and 3):
 - [ ] 0016 §3.1: the 400 for a group's name in a body carries `reason = "localized-member"` and `path`.
 - [ ] 0016 §7.2, the example: the `property` argument is `Name`, not `Name1` (ruling R1-C1).
 - [ ] 0012 §3.2: `[DisplayNameSource]` naming one slot is refused at startup.
+- [ ] 0015 §4.2 and §5.4: `GetByParentIds` returns a `RowPage` (the rows plus `localized`), not a bare `QueryRowSet`.
 - [ ] 0033 §3.1: the example shows `formatVersion: 1` beside `label1`; the document is version 2 (S2-2).
 
 From PC-FB47 (#69, #122):

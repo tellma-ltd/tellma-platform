@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Http;
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.AspNetCore;
@@ -16,8 +17,8 @@ namespace Tellma.Distro.Acme.TestSupport
 {
     /// <summary>
     ///     Three tenant endpoints a test maps onto the web group, as a distribution maps its own: a
-    ///     read that runs one batch against the tenant's database and answers the tenant and the user
-    ///     the request was bound to, a read whose batch waits on the server for a minute, and a
+    ///     read that runs one batch on the caller's behalf, as a service does, and answers the tenant
+    ///     and the user the request was bound to, a read whose batch waits on the server for a minute, and a
     ///     mutation that changes nothing and records that it ran. A state's refusal is decided before
     ///     any runs, so a refused mutation leaves no record.
     /// </summary>
@@ -115,21 +116,27 @@ namespace Tellma.Distro.Acme.TestSupport
         }
 
         /// <summary>
-        ///     The read probe: one read batch against the tenant's database, the way a query reaches it,
+        ///     The read probe: one read batch on the caller's behalf, the way a query runs its own,
         ///     then the tenant and the user the request was bound to.
         /// </summary>
-        /// <param name="database">The request's tenant database.</param>
+        /// <param name="runner">Runs the batch on the caller's behalf.</param>
         /// <param name="accessor">The request's context.</param>
         /// <param name="cancellationToken">The request's cancellation.</param>
         /// <returns>The bound tenant and user, with the tenant's user count.</returns>
-        private static async Task<IResult> ServeReadAsync(ITenantDatabase database, IRequestContextAccessor accessor, CancellationToken cancellationToken)
+        private static async Task<IResult> ServeReadAsync(IGuardedBatchRunner runner, IRequestContextAccessor accessor, CancellationToken cancellationToken)
         {
-            IDataBatch batch = database.CreateBatch(BatchPurpose.Read);
-            BatchResult<RawResult> users = batch.Sql($"SELECT COUNT(*) AS [Count] FROM [core].[Users];", new SqlOptions(resultSets: 1));
-            _ = await batch.ExecuteAsync(cancellationToken);
+            BatchResult<RawResult>? users = null;
+            int count = await runner.RunAsync(
+                BatchPurpose.Read,
+                (_, batch) =>
+                {
+                    users = batch.Sql($"SELECT COUNT(*) AS [Count] FROM [core].[Users];", new SqlOptions(resultSets: 1));
+                    return ValueTask.CompletedTask;
+                },
+                (_, _) => Convert.ToInt32(users!.Value.ResultSets[0].GetBuffer(0).GetValue(0), CultureInfo.InvariantCulture),
+                cancellationToken);
 
             RequestContext context = accessor.Current;
-            int count = Convert.ToInt32(users.Value.ResultSets[0].GetBuffer(0).GetValue(0), CultureInfo.InvariantCulture);
             return Results.Json(new TenantProbeResult(context.RequireTenant().Id, context.UserId, count));
         }
 

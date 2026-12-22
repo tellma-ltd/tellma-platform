@@ -73,6 +73,7 @@ namespace Tellma.Core.Mcp.Tools
                 services,
                 binding,
                 check,
+                commits: true,
                 () => StackWriter.For(stack).SaveAsync(services, entities, EntitiesArgument, save, cancellationToken)).ConfigureAwait(false);
 
             JsonObject result = new()

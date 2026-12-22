@@ -25,21 +25,42 @@ announces it as the `mcp` surface.
    `WWW-Authenticate: Bearer resource_metadata="…"`, pointing the client at the tenant's
    protected-resource metadata, from which it discovers the identity server; a token without the
    `tellma_api` scope answers 403 `insufficient_scope`.
-2. **The origin.** A request without `Origin` (a native client) passes; a browser origin must be in
+2. **The tenant.** The tenant middleware binds the tenant and the principal as for any tenant
+   surface: an unknown tenant is 404.
+3. **The front door.** It runs once per request, ahead of everything else that answers one: the
+   caller's membership and the request context first, then the tenant's state, then the rate limit.
+   A caller who is no active member is answered the 404 of an unknown tenant for every request, the
+   tools' list, a foreign origin and a malformed body included. A member the door refuses (the
+   state, the rate, a service account) is told so by an `isError` tool result, while the handshake
+   and the list answer without the tenant's name.
+
+   The door's connection may be one this instance holds in its cache, which a deactivation committed
+   elsewhere has not reached. A request other than a tool call therefore confirms the membership
+   against the tenant's users before it is answered, in one round trip unless the connect just made
+   it. A tool call is confirmed by the first batch it runs; one that runs none (a refusal by a write
+   gate, a description) sends the round trip before it answers, and a caller deactivated meanwhile
+   gets an `isError` result with status 404 and no tenant's name. A distribution's own tool and a
+   mutating API action are confirmed before they run, since they may write through batches that
+   verify nobody.
+4. **The origin.** A request without `Origin` (a native client) passes; a browser origin must be in
    `Tellma:Mcp:AllowedOrigins` (`https://claude.ai` and `https://chatgpt.com` by default), or the
    request is refused with 403. The endpoint answers no CORS preflight.
-3. **The tenant.** The tenant middleware binds the tenant and the principal as for any tenant
-   surface: an unknown tenant is 404.
-4. **The tool call.** The request filter runs the tenant's front door (the tenant's state, the
-   caller's membership, the request context) once per request, so a caller who is no active member
-   is refused as the web surface refuses them; it also refuses a service account, and runs
-   the tool in the request's cultures. Messages reach the model in `Tellma:Mcp:MessageLanguage`
+5. **The limits.** A tool call then takes the permits its work takes over the web surface, from the
+   same partitions: the action's own policy when `tellma_action` runs one that declares it (an
+   export, an import, a coded report, always in the interactive lane), then `tellma-user`, then
+   `tellma-tenant`. They are held until the answer is written. A refusal is an `isError` result with
+   the code `rate-limited` and `retryAfterSeconds`, and leaves a confirmation the call carried
+   unspent. A call that waits in a report's queue holds no tenant permit, and its wait counts
+   towards `ToolTimeout`.
+6. **The tool call.** The tool runs in the request's cultures. Messages reach the model in `Tellma:Mcp:MessageLanguage`
    (English by default) with Gregorian dates; display names stay in the user's content language.
    Whatever a tool lets escape is mapped exactly as the web surface maps it and answered as an
    `isError` result carrying the same `code`, `detail`, `errors` and `errorDetails`.
 
 The rate limit (`ToolCallsPerMinutePerUser` per tenant and subject) and the per-call timeout
-(`ToolTimeout`) are the host's own `mcp` policies, fed from these options.
+(`ToolTimeout`) are the host's own `mcp` policies, fed from these options. The rate is charged once
+per request, at the front door, beside the limits of step 5; a request the origin check or the SDK
+then refuses is charged too.
 
 ## The tools
 
@@ -100,7 +121,7 @@ The resource `tellma://queryex/syntax` is the Queryex reference in Markdown
 
 | Folder | Holds |
 |---|---|
-| `Hosting/` | The route and its origin check, the server's identity and instructions, the front door's per-request decision, the request filters and the tool-name check. |
+| `Hosting/` | The route behind the front door and the origin check, the door's per-request decision and the membership's confirmation, the server's identity and instructions, the request filters and the tool-name check. |
 | `Authentication/` | The bearer events that check the tenant audience (exactly one `aud` value, the tenant's resource) and write the MCP challenges. |
 | `Tools/` | The tools, their argument reader and schema builder, the entities they reach, the write gates and the confirmation flow the write tools share. |
 | `Describe/` | The catalogue and entity descriptions, and their cache. |

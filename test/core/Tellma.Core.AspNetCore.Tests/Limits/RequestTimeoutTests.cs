@@ -10,9 +10,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using System.Net;
 using System.Reflection;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.AspNetCore.Api;
+using Tellma.Core.AspNetCore.Limits;
 using Tellma.Core.AspNetCore.Tests.Infrastructure;
 using Tellma.Core.Data;
 using Tellma.Testing.WebHost;
@@ -89,6 +91,70 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
 
             Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
             Assert.Equal("timeout", (await Problem.ReadAsync(response)).Code);
+            Assert.True(await Patience.WaitAsync(cancelled.Task));
+        }
+
+        [Fact]
+        public async Task A_wait_for_a_tenants_permit_stops_the_clock_and_the_request_still_times_out_after_it()
+        {
+            TaskCompletionSource holding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<bool> cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using TellmaTestHost host = await TellmaTestHost.StartAsync(options =>
+            {
+                options.Settings["Tellma:Api:ConcurrentReportsPerUser"] = "1";
+                options.Settings["Tellma:Api:RequestTimeout"] = "00:00:03";
+                options.Settings["Tellma:Api:LongRequestTimeout"] = "01:00:00";
+
+                // The report ahead holds the one permit for longer than the waiting report's timeout.
+                options.Map = (app, endpoints) =>
+                {
+                    _ = endpoints.Web.MapGet("/ahead", async () =>
+                    {
+                        holding.SetResult();
+                        await release.Task;
+                        return Results.NoContent();
+                    }).WithMutation(false).AllowMember().RequireRatePolicy(TellmaRatePolicies.Reports).WithRequestTimeout(TellmaRequestTimeouts.Long);
+                    _ = endpoints.Web.MapGet("/quick", static () => Results.NoContent()).WithMutation(false).AllowMember().RequireRatePolicy(TellmaRatePolicies.Reports);
+                    _ = endpoints.Web.MapGet("/stuck", async (HttpContext context, DataCancellation cancellation) =>
+                    {
+                        // Data access follows the restarted clock, as the request does.
+                        using CancellationTokenRegistration registration = cancellation.Token.Register(() => cancelled.TrySetResult(context.RequestAborted.IsCancellationRequested));
+                        await Task.Delay(Timeout.InfiniteTimeSpan, cancellation.Token);
+                        return Results.NoContent();
+                    }).WithMutation(false).AllowMember().RequireRatePolicy(TellmaRatePolicies.Reports);
+                };
+            });
+            string cookie = host.Cookie();
+            Task<HttpResponseMessage> SendAsync(string path)
+            {
+                return host.Client.SendAsync(TellmaTestHost.SpaRequest(HttpMethod.Get, "/1/api/web" + path, cookie), Token);
+            }
+
+            // --- The host is warm before a lowered timer decides anything ---
+            using (HttpResponseMessage warm = await Patience.WaitAsync(SendAsync("/quick")))
+            {
+                Assert.Equal(HttpStatusCode.NoContent, warm.StatusCode);
+            }
+
+            Task<HttpResponseMessage> ahead = SendAsync("/ahead");
+            await Patience.SignalledAsync(holding.Task, ahead);
+            Task<HttpResponseMessage> quick = SendAsync("/quick");
+            Task<HttpResponseMessage> stuck = SendAsync("/stuck");
+
+            // --- Past the timeout, both still wait: neither was answered ---
+            await Task.Delay(TimeSpan.FromSeconds(4), Token);
+            Assert.False(quick.IsCompleted);
+            Assert.False(stuck.IsCompleted);
+            release.SetResult();
+
+            using HttpResponseMessage first = await Patience.WaitAsync(ahead);
+            using HttpResponseMessage served = await Patience.WaitAsync(quick);
+            using HttpResponseMessage late = await Patience.WaitAsync(stuck);
+            Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, served.StatusCode);
+            Assert.Equal(HttpStatusCode.GatewayTimeout, late.StatusCode);
+            Assert.Equal("timeout", (await Problem.ReadAsync(late)).Code);
             Assert.True(await Patience.WaitAsync(cancelled.Task));
         }
 
@@ -308,6 +374,13 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
             // than by timing.
             IHttpRequestTimeoutFeature feature = context.Features.Get<IHttpRequestTimeoutFeature>()
                 ?? throw new InvalidOperationException("The request carries no timeout feature: the timeout stage did not run for it.");
+
+            // The platform's clock wraps the framework's feature, whose timer runs until a wait stops it.
+            if (feature is RequestClock clock)
+            {
+                feature = clock.Framework;
+            }
+
             FieldInfo field = feature.GetType().GetField("_timeoutCancellationTokenSource", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException($"{feature.GetType().FullName} no longer holds its source in _timeoutCancellationTokenSource.");
             CancellationTokenSource source = field.GetValue(feature) as CancellationTokenSource

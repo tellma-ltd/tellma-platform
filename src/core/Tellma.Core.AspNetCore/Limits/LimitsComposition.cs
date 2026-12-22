@@ -79,8 +79,8 @@ namespace Tellma.Core.AspNetCore.Limits
         }
 
         /// <summary>
-        ///     Installs, in order, the rate limiter (after authentication, so a partition is the
-        ///     principal's), the request timeouts with the abort of a response they cut short, and
+        ///     Installs, in order, the rate limiter's stage ahead of the tenant (after authentication,
+        ///     so a partition is the principal's), the request timeouts with the abort of a response they cut short, and
         ///     output caching.
         /// </summary>
         /// <param name="app">The application.</param>

@@ -89,10 +89,22 @@ namespace Tellma.Core.AspNetCore.Tests.Tenancy
     internal sealed class CountingGuard(ITenantAccessGuard inner, CountingGuard.Counter counter) : ITenantAccessGuard
     {
         /// <inheritdoc />
-        public Task EnsureAccessAsync(TenantAccessRequirement requirement, RequestContextInputs inputs, CancellationToken cancellationToken)
+        public Task EnsureAccessAsync(TenantAccessRequirement requirement, RequestContextInputs inputs, Func<CancellationToken, Task>? takePermits, CancellationToken cancellationToken)
         {
             _ = Interlocked.Increment(ref counter.Value);
-            return inner.EnsureAccessAsync(requirement, inputs, cancellationToken);
+            return inner.EnsureAccessAsync(requirement, inputs, takePermits, cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public Task TakePermitsAsync(Func<CancellationToken, Task> takePermits, CancellationToken cancellationToken)
+        {
+            return inner.TakePermitsAsync(takePermits, cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public Task ConfirmMembershipAsync(bool acceptRecent, CancellationToken cancellationToken)
+        {
+            return inner.ConfirmMembershipAsync(acceptRecent, cancellationToken);
         }
 
         /// <summary>The number of accesses checked.</summary>

@@ -377,13 +377,27 @@ namespace Tellma.Core.IntegrationTests.Access
         // --- The bookkeeping writes ---
 
         [Fact]
+        public async Task A_connect_alone_stamps_nothing_and_flips_nothing_and_the_first_batch_does_both()
+        {
+            (int userId, string subject) = await SeedAsync("Hew", joined: false);
+
+            await using AsyncServiceScope scope = await ScopeAsync(subject);
+            Assert.Equal(UserState.Invited, (await CurrentAsync(scope)).State);
+            Assert.Null(await StampAsync(userId));
+
+            Assert.Equal(UserState.Joined, await ReadAsync(scope, static (user, _) => user.State));
+            Assert.Equal(UserState.Joined, (await CurrentAsync(scope)).State);
+            Assert.NotNull(await StampAsync(userId));
+        }
+
+        [Fact]
         public async Task An_invited_users_first_requests_flip_the_state_exactly_once_however_many_arrive_together()
         {
             (int userId, string subject) = await SeedAsync("Hal", joined: false);
 
-            // --- Concurrent first requests, then more after the connect cache forgot the user ---
+            // --- Concurrent first requests, each with its business batch, then more after the connect cache forgot the user ---
             AsyncServiceScope[] scopes = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => ScopeAsync(subject)));
-            ConnectedUser[] users = await Task.WhenAll(scopes.Select(CurrentAsync));
+            ConnectedUser[] users = await Task.WhenAll(scopes.Select(static scope => ReadAsync(scope, static (user, _) => user)));
             foreach (AsyncServiceScope scope in scopes)
             {
                 await scope.DisposeAsync();
@@ -408,7 +422,7 @@ namespace Tellma.Core.IntegrationTests.Access
             // --- Each instance single-flights its own requests, so both instances' flips reach the database together ---
             await using ServiceProvider other = fixture.CreateInstance();
             AsyncServiceScope[] scopes = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => ScopeAsync(subject, services: i % 2 == 0 ? fixture.Services : other)));
-            ConnectedUser[] users = await Task.WhenAll(scopes.Select(CurrentAsync));
+            ConnectedUser[] users = await Task.WhenAll(scopes.Select(static scope => ReadAsync(scope, static (user, _) => user)));
             foreach (AsyncServiceScope scope in scopes)
             {
                 await scope.DisposeAsync();
@@ -424,6 +438,7 @@ namespace Tellma.Core.IntegrationTests.Access
             (int userId, string subject) = await SeedAsync("Ida");
 
             await using AsyncServiceScope scope = await ScopeAsync(subject);
+            _ = await ReadAsync(scope, static (_, outcome) => outcome.RoundTrips);
             DateTimeOffset? first = await StampAsync(userId);
             for (int i = 0; i < 1000; i++)
             {
@@ -445,6 +460,7 @@ namespace Tellma.Core.IntegrationTests.Access
             (int userId, string subject) = await SeedAsync("Ike");
             await using (AsyncServiceScope first = await ScopeAsync(subject))
             {
+                _ = await ReadAsync(first, static (_, outcome) => outcome.RoundTrips);
                 Assert.NotNull(await StampAsync(userId));
             }
 
@@ -478,12 +494,12 @@ namespace Tellma.Core.IntegrationTests.Access
 
             await using (AsyncServiceScope scope = await ScopeAsync(frozen, state: TenantState.Frozen))
             {
-                Assert.Equal(UserState.Invited, (await CurrentAsync(scope)).State);
+                Assert.Equal(UserState.Invited, await ReadAsync(scope, static (user, _) => user.State));
             }
 
             await using (AsyncServiceScope scope = await ScopeAsync(readOnly, state: TenantState.ReadOnly))
             {
-                Assert.Equal(UserState.Joined, (await CurrentAsync(scope)).State);
+                Assert.Equal(UserState.Joined, await ReadAsync(scope, static (user, _) => user.State));
             }
 
             Assert.Null(await StampAsync(frozenId));

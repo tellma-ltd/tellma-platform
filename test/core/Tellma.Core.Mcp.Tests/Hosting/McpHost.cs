@@ -29,6 +29,12 @@ namespace Tellma.Core.Mcp.Tests.Hosting
         /// <summary>The catalog's read-only tenant.</summary>
         internal const int ReadOnlyTenant = 2;
 
+        /// <summary>The suspended tenant.</summary>
+        public const int SuspendedTenant = 3;
+
+        /// <summary>The frozen tenant.</summary>
+        internal const int FrozenTenant = 4;
+
         /// <summary>The member whose door takes longer than the SDK's default discover probe allows.</summary>
         internal const string ColdDoor = "sub-cold-door";
 
@@ -103,6 +109,8 @@ namespace Tellma.Core.Mcp.Tests.Hosting
                 // --- The server with one distribution tool type, and a probe on the public API's surface ---
                 options.MapProbes = false;
                 options.AddTenant(ReadOnlyTenant, "ReadOnly");
+                options.AddTenant(SuspendedTenant, "Suspended");
+                options.AddTenant(FrozenTenant, "Frozen");
                 options.ComposeWeb = static tellma =>
                 {
                     _ = tellma.AddMcp(static mcp => mcp.ToolTypes.Add(typeof(FaultyTools)));
@@ -149,6 +157,9 @@ namespace Tellma.Core.Mcp.Tests.Hosting
     [McpServerToolType]
     internal static class FaultyTools
     {
+        /// <summary>Counts the runs of <see cref="BadRequest" />.</summary>
+        internal static ReadCounter Runs { get; } = new();
+
         /// <summary>Refuses the caller as an ungranted read refuses them.</summary>
         /// <returns>Never returns.</returns>
         /// <exception cref="ForbiddenException">Always.</exception>
@@ -164,6 +175,7 @@ namespace Tellma.Core.Mcp.Tests.Hosting
         [McpServerTool(Name = "faulty_bad_request"), Description("Refuses the call.")]
         public static string BadRequest()
         {
+            Runs.Count();
             throw new BadRequestException("The widget is unknown.");
         }
 

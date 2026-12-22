@@ -14,6 +14,7 @@ using System.Diagnostics.Metrics;
 using System.Net;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.AspNetCore.Tests.Infrastructure;
 using Tellma.Testing.WebHost;
 
@@ -22,9 +23,9 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
     /// <summary>
     ///     The rate and concurrency policies through the real pipeline, their limits lowered through
     ///     configuration: a refusal is 429 <c>rate-limited</c> with <c>Retry-After</c>, counted by
-    ///     reason and lane, and tells a missing tenant from a refused one no better than the answer
-    ///     it replaces; one account's rate is capped across tenant ids; a later surface's endpoint
-    ///     takes a policy through its metadata alone.
+    ///     reason and lane; a tenant's own permits are taken and told to its members alone, and come
+    ///     back however the request ends; one account's rate is capped across tenant ids; a later
+    ///     surface's endpoint takes a policy through its metadata alone.
     /// </summary>
     public sealed class RateLimitingTests
     {
@@ -103,22 +104,29 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
         }
 
         [Fact]
-        public async Task A_refusal_tells_a_missing_tenant_from_a_refused_member_no_better_than_the_answer_it_replaces()
+        public async Task A_stranger_spends_no_tenants_rate_and_the_cap_across_tenants_refuses_alike_whether_the_tenant_exists()
         {
-            await using TellmaTestHost host = await TellmaTestHost.StartAsync(static options => options.Settings["Tellma:Api:RequestsPerMinutePerUser"] = "1");
+            await using TellmaTestHost host = await TellmaTestHost.StartAsync(static options =>
+            {
+                options.Settings["Tellma:Api:RequestsPerMinutePerUser"] = "1";
+                options.Settings["Tellma:Api:RequestsPerMinutePerUserAcrossTenants"] = "4";
+            });
             string stranger = host.Cookie(TellmaTestHost.Stranger);
 
-            // --- Each partition spent by its first request, refused on its second ---
-            var refused = new HttpResponseMessage[2];
+            // --- Past one tenant's rate, the answer is still a missing tenant's ---
             string[] paths = ["/1/api/web/probe", "/99/api/web/probe"];
-            for (int i = 0; i < paths.Length; i++)
+            for (int i = 0; i < 4; i++)
             {
-                using HttpResponseMessage spent = await host.Client.SendAsync(TellmaTestHost.SpaRequest(HttpMethod.Get, paths[i], stranger), Token);
-                Assert.Equal(HttpStatusCode.NotFound, spent.StatusCode);
-                refused[i] = await host.Client.SendAsync(TellmaTestHost.SpaRequest(HttpMethod.Get, paths[i], stranger), Token);
+                using HttpResponseMessage response = await host.Client.SendAsync(TellmaTestHost.SpaRequest(HttpMethod.Get, paths[i % 2], stranger), Token);
+                Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
             }
 
-            // --- The same status, headers and members, the trace aside ---
+            // --- The account's own cap refuses it, by the same status, headers and members, the trace aside ---
+            HttpResponseMessage[] refused =
+            [
+                await host.Client.SendAsync(TellmaTestHost.SpaRequest(HttpMethod.Get, paths[0], stranger), Token),
+                await host.Client.SendAsync(TellmaTestHost.SpaRequest(HttpMethod.Get, paths[1], stranger), Token),
+            ];
             using HttpResponseMessage existing = refused[0];
             using HttpResponseMessage absent = refused[1];
             Assert.Equal(HttpStatusCode.TooManyRequests, existing.StatusCode);
@@ -126,6 +134,107 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
             Assert.Equal(HeaderNames(existing), HeaderNames(absent));
             Assert.Equal(existing.Headers.RetryAfter?.Delta, absent.Headers.RetryAfter?.Delta);
             Assert.Equal(WithoutInstance(await Problem.ReadAsync(existing)), WithoutInstance(await Problem.ReadAsync(absent)));
+        }
+
+        [Fact]
+        public async Task A_tenant_at_its_cap_tells_its_members_alone_and_a_stranger_neither_waits_nor_holds_a_permit()
+        {
+            TaskCompletionSource running = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using TellmaTestHost host = await TellmaTestHost.StartAsync(options =>
+            {
+                options.Settings["Tellma:Api:ConcurrentRequestsPerTenant"] = "1";
+                options.Map = (_, endpoints) => endpoints.Web.MapGet("/held", async () =>
+                {
+                    running.SetResult();
+                    await release.Task;
+                    return Results.NoContent();
+                })
+                .WithMutation(false)
+                .AllowMember();
+            });
+            host.Users.Deactivated[(1, "sub-gone")] = true;
+            Task<HttpResponseMessage> SendAsync(string path, string subject)
+            {
+                return host.Client.SendAsync(TellmaTestHost.SpaRequest(HttpMethod.Get, path, host.Cookie(subject)), Token);
+            }
+
+            Task<HttpResponseMessage> holding = SendAsync("/1/api/web/held", "sub-1");
+            try
+            {
+                await Patience.SignalledAsync(running.Task, holding);
+
+                // --- A member is told the tenant is busy; a stranger and a member since deactivated are not ---
+                using HttpResponseMessage member = await Patience.WaitAsync(SendAsync("/1/api/web/probe", "sub-2"));
+                using HttpResponseMessage stranger = await Patience.WaitAsync(SendAsync("/1/api/web/probe", TellmaTestHost.Stranger));
+                using HttpResponseMessage gone = await Patience.WaitAsync(SendAsync("/1/api/web/probe", "sub-gone"));
+                using HttpResponseMessage missing = await Patience.WaitAsync(SendAsync("/99/api/web/probe", TellmaTestHost.Stranger));
+                Assert.Equal(HttpStatusCode.TooManyRequests, member.StatusCode);
+                Assert.Equal(HttpStatusCode.NotFound, stranger.StatusCode);
+                Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+                Assert.Equal(HeaderNames(missing), HeaderNames(stranger));
+                Assert.Equal(HeaderNames(missing), HeaderNames(gone));
+                string absent = WithoutInstance(await Problem.ReadAsync(missing));
+                Assert.Equal(absent, WithoutInstance(await Problem.ReadAsync(stranger)));
+                Assert.Equal(absent, WithoutInstance(await Problem.ReadAsync(gone)));
+            }
+            finally
+            {
+                release.TrySetResult();
+            }
+
+            // --- The permit comes back with the request that held it ---
+            using HttpResponseMessage held = await Patience.WaitAsync(holding);
+            using HttpResponseMessage after = await Patience.WaitAsync(SendAsync("/1/api/web/probe", "sub-2"));
+            Assert.Equal(HttpStatusCode.NoContent, held.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, after.StatusCode);
+        }
+
+        [Fact]
+        public async Task Permits_come_back_from_a_missed_bar_a_failed_endpoint_and_a_client_that_left()
+        {
+            TaskCompletionSource running = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using TellmaTestHost host = await TellmaTestHost.StartAsync(options =>
+            {
+                options.Settings["Tellma:Api:ConcurrentRequestsPerTenant"] = "1";
+                options.Map = (app, endpoints) =>
+                {
+                    _ = endpoints.Web.MapGet("/barred", static () => Results.NoContent()).WithMutation(false).AllowMember().WithMetadata(new RequireAssuranceMetadata("urn:tellma:acr:mfa", null));
+                    _ = endpoints.Web.MapGet("/failing", static IResult () => throw new InvalidOperationException("The endpoint failed.")).WithMutation(false).AllowMember();
+                    _ = endpoints.Web.MapGet("/left", async context =>
+                    {
+                        context.Response.OnCompleted(() =>
+                        {
+                            ended.SetResult();
+                            return Task.CompletedTask;
+                        });
+                        running.SetResult();
+                        await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
+                    }).WithMutation(false).AllowMember();
+                };
+            });
+            Task<HttpResponseMessage> SendAsync(string path, CancellationToken cancellationToken)
+            {
+                return host.Client.SendAsync(TellmaTestHost.SpaRequest(HttpMethod.Get, "/1/api/web/" + path, host.Cookie()), cancellationToken);
+            }
+
+            // --- Each request takes the one permit; the one after it would be refused if it were kept ---
+            foreach ((string path, HttpStatusCode status) in new[] { ("barred", HttpStatusCode.Unauthorized), ("failing", HttpStatusCode.InternalServerError), ("probe", HttpStatusCode.OK) })
+            {
+                using HttpResponseMessage response = await SendAsync(path, Token);
+                Assert.Equal(status, response.StatusCode);
+            }
+
+            using CancellationTokenSource client = new();
+            Task<HttpResponseMessage> left = SendAsync("left", client.Token);
+            await Patience.SignalledAsync(running.Task, left);
+            await client.CancelAsync();
+            _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => left);
+            await Patience.WaitAsync(ended.Task);
+
+            using HttpResponseMessage after = await SendAsync("probe", Token);
+            Assert.Equal(HttpStatusCode.OK, after.StatusCode);
         }
 
         [Fact]

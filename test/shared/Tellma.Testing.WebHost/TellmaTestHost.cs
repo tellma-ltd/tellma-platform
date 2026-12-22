@@ -201,6 +201,7 @@ namespace Tellma.Testing.WebHost
             // --- The real user connection and guarded round trips, which need a tenant database with users, give way to stand-ins ---
             _ = builder.Services.Remove(builder.Services.Single(static descriptor => descriptor.ImplementationType == typeof(ConnectInitializer)));
             builder.Services.Replace(ServiceDescriptor.Scoped<IGuardedBatchRunner, FakeGuardedBatchRunner>());
+            builder.Services.Replace(ServiceDescriptor.Scoped<IMembershipVerifier, FakeMembershipVerifier>());
 
             // --- What stands in for the catalog's sessions and memberships, and the reconciliation's lock ---
             builder.Services.Replace(ServiceDescriptor.Singleton<ISessionRows>(new InMemorySessionRows(time)));

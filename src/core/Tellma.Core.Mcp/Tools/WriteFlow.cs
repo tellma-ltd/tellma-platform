@@ -126,17 +126,24 @@ namespace Tellma.Core.Mcp.Tools
         /// <param name="services">The request's services.</param>
         /// <param name="binding">The call.</param>
         /// <param name="check">The judgement of the token the call came with; null for none.</param>
+        /// <param name="commits">Whether the write commits when it succeeds; false for an action that changes nothing.</param>
         /// <param name="write">The write.</param>
         /// <returns>The write's result.</returns>
         /// <exception cref="McpProblemException">The write raised warnings, or a conflict.</exception>
-        public static async Task<T> RunAsync<T>(IServiceProvider services, ConfirmationBinding binding, ConfirmationCheck? check, Func<Task<T>> write)
+        public static async Task<T> RunAsync<T>(IServiceProvider services, ConfirmationBinding binding, ConfirmationCheck? check, bool commits, Func<Task<T>> write)
         {
             ArgumentNullException.ThrowIfNull(services);
             ArgumentNullException.ThrowIfNull(binding);
             ArgumentNullException.ThrowIfNull(write);
             try
             {
-                return await write().ConfigureAwait(false);
+                T result = await write().ConfigureAwait(false);
+                if (commits)
+                {
+                    services.GetRequiredService<McpRequestAccess>().ConfirmedByCommit();
+                }
+
+                return result;
             }
             catch (ConfirmationRequiredException warned)
             {
