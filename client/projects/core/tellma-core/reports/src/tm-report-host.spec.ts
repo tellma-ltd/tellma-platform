@@ -1052,8 +1052,10 @@ describe('TmReportHost', () => {
           chart: { type: 'column' },
         }),
       );
-      // The host asks for the chart's code as it renders, and the code never arrives in the same task.
+      // The host asks for the chart's code as it renders, and the code never arrives before this call returns.
       fixture.detectChanges();
+      // As its table, the chart never asks for the engine itself, so a load can only be the host's.
+      fixture.componentInstance.host().asTable.set(true);
       if (leaves) {
         fixture.destroy();
       }
