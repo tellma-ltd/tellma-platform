@@ -175,7 +175,12 @@ namespace Tellma.Core.Users
                 },
                 RecipientUserId: user.Id,
                 RegardingEntity: CoreResources.User,
-                RegardingId: user.Id);
+                RegardingId: user.Id)
+            {
+                // The user may be deleted while the identity server answers: their email is then left
+                // out, never the reason the whole write-back fails.
+                SkipIfRecipientGone = true,
+            };
 
             // The outbox's own rules are the last word on what it accepts.
             return EmailOutbox.IsWellFormed(request) ? request : null;

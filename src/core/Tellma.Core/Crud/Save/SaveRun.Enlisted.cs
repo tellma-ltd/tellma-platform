@@ -210,7 +210,11 @@ namespace Tellma.Core.Crud.Save
             // statements ---
             int start = batch is IBatchOrdinals ordinals ? ordinals.NextOrdinal() : -1;
             Authorize(batch, StackTables);
-            SaveHandle handle = batch.Save(_entities, _options.Concurrency);
+            SaveHandle handle = Enlisted.Options.SkipIfGone is not string reference
+                ? batch.Save(_entities, _options.Concurrency)
+                : batch is DataBatch data
+                    ? data.Save(_entities, _options.Concurrency, reference)
+                    : throw new ArgumentException("An enlisted save that may leave rows out needs a batch a tenant database created.", nameof(batch));
             _handle = handle;
             if (first)
             {
@@ -267,15 +271,25 @@ namespace Tellma.Core.Crud.Save
                 StampRows(stamp);
             }
 
+            // --- The rows the save wrote: one it left out never committed, so nobody is told of it ---
+            IReadOnlyList<TEntity> written = _entities;
+            IReadOnlyList<TEntity?>? images = _context.BeforeImages;
+            if (handle.Skipped is { IsCompleted: true, Value: { Count: > 0 } skipped })
+            {
+                int[] kept = [.. Enumerable.Range(0, _entities.Count).Where(index => !skipped.Contains(long.CreateChecked(_entities[index].Id)))];
+                written = [.. kept.Select(index => _entities[index])];
+                images = images is null ? null : [.. kept.Select(index => images[index])];
+            }
+
             SavePersistOutcome<TEntity> outcome = new()
             {
-                Entities = _entities,
+                Entities = written,
                 Stamp = stamp,
                 Context = _operation.Accessor.Current,
                 VersionTags = TagsAfter(committed),
                 UserVersionTags = committed?.UserVersionTags,
                 Options = _options,
-                BeforeImages = _context.BeforeImages,
+                BeforeImages = images,
             };
             await AfterCommitAsync(_behavior, outcome).ConfigureAwait(false);
         }

@@ -38,6 +38,15 @@ namespace Tellma.Core.Tests.Data.Batches
             Assert.Equal(verdict, CommitProbe.Verdict(found, expected));
         }
 
+        [Theory]
+        [InlineData(3, 3, CommitVerdict.Committed)]
+        [InlineData(1, 3, CommitVerdict.Committed)]
+        [InlineData(0, 3, CommitVerdict.Unknown)]
+        public void Of_a_batch_that_may_leave_rows_out_any_row_is_a_commit_and_none_proves_nothing(long found, int expected, CommitVerdict verdict)
+        {
+            Assert.Equal(verdict, CommitProbe.Verdict(found, expected, partial: true));
+        }
+
         [Fact]
         public void The_probe_counts_the_distinct_ids_under_a_locking_read_through_one_table_valued_parameter()
         {

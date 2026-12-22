@@ -35,7 +35,7 @@ namespace Tellma.Core.Data.Batches
     ///         its transaction.
     ///     </para>
     ///     <para>
-    ///         A persist batch that inserts root rows declares their ids (<see cref="DeclareInsertedRoots(TableName, IReadOnlyList{int})" />),
+    ///         A persist batch that inserts root rows declares their ids (<see cref="DeclareInsertedRoots(TableName, IReadOnlyList{int}, bool)" />),
     ///         so a round trip that lost its connection can be probed for whether it committed.
     ///     </para>
     ///     <para>
@@ -925,28 +925,30 @@ namespace Tellma.Core.Data.Batches
         /// </summary>
         /// <param name="table">The root table, whose primary key is <c>PK_&lt;table&gt;</c> on <c>[Id]</c>.</param>
         /// <param name="ids">The ids inserted.</param>
-        internal void DeclareInsertedRoots(TableName table, IReadOnlyList<int> ids)
+        /// <param name="partial">Whether the batch may leave some of the rows out.</param>
+        internal void DeclareInsertedRoots(TableName table, IReadOnlyList<int> ids, bool partial = false)
         {
             ArgumentNullException.ThrowIfNull(table);
             ArgumentNullException.ThrowIfNull(ids);
             EnsureComposing();
             if (Probe is null && ids.Count > 0)
             {
-                Probe = CommitProbe.ForIds(table, ids, _executor.Binder);
+                Probe = CommitProbe.ForIds(table, ids, _executor.Binder, partial);
             }
         }
 
-        /// <summary>Declares the <c>bigint</c> ids the batch inserts into a root table; see <see cref="DeclareInsertedRoots(TableName, IReadOnlyList{int})" />.</summary>
+        /// <summary>Declares the <c>bigint</c> ids the batch inserts into a root table; see <see cref="DeclareInsertedRoots(TableName, IReadOnlyList{int}, bool)" />.</summary>
         /// <param name="table">The root table, whose primary key is <c>PK_&lt;table&gt;</c> on <c>[Id]</c>.</param>
         /// <param name="ids">The ids inserted.</param>
-        internal void DeclareInsertedRoots(TableName table, IReadOnlyList<long> ids)
+        /// <param name="partial">Whether the batch may leave some of the rows out.</param>
+        internal void DeclareInsertedRoots(TableName table, IReadOnlyList<long> ids, bool partial = false)
         {
             ArgumentNullException.ThrowIfNull(table);
             ArgumentNullException.ThrowIfNull(ids);
             EnsureComposing();
             if (Probe is null && ids.Count > 0)
             {
-                Probe = CommitProbe.ForIds(table, ids, _executor.Binder);
+                Probe = CommitProbe.ForIds(table, ids, _executor.Binder, partial);
             }
         }
 

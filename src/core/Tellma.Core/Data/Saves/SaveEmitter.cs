@@ -72,15 +72,16 @@ namespace Tellma.Core.Data.Saves
         /// <param name="plan">The plan.</param>
         /// <param name="recompile">Whether every data-modifying statement carries <c>OPTION (RECOMPILE)</c>.</param>
         /// <param name="ordinal">The statement's ordinal.</param>
+        /// <param name="skipping">The root's reference a new row is left out by when it is gone; null writes every row.</param>
         /// <returns>The text.</returns>
-        public string Text(SavePlan plan, bool recompile, int ordinal)
+        public string Text(SavePlan plan, bool recompile, int ordinal, ReferenceMetadata? skipping = null)
         {
             ArgumentNullException.ThrowIfNull(plan);
-            string? template = plan.CachedText(recompile);
+            string? template = plan.CachedText(recompile, skipping);
             if (template is null)
             {
-                template = SaveText.Write(plan, recompile, ConflictCap(plan.Root.IsLong));
-                plan.Cache(recompile, template);
+                template = SaveText.Write(plan, recompile, ConflictCap(plan.Root.IsLong), skipping);
+                plan.Cache(recompile, template, skipping);
             }
 
             // The marker sits in every statement-local name and in a tree walk's name alike.

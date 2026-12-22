@@ -6,7 +6,9 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
@@ -14,6 +16,7 @@ using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Email;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Identity;
 using Tellma.Core.Abstractions.Tenancy;
@@ -29,7 +32,8 @@ namespace Tellma.Core.IntegrationTests.Users
     ///     The users' identity actions against a real tenant database and a scripted identity server:
     ///     the invite's write-back and its transitions, the invitation status under the caller's read
     ///     decision, service credentials issued, rotated and revoked, refused when the account changed
-    ///     while its client was created, an invite answered in part, a recomposed persist that calls the
+    ///     while its client was created or deleted when a deactivation overtakes them, users deleted or
+    ///     deactivated while the identity server answers their invitation, an invite answered in part, a recomposed persist that calls the
     ///     identity server once, the welcome emails and the added users' notices committed with the
     ///     invite's write-back, an unconfirmed warning that calls it never, the round-trip budgets of
     ///     the users' writes, no transaction open while the identity server is called, and a user delete
@@ -155,6 +159,74 @@ namespace Tellma.Core.IntegrationTests.Users
             Assert.Equal((ValidationPath.Root, ValidationCodes.Unique), (error.Path, error.Code));
             Assert.Equal(nameof(User.Subject), error.Arguments["property"]);
             Assert.Null((await RowAsync(twin)).Subject);
+        }
+
+        // --- A user another writer deletes or deactivates while the identity server answers ---
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task A_user_deleted_while_the_identity_server_answers_is_an_error_of_its_own_and_loses_nobody_else_s_write_back(bool beside)
+        {
+            (_, string admin) = await fixture.SeedAdministratorAsync("Ann");
+            int gone = await SeedNewAsync("Gone");
+            int kept = await SeedNewAsync("Kept");
+            await WarmAsync(admin);
+            await WarmInviteAsync(admin);
+            _identity.OnInvite = async (invitations, _) =>
+            {
+                // The delete commits after the targets were loaded and before the write-back is sent.
+                await fixture.ExecuteAsync(ConnectDatabase.TenantA, Invariant($"DELETE FROM [core].[Users] WHERE [Id] = {gone};"));
+                return [.. invitations.Select(static invitation => new IdentityInvitationResult(invitation.Email, ScriptedIdentityClient.SubjectOf(invitation.Email), InviteStatus.Invited, null))];
+            };
+            using MetricCollector<long> enqueued = new(Instance.GetRequiredService<IMeterFactory>(), OutboxTelemetryNames.MeterName, OutboxTelemetryNames.Enqueued);
+
+            int[] ids = beside ? [gone, kept] : [gone];
+            await using AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(admin, Instance);
+            DataAccessScope access = scope.ServiceProvider.GetRequiredService<DataAccessScope>();
+            int start = access.RoundTrips;
+            IReadOnlyList<InviteResult> results = await scope.Users().ExecuteActionAsync<IReadOnlyList<InviteResult>>("invite", ids, null, new ActionOptions(), Token);
+
+            Assert.Equal(2, access.RoundTrips - start);
+            InviteResult missing = new(gone, null, ValidationCodes.EntityNotFound);
+            Assert.Equal(beside ? [missing, new InviteResult(kept, InviteStatus.Invited, null)] : [missing], results);
+
+            // --- The missing user has no hint, notice, email or sending job ---
+            Assert.DoesNotContain(_memberships.Hints(), hint => hint.Subject == ScriptedIdentityClient.SubjectOf(Email(gone)));
+            Assert.Empty(await NoticesAsync(gone));
+            Assert.Equal(0, await fixture.ScalarAsync<int>(ConnectDatabase.TenantA, Invariant($"SELECT COUNT(*) FROM [core].[OutgoingEmails] WHERE [RegardingId] = {gone};")));
+            Assert.Equal(0, await fixture.ScalarAsync<int>(
+                ConnectDatabase.TenantA,
+                "SELECT COUNT(*) FROM [core].[Jobs] AS j WHERE j.[HandlerKey] = 'core.outgoing-email' AND NOT EXISTS (SELECT 1 FROM [core].[OutgoingEmails] AS e WHERE e.[JobId] = j.[Id]);"));
+            Assert.Equal(beside ? 1 : 0, enqueued.GetMeasurementSnapshot().Sum(static measurement => measurement.Value));
+
+            // --- The other user has everything ---
+            if (beside)
+            {
+                UserRow row = await RowAsync(kept);
+                Assert.Equal((ScriptedIdentityClient.SubjectOf(Email(kept)), "Invited"), (row.Subject, row.State));
+                Assert.Equal([(ConnectDatabase.TenantA, ScriptedIdentityClient.SubjectOf(Email(kept)))], _memberships.Hints());
+                _ = Assert.Single(await NoticesAsync(kept));
+                Assert.Equal("Pending", Assert.Single(await WelcomesAsync(kept))["JobStatus"]);
+            }
+        }
+
+        [Fact]
+        public async Task A_user_deactivated_while_the_identity_server_answers_is_hinted_inactive_and_stays_inactive()
+        {
+            (_, string admin) = await fixture.SeedAdministratorAsync("Ann");
+            int ada = await SeedNewAsync("Ada");
+            _identity.OnInvite = async (invitations, _) =>
+            {
+                await fixture.ExecuteAsync(ConnectDatabase.TenantA, Invariant($"UPDATE [core].[Users] SET [IsActive] = 0 WHERE [Id] = {ada};"));
+                return [new IdentityInvitationResult(invitations[0].Email, ScriptedIdentityClient.SubjectOf(invitations[0].Email), InviteStatus.Invited, null)];
+            };
+
+            IReadOnlyList<InviteResult> results = await InviteAsync(admin, ada);
+
+            Assert.Equal([new InviteResult(ada, InviteStatus.Invited, null)], results);
+            Assert.Equal([(ConnectDatabase.TenantA, ScriptedIdentityClient.SubjectOf(Email(ada)), false)], _memberships.Records());
+            Assert.False(await fixture.ScalarAsync<bool>(ConnectDatabase.TenantA, Invariant($"SELECT [IsActive] FROM [core].[Users] WHERE [Id] = {ada};")));
         }
 
         [Fact]
@@ -541,6 +613,43 @@ namespace Tellma.Core.IntegrationTests.Users
             Assert.Null(row.JoinedAt);
             Assert.Equal([Assert.Single(_identity.Created).Account.ClientId], _identity.Deleted);
             Assert.Empty(_memberships.Records());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Credentials_committed_while_a_deactivation_runs_are_deleted_by_it_and_reactivation_needs_new_ones(bool rotation)
+        {
+            (_, string admin) = await fixture.SeedAdministratorAsync("Ann");
+            int robot = await SeedServiceAsync();
+            if (rotation)
+            {
+                _ = await IssueAsync(admin, robot);
+            }
+
+            // --- The issue commits after the deactivation loaded the account and before it writes ---
+            CredentialsResult? overtaken = null;
+            AfterLoad overtake = new("deactivate", async () => overtaken = await IssueAsync(admin, robot));
+            await using ServiceProvider instance = fixture.CreateInstance(
+                configure: services => Scripted(services.AddSingleton(overtake)),
+                compose: static tellma => tellma.AddFeature(new AfterLoadFeature()));
+            await using (AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(admin, instance))
+            {
+                _ = await scope.Users().ExecuteActionAsync("deactivate", [robot], null, new ActionOptions(), Token);
+            }
+
+            // --- The client the deactivation never loaded is deleted and hinted inactive, last ---
+            CredentialsResult issued = Assert.IsType<CredentialsResult>(overtaken);
+            Assert.Equal(issued.ClientId, (await RowAsync(robot)).Subject);
+            Assert.Equal(_identity.Created.Select(static created => created.Account.ClientId), _identity.Deleted);
+            Assert.Equal((ConnectDatabase.TenantA, issued.ClientId, false), _memberships.Records()[^1]);
+
+            // --- Reactivating brings no client back; only a new issue does ---
+            Assert.Equal(2, await ActionRoundTripsAsync(admin, "activate", robot));
+            Assert.Equal(_identity.Created.Count, _identity.Deleted.Count);
+            CredentialsResult renewed = await IssueAsync(admin, robot);
+            Assert.DoesNotContain(renewed.ClientId, _identity.Deleted);
+            Assert.Equal(renewed.ClientId, (await RowAsync(robot)).Subject);
         }
 
         // --- A warning the caller did not confirm refuses both identity actions before the identity server is called ---
@@ -1052,6 +1161,70 @@ namespace Tellma.Core.IntegrationTests.Users
 
                 return Task.CompletedTask;
             }
+        }
+    }
+
+    /// <summary>A step to run once, between an action's load and its persist, such as a concurrent write that commits there.</summary>
+    /// <param name="action">The action's name.</param>
+    /// <param name="step">The step.</param>
+    internal sealed class AfterLoad(string action, Func<Task> step)
+    {
+        /// <summary>Whether the step ran.</summary>
+        private int _ran;
+
+        /// <summary>Runs the step when the action is the one it waits for, the first time.</summary>
+        /// <param name="running">The action running.</param>
+        /// <returns>A task that completes when the step did.</returns>
+        public Task RunAsync(string running)
+        {
+            if (running != action || Interlocked.Exchange(ref _ran, 1) != 0)
+            {
+                return Task.CompletedTask;
+            }
+
+            // A flow of its own, as another request's: the action's frame does not reach into it.
+            using (ExecutionContext.SuppressFlow())
+            {
+                return Task.Run(step);
+            }
+        }
+    }
+
+    /// <summary>A feature whose users' validator runs the instance's <see cref="AfterLoad" /> step once an action's targets are loaded.</summary>
+    internal sealed class AfterLoadFeature : ITellmaFeature
+    {
+        /// <inheritdoc />
+        public string Name => "test";
+
+        /// <inheritdoc />
+        public void Declare(FeatureDeclaration declaration)
+        {
+        }
+
+        /// <inheritdoc />
+        public void Contribute(FeatureContribution contribution)
+        {
+            ArgumentNullException.ThrowIfNull(contribution);
+            _ = contribution.Validator<User, AfterLoadValidator>();
+        }
+    }
+
+    /// <summary>A users' validator that waits for an action's targets, then runs the instance's step.</summary>
+    /// <param name="step">The step.</param>
+    internal sealed class AfterLoadValidator(AfterLoad step) : IEntityValidator<User>
+    {
+        /// <inheritdoc />
+        public Task ValidateAsync(SaveContext<User> context)
+        {
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public async Task ValidateActionAsync(string action, ActionContext<User> context)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            await context.Loader.LoadAsync();
+            await step.RunAsync(action);
         }
     }
 
