@@ -88,7 +88,8 @@ export class TmPathResolver {
   }
 
   /**
-   * Whether a path resolves from an entity.
+   * Whether a path resolves from an entity. Its last segment names a
+   * property, a multilingual group or a navigation.
    *
    * @param root - The entity the path starts from.
    * @param path - The path, such as `Parent.Manager.Name`.
@@ -104,7 +105,10 @@ export class TmPathResolver {
       const name = segment.toLowerCase();
       const navigation = entity.navigations.find((candidate) => candidate.name.toLowerCase() === name);
       if (index === segments.length - 1) {
-        return navigation !== undefined || entity.properties.some((property) => property.name.toLowerCase() === name);
+        return (
+          navigation !== undefined ||
+          entity.properties.some((property) => property.name.toLowerCase() === name || property.multilingual?.group.toLowerCase() === name)
+        );
       }
       entity = navigation === undefined ? undefined : this.#entities.get(navigation.target);
     }

@@ -70,7 +70,7 @@ namespace Tellma.Core.Client
             (JsonPropertyInfo Json, PropertyInfo Property)[] carried = [.. info.Properties
                 .Where(static property => property.AttributeProvider is PropertyInfo)
                 .Select(static property => (property, (PropertyInfo)property.AttributeProvider!))];
-            Dictionary<string, ClientMultilingualSlot> slots = MultilingualSlots(type, [.. carried.Select(static item => item.Property)]);
+            Dictionary<string, ClientMultilingualSlot> slots = SlotsOf(type, [.. carried.Select(static item => item.Property)]);
             return [.. carried.Select(item => new Member(item.Json, item.Property, slots.GetValueOrDefault(item.Property.Name)))];
         }
 
@@ -268,7 +268,7 @@ namespace Tellma.Core.Client
         ///     An anchor is no string, lacks a twin the wire carries as a nullable string, or shares a
         ///     twin with another group.
         /// </exception>
-        private static Dictionary<string, ClientMultilingualSlot> MultilingualSlots(Type type, PropertyInfo[] properties)
+        private static Dictionary<string, ClientMultilingualSlot> SlotsOf(Type type, PropertyInfo[] properties)
         {
             Dictionary<string, PropertyInfo> byName = properties.ToDictionary(static property => property.Name, StringComparer.Ordinal);
             Dictionary<string, ClientMultilingualSlot> slots = new(StringComparer.Ordinal);
@@ -281,13 +281,9 @@ namespace Tellma.Core.Client
                 }
 
                 // --- Its twins: nullable strings the wire carries, which a tenant with fewer languages leaves empty ---
-                (string Name, int Slot)[] members =
-                [
-                    (anchor.Name, 1),
-                    (anchor.Name + MultilingualAttribute.SecondarySuffix, 2),
-                    (anchor.Name + MultilingualAttribute.TertiarySuffix, 3),
-                ];
-                foreach (string name in members.Skip(1).Select(static member => member.Name))
+                string group = MultilingualSlots.GroupOf(anchor.Name);
+                string[] members = MultilingualSlots.NamesOf(group);
+                foreach (string name in members.Skip(1))
                 {
                     if (!byName.TryGetValue(name, out PropertyInfo? twin) || twin.PropertyType != typeof(string) || !IsNullable(twin))
                     {
@@ -295,9 +291,9 @@ namespace Tellma.Core.Client
                     }
                 }
 
-                foreach ((string name, int slot) in members)
+                foreach ((int index, string name) in members.Index())
                 {
-                    if (!slots.TryAdd(name, new ClientMultilingualSlot(anchor.Name, slot)))
+                    if (!slots.TryAdd(name, new ClientMultilingualSlot(group, index + 1)))
                     {
                         throw new InvalidOperationException($"The argument {name} of {type.Name} belongs to two multilingual groups.");
                     }

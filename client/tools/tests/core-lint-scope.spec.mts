@@ -64,3 +64,28 @@ describe('the @tellma/core lint scope', { timeout: 300_000 }, () => {
     );
   });
 });
+
+describe('the feature packs lint scope', { timeout: 300_000 }, () => {
+  const eslint = new ESLint({ cwd: process.cwd() });
+
+  it('refuses test code in a file an app loads, and allows it in specs, test utilities and the testing entry point', async () => {
+    const code =
+      "import { tmTestEntities } from '@tellma/core-testing';\n" +
+      "import { tmGlRecording } from '@tellma/module-gl/testing';\n" +
+      'export const model = tmTestEntities({ recordings: [tmGlRecording()] });\n' +
+      "export const load = () => import('@tellma/module-gl/testing');\n" +
+      "export const kit = () => import('@tellma/core-testing');\n" +
+      "export const own = () => import('@tellma/module-gl/centers');\n";
+    const pack = 'projects/module/tellma-module-gl';
+    const refusals = async (path: string): Promise<readonly string[]> =>
+      (await ruleIds(eslint, code, `${pack}/${path}`)).filter((rule) => rule.startsWith('no-restricted-'));
+
+    // The two static imports, then the two import() calls.
+    const refused = ['no-restricted-imports', 'no-restricted-imports', 'no-restricted-syntax', 'no-restricted-syntax'];
+    expect(await refusals('src/tm-gl-feature.ts')).toEqual(refused);
+    expect(await refusals('centers/src/tm-gl-center-details.ts')).toEqual(refused);
+    for (const path of ['src/tm-gl-feature.spec.ts', 'src/tm-gl.testing.util.ts', 'testing/src/tm-gl-recording.ts']) {
+      expect(await refusals(path), path).toEqual([]);
+    }
+  });
+});

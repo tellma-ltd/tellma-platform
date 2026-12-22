@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -23,7 +21,7 @@ hold; the in-transaction invariants that make a tenant lockout impossible; the d
 permissions a deployment invalidates; and the bootstrap that seeds the system user, the
 Administrator role and the first individual administrator.
 
-The design builds on three frozen specs. Spec 0001 gives every table its user-defined table type and
+The design builds on three earlier specs. Spec 0001 gives every table its user-defined table type and
 its reserved id band. Spec 0003 gives the distribution its callers: OIDC relying parties behind a
 BFF cookie, `sub` as the stable identity key, a bulk invite API that creates-or-gets an identity by
 email, and step-up as a `401 insufficient_user_authentication` challenge. Spec 0008 gives row-level
@@ -143,8 +141,8 @@ so a block is never pasted into code. SQL statements are the exact shape to emit
   `IRequestContextInitializer` of §7.8 at `Order` 100,
   and the `SecurablesClientAssetContributor` of §10.
 
-The registry is frozen in the realise phase of `AddTellma`; every check of §4.5 reports into the
-realised gate.
+The registry is composed and frozen when it is first resolved; the startup check `core.securables`
+resolves it, and every rule of §4.5 reports into the realised gate.
 
 ### 1.3 Dependencies on sibling specs, by contract name
 
@@ -197,6 +195,9 @@ realised gate.
   `Share`, `Publish`, `Transfer`; capability- and service-declared additions follow. The last three
   govern stored reports and dashboards (spec 0033 §5.2); the platform `permissions` extra (spec
   0015 §5.3) answers them per row as `action:share`, `action:publish` and `action:transfer`.
+  `AccessActions` below holds the actions common to the platform. A service may declare an action of
+  its own, which registers and is enforced like any other securable: `core.Job` × `Confirm` is declared
+  by `JobService` (spec 0020 §11.1), not here.
 - **Wildcard** — `*` is the only wildcard, valid in either position of a stored permission; the
   registry refuses `*` as a real name. There are no prefix wildcards (`gl.*`).
 - **Display form** in logs, diagnostics and the role editor: `resource:action`. Route segments are
@@ -279,7 +280,7 @@ parent.
 ```csharp
 // Tellma.Core.Abstractions.Access — non-abstract, unsealed default; distributions derive leaves
 [Table("Users", Schema = "core"), TableType, Temporal, BumpsUserVersionTag(Preferences, "Id"), ApiResource,
- Stack(Operations = StackOperations.All | StackOperations.Enlist)]
+ Stack(Operations = (StackOperations.All & ~StackOperations.DeleteByQuery) | StackOperations.Enlist)]
 public class User : TopLevelEntity, IActivatable
 {
     [WriteOnce] public UserKind Kind { get; set; } = UserKind.Individual;   // Individual | Service at creation; System is row 1 only
@@ -290,7 +291,7 @@ public class User : TopLevelEntity, IActivatable
     [ServerOwned] public InviteStatus? InviteStatus { get; set; }
     [ServerOwned] public string? LastInviteError { get; set; }    // the identity server's per-user error, verbatim
     [ServerOwned] public DateTimeOffset? JoinedAt { get; set; }   // datetimeoffset(3); first sign-in (Individual) or credentials issued (Service)
-    [Multilingual, Searchable] public string Name { get; set; }
+    [Multilingual, Searchable] public string Name1 { get; set; }
     public string? Name2 { get; set; }
     public string? Name3 { get; set; }
     [BlobReference("user-image", BlobPreset.Avatar, ReadAccess = BlobReadAccess.AnyMember)] public int? ImageId { get; set; }
@@ -316,12 +317,12 @@ public class User : TopLevelEntity, IActivatable
 | `Kind` | `varchar(10)` | no | `DF_Users_Kind 'Individual'` | write-once |
 | `Subject` | `varchar(255)` | yes | `COLLATE Latin1_General_100_BIN2`; `UX_Users_Subject (Subject) WHERE Subject IS NOT NULL INCLUDE (Kind, IsActive, State)` | server-owned; the prologue's covering seek |
 | `Email` | `nvarchar(255)` | yes | `UX_Users_Email (Email) WHERE Email IS NOT NULL` | natural key; editable while `New` |
-| `State` | `varchar(8)` | no | persisted computed: `CASE WHEN [JoinedAt] IS NOT NULL THEN 'Joined' WHEN [InvitedAt] IS NOT NULL THEN 'Invited' ELSE 'New' END` | database-owned; in the covering index |
+| `State` | `varchar(8)` | no | persisted computed: `ISNULL(CAST(CASE WHEN [JoinedAt] IS NOT NULL THEN 'Joined' WHEN [InvitedAt] IS NOT NULL THEN 'Invited' ELSE 'New' END AS varchar(8)), 'New')`; the cast and the `ISNULL` make the column `varchar(8)` and not null | database-owned; in the covering index |
 | `InvitedAt` | `datetimeoffset(3)` | yes | | server-owned |
 | `InviteStatus` | `varchar(9)` | yes | | server-owned |
 | `LastInviteError` | `nvarchar(1024)` | yes | | server-owned |
 | `JoinedAt` | `datetimeoffset(3)` | yes | | server-owned; the join evidence |
-| `Name` | `nvarchar(255)` | no | | |
+| `Name1` | `nvarchar(255)` | no | | |
 | `Name2`, `Name3` | `nvarchar(255)` | yes | | present per the tenant's languages |
 | `ImageId` | `int` | yes | `FK_Users_ImageId → core.Blobs(Id)` NO ACTION; `UX_Users_ImageId (ImageId) WHERE ImageId IS NOT NULL` | |
 | `SignatureId` | `int` | yes | `FK_Users_SignatureId → core.Blobs(Id)` NO ACTION; `UX_Users_SignatureId (SignatureId) WHERE SignatureId IS NOT NULL` | |
@@ -349,7 +350,7 @@ Checks:
 - `CK_Users_ServiceEvidence (Kind <> 'Service' OR (InvitedAt IS NULL AND InviteStatus IS NULL
   AND ((Subject IS NULL AND JoinedAt IS NULL) OR (Subject IS NOT NULL AND JoinedAt IS NOT NULL))))`.
 
-Index `IX_Users_IsActive_Name (IsActive, Name)` for the default list. The child collection
+Index `IX_Users_IsActive_Name1 (IsActive, Name1)` for the default list. The child collection
 `RoleMemberships` travels with the user (`null` = untouched, `[]` = delete all, list = synchronise).
 
 Rules on the columns:
@@ -360,6 +361,9 @@ Rules on the columns:
   `issue-credentials`) and the bootstrap (§11); `JoinedAt` only by the prologue's flip (§7.3),
   `issue-credentials` and the bootstrap; sandbox cloning clears a service account's `Subject` and
   `JoinedAt` (§7.7).
+- **`Subject`** is printable ASCII with no spaces, checked wherever one is taken in. SQL Server ignores
+  trailing spaces when it compares, even under a binary collation, so two subjects that differ by one
+  would meet on one row.
 - **`Kind`** is write-once: `Individual` or `Service` at creation and never changed; `System` in a
   payload is `Users.KindNotAllowed`; a service account is §7.7.
 - **`State`** is a persisted computed column over `InvitedAt` and `JoinedAt`, `DatabaseOwned` by
@@ -446,7 +450,8 @@ define what their columns mean.
 | `AssignmentsSeenAt` | `datetimeoffset(3)` | yes | | set by spec 0028's `assignments/seen` (spec 0028 §4.2) |
 
 Not temporal; no UDTT; not an entity; exposed to Queryex read-only as `core.UserStamp` (navigation
-`User`) so a report can show `LastActiveAt`, under its owner-rebased `Read` securable (§4.2). The
+`User`) so a report can show `LastActiveAt`, under its owner-rebased `Read` securable (§4.2);
+`PermissionsTag` and `PreferencesTag` are withheld from that schema. The
 row is inserted by the companion statement of §8.2 in the same batch that inserts the user and by
 `HasData` for the system user; nothing else inserts it, and the prologue's inner join (§7.3) treats
 a user without one as unknown. `HasData`: `(1, NULL, 00000000-0000-0000-0000-000000000001,
@@ -476,23 +481,27 @@ under `PreferencesTag`.
   bound as `@tb{b}_p0` in place of `@tm_UserId` and, as a one-row `IdList` TVP, named in
   `SqlOptions.UserIds`, so the epilogue bumps the target's tag.
 
-Every writer uses this statement over the standalone table type `UserPreferenceList (Key
+Every writer uses these statements over the standalone table type `UserPreferenceList (Key
 varchar(128) PK, Value nvarchar(max))`:
 
 ```sql
 -- @tm_UserId: the connected user (preferences/set and preferences/delete bind the target as @tb{b}_p0 instead); @tb{b}_t0 : UserPreferenceList
-DELETE P FROM [core].[UserPreferences] AS P
-WHERE P.[UserId] = @tm_UserId AND NOT EXISTS (SELECT 1 FROM @tb{b}_t0 AS I WHERE I.[Key] = P.[Key]);
+-- set: the listed keys are updated or inserted, every other key is untouched
 UPDATE P SET [Value] = I.[Value] FROM [core].[UserPreferences] AS P JOIN @tb{b}_t0 AS I ON I.[Key] = P.[Key]
-WHERE P.[UserId] = @tm_UserId AND P.[Value] <> I.[Value];
+WHERE P.[UserId] = @tm_UserId AND P.[Value] <> I.[Value] COLLATE Latin1_General_100_BIN2;
 INSERT [core].[UserPreferences] ([UserId], [Key], [Value])
 SELECT @tm_UserId, I.[Key], I.[Value] FROM @tb{b}_t0 AS I
 WHERE NOT EXISTS (SELECT 1 FROM [core].[UserPreferences] AS P WHERE P.[UserId] = @tm_UserId AND P.[Key] = I.[Key]);
--- The set actions run the UPDATE and INSERT halves only; the delete actions run the DELETE half only.
+-- delete: the listed keys
+DELETE P FROM [core].[UserPreferences] AS P JOIN @tb{b}_t0 AS I ON I.[Key] = P.[Key]
+WHERE P.[UserId] = @tm_UserId;
+-- replace all: this delete of the unlisted keys, then the two statements of set
+DELETE P FROM [core].[UserPreferences] AS P
+WHERE P.[UserId] = @tm_UserId AND NOT EXISTS (SELECT 1 FROM @tb{b}_t0 AS I WHERE I.[Key] = P.[Key]);
 ```
 
-The full three-statement form is the "replace all" shape; the key cap is asserted inside the
-statement after the `INSERT` (`THROW 50422, N'Users.TooManyPreferenceKeys'`, `MaxPreferenceKeys`
+Values compare under a binary collation, so a change of letter case alone is a change. The key cap is
+asserted after the `INSERT` (`THROW 50422, N'Users.TooManyPreferenceKeys'`, `MaxPreferenceKeys`
 bound as a parameter) and the value size per item in C# (`Users.PreferenceValueTooLarge`).
 
 Keys fall into two classes the client, never the server, tells apart:
@@ -521,10 +530,11 @@ writer and interprets nothing; no key is reserved from an administrator.
 
 ```csharp
 // Tellma.Core.Abstractions.Access — non-abstract, unsealed default
-[Table("Roles", Schema = "core"), TableType, Temporal, BumpsVersionTag("permissions"), ApiResource]
+[Table("Roles", Schema = "core"), TableType, Temporal, BumpsVersionTag("permissions"), ApiResource,
+ Stack(Operations = StackOperations.All & ~StackOperations.DeleteByQuery)]
 public class Role : TopLevelEntity, IActivatable
 {
-    [Multilingual, Unique, Searchable] public string Name { get; set; }
+    [Multilingual, Unique, Searchable] public string Name1 { get; set; }
     [Unique] public string? Name2 { get; set; }
     [Unique] public string? Name3 { get; set; }
     [NaturalKey] public string? Code { get; set; }
@@ -539,7 +549,7 @@ public class Role : TopLevelEntity, IActivatable
 | Column | Type | Null | Constraints | Notes |
 |---|---|---|---|---|
 | `Id` | `int` | no | PK clustered; `CK_Roles_Id CHECK ([Id] > 0)` | 1 = Administrator |
-| `Name` | `nvarchar(255)` | no | `UX_Roles_Name` | |
+| `Name1` | `nvarchar(255)` | no | `UX_Roles_Name1` | |
 | `Name2`, `Name3` | `nvarchar(255)` | yes | `UX_Roles_Name2 WHERE Name2 IS NOT NULL`, `UX_Roles_Name3 WHERE Name3 IS NOT NULL` | |
 | `Code` | `nvarchar(50)` | yes | `UX_Roles_Code WHERE Code IS NOT NULL` | natural key for seeds and import |
 | `IsPublic` | `bit` | no | `DF_Roles_IsPublic 0`; `IX_Roles_IsPublic (Id) WHERE IsPublic = 1` | the public-roles probe |
@@ -629,7 +639,8 @@ duplicates `(Resource, Action, Filter)` within a role are collapsed silently at 
 `CoreFeature` contributes, §1.2), per permission row `[i].Permissions[j]`:
 
 1. `(Resource, Action)` exists in the registry (aliases considered), or is `*` in either position —
-   else `Permissions.UnknownSecurable`.
+   else `Permissions.UnknownSecurable`. `(*, A)` needs some resource that registers `A`, and `(R, *)` a
+   registered `R`; otherwise it is refused the same way.
 2. A filter is allowed only when `Resource` is not `*` (`CK_Permissions_WildcardHasNoFilter` backs
    it) and the securable's `FilterRoot` is non-null — else `Permissions.FilterNotSupported`. The
    root is `ISecurableRegistry.Find(Resource, Action).FilterRoot`; for `Action = '*'` on a concrete
@@ -642,8 +653,14 @@ duplicates `(Resource, Action, Filter)` within a role are collapsed silently at 
    unchanged text keeps its stored stamp.
 4. Unchanged text whose stored stamp is below `QueryexLanguage.Minimum` is
    `Permissions.FilterVersionUnsupported` at `[i].Permissions[j].Filter` (arguments
-   `{ version, minimum }`): the user re-enters the text to affirm it under current rules; until then
-   the row drifts (§9, `VersionUnsupported`).
+   `{ version, minimum }`); until it is resolved the row drifts (§9, `VersionUnsupported`). An ordinary
+   save never moves the stamp of unchanged text, and entering the same text again is not a change.
+   - **An administrator confirms the filter explicitly.** The server validates the stored text under
+     `QueryexLanguage.Version` and moves `FilterQueryexVersion` to it only when the text is valid, even
+     though the text did not change.
+   - **An invalid filter** reports its diagnostics and keeps its stamp.
+   - **The confirmation follows the role save's rules:** its permission, its step-up and its escalation
+     test (§8.4).
 5. `Filter` length ≤ `MaxFilterLength` — else `Permissions.FilterTooLong`, before the engine sees
    the text.
 6. The filter is validated with `QueryexEngine.Validate(Filter, options)` (spec 0008 §1.4), the
@@ -654,8 +671,14 @@ duplicates `(Resource, Action, Filter)` within a role are collapsed silently at 
    arguments (spec 0008 §14). The schema is the tenant's current one, so a filter naming `Name2` on
    a mono-lingual tenant is invalid until a language is added; the settings save that adds one bumps
    the `permissions` tag (spec 0013 §6.3) and every cached set recompiles.
-7. On success the component sets `FilterQueryexVersion` to the stamp of step 3; a null filter
-   leaves it null (`CK_Permissions_FilterVersion`).
+   - **A filter may not read a localized field.** `Name` alone means the name in the reader's language
+     (spec 0012 §2.6), and what a role grants may not change with a user's display language. So a text
+     whose `ValidatedExpression.ContainsLocalized` is true (spec 0010 §F.24) is
+     `Permissions.FilterLocalized` at the same path, with arguments `{ field, slots }`: the field, and
+     the numbered slots to name instead (`Name1`, `Name2`, `Name3`).
+   - **In every tenant,** a one-language one included, because a language can be added later.
+7. On success the component sets `FilterQueryexVersion` to the stamp of step 3, or of a confirmation
+   (step 4); a null filter leaves it null (`CK_Permissions_FilterVersion`).
 8. At most `MaxPermissionsPerRole` permissions on the role — else `Roles.TooManyPermissions`.
 9. `Permissions.EscalationBeyondSelf` (§8.4).
 
@@ -670,9 +693,9 @@ continuation after RT1, never in a preprocess hook; the emitter writes it on ins
 
 | Row | Id | Values |
 |---|---|---|
-| `core.Users` | 1 | `Kind = System`, `Subject = NULL`, `Email = NULL`, `JoinedAt = 2000-01-01` (`State` reads `Joined`), `Name = 'System'`, `IsActive = 1`, `CreatedById = ModifiedById = 1` (self-referencing in one insert), `CreatedAt = ModifiedAt = 2000-01-01` |
+| `core.Users` | 1 | `Kind = System`, `Subject = NULL`, `Email = NULL`, `JoinedAt = 2000-01-01` (`State` reads `Joined`), `Name1 = 'System'`, `IsActive = 1`, `CreatedById = ModifiedById = 1` (self-referencing in one insert), `CreatedAt = ModifiedAt = 2000-01-01` |
 | `core.UserStamps` | 1 | `PermissionsTag = 00000000-0000-0000-0000-000000000001`, `PreferencesTag = 00000000-0000-0000-0000-000000000002` |
-| `core.Roles` | 1 | `Name = 'Administrator'`, `Code = 'Administrator'`, `IsPublic = 0`, `IsActive = 1`, audit → 1 |
+| `core.Roles` | 1 | `Name1 = 'Administrator'`, `Code = 'Administrator'`, `IsPublic = 0`, `IsActive = 1`, audit → 1 |
 | `core.Permissions` | 1 | `RoleId = 1`, `Resource = '*'`, `Action = '*'`, `Filter = NULL`, `FilterQueryexVersion = NULL` |
 | `core.RoleMemberships` | 1 | `UserId = 1`, `RoleId = 1`, `StartsAt = EndsAt = NULL` (permanent) |
 
@@ -694,7 +717,8 @@ string-typed enum properties. `UserPreferences` is not exposed.
   (`Users.OnlyNewUsersDeletable`): every user that ever acted is referenced by audit FKs and must be
   deactivated instead; a `New` service account has no client to delete. The delete recipe removes
   `RoleMemberships` explicitly (children first); `UserStamps`, `UserPreferences` and
-  `NotificationPreferences` cascade. Deleting oneself is `Users.CannotDeleteSelf`.
+  `NotificationPreferences` cascade. Deleting oneself is `Users.CannotDeleteSelf`, which the caller's
+  own row also answers in the `permissions` extra (spec 0018 §3.1), as deactivating oneself does below.
 - A `Role` is deletable when it has no memberships (`Roles.HasMembers`) and is not the
   Administrator role; its permissions are deleted explicitly first.
 - **Deactivation** — `deactivate` on `core.User` flips `IsActive` through the pipeline (stamps
@@ -737,11 +761,12 @@ public interface ISecurableContributor
     void Contribute(SecurableRegistryBuilder builder);
 }
 
-public interface ISecurableRegistry                             // singleton; immutable; frozen at realise
+public interface ISecurableRegistry                             // singleton; immutable; frozen when first resolved
 {
     IReadOnlyList<SecurableDescriptor> All { get; }             // ordered by resource, then action
     IReadOnlyList<string> Resources { get; }
     SecurableDescriptor? Find(string resource, string action);  // aliases resolved; ordinal-ignore-case
+    string? FindResource(string resource);                      // the resource as registered, through its alias; null when neither
     IReadOnlyList<SecurableDescriptor> ForResource(string resource);
     string Fingerprint { get; }                                 // hex SHA-256; deployment-scoped
 }
@@ -762,7 +787,8 @@ public sealed record NoActivityStampMetadata();
 | `MarkSensitive` | Adds a pair to the step-up set (§4.3). |
 | `MarkNotSensitive` | Removes a pair from the step-up set, Core's defaults included; marking the same pair both ways is a composition problem. |
 | `Find` | The evaluator's and the validators' resolution; `null` for an unknown pair. |
-| `Fingerprint` | SHA-256 over the sorted `Resource\|Action\|FilterRoot\|IsSensitive` lines; changes only on deploy and is never stored in a tenant database. The list itself reaches the client through the client metadata's securables section (§10). |
+| `FindResource` | The same resolution for a resource alone, which a stored permission on every action of a resource names. |
+| `Fingerprint` | SHA-256 over the sorted `Resource\|Action\|FilterRoot\|IsSensitive\|OwnerResource\|OwnerNavigation` lines, then one `alias\|Old\|New` line per alias; changes only on deploy and is never stored in a tenant database. The list itself reaches the client through the client metadata's securables section (§10). |
 | `SecurableEndpointMetadata` | Stamped on every projected stack endpoint and on hand-mapped endpoints through spec 0011's `RequireSecurable(resource, action)`; metadata for the startup audit, OpenAPI and step-up — enforcement is spec 0015's pipeline and `IApiActionInvoker`. |
 | `MemberEndpointMetadata` | Any connected active member; no securable. Stamped by `[ApiAction(MemberOnly = true)]` and `AllowMember`; metadata for the startup audit, OpenAPI and step-up — enforcement is spec 0015's pipeline and `IApiActionInvoker`. |
 | `NoActivityStampMetadata` | Polling endpoints; the prologue binds `@tm_StampActivity = 0`. |
@@ -806,6 +832,20 @@ spec 0003's `401 insufficient_user_authentication` challenge when the session's 
 below the bar, and spec 0015's pipeline raises `StepUpRequiredException` through `RequireAsync`
 (§5.1) for a caller no endpoint guard saw. Member endpoints are never sensitive.
 
+**A sensitive `Read` inside a `Save`.** The assurance of a sensitive `Read` applies wherever a save
+discloses or relies on the protected rows: before images, write-once comparisons, reference checks,
+a validator's `Visible` loads, returned entities and `ModifiedByName` (spec 0015 §6.9, §7.4, §8, §9).
+Assurance the caller already holds is reused, so a caller is prompted at most once. Step-up is separate
+from the permission: `Save` implies `Read` (§5.2) without waiving it.
+
+**Work with no sign-in.** A job scope running as a user has no sign-in assurance, so a sensitive pair is
+always refused in it.
+
+- **A start route refuses such work before it enqueues.** Work a user submitted never runs as `System`
+  to pass this check, and assurance is never stored with a job.
+- **A delegation, should one be added,** must be short-lived, audited, and scoped to the requester, the
+  tenant, the job and the operation, with permissions evaluated again when the job runs.
+
 ### 4.4 The registry as data source and oracle
 
 The registry serves three readers:
@@ -823,7 +863,10 @@ Aggregated with the realised gate of spec 0011: no duplicate `(Resource, Action)
 filter roots; every `FilterRoot` resolves to an entity of the distribution's Queryex schema; a child
 entity is accepted only when the securable declares `Owner`, whose `Navigation` is a to-one path
 from `FilterRoot` to the owner resource's filter root; every `Owner` names a registered resource,
-and the owner chain is acyclic; `*` is not a resource or action name; every resource and action
+and the owner chain is acyclic; the securables of one resource that take a filter share one filter
+root; every reference a client can write names a target that has a securable, an owner or a lookup
+declaration (spec 0015 §7.4), and the finding names the property; `*` is not a resource or action name;
+every resource and action
 matches the grammar of §2; every `SecurableEndpointMetadata` on any endpoint names a registered
 pair, which an attribute's pair always is, because §4.2 registers the pair the attribute names (what
 that means for a misspelled action: spec 0016 §4.6). The endpoint-shape rules — exactly one of the
@@ -872,7 +915,7 @@ why the check lives where every caller passes.
 // Tellma.Core.Abstractions.Access
 public enum AccessOutcome { Denied, Filtered, Unrestricted }
 
-public enum AccessProblemCode { UnknownResource, UnknownAction, FilterUnsupported, FilterInvalid, VersionUnsupported }
+public enum AccessProblemCode { UnknownResource, UnknownAction, FilterUnsupported, FilterInvalid, VersionUnsupported, WildcardResourceOnPublicRole }
 
 public abstract record AccessGrant(string Resource, string Action);
 
@@ -887,7 +930,8 @@ public sealed record BespokeAccessGrant(string Resource, string Action, string? 
 public sealed record SystemAccessGrant(string Resource, string Action) : AccessGrant(Resource, Action);
 
 public sealed record AccessProblem(
-    int PermissionId, int RoleId, AccessProblemCode Code, IReadOnlyList<QueryexDiagnostic> Diagnostics);
+    int PermissionId, int RoleId, string Resource, string Action,   // the pair as stored
+    AccessProblemCode Code, IReadOnlyList<QueryexDiagnostic> Diagnostics);
 
 public sealed record AccessDecision(
     string Resource, string Action, AccessOutcome Outcome, FilterTree? Filter, IReadOnlyList<AccessGrant> Grants,
@@ -918,9 +962,10 @@ public sealed record UserAccess                                 // the cached se
     public Guid UserTag { get; init; }
     public DateTimeOffset ComputedAt { get; init; }
     public DateTimeOffset ValidatedAt { get; private set; }     // advanced in place by MarkValidated; the set's one mutable fact
-    public bool IsSystem { get; init; }
+    public bool IsSystem { get; private init; }                 // true on System alone
     public IReadOnlyList<RoleAccessGrant> Grants { get; init; }  // every membership that has not ended, future ones included
     public IReadOnlyList<AccessProblem> Problems { get; init; }
+    public ActionResourceMap ActionResources { get; init; }     // the resources that register each action (§5.2 step 2)
     public AccessDecision Decide(
         SecurableDescriptor securable, IReadOnlyList<AccessCriterion> criteria, AccessDecision? owner,
         DateTimeOffset now);                                    // owner: the (Owner.Resource, Action) decision, evaluated first; null without Owner
@@ -933,7 +978,8 @@ public static class AccessComposition                           // steps 2–5 o
 {
     public static AccessDecision Compose(
         SecurableDescriptor securable, IReadOnlyList<RoleAccessGrant> grants, IReadOnlyList<AccessProblem> problems,
-        IReadOnlyList<AccessCriterion> criteria, AccessDecision? owner);   // grants: those whose window contains the decision time
+        IReadOnlyList<AccessCriterion> criteria, AccessDecision? owner,
+        ActionResourceMap actionResources);                     // grants: those whose window contains the decision time
 }
 
 public interface IAccessHoldersResolver                         // scoped; "who holds this"
@@ -944,7 +990,7 @@ public interface IAccessHoldersResolver                         // scoped; "who 
 public sealed record AccessHolders(
     string Resource, string Action,
     AccessOutcome Everyone,                                     // from public roles and bespoke criteria; Denied: nobody through them
-    IReadOnlyList<RoleAccessGrant> Grants,                      // every matching row of an active role; windows null
+    IReadOnlyList<RoleAccessGrant> Grants,                      // the grants of the decision over every active role; windows null
     IReadOnlyDictionary<int, int> MembersByRole,                // role id -> current members
     IReadOnlyList<AccessHolder> Holders, int Total, bool Capped,   // members of non-public roles, merged per user, by display name
     IReadOnlyList<BespokeAccessGrant> Criteria, IReadOnlyList<AccessProblem> Problems, RelatedEntities Related);
@@ -968,13 +1014,13 @@ public interface IAccessEvaluator                               // scoped
 | Member | Meaning |
 |---|---|
 | `AccessGrant` | One grant behind a decision. On the wire (`access/check`, spec 0016 §3.3) a grant carries a `kind` discriminator ∈ `role`, `bespoke`, `system` (JSON-polymorphic under the platform options). |
-| `RoleAccessGrant` | One matching stored row of an active role the caller belongs to or of an active public role (`IsPublic`): `Resource`/`Action` as stored, wildcards preserved; `Filter` `null` = unrestricted; `FilterQueryexVersion` the row's stamp, which the leaf of §5.2 step 5 carries; `StartsAt`/`EndsAt` the window of the membership that brings it (§3.6), so a permission reached through two memberships of one role appears once per window. `UserAccess.Grants` holds these. On the wire a role grant carries `endsAt`, so "why" reads "via Auditor, until 15:00". |
+| `RoleAccessGrant` | One matching stored row of an active role the caller belongs to or of an active public role (`IsPublic`): `Resource`/`Action` as stored, wildcards preserved; `Filter` `null` = unrestricted; `FilterQueryexVersion` the row's stamp, which the leaf of §5.2 step 5 carries; `RoleName` the role's `Name1`; `StartsAt`/`EndsAt` the window of the membership that brings it (§3.6), so a permission reached through two memberships of one role appears once per window. `UserAccess.Grants` holds these. On the wire a role grant carries `endsAt`, so "why" reads "via Auditor, until 15:00". |
 | `BespokeAccessGrant` | A bespoke criterion that contributed to a `Filtered` decision: `Resource` the decided securable's, `Action` the criterion's, `Filter` its tree as text, `Reason` its reason key. |
 | `SystemAccessGrant` | The system short-circuit (§5.2 step 1). |
-| `AccessProblem` | A stored row that grants nothing and why (§9). |
-| `AccessCriterion` | A bespoke criterion, supplied only by the `IAccessCriteriaProvider`s registered for a resource (several may serve one resource): `Action` the action it grants, or `*`; `Filter` a current-version tree; `Reason` a short reason key the provider chooses — the platform's own-rows criteria use `self`. `BespokeAccessGrant.Reason` is that key. |
+| `AccessProblem` | A stored row that grants nothing and why (§9): `Resource` and `Action` as stored. |
+| `AccessCriterion` | A bespoke criterion, supplied only by the `IAccessCriteriaProvider`s registered for a resource (several may serve one resource): `Action` the action it grants, or `*`; a criterion of any action also widens `Read` (§5.2 step 5); `Filter` a current-version tree, which never reads a localized field; `Reason` a short reason key the provider chooses — the platform's own-rows criteria use `self`. `BespokeAccessGrant.Reason` is that key. |
 | `IAccessCriteriaProvider.Criteria` | Read once per evaluation, never awaited. A criterion depends on the caller only through `me()`, `now()` and the other context functions, so one list answers for every user: a rule that varies by user says so inside its tree, as spec 0033 §5.3's sharing criterion does with `Exists` over memberships. The holders resolver and spec 0033's audience rely on it. |
-| `AccessFilters.CurrentMembership` | The one window predicate over `core.RoleMembership` (§3.6), evaluated with `now()`; composed by every criterion that reads memberships (`And(Leaf("UserId = me()"), AccessFilters.CurrentMembership)`). `CurrentMembershipSql(alias)` is its twin for raw statements: the administrator directory (§10), the holders resolver and spec 0033's audience counts. The prologue's set 2 does not use it: it loads future windows too (§7.3). |
+| `AccessFilters.CurrentMembership` | The one window predicate over `core.RoleMembership` (§3.6), evaluated with `now()`; composed by every criterion that reads memberships (`And(Leaf("UserId = me()"), AccessFilters.CurrentMembership)`). `CurrentMembershipSql(alias)` is the same window for raw statements: the administrator directory (§10), the holders resolver and spec 0033's audience counts. The prologue's set 2 does not use it: it loads future windows too (§7.3). |
 | `UserAccess.Tag` / `UserTag` | The tenant `permissions` tag and the caller's `PermissionsTag` the set was built under; the entry is valid only while both match. |
 | `UserAccess.ValidatedAt` | The last passing prologue that confirmed both tags, advanced in place by `MarkValidated` (§6.4); bounds the deny re-check. |
 | `UserAccess.NextBoundary` | The next instant a grant's window opens or closes; `AccessSummary.ValidUntil` (§10) and the memo of composed trees (§6.2). |
@@ -983,7 +1029,7 @@ public interface IAccessEvaluator                               // scoped
 | `EvaluateFor` | The "can they, and why" path for another user: loads that user's rows through a `ConnectPremises.ForUser` whose nullable expected tags are `null` (§7.5) once per scope — the load is memoised, so every `EvaluateFor` of one scope shares it — without touching the caller's set or the cache. The load never feeds the response header: its batch's `BatchOutcome.UserVersionTags` is null, so the header omits `preferences` and `permissions` (spec 0013 §2.7). A deactivated target answers `Denied` for every securable, never an exception. |
 | `Invalidate` | Drops the cached set; called by the connector when a prologue reports a deactivated user. |
 | `AccessComposition.Compose` | Steps 2–5 of §5.2 over grants already filtered to their window. `Decide` calls it for one caller; the holders resolver calls it per user, so "who holds this" and "can they" can never disagree. |
-| `IAccessHoldersResolver` | "Who holds `(resource, action)`" across the tenant, in one `Read` round trip: the permission rows of active roles that §5.2 step 2 matches, the current members (`CurrentMembershipSql`) of the matching non-public roles who are active non-system users, and the count of such users for public roles. In C# it validates each candidate filter as the set build does (drifted rows become `Problems`), composes each user's grants through `Compose`, and adds the owner's holders for a securable with `Owner` (§5.5). Public roles and the bespoke criteria apply to every user alike, so they are reported once, as `Everyone` with their grants and `Criteria`, not per member. `Holders` lists at most `MaxHolders` (§12.1), `Capped` when more exist; `Related` carries the users' and roles' display projections. |
+| `IAccessHoldersResolver` | "Who holds `(resource, action)`" across the tenant, in one `Read` round trip: the permission rows of active roles that §5.2 step 2 matches, the current members (`CurrentMembershipSql`) of the matching non-public roles who are active non-system users, and the count of such users for public roles. In C# it validates each candidate filter as the set build does (drifted rows become `Problems`), composes each user's grants through `Compose`, lists in `Grants` those of the decision composed over every active role (so a filtered `(R, *)` row is absent for an action with no filter root), and adds the owner's holders for a securable with `Owner` (§5.5). Public roles and the bespoke criteria apply to every user alike, so they are reported once, as `Everyone` with their grants and `Criteria`, not per member. `Holders` lists at most `MaxHolders` (§12.1), `Capped` when more exist; `Related` carries the users' and roles' display projections. |
 
 ### 5.2 The composition contract
 
@@ -995,15 +1041,21 @@ I/O, no clock of its own, no ambient state. For a securable `(R, A)` at time `no
    at build time) whose window contains `now` (`StartsAt` null or `<= now`, `EndsAt` null or
    `> now`), whose resource equals `R` or is `*` and whose action equals `A`, is `*`, or —
    when `A = Read` — is any action: **a grant on `(R, A' ≠ Read)` also matches `(R, Read)` with the
-   same filter**, never a wider one. No other implication exists.
+   same filter**, never a wider one. `(*, A')` implies `(R, Read)` only when `R` registers `A'`
+   (`UserAccess.ActionResources`). No other implication exists among stored grants; step 5 gives the
+   bespoke criteria the same one.
 3. When the securable's `FilterRoot` is `null`, candidates keep only unfiltered rows: a filtered row
    never grants a non-filterable action.
 4. Any unfiltered candidate → `Unrestricted`; `Grants` lists every candidate.
 5. Otherwise leaves = the distinct `(Filter, FilterQueryexVersion)` pairs of the candidates, sorted
    ordinally by text then by stamp, each as `FilterTree.Leaf(text, stamp)` (spec 0010 §F.6), plus
-   the `Filter` tree of every bespoke criterion whose `Action` equals `A` or `*`. Empty → `Denied`
+   the `Filter` tree of every bespoke criterion whose `Action` equals `A`, is `*`, or — when
+   `A = Read` — is any action, so a caller who may act on a record through a criterion may also see it.
+   Empty → `Denied`
    (`Grants` empty; `Problems` = the excluded rows that would have matched). Otherwise `Filtered`
-   with `Filter = FilterTree.Or(leaves)`; `Grants` = the filtered candidates and one
+   with `Filter = FilterTree.LanguageNeutral(FilterTree.Or(leaves))` (spec 0010 §F.24): a criterion that
+   reads a localized field, whether stored or built in C#, fails to compile and grants nothing.
+   `Grants` = the filtered candidates and one
    `BespokeAccessGrant` per contributing criterion. For a securable that declares `Owner`, steps 4
    and 5 give the direct side, and the decision is the owner's filter rebased through
    `Via(Owner.Navigation)` per §5.5, unioned with the direct leaves.
@@ -1038,7 +1090,8 @@ The error never names roles, filters or other users; `access/check` (§10) answe
   `FilterTree.And([userFilter, decision.Filter])`; the access filter alone is passed as
   `AncestorsFilter` on tree reads.
 - A navigation path into an entity `E` other than the query's root may touch every column of `E`
-  only when the caller's `Read` decision on `E` is `Unrestricted`; a filtered grant, like no grant,
+  only when the caller's `Read` decision on `E` is `Unrestricted`; a localized field reads every slot it
+  has, whatever the caller's language (spec 0010 §F.24); a filtered grant, like no grant,
   limits the path to `E`'s `[RelatedSelect]` projection in select, filter, order and having alike,
   and a column outside it is a 403 `RestrictedPath` naming `E` and the path (spec 0015 §5.2
   step 4). A traversal therefore never reveals more than a direct query of `E` would, apart from
@@ -1060,8 +1113,10 @@ The error never names roles, filters or other users; `access/check` (§10) answe
   appends a `50403` count assertion — the compiled count of the decision's filter restricted to
   `KeySetRestriction("Id", "@tb{b}_saved")` against the count of `@tb{b}_saved` — and a mismatch
   is `THROW 50403, N'RowSecurity'` → a 403 `OutsideFilter`. The post-check is authoritative for
-  the rows as saved; if permissions changed between the two round trips the persist guard fails
-  first (§7.4) and the recomposed persist evaluates the new filter.
+  the rows as saved. If permissions changed between the two round trips, the persist guard fails first
+  (§7.4) and the operation is recomposed. The pre-check and the post-check of one operation always use
+  the same decisions: when the recomposed persist would run under decisions other than the ones the
+  pre-check used, the operation is stale (`StaleContextException`).
 - Details pages load related entities and extras under the root's `Read` without further
   row-level filtering, narrowed to each target's `[RelatedSelect]` projection — the same bound as
   a traversal, and the same knowing bypass of the row filter: a document's customer name is
@@ -1195,7 +1250,7 @@ granted a permission a moment ago is admitted within one window, never after `Pe
 ```csharp
 // Tellma.Core.Abstractions.Access
 public sealed record UserProfile(
-    string Name, string? Name2, string? Name3, string? Email, string? ContactEmail, string? ContactMobile,
+    string Name1, string? Name2, string? Name3, string? Email, string? ContactEmail, string? ContactMobile,
     int? ImageId, int? SignatureId, string? PreferredLanguage, string? PreferredCalendar,
     string? PreferredTimeZone, string? PreferredRegion, DigitStyle? PreferredDigits, Gender? Gender,
     DateTimeOffset ModifiedAt);                                       // ModifiedAt: the row's stamp, for me/save
@@ -1212,7 +1267,9 @@ public abstract record ConnectPremises
     public sealed record ForUser(int UserId, ConnectExpectations Expected, bool ReloadPermissions) : ConnectPremises;
     public sealed record ForSystem(Guid ExpectedSettingsTag) : ConnectPremises;       // not "System": that would shadow the namespace
     public static ForSubject Cold(string subject, Guid expectedSettingsTag, bool stampActivity, bool allowStateFlip);
-    public static ForSubject For(ConnectedUser user, string subject, bool stampActivity, bool allowStateFlip);
+    public static ForSubject For(
+        ConnectedUser user, string subject, Guid expectedSettingsTag, bool stampActivity, bool allowStateFlip,
+        bool reloadPermissions);
 }
 
 public sealed record ConnectExpectations(
@@ -1249,7 +1306,7 @@ public interface IGuardedBatchRunner       // scoped; the only way a service exe
 | `ConnectPremises` | What one prologue assumes; the case selects the variant of §7.3: `ForSubject` resolves the caller by subject and may stamp and flip, `ForUser` resolves a user by id and never stamps or flips, `ForSystem` looks no user up. |
 | `ConnectExpectations` | The cached tags the prologue compares (§7.2); a `null` tag is not cached, and that part reads stale. |
 | `ConnectPremises.Cold` | A `ForSubject` with every nullable tag of `Expected` `null`, `ExpectedUserId` `null`, `Expected.SettingsTag` by §7.2's rule: the prologue returns rows and profile unconditionally, and the settings when the tag differs. |
-| `ConnectPremises.For` | A `ForSubject` with the expectations of §7.2; `ReloadPermissions = true` when the set is older than `PermissionsMaxAge`. `StampActivity` and `AllowStateFlip` are `false` on a `Frozen` tenant. |
+| `ConnectPremises.For` | A `ForSubject` with the expectations of §7.2; the caller passes the settings tag of §7.2's rule, and `reloadPermissions = true` when the set is older than `PermissionsMaxAge`. `StampActivity` and `AllowStateFlip` are `false` on a `Frozen` tenant, and in every state on the connect that only checks membership (§7.8). |
 | `Connect` | The cache keyed `(TenantId, Subject)`, or a cold prologue-only round trip (`BatchPurpose.Read`, no body), single-flighted per key. Throws `TenantNotFoundException` for an unknown subject or a deactivated user. |
 | `ConnectAsUser` | Job scopes (spec 0020): a `ConnectPremises.ForUser`; no stamp, no flip. |
 | `ConnectAsSystem` | A `ConnectPremises.ForSystem`; tags, and the settings on a miss; `UserAccess.System`. Throws `InvalidOperationException` unless `RequestContext.Kind = System` (the migrator, provisioning steps, system job scopes) — never reachable from a request scope. |
@@ -1267,8 +1324,8 @@ engine and `@tb` for per-statement platform names. Distribution SQL uses none of
 |---|---|---|
 | `@tm_Subject` | `varchar(255)` | `ForSubject.Subject`: the caller's `sub`; a service account's client id when `Kind = Service` |
 | `@tm_UserId` | `int` | `ForUser.UserId`, in that variant only: bound as a parameter instead of declared; the resolve reads `WHERE U.[Id] = @tm_UserId` |
-| `@tm_StampActivity` | `bit` | `ForSubject.StampActivity`: 0 under `NoActivityStampMetadata`, for a background request (§7.8), within the throttle memo and on `Frozen` tenants; 0 in the `ForUser`/`ForSystem` variants |
-| `@tm_AllowFlip` | `bit` | `ForSubject.AllowStateFlip`: 0 on `Frozen` tenants; 0 in the `ForUser`/`ForSystem` variants |
+| `@tm_StampActivity` | `bit` | `ForSubject.StampActivity`: 0 under `NoActivityStampMetadata`, for a background request (§7.8), within the throttle memo, on `Frozen` tenants and on the connect that only checks membership (§7.8); 0 in the `ForUser`/`ForSystem` variants |
+| `@tm_AllowFlip` | `bit` | `ForSubject.AllowStateFlip`: 0 on `Frozen` tenants and on the connect that only checks membership (§7.8); 0 in the `ForUser`/`ForSystem` variants |
 | `@tm_ExpectedUserId` | `int` | `ForSubject.ExpectedUserId`: the cached user id, `NULL` on the cold path; `ForUser.UserId` in that variant |
 | `@tm_ExpectedPermissionsTag` | `uniqueidentifier` | `Expected.PermissionsTag`: the cached set's tenant tag; `NULL` when not cached |
 | `@tm_ExpectedUserPermissionsTag` | `uniqueidentifier` | `Expected.UserPermissionsTag`: the cached set's user tag; `NULL` when not cached |
@@ -1344,7 +1401,7 @@ SELECT [Name], [Tag] FROM [core].[VersionTags];
 -- Result set 2: the caller's effective permission rows, one per membership that has not ended (future windows included;
 -- Decide skips a window that does not contain the current time). Present iff PermissionsStale = 1 or a reload was asked.
 IF (@tm_PermissionsStale = 1 OR @tm_ReloadPermissions = 1) AND @tm_UserId IS NOT NULL AND @tm_IsActive = 1 AND @tm_Kind <> 'System'
-    SELECT P.[Id], P.[RoleId], R.[Name], R.[IsPublic], P.[Resource], P.[Action], P.[Filter], P.[FilterQueryexVersion], M.[StartsAt], M.[EndsAt]
+    SELECT P.[Id], P.[RoleId], R.[Name1], R.[IsPublic], P.[Resource], P.[Action], P.[Filter], P.[FilterQueryexVersion], M.[StartsAt], M.[EndsAt]
     FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId]
     LEFT JOIN [core].[RoleMemberships] AS M ON M.[RoleId] = R.[Id] AND M.[UserId] = @tm_UserId
                                            AND (M.[EndsAt] IS NULL OR M.[EndsAt] > @tm_Now)
@@ -1352,7 +1409,7 @@ IF (@tm_PermissionsStale = 1 OR @tm_ReloadPermissions = 1) AND @tm_UserId IS NOT
 
 -- Result set 3: the caller's profile. Present iff ProfileStale = 1.
 IF @tm_ProfileStale = 1 AND @tm_UserId IS NOT NULL AND @tm_IsActive = 1
-    SELECT [Name], [Name2], [Name3], [Email], [ContactEmail], [ContactMobile], [ImageId], [SignatureId], [PreferredLanguage], [PreferredCalendar], [PreferredTimeZone], [PreferredRegion], [PreferredDigits], [Gender], [ModifiedAt]
+    SELECT [Name1], [Name2], [Name3], [Email], [ContactEmail], [ContactMobile], [ImageId], [SignatureId], [PreferredLanguage], [PreferredCalendar], [PreferredTimeZone], [PreferredRegion], [PreferredDigits], [Gender], [ModifiedAt]
     FROM [core].[Users] WHERE [Id] = @tm_UserId;
 
 -- Settings load: the two statements of spec 0013 §5.7, absorbed from its Order-60 contributor and placed here under IF @tm_SettingsStale = 1 OR @tm_LoadSettings = 1; the contributor reads their sets from this result.
@@ -1378,6 +1435,11 @@ is served and the fresh settings ride the same round trip (spec 0013's `Refresh`
 permissions (spec 0013's `Rerun` policy), and the fresh settings ride the failed round trip. The
 tenant `permissions` and the user's `PermissionsTag` follow the `Rerun` policy through
 `@tm_Guard` on every batch.
+
+**When a request stamps.** The stamp rides the prologue of every guarded batch, so a warm request stamps
+as a cold one does, in its own first guarded batch, once the throttle allows. A request answered wholly
+from cache sends no batch and stamps nothing. A batch created directly on `ITenantDatabase` carries no
+prologue and stamps nothing.
 
 **Plan cache.** The prologue text is byte-identical for every batch of the same variant and its
 parameters always bind with the same SQL types; a batch's plan differs from another's only by its
@@ -1415,14 +1477,10 @@ therefore begins its transaction with two re-checks, emitted right after `BEGIN 
 application lock on a security write (§8.3), and before any write:
 
 ```sql
--- Spec 0013's guard: @tm_expectedTags : VersionTagList always holds 'permissions' (= @tm_ExpectedPermissionsTag) and 'settings'
--- plus every declared dependency, Bumped = 1 on the names this batch bumps; REPEATABLEREAD holds the shared locks on the rows
--- this batch only reads to COMMIT, so a concurrent bump of them waits for this transaction; UPDLOCK serialises the writers of a row; FORCESEEK locks the expected rows only.
-IF EXISTS (SELECT 1 FROM [core].[VersionTags] AS t WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK) JOIN @tm_expectedTags AS e ON e.[Name] = t.[Name] WHERE e.[Bumped] = 0 AND t.[Tag] <> e.[Tag])
-   OR EXISTS (SELECT 1 FROM [core].[VersionTags] AS t WITH (UPDLOCK, ROWLOCK, FORCESEEK) JOIN @tm_expectedTags AS e ON e.[Name] = t.[Name] WHERE e.[Bumped] = 1 AND t.[Tag] <> e.[Tag])
-   -- UserStamps arm: WITH (UPDLOCK, ROWLOCK) instead when the batch writes the caller's stamp row (core.UserStamps or a Preferences rule among its written tables); omitted in a System scope (spec 0012 §5.5)
-   OR EXISTS (SELECT 1 FROM [core].[UserStamps] AS s WITH (REPEATABLEREAD, ROWLOCK) WHERE s.[UserId] = @tm_UserId AND s.[PermissionsTag] <> @tm_ExpectedUserPermissionsTag)
-    THROW 50412, N'StaleVersionTag', 1;
+-- Spec 0013 §2.5's guard, verbatim: one seek per expected tag name in binary order, each under its final lock mode, then the caller's
+-- UserStamps row; THROW 50412, N'StaleVersionTag' when any differs. @tm_expectedTags : VersionTagList always holds 'permissions'
+-- (= @tm_ExpectedPermissionsTag) and 'settings' plus every declared dependency, Bumped = 1 on the names this batch bumps.
+
 -- This spec's caller re-check: a deactivation committed since the prologue voids the write.
 IF NOT EXISTS (SELECT 1 FROM [core].[Users] WHERE [Id] = @tm_UserId AND [IsActive] = 1)
     THROW 50401, N'CallerInvalid', 1;
@@ -1468,7 +1526,7 @@ persist). Each dependent validation round adds one (spec 0015's `MaxValidationRo
 | Persist re-check `50412` | the runner re-connects cold — one prologue-only round trip returning the fresh rows, profile, settings and tags — and recomposes the persist once (spec 0015 §5.1: the validators re-run in memory and the recorded composition is replayed, so no participant runs twice); a second `50412` in the same call raises `StaleContextException` |
 | Persist re-check `50401` | `TenantNotFoundException` |
 | Background scope with no user | `Denied` for everything; `ConnectAsUser` on a deactivated or unknown user throws `TenantNotFoundException` before the handler runs |
-| `Frozen` tenant | premises carry `StampActivity = false`, `AllowStateFlip = false`; the prologue writes nothing and reads succeed against a `READ_ONLY` database; mutations are refused by spec 0011's state verdict before any batch |
+| `Frozen` tenant | premises carry `StampActivity = false`, `AllowStateFlip = false`; the prologue writes nothing and reads succeed against a `READ_ONLY` database; mutations are refused by spec 0011's state verdict before any business batch |
 | `ReadOnly` tenant | premises as on `Active`: the stamp and the flip are bookkeeping, which a soft lock allows (spec 0011 §3.3) |
 
 ### 7.7 Service accounts
@@ -1498,13 +1556,17 @@ tenant endpoint filter and in job scopes): for `PrincipalKind.User` and `Service
 0011's scope factory builds from a `RequestContextSnapshot` carries the user id; §7.1), and returns
 the context with `UserId` bound and the member witness recorded; for `System` it calls
 `ConnectAsSystem()`; for `Anonymous` on a tenant endpoint it throws `TenantNotFoundException`. On a
-request it composes a `ConnectPremises.ForSubject` (`Cold` or `For`, §7.1) from:
+request it composes a `ConnectPremises.ForSubject` (`Cold` or `For`, §7.1).
 
-- **The tenant state.** `Frozen` sets both flags `false`.
-- **The endpoint.** `NoActivityStampMetadata` sets `StampActivity = false`.
-- **The request.** A `Tellma-Activity: background` header on a read or an idempotent action (spec
-  0016 §6.1) sets `StampActivity = false`: a polling tab is not a user at work.
-- **The throttle memo** of §7.1.
+- **This connect only checks membership,** ahead of the state verdict. It sets `StampActivity` and
+  `AllowStateFlip` to `false` in every tenant state, so a request the verdict refuses writes nothing.
+- **The request's first business batch stamps and flips.** The runner composes its flags from:
+  - **The tenant state.** `Frozen` sets both flags `false`.
+  - **The endpoint.** `NoActivityStampMetadata` sets `StampActivity = false`.
+  - **The request.** A `Tellma-Activity: background` header on a read or an idempotent action (spec
+    0016 §6.1) sets `StampActivity = false`: a polling tab is not a user at work. The front door passes
+    this and the endpoint's flag as `RequestContextInputs.SuppressActivityStamp` (spec 0011 §4.1).
+  - **The throttle memo** of §7.1.
 
 A job scope's `ForUser` premises stamp nothing and flip nothing (§7.2). Spec 0013's negotiation
 initializer at `Order` 200 then reads the connected profile's `PreferredLanguage`,
@@ -1559,10 +1621,11 @@ public interface IAccessGuards
 }
 ```
 
-The pipeline (spec 0015) calls both members on every `Persist` batch whose `WrittenTables` meets
-any of `core.Users`, `core.Roles`, `core.RoleMemberships`, `core.Permissions` — save, action or
-delete alike — except when `RequestContext.Kind = System` (the bootstrap creates the first
-administrator from zero). `ContributeLock` marks the batch, and the executor takes the lock right
+The pipeline (spec 0015) calls both members on every `Persist` batch that writes any of `core.Users`,
+`core.Roles`, `core.RoleMemberships`, `core.Permissions` — save, action or delete alike — except when
+`RequestContext.Kind = System` (the bootstrap creates the first administrator from zero). The tables it
+tests are the stack's own and the batch's `WrittenTables` together, read when the invariants are
+appended (spec 0015 §6.7). `ContributeLock` marks the batch, and the executor takes the lock right
 after `BEGIN TRAN`, before spec 0013's version-tag guard and the re-checks of §7.4 (spec 0012 §5.5
 step 3). `ContributeInvariants` appends after the emitter's statements and every `ContributeAsync`
 contribution, before spec 0015's row-level post-check and the epilogue bumps. The lock serialises
@@ -1642,7 +1705,8 @@ path with the component's loads in RT1: two round trips (§7.5).
 - `Users.TooManyRoles` — more than `MaxRolesPerUser` memberships that have not ended.
 - `Users.MembershipEscalation` — adding a membership to a role, or widening an existing one's
   window, requires that every permission of that role passes the escalation test below against the
-  caller's set.
+  caller's set. Changing the email of a `New` user hands the row to another person, so it tests every
+  membership of theirs that has not ended as if the save granted it.
 - `RoleMemberships.Overlap` — two windows of one user and one role overlap; a permanent row
   overlaps every other. The validator sees the user's whole list, because memberships are
   synchronised under their parent and two saves of one user serialise on its row (spec 0012 §8.2).
@@ -1662,10 +1726,11 @@ removed or filtered); `Roles.HasMembers` on delete; `Roles.TooManyPermissions`.
 caller whose own effective set holds an **unrestricted** stored grant that covers it:
 
 - a concrete pair `(R, A)` needs `(R, A)`, `(R, *)`, `(*, A)` or `(*, *)`, or, for `A = Read`, any
-  `(R, A')` or `(*, A')` (§5.2 step 2);
+  `(R, A')`, or a `(*, A')` whose `A'` the resource `R` registers (§5.2 step 2);
 - `(R, *)` needs `(R, *)` or `(*, *)`;
 - `(*, A)` needs `(*, A)` or `(*, *)`.
 
+A role save tests the permissions it adds or changes, and every permission of a role it makes public.
 Filtered grants on the caller's side do not qualify because filter implication is undecidable. A
 caller holding `*/*` is exempt. `Users.MembershipEscalation` applies the same test to every
 permission of a role being granted. Together they bound delegation to "a role editor can hand out at
@@ -1685,10 +1750,11 @@ A permission row **drifts** — grants nothing, fail closed — when:
 | Condition | `AccessProblemCode` |
 |---|---|
 | `Resource` is not registered (aliases considered) | `UnknownResource` |
-| `Action` is not registered for the resource | `UnknownAction` |
+| `Action` is not registered for the resource, or, with `Resource = '*'`, for no resource at all | `UnknownAction` |
 | It carries a filter but the securable has no `FilterRoot`, or `Resource = '*'` | `FilterUnsupported` |
 | `FilterQueryexVersion` is outside `[QueryexLanguage.Minimum, QueryexLanguage.Version]` | `VersionUnsupported` |
-| `Validate` reports any diagnostic against the tenant's current schema — a renamed column, a removed navigation, a language-gated `Name3` on a bilingual tenant | `FilterInvalid` (with the diagnostics) |
+| `Validate` reports any diagnostic against the tenant's current schema — a renamed column, a removed navigation, a language-gated `Name3` on a bilingual tenant — or the text reads a localized field (`Name`; §3.7 rule 6) | `FilterInvalid` (with the diagnostics) |
+| `Resource = '*'` on a public role | `WildcardResourceOnPublicRole` |
 
 A drifted row never affects the user's other rows: an administrator whose one broken permission
 removed all their access could not fix it. A drifted row is reported in three places:
@@ -1701,10 +1767,10 @@ removed all their access could not fix it. A drifted row is reported in three pl
   (`AccessEvents.PermissionDrift`, Warning), counted on
   `tellma.access.permissions.unresolved{problem}`, and listed by the post-deploy drift report.
 
-`*/*` grants never drift. A rename ships an `Alias` for one release and a data migration that
-rewrites the strings; there is no shim and no tenant-wide block. A securable removed
-by a new deployment while an N−1 instance still runs is accepted by the old instance and drifted by
-the new one; the union during the rollout window is bounded by the old version's semantics.
+`*/*` grants never drift, except on a public role. A rename ships an `Alias` for one release and a data
+migration that rewrites the strings; there is no shim and no tenant-wide block. A securable removed by a
+new deployment while an N−1 instance still runs is accepted by the old instance and drifted by the new
+one; the union during the rollout window is bounded by the old version's semantics.
 
 ```csharp
 // Tellma.Core.Abstractions.Access
@@ -1732,8 +1798,11 @@ and the deployment's securables through the client metadata.
   - the connected profile (`UserProfileView`);
   - the caller's `PreferencesTag` as a wire tag and the caller's preference bag (§3.4);
   - `AccessSummary(Tag, FormatVersion, IsSystem, Securables: list<SecurableSummary(Resource,
-    Action, HasFilter)>, Problems, ValidUntil)`, computed from `EvaluateAllAsync()` (one entry per
-    registered securable the caller is allowed now), whose `Tag` is spec 0013 §2.7's composite
+    Action, HasFilter, HasDirectGrant)>, Problems, ValidUntil)`, computed from `EvaluateAllAsync()`
+    (one entry per registered securable the caller is allowed now). `HasDirectGrant` is true when one of
+    the caller's grants for the pair names the resource itself or `*`, and false when every grant came
+    through the owner (§5.5); it is the test spec 0015 §5.2's traversal rule makes. No filter text is
+    sent. Its `Tag` is spec 0013 §2.7's composite
     `permissions` wire tag and whose `ValidUntil` is `UserAccess.NextBoundary(now)`: the instant
     a membership window opens or closes and the summary changes with no tag moving, or null. The
     SPA re-reads `me` at that instant (spec 0025);
@@ -1793,7 +1862,7 @@ public interface IAdministratorDirectory
 
 ```csharp
 // Tellma.Core.Abstractions.Access
-public sealed record TenantBootstrapRequest(string Email, string Name, string? PreferredLanguage, string? Subject);
+public sealed record TenantBootstrapRequest(string Email, string Name, string? PreferredLanguage, string? Subject);   // Name: stored in Name1
 
 public interface ITenantBootstrapper                            // runs in a System tenant scope; idempotent on Email
 {
@@ -1806,11 +1875,16 @@ the system user's membership. The **first individual administrator** is not `Has
 environment-specific): spec 0011's platform provisioning step `10 core.bootstrap-administrator`
 calls `BootstrapAdministrator` from `TenantProvisioningContext.AdminEmail`/`AdminSubject`
 (`Tellma:Seed:AdminEmail` in Development; `provision --admin-email` otherwise; `AdminSubject`
-is supplied in Development only, spec 0011 §6.2). The bootstrapper runs as the system user
+is supplied in Development only, spec 0011 §6.2). The step runs, and is recorded, only when the run names
+an administrator; `provision --tenant N --admin-email` on an `Active` or `ReadOnly` tenant runs that step
+alone. The bootstrapper runs as the system user
 (`ConnectAsSystem`; guards bypassed) and, in one persist batch through the pipeline, creates
-the user with no invitation evidence (`State` reads `New`), the normalised email, `Name`,
-`PreferredLanguage`, and one permanent membership in role 1. Idempotent on email: an existing
-row keeps its state and gains the membership if missing; the returned `int` is the user's id. In
+the user with no invitation evidence (`State` reads `New`), the normalised email, `Name1`,
+`PreferredLanguage`, and one permanent membership in role 1. Idempotent on email: an existing active
+user keeps their state and gains the membership if missing; the returned `int` is the user's id. When the
+existing user is deactivated, the bootstrap fails without changing anything. The error names the user and
+tells the operator to bootstrap another administrator, or to recover the account through an authorised,
+audited process. In
 deployed instances the provisioning flow then invites the user through the `invite` action of spec
 0018's `UserService` in the migrator's system scope.
 
@@ -1843,11 +1917,11 @@ public sealed class AccessOptions
 }
 ```
 
-Validated at startup (`ValidateOnStart`): every count ≥ 1, every span > 0, `MaxFilterLength` ≤ 2048
-(the column width), `FastDenyWindow` ≤ `PermissionsMaxAge`, `ActivityStampInterval` ≥ 60 s, since
-the prologue text fixes the database-side throttle at 60 s; the option governs the per-instance memo
-only. Cache sizes are spec 0013's `CacheOptions` (`Tellma:Cache`), never duplicated here (§6.2,
-§6.3).
+Validated at startup by the `core.options` check (spec 0011): every count ≥ 1, every span > 0,
+`MaxFilterLength` ≤ 2048 (the column width), `FastDenyWindow` ≤ `PermissionsMaxAge`,
+`ActivityStampInterval` ≥ 60 s, since the prologue text fixes the database-side throttle at 60 s; the
+option governs the per-instance memo only. Cache sizes are spec 0013's `CacheOptions` (`Tellma:Cache`),
+never duplicated here (§6.2, §6.3).
 
 ### 12.2 Queryex profiles
 
@@ -1892,7 +1966,7 @@ public static class AccessTelemetryNames
 | `tellma.access.permissions.unresolved` | counter | `problem` ∈ the codes of §9 |
 | `tellma.access.guards.triggered` | counter | `guard` ∈ `last_administrator \| public_role_members \| administrator_damaged \| lock_timeout \| lock_deadlock \| self_deactivation \| self_deletion \| own_administrator_membership \| escalation` |
 | `tellma.access.witness.missing` | counter | — |
-| `tellma.access.connect.results` | counter | `result` ∈ `warm \| cold \| stale_permissions \| stale_settings \| stale_profile \| unknown_subject \| deactivated \| guard_thrash` |
+| `tellma.access.connect.results` | counter | `result` ∈ `warm \| cold \| stale_permissions \| stale_settings \| stale_profile \| unknown_subject \| deactivated \| guard_thrash`; `variant` ∈ `subject \| user \| system` |
 | `tellma.access.connect.prologue.duration` | histogram (s) | `variant` ∈ `subject \| user \| system` |
 
 The set's cache reports through spec 0013 §11's `tellma.cache.*` instruments with
@@ -1914,7 +1988,8 @@ Test projects mirror `src/`: `test/core/Tellma.Core.Tests/Access/` (unit) and
 the identity-server client is spec 0018's; this spec's tests stub it.
 
 **Unit (every PR).** `Decide` over hand-built sets: absorption, union, implied read with the same
-filter, wildcard-and-filter interaction, `(R, *)` with a filter granting no non-filterable action,
+filter, `(*, A')` implying `(R, Read)` only where `R` registers `A'`, a criterion of another action
+widening `Read`, wildcard-and-filter interaction, `(R, *)` with a filter granting no non-filterable action,
 inactive and public roles, the system set, criterion-only access, drift exclusion, leaf
 deduplication and ordering (byte-identical SQL for equal grant shapes), each leaf carrying its
 grant's `FilterQueryexVersion`, empty set → `Denied`, no user → `Denied`. Windows, with a fake
@@ -1929,17 +2004,22 @@ a `(R, *)` and a `(*, A)` row against callers holding `(R, *)`, `(*, A)` and `*/
 `Users.CannotRemoveOwnAdministratorMembership` for a delete, an added `EndsAt`, a moved `EndsAt`
 and a `StartsAt` moved past now on the caller's own role-1 row, and for none of these on another
 user's row or for a cleared `EndsAt`; `RoleAccessRules` over a scripted
-before image: the stamping matrix (new, changed, unchanged, null stamp, below `Minimum`), engine
-diagnostics → `Permissions.FilterInvalid`, wildcard root resolution. The resource and action
+before image: the stamping matrix (new, changed, unchanged, null stamp, below `Minimum`, confirmed and
+valid, confirmed and invalid), engine diagnostics → `Permissions.FilterInvalid`, a filter reading `Name`
+→ `Permissions.FilterLocalized` in a one-language and a two-language tenant, wildcard root resolution, a
+`(*, A)` no resource registers, a role made public tested whole. The resource and action
 grammar. Registry freezing, duplicates, aliases, `MarkNotSensitive` removing a Core default, a pair
 marked both ways refused, `Fingerprint` stability across registration order. The securables section
 against a golden: one `ClientSecurable` per registered securable, owners and label keys included.
 The startup audit over an in-memory `EndpointDataSource` (an endpoint naming an unregistered
-securable, a child-entity `FilterRoot` without `Owner`; the endpoint-shape rules are spec 0011's).
+securable, a child-entity `FilterRoot` without `Owner`, two filter roots on one resource, a writable
+reference whose target has no securable, owner or lookup declaration; the endpoint-shape rules are spec
+0011's).
 The prologue reader against scripted result sets: every presence combination of sets 2–3 and the
 body; the `ForSystem` text binding `@tm_UserId = 1` and failing its guard only on a strict stale
 `settings`. `Evaluate`'s deny re-check inside and outside `FastDenyWindow`, at most once per scope,
-never inside `EvaluateAllAsync`, and a passing prologue advancing `ValidatedAt`; `RequireAsync` on
+never inside `EvaluateAllAsync`, and a passing prologue advancing `ValidatedAt`; `HasDirectGrant` for a
+direct, a wildcard and an owner-only grant; `RequireAsync` on
 `Denied` raises `ForbiddenException` with the pair and `NoGrant`. The drift table of §9 row by row.
 The owner composition of §5.5: direct grants only, owner grants only, both (`Or` of the direct
 leaves and the `Via` node), neither (`Denied`), either side `Unrestricted`, and an owner that is
@@ -1953,7 +2033,8 @@ stale profile, unknown subject, deactivated, `ConnectPremises.ForUser` and `ForS
 flip exactly once under two concurrent first requests, and a service account resolved by its client
 id. `State` derived from its evidence for every kind and `Kind` write-once. The throttled stamp
 writes once per minute under 1,000 requests and `core.UsersHistory` gains zero rows from traffic;
-a read carrying `Tellma-Activity: background` stamps nothing.
+a warm request stamps as a cold one does; a read carrying `Tellma-Activity: background` stamps nothing,
+and neither does a request the state verdict refuses.
 Tag bumps for every declared write path (role save → `permissions`; membership save → that user's
 `PermissionsTag` only; user save → that user's `PreferencesTag`; the bag statement →
 `PreferencesTag`) and none for `core.Users`-only writes on `permissions`. The companion `UserStamps`
@@ -1972,7 +2053,9 @@ refuses removing the last permanent administrator while another administrator's 
 time-bounded; `IAdministratorDirectory` and `access/holders` skip an ended and a future membership.
 The write-set audit catches an undeclared write. The witness filter replaces a 2xx with 500.
 Temporal history rows per save (unchanged children write none). Two tenant databases sharing user
-ids and subjects never see each other's cache entries. The bootstrap: idempotent on email, the
+ids and subjects never see each other's cache entries. A user whose language is the tenant's second reads
+the same rows under every role as before switching to it. A preference value that changes only in letter
+case is written. The bootstrap: idempotent on email, a deactivated user refused with nothing changed, the
 Development subject path, refusal outside Development. `Frozen`: reads succeed against a
 `READ_ONLY` database with no prologue write; `ReadOnly`: the prologue stamps and flips as on
 `Active`. The drift scanner against a database seeded with a
@@ -2033,8 +2116,9 @@ The load-bearing decisions, where not already evident above:
 10. **Securables derive from stack capabilities; endpoint metadata plus a startup audit plus a
     witness** — a distribution registers nothing by hand and cannot forget to secure an endpoint
     (§4.2, §4.6).
-11. **Write implies read with the same filter; filters union; unfiltered absorbs; empty is
-    `Denied`** — the composition contract every consumer relies on (§5.2).
+11. **Write implies read with the same filter, for a stored grant and a bespoke criterion alike; filters
+    union; unfiltered absorbs; empty is `Denied`** — the composition contract every consumer relies on
+    (§5.2).
 12. **No SQL Server security policies** — logic in the database, schema binding, unprotected
     history and a fail-open bypass for `dbo` (§5.4).
 13. **Two-level permission tags** — the tenant tag for role-side edits, the user tag for the
@@ -2044,7 +2128,8 @@ The load-bearing decisions, where not already evident above:
 15. **The connect step is a prologue with an `IF @tm_Guard = 1` wrapper** — never a body run under
     stale premises, and the fresh rows arrive in the failed round trip (§7.3).
 16. **Persist batches re-check every expected tag row inside the transaction — shared locks on
-    the rows they read, an update lock on the rows they bump — and the caller's `IsActive`** —
+    the rows they read, an exclusive lock on the rows they bump, one row at a time in name order — and the
+    caller's `IsActive`** —
     closes the window a prologue outside the transaction leaves; the writers of those rows wait,
     as does a persist whose guard arrives while such a bump is queued, and two writers of one row
     never deadlock (§7.4).
@@ -2106,6 +2191,11 @@ The load-bearing decisions, where not already evident above:
 37. **A securable carries the feature of the stack or service that declares it** — Core registers
     every stack's securables, so the registering contributor would put every entity under Core in
     the permissions editor (§4.1).
+38. **A role's filter never reads a localized field** — what a role grants would change with a user's
+    display language. The save names the numbered slots to use, a stored text that reads one grants
+    nothing, and a composed criterion fails closed (§3.7, §5.2, §9).
+39. **An administrator confirms an old filter explicitly** — saving the role for another reason must not
+    say that somebody reviewed its filters under new rules (§3.7).
 
 ## Review flags
 
@@ -2188,7 +2278,7 @@ The load-bearing decisions, where not already evident above:
     `AccessOptions.MaxCachedUsers` with a sliding expiration owned here. Flips if the connect
     cache needs an idle timeout the LRU compaction does not give.
 34. **`Permissions.FilterVersionUnsupported` as a distinct code** (§3.7) versus
-    `Permissions.FilterInvalid` with an argument. The fix (re-enter the text) differs from a syntax
+    `Permissions.FilterInvalid` with an argument. The fix (confirm the text) differs from a syntax
     error. Flips if the role editor never needs to tell the two apart.
 35. **`delete-by-query` sensitive only through its `(R, Delete)` pair** (§4.3) versus every
     `delete-by-query` endpoint sensitive by shape. Flips if a bulk delete on a non-sensitive
@@ -2210,7 +2300,7 @@ The load-bearing decisions, where not already evident above:
 | `Users.CannotRemoveOwnAdministratorMembership` | `UserAccessRules` | own membership in role 1 removed, given or moved an `EndsAt`, or its `StartsAt` moved past now |
 | `Users.SystemUserImmutable` | `UserAccessRules` | row 1 in any write |
 | `Users.OnlyNewUsersDeletable` | `UserAccessRules` | delete of a user not `New`, or of the system user |
-| `Users.MembershipEscalation` | `UserAccessRules` | a granted role, or one whose window widens, holds a permission the caller lacks unrestricted |
+| `Users.MembershipEscalation` | `UserAccessRules` | a granted role, one whose window widens, or one held by a `New` user whose email changes, holds a permission the caller lacks unrestricted |
 | `Users.TooManyRoles` | `UserAccessRules` | memberships that have not ended > `MaxRolesPerUser` |
 | `RoleMemberships.Overlap` | `UserAccessRules` | two windows of one user and role overlap |
 | `RoleMemberships.EndsBeforeStart` | `UserAccessRules` | `EndsAt` at or before `StartsAt` |
@@ -2221,11 +2311,12 @@ The load-bearing decisions, where not already evident above:
 | `Roles.AdministratorImmutable` | `RoleAccessRules` | role 1 made public, deactivated, deleted, or its `*/*` removed or filtered |
 | `Roles.HasMembers` | `RoleAccessRules` | delete of a role with memberships |
 | `Roles.TooManyPermissions` | `RoleAccessRules` | permissions > `MaxPermissionsPerRole` |
-| `Permissions.UnknownSecurable` | `RoleAccessRules` | `(Resource, Action)` not registered |
+| `Permissions.UnknownSecurable` | `RoleAccessRules` | `(Resource, Action)` not registered, or `(*, A)` with `A` registered by no resource |
 | `Permissions.FilterNotSupported` | `RoleAccessRules` | filter on a securable without `FilterRoot`, or on `Resource = '*'` |
 | `Permissions.FilterInvalid` | `RoleAccessRules` | `Validate` diagnostics |
+| `Permissions.FilterLocalized` | `RoleAccessRules` | the filter reads a localized field (`Name`); the arguments name the slots to use |
 | `Permissions.FilterTooLong` | `RoleAccessRules` | filter > `MaxFilterLength` |
-| `Permissions.FilterVersionUnsupported` | `RoleAccessRules` | an unchanged filter whose stored stamp is below `QueryexLanguage.Minimum` |
+| `Permissions.FilterVersionUnsupported` | `RoleAccessRules` | an unchanged, unconfirmed filter whose stored stamp is below `QueryexLanguage.Minimum` |
 | `Permissions.WildcardResourceOnPublicRole` | `RoleAccessRules` | `Resource = '*'` on a public role |
 | `Permissions.EscalationBeyondSelf` | `RoleAccessRules` | permission the caller lacks unrestricted |
 | `Access.LastAdministrator` | guard L1, `THROW 50422` | no active invited-or-joined individual holds a started, permanent membership of role 1 |

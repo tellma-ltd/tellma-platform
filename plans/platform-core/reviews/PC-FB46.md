@@ -404,6 +404,10 @@ below found no such rule left in core.
 | `ScheduleRules` | inactive owners and running jobs by id lists | fixed by 1; its instant is in no read |
 | `JobService` | none in a validator; its raw read is in the actions' methods, which never run again | not exposed |
 | `SupportRequestService` | a count since the start of the day, computed once per submit | nothing differs |
+| `DashboardValidator` | visible reports by a filter that lists sorted ids; the kept reports by a raw read whose one hole is a string built from the payload in order | not exposed: neither names a list |
+| `ShareCommands` | the grants by a filter that lists sorted ids; users and roles by keyed loads | not exposed |
+| `ShareableService` | the rows new ones are based on, by a filter that lists sorted ids | not exposed |
+| `TreeCycleValidator` | the table's ids and parents, the same request every time | nothing differs |
 
 ### Tests added
 

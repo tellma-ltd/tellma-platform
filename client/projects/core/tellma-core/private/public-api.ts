@@ -7,7 +7,9 @@
  * without notice. Application code never imports it, and the platform's lint
  * refuses it outside platform packages. It holds the keys an entity's own
  * actions register as page actions under, which the details page's actions
- * and the search page's selection bar share.
+ * and the search page's selection bar share, and the names of a multilingual
+ * group's slots, which the report studio, the reports and the dashboards
+ * share.
  *
  * @packageDocumentation
  */
@@ -18,3 +20,4 @@
 // LICENSE file in the root directory of this source tree.
 
 export { ɵtmEntityActionId, ɵtmEntityActionLabelKey } from './src/tm-entity-action-keys';
+export { ɵtmSlotName, type ɵTmSlotName } from './src/tm-slot-name';

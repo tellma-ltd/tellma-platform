@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -30,7 +28,7 @@ Other specs that carry parts of this design:
 - spec 0016 §2.2, §2.4, §4.3 — retry class, the route list, `NoActivityStampMetadata` on `assignments/summary`.
 - spec 0018 §1.4, §3.5 — Acme's assignable sales invoice with its `assign` and `post` actions; the administrative `users/notification-preferences/get` and `/save` routes.
 - spec 0019 §12.2, §12.4, §12.6 — job labels set at enqueue; `fileId` on `core.export.ready`; the stopped import's outcome.
-- spec 0020 §2.1, §2.3, §3.1, §3.7, §5.2, §5.3 — job labels, `CommitsInSteps` in the metadata, live progress.
+- spec 0020 §2.1, §2.3, §3.1, §3.7, §5.2, §5.3 — job labels in the metadata, live progress.
 - spec 0021 §2.3–§2.5, §5.1–§5.4, §6.3 — types and categories, `LocalizedText`, the inbox summary with actors, job labels and its version, the client protocol, `assignments.changed`.
 - spec 0024 §2.2, §5.5, §7.5, §7.8, §9.2, §10.5 — the toast host's configuration, the update source, the localized-text argument, the time-zone prompt and toast, the `me/notifications` and open routes, `TmApi.online`.
 - spec 0025 §2.3, §8.6, Appendix A — the two leader documents and the `notifications.toasts` key.
@@ -72,10 +70,10 @@ Contract blocks are TypeScript and C# sketches: names and shapes are normative; 
 documentation comments, bodies and cancellation tokens are omitted.
 
 - **Contracts** live in `Tellma.Core.Abstractions`, namespace `Tellma.Core.Abstractions.Assignments`:
-  `Assignment`, `AssignmentState`, `AssignableAttribute`, `AssignmentRequest`, `AssignmentCaption`,
-  `IAssignments`, `BatchAssignments`, `AssignmentsSummary`, `AssignmentsSeenResult`,
-  `AssignmentTrail` and `AssignmentsOptions`. The table type `AssignmentRequestList` is in
-  `.TableTypes`.
+  `Assignment`, `AssignmentState`, `AssignableAttribute`, `AssignmentRequest`, `AssignmentTarget`,
+  `AssignmentCaption`, `IAssignments`, `BatchAssignments`, `AssignmentsSummary`,
+  `AssignmentsSeenResult`, `AssignmentTrail` and `AssignmentsOptions`. The table type
+  `AssignmentRequestList` is in `.TableTypes`.
 - **Runtime** lives in `Tellma.Core`, namespace `Tellma.Core.Assignments`: `AssignmentsWriter`,
   `AssignmentService`, `AssignmentAccessCriteria`, `AssignableDeleteEffect<T>`,
   `AssignmentTrailContributor<T>` and the `[Assignable]` realizer. It has no SignalR reference;
@@ -85,17 +83,22 @@ documentation comments, bodies and cancellation tokens are omitted.
 
 | Client entry point | Members | Budget (gzip, own weight) |
 |---|---|---|
-| `@tellma/core` (primary) | `TmBanners` and its types (§9.1); the attention mirrors `TmInboxSummary`, `TmInboxRunningJob`, `TmInboxVerbResult`, `TmAssignmentsSummary`, `TmNotificationTypeMetadata` and `TmNotificationSeverity` (§5.1); `TmInputIdle` (§9.3); the offline and update banner sources (§9.5); `TM_ATTENTION_DOCUMENTS`, the two `TM_LEADER_DOCUMENTS` entries (§5.1); `TM_TOAST_FEEDBACK_MS`, `TM_TOAST_ARRIVAL_MS` (§8.1); the core feature's page declarations (§10) | 2.5 KB |
-| `@tellma/core/attention` (eager, modulepreloaded) | `TmBellButton`, `TmTrayButton`, `TmBannerHost`, `TmAttention`, `TmArrivals`, `TmAttentionText`, `TmAssignmentList`; the `@defer`red panels `TmBellPanel` and `TmTrayPanel` | 6 KB; the two panels 9 KB |
-| `@tellma/core/attention-pages` (lazy) | `TmNotificationSettingsPage`, `TmNotificationSettings`, `TmNotificationOpenPage`, `TmNotificationTextCell`, `TmAssignmentTargetCell`, `TmJobLabelCell`, `TmJobProgressCell`, `TmJobDetails` | 10 KB, `/search` and `/details` excluded |
+| `@tellma/core` (primary) | `TmBanners` and its types (§9.1); the attention mirrors `TmInboxSummary`, `TmInboxRunningJob`, `TmInboxVerbResult`, `TmAssignmentsSummary`, `TmNotificationTypeMetadata` and `TmNotificationSeverity` (§5.1); `TmInputIdle` (§9.3); the offline banner's source (§9.5); `TM_ATTENTION_DOCUMENTS`, the two `TM_LEADER_DOCUMENTS` entries (§5.1); `TM_TOAST_FEEDBACK_MS`, `TM_TOAST_ARRIVAL_MS` (§8.1); the eager parts of the core feature's page declarations (§10) | 1.35 KB |
+| `@tellma/core/attention` (eager, modulepreloaded) | `TmAttentionButton`, which draws `tm-bell-button` and `tm-tray-button`; `TmBannerHost`, `TmAttention`, `TmArrivals`; the panels `TmBellPanel` and `TmTrayPanel`, one chunk loaded by `import()` | 6.5 KB; the two panels 10.5 KB |
+| `@tellma/core/attention-rows` (lazy, shared by the panels, the toasts, the home lists and the pages) | `TmAttentionText` and `tmIcuArguments` (§11.1), `TmAssignmentList` (§7.3), `tmJobOwner` and `tmFollowJob` (§10.5) | 7.5 KB |
+| `@tellma/core/attention-pages` (lazy) | `TmNotificationSettingsPage`, `TmNotificationSettings`; platform-internal, `ɵTmNotificationOpenPage`, `ɵTmNotificationTextCell`, `ɵTmAssignmentTargetCell`, `ɵTmJobLabelCell`, `ɵTmJobProgressCell`, `ɵTmJobDetails` | 6 KB for the shared entry alone, `/search` and `/details` excluded; the bodies below |
 | `@tellma/core-testing` | `TmBellPanelHarness`, `TmTrayPanelHarness`, `TmBannerHostHarness`, `TmNotificationSettingsHarness`, `tmFakeInboxSummary()`, `tmFakeAssignmentsSummary()` | — |
 
+- **Page bodies.** Each page body in `/attention-pages` is a lazy chunk with its own ceiling: the
+  notification settings 8.5 KB, the notification open route 2 KB, the job details 5.5 KB. Visiting
+  one page fetches none of the others.
 - **Folders** under `client/projects/core/tellma-core/`: `src/attention/` (primary members),
-  `attention/` and `attention-pages/`. Strings and telemetry use `tm.attention`.
-- **Imports.** `/attention` imports only the primary. `/shell` and `/dashboards` import
-  `/attention`. The primary's page declarations reach `/attention-pages` through `import()` (spec
-  0024 §1). The panel chunks load at idle, and on hover or focus of their buttons, so a panel opens
-  in the click's frame.
+  `attention/`, `attention-rows/` and `attention-pages/`. Telemetry uses `tm.attention`; strings use
+  `tm.attention` and `tm.attentionRows`.
+- **Imports.** `/attention` imports the primary, and reaches `/attention-rows` only from its lazy
+  chunks. `/shell` and `/dashboards` import `/attention`. The primary's page declarations reach
+  `/attention-pages` through `import()` (spec 0024 §1). The panels' chunk loads at idle, and on
+  hover or focus of their buttons, so a panel opens in the click's frame.
 
 **Vocabulary**
 
@@ -225,6 +228,8 @@ public sealed record AssignmentCaption(
     decimal? Amount = null, string? Currency = null,          // rendered "SAR 12,400.00"; Currency an ISO 4217 code
     object? Detail = null);                                   // ICU arguments of Assignment_<Resource>_Detail; text as LocalizedText (§11.3)
 
+public sealed record AssignmentTarget(long TargetId, AssignmentCaption? Caption = null);  // one target of a set-based assign
+
 public sealed record AssignmentRequest(
     string Resource, long TargetId, int AssigneeId, string? Comment = null, AssignmentCaption? Caption = null,
     int? AssignedById = null);                                // null: RequestContext.UserId in a user scope, the system in a system scope
@@ -243,6 +248,7 @@ public interface IAssignments                                 // scoped
 public sealed class BatchAssignments                          // each method binds the context's Batch and its stack's Resource
 {
     public void Assign(long targetId, int assigneeId, string? comment = null, AssignmentCaption? caption = null);
+    public void Assign(IReadOnlyList<AssignmentTarget> targets, int assigneeId, string? comment = null);   // one statement for all
     public void Complete(IReadOnlyList<long> targetIds);
     public void Withdraw(IReadOnlyList<long> targetIds);
 }
@@ -266,7 +272,8 @@ public sealed class AssignmentsOptions                         // Tellma:Assignm
   - a `TargetId` or `AssigneeId` that is not positive;
   - the same target twice in one call;
   - a comment or serialized caption over its cap;
-  - more than `MaxRequestsPerCall` requests or ids.
+  - more than `MaxRequestsPerCall` requests or ids;
+  - a batch in `TransactionMode.None`, which could keep half of a hand-off.
 - **Where it runs.** Hooks and `[EntityAction]` methods use the context's `Assignments`. A job
   handler or an `[ApiAction]` passes its own batch to `IAssignments`. Code with no batch uses the
   `*Async` forms. The internal channel is outside `CallerAuthority` (spec 0012 §5.2), so a job may
@@ -275,11 +282,12 @@ public sealed class AssignmentsOptions                         // Tellma:Assignm
 ### 3.2 The assign statement
 
 One statement serves each `Assign` call. It checks the assignees, closes the targets' open rows as
-`Handed`, inserts the new rows and returns the users to notify.
+`Handed`, inserts the new rows and returns the users to notify and the counts per resource, which
+the metrics and the log read (§4.7).
 
 Its input `@tb{b}_t0 : AssignmentRequestList` holds one row per request: `Ordinal int PK` from 0,
 then `Resource`, `TargetId`, `AssigneeId`, `AssignedById`, `Comment` and `CaptionJson`, typed as
-the table's columns. The options are `SqlOptions(Writes = [core.Assignments], ResultSets = 1)`.
+the table's columns. The options are `SqlOptions(Writes = [core.Assignments], ResultSets = 2)`.
 
 ```sql
 -- ASSIGN (IAssignments.Assign; ids reserved here, never from the allocator's buffer)
@@ -305,6 +313,9 @@ SELECT [AssigneeId] AS [UserId] FROM @tb{b}_t0
 UNION SELECT [AssignedById] FROM @tb{b}_t0 WHERE [AssignedById] IS NOT NULL
 UNION SELECT [AssigneeId] FROM @tb{b}_closed
 UNION SELECT [AssignedById] FROM @tb{b}_closed WHERE [AssignedById] IS NOT NULL;   -- the event's recipients (§4.5)
+SELECT [r].[Resource], COUNT(*) AS [Written], COUNT([c].[TargetId]) AS [Handed]
+FROM @tb{b}_t0 AS [r] LEFT JOIN @tb{b}_closed AS [c] ON [c].[Resource] = [r].[Resource] AND [c].[TargetId] = [r].[TargetId]
+GROUP BY [r].[Resource];
 ```
 
 - **The assignee check** runs first. A missing, inactive or non-individual assignee aborts the
@@ -322,7 +333,8 @@ UNION SELECT [AssignedById] FROM @tb{b}_closed WHERE [AssignedById] IS NOT NULL;
 ### 3.3 The close and delete statements
 
 One statement serves each `Complete` or `Withdraw` call. It closes the targets' open rows and
-returns the users to notify. It is idempotent: a target with no open row is left alone.
+returns the users to notify and the count. It is idempotent: a target with no open row is left
+alone.
 
 Its input `@tb{b}_t0 : BigIdList` holds the target ids. `@tb{b}_p0 varchar(128)` is the resource,
 `@tb{b}_p1 varchar(9)` is `Completed` or `Withdrawn`, and `@tb{b}_p2 int` is the actor
@@ -336,6 +348,7 @@ OUTPUT [deleted].[AssigneeId], [deleted].[AssignedById] INTO @tb{b}_users
 FROM [core].[Assignments] AS [a] INNER JOIN @tb{b}_t0 AS [t] ON [t].[Id] = [a].[TargetId]
 WHERE [a].[Resource] = @tb{b}_p0 AND [a].[State] = 'Open';
 SELECT [AssigneeId] AS [UserId] FROM @tb{b}_users UNION SELECT [AssignedById] FROM @tb{b}_users WHERE [AssignedById] IS NOT NULL;
+SELECT @tb{b}_p0 AS [Resource], COUNT(*) AS [Written], 0 AS [Handed] FROM @tb{b}_users;
 ```
 
 The delete effect (§3.4) appends the delete statement instead. It binds the deleted-key table as
@@ -350,6 +363,7 @@ FROM [core].[Assignments] AS [a] INNER JOIN @tb{b}_t0 AS [t] ON [t].[Id] = [a].[
 WHERE [a].[Resource] = @tb{b}_p0;
 SELECT [AssigneeId] AS [UserId] FROM @tb{b}_users WHERE [State] = 'Open'
 UNION SELECT [AssignedById] FROM @tb{b}_users WHERE [State] = 'Open' AND [AssignedById] IS NOT NULL;
+SELECT @tb{b}_p0 AS [Resource], COUNT(*) AS [Written], 0 AS [Handed] FROM @tb{b}_users;
 ```
 
 ### 3.4 `[Assignable]`: the capability, the delete effect, the trail extra
@@ -382,9 +396,9 @@ public sealed record AssignInvoiceArguments(
 [EntityAction("assign")]                                    // POST /{t}/api/web/sales-invoices/assign { ids, arguments }
 public Task AssignAsync(ActionContext<SalesInvoice, int> context, AssignInvoiceArguments args)
 {
-    foreach (var invoice in context.Entities)
-        context.Assignments.Assign(invoice.Id, args.AssigneeId, args.Comment,
-            new AssignmentCaption(Code: invoice.SerialNumber.ToString(CultureInfo.InvariantCulture)));
+    context.Assignments.Assign(context.Entities.Select(i => new AssignmentTarget(i.Id,
+        new AssignmentCaption(Code: i.SerialNumber.ToString(CultureInfo.InvariantCulture)))).ToList(),
+        args.AssigneeId, args.Comment);                     // one statement, one row per invoice
     return Task.CompletedTask;
 }
 
@@ -402,13 +416,27 @@ The platform raises no notification for an assignment. A module that wants email
 channel-only type (`Inbox = false`, spec 0021 §2.3) and raises it in the same batch. The type's
 switches show in the Notifications section of My settings (§10.3), and its text is the module's own
 resource.
-**Example —** inside §3.5's assign loop:
+
+A module groups before it notifies, so one action never raises a notice per target. One target
+raises the detailed type, with the invoice as its target. Several raise one summary per recipient,
+with the count, the assigner, the optional comment and a link to the assignments page. Every target
+still gets its own assignment row: assigning 10,000 invoices to one user writes 10,000 rows and at
+most one delivery job.
+
+**Example —** after §3.5's assign, with one assignee per call:
 
 ```csharp
-context.Notify(new NotificationRequest("acme.invoice.assigned", [args.AssigneeId],
-    new { number = invoice.SerialNumber, comment = args.Comment },
-    "acme.SalesInvoice", invoice.Id, context.Context.UserId, DedupKey: null));
+context.Notify(context.Entities is [var invoice]
+    ? new NotificationRequest("acme.invoice.assigned", [args.AssigneeId],
+        new { number = invoice.SerialNumber, comment = args.Comment },
+        "acme.SalesInvoice", invoice.Id, context.Context.UserId, DedupKey: null)
+    : new NotificationRequest("acme.invoices.assigned", [args.AssigneeId],     // the summary: no record of its own
+        new { count = context.Entities.Count, comment = args.Comment },
+        null, null, context.Context.UserId, DedupKey: null));
 ```
+
+A notification without a record links to a page rather than to the tenant's home, here
+`/{t}/assignments`.
 
 ## 4. Reading assignments: the stack, the summary, seen, events
 
@@ -422,9 +450,9 @@ serve the tray and the home lists, the way spec 0021's inbox serves the bell.
 // POST /{t}/api/web/assignments/{query,get,get-by-ids,summary,seen}, all retried (spec 0016 §2.2)
 public sealed class AssignmentService : EntityService<Assignment>     // Operations = Query | Details, self-scoped
 {
-    [ApiAction("summary", MemberOnly = true, Idempotent = true, Mutation = false)]   // NoActivityStampMetadata (§4.3); no body
+    [ApiAction("summary", MemberOnly = true, Idempotent = true, Mutation = false, Mcp = McpExposure.Hidden)]   // NoActivityStampMetadata (§4.3); no body
     public Task<AssignmentsSummary> SummaryAsync();
-    [ApiAction("seen", MemberOnly = true, Idempotent = true, AllowWhenReadOnly = true)]
+    [ApiAction("seen", MemberOnly = true, Idempotent = true, AllowWhenReadOnly = true, Mcp = McpExposure.Hidden)]
     public Task<AssignmentsSeenResult> SeenAsync();                    // no body
 }
 
@@ -448,6 +476,12 @@ SELECT @tb{b}_seenAt AS [SeenAt];
 The summary reads `AssignmentsSeenAt` in its first statement (§4.3). Under read-committed snapshot
 (spec 0011 §6.7), a summary whose `SeenAt` is at or after a `seen` result's was read after that
 `seen` committed, which §5.3 relies on.
+
+**A known limit,** accepted for this release. `AssignedAt` is stamped before its save commits. When
+the assignee's `seen` commits between that stamp and the save's commit, the row never counts as new.
+It is still listed under Open and counted in `open`, which is authoritative. A database-wide
+`rowversion` watermark would close the gap, but no platform table carries a `rowversion`. This is
+to be revisited if assignments and notifications need stronger unread guarantees.
 
 ### 4.3 The summary
 
@@ -475,14 +509,16 @@ SELECT
      WHERE [AssigneeId] = @tm_UserId AND [State] = 'Open' AND [AssignedAt] > COALESCE(@tb{b}_seenAt, '0001-01-01')
        AND ([AssignedById] IS NULL OR [AssignedById] <> @tm_UserId)) AS [n]) AS [New],
   (SELECT COUNT(*) FROM (SELECT TOP (@tb{b}_p0) 1 AS [x] FROM [core].[Assignments]
-     WHERE [AssignedById] = @tm_UserId AND [State] = 'Open' AND [AssigneeId] <> @tm_UserId) AS [b]) AS [OpenByMe],
+     WHERE [AssignedById] = @tm_UserId AND [AssignedById] IS NOT NULL AND [State] = 'Open' AND [AssigneeId] <> @tm_UserId) AS [b]) AS [OpenByMe],
   @tb{b}_seenAt AS [SeenAt];
 DECLARE @tb{b}_rows TABLE ([List] tinyint NOT NULL, [Id] int NOT NULL PRIMARY KEY, [UserId] int NULL);
 INSERT INTO @tb{b}_rows SELECT TOP (@tb{b}_p1) 0, [Id], [AssignedById] FROM [core].[Assignments]
   WHERE [AssigneeId] = @tm_UserId AND [State] = 'Open' ORDER BY [AssignedAt] DESC, [Id] DESC;
 INSERT INTO @tb{b}_rows SELECT TOP (@tb{b}_p1) 1, [Id], [AssigneeId] FROM [core].[Assignments]
-  WHERE [AssignedById] = @tm_UserId AND [State] = 'Open' AND [AssigneeId] <> @tm_UserId ORDER BY [AssignedAt] DESC, [Id] DESC;
-SELECT [r].[List], [a].* FROM @tb{b}_rows AS [r] INNER JOIN [core].[Assignments] AS [a] ON [a].[Id] = [r].[Id]
+  WHERE [AssignedById] = @tm_UserId AND [AssignedById] IS NOT NULL AND [State] = 'Open' AND [AssigneeId] <> @tm_UserId ORDER BY [AssignedAt] DESC, [Id] DESC;
+SELECT [r].[List], [a].[Id], [a].[Resource], [a].[TargetId], [a].[State], [a].[AssigneeId], [a].[AssignedById], [a].[AssignedAt],
+       [a].[IsReturn], [a].[Comment], [a].[CaptionJson], [a].[ClosedAt], [a].[ClosedById]
+FROM @tb{b}_rows AS [r] INNER JOIN [core].[Assignments] AS [a] ON [a].[Id] = [r].[Id]
 ORDER BY [r].[List], [a].[AssignedAt] DESC, [a].[Id] DESC;
 DECLARE @tb{b}_users TABLE ([Id] int NOT NULL PRIMARY KEY);
 INSERT INTO @tb{b}_users SELECT DISTINCT [UserId] FROM @tb{b}_rows WHERE [UserId] IS NOT NULL;
@@ -492,7 +528,9 @@ INSERT INTO @tb{b}_users SELECT DISTINCT [UserId] FROM @tb{b}_rows WHERE [UserId
   appended `Query<User>` with `KeySetRestriction("Id", "@tb{b}_users")` (spec 0010 §F.1), the User
   stack's `RelatedSelect`, and no row filter.
 - **Cost.** Every count and list is a capped seek on an open-row index (§2.1), so closed history
-  never lengthens it, and a warm call is one round trip. A plan test pins every seek (§12).
+  never lengthens it, and a warm call is one round trip. The two by-me reads repeat `[AssignedById]
+  IS NOT NULL`, so every compilation matches the filter of `IX_Assignments_AssignerOpen`. A plan
+  test pins every seek (§12).
 - **No activity stamp.** The route carries `NoActivityStampMetadata` (spec 0016 §4.3), so polling
   keeps no session alive.
 - **Self-assigned rows** count in `Open` and `Latest`, never in `New`, `OpenByMe` or `LatestByMe`.
@@ -503,7 +541,7 @@ INSERT INTO @tb{b}_users SELECT DISTINCT [UserId] FROM @tb{b}_rows WHERE [UserId
 { "open": 4, "new": 1, "openByMe": 2, "seenAt": "2026-10-20T07:58:01.120+00:00", "latestByMe": [ … ],
   "latest": [ { "id": 1874, "resource": "acme.SalesInvoice", "targetId": "23", "state": "Open", "assigneeId": 42, "assignedById": 7,
                 "assignedAt": "2026-10-20T08:12:44.501+00:00", "isReturn": false, "comment": "For your kind approval", "captionJson": "{\"code\":\"23\"}" } ],
-  "related": { "core.User": [ { "id": 7, "name": "Sara Ahmed", "name2": "سارة أحمد", "imageId": 812 } ] } }
+  "related": { "core.User": [ { "id": 7, "name1": "Sara Ahmed", "name2": "سارة أحمد", "imageId": 812 } ] } }
 ```
 
 ### 4.4 The trail extra
@@ -518,7 +556,9 @@ public sealed record AssignmentTrail(IReadOnlyList<Assignment> Rows, RelatedEnti
 - **Rows.** The target's newest `TrailRowCount` rows in any state, ordered
   `AssignedAt DESC, Id DESC` (two assigns in one batch share `AssignedAt`). `CaptionJson` is not
   projected: it describes the target the reader is on. `HasMore` is true when older rows exist
-  (the statement reads `TrailRowCount + 1`), so a renderer can say "Showing the latest 200".
+  (the statement reads `TrailRowCount + 1`), so a renderer can say "Showing the latest 200". On a
+  `get-by-ids` of several targets, the cap and `HasMore` apply across the targets together.
+  `Related` holds only the users of the rows returned.
 - **Access.** Like every extra, the trail is read under the target's `Read` decision (spec 0014
   §5.3). Whoever reads the document reads its trail, comments included.
 - **Cost.** One `Rows` statement on `IX_Assignments_Target` and the users' query ride the details
@@ -531,8 +571,8 @@ leader tabs refresh the `assignments` document. `CoreFeature` registers the even
 (spec 0021 §6.3).
 
 1. The first assign or close on a batch registers one `OnCommitted` callback.
-2. After the commit, the callback unions the user ids every statement returned: new and old
-   assignees, and the assigners of new and closed rows.
+2. After the commit, the callback unions the user ids in every statement's first result set: new and
+   old assignees, and the assigners of new and closed rows.
 3. It calls `IClientEventPublisher.PublishAsync(new ClientEvent("assignments.changed", userIds, null))`.
    A failure is logged (`AssignmentsEventFailed`), never thrown.
 
@@ -541,7 +581,8 @@ leader tabs refresh the `assignments` document. `CoreFeature` registers the even
 ### 4.6 Securables and MCP
 
 The stack registers one securable pair, `core.Assignment × Read`. Every member holds it through
-the self-scope (§2.2). Nothing is sensitive, and `summary` and `seen` are member-only. MCP's
+the self-scope (§2.2). Nothing is sensitive, and `summary` and `seen` are member-only and
+hidden from MCP. MCP's
 `tellma_query` and `tellma_get` over `core.Assignment` answer under the self-scope.
 
 ### 4.7 Composition, telemetry, logs
@@ -649,7 +690,9 @@ declare class TmAttention {                                   // root of the ten
 
 - **Counts.** A count of 0 or null renders nothing, and a count of 100 or more reads "99+"; both
   summaries cap at 100 or above (spec 0021 §9.1 for the inbox, this spec's §3.1 for assignments).
-  The counter has a fixed box, so 9 → 10 moves nothing.
+  The overlay counter is spec 0023 §4.1's pill: 16 px high and at least 16 px wide, growing sideways
+  for localized digits and "99+". It is positioned over the button from its inline end, so no
+  control around it moves as the count changes.
 - **Accessible names.** The overlay counter is `aria-hidden` (spec 0023 §4.1). The button's name
   joins these parts with the language's list separator, for example "Notifications, 3 new, needs
   attention, 1 job running":
@@ -674,9 +717,12 @@ Opening a panel shows its content at once, quiets its badge, then refreshes in t
    `inbox/seen` returned (spec 0021 §5.1), the tray's when its `seenAt` is at or after the one
    `assignments/seen` returned (§4.2). With no `seen` sent, it lifts on this step's own copy. So a
    copy read before the `seen` committed never brings the count back.
-4. **Rows in an open panel** update in place, keyed by id. New rows insert at the top only while
-   the list is scrolled to its top. Otherwise a pinned "{n} new" button heads the list; activating
-   it scrolls up and inserts them. A polite announcement says "{n} new notifications".
+4. **Rows in an open panel** update in place, keyed by id.
+   - **The bell** inserts new rows at the top only while the list is scrolled to its top. Otherwise a
+     pinned "{n} new" button heads the list; activating it scrolls up and inserts them. A polite
+     announcement says "{n} new notifications".
+   - **The tray** updates at once. An update keeps keyboard focus on the same row, or moves it to the
+     row in its place when that row leaves, and never causes a different row to be activated.
 
 - **"New" marks.** The tray marks rows "New" against the `seenAt` the panel opened with.
 - **Closing.** Escape, an outside click, choosing a row or the button closes a panel. Focus returns
@@ -738,10 +784,10 @@ footer link "See all notifications" (`TmUrls.search('core.Notification')`).
 
 - **Review** opens the job's owning record (§10.5), where the user reads the warnings and
   confirms; the row carries no warnings, so line 2 is fixed text.
-- **Stop** calls `stopJob(id)`, self-scoped by spec 0020 §11.2. The row shows "Stopping…" in the
-  click's frame. A job whose handler declares `commitsInSteps` (spec 0020 §3.7's `jobHandlers`)
-  asks first through `TmConfirm.confirm`, and focus then returns to the row; any other job stops
-  without asking. The confirmation's title, message and buttons:
+- **Stop** always confirms, through the dispatcher of spec 0026 §9.5, for every kind of job, exports
+  included, and for every origin. Focus then returns to the row. Once confirmed, it calls
+  `stopJob(id)`, self-scoped by spec 0020 §11.2, and the row shows "Stopping…" in that click's
+  frame. The confirmation's title, message and buttons:
   - `core.import`: "Stop this import?", "Rows already saved stay saved. The rest of the file won't
     be imported.", "Stop import" (destructive) and "Keep running";
   - any other handler: "Stop this job?", "Work already saved stays saved.", "Stop" (destructive)
@@ -753,7 +799,7 @@ footer link "See all notifications" (`TmUrls.search('core.Notification')`).
     (spec 0029 §5.3);
   - a type action, which only `core.export.ready` has: "Download", a real link to
     `TmUrls.blob('export-file', fileId, { download: true })` (spec 0019 §12.2);
-  - the time (`tm-relative-time style="narrow"`), and Clear.
+  - the time (`tm-relative-time textStyle="narrow"`), and Clear.
 
   Unread rows are bold, with a dot.
 - **Activation.** A row is a real link to `/{t}/notifications/{id}/open` (§10.2). A click or Enter
@@ -821,7 +867,7 @@ and no ring. The shortcut `tm.attention.assignments` (`Alt+Shift+Q`, spec 0027 A
 ### 7.3 `tm-assignment-list`
 
 ```ts
-// @tellma/core/attention — one row anatomy for the tray and the home lists
+// @tellma/core/attention-rows — one row anatomy for the tray and the home lists
 declare class TmAssignmentList {
   readonly items: InputSignal<readonly TmEntityType<'core.Assignment'>[]>;
   readonly related: InputSignal<Readonly<Record<string, readonly TmJson[]>>>; // the summary's related users
@@ -888,7 +934,7 @@ toasts once. This list is closed:
 |---|---|---|---|
 | A `202 JobAccepted` start | "Started in the background." | Track | specs 0030 §13.2–§13.3, 0031 §10.4, 0034 §9 |
 | A synchronous export in progress | "Exporting…", sticky, with a progress line | Cancel | specs 0030 §13.2, 0034 §9 |
-| A pin added with no visible chip (the bar hidden, or the pin in More) | "Pinned {label}." | — | spec 0027 §8.5 |
+| A pin added while the pinned bar is hidden | "Pinned {label}." | — | spec 0027 §8.5 |
 | Diagnostics copied, or not | "Diagnostics copied." / "Couldn't copy. Open About, then Diagnostics, to see the details." | — | spec 0026 §8.3 |
 | Caches refreshed | "Caches refreshed." | — | spec 0032 §7.7 |
 | Sign-out failed | "Couldn't sign out. Check your connection and try again." | — | spec 0024 §8.4 |
@@ -913,27 +959,30 @@ A test message shows its result inline, next to its button (§10.3).
   action?, key?, duration: TM_TOAST_FEEDBACK_MS })`. The primary exports
   `TM_TOAST_FEEDBACK_MS = 4000` and `TM_TOAST_ARRIVAL_MS = 6000`.
 - **Track** always opens `TmUrls.target('core.Job', jobId)`.
-- **The overflow pill.** Spec 0024 §2.2 calls `provideTellmaToasts({ maxVisible: 3, overflow })`
-  with this spec's action. The pill reads "{n} more · Open notifications" and navigates to
-  `TmUrls.search('core.Notification')`. It cannot open the bell, because the primary cannot reach
-  `/attention`. Outside a tenant, where `TmUrls.tenantId()` is null (spec 0024 §9.4), it reads
-  "{n} more" and has no action.
-- **The per-user switch** `notifications.toasts` (spec 0025 Appendix A; fallback `true`) turns
-  arrival toasts off. Outcomes and failures still toast.
+- **The overflow pill.** Spec 0024 §2.2 provides the host with `maxVisible: 3`. `TmArrivals` installs
+  the pill's action while it runs, through the library's seam `TmToasts.ɵsetOverflow`. The pill reads
+  "{n} more · Open notifications" and navigates to `TmUrls.search('core.Notification')`. Outside a
+  tenant, where `TmUrls.tenantId()` is null (spec 0024 §9.4), it reads "{n} more" and has no action.
+- **The per-user switch** `notifications.toasts` (spec 0025 Appendix A; fallback `true`) turns the
+  toasts of notifications and assignments off. Outcomes and failures still toast, and so does a
+  tenant that turns `ReadOnly` or `Frozen`, because a state that blocks saves must reach the user.
 
 ### 8.2 The arrival engine (`TmArrivals`)
 
 `TmArrivals` is a root service of the tenant shell. It watches the stored `inbox`, `assignments`
 and `tenant` documents through the store mirror, and applies one rule in three parts:
 
-1. **Baseline.** A tab's baseline is the first copy written after the tab started: its `savedAt`
-   is at or after the tab's start. The baseline and earlier copies toast nothing, so what arrived
-   before the tab started never pops up.
+1. **Baseline.** Each entry into a tenant starts its own clock and baseline. The first copy the tab
+   observes silently becomes the previous copy, whatever its `savedAt`. When that copy was saved
+   before the entry, the next copy's arrivals are only its newer rows that were created or assigned
+   at or after the entry. So old rows stay quiet, while a follower tab's first refresh still
+   announces real arrivals.
 2. **Arrival.** In each later copy, the arrivals are the `latest` rows newer than the previous
    copy's newest:
    - a notification, compared by `createdAt`, that is unread and of a `Toast = true` type;
    - an assignment, compared by `assignedAt`, that the user did not assign;
-   - a `tenant` state that turned `ReadOnly` or `Frozen`.
+   - a `tenant` state that turned `ReadOnly` or `Frozen`. It is compared whatever the previous copy's
+     age, and toasts when the new copy was saved at or after the entry.
 
    Every tab moves its "previous copy" on with every copy, so a tab that gains focus later replays
    nothing.
@@ -1008,6 +1057,9 @@ declare class TmBanners {
   `touchstart` on the window, observed by passive capture listeners.
 - **One clock, exported.** `TmInputIdle` runs those listeners once per tab. `TmBanners` and spec
   0024 §7.8's time-zone prompt both wait on it, so nothing new opens under the user's hands.
+  `whenIdle()` resolves at once while idle, which suits banners, whose changes also apply at once
+  while the page is hidden. A caller that opens a dialog when the user returns to the tab adds its
+  own fresh wait of 2 s, from the moment the tab became visible (spec 0024 §7.8).
 
   ```ts
   // @tellma/core (primary)
@@ -1031,8 +1083,9 @@ Spec 0027 §5.2 places the host in both shells, between the app bar and the pinn
 - **Rendering.** It renders `tm-banner-bar` (spec 0023 §5.2) from `TmBanners.current` and wires its
   outputs back. Focus never moves to a banner (spec 0027 §5.3).
 - **Announcement.** It owns one visually hidden live region: `assertive` for level 1, `polite`
-  otherwise. It writes the message when an entry becomes the head, before the gate opens, so
-  keyboard and screen-reader users hear it at once. The bar itself is not a live region.
+  otherwise. It writes the message whenever the row's banner changes to another id: when an entry
+  becomes the head, before the gate opens, so keyboard and screen-reader users hear it at once; and
+  when the user pages. The bar itself is not a live region.
 
 ### 9.5 The platform's banners
 
@@ -1041,8 +1094,9 @@ Spec 0027 §5.2 places the host in both shells, between the app bar and the pinn
 | `tm.offline` | 1 | error, `wifi-off` | "Connection lost. Reconnecting…" | — | no | `TmApi.online()` has been false for 5 s (spec 0024 §10.5); closes when it turns true |
 | `tm.update` | 3 | info, `refresh-cw` | "A new version is available." | "Reload": `TmUpdates.reload()` | yes, for that version | `TmUpdates.available()` is not null (spec 0024 §5.5) |
 
-- **Where they run.** `provideTellma` starts both sources in the primary, so they run in every
-  shell, the tenantless one included.
+- **Where they run.** `provideTellma` starts the offline source in the primary. `TmUpdates`, in the
+  lazy `@tellma/core/updates` (spec 0024 §5.5), raises the update banner, with its message
+  `tm.updates.banner` and its icon. Both run in every shell, the tenantless one included.
 - **Hub loss** shows no banner, only the bell's status line (§6.2).
 - **Other levels.** Level 2 waits for critical announcements. Levels 4 and 5 serve distribution
   banners (§9.6) and, later, announcements.
@@ -1062,6 +1116,12 @@ const ref = inject(TmBanners).show({ id: 'acme.period-closing', level: 4, tone: 
 The pages are the core feature's declarations on the search and details frameworks (specs 0030,
 0031). Their only custom code is four cells, the job details layout, the Notifications section of
 My settings and the notification open route.
+
+Each entity declaration has two parts (spec 0029 §3): an eager part with the launcher place and the
+details layout, and a lazy part that loads with the entity metadata, from the one module of stock
+parts that spec 0032 §3 calls `parts()`. The sketches below write `cells()` for
+`import('@tellma/core/attention-pages')`. Labels of tabs, actions and confirmations are Core's
+server resources, which the string packs carry.
 
 ### 10.1 Shared rules
 
@@ -1085,36 +1145,41 @@ My settings and the notification open route.
 ### 10.2 Notifications (`/{t}/notifications`)
 
 ```ts
-export const tmNotifications = tmEntity('core.Notification', {
-  columns: [{ path: 'Type', select: ['Severity', 'ArgumentsJson', 'ReadAt', 'TargetResource', 'TargetId'],
-              display: () => import('@tellma/core/attention-pages').then((m) => m.TmNotificationTextCell) },
+export const tmNotifications = tmEntity('core.Notification', { lazy: () => parts().then((p) => p.tmNotificationsPart) });   // eager
+export const tmNotificationOpen = tmPage('notifications/:id/open', { titleKey: 'Core_Notification_Plural',
+  component: () => cells().then((m) => m.ɵTmNotificationOpenPage) });
+
+export const tmNotificationsPart = tmEntity('core.Notification', {                                                          // lazy
+  columns: [{ path: 'Type', select: ['Severity', 'ArgumentsJson', 'ReadAt', 'TargetResource', 'TargetId'], queryable: false,
+              display: () => cells().then((m) => m.ɵTmNotificationTextCell) },
             'ActorUser', 'CreatedAt', 'ReadAt'],
   orderBy: 'CreatedAt:desc',
-  tabs: [{ key: 'all', labelKey: 'tm.attention.tab.all' },
-         { key: 'unread', labelKey: 'tm.attention.tab.unread', queryex: 'ReadAt is null' }],
+  tabs: [{ key: 'all', labelKey: 'Core_Notification_Tab_All' },
+         { key: 'unread', labelKey: 'Core_Notification_Tab_Unread', queryex: 'ReadAt is null' }],
   rowLink: (row) => inject(TmUrls).page(`notifications/${row.id}/open`),   // the open route marks the row read
+  volatile: true,                                                          // arrivals and other tabs move the inbox
   pageActions: [
-    { id: 'attention.notifications.read-all', labelKey: 'tm.attention.readAll', icon: 'check-check',
+    { id: 'attention.notifications.read-all', labelKey: 'Core_Notification_ReadAll', icon: 'check-check',
       run: async (search) => { await inject(TmApi).write('inbox/read-all', {}); search.refresh(); } },
-    { id: 'attention.notifications.clear-read', labelKey: 'tm.attention.clearRead', group: 'menu', destructive: true,
-      confirm: { titleKey: 'tm.attention.clearRead.title', messageKey: 'tm.attention.clearRead.message' },
+    { id: 'attention.notifications.clear-read', labelKey: 'Core_Notification_ClearRead', group: 'menu', destructive: true,
+      confirm: { titleKey: 'Core_Notification_ClearRead_Title', messageKey: 'Core_Notification_ClearRead_Message' },
       run: async (search) => { await inject(TmApi).write('inbox/clear-read', {}); search.refresh(); } },
-    { id: 'attention.notifications.read', labelKey: 'tm.attention.markRead', icon: 'check', selection: true,
+    { id: 'attention.notifications.read', labelKey: 'Core_Notification_MarkRead', icon: 'check', selection: true,
       run: async (search, ids) => { await inject(TmApi).write('inbox/read', { ids }); search.refresh(); } },
-    { id: 'attention.notifications.clear', labelKey: 'tm.attention.clear', selection: true, destructive: true,
-      confirm: { titleKey: 'tm.attention.clear.title', messageKey: 'tm.attention.clear.message' },
+    { id: 'attention.notifications.clear', labelKey: 'Core_Notification_Clear', selection: true, destructive: true,
+      confirm: { titleKey: 'Core_Notification_Clear_Title', messageKey: 'Core_Notification_Clear_Message' },
       run: async (search, ids) => { await inject(TmApi).write('inbox/clear', { ids }); search.refresh(); } },
   ],
 });
-export const tmNotificationOpen = tmPage('notifications/:id/open', { titleKey: 'tm.attention.notifications',
-  component: () => import('@tellma/core/attention-pages').then((m) => m.TmNotificationOpenPage) });
 ```
 
 - **The text cell** shows the severity icon, title and detail (§11.1), bold with a dot while
   unread. Being client-rendered, it is neither sortable nor filterable (spec 0021 §2.4).
 - **Actions.** The stack has no save, delete, actions or Excel (spec 0021 §2.2), so the page has no
   Create, Export or Import. "Mark as read" and "Clear" act on the selection (spec 0030 §12.2).
-- **The open route.** `TmNotificationOpenPage` shows the `blank` skeleton while it:
+- **A return** to the page always reads the rows again under the remembered ones, since the entity is
+  `volatile` (spec 0025 §10, spec 0030 §15.2).
+- **The open route.** `ɵTmNotificationOpenPage` shows the `blank` skeleton while it:
   1. finds the row in the stored `inbox` document's `latest`, else reads it through
      `notifications/get`;
   2. calls `TmAttention.read([id])` (§5.2) when the row is unread and `writable()` holds (§5.4);
@@ -1139,7 +1204,8 @@ messages. Every change saves itself.
   default. With a user id it reads that user's set through `users/notification-preferences/get`
   and their `notifications.toasts` through `users/preferences/get` (spec 0018 §3.5), and it has no
   test delivery. It saves each change as below, through that user's routes: the pop-up switch
-  through `users/preferences/set` at once, and the grid through
+  through `users/preferences/set` at once, or `users/preferences/delete` when it returns to the
+  fallback (spec 0025 §9.1), and the grid through
   `users/notification-preferences/save` (`{ id, arguments: { preferences } }`) with a plain
   `TmApi.write`, outside the action dialog's busy overlay. Spec 0032 §4.8's Preferences dialog
   hosts it, behind `core.User × Preferences`.
@@ -1157,13 +1223,18 @@ messages. Every change saves itself.
   app"). Below `md`, each type's switches stack under its label.
 - **A cell** is a `tm-switch` named "{type}, {channel}". It shows the stored deviation, else the
   channel's `defaultEnabled`. A `Mutable = false` type's `inbox` switch is on, disabled and
-  described "Always on". A channel-only type shows "—" in the `inbox` column.
+  described "Always on". A channel-only type shows "–" in the `inbox` column.
 - **Saving.** A change applies in its frame. 600 ms after the last change, the page sends the whole
   set to `notification-preferences/save`, omitting rows equal to the defaults. One save is in
   flight at a time; the latest state follows it.
-- **Status.** The header reads "Saving…", "All changes saved", or "Couldn't save your changes" with
-  Try again. Switches keep the user's values. A `422` (a type gone after a deployment) reloads the
-  set and shows spec 0024 §11's 400 dialog.
+- **Status.** It reads "Saving…", "All changes saved", or "Couldn't save your changes" with Try
+  again. On the settings page it stands in the page header, at the end of the title's row.
+  `TmNotificationSettings` has a `statusLine` input, true by default, that draws the status on a line
+  over the cards instead: the page turns it off, and the user's Preferences dialog keeps it. Switches
+  keep the user's values. A `422` (a type gone after a deployment) reloads the set and shows spec
+  0024 §11's 400 dialog.
+- **Layout.** The cards take the details cards' body padding, 24 × 32 px, once the band is 576 px
+  wide. The table's text is 13 px, as field labels are.
 - **Test delivery.** One row per channel other than `inbox`. It shows the address the channel
   would use: `me`'s contact email, else its email, as spec 0021 §4.4 resolves it, or "No address"
   when neither exists. Its "Send a test" calls `users/me/test-notification { channel }` (spec 0018
@@ -1172,7 +1243,9 @@ messages. Every change saves itself.
   - `Sent` shows "Sent";
   - `NoContactAddress` shows "Add an email address in your profile first." with a link to
     `TmUrls.page('me/profile')`;
-  - `NotConfigured` shows "Email isn't set up for this server."
+  - `NotConfigured` shows "Email isn't set up for this server.";
+  - `Rejected` shows a corrective message. For email, it says the address was refused and links to
+    `TmUrls.page('me/profile')`; for another channel, it names the channel.
 - **Page context.** Kind `settings`, state `{ category: 'notifications', mode: 'edit', dirty }`
   (spec 0026 §9.3). Its actions are `notifications.settings.set { type, channel, enabled }`, which
   saves like a click, and `notifications.settings.test { channel }`.
@@ -1180,14 +1253,15 @@ messages. Every change saves itself.
 ### 10.4 Assignments (`/{t}/assignments?tab=to-me|by-me|all`)
 
 ```ts
-export const tmAssignments = tmEntity('core.Assignment', {
-  columns: [{ path: 'Resource', select: ['TargetId', 'CaptionJson'],
-              display: () => import('@tellma/core/attention-pages').then((m) => m.TmAssignmentTargetCell) },
+export const tmAssignments = tmEntity('core.Assignment', { lazy: () => parts().then((p) => p.tmAssignmentsPart) });   // eager
+export const tmAssignmentsPart = tmEntity('core.Assignment', {                                                        // lazy
+  columns: [{ path: 'Resource', select: ['TargetId', 'CaptionJson'], display: () => cells().then((m) => m.ɵTmAssignmentTargetCell) },
             'Comment', 'Assignee', 'AssignedBy', 'AssignedAt', 'State', 'ClosedAt'],
-  tabs: [{ key: 'to-me', labelKey: 'tm.attention.tab.toMe', queryex: "AssigneeId = me() and State = 'Open'" },
-         { key: 'by-me', labelKey: 'tm.attention.tab.byMe', queryex: "AssignedById = me() and AssigneeId != me() and State = 'Open'" },
-         { key: 'all', labelKey: 'tm.attention.tab.all' }],
+  tabs: [{ key: 'to-me', labelKey: 'Core_Assignment_Tab_ToMe', queryex: "AssigneeId = me() and State = 'Open'" },
+         { key: 'by-me', labelKey: 'Core_Assignment_Tab_ByMe', queryex: "AssignedById = me() and AssigneeId != me() and State = 'Open'" },
+         { key: 'all', labelKey: 'Core_Assignment_Tab_All' }],
   rowLink: (row) => inject(TmUrls).target(row.get('Resource') as string, row.get('TargetId') as TmDecimal),
+  actions: [{ name: 'summary' }, { name: 'seen' }],                       // the tray's calls, which no page offers
 });
 ```
 
@@ -1201,20 +1275,22 @@ export const tmAssignments = tmEntity('core.Assignment', {
 ### 10.5 Jobs (`/{t}/jobs?tab=mine`) and the job details page (`/{t}/jobs/{id}`)
 
 ```ts
-const cells = () => import('@tellma/core/attention-pages');
-export const tmJobs = tmEntity('core.Job', {
+export const tmJobs = tmEntity('core.Job', {                                                                          // eager
   section: 'administration', order: 60, icon: 'loader',
-  columns: [{ path: 'HandlerKey', select: ['LabelKey', 'LabelArgumentsJson'], display: () => cells().then((m) => m.TmJobLabelCell) },
+  details: () => cells().then((m) => m.ɵTmJobDetails), lazy: () => parts().then((p) => p.tmJobsPart),
+});
+export const tmJobsPart = tmEntity('core.Job', {                                                                      // lazy
+  columns: [{ path: 'HandlerKey', select: ['LabelKey', 'LabelArgumentsJson'], display: () => cells().then((m) => m.ɵTmJobLabelCell) },
             'Status',
-            { path: 'ProgressPercent', select: ['Status', 'ProgressKey', 'ProgressArgumentsJson', 'ErrorCode', 'ErrorArgumentsJson'],
-              display: () => cells().then((m) => m.TmJobProgressCell) },
+            { path: 'ProgressPercent', select: ['Status', 'ProgressKey', 'ProgressArgumentsJson', 'ErrorCode', 'ErrorArgumentsJson', 'HandlerKey'],
+              display: () => cells().then((m) => m.ɵTmJobProgressCell) },
             'RequestedBy', 'CreatedAt', 'CompletedAt'],
-  tabs: [{ key: 'all', labelKey: 'tm.attention.tab.allJobs' },
-         { key: 'mine', labelKey: 'tm.attention.tab.myJobs', queryex: 'RequestedById = me()' }],
-  actions: [{ name: 'cancel', confirm: { titleKey: 'tm.attention.job.stopTitle', messageKey: 'tm.attention.job.stopMessage' } },
+  tabs: [{ key: 'all', labelKey: 'Core_Job_Tab_All' },
+         { key: 'mine', labelKey: 'Core_Job_Tab_Mine', queryex: 'RequestedById = me()' }],
+  volatile: true,                                                         // workers and other users move jobs on
+  actions: [{ name: 'cancel', confirm: { titleKey: 'Core_Job_Stop_Title', messageKey: 'Core_Job_Stop_Message' } },
             { name: 'resume', visible: (j) => j.status === 'Held' },
-            { name: 'confirm', visible: () => false }],                     // the layout's Confirm (below)
-  details: () => cells().then((m) => m.TmJobDetails),
+            { name: 'confirm', visible: () => false }],                   // the layout's Confirm (below)
 });
 ```
 
@@ -1225,14 +1301,15 @@ export const tmJobs = tmEntity('core.Job', {
   `PendingConfirmation` (spec 0020 §3.8).
 - **Bulk actions** are Stop, Retry and Resume (spec 0020 §11.1).
 - **Stop.** The UI calls spec 0020's `cancel` action "Stop", its `Cancelled` status "Stopped" and
-  its `PendingConfirmation` status "Awaiting confirmation", through Core's `Core_Job_Action_Cancel`,
+  its `PendingConfirmation` status "Awaiting confirmation", through Core's `Action_Cancel`,
   `Core_JobStatus_Cancelled` and `Core_JobStatus_PendingConfirmation` resources (spec 0013's label
   keys); the server names stay. `cancel` is destructive (spec 0020 §11.1), so on this page
   and on the job details page Stop always confirms through the dispatcher (spec 0026 §9.5), with
   the declaration's `confirm`: "Stop {n, plural, one {this job} other {# jobs}}?" and "Work
   already saved stays saved.", with Stop as the danger choice.
-- **`TmJobDetails`** is view mode only (no `save`). Its main card opens with a progress block of
-  fixed geometry, so a status change moves nothing:
+- **`ɵTmJobDetails`** is view mode only (no `save`). Its main card opens with a progress block of
+  fixed geometry, so a status change moves nothing, except that a relative time that gains or loses a
+  digit ("9m ago" to "10m ago") may shift its end-aligned row:
   - the status badge;
   - a `tm-progress-bar`: `ProgressPercent` while `Running`, indeterminate while that is null, tone
     `success` for `Succeeded`, `error` for `Failed` and `warning` for `Held` and
@@ -1251,7 +1328,8 @@ export const tmJobs = tmEntity('core.Job', {
   `Jobs.NotPendingConfirmation` means the list moved, so the page re-reads and shows the message.
   Confirm is disabled with spec 0029 §7's reason on a `ReadOnly` tenant (`confirm` is not
   `AllowWhenReadOnly`). Anyone else sees the badge and the message only.
-- **The job page follows its job,** so Track (§8.1) keeps its promise:
+- **The job page follows its job** through `tmFollowJob`, so Track (§8.1) keeps its promise. Its
+  polls and its `job.changed` refreshes are background reads, which never keep a session alive:
   - `job.changed` naming this id (`TmLeader.events`, spec 0025 §7.1) runs a quiet refresh
     (`refresh({ quiet: true })`, spec 0031 §4.1), with at most one read in flight and one queued;
   - while the status is `Pending` or `Running`, a quiet refresh also polls while the document is
@@ -1279,7 +1357,8 @@ on a language or calendar switch, with no request.
 ### 11.1 `TmAttentionText`
 
 ```ts
-// @tellma/core/attention
+// @tellma/core/attention-rows
+declare function tmIcuArguments(json: string | null | undefined): Record<string, TmJson> | undefined;   // stored arguments as ICU arguments
 declare class TmAttentionText {
   notification(type: string, argumentsJson: string | null): Signal<{ title: string; detail: string | null }>;   // below
   job(job: { handlerKey: string; labelKey?: string | null; labelArgumentsJson?: string | null }): Signal<string>;   // §11.2
@@ -1295,10 +1374,14 @@ declare class TmAttentionText {
 
 ### 11.2 Job labels
 
-- **Order** (spec 0020 §2.3), first match wins:
+The server stores and sends a job's label key, its arguments and the handler's label key (spec 0020
+§2.3), and renders no label. The client renders them.
+
+- **Order,** first match wins:
   1. the job's `labelKey` with its arguments;
   2. the handler's `labelKey` from the metadata's `jobHandlers` (spec 0020 §3.7);
-  3. the handler's `labelFallback`.
+  3. the handler's `labelFallback`;
+  4. the handler key.
 - **A bare handler key** renders too, as the Schedules page needs (spec 0032 §9).
 - **The `entity` argument** becomes `TmEntities.label(name, true)()`, the plural label in the active
   language, before formatting: `Excel.Export.Label` with `{ entity: 'acme.SalesInvoice' }` reads
@@ -1311,14 +1394,15 @@ declare class TmAttentionText {
   A text argument in `detail` that names a record is a `LocalizedText` (spec 0021 §2.4), whose
   `Names` helper copies the record's names: `{ "code": "INV-0023", "amount": "12400.00",
   "currency": "SAR", "detail": { "customer": ["Al Faris Group", "مجموعة الفارس", null] } }`.
-- **Title.** `tm.attention.assignment.title`, "{entity} {code}". `{entity}` is the singular label
+- **Title.** `tm.attentionRows.assignment.title`, "{entity} {code}". `{entity}` is the singular label
   (spec 0029 §4.1). `{code}` is the code, else `#{targetId}`. `title` is plain text, which toasts
   and accessible names use. A row renders the code in a `<bdi>` (spec 0024 §7.9): it formats the
   message with a placeholder for `{code}`, splits on it, and renders the plain segments around the
   isolate.
 - **Detail.** `Assignment_<Resource>_Detail`, with `.` replaced by `_`, formatted with `detail` as
   its ICU arguments through `TmServerText.message`, which resolves a `LocalizedText` to the active
-  `contentSlot`, else slot 1 (spec 0024 §7.5). Without the key, there is no detail.
+  `contentSlot`, else slot 1 (spec 0024 §7.5). Without the key, or in a caption without `detail`,
+  there is no detail line. So a resource whose text is fixed needs an empty `detail` object.
 - **Amount.** `Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'code' })`
   formats the string exactly, for example "SAR 12,400.00".
 
@@ -1330,9 +1414,11 @@ above as the title "Sales invoice INV-0023", the detail "Al Faris Group" and the
 
 ## 12. Testing
 
-Every suite runs on PR; none is nightly. Each bullet names the suite, its tier and what it pins.
+Every suite runs on PR, except the frame probes' timings, which are `@perf` and run nightly beside a
+functional half on PR. Each bullet names the suite, its tier and what it pins.
 
-- **Assignments unit (C#)** — unit. §3.1's programmer errors; the `assignments` check refusing a
+- **Assignments unit (C#)** — unit. §3.1's programmer errors, a batch in `TransactionMode.None`
+  included; the set-based `Assign` as one statement; the `assignments` check refusing a
   `Guid`-keyed `[Assignable]` entity; one callback per batch across calls; the recipients' union;
   the caption bound.
 - **Assignments fixture (C#)** — the shared SQL fixture of spec 0012 §13.1 (LocalDB on Windows,
@@ -1341,27 +1427,35 @@ Every suite runs on PR; none is nightly. Each bullet names the suite, its tier a
     service-account assignee fails `Assignments.AssigneeInvalid`; closes are idempotent; two
     concurrent first assigns raise 2601 → `Assignments.Concurrent`; deletes by ids, by query and
     with descendants remove the target's rows in every state and return only the parties of open
-    rows.
+    rows; the counts per resource of each statement.
   - Reads: the summary's caps, `New` and self-assignment rules, orders and `Related`; `seen`
     returning the `SeenAt` it wrote, and a summary started while a `seen` is uncommitted returning
-    the earlier `SeenAt` (RCSI on); the trail extra's cap, `HasMore`, its order across a tied
-    `AssignedAt` and no `CaptionJson`; the self-scope (another user's row is not found); a plan test
-    that every summary statement seeks an open-row index.
+    the earlier `SeenAt` (RCSI on); the trail extra's cap and `HasMore`, for one target and across
+    several, its order across a tied `AssignedAt`, no `CaptionJson`, and `Related` with only its
+    rows' users; the self-scope (another user's row is not found); a plan test that every summary
+    statement seeks an open-row index.
 - **Assignments web (C#)** — integration. Routes and retry classes; `summary` stamps no activity;
-  `assignments.changed` reaches exactly the parties (a fake publisher); MCP is read-only.
+  `assignments.changed` reaches exactly the parties (a fake publisher); MCP is read-only and lists
+  neither `summary` nor `seen`; Acme's assign of one invoice and of several, with one summary notice
+  per recipient and one row per invoice.
 - **`TmBanners`, `TmInputIdle`** — unit. Precedence, the pager, dismiss per tab and per version.
   The gate with a fake clock: entry and exit wait; swaps, a hidden page and the user's dismiss
-  apply at once; the empty row; `whenIdle` resolves only after 2 s without input. The queue-time
-  announcement.
+  apply at once; the empty row; `whenIdle` at once while idle, and else after 2 s without input. The
+  announcement at queue time and on the user's own paging.
 - **`TmAttention`, `TmArrivals`, `TmAttentionText`** — unit. The badge table; overlays and their
   release by `version` and `seenAt`, a copy read before the verb committed but saved after its
-  response keeping the overlay. The baseline, both arrival rules, the replaced row, the focused-tab
-  rule, `notifications.toasts` off, grouping and keys. Title and detail keys, the label order, the
-  `entity` argument, captions with and without each member, a `LocalizedText` detail in each content
-  slot and its fallback to slot 1, the title's isolated code, a language switch.
-- **Harnesses.** The bell panel's states (§6.2's job rows, the stop confirmation for a
-  `commitsInSteps` handler and none for an export, empty, offline, `ReadOnly` with every verb,
-  `Frozen` without them, the status line); the tray; the Notifications section (locked,
+  response keeping the overlay. The baseline per tenant entry, from a copy saved before it and one
+  saved after it; both arrival rules, the replaced row, the focused-tab
+  rule, `notifications.toasts` off with a tenant-state toast still showing, grouping and keys. Title
+  and detail keys. Job labels in English and Arabic: the job's own label with its `entity` argument
+  as the plural label, an `entity` that names no entity, the fall to the handler's label, then to its
+  fallback, then to the handler key. Captions with and without each member, a `LocalizedText` detail
+  in each content slot and its fallback to slot 1, the title's isolated code, a language switch.
+- **Harnesses.** The bell panel's states (§6.2's job rows; the stop confirmation for an import and
+  for any other job, an export included, with "Keep running" stopping nothing; empty, offline,
+  `ReadOnly` with every verb, `Frozen` without them, the status line); the tray, an update while it is
+  scrolled keeping focus on its row and moving it when that row leaves; the Notifications section
+  (its status in the page's header, `Rejected` for email and for another channel, locked,
   channel-only, `ReadOnly` saving with the test disabled, `Frozen`, save statuses, inline test
   results) and the component with another user's id (its routes, each change saved, no test
   delivery); the job details page (a `job.changed` quiet refresh, the poll for a non-requester
@@ -1392,15 +1486,15 @@ This spec is done when both halves ship as below and each UI rule has a pinning 
 
 - **Server.** §2–§4 ship with §12's server suites green and the startup check `assignments`
   registered. The members that the Context list names in other specs exist.
-- **Client.** The three entry points stay within §1's budgets, with API goldens.
+- **Client.** The four entry points stay within §1's budgets, with API goldens.
 - **UI rules:**
 
 | Rule | How this design meets it | Pinning test |
 |---|---|---|
 | Instant warm launch | badges, the job ring, panels' first content and the home lists render from the stored documents; banners need no request | spec 0024's `warm-launch.spec` asserts both badges with every request held; `attention-warm.spec` opens both panels offline |
-| Instant feedback | panels open in the click's frame from prefetched chunks; badges clear in the same frame; read, clear and stop apply through overlays; switches apply before saving | `attention-feedback.spec` (a frame probe after click and shortcut); unit: overlays apply synchronously |
+| Instant feedback | panels open in the click's frame from prefetched chunks; badges clear in the same frame; read, clear and stop apply through overlays; switches apply before saving | `attention-feedback.spec` (the content after click and shortcut on PR, a frame probe nightly); unit: overlays apply synchronously |
 | Non-blocking | panel reads abort on close; summaries are background reads; no verb blocks navigation | unit: closing aborts the read; `attention-hang.spec`: a hung `inbox/summary` delays neither opening nor navigating |
-| Stable layout | fixed counter boxes; hidden controls keep their boxes; the idle gate; the pinned "{n} new"; no push reloads a page, and a job page's quiet refresh keeps its fixed progress block | `attention-layout.spec`: boxes unchanged across 9 → 10, a job ring, and a banner queued while typing in a grid editor; zero layout shift |
+| Stable layout | counters placed over their button, growing sideways; hidden controls keep their boxes; the idle gate; the pinned "{n} new"; no push reloads a page, and a job page's quiet refresh keeps its fixed progress block | `attention-layout.spec`: boxes unchanged across 9 → 10, a job ring, and a banner queued while typing in a grid editor; zero layout shift |
 | RTL | logical properties, inline-end alignment, mirrored arrows, `<bdi>` codes, the locale's digits | every attention e2e runs in `ar`; harness snapshots in both directions |
 | WCAG AA | dialog panels with roving lists, named badges, an assertive level-1 announcement at queue time, toasts that never take focus, switches named "{type}, {channel}" | §12's axe battery; `attention-keyboard.spec`: shortcuts, roving rows, Delete, Escape |
 
@@ -1462,12 +1556,12 @@ This spec is done when both halves ship as below and each UI rule has a pinning 
     `SeenAt` come from the summary's first statement, so no interleaving of reads and saves brings
     a stale badge back — (§4.2, §5.2, §5.3). Alternative: the copy's `savedAt`, which a summary
     started before the verb committed can pass.
-15. **One "Stop" for every job, confirmed only where work commits in steps** — a stopped export
-    re-runs in one click, while a stopped chunked import keeps its saved rows; the handler declares
-    which — (§6.2, §10.5). Alternatives: "Cancel"; no stop in the bell for imports.
+15. **One "Stop" for every job, always confirmed** — a stop cannot be undone, and the confirmation
+    says what stays saved; one rule holds for every kind of job and every origin — (§6.2, §10.5).
+    Alternatives: "Cancel"; asking only where work commits in steps; no stop in the bell for imports.
 16. **Text arguments carry the three content slots** — a bilingual tenant reads names in its own
-    language, as `Name2` does — (§11.3). Alternative: three argument objects, which repeat every
-    amount and date.
+    language, as the numbered name slots do — (§11.3). Alternative: three argument objects, which
+    repeat every amount and date.
 17. **A job pending confirmation opens its owning record; its job page confirms too** — the user
     reads the warnings in the record's terms, an import's by sheet and row, and a handler with no
     result still has a page to confirm on — (§6.2, §10.5). Alternative: confirm in the bell.

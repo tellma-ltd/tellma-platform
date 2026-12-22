@@ -8,9 +8,11 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Calendars;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Data;
 using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 
@@ -260,7 +262,7 @@ namespace Tellma.Core.Reports
         private string SlashLabel(string? root, string path)
         {
             string[] segments = path.Split('.');
-            EntityMetadata? owner = root is null ? null : _metadata.All.FirstOrDefault(entity => string.Equals(entity.Name, root, StringComparison.Ordinal));
+            EntityMetadata? owner = Root(root);
             List<string> parts = [];
             for (int index = 0; index < segments.Length; index++)
             {
@@ -272,20 +274,79 @@ namespace Tellma.Core.Reports
                 }
 
                 // --- A navigation: its label, then on to its target ---
-                if (owner.References.FirstOrDefault(reference => string.Equals(reference.Navigation, segment, StringComparison.OrdinalIgnoreCase)) is ReferenceMetadata reference)
+                if (NavigationOf(owner, segment) is ReferenceMetadata reference)
                 {
                     parts.Add(_labels.NavigationLabel(owner.ClrType, reference.Navigation));
                     owner = reference.Target;
                     continue;
                 }
 
-                // --- A property: its label; a twin's is its group's ---
-                PropertyMetadata? property = owner.Properties.FirstOrDefault(candidate => string.Equals(candidate.Name, segment, StringComparison.OrdinalIgnoreCase));
-                parts.Add(property is null ? segment : _labels.PropertyLabel(owner.ClrType, property.Name));
+                // --- A multilingual group, which no property need be named after, or a property; a twin's label is its group's ---
+                string? member = GroupOf(owner, segment)?.Name
+                    ?? owner.Properties.FirstOrDefault(candidate => string.Equals(candidate.Name, segment, StringComparison.OrdinalIgnoreCase))?.Name;
+                parts.Add(member is null ? segment : _labels.PropertyLabel(owner.ClrType, member));
                 owner = null;
             }
 
             return string.Join(Slash, parts);
+        }
+
+        /// <summary>The multilingual group a path ends with.</summary>
+        /// <param name="root">The entity the path starts at; null for a coded table.</param>
+        /// <param name="path">The path, its segments joined by dots; null for an expression.</param>
+        /// <returns>The group; null when the path does not end with one.</returns>
+        private MultilingualGroup? GroupAt(string? root, string? path)
+        {
+            if (path is null)
+            {
+                return null;
+            }
+
+            string[] segments = path.Split('.');
+            EntityMetadata? owner = Root(root);
+            foreach (string segment in segments[..^1])
+            {
+                owner = owner is null ? null : NavigationOf(owner, segment)?.Target ?? SiblingOf(owner, segment);
+            }
+
+            return owner is null ? null : GroupOf(owner, segments[^1]);
+        }
+
+        /// <summary>The entity a report's paths start at.</summary>
+        /// <param name="root">The entity's name; null for a coded table.</param>
+        /// <returns>The entity; null for none.</returns>
+        private EntityMetadata? Root(string? root)
+        {
+            return root is null ? null : _metadata.All.FirstOrDefault(entity => string.Equals(entity.Name, root, StringComparison.Ordinal));
+        }
+
+        /// <summary>A reference of an entity by its navigation, ignoring case.</summary>
+        /// <param name="owner">The entity.</param>
+        /// <param name="segment">The navigation's name.</param>
+        /// <returns>The reference; null for none.</returns>
+        private static ReferenceMetadata? NavigationOf(EntityMetadata owner, string segment)
+        {
+            return owner.References.FirstOrDefault(reference => string.Equals(reference.Navigation, segment, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>The entity that shares an entity's key under a navigation's name, which the query language walks as it does a reference.</summary>
+        /// <param name="owner">The entity.</param>
+        /// <param name="segment">The navigation's name.</param>
+        /// <returns>The sibling; null for none.</returns>
+        private EntityMetadata? SiblingOf(EntityMetadata owner, string segment)
+        {
+            return _metadata.All.FirstOrDefault(entity => EntityShapes.GetAttribute<SiblingAttribute>(entity.ClrType) is SiblingAttribute sibling
+                && sibling.Owner == owner.ClrType
+                && string.Equals(sibling.Navigation, segment, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>A multilingual group of an entity by its name, ignoring case.</summary>
+        /// <param name="owner">The entity.</param>
+        /// <param name="segment">The group's name.</param>
+        /// <returns>The group; null for none.</returns>
+        private static MultilingualGroup? GroupOf(EntityMetadata owner, string segment)
+        {
+            return owner.MultilingualGroups.FirstOrDefault(group => string.Equals(group.Name, segment, StringComparison.OrdinalIgnoreCase));
         }
 
         // --- Values ---

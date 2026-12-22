@@ -35,9 +35,9 @@ namespace Tellma.Core.Data.Conventions
                         continue;
                     }
 
-                    foreach (string suffix in (string[])[MultilingualAttribute.SecondarySuffix, MultilingualAttribute.TertiarySuffix])
+                    foreach (string name in MultilingualSlots.NamesOf(MultilingualSlots.GroupOf(anchor.Name)).Skip(1))
                     {
-                        if (entityType.FindProperty(anchor.Name + suffix) is not IConventionProperty twin || twin.ClrType != typeof(string))
+                        if (entityType.FindProperty(name) is not IConventionProperty twin || twin.ClrType != typeof(string))
                         {
                             continue;
                         }

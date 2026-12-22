@@ -25,10 +25,11 @@ import {
   tmWarmTenant,
 } from '@tellma/core-testing';
 import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
+import { tmGlRecording } from '@tellma/module-gl/testing';
 
 import { tmGlFeature } from './tm-gl-feature';
 
-// The GL pack's test app, over the public test kit only: the server's
+// The GL pack's test app, over the public test kits only: the server's
 // recorded entity model with the module's own entities as the server writes
 // them (never the test model's tree), the GL feature alone, and tenant 17
 // warm in the store for a user who may do anything, routed at /17. A pack's
@@ -84,7 +85,7 @@ const DOCS: TmLaunchDocs = {
  * @returns What the spec drives.
  */
 export async function tmGlTestApp(): Promise<TmGlTestApp> {
-  const { summaries, chunk } = tmTestEntities({ gl: true });
+  const { summaries, chunk } = tmTestEntities({ recordings: [tmGlRecording()] });
   TestBed.configureTestingModule({
     providers: [
       provideTellma({

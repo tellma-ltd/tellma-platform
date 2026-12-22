@@ -47,7 +47,7 @@ namespace Tellma.Core.Abstractions.Localization
         ///     read by reflection and cached per type.
         /// </summary>
         /// <param name="entity">The entity, such as a loaded user or record.</param>
-        /// <param name="property">The anchor's name; <c>Name</c> by default.</param>
+        /// <param name="property">The group's name; <c>Name</c> by default.</param>
         /// <returns>The group's three texts.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="entity" /> or <paramref name="property" /> is null.</exception>
         /// <exception cref="ArgumentException">
@@ -91,23 +91,23 @@ namespace Tellma.Core.Abstractions.Localization
 
         /// <summary>Finds a type's multilingual anchor and its twins.</summary>
         /// <param name="type">The entity's type.</param>
-        /// <param name="property">The anchor's name.</param>
+        /// <param name="property">The group's name.</param>
         /// <returns>The anchor, then its second and third twins.</returns>
         /// <exception cref="ArgumentException">The anchor or a twin is missing, is not a string, or the anchor is not multilingual.</exception>
         private static PropertyInfo[] ResolveGroup(Type type, string property)
         {
-            PropertyInfo anchor = StringProperty(type, property);
+            PropertyInfo anchor = StringProperty(type, MultilingualSlots.NameOf(property, 1));
 
             // Read through Attribute.GetCustomAttribute, which walks overridden properties.
             return Attribute.GetCustomAttribute(anchor, typeof(MultilingualAttribute), inherit: true) is null
                 ? throw new ArgumentException(
-                    $"The property {type.Name}.{property} is not declared [Multilingual], so it has no group to copy.",
+                    $"The property {type.Name}.{anchor.Name} is not declared [Multilingual], so it has no group to copy.",
                     nameof(property))
                 :
                 [
                     anchor,
-                    StringProperty(type, property + MultilingualAttribute.SecondarySuffix),
-                    StringProperty(type, property + MultilingualAttribute.TertiarySuffix),
+                    StringProperty(type, MultilingualSlots.NameOf(property, 2)),
+                    StringProperty(type, MultilingualSlots.NameOf(property, 3)),
                 ];
         }
 

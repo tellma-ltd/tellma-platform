@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { TmDashboardParameter, TmDashboardWidgetModel, TmJson, TmJsonObject, TmReportRef, TmTextSlots } from '@tellma/core';
+import { ɵtmSlotName } from '@tellma/core/private';
 
 // A stored dashboard as the grid lays it out (spec 0035 §8.1, §12.1): its
 // widgets' rows map to the widget model (key `w{id}`, or `n{index}` for an
@@ -61,11 +62,11 @@ function parse(text: unknown): TmJson | typeof INVALID | undefined {
  * A row's multilingual text, in the content slots.
  *
  * @param row - The row.
- * @param name - The text's name in slot 1, such as `title`.
+ * @param name - The text's group, such as `title`.
  * @returns The slots; `undefined` when none has text.
  */
 function slots(row: TmJsonObject, name: string): TmTextSlots | undefined {
-  const texts = [row[name], row[`${name}2`], row[`${name}3`]].map((text) => (typeof text === 'string' && text !== '' ? text : null));
+  const texts = ([1, 2, 3] as const).map((slot) => row[ɵtmSlotName(name, slot)]).map((text) => (typeof text === 'string' && text !== '' ? text : null));
   return texts.some((text) => text !== null) ? (texts as unknown as TmTextSlots) : undefined;
 }
 

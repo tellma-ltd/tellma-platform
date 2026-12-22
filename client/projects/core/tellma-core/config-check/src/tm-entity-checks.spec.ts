@@ -6,6 +6,7 @@
 import { tmEntity, type TmEntityDeclaration, type TmLazyComponent } from '@tellma/core';
 import { tmTestEntities } from '@tellma/core-testing';
 
+import { tmNumberedSlots } from '../../src/entity/tm-entity.testing.util';
 import { tmCheckEntityDeclaration, TmPathResolver } from './tm-entity-checks';
 
 // One entity declaration against the server's recorded Entities chunk, by
@@ -36,6 +37,17 @@ describe('tmCheckEntityDeclaration', () => {
         }),
       ),
     ).toEqual([]);
+  });
+
+  it('resolves a multilingual group by its name when no property has that name', () => {
+    const paths = new TmPathResolver(tmNumberedSlots(tmTestEntities().chunk));
+
+    for (const path of ['Name', 'name', 'Name1', 'Name2', 'CreatedBy.Name']) {
+      expect(paths.resolves('acme.Customer', path), path).toBe(true);
+    }
+    for (const path of ['Name4', 'Name.Code']) {
+      expect(paths.resolves('acme.Customer', path), path).toBe(false);
+    }
   });
 
   it('reports unknown-path for each member that names one, ignoring case where the model matches', () => {

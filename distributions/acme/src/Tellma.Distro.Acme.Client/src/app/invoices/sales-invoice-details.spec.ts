@@ -23,6 +23,7 @@ import {
   tmTestMetadata,
 } from '@tellma/core-testing';
 import { TmCardHarness, TmTabGroupHarness } from '@tellma/core-ui-testing';
+import { tmGlRecording } from '@tellma/module-gl/testing';
 
 import { acmeFeature } from '../acme.feature';
 import { acmeSalesInvoicesPart } from '../acme.parts';
@@ -124,7 +125,7 @@ function property(label: string, name: string, type: string, extra: Readonly<Rec
  * @returns The Core chunk's summaries and the Entities chunk.
  */
 function invoiceModel(): { readonly summaries: readonly TmEntitySummary[]; readonly chunk: TmEntitiesChunk } {
-  const { summaries, chunk } = tmTestEntities({ gl: true });
+  const { summaries, chunk } = tmTestEntities({ recordings: [tmGlRecording()] });
   const entities = chunk.entities as unknown as Record<string, unknown>[];
   const customer = entities.find((entity) => entity['name'] === 'acme.Customer')!;
   const contact = entities.find((entity) => entity['name'] === 'acme.CustomerContact')!;

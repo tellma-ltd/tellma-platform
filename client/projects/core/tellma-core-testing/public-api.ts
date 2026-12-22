@@ -149,7 +149,7 @@ export {
   type TmTenantShellMain,
   type TmTenantShellSlot,
 } from './src/tm-tenant-shell-harness';
-export { tmTestEntities, type TmTestEntities, type TmTestEntitiesOptions } from './src/tm-test-entities';
+export { tmTestEntities, type TmTestEntities, type TmTestEntitiesOptions, type TmTestEntityRecording } from './src/tm-test-entities';
 export { tmTestEntitiesChunk, tmTestMetadata } from './src/tm-test-metadata';
 export { tmTestShellSlot, TmTestShellSlotPanel, type TmTestShellSlotOptions } from './src/tm-test-shell-slot';
 export { tmWarmTenant, type TmWarmTenantOptions } from './src/tm-warm-tenant';

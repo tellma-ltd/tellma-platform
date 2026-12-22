@@ -292,18 +292,19 @@ export class ɵTmPathTree {
 
     // --- Scalars and groups; a foreign key's navigation stands for it, and a twin sits under its group ---
     for (const property of descriptor.properties) {
-      const slot = property.multilingual?.slot;
+      const { group, slot } = property.multilingual ?? {};
       if (!property.queryable || property.foreignKeyOf !== undefined || (slot !== undefined && slot > 1)) {
         continue;
       }
-      const key = branch.prefix + property.name;
+      // The first slot stands for its group, which the group's own name reads.
+      const name = group ?? property.name;
+      const key = branch.prefix + name;
       if (!this.#reachable(key)) {
         continue;
       }
-      if (slot === 1) {
+      if (group !== undefined) {
         // The group, labelled without a language's symbol.
-        const group = property.multilingual!.group;
-        const label = entities.resolve(branch.entity, property.name)?.label ?? property.label;
+        const label = entities.resolve(branch.entity, group)?.label ?? property.label;
         const node = this.#node({ key, kind: 'text', type: property.type, label }, parentPath);
         const twins = descriptor.properties.some((other) => other.multilingual?.group === group && other.multilingual.slot > 1);
         if (mode === 'columns' && twins) {

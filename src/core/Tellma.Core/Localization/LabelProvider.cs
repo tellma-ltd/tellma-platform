@@ -56,7 +56,7 @@ namespace Tellma.Core.Localization
                 return Render(LabelChains.Property(entity.Name, propertyName), NameHumanizer.Humanize(propertyName));
             }
 
-            // --- A multilingual column: the primary's label, suffixed with its language's symbol ---
+            // --- A multilingual column: its group's label, suffixed with its language's symbol ---
             // A mono-lingual tenant's primary is the group's one column and carries no suffix; a
             // column beyond the tenant's languages is offered to no one, so it reads as its name.
             IReadOnlyList<LanguageInfo> languages = ContentLanguages();
@@ -65,8 +65,8 @@ namespace Tellma.Core.Localization
                 return NameHumanizer.Humanize(propertyName);
             }
 
-            string primary = Render(LabelChains.Property(entity.Name, group.Primary.Name), NameHumanizer.Humanize(group.Primary.Name));
-            return languages.Count < 2 ? primary : $"{primary} ({languages[position - 1].Symbol})";
+            string label = Render(LabelChains.Property(entity.Name, group.Name), NameHumanizer.Humanize(group.Name));
+            return languages.Count < 2 ? label : $"{label} ({languages[position - 1].Symbol})";
         }
 
         /// <inheritdoc />
@@ -137,8 +137,8 @@ namespace Tellma.Core.Localization
             ArgumentNullException.ThrowIfNull(propertyName);
             EntityMetadata entity = Entity(entityType);
 
-            // A multilingual column resolves through its primary's key, whatever the tenant's languages.
-            string resolved = Twin(entity, propertyName) is (MultilingualGroup group, _) ? group.Primary.Name : propertyName;
+            // A multilingual column resolves through its group's key, whatever the tenant's languages.
+            string resolved = Twin(entity, propertyName) is (MultilingualGroup group, _) ? group.Name : propertyName;
             return FirstDeclared(LabelChains.Property(entity.Name, resolved));
         }
 

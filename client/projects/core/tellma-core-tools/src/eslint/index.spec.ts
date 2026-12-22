@@ -102,6 +102,46 @@ describe('the ESLint preset', { timeout: 120_000 }, () => {
     expect(await ruleIds(code)).toEqual([]);
   });
 
+  it('refuses test code in a file an app loads, imported or loaded with import(), and allows it in specs and test utilities', async () => {
+    const eslint = new ESLint({
+      cwd: fixture,
+      overrideConfigFile: true,
+      overrideConfig: [
+        ...tmEslintConfig({ prefix: 'acme', tsconfigRootDir: fixture }),
+        // The fixture holds no spec and no test utility, so no program covers them: the two type-aware rules stand aside.
+        {
+          files: ['**/*.spec.ts', '**/*.testing.util.ts'],
+          languageOptions: { parserOptions: { projectService: false } },
+          rules: { 'tm/no-decimal-operators': 'off', '@typescript-eslint/restrict-plus-operands': 'off' },
+        },
+      ],
+    });
+    const code =
+      "import { tmTestEntities } from '@tellma/core-testing';\n" +
+      "import { tmGlRecording } from '@tellma/module-gl/testing';\n" +
+      "export { TmButtonHarness } from '@tellma/core-ui-testing';\n" +
+      "export const kit = () => import('@tellma/core-testing');\n" +
+      "export const pack = () => import('@tellma/module-gl/testing');\n" +
+      "export const centers = () => import('@tellma/module-gl/centers');\n" +
+      "import { Check } from '@lucide/angular';\n" +
+      'export const model = [tmTestEntities, tmGlRecording, Check];\n';
+    const refusals = async (path: string): Promise<readonly unknown[]> =>
+      ((await eslint.lintText(code, { filePath: join(fixture, 'src', 'app', path) }))[0]?.messages ?? []).map((message) => [message.ruleId, message.line]);
+
+    expect(await refusals('acme.feature.ts')).toEqual([
+      ['no-restricted-imports', 1],
+      ['no-restricted-imports', 2],
+      ['no-restricted-imports', 3],
+      ['no-restricted-syntax', 4],
+      ['no-restricted-syntax', 5],
+      ['no-restricted-imports', 7],
+    ]);
+    // A spec and a test utility use the kits, and keep the refusal of Lucide's packages.
+    for (const path of ['acme.feature.spec.ts', 'acme.testing.util.ts']) {
+      expect(await refusals(path), path).toEqual([['no-restricted-imports', 7]]);
+    }
+  });
+
   it('refuses text arithmetic on a decimal, and a string added to a number', async () => {
     const code =
       "declare const tmDecimalBrand: unique symbol;\n" +

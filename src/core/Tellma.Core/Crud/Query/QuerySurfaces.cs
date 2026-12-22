@@ -20,9 +20,6 @@ namespace Tellma.Core.Crud.Query
     /// <param name="metadata">The tenant model's entity metadata.</param>
     internal sealed class QuerySurfaces(IStackRegistry registry, IEntityMetadataProvider metadata)
     {
-        /// <summary>The names the search convention reads when a root declares no searchable column, in order.</summary>
-        private static readonly string[] ConventionColumns = ["Name", "Name2", "Name3", "Code"];
-
         /// <summary>The surfaces and the facts, built on first use.</summary>
         private readonly Lazy<Contents> _contents = new(
             () => Build(registry ?? throw new ArgumentNullException(nameof(registry)), metadata ?? throw new ArgumentNullException(nameof(metadata))),
@@ -163,14 +160,25 @@ namespace Tellma.Core.Crud.Query
                 StackLimits.Default);
         }
 
-        /// <summary>The search convention: the string properties named <c>Name</c>, <c>Name2</c>, <c>Name3</c> and <c>Code</c>, each by contains.</summary>
+        /// <summary>
+        ///     The search convention: the slots of the multilingual group <c>Name</c>, else a plain
+        ///     string <c>Name</c>, then a string <c>Code</c>, each by contains.
+        /// </summary>
         /// <param name="entity">The entity.</param>
         /// <returns>The columns, in the convention's order.</returns>
         internal static List<(string Property, SearchKind Kind)> Convention(EntityMetadata entity)
         {
-            return [.. ConventionColumns
-                .Where(column => entity.Properties.Any(property => property.Name == column && property.ClrType == typeof(string)))
-                .Select(static column => (column, SearchKind.Contains))];
+            const string Name = "Name";
+            const string Code = "Code";
+            IEnumerable<PropertyMetadata?> name = entity.MultilingualGroups.FirstOrDefault(static group => group.Name == Name) is MultilingualGroup group
+                ? [group.Primary, group.Secondary, group.Tertiary]
+                : [Text(Name)];
+            return [.. name.Append(Text(Code)).OfType<PropertyMetadata>().Select(static column => (column.Name, SearchKind.Contains))];
+
+            PropertyMetadata? Text(string property)
+            {
+                return entity.Properties.FirstOrDefault(candidate => candidate.Name == property && candidate.ClrType == typeof(string));
+            }
         }
 
         /// <summary>The surfaces and the facts.</summary>

@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -20,7 +18,7 @@ tenant scope for background work, the distribution's own BFF session over the sh
 authority of spec 0003, the CSRF posture of the cookie-authenticated JSON surface, the provisioning
 seam and the migrator commands, and the distribution's information, health and admin surfaces.
 
-It builds on four frozen specs. Spec 0001 supplies the table types the catalog and the membership
+It builds on four earlier specs. Spec 0001 supplies the table types the catalog and the membership
 reconciliation ride on, and the `EXECUTE ON TYPE` grants the migrator emits. Spec 0003 fixes the
 distribution's role as a confidential relying party (BFF cookie, refresh-anchored liveness,
 back-channel logout by `sid`, the `401 insufficient_user_authentication` step-up challenge) and the
@@ -222,9 +220,12 @@ distributions/acme/
   the Web project. The distribution template (a non-goal here) scaffolds it with the rest of the
   distribution, and it is a member of the repository-root pnpm workspace (spec 0024 §2.1).
   - **Build.** The esproj references the Migrator with `ReferenceOutputAssembly=false`, so MSBuild
-    builds the Migrator first. The esproj's build then runs `tellma-client build
+    builds the Migrator first; the reference sets `SkipGetTargetFrameworkProperties=true`. The esproj
+    runs its client build, `build:esproj` with `--configuration`, only under `dotnet publish` or
+    `-p:ShouldRunBuildScript=true`, whose default is false, so an ordinary `dotnet build` builds no app.
+    That build is `tellma-client build
     --no-dotnet-build`, which emits the client metadata through the Migrator (§6.1) and builds the
-    app. `dotnet publish` of the Web project builds the client this way and copies
+    app. `dotnet publish` of the Web project copies
     `dist/<app>/browser` into `wwwroot`, which `MapTellma` serves (§5.1).
   - **Development.** `dotnet run` on the Web project starts the SPA proxy. The proxy launches
     `pnpm start` (`tellma-client serve`, spec 0024 §2.6) and redirects the browser to the Angular
@@ -239,7 +240,8 @@ distributions/acme/
     4200; the Web project listens on `<SLUG>_WEB`, else 7052. In Development `AddTellma` reads the
     same file: the web host listens on the web port, `Tellma:PublicOrigin` is
     `https://localhost:<client port>`, and the SPA proxy targets the client port. The tracked
-    `appsettings.Development.json` and `launchSettings.json` carry the fallback ports.
+    `appsettings.Development.json` and `launchSettings.json` carry the fallback ports. MSBuild computes
+    the proxy's target from the same file at build time, so a changed port needs a rebuild.
   - **Overrides.** The values `AddTellma` derives from `.dev-ports.local` sit below environment
     variables and command-line arguments, so `Tellma__PublicOrigin`, `--urls` and `--webroot` win.
     Only the launch profile's `ASPNETCORE_HOSTINGSTARTUPASSEMBLIES` enables the SPA proxy, so
@@ -443,10 +445,10 @@ public sealed class TellmaCompositionException(
 | `Declare` | Records edges and options bindings only; runs before any contribution. |
 | `Contribute` | Adds data-only items. A feature never sees `IServiceCollection` or `ModelBuilder`; it declares schema only through its entity classes, by spec 0012's annotations and conventions (spec 0012 §2.2). |
 | `[Requires("name")]` | Equivalent to `Requires("name")` inside `Declare`; both may be used, once per required feature. The name is another feature's `Name`, taken from the `<Module>Module.FeatureName` constant its Abstractions package exposes (`GlModule.FeatureName`, spec 0018 §5.1); `"core"` is never declared (below). |
-| `Options<TOptions>(path)` | Binds `TOptions` from the configuration section at `path` with `ValidateDataAnnotations` and `ValidateOnStart`; the same type bound twice to different paths is a problem. |
+| `Options<TOptions>(path)` | Binds `TOptions` from the configuration section at `path` with `ValidateDataAnnotations`; the `core.options` check validates it inside the realised gate (§2.3). The same type bound twice to different paths is a problem. |
 | `Add` | The escape hatch for an item type defined by another spec without a sugar; an item no realizer handles is a composition problem naming the item type (a pack newer than Core). |
 | `Feature` | A nested feature, validated and ordered with the rest. |
-| `Singleton/Scoped/Transient<,>` | `ServiceContributionItem` by type. A dependent feature's registration of the same service type overrides its dependency's (topological realisation order): the "distribution replaces a pack service" mechanism. A service type the platform resolves as a collection never overrides: each registration adds one. These are `IStartupCheck`, `IClientAssetContributor` (spec 0024 §3.2), `IRequestContextInitializer` (§4.1), `ITenantStateListener` and `ISessionTerminationListener` (§4.5), `IAccessCriteriaProvider` (spec 0014 §5.1) and `INotificationChannel` (spec 0021 §4.4). |
+| `Singleton/Scoped/Transient<,>` | `ServiceContributionItem` by type. A dependent feature's registration of the same service type overrides its dependency's (topological realisation order): the "distribution replaces a pack service" mechanism. An override follows a dependency, direct or transitive: a required feature, a nested one, or the implicit core. Two unrelated features that register one service type are a graph-gate problem. A **collection service** never overrides: each registration adds one. It is a type marked `[CollectionService]`, such as `IStartupCheck` and `IRequestContextInitializer`, or one of the framework's own multi-registration types. |
 | `TableType<T>` | A standalone `[TableType]` class, the row type of a TVP. `TellmaDbContext` maps it as spec 0012 §4.4 states. |
 | `Entity`, `Entity<,>`, `ApiService`, `Validator`, `PersistEffect`, `DetailsContributor`, `NamedFilters`, `EntityCompanion`, `Confirmation` | Items realised by spec 0015 (`StackContributionItem`, `ApiServiceContributionItem`, `ValidatorContributionItem` with its `ComponentKind`, `StackCompanionContributionItem` — a companion's `[ApiAction]` methods projected under the stack's segment — and `ConfirmationContributionItem`). A component type is closed over its entity or, through the `Type` overloads, an open generic definition of one type parameter; either way the realizer closes it over the stack's leaf (spec 0015 §3.2). |
 | `Securables` | Realised by spec 0014 (`ISecurableContributor`). |
@@ -515,7 +517,7 @@ public sealed class RealizationContext
 public static class TellmaComposition
 {
     public static IReadOnlyList<CompositionProblem> Validate(
-        string slug, IConfiguration configuration, Action<TellmaBuilder> compose);   // host-free; steps 1–3 of §2.3
+        string slug, IConfiguration configuration, Action<TellmaBuilder> compose);   // host-free; steps 1–4 of §2.3
 }
 
 // Tellma.Core.Composition (runtime; both internal to Tellma.Core)
@@ -544,8 +546,8 @@ public static class TellmaMcpBuilderExtensions
 | `IContributionRealizer<TItem>` | One per item type Core understands; `Tellma.Core` ships every realizer of §2.1; the realizer for an item is found by the item's runtime type, base types excluded. |
 | `ModelContributionItem`, `Model` | Core's EF model configurations: `CoreFeature` adds them and `TellmaDbContext` applies them in feature order (spec 0012 §1.3). Internal, so no module or distribution can add one (§2.1). |
 | `RealizationContext.Problems` | A realizer reports rather than throws; problems aggregate. |
-| `TellmaComposition.Validate` | Runs collect, declare and the graph gate without a host, for tests and the migrator's `status`. |
-| `DeploymentVersions` | The informational versions of `Tellma.Core` and of the entry assembly; both carry the source commit as `+<sha>` because the repositories build with SourceLink and the SDK's `IncludeSourceRevisionInInformationalVersion` default. Registered by `AddTellma`; the information document, the log enricher and the trace resource read it (§5.9, §9). |
+| `TellmaComposition.Validate` | Runs collect, declare, the graph gate and realisation without a host, for tests and the migrator's `status`, and returns the problems of both the gate and the realizers. |
+| `DeploymentVersions` | The informational versions of `Tellma.Core` and of the assembly that holds the composition method, which is the composition library (spec 0024 §3.1), falling back to the entry assembly; both carry the source commit as `+<sha>` because the repositories build with SourceLink and the SDK's `IncludeSourceRevisionInInformationalVersion` default. Registered by `AddTellma`; the information document, the log enricher and the trace resource read it (§5.9, §9). |
 
 ### 2.3 The pipeline and the two gates
 
@@ -555,18 +557,20 @@ public static class TellmaMcpBuilderExtensions
    `DeploymentVersions` (§2.2); adds `CoreFeature` first (§2.1); constructs `TellmaBuilder`; runs
    `compose`.
 2. **Declare.** Each feature's `Declare` records its edges and options bindings; `Name` is read
-   from the feature.
+   from the feature. Then each feature's `Contribute` runs and its items are collected, so a nested
+   feature joins the graph and declares in turn.
 3. **Graph gate.** Problems collected: a `Requires` name no added feature carries (the problem
    names the feature that requires it); a duplicate name; a cycle; a type added twice with
-   different instances; an options type bound twice to different paths; a slug that is not
+   different instances; an options type bound twice to different paths; two unrelated features
+   registering one service type that is no collection service (§2.1); a slug that is not
    lowercase, letter-first and at most 15 characters. Any problem throws one
    `TellmaCompositionException` from `AddTellma`, before `Build()`.
-4. **Realise.** `Contribute` runs in topological order (dependencies first); every item is realised;
-   then the platform registers `CatalogDbContext`, `ITenantRegistry`, `ITenantCatalog`,
+4. **Realise.** Every collected item is realised, in the features' topological order (dependencies
+   first); then the platform registers `CatalogDbContext`, `ITenantRegistry`, `ITenantCatalog`,
    `ITenantConnectionFactory`, `ITenantConnectionProvider`,
    `IRequestContextHolder`/`IRequestContextAccessor`, `ITenantAccessGuard`, `ITenantScopeFactory`,
    `TenantSandboxContext : ISandboxContext`, `ITenantMembershipDirectory`, `ITellmaLinks` (§5.10),
-   the `TellmaDbContext` model (§3.5), the options of §8 with `ValidateOnStart`, the
+   the `TellmaDbContext` model (§3.5), the options of §8, the
    `IStartupCheck`s below, and `TellmaStartupGate` as the **first** hosted service.
 5. **Realised gate.** `TellmaStartupGate` (`IHostedLifecycleService.StartingAsync`) runs every
    registered `IStartupCheck` inside one service scope and throws one `TellmaCompositionException`
@@ -576,13 +580,13 @@ Built-in checks registered by this spec, each an `IStartupCheck` named `core.<ch
 
 | Check | Fails when |
 |---|---|
-| `core.options` | Any bound options type fails validation. |
+| `core.options` | Any bound options type fails validation, a feature's declared options and §8's alike. |
 | `core.model-contributors` | A `ModelContributionItem` type does not implement `IEntityTypeConfiguration<>`, either closed or open over one type parameter (spec 0012 §1.3). |
 | `core.deployment-identity` | `DeploymentIdentity.Application != slug`, or `ISandboxContext` does not resolve. |
 | `core.globalization` | The process is not running ICU (`CultureInfo("en-US").CompareInfo.Version` probe); invariant and NLS modes break spec 0013's IANA conversion and calendar catalogue. |
 | `core.key-vault-literals` | Any configuration value under `Tellma:` begins with `@Microsoft.KeyVault(` (an unresolved App Service reference). |
 | `core.sql-profiles` | A profile violates §3.5's rules. |
-| `core.public-origin` | `Tellma:PublicOrigin` is missing, relative, carries a path, or is not `https` outside Development. |
+| `core.public-origin` | `Tellma:PublicOrigin` is missing, relative, carries a path or a trailing slash, or is not `https` outside Development. |
 | `core.taxonomy` | The running slug is absent from `taxonomy.json`'s `distributions` (Development only; the file is read from the repository root when present). |
 | `core.entity-shapes` | The leaf registered for an entity does not implement a shape another feature requires of it (§2.4); the `Fix` lists the interface and its members. |
 
@@ -593,8 +597,8 @@ Built-in checks registered by this spec, each an `IStartupCheck` named `core.<ch
 the securables audit, natural-key backing, version-tag registry, language catalogue, calendar
 registry, blob kinds and handler keys. A sibling check sets `RequiresInfrastructure` when it reads
 configuration, options, the host environment or a store, as spec 0017's `blobs`, spec 0021's
-`notification-options` and `realtime-hosting`, spec 0022's `outbox.sender` and spec 0013's
-`core.time-zones` do; the others read the composition alone. A check that needs the catalog and
+`host.realtime-hosting`, spec 0022's `outbox.sender` and spec 0013's `core.time-zones` do; the
+others read the composition alone. A check that needs the catalog and
 finds it unreachable reports nothing: reachability is a readiness concern (§3.4), never a startup
 failure.
 
@@ -656,8 +660,7 @@ resolves a tenant for a navigation. It carries `TenantlessEndpointMetadata("spa-
 `AllowAnonymous`, and applies spec 0024 §6's segment rules itself.
 
 Enumerability is not a security property: membership is verified on every request, and a non-member
-receives the same `404 tenant-not-found` as a request for a tenant that does not exist, unless the
-tenant's state refuses the request first (§3.3).
+always receives the same `404 tenant-not-found` as a request for a tenant that does not exist.
 
 ### 3.2 The catalog database
 
@@ -689,28 +692,31 @@ public enum TenantCategory { Live, Sandbox }
 public enum TenantState { Provisioning, Active, ReadOnly, Frozen, Suspended, Retired }
 
 public sealed record TenantDescriptor(
-    int Id, string Name, string? Name2, string? Name3, IReadOnlyList<string> Languages,
+    int Id, string Name1, string? Name2, string? Name3, IReadOnlyList<string> Languages,
     TenantCategory Category, TenantState State, int? LiveTenantId);
 
 public sealed record TenantDisplayNames(                          // the settings' name group and content-language codes, in order
-    string Name, string? Name2, string? Name3, IReadOnlyList<string> Languages);
+    string Name1, string? Name2, string? Name3, IReadOnlyList<string> Languages);
 ```
 
 `Category` is immutable after registration. A sandbox is its own row. It may name the live tenant
 it derives from in `LiveTenantId`, which is the tenant picker's grouping key and the default source
 of a future clone; a standalone sandbox, for demonstrations and training, names none.
 
-- **Display names.** `Name`, `Name2`, `Name3` and `Languages` mirror the tenant settings' name
+- **Display names.** `Name1`, `Name2`, `Name3` and `Languages` mirror the tenant settings' name
   group and content-language codes (§3.7), so the tenant picker localises without opening a tenant
-  database.
+  database. They are numbered like every multilingual group's slots (spec 0012 §2.6), and a reader
+  falls back from an empty slot to `Name1`.
 - **Pairing.** `Name2` and `Name3` are null when the tenant has no second or third language. Each
   name is paired with its code in `Languages`, which holds the distribution's default language
   alone until the first settings save.
 - **No location.** `TenantDescriptor` never exposes the database location.
 
-The verdicts below apply to any authenticated caller, member or not (`401` first). Membership is
-verified only in a state that serves the request, so a non-member gets `404 tenant-not-found` there
-and the state's refusal elsewhere (§4.3):
+The verdicts below apply to an active member. Membership is verified first (`401` before it), in every
+state, and a caller who is not an active member gets `404 tenant-not-found` whatever the state (§4.3).
+Verifying membership for a request the state then refuses stamps no activity and turns no `Invited` user
+into `Joined`. When membership cannot be verified, the request is refused without naming the tenant's
+state:
 
 | State | Read request | Mutating request | Background scope (`ITenantScopeFactory`) |
 |---|---|---|---|
@@ -760,9 +766,10 @@ public interface ITenantRegistry                            // singleton; snapsh
 {
     IReadOnlyList<TenantInfo> Tenants { get; }
     Guid SnapshotVersion { get; }
-    DateTimeOffset? SnapshotLoadedAt { get; }
-    TenantInfo? Find(int tenantId);
-    TenantInfo Get(int tenantId);                           // TenantNotFoundException
+    DateTimeOffset? SnapshotLoadedAt { get; }               // last confirmed against the catalog: loaded, or found current by a probe
+    bool IsAvailable { get; }                               // loaded, and confirmed within the staleness bound
+    TenantInfo? Find(int tenantId);                         // catalog-unavailable when not IsAvailable
+    TenantInfo Get(int tenantId);                           // TenantNotFoundException; catalog-unavailable when not IsAvailable
     Task RefreshAsync(bool force);                          // single-flight
 }
 ```
@@ -782,9 +789,20 @@ public interface ITenantRegistry                            // singleton; snapsh
 - **Staleness bound.** A failed refresh keeps serving the snapshot for up to
   `Tellma:Catalog:MaxStaleness` (default `00:05:00`) at Warning; beyond it every tenant request
   answers `503 catalog-unavailable` (`TenantUnavailableException`, `Retry-After: 15`) and
-  `/health/ready` reports unhealthy. A suspension takes effect immediately on the instance that
+  `/health/ready` reports unhealthy. `Find` and `Get` throw that exception while the snapshot is stale
+  or was never loaded, and `IsAvailable` tells the two states from a served one. A suspension takes
+  effect immediately on the instance that
   received it and within one interval fleet-wide; a catalog outage never becomes a permanently
   ignored suspension.
+- **The one exception: renewing a held lease.** Beyond `MaxStaleness`, spec 0020's worker may still use a
+  tenant's last-known entry to renew a job lease it already holds, so a longer catalog outage does not let
+  a running job start twice elsewhere. The exception lasts for a further bounded period, counted from the
+  snapshot's last confirmation. It holds only while the entry is `Active` or `ReadOnly` and its location is
+  the one the lease was claimed in, and it sends the renewal statement alone. Every request, scope, claim,
+  poll, completion and other connection keeps the `503 catalog-unavailable` refusal.
+- **Id buffers follow the location.** The process's buffers of reserved ids (spec 0012 §7) are keyed by
+  tenant, server and database, so a relocation or a cut-over never hands out ids reserved in another
+  database.
 - **Startup.** The first load is attempted with a 10-second bound. On success the catalog's
   migration history is compared with the platform's latest catalog migration. `Tellma.Core`
   publishes that migration's id as the constant `CatalogMigrations.Latest` (`Tellma.Core.Tenancy`).
@@ -866,6 +884,9 @@ public interface ITenantConnectionProvider                  // scoped; the execu
   `ITenantConnectionFactory.OpenAsync(tenantId)` instead (spec 0012 §5.1). The executor never
   receives a string; a batch is bound to one tenant for its lifetime and never issues `USE` or
   `ChangeDatabase`. Every SQL span carries `tellma.db.role = tenant | catalog`.
+- **The renewal-only path.** §3.4's exception has a door of its own, internal to `Tellma.Core`, that sends
+  one renewal statement and nothing else. Neither interface above answers from the last-known entry, and
+  neither offers a caller a way to ask for it.
 
 **The application role.** Every tenant database and the catalog have a database role `tellma_app`.
 The migrator creates it before the first migration and re-grants it idempotently from the model
@@ -929,7 +950,7 @@ public sealed class TenantStateException(string Code, string Detail) : TellmaExc
 
 | Member | Meaning |
 |---|---|
-| `RegisterAsync` | Inserts a `Provisioning` row (id from `catalog.sq_Tenants`, which starts at 1000, or `requestedId` when free — passed only by the migrator's seed path and `provision --tenant <id>`, §6.1; the admin surface of §5.9 never passes it); `Location` defaults to the catalog's own server and `<DatabasePrefix>.<Id>` under `default`; `Language1` is the distribution's default language. Refuses a `requestedId` outside 1–999, which the sequence could later issue, a `LiveTenantId` on a `Live` registration or one naming a tenant that is not `Live`, and a `Server` outside `Tellma:Sql:AllowedServers` (§3.5) (`TenantStateException` with `Code = tenant-registration-refused`; 409 on the wire, spec 0016 §7.1). |
+| `RegisterAsync` | Inserts a `Provisioning` row, `Name` as its `Name1` (id from `catalog.sq_Tenants`, which starts at 1000, or `requestedId` when free — passed only by the migrator's seed path and `provision --tenant <id>`, §6.1; the admin surface of §5.9 never passes it); `Location` defaults to the catalog's own server and `<DatabasePrefix>.<Id>` under `default`; `Language1` is the distribution's default language. Refuses a `requestedId` outside 1–999, which the sequence could later issue, a `LiveTenantId` on a `Live` registration or one naming a tenant that is not `Live`, and a `Server` outside `Tellma:Sql:AllowedServers` (§3.5) (`TenantStateException` with `Code = tenant-registration-refused`; 409 on the wire, spec 0016 §7.1). |
 | `SetStateAsync` | The suspension hook: validates the transition against §3.3's table (an illegal one is `TenantStateException` with `Code = tenant-illegal-transition`; a transition lost to a concurrent one is the same exception, translated from the `THROW 50409` of §7.5), runs the statement of §7.5, refreshes the local registry and notifies the listeners. `actor` is a subject, a client id, or `migrator`. |
 | `RenameAsync` | Mirrors the tenant's name group and content-language codes from tenant settings (spec 0013's `SettingsService.Save` calls it post-commit, best effort). |
 | `RelocateAsync` | Changes `Server`/`Database`/`CredentialProfile`; the tenant must be `Frozen` or `Provisioning`, since a write after the copy's snapshot would be lost, and the `Server` must be in `Tellma:Sql:AllowedServers` (§3.5); either refusal is `TenantStateException` with `Code = tenant-location-refused`, the state one translated from the `THROW 50409` of §7.5. Every instance reloads the snapshot, and with it the tenant's connection string, within one interval. The runbook: `set-state Frozen`, set the source database `READ_ONLY` (the application's principal holds DML grants only, §6.4), copy, `RelocateAsync`, `set-state` back, then `migrate --tenant <id>` (an unfreeze migrates nothing, §6.1). |
@@ -955,7 +976,7 @@ public sealed class TenantMembershipRecord                  // [TableType] stand
 {
     public int TenantId { get; set; }
     [Collation("Latin1_General_100_BIN2"), Column(TypeName = "varchar(255)")]
-    public string Subject { get; set; }                     // as catalog.TenantMemberships.Subject (§7.3)
+    public string Subject { get; set; }                     // printable ASCII, no spaces; as catalog.TenantMemberships.Subject (§7.3)
     public bool IsActive { get; set; }
 }
 
@@ -969,17 +990,22 @@ public interface ITenantMembershipDirectory
 `catalog.TenantMemberships` is a navigation hint, never an authorization source. Three writers keep
 it current; three readers use it.
 
+- **Subjects** are printable ASCII with no spaces. SQL Server ignores trailing spaces when it compares,
+  even under a binary collation, so two subjects that differ by one would read as the same person.
 - **Post-commit writes.** Spec 0018 §3.6's `UserService` effects write the hint after an invite,
   activation or deactivation commits. This is a second transaction against the catalog; a failure
   is logged and metered, never surfaced.
 - **Provisioning.** The migrator writes the bootstrap administrator's hint.
 - **Reconciliation.** `MembershipReconcileService` is a hosted timer in `Tellma.Core.AspNetCore`
   (`Tellma:Tenancy:MembershipReconcileInterval`, default 24 h; first run five minutes after the
-  first snapshot). It takes `sp_getapplock('tellma:membership-reconcile')` on the catalog with a
-  zero timeout, so exactly one instance runs. It rebuilds the hint for every `Active` tenant from
+  first snapshot). Each instance runs it once per interval. It takes
+  `sp_getapplock('tellma:membership-reconcile')` on the catalog with a
+  zero timeout, which only keeps two runs from overlapping: a run is idempotent, so a second one by
+  another instance changes nothing. It rebuilds the hint for every `Active` tenant from
   `core.Users (Subject, IsActive)` through `TenantMembershipList` with the statements of §7.5: one
   tenant query and one catalog transaction per tenant, a failed tenant logged and the run
-  continued. The timer repairs any failed post-commit write without a deployment.
+  continued. It reads the catalog's clock before the tenant's users and leaves any hint written since
+  then as it is, so it never undoes a save that committed meanwhile. The timer repairs any failed post-commit write without a deployment.
 - **Readers.** `GET /bff/user` (§5.5), which the tenant picker and the SPA's launch redirect read
   (spec 0024 §9.3); the BFF's post-sign-in landing (§5.5); and the admin
   `GET /api/admin/v1/tenants/{id}/members` (§5.9). The directory answers in one catalog query and
@@ -994,11 +1020,16 @@ it current; three readers use it.
 `RequestContext.Tenant.Category == Sandbox` and throws `InvalidOperationException` when no tenant is
 bound: a side-effecting connector called outside a tenant scope is a bug that must surface on the
 first call rather than leak (unbound treated as live) or hide behind undelivered mail (unbound
-treated as sandbox). Tenantless work that legitimately sends mail — the in-proc identity engine's
-invitation mail — runs in the identity engine's own composition, which registers its own
-`ISandboxContext`. The invariant is structural: every tenant-routed endpoint passes the tenant
+treated as sandbox). The invariant is structural: every tenant-routed endpoint passes the tenant
 middleware (the audit refuses any that would not) and every background scope is created by the
 factory.
+
+**Identity mail is platform mail.** It is about the user's own account, so no tenant's sandbox flag
+routes it, whether the identity server is standalone or in-process. In-process, the engine shares the
+host's container and cannot register an `ISandboxContext` of its own. The host therefore keys the engine's
+email sender, and wraps the composed `ISandboxContext` for it: the wrapper answers `false` only while that
+sender sends outside a tenant. A transport configured not to deliver, as in Development and in tests, still
+does not.
 
 ## 4. The request context
 
@@ -1022,7 +1053,7 @@ public sealed record RequestContext                         // immutable; one pe
     public int? UserId { get; init; }                       // late-bound by the connect initializer
     public string Language { get; init; } = "en";           // messages; BCP 47, no extensions
     public string Culture { get; init; } = "en";            // formatting; language and region ("ar-SA"), no extensions
-    public CultureInfo CultureInfo { get; init; }           // Gregorian-forced clone of Culture + "-u-nu-latn": always Latin digits
+    public CultureInfo CultureInfo { get; init; }           // Culture with the pinned Gregorian formats of spec 0013 §9.2: always Latin digits
     public string Calendar { get; init; } = "gc";           // gc | uq | et
     public ICalendarSystem CalendarSystem { get; init; }
     public int ContentLanguageIndex { get; init; } = 1;     // 1..3; the tenant content language matching Culture, else 1
@@ -1037,7 +1068,7 @@ public sealed record RequestContext                         // immutable; one pe
     public bool IsSystem { get; }                           // derived: Kind = System
     public bool IsServiceAccount { get; }                   // derived: Kind = ServiceAccount
     public TenantDescriptor RequireTenant();                // throws InvalidOperationException when not tenant-scoped
-    public static RequestContext Tenantless { get; }        // the tenantless context
+    public static RequestContext Tenantless(ICalendarSystem calendarSystem, DateTimeOffset now);   // the tenantless context
 }
 
 public sealed record RequestContextSnapshot(
@@ -1056,7 +1087,7 @@ public interface IRequestContextInitializer
 
 public sealed record RequestContextInputs(
     string? AcceptLanguage, string? RequestedCalendar, string? RequestedTimeZone, string? Client,
-    string? MessageLanguage, string? MessageCalendar);
+    string? MessageLanguage, string? MessageCalendar, bool SuppressActivityStamp = false);
 ```
 
 | Member | Meaning |
@@ -1068,10 +1099,10 @@ public sealed record RequestContextInputs(
 | `Language`, `Culture`, `CultureInfo`, `Calendar`, `CalendarSystem`, `ContentLanguageIndex`, `TimeZone`, `TenantTimeZone`, `Today`, `TenantSettings` | Set by spec 0013's negotiation initializer at `Order` 200 with the precedence request header → the user's stored preference → the tenant's settings → platform defaults (`en`, `gc`, `UTC`); where set, the message inputs of `RequestContextInputs` come first (below). The culture's region follows spec 0013 §9.2. Culture names are stripped of `-u-` extensions before negotiation; the calendar is never encoded in the culture name. |
 | `TimeZone` versus `TenantTimeZone` | The display zone formats instants in messages and exports; the tenant zone computes `Today` and binds spec 0008's `today()` and `TimeZone` slots. No client header asserts today: a client cannot move a tenant's business date. |
 | `Client` | From the `Tellma-Client` header's name part, one of `ApiOptions.ClientNames` (§5.4); the MCP request filter sets `mcp`. |
-| `Tenantless` | `Tenant = null`, `Kind = Anonymous`, platform defaults; the holder's value on tenantless surfaces. |
+| `Tenantless` | `Tenant = null`, `Kind = Anonymous`, platform defaults, with the calendar and the time it is given; the holder's value on tenantless surfaces. |
 | `RequestContextSnapshot` | The serialisable copy a background caller hands to `CreateScopeAsync` (§4.4): the principal, the client and the trace parent, never a locale field. Spec 0020's worker composes it from the job row's `RunAsUserId` and `TraceParent` (null for a partition of several jobs, spec 0020 §8); the migrator's step runner composes a `System` one (§6.2). The locale fields are resolved in the scope by spec 0013's negotiation initializer (§4.4). |
 | `IRequestContextInitializer` | A pure function from a context and the request inputs to a new context; run in `Order` by the access guard and the scope factory. Spec 0014 at 100, spec 0013 at 200. |
-| `RequestContextInputs` | On the web surface, the first four are extracted by the host from `Accept-Language`, `Tellma-Calendar`, `Tellma-Time-Zone` and `Tellma-Client`, and neither message member is passed; spec 0016 §11.4's MCP filter passes both. `MessageLanguage`, when set and offered by the language catalogue, is the message language and formatting culture; `MessageCalendar`, when set, is the formatting calendar even outside the tenant's pair; `ContentLanguageIndex` derives from the rest of the negotiation, never from `MessageLanguage` (spec 0013 §9.2). Empty in a background scope (§4.4). |
+| `RequestContextInputs` | On the web surface, the first four are extracted by the host from `Accept-Language`, `Tellma-Calendar`, `Tellma-Time-Zone` and `Tellma-Client`, and neither message member is passed; spec 0016 §11.4's MCP filter passes both. `MessageLanguage`, when set and offered by the language catalogue, is the message language and formatting culture; `MessageCalendar`, when set, is the formatting calendar even outside the tenant's pair; `ContentLanguageIndex` derives from the rest of the negotiation, never from `MessageLanguage` (spec 0013 §9.2). `SuppressActivityStamp` is set by the front door for a background call, so the connect step stamps no activity (spec 0014 §7.1). Empty in a background scope (§4.4). |
 
 ### 4.2 The holder and the two writers
 
@@ -1129,17 +1160,21 @@ principal may proceed against the bound tenant. Three front doors call it:
 
 It runs, in order:
 
-1. **State verdict** per §3.3 for the requirement's `IsMutation` and `AllowWhenReadOnly`
-   (`Suspended`; `Frozen` mutations; `ReadOnly` mutations not `AllowWhenReadOnly`; a
-   `Provisioning` tenant was already refused by the middleware).
-2. **The initializers** in `Order`: spec 0014's connect step (resolves `Subject` or `ClientId` to
+1. **The initializers** in `Order`, the connect step first: spec 0014's connect step (resolves
+   `Subject` or `ClientId` to
    the tenant user through `IUserConnector.Connect()`; a non-member or a deactivated user raises
-   `TenantNotFoundException`; the verification may ride the first business batch, whose executor
-   raises the same exception on a failed deferred check so the optimistic path fails closed), then
-   spec 0013's negotiation.
+   `TenantNotFoundException`), then
+   spec 0013's negotiation. On the served path the verification may ride the first business batch,
+   whose executor raises the same exception on a failed deferred check, so the optimistic path fails
+   closed.
+2. **State verdict** per §3.3 for the requirement's `IsMutation` and `AllowWhenReadOnly`
+   (`Suspended`; `Frozen` mutations; `ReadOnly` mutations not `AllowWhenReadOnly`; a
+   `Provisioning` tenant was already refused by the middleware). A refused request sends no business
+   batch to carry a deferred check. So when its connection came from the cache, the guard verifies
+   membership in a round trip of its own before it answers, and a non-member gets `404`.
 3. **Assurance.** When `requirement.Assurance` is present: a `ServiceAccount` principal, which has
    no `auth_time` to step up, gets spec 0015's `IndividualRequiredException` (403
-   `individual-required`); otherwise, when the session's `acr` differs from `Assurance.Acr`, or
+   `individual-required`); otherwise, when the session's `acr` ranks below `Assurance.Acr` (§5.5), or
    `MaxAge` is set and `AcrAuthTime` (else `AuthTime`) is older than it, the guard raises
    `StepUpRequiredException(Acr, MaxAge)` — as does spec 0014's `RequireAsync` for a sensitive
    pair a service checks in code, under the same bar — which the host answers with spec 0003's
@@ -1147,8 +1182,12 @@ It runs, in order:
 
 Each initializer returns a new immutable context; the guard sets the final one. After
 `EnsureAccessAsync` returns, `UserId` is set or the request was refused — the whole contract the
-service pipeline relies on. The guard touches no tenant database itself. Its verdicts meter
+service pipeline relies on. Apart from step 2's own membership check, the guard touches no tenant
+database itself. Its verdicts meter
 `tellma.tenancy.resolutions` by `outcome`.
+
+The hub and MCP front doors follow the same order. The rate limiter's route, user and tenant permits are
+taken once membership and the state verdict have passed (§5.1), before assurance (spec 0016 §5.1).
 
 **The hub's front door.** On an endpoint whose `TenantEndpointMetadata.Surface` is `Hub` (the
 negotiate and, self-hosted, the WebSocket connect), `TenantMiddleware` does three things after
@@ -1156,7 +1195,7 @@ binding:
 
 1. It calls `EnsureAccessAsync(new TenantAccessRequirement(IsMutation: false, Assurance: null))`.
 2. It runs one prologue-only `Read` batch through spec 0014's `IGuardedBatchRunner`. A connect
-   sends no business batch, so the deferred membership check of step 2 above would never run; this
+   sends no business batch, so the deferred membership check of step 1 above would never run; this
    round trip refuses a deactivated user even when the connect cache is warm.
 3. It adds spec 0021 §6.1's hub claims to `HttpContext.User` as one more identity.
 
@@ -1190,8 +1229,9 @@ the caller's. `allowNonActive: true` is the migrator's door: it also accepts `Pr
 `Frozen` (never `Suspended` or `Retired`) and requires `Kind = System` — any other `Kind` with the
 flag set throws `InvalidOperationException` before a scope exists. The migrator's step runner
 (§6.2) and the admin surface's support-request reads (spec 0026 §12.7) pass it; a job scope never
-does. Callers: spec 0020's worker (the only background caller), the migrator's provisioning steps
-and those reads (`Kind = System`). Scopes meter `tellma.tenancy.scopes` by
+does. Beyond §3.4's staleness bound no scope opens: a lease renewal uses §3.5's renewal-only path, which
+is no tenant scope. Callers: spec 0020's worker (the only background caller), the migrator's
+provisioning steps and those reads (`Kind = System`). Scopes meter `tellma.tenancy.scopes` by
 `kind ∈ request | background`.
 
 ### 4.5 Listeners
@@ -1213,7 +1253,10 @@ public interface ISessionTerminationListener
 Spec 0021's `TellmaHub` connection tracker implements both: it closes a suspended tenant's
 connections, closes a revoked user's connections for that tenant, and ends sessions. Spec 0020's
 worker also implements `ITenantStateListener`, to stop polling a tenant that leaves `Active` and
-`ReadOnly`.
+`ReadOnly`. So does spec 0012's id allocator, to forget a tenant's buffered ids when it enters or leaves
+`Frozen`, the state a relocation and a point-in-time restore pass through: a restored database's sequences
+restart below ids already issued, at an unchanged location. An instance that saw no freeze is covered by
+the buffer's key (§3.4), when the location changed.
 
 - **`OnStateChangedAsync`** is called by the registry.
 - **`SessionsTerminatedAsync`** is called by the session store (§5.5) on back-channel logout and
@@ -1232,14 +1275,15 @@ Listener failures are logged, never thrown into the caller.
 // Tellma.Core.Abstractions.Tenancy — derive from spec 0015's TellmaException
 public sealed class TenantNotFoundException(int TenantId) : TellmaException;   // 404 tenant-not-found
 public sealed class TenantUnavailableException(
-    int TenantId, TenantState? State, string Code, TimeSpan? RetryAfter) : TellmaException;   // 503 catalog-unavailable | tenant-schema-behind; 403 tenant-suspended | tenant-read-only | tenant-frozen
+    int TenantId, TenantState? State, string Code, TimeSpan? RetryAfter) : TellmaException;   // 503 catalog-unavailable | tenant-schema-behind; 403 tenant-suspended | tenant-read-only | tenant-frozen; 404 tenant-not-found
 public sealed class StepUpRequiredException(string Acr, TimeSpan? MaxAge) : TellmaException;   // 401 step-up-required + WWW-Authenticate
 ```
 
 `TenantNotFoundException` also covers a `Provisioning` tenant on a request, non-members and
 deactivated users (raised by the tenant middleware, the connect initializer and the executor's
-deferred verification). `TenantUnavailableException` with code `tenant-schema-behind`
-(`State = null`, `RetryAfter` 30 s) is raised by spec 0012's executor when the tenant database's
+deferred verification). `TenantUnavailableException` carries `tenant-not-found` for a background scope on
+a `Provisioning`, `Retired` or unknown tenant (§4.4). With code `tenant-schema-behind`
+(`State = null`, `RetryAfter` 30 s) it is raised by spec 0012's executor when the tenant database's
 recorded schema fingerprints do not include the running model's (spec 0012 §4.3). Spec 0016 maps
 the three, and §3.7's `TenantStateException`, to problem details; CSRF rejection is
 `403 csrf-rejected` (§5.4). Problem codes are kebab-case.
@@ -1342,13 +1386,15 @@ public sealed record AcceptsBinaryMetadata(long MaxBytes);
   7. `UseRouting`.
   8. `UseTellmaIdentity` (in-proc only).
   9. `UseAuthentication`, then `UseAuthorization`.
-  10. The rate limiter (spec 0016 §8.2), after authentication so the partition key is the
-      principal.
+  10. The rate limiter (spec 0016 §8.2) for the caller's limits that need no tenant:
+      `tellma-anonymous`, `tellma-login`, `tellma-telemetry` and `tellma-user-across-tenants`. It comes
+      after authentication, so a policy may partition by the principal.
   11. Request timeouts (spec 0016 §8.3).
   12. Output caching (spec 0016 §8.5).
   13. `TellmaCsrfMiddleware`.
   14. `TellmaContractMiddleware` (spec 0016 §3.10).
-  15. `TenantMiddleware`.
+  15. `TenantMiddleware`. The route, user and tenant permits are taken after it, once membership and the
+      state verdict have passed (§4.3), so a caller outside a tenant never spends that tenant's permits.
 - **`MapTellma()`** maps the endpoints below, then runs the endpoint audit (§5.3). It returns
   `TellmaEndpoints` so a distribution maps custom endpoints onto `Web` and inherits every filter.
   - **Tenantless platform routes:** `/api/distribution-info`, `/health/live`, `/health/ready`,
@@ -1379,8 +1425,8 @@ public sealed record AcceptsBinaryMetadata(long MaxBytes);
 - `Web` = `/{tenantId:int:min(1)}/api/web`, `RequireAuthorization(TellmaPolicies.Web)`,
   `AddEndpointFilter<TenantAccessFilter>()`, metadata `TenantEndpointMetadata(Web, …)`, spec 0016's
   JSON conventions.
-- `Api` = `/{tenantId:int:min(1)}/api/v{version:apiVersion}`, policy `Tellma.Api` (the public API's
-  seam; nothing mapped this release; spec 0016 §12.2).
+- `Api` = `/{tenantId:int:min(1)}/api/v{version:apiVersion}`, policy `Tellma.Api` and
+  `TenantAccessFilter` (the public API's seam; nothing mapped this release; spec 0016 §12.2).
 - `Blobs` = `/{tenantId:int:min(1)}/blobs`, a sibling group on `TellmaPolicies.Web` with the same
   filter and its own `Surface`.
 - `Hub` = `/{tenantId:int:min(1)}/hub`, a sibling group on `TellmaPolicies.Web` with its own
@@ -1390,6 +1436,10 @@ public sealed record AcceptsBinaryMetadata(long MaxBytes);
   composed; the guard runs in the MCP request filters.
 - `Tenantless` = `/api`, for tenantless endpoints a distribution adds; each must call
   `AsTenantlessEndpoint`.
+
+Endpoint filters reach route handlers alone. So every group that carries `TenantAccessFilter` also adds a
+group-level `Finally` convention as a backstop: it runs after an endpoint's own conventions and wraps
+every endpoint of the group, whatever mapped it, in the same guard.
 
 The application's fallback authorization policy is `RequireAuthenticatedUser` under the
 `Tellma.Session` scheme, so an endpoint with no authorization metadata denies anonymous callers.
@@ -1414,6 +1464,10 @@ and again by the realised gate) fails startup, naming route and method, when:
 - any other endpoint has neither an authorization policy nor `TenantlessEndpointMetadata` — the
   platform stamps the routes it maps, the webhook receivers and the in-proc identity engine's
   endpoints among them (§5.7), and `AsTenantlessEndpoint` marks a distribution's;
+- a distribution's endpoint is under a policy that names no authentication scheme, as a bare
+  `RequireAuthorization()` puts it under the default policy: its scheme would then depend on the host's
+  defaults. The in-proc identity engine's own `[Authorize]` endpoints are exempt and keep the engine's
+  scheme (§5.7);
 - a distribution endpoint's first segment is a word of `TellmaRoutes.ServerFirstSegments` or
   `SpaFirstSegments` (spec 0024 §3.2), unless it sits on the `Tenantless` group, whose endpoints
   must not sit under a platform route there (`/api/admin`, `/api/distribution-info`,
@@ -1439,9 +1493,12 @@ policy uses the `Tellma.Session` scheme (`Tellma.Web` and the fallback) and whos
 2. If `Origin` (or, when absent, `Referer`) is present its origin must equal `Tellma:PublicOrigin`;
    else `403` (`rule = origin`).
 3. The request must carry `Tellma-Client: <name>/<version>` with `<name>` in
-   `ApiOptions.ClientNames` (default `web`) and a non-empty `<version>`; else `403`
+   `ApiOptions.ClientNames` (default `web`) and a `<version>` of 1 to 128 visible ASCII characters; else
+   `403`
    (`rule = header`). The name part is `RequestContext.Client` and spec 0016's `tellma.client`
-   tag, a closed set; the version part is logged, never a metric tag. A custom header forces a
+   tag, a closed set; the version part is logged, never a metric tag. `DeploymentVersions` (§2.2) owns
+   the version's bound, and composition refuses a distribution version that the web client could not
+   send. A custom header forces a
    CORS preflight for any cross-origin caller, and no CORS policy exists anywhere in the platform,
    so the preflight fails.
 4. A request with a body must declare `Content-Type: application/json` (parameters ignored); an
@@ -1520,6 +1577,9 @@ public sealed record LogoutResult(string RedirectUrl);     // POST /bff/logout: 
     already moved (another instance refreshed), it adopts the newer ticket. Otherwise it redeems
     the refresh token at the authority and writes the new ticket with the compare-and-set of §7.5,
     stamping the incremented `TokensVersion` into its properties; a lost CAS re-reads and adopts.
+  - **Timings.** One redemption has 5 seconds, and is retried at most twice, 1 second apart. A failure
+    that never reached the authority backs off for 20 seconds instead, during which the session is served
+    without another attempt.
   - **One refresh per session.** Concurrent requests on one session refresh once: an in-process
     single flight per key, and the authority's 30 s reuse leeway covers the cross-instance race the
     CAS does not.
@@ -1546,7 +1606,8 @@ public sealed record LogoutResult(string RedirectUrl);     // POST /bff/logout: 
   - **`GET /bff/login?returnUrl=&acr_values=&max_age=&ui_locales=`** accepts a local-only
     `returnUrl` and challenges the OIDC scheme. It forwards `acr_values`, `max_age`, `ui_locales`
     (the sign-in page's language, spec 0010 §A.10) and the `tellma_allowed_methods` supplied by
-    `IAuthenticationPolicyProvider.GetLoginPolicyAsync(null)`. Initial sign-in requests no tier,
+    `IAuthenticationPolicyProvider.GetLoginPolicyAsync(null)`. When both the caller and the login policy
+    ask for a tier, the stronger one is sent. Initial sign-in requests no tier,
     because the user has no tenant yet. After the callback the BFF redirects to `returnUrl ?? "/"`,
     or to the user's one live tenant when that target is `/` (the post-sign-in landing, below).
   - **`POST /bff/logout`** (`{ "scope": "local" | "global" }`, default `global`) answers
@@ -1560,7 +1621,7 @@ public sealed record LogoutResult(string RedirectUrl);     // POST /bff/logout: 
     URL with `id_token_hint` and `post_logout_redirect_uri` = `/signout-callback-oidc`; the
     `OnRedirectToIdentityProviderForSignOut` event captures the URL the OIDC handler builds instead
     of redirecting to it.
-  - **`GET /bff/user`** → `{ sub, name, email, locale, acr, tenants: [{ id, name, name2, name3,
+  - **`GET /bff/user`** → `{ sub, name, email, locale, acr, tenants: [{ id, name1, name2, name3,
     languages, category, state, liveTenantId, isActive }] }` from §3.8 — each entry is §3.3's
     `TenantDescriptor` plus `isActive` — with `401` when unauthenticated.
 - **The post-sign-in landing.** A sign-in that returns to `/` lands on the user's one live tenant.
@@ -1613,13 +1674,17 @@ public static class TenantLanding
   `Tellma.Bearer` + `tellma_api` + the tenant's MCP audience; `Tellma.ControlPlane` =
   `Tellma.Bearer` + scope `tellma_control_plane` + audience = `Tellma:PublicOrigin` (the grant is
   spec 0010 §A.5). A policy names its scheme explicitly: a cookie never authenticates a bearer
-  surface and a bearer never authenticates the web surface.
+  surface and a bearer never authenticates the web surface. A distribution's own policy names its scheme
+  too, or the audit refuses the endpoint (§5.3).
 - **`PrincipalKind`** at binding: cookie → `User`; bearer with `auth_time` → `User` (a person
   through Claude Code, Codex, the CLI); bearer without it → `ServiceAccount` (`Subject` = the client
   id). A token carrying `tellma_kind` (spec 0010 §A.6) binds from the claim; the `auth_time`
   inference covers a token without it.
-- **Step-up.** `Tellma:Session:StepUp { Acr, MaxAge }` is the bar spec 0016's projection stamps as
-  `RequireAssuranceMetadata` on every endpoint whose securable is `IsSensitive`;
+- **Step-up.** `Tellma:Session:StepUp { Acr, MaxAge }`, by default `urn:tellma:acr:aal2` within 15
+  minutes, is the bar spec 0016's projection stamps as
+  `RequireAssuranceMetadata` on every endpoint whose securable is `IsSensitive`. Classes compare by the
+  identity server's tiers (0003 §9): `aal1`, then `aal2` or `phr`, then `aal3` or `phrh`. A session at or
+  above the bar's tier passes.
   `StepUpChallenge.Write` emits `401` with `WWW-Authenticate: Bearer
   error="insufficient_user_authentication", acr_values="…", max_age=…` per spec 0003.
 - **Revocation on deactivation is tenant-level.** Deactivating a user in one tenant records
@@ -1672,7 +1737,14 @@ after routing. `MapTellma` maps the engine's endpoints and applies one conventio
 
 `AddIdentity`'s default schemes stay in place for those `[Authorize]` endpoints. No `Tellma.*`
 endpoint relies on a default scheme, because every Tellma policy and the fallback name theirs (§5.2,
-§5.5).
+§5.5), and a distribution's endpoint must do the same (§5.3).
+
+**The engine's cookie stays under `/id`.** Its scheme authenticates requests under the engine's path base
+alone. A distribution endpoint never authenticates the engine's SSO cookie, not even a root-scoped one
+that an earlier release issued, which the engine expires on its next response. So an ordinary API request
+never reads the identity server's registry.
+
+The engine's mail is platform mail, sent outside any tenant's sandbox routing (§3.9).
 
 The migrator's `migrate` applies the engine's migrations to `idsvr` (§6.1). The web process never
 migrates. At startup:
@@ -1690,12 +1762,15 @@ An unreachable catalog fails the store check too, so an in-proc host stops where
 not-ready.
 
 The in-proc distribution owns its BFF client (`<slug>`) and service client (`<slug>-svc`) with
-stable secrets from `Tellma:Identity:ClientSecret` and `Tellma:Identity:ServiceClientSecret`
-(`host.identity` fails outside Development when either is absent), because a standalone deployment
+stable secrets from `Tellma:Identity:ClientSecret` and `Tellma:Identity:ServiceClientSecret`, because a
+standalone deployment
 may run several instances and a per-boot generated secret would invalidate the other instances'.
+`host.identity` fails outside Development when `ClientSecret` is absent. The `<slug>-svc` secret is
+`core.options`'s to check, since every host that calls the identity server needs it: the web host in
+either identity mode, and the migrator. In-proc Development alone is exempt.
 The engine's `Distribution` seed kind (spec 0010 §A.1) carries `Origin`, `BackchannelLogoutUri`,
 `ClientSecret` and `ServiceClientSecret`; `AddTellma` writes that seed entry from configuration and
-`PublicOrigin`. In Development, when `ClientSecret` is absent, `AddTellma` generates one per boot.
+`PublicOrigin`. In Development, when either secret is absent, the web host generates one per boot.
 
 Development defaults scaffolded in `appsettings.Development.json`:
 
@@ -1880,6 +1955,17 @@ one command and stops the host. The exception is `emit-client-assets`, which bui
 - **Exit codes.** 0 written, 1 usage, 3 composition problems (printed as `migrate` prints them).
 - **Callers.** `tellma-client build` and `serve` run it (§1.2).
 
+**The migration history.** Before it migrates a database, the catalog or a tenant's,
+`migrate` and `provision` compare the database's migration history with the build's own migrations:
+
+- **Behind** — the history is a prefix of the build's: the database is upgraded.
+- **Ahead with nothing pending** — the history holds every migration of the build and more: the database
+  is left alone and reported as `ahead`.
+- **Diverged** — the history holds a migration the build does not carry, while the build still has
+  migrations to apply: the command refuses that database before it applies anything to it. The message
+  names the unexpected and the pending migrations, the first three on each side and then a count. An
+  operator reconciles the two; the migrator repairs nothing by itself.
+
 The migrator is the single DDL-privileged executable. The tenant model's `MigrationsAssembly` is
 the distribution's Migrator project.
 
@@ -1896,8 +1982,10 @@ the distribution's Migrator project.
   - the tenant factory: `TELLMA_TENANT_MIGRATIONS_SQL`, else `TellmaTenantDesign`;
   - the catalog factory: `TELLMA_CATALOG_MIGRATIONS_SQL`, else `TellmaCatalogDesign`.
 
-  A database that `dotnet ef database update` creates serves migration authoring only. It has no
-  `tellma_app`, no fingerprint row and no catalog row, so no host can serve it.
+  Each factory creates the role `tellma_app` before `dotnet ef database update` migrates, because the
+  table types' migrations grant to it and would otherwise fail with Msg 15151. A database created this
+  way serves migration authoring only: it has no fingerprint row and no catalog row, so no host can
+  serve it.
 - **Service-client credentials.** The migrator holds `Tellma:Identity:ServiceClientSecret` so
   `provision` can invite a deployed tenant's administrator through the `invite` action of spec
   0018's `UserService` (`ExecuteActionAsync`, spec 0018 §6.1) inside the system scope after the
@@ -1944,11 +2032,14 @@ Platform steps:
 
 | Order | Step | Does |
 |---|---|---|
-| 10 | `core.bootstrap-administrator` | Calls spec 0014's `ITenantBootstrapper.BootstrapAdministrator(TenantBootstrapRequest(Email = AdminEmail, Name = AdminEmail's local part, PreferredLanguage = the distribution default, Subject = AdminSubject))`. A deployed administrator is then invited by the provisioning flow. |
+| 10 | `core.bootstrap-administrator` | Runs, and is recorded, only when the run names an administrator. Calls spec 0014's `ITenantBootstrapper.BootstrapAdministrator(TenantBootstrapRequest(Email = AdminEmail, Name = AdminEmail's local part, PreferredLanguage = the distribution default, Subject = AdminSubject))`. A deployed administrator is then invited by the provisioning flow. |
 | 15 | `core.settings` | Spec 0013 completes the settings placeholder row. |
 | 20 | `core.blob-container` | Spec 0017 pre-creates the tenant's container. |
 | 900 | `core.report-seeds/<Code>` | One step per seed: spec 0033 §13 upserts that standard report. |
 
+- **A tenant without an administrator.** `migrate` names none, so the bootstrap step neither runs nor is
+  recorded on a tenant it migrates. `provision --tenant <id> --admin-email …` on an `Active` or
+  `ReadOnly` tenant runs that step alone.
 - **The 900 band.** Orders 900 and above are for platform steps that must run after every pack and
   distribution step.
 - **Pack and distribution steps.** Spec 0018 adds `100 gl.sample-centers`. Tenant-specific external
@@ -2108,7 +2199,7 @@ tenant-data version tags.
 | Column | Type | Null | Constraints | Notes |
 |---|---|---|---|---|
 | `Id` | `int` | no | `PK_Tenants`; sequence `catalog.sq_Tenants` (`START WITH 1000`) | the leading route segment; never reused; 1–999 only as a requested id (§3.7) |
-| `Name` | `nvarchar(255)` | no | | display name; mirrored from tenant settings by `RenameAsync` |
+| `Name1` | `nvarchar(255)` | no | | display name; mirrored from tenant settings by `RenameAsync` |
 | `Name2`, `Name3` | `nvarchar(255)` | yes | | the second and third names of the group |
 | `Language1` | `varchar(35)` | no | | the primary content-language code (BCP 47); the distribution's default language at registration, mirrored with the names afterwards |
 | `Language2`, `Language3` | `varchar(35)` | yes | `CK_Tenants_Names (((Name2 IS NULL AND Language2 IS NULL) OR (Name2 IS NOT NULL AND Language2 IS NOT NULL)) AND ((Name3 IS NULL AND Language3 IS NULL) OR (Name3 IS NOT NULL AND Language3 IS NOT NULL)))` | the second and third codes, each paired with its name |
@@ -2177,13 +2268,15 @@ Parameterised; `SET XACT_ABORT ON` wherever a transaction is opened.
 SELECT [Version] FROM [catalog].[CatalogState] WHERE [Id] = 1;
 
 -- §3.4: snapshot reload, only when the version changed
-SELECT [Id], [Name], [Name2], [Name3], [Language1], [Language2], [Language3], [Category], [LiveTenantId], [State], [Server], [Database], [CredentialProfile], [Properties], [Version]
+SELECT [Id], [Name1], [Name2], [Name3], [Language1], [Language2], [Language3], [Category], [LiveTenantId], [State], [Server], [Database], [CredentialProfile], [Properties], [Version]
 FROM [catalog].[Tenants];
 
--- §3.7: registration (@requestedId: NULL, or 1–999 as RegisterAsync checks)
+-- §3.7: registration (@requestedId: NULL, or 1–999 as RegisterAsync checks; NEXT VALUE FOR may not sit inside COALESCE)
 SET XACT_ABORT ON; BEGIN TRAN;
-DECLARE @id int = COALESCE(@requestedId, NEXT VALUE FOR [catalog].[sq_Tenants]);
-INSERT INTO [catalog].[Tenants] ([Id], [Name], [Language1], [Category], [LiveTenantId], [State], [StateChangedAt], [StateChangedBy],
+DECLARE @id int = @requestedId;
+IF @id IS NULL SET @id = NEXT VALUE FOR [catalog].[sq_Tenants];
+DECLARE @database nvarchar(128) = COALESCE(@requestedDatabase, CONCAT(@databasePrefix, N'.', @id));
+INSERT INTO [catalog].[Tenants] ([Id], [Name1], [Language1], [Category], [LiveTenantId], [State], [StateChangedAt], [StateChangedBy],
     [Server], [Database], [CredentialProfile], [Properties], [Version], [CreatedAt], [ModifiedAt])
 VALUES (@id, @name, @language1, @category, @liveTenantId, N'Provisioning', SYSUTCDATETIME(), @actor,
     @server, @database, @profile, NULL, NEWID(), SYSUTCDATETIME(), SYSUTCDATETIME());
@@ -2204,10 +2297,11 @@ COMMIT;
 -- §3.7: rename (the name group and language codes mirrored from tenant settings)
 SET XACT_ABORT ON; BEGIN TRAN;
 UPDATE [catalog].[Tenants]
-   SET [Name] = @name, [Name2] = @name2, [Name3] = @name3,
+   SET [Name1] = @name1, [Name2] = @name2, [Name3] = @name3,
        [Language1] = @language1, [Language2] = @language2, [Language3] = @language3,
        [Version] = NEWID(), [ModifiedAt] = SYSUTCDATETIME()
  WHERE [Id] = @tenantId;
+IF @@ROWCOUNT <> 1 THROW 50404, N'tenant-not-found', 1;           -- a missing row bumps no version
 UPDATE [catalog].[CatalogState] SET [Version] = NEWID(), [ModifiedAt] = SYSUTCDATETIME() WHERE [Id] = 1;
 COMMIT;
 
@@ -2222,19 +2316,24 @@ UPDATE [catalog].[CatalogState] SET [Version] = NEWID(), [ModifiedAt] = SYSUTCDA
 COMMIT;
 
 -- §3.8: membership list
-SELECT t.[Id], t.[Name], t.[Name2], t.[Name3], t.[Language1], t.[Language2], t.[Language3], t.[Category], t.[State], t.[LiveTenantId], m.[IsActive], m.[UpdatedAt]
+SELECT t.[Id], t.[Name1], t.[Name2], t.[Name3], t.[Language1], t.[Language2], t.[Language3], t.[Category], t.[State], t.[LiveTenantId], m.[IsActive], m.[UpdatedAt]
   FROM [catalog].[TenantMemberships] AS m JOIN [catalog].[Tenants] AS t ON t.[Id] = m.[TenantId]
  WHERE m.[Subject] = @subject AND t.[State] <> N'Retired';
 
--- §3.8: membership upsert from @rows : TenantMembershipList (no MERGE); reconciliation adds the DELETE for one tenant
+-- §3.8: membership upsert from @rows : TenantMembershipList (no MERGE)
 UPDATE m SET m.[IsActive] = r.[IsActive], m.[UpdatedAt] = SYSUTCDATETIME()
   FROM [catalog].[TenantMemberships] AS m JOIN @rows AS r ON r.[TenantId] = m.[TenantId] AND r.[Subject] = m.[Subject]
  WHERE m.[IsActive] <> r.[IsActive];
 INSERT INTO [catalog].[TenantMemberships] ([Subject], [TenantId], [IsActive], [UpdatedAt])
 SELECT r.[Subject], r.[TenantId], r.[IsActive], SYSUTCDATETIME() FROM @rows AS r
  WHERE NOT EXISTS (SELECT 1 FROM [catalog].[TenantMemberships] AS m WHERE m.[Subject] = r.[Subject] AND m.[TenantId] = r.[TenantId]);
+
+-- §3.8: reconciliation of one tenant; @readAt is the catalog's clock, read before the tenant's users. The INSERT is the upsert's.
+UPDATE m SET m.[IsActive] = r.[IsActive], m.[UpdatedAt] = SYSUTCDATETIME()
+  FROM [catalog].[TenantMemberships] AS m JOIN @rows AS r ON r.[TenantId] = m.[TenantId] AND r.[Subject] = m.[Subject]
+ WHERE m.[IsActive] <> r.[IsActive] AND m.[UpdatedAt] < @readAt;
 DELETE m FROM [catalog].[TenantMemberships] AS m
- WHERE m.[TenantId] = @tenantId AND NOT EXISTS (SELECT 1 FROM @rows AS r WHERE r.[Subject] = m.[Subject]);
+ WHERE m.[TenantId] = @tenantId AND m.[UpdatedAt] < @readAt AND NOT EXISTS (SELECT 1 FROM @rows AS r WHERE r.[Subject] = m.[Subject]);
 
 -- §5.5: ticket store
 INSERT INTO [catalog].[Sessions] ([Key], [Handle], [Subject], [Sid], [Ticket], [TokensVersion], [CreatedAt], [RenewedAt], [ExpiresAt])
@@ -2264,7 +2363,7 @@ EXEC sp_getapplock @Resource = @resource, @LockMode = N'Exclusive', @LockOwner =
 ## 8. Configuration
 
 The `Tellma` section; keys are additive-only within a family major. Every option type is bound with
-`ValidateDataAnnotations` and `ValidateOnStart`.
+`ValidateDataAnnotations` and validated by the `core.options` check (§2.3).
 
 ```jsonc
 {
@@ -2282,7 +2381,7 @@ The `Tellma` section; keys are additive-only within a family major. Every option
     "Identity": { "Mode": "Standalone", "Authority": "https://identity.tellma.com", "ClientSecret": null, "ServiceClientSecret": null },
     "Session": {
       "IdleLifetime": "7.00:00:00", "AbsoluteLifetime": "90.00:00:00", "CacheTtl": "00:01:00", "RefreshSkew": "00:01:00",
-      "MaxAuthorityOutage": "01:00:00", "SweepInterval": "00:15:00", "StepUp": { "Acr": "urn:tellma:acr:mfa", "MaxAge": "00:15:00" }
+      "MaxAuthorityOutage": "01:00:00", "SweepInterval": "00:15:00", "StepUp": { "Acr": "urn:tellma:acr:aal2", "MaxAge": "00:15:00" }
     },
     "DataProtection": { "BlobUri": null, "KeyId": null, "KeyRingPath": null },
     "ForwardedHeaders": { "Enabled": false, "KnownNetworks": [], "KnownProxies": [] },
@@ -2291,6 +2390,10 @@ The `Tellma` section; keys are additive-only within a family major. Every option
     "ClientTelemetry": { "Enabled": true, "SampleRate": 1.0 },
     "Links": { "Terms": null, "Privacy": null },
     "Seed": { "Tenants": [], "AdminEmail": null },
+    "Migrator": {
+      "CommandTimeout": "00:05:00", "DatabaseCommandTimeout": "00:30:00", "MigrationCommandTimeout": "01:00:00",
+      "CreateDatabaseAttempts": 5, "VersionTagBumpTimeout": "00:00:30"
+    },
     "ScratchPath": null
   }
 }
@@ -2313,6 +2416,9 @@ The `Tellma` section; keys are additive-only within a family major. Every option
 | `ClientTelemetry:*` | The client telemetry relay (spec 0026 §6.1); published as `DistributionInfo.telemetry` (§5.9). |
 | `Links:Terms`, `Links:Privacy` | `DistributionInfo.links` (§5.9); an absolute `https` URL or empty, and startup refuses anything else outside Development. |
 | `Seed:Tenants`, `Seed:AdminEmail` | §5.7, §6.1; a seed entry's members are below. Development only by convention, not enforced. |
+| `Migrator:CommandTimeout`, `DatabaseCommandTimeout`, `MigrationCommandTimeout` | The bounds of the migrator's own statements: 5 minutes for its reads, grants and fingerprint row, `status`'s reads included; 30 minutes for `CREATE DATABASE` and `ALTER DATABASE`; 1 hour for each statement of a migration. |
+| `Migrator:CreateDatabaseAttempts` | How often a `CREATE DATABASE` runs that could not take the lock on `model` (error 1807), as parallel creations meet it; 5, from 1 to 20. |
+| `Migrator:VersionTagBumpTimeout` | The bound of the version-tag move on the way out of a failed tenant run; 30 seconds. Each `Migrator` duration is from 1 second to 1 day, and a bad value fails the startup gate. |
 | `ScratchPath` | The temporary directory specs 0017 and 0019 use; default the operating system's. |
 
 A `Seed:Tenants` entry has `Id`, `Name`, `Category`, `LiveTenantId`, and optional `Languages` (such
@@ -2431,8 +2537,8 @@ empty, on every pull request until the UI specs ship.
 
 | Suite | Tier | Pins |
 |---|---|---|
-| `test/core/Tellma.Core.Tests` | unit | The graph gate (aggregation of every problem, cycles, unknown item types, `Fix` text, duplicate names, double options binding); topological override of a pack service by a dependent feature; registry snapshot semantics with `FakeTimeProvider` (unchanged version → no reload; changed → reload; `!=` on an older GUID; single flight; listener calls only for changed descriptors; staleness bound → `catalog-unavailable`); connection composition (profile precedence, `Application Name`, refusal of `;`/`=`, never logged) and every profile rule; a row whose server is outside `AllowedServers` left out of the snapshot; `ITenantConnectionProvider` throwing in a `Tenantless` scope; the database-creation statement on SQL Server and on Azure SQL Database, with and without `CreateDatabaseOptions` (§6.7); the collation pin over the catalog migrations; `CatalogMigrations.Latest` equals the last migration in `Tellma.Core.Migrator` (§3.4); `migrate` under `Tellma:Identity:Mode = InProc` without `migrateIdentityStore` exits 1 naming `Tellma.Identity.Migrations`; the migrator's host registers no `JobWorker` and runs its command after the startup gate; `emit-client-assets` runs no check with `RequiresInfrastructure` and exits 3 on a composition-only check's problem; the state-transition table including the illegal ones; `RequestContext` immutability, `Tenantless`, `RequireTenant`, snapshot round trip; the holder is set exactly by the two writers; `TenantSandboxContext` throws unbound; `taxonomy.json` consistency; `TellmaComposition.Validate` host-free; `ITellmaLinks` for a stack with `Details`, a stack without it, an unknown resource and a null target; `TenantLanding.SingleLiveTenant` over every row of `launch-landing-vectors.json`, whose rows count a `ReadOnly` and a `Frozen` tenant and skip a `Suspended` and a `Provisioning` one. |
-| `test/core/Tellma.Core.IntegrationTests` | `Category=Integration` | `migrate` creates a missing catalog in `Latin1_General_100_CI_AS` with `is_read_committed_snapshot_on = 1` and refuses an existing one created with another collation (§6.7); catalog migrations apply from empty and are idempotent; registration and state transitions bump `CatalogState.Version`; concurrent transitions (one wins, the other raises `TenantStateException` with `Code = tenant-illegal-transition`); `RelocateAsync` of an `Active` tenant and of a server outside `AllowedServers` raises `tenant-location-refused`; membership list and TVP reconciliation (upsert plus per-tenant delete); `tellma_app` role and grants recomputed from the model and covering every schema but `dbo` and every sequence, with `SELECT` alone on `dbo.__TellmaSchema` and no DML on the catalog's history, in the catalog as in a tenant database; the catalog's role exists before its first migration creates `TenantMembershipList`; session store CRUD (the handle computed at creation, carried by the retrieved ticket and output by the termination deletes; a renewal carrying an older `TokensVersion` writes nothing); refresh CAS with two concurrent refreshers (exactly one redeems); sweep deletes only rows expired for a day; `ITenantScopeFactory` against each state, with and without `allowNonActive` (`ReadOnly` opens without it; `Provisioning` and `Frozen` open only with it and only for `Kind = System`), starting no activity of its own. `migrate` reports a tenant whose database lacks its fingerprint as `ahead` and runs no step on it; it migrates a `Suspended` tenant's schema and reports `suspended-steps-deferred`; it reports a non-seed `Provisioning` row as `provisioning` and leaves it untouched. |
+| `test/core/Tellma.Core.Tests` | unit | The graph gate (aggregation of every problem, cycles, unknown item types, `Fix` text, duplicate names, double options binding, two unrelated features registering one service, a nested feature joining the graph); topological override of a pack service by a dependent feature; registry snapshot semantics with `FakeTimeProvider` (unchanged version → no reload; changed → reload; `!=` on an older GUID; single flight; listener calls only for changed descriptors; staleness bound → `catalog-unavailable`; past it, the last-known entry answering a lease renewal alone, within its own bound, for an `Active` or `ReadOnly` tenant at an unchanged location); connection composition (profile precedence, `Application Name`, refusal of `;`/`=`, never logged) and every profile rule; a row whose server is outside `AllowedServers` left out of the snapshot; `ITenantConnectionProvider` throwing in a `Tenantless` scope; the database-creation statement on SQL Server and on Azure SQL Database, with and without `CreateDatabaseOptions` (§6.7); the collation pin over the catalog migrations; `CatalogMigrations.Latest` equals the last migration in `Tellma.Core.Migrator` (§3.4); `migrate` under `Tellma:Identity:Mode = InProc` without `migrateIdentityStore` exits 1 naming `Tellma.Identity.Migrations`; the migrator's host registers no `JobWorker` and runs its command after the startup gate; `emit-client-assets` runs no check with `RequiresInfrastructure` and exits 3 on a composition-only check's problem; the state-transition table including the illegal ones; `RequestContext` immutability, `Tenantless`, `RequireTenant`, snapshot round trip; the holder is set exactly by the two writers; `TenantSandboxContext` throws unbound; `taxonomy.json` consistency; `TellmaComposition.Validate` host-free; `ITellmaLinks` for a stack with `Details`, a stack without it, an unknown resource and a null target; `TenantLanding.SingleLiveTenant` over every row of `launch-landing-vectors.json`, whose rows count a `ReadOnly` and a `Frozen` tenant and skip a `Suspended` and a `Provisioning` one. |
+| `test/core/Tellma.Core.IntegrationTests` | `Category=Integration` | `migrate` creates a missing catalog in `Latin1_General_100_CI_AS` with `is_read_committed_snapshot_on = 1` and refuses an existing one created with another collation (§6.7); catalog migrations apply from empty and are idempotent; registration and state transitions bump `CatalogState.Version`; concurrent transitions (one wins, the other raises `TenantStateException` with `Code = tenant-illegal-transition`); `RelocateAsync` of an `Active` tenant and of a server outside `AllowedServers` raises `tenant-location-refused`; membership list and TVP reconciliation (upsert plus per-tenant delete, both sparing a hint written since the tenant's users were read); renaming a missing tenant raises 50404 and bumps no version; `tellma_app` role and grants recomputed from the model and covering every schema but `dbo` and every sequence, with `SELECT` alone on `dbo.__TellmaSchema` and no DML on the catalog's history, in the catalog as in a tenant database; the catalog's role exists before its first migration creates `TenantMembershipList`; session store CRUD (the handle computed at creation, carried by the retrieved ticket and output by the termination deletes; a renewal carrying an older `TokensVersion` writes nothing); refresh CAS with two concurrent refreshers (exactly one redeems); sweep deletes only rows expired for a day; `ITenantScopeFactory` against each state, with and without `allowNonActive` (`ReadOnly` opens without it; `Provisioning` and `Frozen` open only with it and only for `Kind = System`), starting no activity of its own. `migrate` reports a tenant whose database lacks its fingerprint as `ahead` and runs no step on it; it migrates a `Suspended` tenant's schema and reports `suspended-steps-deferred`; it reports a non-seed `Provisioning` row as `provisioning` and leaves it untouched. `migrate` and `provision` refuse a database whose history diverged from the build, before applying anything, naming both sides, and leave one that is ahead with nothing pending alone (§6.1). `migrate` records no `core.bootstrap-administrator`; `provision --tenant N --admin-email …` on an `Active` tenant runs that step alone. |
 | `test/core/Tellma.Core.AspNetCore.Tests` | unit (`WebApplicationFactory`, fake authentication) | The host's routing, security, sessions and surfaces; the list below the table. |
 | `distributions/acme/test/Tellma.Distro.Acme.Web.Tests` | unit | Composition parity (the web host and the migrator build byte-identical models); `emit-client-assets` exits 0 with no database reachable; the audit passes for every mapped endpoint; one-way dependency (no `src/` project references `distributions/`); the Web project's references reach no `Tellma.Identity.Migrations`; no secrets in tracked configuration; `Program.cs` contains exactly the three platform calls; the collation pin over Acme's tenant migrations. |
 | `distributions/acme/test/Tellma.Distro.Acme.IntegrationTests` | `Category=Integration` | `migrate` then `provision` against the tier's SQL Server from an empty server; the seed tenants exist and are `Active`; after `migrate` seeds tenants 1 and 2, `provision --name … --category Live` allocates 1000, and `provision --tenant 1000 --name …` is refused with `tenant-registration-refused`; the catalog and every tenant database report `Latin1_General_100_CI_AS`; `provision` naming an existing database in another collation fails without migrating it; `dbo.__TellmaProvisioning` records the platform steps with their versions and a bumped step re-runs; full sign-in through the in-proc engine (reusing the identity suite's OIDC flow client); `migrate` applies the identity engine's migrations to `idsvr`, and a second run applies none; a web host whose `idsvr` lacks the engine's last migration fails startup naming the `migrate` command; the first tenant request binds `UserId`; a suspension takes effect on the next request and within one refresh on a second host; back-channel logout end to end; a refresh rejection ends the session; readiness before and after catalog availability (standalone identity mode); `Frozen`: a read succeeds and a mutation is `403 tenant-frozen` against a database set `READ_ONLY`; `ReadOnly`: a read stamps activity, a mutation is `403 tenant-read-only`, an `AllowWhenReadOnly` action and a `RunsWhenReadOnly` job succeed, and `migrate` with a changed provisioning step on a `ReadOnly` tenant applies the step. |
@@ -2441,16 +2547,19 @@ empty, on every pull request until the UI specs ship.
 
 - **Routing and hosting.** The tenant verdict matrix (unknown, retired, provisioning, suspended,
   read-only, frozen, active × read, write, write allowed when read-only × anonymous, member,
-  non-member), with a non-member receiving the state's refusal on a suspended, frozen or read-only
-  tenant and `404` where the state serves, and the same verdicts on the `Hub` group's negotiate,
-  given by the tenant middleware; in-proc, `connect/authorize`, `connect/token` and
-  `connect/endsession` reachable without a session cookie, and a signed-in user's form post to the
-  engine's sign-in page not refused by CSRF; every endpoint-audit violation named by route and
+  non-member), with a non-member receiving `404` in every state, stamping no activity, whether the
+  connection came from the cache or not; a membership check that fails answering without the tenant's
+  state; the route, user and tenant permits untouched by a non-member; the same verdicts on the `Hub`
+  group's negotiate, given by the tenant middleware; in-proc, `connect/authorize`, `connect/token` and
+  `connect/endsession` reachable without a session cookie, a signed-in user's form post to the
+  engine's sign-in page not refused by CSRF, and an API request that carries the engine's cookie reading
+  no identity registry; every endpoint-audit violation named by route and
   method, the SPA route words among them; spec 0024 §6's hosting rules (cache headers by hashed
   name, the navigation-only fallback, `route-not-found`, the metadata chunks served anonymously).
 - **Security.** The CSRF matrix (each rule, each exemption, `AcceptsBinaryMetadata`, `415`); scheme
   isolation (a cookie on a bearer route fails, a bearer on the web route fails); `SessionHandle`
-  bound on the cookie scheme and null on the bearer schemes; the step-up challenge shape;
+  bound on the cookie scheme and null on the bearer schemes; the step-up challenge shape, and a session
+  at `aal3` passing an `aal2` bar; a version of 129 characters in `Tellma-Client` refused;
   `PrincipalKind` derivation.
 - **Sessions.** Back-channel token vectors (bad `iss`, bad `aud`, wrong `typ`, missing `events`,
   `nonce` present, expired, `sub`-only, replay → `200` no-op) and the listener receiving handles,
@@ -2466,8 +2575,8 @@ empty, on every pull request until the UI specs ship.
   only, matching `adminVersions`; the tenant POST answering `501` with no row registered under
   `NotConfiguredProvisioningTrigger`; `host.data-protection` failing outside Development with no
   persistent key repository; health before and after the first snapshot; the PRM document shape;
-  `SessionSweepService` and `MembershipReconcileService` fire on their intervals, the latter only on
-  the lock holder.
+  `SessionSweepService` and `MembershipReconcileService` fire on their intervals, and a
+  reconciliation that would overlap another skips.
 
 **The collation pin.** A test that needs no database runs over one migrations assembly and its
 model. It asserts:
@@ -2676,7 +2785,7 @@ The load-bearing decisions, where not already evident above:
    today's postings). Flips only with a spec 0008 amendment.
 4. **Refresh interval** (§3.4): 15 s, versus 60 s (a quarter of the probes; a one-minute suspension
    latency) or 5 s. Flips with measured probe cost against hundreds of instances.
-5. **Membership self-heal** (§3.8): a daily leader-elected reconciliation timer beside the
+5. **Membership self-heal** (§3.8): a daily reconciliation timer on every instance beside the
    post-commit writes, versus the connect step also upserting the hint at most once per 24 h per
    (subject, tenant) — faster repair, at the cost of a catalog write on the hot path. Flips if a
    day of staleness after a failed post-commit write proves too long.

@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -78,14 +76,17 @@ documentation comments, bodies and cancellation tokens are omitted.
 | | Shortcuts (§4) | `TmShortcuts`, `TmShortcut`, `TM_RESERVED_SHORTCUTS`, `TM_BROWSER_KEYS` |
 | | Shell seams (§5.1, §7.2, §7.5) | `TmShell`, `TmShellSlot`, `TmShellMain`, `TM_SHELL_LAYOUT` |
 | | Pins keys (§8.2) | `TmPinsDoc`, `TmPinItem`, `TmPin`, `TmPinFolder`, `tmPinsKey`, `tmPinnedBarVisibleKey` |
-| | Launcher seam (§9.4, §9.6) | `TM_LAUNCHER_PROVIDERS`, `TmLauncherProvider`, `TmLauncherItem`, `TmLauncherSearchContext`, `tmSearchNormalize` |
-| `@tellma/core/shell` | Components and services | `TmTenantlessShell`, `TmTenantPicker`, `TmSignedOutPage`, `TmTenantShell`, `TmAppBar`, `TmPinnedBar`, `TmPins`, `TmLauncher`, `TmSessionMenu` |
-| | Deferred chunks | the launcher panel; the About, Shortcuts and Manage pins dialogs |
+| | Launcher seam (§9.4, §9.6) | `TM_LAUNCHER_PROVIDERS`, `TmLauncherProvider`, `TmLauncherItem`, `TmLauncherSearchContext` |
+| `@tellma/core/search-normalize` | Matching (§9.4) | `tmSearchNormalize` |
+| `@tellma/core/shell` | Components and services | `TmTenantShell`, `TmAppBar`, `TmPinnedBar`, `TmPins`, `TmLauncher`, `TmSessionMenu` |
+| | A lazy chunk of the tenantless pages | `TmTenantlessShell`, `TmTenantPicker`, `TmSignedOutPage`, exported as types only |
+| | Deferred chunks | the launcher panel, its icons, its Menu sheet and its provider runs; the session menu's panels; the pin popover; the About, Shortcuts and Manage pins dialogs |
 | `@tellma/core-testing` | Harnesses | `TmTenantShellHarness`, `TmLauncherHarness`, `TmPinnedBarHarness`, `TmSessionMenuHarness`, `TmTenantPickerHarness`, `tmTestShellSlot()` |
 
 - **Loading.** Spec 0024's route table loads both shells with `loadComponent: () =>
   import('@tellma/core/shell')`. `tellma-client build` adds `modulepreload` links for `/shell` and
-  `/attention` (spec 0024 §2.6, §9.2).
+  `/attention` (spec 0024 §2.6, §9.2). The tenantless pages' chunk is fetched in parallel with
+  `/shell`, so a tenant launch never downloads it.
 - **Imports.** `/shell` imports the primary and `/attention`, and reaches `/support` (the
   Diagnostics tab) only through `import()`.
 - **In-app links.** Every in-app anchor the shell renders uses `[routerLink]`: Connect, the
@@ -96,9 +97,13 @@ documentation comments, bodies and cancellation tokens are omitted.
 - **Why some members sit in the primary.** Features provide `TM_LAUNCHER_PROVIDERS` without
   importing `/shell`. Spec 0024 calls `TmShellMain`, and spec 0035 calls `TmShell`. My settings, in
   `/admin`, reads and writes `tmPinnedBarVisibleKey` (spec 0032 §8.4). Specs 0029 §11.3 and 0034
-  §11 reuse `tmSearchNormalize`.
-- **Budgets (gzip).** `/shell` eager code 16 KB; the launcher panel 6 KB; the dialogs 6 KB; this
-  spec's share of the primary 5 KB.
+  §11 reuse `tmSearchNormalize`, which has an entry point of its own so that none of them loads the
+  shell.
+- **Budgets (gzip).** `/shell` eager code 20.5 KB; this spec's share of the primary 4.90 KB (spec
+  0024 §12). Each deferred chunk has its own:
+  - the launcher panel 10.5 KB; its icons 2 KB; the Menu sheet 1.5 KB, loaded once the viewport is
+    below `sm`; the provider runs 1 KB, loaded only when a provider is registered;
+  - the About dialog 4 KB, the Shortcuts dialog 2.5 KB and the Manage pins dialog 6.5 KB.
 - **Folders.** `client/projects/core/tellma-core/src/nav/` (primary); `…/tellma-core/shell/` with
   `frame/`, `tenantless/`, `app-bar/`, `pins/`, `launcher/`, `session/` and `dialogs/`.
 
@@ -333,7 +338,9 @@ inject(TmShortcuts).register({ id: 'acme.credit-review.approve-next', keys: 'Mod
 3. **Match** with `tmKeysMatch` (spec 0023 §3.2). It compares physical keys on Arabic layouts and
    under Option.
 4. **Editable targets** are `input`, `textarea`, `select`, `[contenteditable]` and a grid whose cell
-   editor is open. In one of them, a shortcut runs only with `inFields`, and these rules apply:
+   editor is open. An `input` that types nothing is not one: `checkbox`, `radio`, `button`, `submit`,
+   `reset`, `image`, `file`, `range`, `color` and `hidden`. In an editable target, a shortcut runs
+   only with `inFields`, and these rules apply:
    - **Option-typed characters.** On an Apple platform, when Option held without ⌘ or Ctrl types a
      character other than the binding's own key, such as `∏` from Option+Shift+P, the shortcut
      never runs.
@@ -361,17 +368,20 @@ registry refuses every combination outside these families. Appendix A holds the 
 
 - **Page keys in use.** `Mod+S` saves a details page and prevents the browser's "Save page" (spec
   0031 §8). `Alt+PageUp` and `Alt+PageDown` step through records (spec 0031 §12.2). `Escape` exits
-  a presenting dashboard (spec 0035 §12.4), which alone may register it. The bubble phase and
+  a presenting dashboard (spec 0035 §12.4). The registry admits it for the id
+  `dashboard.exit-presentation` alone. The bubble phase and
   §4.2's steps 2 and 5 give it to a focused component, an Escape dismissal (spec 0010 §D.1) or a
   modal first, so it exits only when nothing else would take it.
 - **Refused registrations.** The registry refuses:
   - keys outside the caller's family: a `tm.` id not in Appendix A, or any other id outside the
     page family;
-  - a `TM_GRID_KEYS` entry with a modifier (spec 0010 §C.12);
+  - a `TM_GRID_KEYS` entry with a modifier (spec 0010 §C.12), except `Mod+Enter`;
   - a `TM_BROWSER_KEYS` entry;
   - a combination that is already live.
+- **`Mod` on both platforms.** Two combinations conflict when they are the same with `Mod` read as
+  Ctrl or as ⌘, whatever machine the app runs on, so a conflict never shows on one platform alone.
 - **On refusal,** development throws `TmShortcutConflictError`. Production drops the later
-  registration and emits `tm.shortcut.conflict { id }`.
+  registration and emits `tm.shortcut.conflict { id, reason }`.
 - **Why a modifier.** WCAG 2.1.4 forbids single-character shortcuts without an off switch. `F2` and
   `Escape` are not character keys, and a focused component wins them (§4.2).
 - **Labels.** `tm-kbd` and `tmFormatKeys` render "Ctrl K" on Windows and Linux and "⌘ K" on Apple
@@ -390,10 +400,10 @@ chrome height once, as `--tm-shell-top`, so no page computes it.
 | App bar | 40 px | always |
 | Banner row | 32 px | while `TmBanners.visible()` (spec 0028 §9.1) |
 | Pinned bar | 32 px | in the tenant shell, unless the user hides it (§8.11) |
-| `main` | the rest | always; `overflow: auto`, `scrollbar-gutter: stable` |
+| `main` | the rest | always; `overflow: auto`, with no reserved gutter, since each page scrolls its own band or grid |
 
 ```css
-/* @tellma/core/shell, frame.css: both shells */
+/* @tellma/core/styles.css, global: the variables hold before any shell renders */
 .tm-shell { display: grid; block-size: 100dvh;
   grid-template-rows: var(--tm-app-bar-height) var(--tm-banner-height) var(--tm-pinned-bar-height) minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr) var(--tm-aside-width); }
@@ -434,7 +444,9 @@ Both shells render, in this order:
    on focus and focuses `main` (WCAG 2.4.1).
 2. **`header`,** holding the app bar, `<tm-banner-host />` (spec 0028 §9.4) and, in the tenant
    shell, `nav aria-label="Pinned pages"`.
-3. **`main#tm-main`** with `tabindex="-1"`.
+3. **`main#tm-main`** with `tabindex="-1"`. While it scrolls and holds nothing focusable, it is a tab
+   stop, so a keyboard can scroll it (WCAG 2.1.1), with its focus ring inside its edge. The details
+   band follows the same rule (spec 0031 §5).
 4. **The empty, hidden `aside`.**
 
 - **One `main`, one `header`, no nested landmarks.** An immersive shell (§5.1) renders no
@@ -445,8 +457,9 @@ Both shells render, in this order:
 | Event | Focus goes to |
 |---|---|
 | A route path change, including a launcher choice | the page title (spec 0024 §4.4) |
-| The launcher opened by a click, by focus on the field, or by `Mod+K` | the launcher input; below `md`, the Menu icon focuses Close instead (§9.1) |
+| The launcher opened by a click, by focus on the field, or by `Mod+K` | the launcher input; below `sm`, the Menu icon focuses Close instead (§9.1) |
 | The launcher closed by Escape or an outside click | the element that had focus when `Mod+K` opened it, else the trigger |
+| A launcher choice, before it navigates | out of the search field, to the control that opened the launcher, else the Menu button; so a page's leave question gives focus back there and never reopens the launcher |
 | A menu, popover or dialog closed | its trigger (spec 0005, spec 0010 §C.10) |
 | A pin removed from the bar | the next pin, else the previous, else the pin control |
 | A banner appears | nowhere; spec 0028 announces it |
@@ -464,7 +477,7 @@ memberships, with names in every tenant language. The signed-out page calls no A
 
 ### 6.1 The tenantless app bar
 
-| Item, inline start to end | Content | Below `md` |
+| Item, inline start to end | Content | Below `sm` |
 |---|---|---|
 | Wordmark | `brand/wordmark-on-dark.svg`, 14 px tall, `alt` = `{displayName}`; a link to `/` | the 18 px mark, `mark-on-dark.svg` |
 | Language | a menu button with the active language's native name ("English", "العربية"); radio items of `TmLocalization.languages()`; absent with one language | the `globe` icon; the name joins its accessible name |
@@ -485,8 +498,8 @@ memberships, with names in every tenant language. The signed-out page calls no A
 A row is one `li` of a `ul`, with these parts:
 
 - **Name,** bold, `dir="auto"`, in the active language. The picker finds the active language's
-  position in the tenant's `languages`, by language subtag, and shows `name`, `name2` or `name3` at
-  that position. Without a match it shows `name`.
+  position in the tenant's `languages`, by language subtag, and shows `name1`, `name2` or `name3` at
+  that position. Without a match, or when that slot is empty, it shows `name1`.
 - **Second line:** the other non-empty names, each in a `span` with its own `lang`, joined by " · ",
   then "Tenant {id}".
 - **Badges** (`tm-badge`), with their tone: Last used (neutral; `boot.lastTenantId`, spec 0025
@@ -499,7 +512,7 @@ A row is one `li` of a `ul`, with these parts:
 - **Connect, unavailable:** a disabled button described by its reason: "Suspended. Contact your
   administrator.", "This tenant is being set up." or "Your access to this tenant was removed."
 
-**Example —** tenant 1 has `languages` `en`, `ar`, `name` "Acme" and `name2` "أكمي". In Arabic its
+**Example —** tenant 1 has `languages` `en`, `ar`, `name1` "Acme" and `name2` "أكمي". In Arabic its
 row shows "أكمي" in bold, then "Acme · Tenant 1". In English it shows "Acme", then "أكمي · Tenant 1".
 
 - **Order.** Live tenants come first, sorted by name (`Intl.Collator`). Each is followed by its own
@@ -544,14 +557,16 @@ The picker's states:
 ## 7. The tenant shell and its app bar
 
 The app bar is one 40 px ink row in both themes. Its items collapse by breakpoint in a fixed order,
-and every item has a fixed box, so nothing moves when counts, names or states change.
+and every item but the session button has a fixed box, so nothing moves when counts or states
+change. The session button sizes to its names, up to 260 px. It may resize once, when the synced
+identity lands on a cold launch, and its inline end never moves.
 
 ### 7.1 Composition by breakpoint
 
 Items run from inline start to end. Icon buttons are 30 × 30 px. Gaps are 8 px, or 6 px below
-`md`.
+`sm`. The tenantless app bar (§6.1) changes at `sm` too.
 
-| Item | `xs`–`sm` (< 768) | `md` (768–991) | `lg` (992–1199) | `xl` (1200–1439) | `xxl` (≥ 1440) |
+| Item | `xs` (< 576) | `sm` (576–767) | `md` (768–991) | `lg`–`xl` (992–1439) | `xxl` (≥ 1440) |
 |---|---|---|---|---|---|
 | Wordmark, a link to `/{t}` | the 18 px mark | the 14 px wordmark | wordmark | wordmark | wordmark |
 | Menu | icon button | grouped: "Menu" + icon | grouped | grouped | grouped |
@@ -564,8 +579,20 @@ Items run from inline start to end. Icon buttons are 30 × 30 px. Gaps are 8 px,
 | Markers | 24 px icon circles | chips | chips | chips | chips |
 | Session button | avatar | avatar + tenant name | same | avatar + user name · tenant name | same |
 
+- **The ink palette** is the same in both themes, whatever the page's.
 - **The grouped control** joins Menu and search in one bordered box: 30 px, radius 6, fill
-  `rgba(255,255,255,.07)`, hairline `.12`. Focus inside lifts the fill to `.10` and rings the group.
+  `rgba(255,255,255,.07)`, hairline `.12`. Its text is 12 px and its icons 14 px; the `xs` search
+  icon is 16 px. The keycap uses the platform's keycap tokens (spec 0010 §B). Focus inside lifts the
+  fill to `.10`, turns the hairline teal and adds a halo, as on every field; in forced colours the
+  outline is `Highlight`.
+- **Pointer targets.** Every app-bar control's target spans the bar's full height. The wordmark and
+  the session button carry the same padding at their outer edges, plus the safe-area inset.
+- **Keyboard rings** follow `--focus-ring` (spec 0023 §2.1): a 2 px teal ring with a 2 px gap in the
+  surface's colour. On the ink bars the gap is ink and the ring teal-400, through
+  `--tm-app-bar-focus-ring` and `--tm-pinned-bar-focus-color`. Items that fill their row or are
+  clipped draw the ring inside their edge: the wordmark, the session button, the pinned chips, the
+  home page's rows, menu rows and the Manage pins disclosure. Every ring keeps a transparent real
+  outline for forced colours.
 - **Wordmark and mark** are spec 0024 §7.6's brand files, in a link named "{displayName} home".
   The wordmark never mirrors.
 - **Media queries** use spec 0010 §B.1's values.
@@ -626,21 +653,21 @@ appBar: [{ id: 'acme-approvals', icon: 'stamp', labelKey: 'Acme_Approvals',
   user's initials take the same tone here as in every list of the tenant.
 - **The button's accessible name** is "Account: {user name}, {tenant name}", plus ", sandbox",
   ", read-only" or ", under maintenance".
-- **The user name** is `me.user`'s name in the active content slot (spec 0024 §7.1), else `name`.
+- **The user name** is `me.user`'s name in the active content slot (spec 0024 §7.1), else `name1`.
   On a cold launch it is the profile cookie's `name`.
 - **The tenant name** is `settings.names` (spec 0013 §5.6's `Names`) at the content slot, else the
   first. On a cold launch it is a 96 px `tm-skeleton` line.
 
 Markers come from `TmLaunchCache.docs.tenant` (spec 0025 §3.1):
 
-| Marker | Shows when | Chip (≥ `md`) | Its popover (280 px) |
+| Marker | Shows when | Chip (≥ `sm`) | Its popover (280 px) |
 |---|---|---|---|
 | Sandbox | `category` is `Sandbox` | `flask-conical` + "Sandbox", accent tint | "You're in a sandbox. Changes here don't affect live data." and "Open {live name}", a link to `TmUrls.forTenant(liveTenantId).home()`, when that tenant is in the user's list |
 | Read-only | `state` is `ReadOnly` | `eye` + "Read-only", warning tint | "{tenant} is read-only. You can view data but not change it. Contact your administrator." |
 | Maintenance | `state` is `Frozen` | `wrench` + "Maintenance", warning tint | "{tenant} is under maintenance. You can view data but not change it until it ends." |
 
-- **Each marker** is a `button` with `aria-haspopup="dialog"`. From `md` up it is a 20 px pill;
-  below `md` it is a 24 px icon circle named by its label.
+- **Each marker** is a `button` with `aria-haspopup="dialog"`. From `sm` up it is a 20 px pill;
+  below `sm` it is a 24 px icon circle named by its label.
 - **Placement.** Sandbox and one state marker may show together, beside the session button, never
   inside it.
 - **For a live, active tenant** no marker shows, and the markers take no width.
@@ -679,16 +706,17 @@ click away. The shell owns the pin control, so no page writes pinning code.
 ### 8.1 Anatomy
 
 ```text
-≥ md:  [Sales invoices] [Customers]̲ [Trial balance] │ [Month end ▾] [··· More]          [📌] [⚙]
+≥ md:  [Sales invoices] [Customers]̲ [Trial balance] [Month end ▾] [··· More]            [📌] [⚙]
 < md:  (Customers) (Sales invoices) (···)                                             [📌] [⚙]
 ```
 
 - **Row.** 32 px, `--ink-800`, `padding-inline` 8, a hairline top border.
-- **Pin chip** (from `md` up). 24 px, `padding-inline` 9, radius 6, 12 px `#C6D4D8` text, hover
-  fill `.08`. The label truncates at 120 px, with a tooltip.
-- **Current page's chip.** Full height, weight 500, teal-300, with a 2 px block-end bar and
+- **Pin chip** (from `md` up). It fills the bar's height, with `padding-inline` 9, 12 px `#C6D4D8`
+  text and hover fill `.08`. The label truncates at 120 px, with a tooltip.
+- **Current page's chip.** Weight 500, teal-300, with a 2 px block-end bar and
   `aria-current="page"`.
-- **Folder chip:** its name and `chevron-down`, a menu button (§8.8), after a 1 × 16 px separator.
+- **Folder chip:** its name and `chevron-down`, a menu button (§8.8). No separator sets folders
+  apart from pins.
 - **More** (`ellipsis` + "More") shows when items overflow (§8.7).
 - **Pin control** near the inline end: a 24 px `pin`, filled on a pinned page. It is named "Pin this
   page" or "Edit pin", with `aria-keyshortcuts` `Alt+Shift+P`. While the tenant is `Frozen` (spec
@@ -767,9 +795,11 @@ declare const tmPinnedBarVisibleKey: TmPreferenceKey<boolean>; // 'nav.pinnedBar
   - a page or a coded report: the match's `securable` (spec 0024 §9.4);
   - a `core` URL: its core entry's `requires`.
 - **Stored reports and dashboards** count as `ok`. Their page reports a refusal.
-- **Label.** A chip shows the pin's `label`. Without one, a URL without a query shows the label of
-  the entry `TmNavigation.byHref` finds, in the active language. Otherwise the chip shows `title`.
-  Chips show no icons.
+- **Label.** A chip shows the pin's `label`. Without one, a URL without a query shows the name that
+  `ɵtmPageNames` (`@tellma/core/page-names`) gives in the active language: the label of the entry
+  `TmNavigation.byHref` finds, else the home page's title, else a settings category's name.
+  Otherwise, and for a page that a feature names itself, the chip shows `title`. Chips show no
+  icons.
 - **Current pin.** It is the pin whose path, query and `#d=` equal the routed URL's, minus `page`.
   Failing that, it is the pin with the same path and no query. At most one chip is current.
 
@@ -810,8 +840,8 @@ declare class TmPins {                                     // @tellma/core/shell
 1. The user clicks the pin control, or presses `Alt+Shift+P`, on an unpinned page.
 2. `TmPins.pinCurrent()` appends the pin; the bar renders it and the control fills in the click's
    frame.
-3. Once that render's fit (§8.7) shows the new chip, a `tm-popover` of size `sm`, titled "Pinned",
-   opens on the control. It holds:
+3. After that render's fit (§8.7), a `tm-popover` of size `sm`, titled "Pinned", opens on the
+   control. It holds:
    - a name field, pre-filled and selected;
    - a folder select: "No folder", the folders, and "New folder…", which reveals a name field;
    - Remove and Done.
@@ -820,9 +850,9 @@ declare class TmPins {                                     // @tellma/core/shell
 
 - **On a pinned page** the control opens the same popover, titled "Edit pin". `Alt+Shift+P`
   instead unpins at once and announces "Unpinned {label}".
-- **When the new chip is not visible** (the bar is hidden, or the fit puts the pin in More), no popover
-  opens. Instead of announcing, the shell shows the toast "Pinned {label}." once (spec 0028 §8.1),
-  and the toast host announces it.
+- **When the new chip goes into More,** the popover still opens, on the pin control.
+- **While the bar is hidden,** the control is too, so no popover opens. Instead of announcing, the
+  shell shows the toast "Pinned {label}." once (spec 0028 §8.1), and the toast host announces it.
 
 ### 8.6 Keyboard and ARIA
 
@@ -842,8 +872,8 @@ collapse (spec 0023 §2, §4.3), the fit is recomputed on resize and when the it
 hover, focus or, from `md` up, the current page, so a chip never moves under the pointer.
 
 - **Items** are top-level pins and folders, in stored order. They fill the space from the bar's
-  inline start to the pin control, each taking its width in the hidden row, the bar's spacing and a
-  folder's separator included. When any item overflows, More's width is reserved first.
+  inline start to the pin control, each taking its width in the hidden row, the bar's spacing
+  included. When any item overflows, More's width is reserved first.
 - **Widths.** A hidden, out-of-flow, `aria-hidden` row renders every item as the bar shows it, in
   its current state (§8.12's `lock` included) and at the current chip's weight, so becoming current
   never widens a chip; below `md` it renders pills. Its widths are cached per item and re-read when
@@ -875,8 +905,11 @@ hover, focus or, from `md` up, the current page, so a chip never moves under the
 ### 8.9 Drag to reorder
 
 - **Sources.** Pins and folders in the bar are `tmDragSource`s of kind `tm.pin` (spec 0023 §8.3).
-- **Feedback.** A 2 px accent line marks the insertion point. Hovering a folder chip for 500 ms
-  opens it, so a pin can drop inside.
+- **Targets.** The gaps between chips are insertion targets. The free track after the last chip
+  appends to the whole list, after the pins hidden in More. A target accepts on `dragenter` as well
+  as on `dragover`.
+- **Feedback.** A 2 px accent line marks the insertion point, and clears outside the track, on
+  cancel and after a drop. Hovering a folder chip for 500 ms opens it, so a pin can drop inside.
 - **Drop.** A drop calls `TmPins.move`.
 - **The non-drag path** (WCAG 2.5.7) is the Manage pins dialog and the popover's folder select.
 
@@ -889,6 +922,11 @@ hover, focus or, from `md` up, the current page, so a chip never moves under the
   keys. A folder row expands to its own `tm-reorder-list` that `accepts` `tm.pin`.
 - **Each row:** an icon (the entry's, else the route kind's), the label (`dir="auto"`), Rename (an
   inline field), a "Move to" menu and Remove. Revoked rows show a lock and "No access".
+- **Alignment.** Folder rows line up with pin rows. The disclosure takes the pin icon's place, a
+  chevron that points in the reading direction while the folder is collapsed, and the drag handle is
+  level with its row. A row with no "Move to" keeps its empty slot, so Rename and Remove stay in
+  their columns. A label keeps its own direction and aligns with the app's.
+- **Naming.** A new folder, or a rename, scrolls into view with its field selected.
 - **Footer:** New folder, Cancel and Save, under a `tm-switch` "Show the pinned bar". The switch
   applies at once.
 - **Save and Cancel.** The dialog edits a copy. Save calls `TmPins.replace(copy)`, overwriting any
@@ -921,16 +959,16 @@ launcher never waits on the network for pages, never navigates on its own, and k
 
 | Width | Opened from | Surface | Its input |
 |---|---|---|---|
-| ≥ `lg` | the Menu button, the app-bar field (focus or click), `Mod+K` | an overlay panel below the shell rows, full width | the app-bar field |
-| `md` | the Menu button, the search icon, `Mod+K` | the same overlay panel | a field at the top of the panel |
-| < `md` | the Menu icon, the search icon, `Mod+K` | a `TmModal` of size `lg`, full screen below `sm`, labelled "Menu" | a 44 px field in its header, beside Close |
+| ≥ `md` | the Menu button, the app-bar field (focus or click), `Mod+K` | an overlay panel below the shell rows, full width | the app-bar field |
+| `sm` | the Menu button, the search icon, `Mod+K` | the same overlay panel | a field at the top of the panel |
+| < `sm` | the Menu icon, the search icon, `Mod+K` | a full-screen `TmModal` labelled "Menu" | a 44 px field in its header, beside Close |
 
 - **The overlay panel** is a `popover="manual"` element at `inset-block-start: var(--tm-shell-top)`,
   inline 0 to 0, with `max-block-size: calc(100dvh - var(--tm-shell-top) - 24px)`. Its body
   scrolls.
 - **The scrim** (`rgba(0,23,34,.34)`) covers only the page, so a pin click still navigates.
-- **Below `md`** the Menu icon focuses Close, so no on-screen keyboard appears. The search icon
-  focuses the field.
+- **Below `sm`** the Menu icon focuses Close, so no on-screen keyboard appears. The search icon
+  focuses the field. Tab moves between the field and Close, since a modal keeps Tab inside it.
 - **Escape.** Opening pushes `tmPushEscapeDismissal` (spec 0010 §D.1).
 
 ### 9.2 State and transitions
@@ -951,7 +989,7 @@ declare class TmLauncher {                    // @tellma/core/shell, root
 | Typing; clearing the text | browse → typed; results update on every keystroke | typed → browse when cleared |
 | Menu click while open | closes | closes |
 | `Mod+K` while open | focuses the input and selects the text | same |
-| Escape, an outside click, Tab | closes; the text stays | same |
+| Escape, an outside click, Tab (in the overlay panel; §9.1 for the modal) | closes; the text stays | same |
 | An option chosen | navigates (§9.5) and closes; the text stays | same |
 | A route change, a tenant switch, a dialog opening | closes; a tenant switch also clears the text | same |
 
@@ -1002,15 +1040,17 @@ Both the query and the terms go through `tmSearchNormalize`.
 - **Match classes.** Matching uses at most five query tokens. A term matches in one of two classes,
   and a candidate's best term decides its class:
   - **prefix** — every token starts a word of the term, in any order ("cust", "inv sal");
-  - **contains** — every token of two or more characters occurs in the term.
-- **Order.** Prefix matches come before contains matches. Within a class come entries first, by
-  section order (search-only entries last), entry order and label. Then come pins, then recent
-  pages by label. At most 50 rows show; the first is active, so Enter opens it.
+  - **contains** — every token occurs in the term. A token of one character never matches this way.
+- **Order.** Prefix matches come before contains matches. Within a class, a candidate matched on a
+  label or a title, in either language, a pin's or a recent page's title included, comes before one
+  matched only on a synonym. Each of those groups lists entries first, by section order (search-only
+  entries last), entry order and label. Then come pins, then recent pages by label. At most 50 rows
+  show; the first is active, so Enter opens it.
 - **Create rows.** A prefix-class entity row with a `createHref` is followed by "{singular label} ·
   Create" (`plus` icon). At most three create rows show per query.
-- **A row** is 28 px: an icon, the label, and a muted description (the section, "Pinned" or
-  "Recently visited"). Prefix-matched words in the label sit in `<mark>`, built as DOM nodes, never
-  through `innerHTML`.
+- **A row** is 28 px: an icon, the label, and secondary text (the section, "Pinned" or "Recently
+  visited") in `--text-secondary`, which passes AA. The matched prefix of each word of the label sits
+  in `<mark>`, built as DOM nodes, never through `innerHTML`.
 - **No row** shows "Nothing matched “{q}”." under the Pages heading.
 
 **Example —** Farah works in Arabic and has the pin "Invoices to chase":
@@ -1019,7 +1059,7 @@ Both the query and the terms go through `tmSearchNormalize`.
 |---|---|
 | `inv` | فواتير المبيعات (Sales invoices: prefix on the English label); فاتورة مبيعات · إنشاء (its create row); Invoices to chase (her pin) |
 | `فوات` | فواتير المبيعات (prefix on the Arabic label); its create row |
-| `voice` | فواتير المبيعات (contains, on the English label) |
+| `voice` | فواتير المبيعات (contains, on the English label); Invoices to chase (contains; pins follow sections) |
 | `زبائن` | العملاء (Customers: prefix on an Arabic synonym); its create row |
 
 ### 9.5 Keyboard and ARIA
@@ -1040,7 +1080,7 @@ Both the query and the terms go through `tmSearchNormalize`.
 | Enter | opens the active option here (`Router.navigateByUrl`); a command option runs | same |
 | Mod+Enter, Shift+Enter | opens it in a new tab (`window.open(href, '_blank', 'noopener')`) | same |
 | Escape | closes, keeping the text | same |
-| Tab | closes | same |
+| Tab | closes the overlay panel; in the modal, moves between the field and Close | same |
 
 - **Pointer.** Hover activates a row. A click navigates, and Ctrl, ⌘ or middle-click open new tabs.
 - **Announcements** are polite, 500 ms after the last keystroke: "{n} pages", "Nothing matched",
@@ -1087,11 +1127,17 @@ under 2 ms for 300 entries. Provider results are not cached in this release.
 
 ### 9.8 Loading
 
-- **The panel and the index** sit in a deferred chunk prefetched at idle, so the first open renders
-  in the click's frame. A user who opens it before the chunk arrives sees a skeleton with the final
-  geometry.
-- **The index** builds on first open (≤ 5 ms for 300 entries). It rebuilds when the registry, the
-  language or the pins change.
+- **The panel's chunk** holds the surface and the page index, so matching over pages is synchronous.
+  It is prefetched at idle and never joins the initial startup, so the first open renders in the
+  click's frame. A user who opens it before the chunk arrives sees a skeleton with the final
+  geometry. The icons load beside it; the Menu sheet and the provider runs are chunks of their own
+  (§1).
+- **The index** is prepared in the browser's idle time once the panel's chunk is in. An open that
+  comes first builds it synchronously. A change of the registry, the language, the pins or the
+  recent pages invalidates it, and the next open rebuilds it.
+- **Budgets.** The index builds in 5 ms for 300 entries, and a query takes 2 ms. Both hold for warm
+  runs, as a median or an upper percentile, never the fastest run. The first, cold build is measured
+  and reported on its own, and has no budget.
 - **Preloading.** Hovering an option, or making it active, calls `TmUrls.preload(href)`.
 
 ## 10. The session menu
@@ -1108,7 +1154,7 @@ holds who and where the user is, the culture and view switches, help about the a
 | 2 | My settings | `user-cog` | link with `action` | — | `/{t}/me` (spec 0032 §8) | always |
 | 3 | Language | `globe` | submenu of radio items with `lang` | the native name | `TmLocalization.setLanguage(code)` | two or more `languages()` |
 | 4 | Calendar | `calendar-days` | submenu of radio items | the calendar's name | `TmLocalization.setCalendar(code)` | two or more `calendars()` |
-| 5 | Theme: System, Light, Dark | — | a group of three radio items, `keepOpen` | — | `TmTheme.set` (spec 0010 §B.2) | always |
+| 5 | Theme | `sun-moon` | submenu of radio items: System, Light, Dark | the current setting | `TmTheme.set` (spec 0010 §B.2) | always |
 | 6 | Keyboard shortcuts | `keyboard` | item, `shortcut: 'Mod+/'` | — | the Shortcuts dialog (§11.2) | always |
 | 7 | About | `info` | item | `TmAppVersion.display` ("1.4.0") | the About dialog (§11.1) | always |
 | 8 | Report a problem | `life-buoy` | item | — | `TmSupport.open()` (spec 0026 §12.1) | always |
@@ -1129,7 +1175,7 @@ holds who and where the user is, the culture and view switches, help about the a
   request is the `users/me/locale` write (§12.1).
 - **No format rows.** Region and digits are edited in My settings' Language & region section (spec
   0024 §7.7, spec 0032 §8): they are set once, not switched like the language.
-- **The theme** is a device setting (spec 0024 §7.6). Choosing one keeps the menu open.
+- **The theme** is a device setting (spec 0024 §7.6). Choosing one closes the menu.
 
 ### 10.2 The tenant card
 
@@ -1179,7 +1225,7 @@ Two tabs (`tm-tab-group`, spec 0005): About and Diagnostics. The About tab, top 
 | Term | Value |
 |---|---|
 | {displayName} | `TmAppVersion.label` ("1.4.0 (3f9c2ab)", spec 0026 §7), with a `tm-copy-button` copying `ui` |
-| Server | `TmAppVersion.server()`, else the cached `distributionVersion` (spec 0011 §5.9), else "—" |
+| Server | `TmAppVersion.server()`, else the cached `distributionVersion` (spec 0011 §5.9), else "–" |
 | Platform | `TmAppVersion.platform` |
 | each feature but `core` | its `TmAppVersion.features[].version`, the term being its key (`gl`, `acme`) |
 
@@ -1194,9 +1240,10 @@ The Diagnostics tab hosts spec 0026 §8.4's `tm-diagnostics`, imported on first 
 
 ### 11.2 Shortcuts
 
-The dialog is titled "Keyboard shortcuts". A `tm-search-field` "Filter shortcuts" filters the rows
-through `tmSearchNormalize`. Each section is a two-column table (description, `tm-kbd` keys) with
-`th` headers. The dialog itself registers no shortcut.
+The dialog is titled "Keyboard shortcuts". A `tm-search-field` "Filter shortcuts" takes focus on
+open and filters the rows through `tmSearchNormalize`. Each section is a table of two equal, fixed
+columns, Description and Keys (`tm-kbd`), with `th` headers. The dialog itself registers no
+shortcut.
 
 1. **General** — the `global` registrations of `TmShortcuts.active`.
 2. **This page** — the `page` registrations at opening, including page actions with a `shortcut`
@@ -1224,7 +1271,8 @@ from `TmLaunchCache.distribution` (spec 0025 §3.1), so legal pages move without
 
 ## 13. Testing
 
-Every automated suite runs on each PR; the manual checks run once per release.
+Every automated suite runs on each PR, except two that run nightly: the launcher's timing benchmark
+and the installed-mode flow. The manual checks run once per release.
 
 - **`TmNavigation`** (unit): §3.2's table; section versus search-only; any-of `requires`;
   `visibleWhen`, with the `distribution` document absent and changing; order bands; `hide` and
@@ -1232,8 +1280,11 @@ Every automated suite runs on each PR; the manual checks run once per release.
   `visibleWhen` included.
 - **Matching** (unit): `tmSearchNormalize` vectors (bidi controls removed and ZWNJ kept, Latin
   diacritics, Arabic letters, tashkeel, tatweel, digits); the "ال" variant; both classes and the
-  order rule; synonyms split on `,` and `،`; create rows; the 50-row cap; a 300-entry benchmark
-  (index ≤ 5 ms, query ≤ 2 ms).
+  order rule; synonyms split on `,` and `،`; create rows; the 50-row cap; deterministic work counts
+  over 300 entries; the index prepared at idle, built by an earlier open, and invalidated by each
+  change §9.8 names.
+- **Matching, timed** (nightly, `@perf`): 300 entries, warm: the index in 5 ms and a query in 2 ms.
+  It reports the cold first build without asserting it.
 - **`TmShortcuts`** (unit): §4.2's steps (bubble phase, `defaultPrevented`, composition, repeat,
   editable targets, Option-typed characters, modals); `Mod+K` and `Mod+/` in a field on an Arabic
   layout run; every refusal of §4.3; labels.
@@ -1262,7 +1313,8 @@ Every automated suite runs on each PR; the manual checks run once per release.
   - menu and dialogs: a language switch (one `me/locale` write, no `client/sync`); About offline;
     About with a newer server (the alert, Reload with the update download blocked, then Reload
     anyway) and with an older one (no alert); About without `Distribution_About` (no description);
-  - installed mode: back and forward (Chromium `--app`).
+  - installed mode: back and forward (Chromium `--app`), on the nightly Windows run and on machines
+    with a display.
 - **Responsive** (e2e): the app bar, pinned bar, launcher and session menu at 390, 576, 768, 992,
   1200 and 1440 px, §7.1 cell by cell.
 - **axe** (e2e): light and dark, LTR and RTL, with the launcher, the session menu, a marker popover,
@@ -1275,7 +1327,8 @@ Every automated suite runs on each PR; the manual checks run once per release.
 ## 14. Definition of done
 
 - **Built and gated.** `/shell` and the primary members pass their API goldens and §1's budgets,
-  which sit within spec 0024 §12's. Every §13 suite passes on Ubuntu and Windows.
+  which sit within spec 0024 §12's. Every §13 suite passes on Ubuntu and Windows, the installed-mode
+  flow on Windows alone.
 - **Instant warm launch.** The chrome renders from the store, the cookie and the bundle. No shell
   code awaits `TmApi`. Pinned by `shell-warm.spec`: no request before the first shell paint.
 - **Instant feedback.** Overlays, a new pin and a theme change appear in the click's frame.
@@ -1308,7 +1361,7 @@ Every automated suite runs on each PR; the manual checks run once per release.
 | `tm.shell.pins-changed` | `op: add \| remove \| move \| rename \| folder \| replace`, `via: control \| shortcut \| popover \| drag \| menu \| dialog`, `count: 0 \| 1-5 \| 6-15 \| 16+` | no |
 | `tm.shell.pinned-bar-toggled` | `visible` | no |
 | `tm.shell.picker-shown` | `count: 0 \| 1 \| 2-6 \| 7+`, `notice` | no |
-| `tm.shortcut.used`; `tm.shortcut.conflict` | `id`, a code constant | yes; no |
+| `tm.shortcut.used`; `tm.shortcut.conflict` | `id`, a code constant; on a conflict, `reason: invalid \| family \| grid \| browser \| live` too | yes; no |
 
 - **The reference distribution.** Acme adds the `sales` section (customers, sales invoices, the
   credit-exposure report), §2's synonyms, and the `credit-review` page under `financials`. Its
@@ -1351,8 +1404,8 @@ Every automated suite runs on each PR; the manual checks run once per release.
     the reserved slots sit between fixed boxes, after the attention icons, so they arrive without
     moving those — (§7.2).
 14. **Markers beside the session button** — a button inside a button is invalid — (§7.4).
-15. **Stock `tm-menu` entries, the theme as radio items** — one menu engine and one Escape stack —
-    (§10).
+15. **Stock `tm-menu` entries, the theme as a submenu of radio items** — one menu engine and one
+    Escape stack — (§10).
 16. **Back and forward in installed mode only, with a counter fallback** — the browser has its own
     buttons elsewhere, and the Navigation API is Baseline only from 2026 — (§7.3).
 17. **"Tenant {id}" as the card's sub-line; no language menu when signed out** — the core has no

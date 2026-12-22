@@ -775,6 +775,14 @@ describe('the role page', () => {
       expect(await list.getLines()).toEqual(["Add a role to a user from the user's page."]);
     });
 
+    it("heads the names with the metadata's own label, in the reader's language", async () => {
+      await start({ language: 'ar' });
+      const rendered = await render();
+      await membersTab(rendered);
+      const headers = [...(rendered.fixture.nativeElement as HTMLElement).querySelectorAll('tm-role-members [role="columnheader"]')];
+      expect(headers.map((header) => header.textContent?.trim()).find((text) => text !== '')).toBe('الاسم');
+    });
+
     it('searches a long list by name, and says when the list is cut at 500', async () => {
       await start();
       const many = Array.from({ length: 500 }, (_, index) => ({ id: 1000 + index, userId: 2000 + index, name: `Member ${String(index).padStart(3, '0')}` }));

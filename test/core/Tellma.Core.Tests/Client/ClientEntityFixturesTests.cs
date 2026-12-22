@@ -22,8 +22,9 @@ namespace Tellma.Core.Tests.Client
     ///     and the declarations the platform alone writes, which core's sources compile against. The
     ///     client's test metadata takes the platform's entities and enums from the test model's
     ///     fixtures, so the suite also checks that the test model writes them as the platform alone
-    ///     does. The general ledger module's own fixture holds what the platform writes for it beside the
-    ///     platform, for the client specs whose center is the module's.
+    ///     does. The general ledger module's own fixture, in its client package's testing entry point, holds
+    ///     what the platform writes for it beside the platform, for the client specs whose center is the
+    ///     module's.
     /// </summary>
     /// <remarks>
     ///     A fixture that no longer matches fails with the difference. After an intended change, run
@@ -100,7 +101,7 @@ namespace Tellma.Core.Tests.Client
             };
 
             Assert.NotEmpty(gl["entities"]!.AsArray());
-            Golden("client/projects/core/tellma-core-testing/fixtures/entity-model/gl-entities.json", gl.ToJsonString(Indented) + "\n");
+            Golden("client/projects/module/tellma-module-gl/testing/fixtures/gl-entities.json", gl.ToJsonString(Indented) + "\n");
         }
 
         [Fact]

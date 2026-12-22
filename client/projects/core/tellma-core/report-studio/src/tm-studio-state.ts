@@ -24,6 +24,7 @@ import {
 import { injectTmDetails } from '@tellma/core/details';
 import type { TmQueryexDraft, TmQueryexParameterInput, TmQxParameter } from '@tellma/core/expression-editor';
 import type { TmPathNode } from '@tellma/core/path-picker';
+import { ɵtmSlotName } from '@tellma/core/private';
 import type { TmReportHost, TmReportOverlay } from '@tellma/core/reports';
 
 import { ɵtmStudioStrings } from './tm-report-studio-strings';
@@ -60,8 +61,6 @@ import type { ɵTmStudioSource } from './tm-studio-rules';
 export interface ɵTmStudioSlot {
   /** The slot, 1 to 3. */
   readonly slot: 1 | 2 | 3;
-  /** The member suffix of its twins: `''`, `'2'` or `'3'`. */
-  readonly suffix: '' | '2' | '3';
   /** The language's symbol, such as `EN`; empty when the tenant has one language. */
   readonly symbol: string;
 }
@@ -264,7 +263,6 @@ export class ɵTmStudioState {
       .filter((slot) => slot <= shape)
       .map((slot) => ({
         slot,
-        suffix: slot === 1 ? '' : (String(slot) as '2' | '3'),
         symbol: shape === 1 ? '' : (languages[slot - 1]?.symbol ?? String(slot)),
       }));
   });
@@ -347,7 +345,7 @@ export class ɵTmStudioState {
   readonly previewTitle: Signal<string> = computed(() => {
     const model = this.details.model();
     const slot = this.#l10n.contentSlot();
-    return textOf(model[slot === 1 ? 'title' : `title${slot}`]) || textOf(model['title']) || this.defaultTitle();
+    return textOf(model[ɵtmSlotName('title', slot)]) || textOf(model[ɵtmSlotName('title', 1)]) || this.defaultTitle();
   });
 
   /** Runs the preview over the document as it stands. */

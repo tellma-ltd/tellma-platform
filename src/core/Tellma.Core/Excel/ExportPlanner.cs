@@ -318,10 +318,13 @@ namespace Tellma.Core.Excel
                 }
             }
 
-            PropertyMetadata? natural = entity.NaturalKey;
+            // A multilingual natural key is its group's first slot, and the group's name keeps every slot's column.
+            string? natural = entity.NaturalKey is PropertyMetadata key && ImportPaths.Slot(entity, key.Name) is (MultilingualGroup keyGroup, 1)
+                ? keyGroup.Name
+                : entity.NaturalKey?.Name;
             foreach (Candidate candidate in candidates)
             {
-                if (kept is null || kept.Contains(candidate) || (natural is not null && candidate.Names.Contains(natural.Name)))
+                if (kept is null || kept.Contains(candidate) || (natural is not null && candidate.Names.Contains(natural)))
                 {
                     columns.Add(candidate.Spec, candidate.Select);
                 }
@@ -412,12 +415,12 @@ namespace Tellma.Core.Excel
                 }
 
                 // The column path is language-relative: the group's name with the slot's language.
-                ExcelColumnSpec spec = new(context.Labels.PropertyLabel(entity.ClrType, twin.Name), TypeOf(twin.ClrType), Scale: null, [group.Primary.Name])
+                ExcelColumnSpec spec = new(context.Labels.PropertyLabel(entity.ClrType, twin.Name), TypeOf(twin.ClrType), Scale: null, [group.Name])
                 {
                     Property = twin,
                     Language = context.TenantLanguages[slot],
                 };
-                yield return new Candidate(spec, twin.Name, new HashSet<string>(StringComparer.Ordinal) { group.Primary.Name, twin.Name });
+                yield return new Candidate(spec, twin.Name, new HashSet<string>(StringComparer.Ordinal) { group.Name, twin.Name });
             }
         }
 
@@ -441,7 +444,7 @@ namespace Tellma.Core.Excel
 
             // --- The key: the requested scalar, else the default reference key ---
             PropertyMetadata key = requested is not null
-                ? target.Properties.FirstOrDefault(property => property.Name == requested && IsKeyable(target, property))
+                ? (ImportPaths.Named(target, requested) is PropertyMetadata named && IsKeyable(target, named) ? named : null)
                     ?? throw Fault($"The reference key '{requested}' at {at} is not a scalar property of {target.Name}.", at, requested)
                 : DefaultReferenceKey(target);
 
@@ -459,7 +462,7 @@ namespace Tellma.Core.Excel
                 }
 
                 language = context.TenantLanguages[slot - 1];
-                keyName = keyGroup.Primary.Name;
+                keyName = keyGroup.Name;
             }
 
             string header = string.Concat(

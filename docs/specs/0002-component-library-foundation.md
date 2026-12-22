@@ -3,9 +3,8 @@
 - **Author:** Ahmad Akra
 - **Date:** 29 June 2026
 
-**Status:** Frozen **historical** record of the design and its reasoning at authoring time. It is not
-updated as the code or its dependencies evolve. The research analysis that preceded it is superseded
-here.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided. The research
+analysis that preceded it is superseded here.
 
 **Departures from the research analysis's locked decisions** (superseded where they conflict):
 - **D12 → no Storybook.** `@storybook/angular` has no Angular 22 support, and running it on
@@ -410,7 +409,8 @@ generates and wires ids, two-path because **`<label for>` only associates with *
 (`tmInput`, `tm-checkbox`'s hidden input) the field renders `<label for>` ↔ `controlId`; a control with a
 non-labelable host implements the optional `setLabelId()` ([§2.1](#21-shared-contracts)) — the field
 passes its label's id, the control binds `aria-labelledby` on the trigger, and the field forwards label
-clicks to `onContainerClick()`/focus so click-to-focus still works. Hint and error ids are fed back via
+clicks to `onContainerClick()`/focus so click-to-focus still works. The hint sits 2 px under its box,
+closer than the label gap, so it reads as its own field's. Hint and error ids are fed back via
 `setDescribedByIds` → the control's `aria-describedby`, and `required` is mirrored. The hint and error are **separate persistent
 elements** (the error element is the persistent `aria-live="polite"` region per [§6](#6-accessibility));
 the display policy toggles their *visibility* (at most one shown — error when invalid-and-displayed, else
@@ -440,6 +440,10 @@ usage.
   via attribute-selector `ng-content` (`[tmPrefix]` / `[tmSuffix]`), not baked into the bare input.
   Example: `<tm-form-field><svg tmPrefix …></svg><input tmInput></tm-form-field>` (icons are inline SVG —
   [§3.5](#35-built-in-glyphs--icons)).
+- **An input inside a labelled group draws the box itself.** A field whose control stands for several (a
+  labelled group) has no box around the group, so a text input inside it would show the browser's default
+  chrome. The class **`tm-input--boxed`** gives such an input the field's own box: the same height,
+  padding, border, focus, invalid, disabled and readonly looks, at the enclosing field's size.
 
 ### 3.3 Checkbox — `tm-checkbox`
 
@@ -607,6 +611,9 @@ rather than restate it.
   `start`/`end` against `Directionality` (see the wiring note above), so the position set is authored once
   and mirrors for free; the RTL spec in the DoD verifies the rendered result under `dir="rtl"` (and closes
   the spike's RTL residual) rather than trusting the mechanism blindly.
+- **The keyboard's ring shows on every active option, the selected one included.** On the selected option
+  the ring takes the place of the selection's marker, over the selected row's tint. Under forced colours it
+  is drawn inside the selected row in the row's own ink, because the fill's colour would hide it.
 - **Keyboard & a11y:** the aria directives supply the combobox/listbox roles +
   `aria-expanded`/`aria-selected`/`aria-activedescendant`, the keyboard model, and typeahead. Because the
   listbox is portaled outside the trigger's subtree, the trigger references it with **`aria-controls`**
@@ -698,6 +705,11 @@ overrides ride `tm.theme`, and runtime `setProperty` writes ride inline. Because
 independent of selector specificity, a distribution/runtime override wins **within whichever scheme is
 active** — in light and dark alike. Component CSS consumes the variables from outside these layers (or a
 later `tm.components` layer) so it never accidentally out-ranks a theme override.
+
+**Links are themed by default.** `styles/tm-link.css`, in `@layer tm.base`, puts every hyperlink on the
+theme: `:where(a:any-link)` takes `--text-link` at medium weight, with an underline on hover only. The
+selector has zero specificity, so a component's own link style (a link drawn as a button, a chip or a menu
+row) always wins, and no link shows the browser's own blue.
 
 **A slice of `TmTokens`** (the most-reused artifact, so concrete here; Phase-1 subset, full lists
 design-in-progress). Primitive ramps → semantic roles via typed refs → the shared `formField` group every
@@ -853,10 +865,14 @@ follow-up rather than foundation-worthy.
   or incomplete pack degrades to English, never to a blank or broken UI.
   **Param interpolation + ICU:** the typed error objects carry their params (`minLength` → the required
   length, `min`/`max` → the bound, etc.); the resolver passes them to the translate call so the string
-  interpolates (`"At least {minLength} characters"`), and **plurals/gender use ICU MessageFormat** via
-  Transloco's MessageFormat plugin (`@jsverse/transloco-messageformat`) — ICU lives in the translation
-  layer, not the resolver. The built-in English preset ships ICU strings for the built-in kinds; other
-  locales' ICU strings arrive with their locale pack.
+  interpolates (`"At least {minLength} characters"`), and **plurals/gender use ICU MessageFormat** — ICU
+  lives in the translation layer, not the resolver. The library's own eval-free interpreter renders the
+  messages, installed as Transloco's transpiler. It is not `@jsverse/transloco-messageformat`, which
+  compiles messages with `new Function`, a call the Content Security Policy refuses. Typed arguments
+  (`{x, number|date|time}`) format through an injectable seam, `TM_UI_ARGUMENT_FORMATTER`: dates and times
+  render as ISO 8601 by default, and an application supplies a formatter that knows its calendar and time
+  zone. The built-in English preset ships ICU strings for the built-in kinds; other locales' ICU strings
+  arrive with their locale pack.
 - **`provideTellmaUi()`** — the umbrella a distribution calls: composes `provideTellmaForms()` + the
   default Transloco-backed `TM_UI_TRANSLATE` + any UI-wide defaults. A distribution on the defaults calls
   it once and writes **zero** other config. (Font preloading is a post-build step, not wired here —
@@ -934,13 +950,13 @@ thing; real AT verification (NVDA/JAWS/VoiceOver) is a manual pass, out of DoD s
   switching locale — required for assistive technology anyway.
 - **Bidi text inside fields (mixed Arabic/English).** Form values routinely mix scripts (an Arabic name
   with a Latin code, a phone number in an RTL paragraph). The browser's Unicode Bidi Algorithm handles the
-  *display* ordering, but the field's base direction must be right or punctuation and Latin runs land
-  wrong. So text inputs set **`dir="auto"`**, picking each field's base direction from its own content's
-  first strong character — independent of page/app direction, no per-field JS. **Alignment follows that
-  base direction** (`text-align: start` resolves against the field's own `dir`): a field holding only
-  English is left-aligned with an LTR caret even inside an RTL (Arabic) form, while an Arabic-first field in
-  the same form is right-aligned; the surrounding label, required marker, and chrome still mirror to RTL via
-  logical properties. Known rough edges (caret jumps, neutral-character placement at run boundaries) are
+  *display* ordering inside a field. The field's base direction is **the app's direction**: `tmInput` sets
+  no `dir` of its own, so a value reads the same in edit mode as in view mode, whatever its language. An
+  Arabic name in an English form starts at the left edge in both, and an English name in an Arabic form
+  starts at the right edge in both. **Alignment follows that base direction**: the input inherits its
+  container's alignment, so a standalone field aligns to the form's start edge, while a grid cell's editor
+  takes its column's alignment. The label, required marker, and chrome mirror to RTL via logical
+  properties. Known rough edges (caret jumps, neutral-character placement at run boundaries) are
   covered by mixed-content tests in both LTR and RTL roots; we do not hand-roll a bidi algorithm.
 - **Runtime i18n/l10n via Transloco.** The library's own labels (required-field announcement, select
   placeholder default, validation messages) are translated through a runtime i18n library. **Decision:
@@ -1010,7 +1026,9 @@ many scripts (Amharic, Japanese, Hindi, Russian, …) without eagerly loading al
 - **Bundle budget** per entry point in CI, with **concrete initial ceilings, not "TBD"**, so the DoD's
   "within budget" isn't circular. Each package declares its ceilings next to the code, in its
   `package.json` `"tellma".budgetsInKb`, with coverage enforced both ways (a budgeted package must cover
-  every entry point; every key must name a real one). Ceilings (gzipped, self-weight excluding shared
+  every entry point; every key must name a real one). They are measured on linked production output — an
+  app's production build — and not on ng-packagr's partial-compilation output, which counts class metadata
+  twice. Ceilings (gzipped, self-weight excluding shared
   Angular/CDK already in the app): `@tellma/core-ui` primary ≤ 4 KB, `/contracts` ≤ 1 KB, `tmInput` ≤ 3 KB,
   `tm-checkbox` ≤ 4 KB, `tm-form-field` ≤ 4 KB, `tm-select` ≤ 8 KB
   (it carries the Overlay/listbox wiring), `tm-spinner` ≤ 1 KB, `@tellma/core-ui-tokens` runtime ≤ 8 KB
@@ -1316,8 +1334,8 @@ The showcase app lives in the workspace at `projects/internal/showcase` (free-po
 14. `components.json` is generated and **validated against its JSON Schema** ([§11](#11-docs--mcp-pipeline-tellmacore-ui-mcp));
     the scoped MCP server answers `list`/`describe`/`example`; `llms.txt` and the showcase app render.
     API goldens committed; `api:approve` gate active.
-15. Forced-colors and reduced-motion are **Playwright-gated** (`emulateMedia`); bidi `dir="auto"` fields
-    verified with mixed AR/EN content in both LTR and RTL roots; message precedence + ICU/param
+15. Forced-colors and reduced-motion are **Playwright-gated** (`emulateMedia`); text fields take the root's
+    direction, verified with mixed AR/EN content in both LTR and RTL roots; message precedence + ICU/param
     interpolation covered by the component unit specs.
 16. All tooling (the showcase app, tests, MCP server) runs on OS-assigned free ports — two worktrees in
     parallel, no collision.

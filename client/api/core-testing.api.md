@@ -1586,7 +1586,15 @@ export function tmTestEntitiesChunk(patch?: Partial<TmEntitiesChunk>): TmEntitie
 
 // @public
 export interface TmTestEntitiesOptions {
-    readonly gl?: boolean;
+    readonly recordings?: readonly TmTestEntityRecording[];
+}
+
+// @public
+export interface TmTestEntityRecording {
+    readonly entities: readonly TmEntityMetadata[];
+    readonly enums: readonly TmEnumMetadata[];
+    readonly replaces?: readonly string[];
+    readonly summaries: readonly TmEntitySummary[];
 }
 
 // @public

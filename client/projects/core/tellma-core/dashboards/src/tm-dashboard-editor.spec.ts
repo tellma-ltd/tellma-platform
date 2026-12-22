@@ -159,11 +159,13 @@ describe('the dashboard editor', () => {
    *
    * @param metadata - The Core chunk's members to replace.
    * @param languages - The tenant's number of content languages; one when omitted.
+   * @param language - The user's language; English when omitted.
    */
-  async function start(metadata?: Partial<TmClientMetadata>, languages?: 1 | 2 | 3): Promise<void> {
+  async function start(metadata?: Partial<TmClientMetadata>, languages?: 1 | 2 | 3, language?: 'ar'): Promise<void> {
     rig = await tmEntityRig({
       metadata,
       ...(languages !== undefined && { languages }),
+      ...(language !== undefined && { language }),
       access: { isSystem: true },
       labels: {
         en: {
@@ -606,12 +608,34 @@ describe('the dashboard editor', () => {
     await tmSettle();
 
     // A tenant's schema has only the title slots its languages use.
-    expect(calls('reports/query').map((call) => (call.body as { readonly select: string }).select)).toEqual(['Id,Title']);
+    expect(calls('reports/query').map((call) => call.body)).toEqual([{ select: 'Id,Title', orderBy: 'Title', take: 50 }]);
     // No grid has rendered on a new dashboard, and the Other list still reads its types' titles.
     const gallery = await documentLoader().getHarness(TmDashboardGalleryHarness);
     await gallery.showKind('Other');
     await tmSettle();
     expect(await gallery.getEntries('other')).toContain('Recently visited');
+  });
+
+  it("titles the gallery's saved reports in the reader's language, and by the first slot where it has no text", async () => {
+    // An Arabic reader of a tenant whose second language is Arabic.
+    TestBed.resetTestingModule();
+    await start(undefined, 2, 'ar');
+    rig.api.respond('reports/query', () => ({
+      rows: {
+        columns: ['Id', 'Title', 'Title2'].map((name) => ({ name, type: name === 'Id' ? 'Numeric' : 'String', nullable: name === 'Title2', path: [name], groupingKey: false })),
+        rows: [
+          [12, 'Open orders', 'الطلبات المفتوحة'],
+          [13, 'Closed orders', null],
+        ],
+      },
+    }));
+    await rig.router.navigateByUrl('/17/dashboards/new');
+    await tmSettleUntil(() => document.querySelector('.tm-dashboard-editor__first') !== null, 'the empty canvas shows');
+    await tmSettle();
+    await invoke('dashboard.add-widget');
+    await tmSettleUntil(() => document.querySelector('[data-group="saved"] .tm-dashboard-gallery__title') !== null, 'the saved reports show');
+    expect(calls('reports/query').map((call) => call.body)).toEqual([{ select: 'Id,Title,Title2', orderBy: 'Title', take: 50 }]);
+    expect(await (await documentLoader().getHarness(TmDashboardGalleryHarness)).getEntries('saved')).toEqual(['الطلبات المفتوحة', 'Closed orders']);
   });
 
   it("opens an added report's dialog when a required parameter has no source, and refuses its report default there", async () => {
@@ -648,6 +672,27 @@ describe('the dashboard editor', () => {
     expect(await dialog.getRefusal('AsOf')).toBe(refusal);
     expect(settings()).toEqual({ bindings: { AsOf: { value: '2026-12-31' } } });
     await dialog.done();
+  });
+
+  it.each([1, 2, 3] as const)('gives an added widget a title and a description field for each of a tenant\'s %i content languages', async (languages) => {
+    if (languages > 1) {
+      TestBed.resetTestingModule();
+      await start(undefined, languages);
+    }
+    // A report whose required parameter nothing feeds opens the added widget's dialog.
+    galleryReport([{ key: 'Center', type: 'Numeric', required: true }]);
+    await edit();
+    await addFromGallery('Open orders');
+    await tmSettleUntil(() => document.querySelector('tm-widget-dialog') !== null, "the widget's dialog opens");
+    await tmSettle();
+
+    const fields = [...document.querySelectorAll<HTMLElement>('tm-widget-dialog tm-form-field[data-field]')].map((field) => field.dataset['field']!);
+    expect(fields.filter((name) => name.startsWith('title'))).toHaveLength(languages);
+    expect(fields.filter((name) => name.startsWith('description'))).toHaveLength(languages);
+    // The new row holds each of them, empty.
+    expect(fields.filter((name) => /^(?:title|description)/.test(name)).map((name) => rows()[2]![name])).toEqual(Array(2 * languages).fill(null));
+    await (await documentLoader().getHarness(TmWidgetDialogHarness)).done();
+    await tmSettle();
   });
 
   it('takes a required dashboard parameter or a non-empty fixed value for a required report parameter, and an empty one for an optional one', async () => {
