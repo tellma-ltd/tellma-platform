@@ -409,6 +409,7 @@ export class TmGridNav {
     constructor(options: TmGridNavOptions);
     readonly activeCell: Signal<TmRowCol | null>;
     enterTarget(backward: boolean): TmRowCol | null;
+    follow(axis: keyof TmRowCol, index: number): void;
     reclamp(): void;
     remapTabRun(axis: keyof TmRowCol, resolve: (oldIndex: number) => number): void;
     resetTabRun(): void;
