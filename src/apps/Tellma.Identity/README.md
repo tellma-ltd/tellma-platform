@@ -263,9 +263,11 @@ hub reads neither the user nor the session, whatever cookies the browser sends. 
 because earlier in-proc engines issued `tellma.identity.sso` for the whole origin: a browser holding
 both sends both to the engine, and of two cookies of one name the framework reads one. The old
 cookie is never read in-proc, and the engine's next answer deletes it
-(`RootSsoCookieCleanupMiddleware`), so a user who held one signs in once more. Cookies ignore
-ports, so on `localhost` an in-proc host also deletes the cookie of a standalone authority run
-beside it.
+(`RootSsoCookieCleanupMiddleware`), so a user who held one signs in once more. Deleting the cookie
+does not end the session behind it: a global sign-out by a browser that holds the old cookie alone
+names no session, so that session, and the clients signed in under it, last until they lapse or the
+user ends the session from the account pages. Cookies ignore ports, so on `localhost` an in-proc
+host also deletes the cookie of a standalone authority run beside it.
 
 Before the engine applies its migrations (`Seed:ApplyMigrations`), and before the migrator's
 entry does, a store whose migration history has diverged from the engine's (it records a migration
