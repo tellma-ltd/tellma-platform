@@ -186,9 +186,8 @@ place of the calendar button.
 
 - The input carries `role="combobox"` semantics via `ngCombobox` (`aria-expanded`,
   `aria-controls`, `aria-activedescendant` into the portaled listbox), `aria-autocomplete="list"`,
-  and `autocomplete="off"`/`spellcheck="false"` so browser
-  autofill and spellcheck never fight the dropdown. `aria-autocomplete` is asserted by the picker
-  after render: aria derives it from the LIVE popup, so a closed picker would otherwise announce a
+  and `autocomplete="off"`/`spellcheck="false"` so browser autofill and spellcheck never fight the
+  dropdown. `aria-autocomplete` is asserted by the picker after render: aria derives it from the LIVE popup, so a closed picker would otherwise announce a
   combobox with no autocomplete — the opposite of what typing here does.
 - **The magnifier is not a tab stop** (`tabindex="-1"`), the calendar-button precedent: one Tab per
   field is the ERP data-entry contract, in forms and grid cells alike. It stays pointer- and
