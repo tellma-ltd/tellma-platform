@@ -115,7 +115,8 @@ namespace Tellma.Core.Access
                 _ => null,
             };
 
-            return string.IsNullOrWhiteSpace(twin) ? user.Name1 : twin;
+            // Every write stores a blank name as null, so null is the only absence.
+            return twin ?? user.Name1;
         }
 
         /// <summary>

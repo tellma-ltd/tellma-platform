@@ -15,9 +15,9 @@ namespace Tellma.Core.Excel
 {
     /// <summary>
     ///     A display export's columns expanded into the select terms they read, and folded back: a
-    ///     navigation reads its target's display-name columns and writes the display name, a
-    ///     multilingual group reads the content slot's twin and the first slot and writes the one
-    ///     that is not blank, anything else reads and writes itself. Each term is selected once.
+    ///     navigation reads its target's display-name columns and writes the display name,
+    ///     anything else reads and writes itself: a multilingual group by its name is the text in the
+    ///     reader's language, and a numbered slot is that slot alone. Each term is selected once.
     /// </summary>
     internal sealed partial class DisplayColumns
     {
@@ -39,33 +39,11 @@ namespace Tellma.Core.Excel
         /// <summary>The query's select terms, in first-use order, each once.</summary>
         public IReadOnlyList<string> SelectPaths => _selects;
 
-        /// <summary>
-        ///     The content slot of a request: the one-based slot whose tenant language is the request
-        ///     culture's language, or one of its parents', else the first.
-        /// </summary>
-        /// <param name="context">The request's context.</param>
-        /// <returns>The slot: 1, 2 or 3.</returns>
-        public static int ContentSlot(ExcelContext context)
-        {
-            ArgumentNullException.ThrowIfNull(context);
-            for (CultureInfo culture = context.Culture; !string.IsNullOrEmpty(culture.Name); culture = culture.Parent)
-            {
-                for (int index = 0; index < context.TenantLanguages.Count; index++)
-                {
-                    if (string.Equals(context.TenantLanguages[index], culture.Name, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return index + 1;
-                    }
-                }
-            }
-
-            return 1;
-        }
-
         /// <summary>Expands a display request's columns.</summary>
         /// <param name="entity">The exported entity.</param>
         /// <param name="columns">The request's columns, already checked for count and header length.</param>
         /// <param name="context">The request's context.</param>
+        /// <param name="slot">The reader's content slot, 1 to 3, which a navigation's display name is rendered in.</param>
         /// <param name="engine">The Queryex engine, which types every column that is neither a navigation nor a group.</param>
         /// <param name="schema">The query schema in the tenant's content-language shape.</param>
         /// <param name="displayNames">The display-name renderer.</param>
@@ -76,6 +54,7 @@ namespace Tellma.Core.Excel
             EntityMetadata entity,
             IReadOnlyList<ExportColumn> columns,
             ExcelContext context,
+            int slot,
             QueryexEngine engine,
             QueryexSchema schema,
             IDisplayNames displayNames)
@@ -88,7 +67,6 @@ namespace Tellma.Core.Excel
             ArgumentNullException.ThrowIfNull(displayNames);
 
             DisplayColumns expansion = new();
-            int slot = ContentSlot(context);
             var shape = (MultilingualShape)Math.Clamp(context.TenantLanguages.Count, 1, 3);
             EntityDescriptor root = schema.FindEntity(entity.Name)
                 ?? throw new InvalidOperationException($"The query schema maps no entity named {entity.Name}.");
@@ -106,9 +84,9 @@ namespace Tellma.Core.Excel
                         expansion.AddNavigation(navigation, expression, header, slot, shape, context, displayNames);
                         break;
 
-                    // --- A group anchor: the content slot's twin, else the first slot's ---
+                    // --- A group by its name: the localized field, which the query reads in the reader's language ---
                     case Resolved { Kind: TermKind.Anchor } anchor:
-                        expansion.AddAnchor(anchor, header, slot, context);
+                        expansion.AddAnchor(anchor, expression, header, context);
                         break;
 
                     // --- A scalar path or an expression: itself, typed by the engine ---
@@ -269,14 +247,6 @@ namespace Tellma.Core.Excel
             return string.Join(ExportPlanner.LabelSeparator, [.. labels, last]);
         }
 
-        /// <summary>The prefix a path's navigations put before a term of the entity they reach: <c>Customer.</c>, or empty.</summary>
-        /// <param name="path">The path.</param>
-        /// <returns>The prefix.</returns>
-        private static string Prefix(Resolved path)
-        {
-            return path.Segments.Count == 1 ? string.Empty : string.Join('.', path.Segments.Take(path.Segments.Count - 1)) + ".";
-        }
-
         /// <summary>Adds a navigation column: the target's display name, from its display-name columns.</summary>
         /// <param name="path">The resolved navigation.</param>
         /// <param name="expression">The navigation's path text.</param>
@@ -304,26 +274,22 @@ namespace Tellma.Core.Excel
                 : displayNames.Render(target.Name, [.. terms.Select(term => row[term])], slot, context.Culture, context.Calendar));
         }
 
-        /// <summary>Adds a group-anchor column: the content slot's twin, else the first slot's value.</summary>
+        /// <summary>Adds a group's column: the localized field of its name, one term in the reader's language.</summary>
         /// <param name="path">The resolved anchor.</param>
+        /// <param name="expression">The group's path text.</param>
         /// <param name="header">The request's header; null to derive one.</param>
-        /// <param name="slot">The content slot.</param>
         /// <param name="context">The request's context.</param>
-        private void AddAnchor(Resolved path, string? header, int slot, ExcelContext context)
+        private void AddAnchor(Resolved path, string expression, string? header, ExcelContext context)
         {
             MultilingualGroup group = path.Group!;
-            PropertyMetadata twin = (slot switch { 2 => group.Secondary, 3 => group.Tertiary, _ => null }) ?? group.Primary;
-            string prefix = Prefix(path);
-            int content = Term(prefix + twin.Name);
-            int first = Term(prefix + group.Primary.Name);
-
+            int term = Term(expression);
             ExcelColumnSpec spec = new(header ?? Header(path, AnchorLabel(path.Owner, group, context), context), QueryexType.QxString, Scale: null, path.Segments)
             {
                 Property = group.Primary,
             };
 
             _specs.Add(spec);
-            _folds.Add(row => row[content] is string value && !string.IsNullOrWhiteSpace(value) ? value : row[first]);
+            _folds.Add(row => row[term]);
         }
 
         /// <summary>Adds a scalar or expression column, which reads and writes itself.</summary>
@@ -393,7 +359,7 @@ namespace Tellma.Core.Excel
             /// <summary>A navigation to a target entity.</summary>
             Navigation,
 
-            /// <summary>A multilingual group's anchor, its primary's name.</summary>
+            /// <summary>A multilingual group, by its name.</summary>
             Anchor,
 
             /// <summary>A scalar property.</summary>

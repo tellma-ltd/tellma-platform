@@ -163,7 +163,8 @@ namespace Tellma.Core.Sharing
                 _ => null,
             };
 
-            return string.IsNullOrWhiteSpace(twin) ? user.Name1 : twin;
+            // Every write stores a blank name as null, so null is the only absence.
+            return twin ?? user.Name1;
         }
 
         /// <summary>The shareable entity a resource names.</summary>
@@ -338,7 +339,7 @@ namespace Tellma.Core.Sharing
                 INSERT INTO {listed} ([Id])
                 SELECT TOP ({cap}) [u].[Id] FROM [core].[Users] AS [u]
                 WHERE {visible} = 1 AND EXISTS (SELECT 1 FROM {reach}) AND [u].[IsActive] = 1 AND [u].[Kind] <> 'System'
-                ORDER BY COALESCE(NULLIF([u].{twin}, N''), [u].[Name1]), [u].[Id];
+                ORDER BY COALESCE([u].{twin}, [u].[Name1]), [u].[Id];
                 SELECT [l].[Id] FROM {listed} AS [l] ORDER BY [l].[Id];
                 INSERT INTO {candidates} ([Id])
                 SELECT [l].[Id] FROM {listed} AS [l] WHERE NOT EXISTS (SELECT 1 FROM {candidates} AS [k] WHERE [k].[Id] = [l].[Id]);

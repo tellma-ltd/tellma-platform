@@ -134,11 +134,12 @@ namespace Tellma.Core.Tests.Excel
                 _metadata.Get(typeof(Widget)),
                 [new ExportColumn("Name", Header: null), new ExportColumn("CreatedBy.Name", Header: null)],
                 scope.Context with { Labels = Labels() },
+                LocalizationScope.Current!.ContentLanguageIndex,
                 new QueryexEngine(),
                 Schema(MultilingualShape.PrimaryAndSecondary).Schema,
                 composition.Services.GetRequiredService<IDisplayNames>());
 
-            Assert.Equal(["Name2", "Name1", "CreatedBy.Name2", "CreatedBy.Name1"], columns.SelectPaths);
+            Assert.Equal(["Name", "CreatedBy.Name"], columns.SelectPaths);
             Assert.Equal("العنوان", columns.Specs[0].Header);
         }
 

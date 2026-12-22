@@ -3410,9 +3410,9 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   stem cut so the name fits 255 characters.
 - **The planner.** `ExportPlanner` plans the two entity workbooks. The display plan is one sheet of
   the columns `DisplayColumns` expanded: a navigation reads its target's display-name columns
-  (`IDisplayNames`) and writes the display name in the reader's content slot, the slot whose tenant
-  language is the request culture's language or one of its parents', else the first; a group anchor
-  reads the content slot's twin with the first slot behind a blank one; any other path or expression
+  (`IDisplayNames`) and writes the display name in the reader's content slot (`ContentSlots`, the one
+  the queries read in); a multilingual group by its name (`Name`) is that localized field, one term
+  the query answers in the reader's language; any other path or expression, a numbered slot included,
   is typed by `QueryexEngine.Validate` and written as itself; every select term is read once, and
   `FoldingRowSource` folds each row back to one value per column. A header the request leaves blank
   is the labels of the path joined by ` / `, or the expression as sent; a derived header that

@@ -19,8 +19,8 @@ namespace Tellma.Core.Tests.Excel
 {
     /// <summary>
     ///     A display export's columns: a navigation read through its target's display-name columns
-    ///     and written as the display name in the reader's content slot, a multilingual group written
-    ///     as the content slot's twin with the first slot behind it, any other path or expression
+    ///     and written as the display name in the reader's content slot, a multilingual group read as
+    ///     the localized field of its name, a numbered slot as itself, any other path or expression
     ///     typed by the engine and written as itself, every select term read once, and the headers
     ///     derived from the labels when the request gives none.
     /// </summary>
@@ -62,31 +62,30 @@ namespace Tellma.Core.Tests.Excel
         {
             using ExportScope scope = new(composition.Services, "am", "en", "ar");
 
-            Assert.Equal(1, DisplayColumns.ContentSlot(scope.Context));
             Assert.Equal("Ahmad", Fold(Expand<Widget>(scope, "CreatedBy"), new() { ["CreatedBy.Id"] = 5, ["CreatedBy.Name1"] = "Ahmad", ["CreatedBy.Name2"] = "أحمد" })[0]);
         }
 
         [Fact]
-        public void A_group_anchor_writes_the_content_slots_twin_else_the_first_slot()
+        public void A_groups_name_is_one_localized_term_and_a_numbered_slot_is_itself()
         {
             using ExportScope scope = new(composition.Services, "ar", "en", "ar");
 
-            DisplayColumns columns = Expand<Widget>(scope, "Name");
+            DisplayColumns columns = Expand<Widget>(scope, "Name", "Name1", "Name2");
 
-            Assert.Equal(["Name2", "Name1"], columns.SelectPaths);
-            Assert.Equal("العنوان", Assert.Single(columns.Specs).Header);
-            Assert.Equal("لوحة", Fold(columns, new() { ["Name1"] = "Board", ["Name2"] = "لوحة" })[0]);
-            Assert.Equal("Board", Fold(columns, new() { ["Name1"] = "Board", ["Name2"] = " " })[0]);
+            // The query answers the reader's language and its fallback; a slot has neither.
+            Assert.Equal(["Name", "Name1", "Name2"], columns.SelectPaths);
+            Assert.Equal(["العنوان", $"العنوان ({scope.Symbol("en")})", $"العنوان ({scope.Symbol("ar")})"], columns.Specs.Select(static spec => spec.Header));
+            Assert.Equal(["Board", "Board", null], Fold(columns, new() { ["Name"] = "Board", ["Name1"] = "Board" }));
         }
 
         [Fact]
-        public void A_group_reached_through_a_navigation_reads_the_targets_twins()
+        public void A_group_reached_through_a_navigation_is_the_targets_localized_field()
         {
             using ExportScope scope = new(composition.Services, "ar", "en", "ar");
 
             DisplayColumns columns = Expand<Widget>(scope, "CreatedBy.Name");
 
-            Assert.Equal(["CreatedBy.Name2", "CreatedBy.Name1"], columns.SelectPaths);
+            Assert.Equal(["CreatedBy.Name"], columns.SelectPaths);
             Assert.StartsWith(Label(scope, typeof(Widget), "CreatedBy") + " / ", Assert.Single(columns.Specs).Header, StringComparison.Ordinal);
         }
 
@@ -108,7 +107,7 @@ namespace Tellma.Core.Tests.Excel
 
             Assert.Equal(columns.SelectPaths.Distinct(StringComparer.Ordinal), columns.SelectPaths);
             Assert.Equal(5, columns.Specs.Count);
-            Assert.Equal(["Ahmad", "Ahmad", "W-1", "W-1", 5], Fold(columns, new() { ["CreatedBy.Id"] = 5, ["CreatedBy.Name1"] = "Ahmad", ["Code"] = "W-1" }));
+            Assert.Equal(["Ahmad", "Ahmad", "W-1", "W-1", 5], Fold(columns, new() { ["CreatedBy.Id"] = 5, ["CreatedBy.Name1"] = "Ahmad", ["CreatedBy.Name"] = "Ahmad", ["Code"] = "W-1" }));
         }
 
         [Fact]
@@ -123,7 +122,7 @@ namespace Tellma.Core.Tests.Excel
                 new(" Price * 2 ", null),
             ];
 
-            var columns = DisplayColumns.Expand(scope.Metadata.Get(typeof(Widget)), request, scope.Context, Engine, Schema(MultilingualShape.Primary), DisplayNames);
+            var columns = DisplayColumns.Expand(scope.Metadata.Get(typeof(Widget)), request, scope.Context, LocalizationScope.Current!.ContentLanguageIndex, Engine, Schema(MultilingualShape.Primary), DisplayNames);
 
             Assert.Equal(
                 [
@@ -150,7 +149,7 @@ namespace Tellma.Core.Tests.Excel
                 new("CreatedBy", null),
             ];
 
-            var columns = DisplayColumns.Expand(scope.Metadata.Get(typeof(Widget)), request, scope.Context, Engine, Schema(MultilingualShape.Primary), DisplayNames);
+            var columns = DisplayColumns.Expand(scope.Metadata.Get(typeof(Widget)), request, scope.Context, LocalizationScope.Current!.ContentLanguageIndex, Engine, Schema(MultilingualShape.Primary), DisplayNames);
 
             // Coinciding ignores case; the supplied header and the unique one are untouched.
             Assert.Equal(
@@ -243,6 +242,7 @@ namespace Tellma.Core.Tests.Excel
                 scope.Metadata.Get(typeof(TEntity)),
                 [.. expressions.Select(static expression => new ExportColumn(expression, Header: null))],
                 scope.Context,
+                LocalizationScope.Current!.ContentLanguageIndex,
                 Engine,
                 Schema(shape),
                 DisplayNames);
