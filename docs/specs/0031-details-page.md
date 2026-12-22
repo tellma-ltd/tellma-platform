@@ -79,22 +79,28 @@ documentation comments, bodies and cancellation tokens are omitted.
 | host | `TmDetailsHost` (internal selector), `injectTmDetails`, `TmDetailsContext`, `TmDetailsSource`, `tmEntitySource`, `TmRelated`, `TmPageActionBar` (§5.4) | with the route |
 | kit | `TmDetailsKit` and its parts (listed below) | with the route |
 | source page | `TmDetailsPage` (§3.1) | with the route |
-| editor parts | `tmLeaveGuard`, `TmDetailsDialogs` (§9, §11.3) | with the route; dialogs on use |
-| picker page | `TmDetailsPickerPage` (§15) | by spec 0029 §14.4's `import()` |
+| editor parts | `tmLeaveGuard`, `TmDetailsDialogs` (§9, §11.3), `tmDetailsPlatformSchema` (§7.1) | with the route; dialogs on use |
+| picker page | `TmDetailsPickerPage` (§15, internal) | through spec 0029 §14.4's picker-page seam |
 | in `@tellma/core/entity` | `TmEntityActions`, `injectTmActionDialog`, the generated action dialog (§10.4), `TmConfirmations` and its dialog (§9.3) | shared lazy; dialogs on use |
+| `@tellma/core/error-paths` | the error-path splitter and walk (§8.5), shared with the action dialog | small lazy entry point |
 | `@tellma/core` (primary), types only | `TmDetailsSnapshot`, `TmDetailsDraft` | zero bytes |
 
 - **The kit's parts.** `TmDetailsKit` bundles `TmDetailsCard`, `TmDetailsCardSection`, `TmField`,
   `TmFieldView`, `TmFieldEdit`, `TmFieldGroup`, `TmChildGrid`, `TmChildFiles`, `TmDetailsTabs`,
   `TmDetailsTab`, `TmDetailsTabContent`, `TmDetailsAside`, `TmDetailsExtra`, `TmDetailsAudit`,
   `TmDetailsTitleExtra` and `TmDetailsHeaderBand` (§5, §6).
-- **Imports.** `/details` imports only the primary entry point and `/entity` (spec 0024 §1). Layouts,
-  `/admin`, `@tellma/module-gl/centers`, `/dashboards` and `/report-studio` import `/details`
-  statically; the picker binding imports it dynamically.
+- **Imports.** `/details` imports these statically: the primary entry point, `/entity`,
+  `/attention`, `/memory`, `/drafts`, `/uploads` (the record owns the form's upload list in every
+  mode), `/error-paths`, `/private`, and `@tellma/core-ui` with its secondary entry points. By
+  `import()` only, it reaches `/errors` and `/entity-editing`, whose types it reads through
+  `import type`. Layouts, `/admin`, `@tellma/module-gl/centers`, `/dashboards` and
+  `/report-studio` import `/details` statically; the picker's pages load it dynamically.
 - **Folder and scope.** `client/projects/core/tellma-core/details/`; scope `tm.details`.
-- **Budget.** `/details` weighs at most 23 KB gzip on its own, and each dialog at most 4 KB, loaded
-  on use. The editable grid sits behind `@defer` in `tm-child-grid` (§6.4) and has its own budget
-  line (spec 0024 §12). The whole route fits in 80 KB.
+- **Budget.** `/details` weighs at most 30.5 KB gzip on its own. The generated action dialog weighs
+  at most 4.25 KB and every other dialog at most 4 KB, loaded on use. The save flow, the record's
+  actions, drafts, restoration and paging are lazy chunks of their own, each with a budget line.
+  The editable grid sits behind `@defer` in `tm-child-grid` (§6.4) and has its own budget line. The
+  whole route stays inside spec 0024 §12's details-route budget.
 - **Testing exports** (`@tellma/core-testing`): `TmDetailsPageHarness`, `TmFieldHarness`,
   `TmChildGridHarness`, and `tmFakeDetails()`, a `TmDetailsContext` for layout unit tests.
 
@@ -112,7 +118,8 @@ documentation comments, bodies and cancellation tokens are omitted.
 - *Extra* — a named result set the server's details plan adds to every read (spec 0015 §5.3).
 - *Band* — the scrolling body region under the header, holding the cards (§5.3). The *header band*
   is the compact header's wrapping row below its title row (§5.4).
-- *Status strip* — the one-row overlay under the header for the error summary and notices (§5.3).
+- *Status strip* — the row between the header and the band that holds the error summary or a
+  notice, drawn only while it has one (§5.3).
 - *Compact header* — one title row ending in the action bar, plus the header band; no toolbar row
   and no pager (§5.4).
 - *Promoted action* — an entity action declared with `button: true`, shown on the toolbar (§10.1).
@@ -154,7 +161,7 @@ export default class CustomerDetails {}
 |---|---|---|
 | Values for a new record | `defaults: () => ({ customerType: 'Retail' })` | §3.6 |
 | A clone that resets more | `clone: (copy, source) => ({ ...copy, code: null })` | §3.6 |
-| Cross-field validation | `validate: (p) => { … }`, a Signal Forms schema | §7.2 |
+| Cross-field validation | `validate: () => import('./customer-rules')`, a file of Signal Forms rules | §7.2 |
 | Value shaping before a save, collections kept in length and order | `beforeSave: (entity) => entity`, sync or async | §8.1 |
 | A value computed while editing | `injectTmDetails<AcmeSalesInvoice>().update(…)` in an `effect` | §4.1 |
 | A field the kit cannot render | `tmFieldEdit` and `tmFieldView` templates inside `tm-field` | §6.2 |
@@ -188,21 +195,28 @@ interface TmDetailsSource<T> {
   readonly entity: string;                            // the descriptor the kit resolves paths against
   readonly id: Signal<TmId | null>;                   // null: create mode; a change re-keys the record
   readonly titleKey?: string;                         // a fixed title; absent: the record's display name
+  readonly title?: Signal<string>;                    // a fixed title that changes while open (a settings category); wins over titleKey
+  readonly pageTitle?: Signal<string>;                // the page's part of the document title; absent: the header's title
   readonly draftKey: Signal<string | null>;           // a TmDrafts.key(…) value; null keeps no draft
-  read(signal: AbortSignal): Promise<TmDetailsRecord<T>>;
+  read(signal: AbortSignal, options?: { readonly background?: boolean }): Promise<TmDetailsRecord<T>>; // background: passed to the API read
   write(change: { readonly model: T; readonly base: T | null; readonly concurrency: 'Check' | 'Override';
                   readonly confirmations: readonly string[] }): // the keys confirmed so far (§9.3)
     Promise<TmDetailsRecord<T>>;                      // the save (§8.2); rejects with TmApiError
   readonly writeRoute: string;                        // the write's route ('customers/save'); its fingerprint stamps a draft (§11.1)
   readonly can: { readonly edit: Signal<boolean>; readonly create: Signal<boolean>;
                   readonly delete: Signal<boolean>; readonly activate: Signal<boolean> };
-  validate?(model: T): readonly TmValidationProblem[]; // client checks a schema cannot express; run before write (§8.1)
+  validate?(model: T): readonly TmValidationProblem[] | Promise<readonly TmValidationProblem[]>; // client checks a schema cannot express; run before write (§8.1)
+  schema?(path: SchemaPathTree<T>): void;             // form rules added after the platform's and the declaration's (§7)
   readonly saveSecurable?: Signal<TmSecurableRef | null>; // spec 0024 §2.2's pair, for the step-up notice (§5.3); absent or null: none
   readonly editSecurable?: TmSecurableRef;            // the pair Edit's permission reason names (§10.1); default: saveSecurable's value
   readonly category?: Signal<string>;                 // kind 'settings': the page context's category (§16)
   readonly errorSegments?: (path: string) => readonly (string | number)[] | null; // a 422 path to model segments; default §8.5
+  readonly looseMembers?: readonly string[];          // members the descriptor does not describe, walked by their wire keys
   readonly changes?: Signal<unknown>;                 // a change re-reads in view mode; in edit mode, see rebase
   rebase?(base: T): T | null;                         // edit mode, on a changes move: a new base, stamp included; null keeps it
+  draftOf?(model: T, base: T): T;                     // what an edit's draft keeps (§11.1); absent: the whole working copy
+  withheld?(model: T, base: T): boolean;              // the edit changed a secret that draftOf leaves out (§11.2)
+  resume?(draft: T, fresh: T): { readonly model: T; readonly changed: boolean }; // lays the draft over the fresh read (§11.2)
 }
 interface TmDetailsRecord<T> {
   readonly entity: T;                                                       // the record, wire-shaped
@@ -218,6 +232,11 @@ declare function tmEntitySource<T>(descriptor: TmEntityDescriptor, id: Signal<Tm
 declare class TmDetailsPage {
   readonly source: InputSignal<TmDetailsSource<unknown>>;
   readonly layout: InputSignal<TmLazyComponent | Type<unknown>>;
+  readonly hatch: InputSignal<boolean>;                        // the layout fills the band as a page hatch does (§3.7)
+  readonly header: InputSignal<'standard' | 'compact'>;        // §5.4; default 'standard'
+  readonly crumb: InputSignal<{ readonly url: string; readonly label?: string } | null>; // the link above the title; null: none
+  readonly savedAnnouncement: InputSignal<string | null>;      // said when a create's save lands here, in place of "Saved" (§8.3)
+  readonly cancelUrl: InputSignal<string | null>;              // where Cancel goes once it discards an edit; null: view mode
 }
 ```
 
@@ -228,13 +247,17 @@ declare class TmDetailsPage {
     `can.activate` use `delete` and `activate` (spec 0029 §7);
   - its `draftKey` is `TmDrafts.key(t, entity, id ?? 'new')`;
   - its `saveSecurable` is `[entity, 'Save']`.
-- **A source page** (`kind: 'settings'`, spec 0032 §7, §8) has no crumb, pager, New, Clone, Delete,
-  entity actions or page state. Its actions are `settings.edit`, `.save`, `.cancel` and `.refresh`.
+- **A source page** (`kind: 'settings'`, spec 0032 §7, §8) has no pager, New, Clone, Delete, entity
+  actions or page state, and a crumb only when its `crumb` input gives one. It draws no Actions
+  menu and no Active badge, unless it registers actions of its own. Its actions are
+  `settings.edit`, `.save`, `.cancel` and `.refresh`.
   Its `can.edit` is false on a `ReadOnly` or `Frozen` tenant (spec 0029 §7), and Edit shows
   §10.1's reason.
 - **Rebase.** A `changes` move in edit mode calls `rebase(base)`. A returned copy becomes the base,
-  so the save sends its stamp, and also the working copy while the record is clean. Without
-  `rebase`, or on null, the move is ignored until the save meets §9.1.
+  so the save sends its stamp, and also the working copy while the record is clean. A null keeps
+  the base, and the move is ignored until the save meets §9.1. Without `rebase`, the move stays
+  pending, and the record is read again once it is back in view mode. A move that arrives before
+  any record has landed is acted on once one lands.
 - **One instance per record.** The body is keyed on the displayed record, `entity + (id ?? 'new')`.
   A step re-keys it when the new record lands, or at once when page state holds it (§13); until
   then the held record stays (§3.2). A key change, such as paging or a create's first save,
@@ -250,7 +273,7 @@ The host's `status` and `mode` together decide what the header and the body show
 
 | `status` | `mode` | Header | Body |
 |---|---|---|---|
-| `loading`, no held record | view | crumb; the title (§3.3); toolbar at final geometry, Edit and Actions disabled; pager | the layout with value skeletons (§3.3) |
+| `loading`, no held record | view | crumb; the title (§3.3); toolbar at final geometry, Edit and Actions disabled, without the record actions whose `visible` reads the record (§10.1); pager | the layout with value skeletons (§3.3) |
 | `loading` over a held record | view | the held record's title and badges; Edit disabled, and on a step every record action (§10.1); the pager at the routed position | the held record, interactive, under the progress bar (§3.3) |
 | `ready` | view | the display name; badges; full toolbar | the layout with values |
 | `ready` | edit, create | "Unsaved changes" badge while dirty; Save, Cancel; pager disabled | the layout with controls |
@@ -265,11 +288,11 @@ Only the record's data waits: everything else renders at its final size before t
    descriptor.extras }, { signal })`, asking for every declared extra. A newer key aborts it, so of
    fast steps only the last lands.
 2. **The progress bar.** While a read runs over a held record (Refresh, a step, a stale return), an
-   indeterminate `tm-progress-bar` overlays the band's top edge, above the status strip, with spec
-   0023 §4.4's hold, as on the search page (spec 0030 §3.3). Its links, tabs and cards stay
-   interactive. The band carries `aria-busy="true"` while any read runs. A quiet refresh
-   (`refresh({ quiet: true })`, §4.1) shows neither; a page that follows a job re-reads that way
-   (spec 0032 §11).
+   indeterminate `tm-progress-bar` overlays the top edge below the header, above the status strip,
+   with spec 0023 §4.4's hold, as on the search page (spec 0030 §3.3). The held record's links, tabs
+   and cards stay interactive. The band carries `aria-busy="true"` while any read runs. A quiet
+   refresh (`refresh({ quiet: true })`, §4.1) shows neither; a page that follows a job re-reads that
+   way (spec 0032 §11).
 3. **Skeletons.** With no held record, the layout renders its labels with value skeletons, plus
    child-grid placeholders and extra skeletons, all at final geometry (§6.2), and one polite
    "Loading" status.
@@ -283,12 +306,14 @@ Only the record's data waits: everything else renders at its final size before t
 ### 3.4 View → edit, instantly
 
 - **Edit** (`details.edit`) sets `base` to `entity()` and `mode` to `edit`. It copies and sends
-  nothing (§4.2). Focus moves to the first registered editable field, and the status says "Editing
+  nothing (§4.2). Focus moves to the first editable field that is on screen, so Edit leaves the
+  user on the tab they chose; with none on screen, the title takes focus. The status says "Editing
   {name}".
 - **Cancel** (`details.cancel`), when dirty, first asks through `TmConfirm.ask`:
   "Discard changes?" / "Your changes to this record will be lost.", with Discard changes (ghost)
-  and Keep editing (primary). The host then clears server errors (§8.5), resets the form to `base` and returns to
-  view mode. It clears the draft and focuses Edit.
+  and Keep editing (primary). The host then cancels the edit's uploads, clears server errors (§8.5),
+  resets the form to `base` and returns to view mode. It clears the draft and moves focus as §5.4
+  says. Cancel refuses while a save runs.
 - **Cancel in create mode** leaves the page instead of returning to view mode: Back, else the
   search page.
 
@@ -322,9 +347,8 @@ A failed read replaces the body with an error state; the header stays usable.
 ### 3.7 The `page` hatch
 
 `details: { page, create?, edit?, refresh?, header?, createdUrl? }` (spec 0029 §3) replaces the
-layout. The
-host keeps the header (the compact one under `header: 'compact'`, §5.4), page actions, drafts,
-leave guard and page context.
+layout. The host keeps the header (the compact one under `header: 'compact'`, §5.4), page actions,
+drafts, leave guard and page context.
 
 - **`page`** renders as the whole body region, with its own scroll, in view and edit mode. It also
   renders create mode, unless a `create` hatch is given.
@@ -378,21 +402,26 @@ interface TmDetailsContext<T> {
   readonly refused: Signal<Readonly<Record<string, string>>>; // the permissions extra's ability → reason for this record; {} without it
   readonly actions: Signal<readonly TmPageAction[]>;           // §10.1's actions, for a hatch's own toolbar
   readonly childTarget: Signal<{ readonly collection: string; readonly id: TmId } | null>; // §14
-  edit(): void; cancel(): Promise<boolean>;                    // cancel → false: the user kept editing
+  edit(options?: { readonly quiet?: boolean }): void;          // quiet: the page's own entry; no announcement, focus stays
+  cancel(): Promise<boolean>;                                  // false: the user kept editing
   save(): Promise<boolean>;                                    // true: saved, back in view mode
-  refresh(options?: { readonly quiet?: boolean }): void;      // view: re-read; edit: related and extras only; quiet: §3.3
-  update(recipe: (model: T) => T): void;                       // a programmatic write; edit and create only
+  refresh(options?: { readonly quiet?: boolean; readonly background?: boolean }): void; // view: re-read; edit: related and extras only
+  update(recipe: (model: T) => T, options?: { readonly seed?: boolean }): void; // a programmatic write; edit and create only
   registerField(path: string, field: TmDetailsFieldRef, destroyRef?: DestroyRef): void;
   registerCollection(name: string, collection: TmDetailsCollectionRef, destroyRef?: DestroyRef): void;
 }
 interface TmRelated { get(entity: string, id: TmId | null | undefined): TmJsonObject | undefined }
 interface TmDetailsFieldRef {                                  // path: PascalCase, relative to the record ('Name2')
   readonly labelKey: string; readonly label: Signal<string>; readonly editable: Signal<boolean>;
+  readonly secret?: boolean;                                   // kept out of drafts, the page context and the assistant's writes
   focus(): void;                                               // opens its tab, expands its card, focuses the control
+  shown?(): boolean;                                           // on screen now, so Edit may focus it (§3.4); absent: true
+  message?(code: string): string | null;                       // the field's own wording of a server error, for the field and the summary
 }
 interface TmDetailsCollectionRef {                             // name: the child collection ('Lines')
   readonly ready: Signal<boolean>;                             // the deferred grid rendered its rows
   readonly visible: Signal<TmVisibleData>;                     // columns and rows as displayed (spec 0026 §9.1)
+  readonly pending: Signal<number>; readonly invalid: Signal<number>; // its pending and invalid cells, which hold Save (§8.1)
   reveal(rowId: TmId, options?: { flash?: boolean; column?: string }): boolean; // scrolls; focuses with column
 }
 ```
@@ -400,9 +429,15 @@ interface TmDetailsCollectionRef {                             // name: the chil
 - **`T`** comes from the generated `TmEntityTypes` (spec 0029 §15). Ids are `TmId` (spec 0024
   §10.1): a `number` for an `int` key, a `TmDecimal` for a `bigint` one.
 - **`update`** writes through `model`, marks the record dirty and feeds the draft. Calling it in
-  view mode is a development error.
+  view mode is a development error. With `seed`, in create mode, the base takes the result too, so
+  a new record's starting values leave it clean.
 - **`refresh` in edit mode** keeps the working copy and the base stamp, so a conflict still surfaces
-  (§9.1). A quiet refresh is otherwise a refresh: view mode only, aborted by a newer read.
+  (§9.1). A failed one keeps the edit, and the status strip says "This record couldn't be
+  refreshed. Your changes are kept.", with Try again. A quiet refresh is otherwise a refresh: view
+  mode only, aborted by a newer read.
+- **`background`** marks a read as background work, which renews no session and stamps no activity.
+  A page that follows a job passes it on the follow's polls and on the re-reads its `job.changed`
+  events start (spec 0028 §10.5), so an unattended page never keeps its session alive.
 - **`can`** covers permissions and the tenant's state only; §10.1 adds the mode checks. `edit`,
   `delete` and `activate` hold when the source's member holds and `refused` does not name their
   ability (`save` for `edit`). `create` is the source's member alone. `refused` is the record's
@@ -416,7 +451,9 @@ interface TmDetailsCollectionRef {                             // name: the chil
 ```ts
 // inside the host, once per record (§3.1); initial is the create model (§3.6), or {} until the read lands
 const model = signal<T>(initial);
-const tree = form(model, (p) => { tmDetailsPlatformSchema(p, descriptor); declaration.validate?.(p); }); // §7
+const tree = form(model, (p) => {                              // rules: what declaration.validate loaded (§7.2)
+  tmDetailsPlatformSchema(p, descriptor, { mode, uploads, errors, child }); rules?.(p); source.schema?.(p);
+});
 ```
 
 - **One form, three modes.** View mode renders `tm-value` from the nodes and binds no control. Edit
@@ -430,60 +467,72 @@ record is clean. She types in `Code`: the write copies the root object, `model()
 
 ## 5. Page anatomy and the layout language
 
-The page has the search page's two header rows and a body band of cards. The header, the band and
-the status strip are the platform's; what sits in the cards is the layout's. A hatch whose page is
-read more than edited declares the compact header instead (§5.4).
+The page has the search page's two header rows, at the search page's height (84 px for both), and a
+body band of cards. The header, the band and the status strip are the platform's; what sits in the
+cards is the layout's. A hatch whose page is read more than edited declares the compact header
+instead (§5.4).
 
 ### 5.1 Row 1: crumb, title, badges
 
 Row 1 is spec 0023 §7.2's `tm-page-header`.
 
-- **Crumb.** `[tmPageBack]` shows the plural label ("Customers"). It links to the search snapshot's
+- **Crumb.** `[tmPageBack]` shows the plural label ("Customers"), in the size and weight of the
+  search page's title, so it stays put from the list to a record. It links to the search snapshot's
   canonical URL when the page was opened from the list (§12), else to `TmUrls.search(entity)`.
 - **Title.** `h1[tmPageTitle]` shows the display name in `tm-display-name` (spec 0029 §5.3),
   ellipsized; in create mode, the new-record label. It is the route's focus target. Its plain text,
   followed by the distribution's `{displayName}`, is also the document title (spec 0024 §4.4).
-- **Badges** sit in `[tmPageTitleExtra]`, each in a fixed box, in this order:
+- **Badges** sit in `[tmPageTitleExtra]`, centred on the row, each in a fixed box, in this order:
   - "Active" or "Inactive" with an icon, on activatable entities;
-  - "Unsaved changes" (warning, dot and text) while dirty;
-  - the layout's own, from `<ng-template tmDetailsTitleExtra>`, such as a workflow state chip.
+  - the layout's own, from `<ng-template tmDetailsTitleExtra>`, such as a workflow state chip;
+  - "Unsaved changes" (warning, dot and text) while dirty. Its box, hidden while the record is
+    clean, ends the row, so it shows no gap and nothing moves when it appears.
 
 ### 5.2 Row 2: the toolbar
 
 | Group | View mode | Edit and create mode |
 |---|---|---|
 | leading | Edit (primary), New, promoted actions and the scope's other `primary` page actions (secondary, by `order`), Actions menu | Save (primary), Cancel |
-| trailing | Refresh; the pager "3 / 293" with previous and next | Refresh hidden; the pager, disabled |
+| trailing | Refresh; the pager "3 / 293" with previous and next (§12) | Refresh hidden; the pager, disabled |
 
 - **Views of page actions.** Every button calls `TmPageActions.invoke(id, {}, 'user')`. It shows
   `running` as its busy state in the click's frame (spec 0026 §9.5). Refresh and the pager resolve
   at once: the pager's position moves on the click, and the progress bar (§3.3) is their feedback.
-- **Responsive**, by container queries:
-  - at `xl`, every button is labelled;
-  - from `lg`, only Edit and Save are labelled; the rest are icon-only, with tooltips and names;
+- **Responsive**, by the header's own width:
+  - Save is labelled at every width; Edit and Cancel are labelled from `sm` and are their icons
+    alone below it, named by their labels, with no tooltip. Each is one element at every width, so
+    the focus Save and Cancel return to Edit survives a change of width;
+  - at `xl`, every other button is labelled too;
+  - from `lg`, the others are icon-only, with tooltips and names;
   - below `lg`, New, promoted actions and the other primary page actions move into the Actions
     menu's first group;
-  - below `sm`, controls take the 46 px touch height (`lg`, spec 0010 §B.6).
+  - below `sm`, the pager is not drawn, and controls take the 46 px touch height (`lg`, spec 0010
+    §B.6).
 - **The trailing group** packs toward the inline end (spec 0023 §7.2), so hiding Refresh, its first
-  item, moves nothing.
+  item, moves nothing. A pager that is not shown takes no space, so Refresh ends the row.
 
 ### 5.3 Row 3: the body band and the status strip
 
 - **The band** fills the rest of `main` and scrolls on its own with `scrollbar-gutter: stable`. It
-  is a `region` labelled by the title, styled with `--surface-subtle`, a top hairline, 14 px padding
-  (10 px below `sm`) and 10 px between cards.
+  is a `region` labelled by the title ("Loading" until the title is known), styled with
+  `--surface-subtle`, a top hairline, 14 px padding (10 px below `sm`) and 10 px between cards. A
+  page hatch fills it with no padding.
+  - It is the containing block of its content, so what a field hides from sight, such as its error
+    region for screen readers, scrolls with the band and never lengthens the document.
+  - While it scrolls and holds nothing focusable, as a long read-only record does, it is a tab
+    stop, so the keyboard can scroll it, with the focus ring inside its edge.
 - **Cards** stack. `width="half"` cards pair up while the column is at least `md` wide.
 - **The aside.** When the layout has a `tm-details-aside`, the band gains a sticky column at the
   inline end from `lg` up: 272 px wide (320 px from `xxl`), as tall as the band's visible height,
   with its own scroll. Below `lg` the aside renders as a card after the main cards. In RTL the
   column sits on the left.
-- **The status strip** is one row, 36 px high (44 px below `sm`). It is anchored under the
-  header's last row (the toolbar, or the compact header's band) and layered over the band's top
-  edge, with a bottom shadow.
-  - It takes no layout space, so showing or hiding it moves nothing.
-  - The band's `scroll-padding-block-start` equals its height, so focus never hides under it.
+- **The status strip** is one row between the header's last row (the toolbar, or the compact
+  header's band) and the band, 36 px high (44 px below `sm`), with a bottom shadow. It is drawn only
+  while it has a message and takes no room otherwise: a message pushes the band down by the strip's
+  height, so it never covers a card or a field.
 - **The strip holds one message**, in priority order: the error summary (§8.4), the draft notice
-  (§11.2), a deep-link notice (§14.1), the step-up notice.
+  (§11.2), a deep-link notice (§14.1), the step-up notice. A refresh that failed in edit mode
+  (§4.1) shows after the summary and before the notices.
 - **The step-up notice** shows in edit and create modes while `TmPermissions.sensitive` (spec 0029
   §7) holds for the source's `saveSecurable`: "Saving asks you to confirm it's you."
 - **A notice** is spec 0005 §13's `tm-alert` (`kind="info"`). The strip adds its own icon button
@@ -503,8 +552,9 @@ declare class TmPageActionBar {}
 ```
 
 - **Row 1:** the crumb, the `h1`, the badges, then `tm-page-action-bar` in `[tmPageHeaderEnd]`. The
-  badges are "Inactive" on an inactive record (never "Active"), "Unsaved changes" while dirty, and
-  the hatch's own `tmDetailsTitleExtra`, such as spec 0034's "About this report" button.
+  badges are "Inactive" on an inactive record (never "Active"), the hatch's own
+  `tmDetailsTitleExtra`, such as spec 0034's "About this report" button, and "Unsaved changes" while
+  dirty.
 - **No toolbar row and no pager.** The host builds no paging source (§12 does not apply).
 - **The band.** The hatch's `<ng-template tmDetailsHeaderBand>` renders in `tm-page-header`'s
   `[tmPageHeaderBand]` (spec 0023 §7.2), which wraps. An empty or absent template draws no band.
@@ -512,6 +562,9 @@ declare class TmPageActionBar {}
   menu (spec 0010 §C.10) holding the `menu` group in §10.1's group order. Each button is a view of
   its action as in §5.2, labelled from `md` up and icon-only below, with its tooltip and name.
   Below `sm` it keeps the first two primary actions and moves the rest to the top of the menu.
+- **Focus after Save or Cancel**, under either header, goes to Edit when it is a button on the page;
+  to the More actions trigger, with the menu closed, when Edit is an item of that menu; and to the
+  `h1` when neither can take it.
 - **The host's actions under the compact header:** Save and Cancel stay primary in edit and create
   modes, and `details.refresh` is primary at order 25, unless the hatch declares `refresh: 'page'`
   (§3.7). Edit comes first in the menu, then New, Clone, Activate or Deactivate, entity actions
@@ -556,8 +609,10 @@ declare class TmDetailsCard {
 declare class TmDetailsCardSection {}
 ```
 
-- **Body grid.** The body is a CSS grid of `columns`, with 10 × 18 px gaps and 11 px padding. Each
-  `tm-field` takes one cell, or two with `span`. Any other child spans every column.
+- **Body grid.** The body is a CSS grid of `columns`, with 10 × 18 px gaps, at most 960 px wide, so
+  a wide screen does not stretch a label from its value. The body's padding is the card's own, and
+  24 px block and 32 px inline while the card is at least `sm` wide. Each `tm-field` takes one cell,
+  or two with `span`. Any other child spans every column.
 - **Sections.** A child marked `tmDetailsCardSection` renders after the field grid, outside it and
   outside its view-mode `dl` (§6.2): full width, with no body padding and a hairline above. So one
   card holds a record's fields and, below them, its tabs:
@@ -581,6 +636,8 @@ declare class TmField {
   readonly path: InputSignal<TmPath<string>>;             // spec 0029 §3's typed path, relative to the record
   readonly labelKey: InputSignal<string | undefined>;     // default: the path's label (spec 0029 §4.3)
   readonly hintKey: InputSignal<string | undefined>;      // help text under the field, both modes
+  readonly imageSize: InputSignal<{ readonly width: number; readonly height: number } | undefined>; // an image's box in px; default 90 × 90
+  readonly omitValues: InputSignal<readonly string[]>;    // enum values not offered, unless the record already holds one
   readonly helpKey: InputSignal<string | undefined>;      // reserved (spec 0026 §9.8); renders nothing
   readonly span: InputSignal<1 | 2>;                      // default 1, or 2 for a textarea (maxLength absent or > 255)
   readonly readonly: InputSignal<boolean>;                // read-only in edit mode too
@@ -596,10 +653,10 @@ the rendering:
 
 | End kind | View mode | Edit and create mode |
 |---|---|---|
-| `value` (a scalar or a twin) | `tm-value` (spec 0029 §12): formatted, "—" for null | `tm-value-editor` in a `tm-form-field`, bound to the node |
-| `text` (a group anchor, `Name`) | one cell per admitted slot, labelled "Name (E)", "Name (ع)", each in its content direction | one control per slot, `dir` from its slot |
+| `value` (a scalar or one slot, `Name2`) | `tm-value` (spec 0029 §12): formatted, "–" for null; an enum as text, or as a badge when the declaration's `badges` lists its path | `tm-value-editor` in a `tm-form-field`, bound to the node |
+| `text` (a group anchor, `Name`) | one cell per admitted slot, `Name1` to `Name3`, labelled "Name (E)", "Name (ع)" | one control per slot |
 | `navigation` (`Currency`) | the display name in `tm-display-name`, a link when `allows(target, 'details')`; with an avatar column, `tm-avatar` and the name; the avatar's `colorKey` is the record key (spec 0029 §12.2) | `tm-entity-field` (spec 0029 §14) on the foreign key (`currencyId`), with `filter` and `create` |
-| `image` (`Image`) | `tm-image`, 72 × 72, the `thumb` variant when listed | `tm-image` in edit mode: pick, crop, upload, replace, remove (§6.3) |
+| `image` (`Image`) | `tm-image`, 90 × 90 or `imageSize`, showing the image itself, not its thumbnail; with no image, the same box with the image glyph, labelled "No picture" | `tm-image` in edit mode, over the same image: pick, crop, upload, replace, remove (§6.3) |
 | `file` (`File`) | the file name as a download link, and its size | `button[tmFilePicker]` and the file chip with remove (§6.3) |
 | a path through navigations (`Customer.Code`) | the related projection's value (`TmRelated`) | read-only |
 
@@ -608,12 +665,18 @@ the rendering:
   and the accessible text "Read only", with no control and no tab stop.
 - **Unadmitted slots.** A slot the tenant's shape does not admit renders nothing: `Name3` on a
   two-language tenant.
+- **Direction and alignment.** Text takes the page's direction in both modes, a slot's included, so
+  a value reads the same in view and edit. A number starts at the field's start edge in both modes;
+  grids keep numbers at the end edge, so their columns line up.
+- **Custom controls.** A plain `input` or `textarea` in a `tmFieldEdit` template draws the app's
+  field box with the class `tm-input--boxed`.
 - **Equal geometry in both modes.** A view-mode value box takes the resolved control size's height
   (spec 0010 §B.6: 30 px, 46 px below `sm`) and the same label row, so switching modes moves
   nothing.
 - **Semantics.** In view mode, the card's grid is a `dl[tmDescriptionList]` (spec 0023 §7.1), and
   each field a `div` with `dt` and `dd`. In edit mode, `tm-form-field` labels the control and shows
-  the hint and the focus-only error popover (spec 0002 §5).
+  the hint and the focus-only error popover (spec 0002 §5). A hint sits 2 px under its field's box
+  in both modes.
 - **Assisted fields.** While `TmFormContext.assisted()` holds the path (§16), a 12 px `sparkles`
   glyph titled "Filled in by the assistant" follows the label.
 - **Registration.** A rendered field registers its path (§4.1); a group anchor registers each
@@ -641,15 +704,19 @@ use `TmUrls.blob(kind, id, { download: true })`.
 
 1. **Pick.** A wrong type or size fails at once as a field error ("This file is too large. The limit
    is {max}."). `cover-square` images are cropped first.
-2. **Upload** starts at once, with a progress ring. While the path is in `TmUploads.running`, the
-   field is `pending` (§7.1) and Save waits. Replacing or removing the file aborts the upload.
+2. **Upload** starts at once, with a progress ring. An image's ring lies over the image, in the
+   corner across from its buttons, so nothing under the field moves. While the path is in
+   `TmUploads.running`, the field is `pending` (§7.1) and Save waits. Replacing or removing the file
+   aborts the upload.
 3. **Staged.** The staged blob's id becomes the value (`imageId`). The preview loads through
    `TmUrls.blob(kind, id)`, since spec 0017 §5.1 serves a staged blob to its uploader. The draft
    keeps the blob descriptor, so the preview survives a reload.
 4. **Save** attaches the blob (spec 0017 §4.1). `Blob.NotAttachable` lands on the field ("This file
    expired. Choose it again."). Clearing a value sends `null`, which releases the old blob.
-5. **Upload errors** (`blob-rejected`) render on the field through `TmServerText`. A 5xx shows
-   "Upload failed" with a retry button.
+5. **Upload errors.** A file the server or the policy rejects (`blob-rejected`) shows its reason on
+   the field through `TmServerText`. An upload that failed in a way a retry may mend, such as a 5xx
+   or a lost connection, shows "Upload failed" with Try again. An image whose replacement fails
+   keeps its previous value. A failed upload holds Save (§8.1).
 
 ### 6.4 Child grids: `tm-child-grid`
 
@@ -658,7 +725,7 @@ use `TmUrls.blob(kind, id, { download: true })`.
 declare class TmChildGrid {
   readonly collection: InputSignal<string>;                 // 'Lines' (spec 0029's TmChildMetadata.name)
   readonly columns: InputSignal<readonly TmColumnInput<string>[]>; // keys relative to the child entity (spec 0029 §6.1)
-  readonly totals: InputSignal<readonly string[]>;          // numeric columns summed in a footer row
+  readonly totals: InputSignal<readonly string[]>;          // numeric columns summed in a list under the grid
   readonly defaults: InputSignal<(() => TmJsonObject) | undefined>; // a new row's values
   readonly readonly: InputSignal<boolean>;                  // never editable
   readonly maxRows: InputSignal<number>;                    // the height cap, default 12
@@ -667,7 +734,9 @@ declare class TmChildGrid {
 
 - **One grid in every mode.** One `tm-grid` binds to `form.<collection>` with spec 0004's editable
   binding and is `readonly` in view mode, so a mode switch changes rule colours only. Columns come
-  from `tmGridColumnFor(column, { editable })` (spec 0029 §12.1).
+  from `tmGridColumnFor(column)` in view mode (spec 0029 §12.1), and from
+  `tmEditableGridColumnFor(column)` in edit mode, which `/entity-editing` carries and the grid loads
+  as edit mode starts (spec 0029 §14.5).
 - **Per-record memory.** `gridId` is `details:<entity>:<collection>` (in a picker modal,
   `picker.details:…`, §15) and `contentKey` is the record id, so scroll and column widths are kept
   per record.
@@ -675,9 +744,11 @@ declare class TmChildGrid {
   counter. The server inserts them (§8.2). Rows delete with spec 0004's commands.
 - **Height** is set when the record loads and at each mode change, and is fixed in between. It fits
   the rows plus the placeholder (at least 4 rows, at most `maxRows`), plus the header. Beyond that,
-  the grid scrolls inside.
+  the grid scrolls inside. A user's role memberships fit at least 6 rows (spec 0032 §4.1).
+- **In a tab,** the grid fills the panel edge to edge, with no gap above it, no radius and no
+  doubled border.
 - **Totals** sum the `TmDecimal` values exactly with `TmDecimals.add` (spec 0024 §10.1), and stay
-  live in edit mode.
+  live in edit mode. They render as a list under the grid, outside its fixed-height frame.
 - **Loading.** The grid renders inside `@defer (on viewport; prefetch on idle)`. A placeholder of
   the same geometry stands in, also while the record loads. The grid registers once its rows render;
   its collection name joins the enclosing card and tab at creation, before its rows (§6.6).
@@ -699,6 +770,9 @@ declare class TmChildFiles {
 - **Edit mode:** a `tm-dropzone` "Add files" (multiple) sits above the list.
   - Each file adds a row `{ id: −n, fileId: null }` at once, with a progress ring. The row's
     `fileId` is set when the file is staged (§6.3).
+  - A file the server or the policy rejects leaves the model, and its reason shows by its name. One
+    whose upload failed in a way a retry may mend keeps its row with Try again, and holds Save
+    until it is retried or removed (§8.1).
   - Each row has a remove button, and `caption` edits inline. Links and remove buttons are tab stops.
 
 ### 6.6 Tabs: `tm-details-tabs`
@@ -722,15 +796,16 @@ declare class TmDetailsTab {
   renders on its first visit and then stays, hidden and `inert` while unselected, in every mode. A
   tab never visited renders only after a failed save that leaves an error on an unregistered path
   (§8.4).
-- **`collection`** gives the tab its default label, a count (`tm-counter`, live in edit mode), its
-  error dot and its deep-link target (§14). The tab needs it because its grid does not exist until
-  the tab opens.
-- **`selected`** lets a page drive the tab; spec 0032's Settings binds it to the URL. The selection
-  per `tm-details-tabs` id is remembered (§13), drafted (§11.1) and published as `state.tab` (§16).
+- **`collection`** gives the tab its default label, a count (`tm-counter` in its `subtle` tone, live
+  in edit mode), its error dot and its deep-link target (§14). The tab needs it because its grid
+  does not exist until the tab opens.
+- **`selected`** lets a page drive the tab. The selection per `tm-details-tabs` id is remembered
+  (§13), drafted (§11.1) and published as `state.tab` (§16).
 - **Holding an error.** A tab or a card holds an error when a field registered beneath it (through
   DI, the path `TmFieldGroup` forwards) or a collection it names (a tab's `collection`, a child
-  grid's name) has one. A tab holding an error shows a 6 px dot and adds ", has errors" to its
-  name, selected or not; a card shows its own (§6.1).
+  grid's name) has one. A tab holding an error shows a 6 px dot after its label, outside the label's
+  box, so the label's padding never changes, and adds ", has errors" to its name, selected or not; a
+  card shows its own (§6.1).
 
 **Example —** Acme's invoice lines and attachments:
 
@@ -762,7 +837,8 @@ error.
 
 `<tm-details-audit />`, one line in the layout, renders the collapsed "Audit info" card. It shows
 Created by (a link), Created at, Modified by and Modified at, with instants in the display zone and
-spec 0029 §12.2's zone label. It renders nothing on entities without audit columns.
+spec 0029 §12.2's zone label. It renders nothing on entities without audit columns, and nothing in
+create mode, before the record has them.
 
 ## 7. Validation
 
@@ -776,7 +852,7 @@ every child entity through `applyEach`:
 
 | Rule | When | Signal Forms |
 |---|---|---|
-| required | not nullable, not `bool` (a `false` counts as empty), not a twin, not `defaulted` (spec 0029 §2.2: the server fills it) | `required(p.x)` |
+| required | not nullable, not `bool` (a `false` counts as empty), not slot 2 or 3 of a group, not `defaulted` (spec 0029 §2.2: the server fills it) | `required(p.x)` |
 | maximum length | `maxLength` set | `maxLength(p.x, n)` |
 | digits | `precision` set: at most `precision − scale` integer digits (`tmNumber` caps decimals) | `validate(p.x, …)`, kind `precision` |
 | read-only | `server-owned`, `derived`, `database-owned`; `write-once` outside create mode | `readonly(p.x, { when })` |
@@ -789,13 +865,20 @@ including those a failed save instantiates (§8.4).
 
 ### 7.2 The distribution's schema
 
-`validate` (spec 0029 §3) is a Signal Forms schema function over the wire-shaped record. It runs
-after the platform schema, so it adds rules and never weakens one.
+`validate` (spec 0029 §3) loads a `TmEntityRules`, a Signal Forms schema function over the
+wire-shaped record. The host loads it with the layout and applies it after the platform schema, so
+it adds rules and never weakens one. A load that fails, or resolves without rules, shows the page's
+error state with Try again, which loads the rules and the layout again: the form never renders as if
+missing rules had passed.
 
-**Example —** a corporate customer needs a credit limit:
+**Example —** a corporate customer needs a credit limit. The declaration holds
+`validate: () => import('./customer-rules')`:
 
 ```ts
-validate: (p) => required(p.creditLimit, { when: ({ valueOf }) => valueOf(p.customerType) === 'Corporate' }),
+// customers/customer-rules.ts
+const rules: TmEntityRules<AcmeCustomer> = (p) =>
+  required(p.creditLimit, { when: ({ valueOf }) => valueOf(p.customerType) === 'Corporate' });
+export default rules;
 ```
 
 ## 8. The save flow
@@ -807,7 +890,7 @@ Save checks the form on the client, then runs one blocking write and answers eve
 ```mermaid
 sequenceDiagram
   User->>Host: Save (button, Mod+S, details.save)
-  Host->>Host: wait for uploads, clear errors, source checks, submit
+  Host->>Host: wait for uploads, clear errors, check cells, source checks, submit
   alt client errors
     Host-->>User: error summary, focused
   else valid
@@ -823,14 +906,20 @@ sequenceDiagram
 ```
 
 1. **Trigger:** the Save button, `Mod+S` or `details.save`. A second invoke while one runs is
-   refused. In edit mode, Save on a clean record returns to view mode and sends nothing, as Cancel
-   does; create mode always writes.
-2. **Uploads.** While `TmUploads.running` is not empty, the overlay reads "Finishing uploads…".
-3. **Validation.** The host clears its server errors and runs `source.validate?.(model())`. It
-   records each problem the way §8.5 records a server error. It then calls `submit(tree, { action,
-   onInvalid })`. Any error makes `onInvalid` open the summary (§8.4), and nothing is sent. The
-   Signal Forms tree validates unrendered nodes too, so a client error can sit on a field no tab
-   rendered.
+   refused. In edit mode, Save on a clean record with no upload running returns to view mode and
+   sends nothing, as Cancel does; create mode always writes.
+2. **Uploads.** While `TmUploads.running` is not empty, the overlay reads "Finishing uploads…". If
+   any upload has failed, nothing is written: the working copy stays, and the error summary points
+   at each failed file, which shows its reason or Try again (§6.3, §6.5).
+3. **Validation.** The host clears its server errors, then checks in this order. Any error opens the
+   summary (§8.4), and nothing is sent:
+   - *Cells.* Save refuses while any registered child collection has a pending or invalid cell. The
+     summary names each such cell and reveals it. The host enforces this on every path to a save,
+     from the counts each collection registers (§4.1).
+   - *The source.* It awaits `source.validate?.(model())`, under the overlay when the answer is a
+     promise, and records each problem the way §8.5 records a server error.
+   - *The form.* It calls `submit(tree, { action, onInvalid })`. The Signal Forms tree validates
+     unrendered nodes too, so a client error can sit on a field no tab rendered.
 4. **Payload.** `action` applies `declaration.beforeSave?.(model())`, which changes values only
    (spec 0029 §3), and builds the body (§8.2). It flushes the draft, marked with `savingAt` (§11.1).
 5. **Write.** The host runs `TmBusyOverlay.run(source.write(…), { label })`, with the label now
@@ -875,8 +964,11 @@ POST /17/api/web/sales-invoices/save
    the target route's page-state key, so the target renders the saved record with no request.
 3. **Lists.** `TmPageState.markStale({ tenantId, entity })` (spec 0025 §10) makes remembered lists
    refetch on return.
-4. **Feedback.** The polite status region says "Saved", and focus goes to Edit. There is no toast:
-   the page itself shows the outcome.
+4. **Feedback.** The polite status region says "Saved", and focus goes to Edit, or to §5.4's
+   fallback; a create's landing does the same. A page that a create lands on may give its own text
+   through `savedAnnouncement` (§3.1), such as the report studio's "Report saved.", which replaces
+   "Saved" for that one save, so only one announcement is made. There is no toast: the page itself
+   shows the outcome.
 
 ### 8.4 The error summary (422 and client errors)
 
@@ -885,8 +977,8 @@ The summary lists every problem that blocks a save, in the status strip (§5.3).
 
 - **Collapsed**, it is one row: the heading "Fix {count, plural, one {# problem} other {# problems}}
   to save" and a Show problems button (`aria-expanded`).
-- **Expanded**, its list drops down over the band. It is at most half the band's height and scrolls
-  inside.
+- **Expanded**, its list drops down over the band, whose cards do not move. It is at most half the
+  band's height and scrolls inside.
 - **Unvisited tabs first.** When a failed Save, client or server, leaves an error on an
   unregistered path, the host first calls `TmTabGroup.instantiate()` on every `tm-details-tabs`
   (spec 0010 §D.13). After that render (`afterNextRender`) it marks the newly registered fields
@@ -919,8 +1011,9 @@ Each 422 error lands on the field it names, through one tree validator the host 
    error only while the value is that one, so editing the field clears it and undoing brings it
    back. The overlay blocks edits during the write, and `beforeSave` keeps every collection's length
    and order (spec 0029 §3), so indices into the payload match the model's.
-4. **Message.** The text is `TmServerText.error(item, entity)` (spec 0024 §7.5), for the path's own
-   entity. All server errors clear on the next Save, on Cancel and on success.
+4. **Message.** The text is the field's own `message(code)` when it gives one (§4.1), else
+   `TmServerText.error(item, entity)` (spec 0024 §7.5), for the path's own entity. All server errors
+   clear on the next Save, on Cancel and on success.
 
 **Example —** `{ "path": "entities[0].lines[1].amount", "code": "Range", "arguments": { "property":
 "Amount", "min": 0 } }` lands on row 2's Amount cell as "Lines · row 2 · Amount: Must be at least 0."
@@ -939,7 +1032,8 @@ dialog.
 | `step-up` | spec 0024 §8.3's dialog. After sign-in, edit mode returns from the draft (§11.2) and the user saves again |
 | `client-outdated` | spec 0024 §5.6's write dialog; its Reload keeps the draft |
 | `offline` (`not-sent`) | `present`: nothing was sent |
-| `offline` (`outcome-unknown`), `unavailable`, `server` | `present`, with `retry` re-running `save()`. A save that did commit meets its own stamp (§9.1) |
+| the outcome is unknown: the answer was lost or unreadable, or the server could not tell whether it committed | `present`: "We couldn't confirm whether your changes were saved. Check the record before trying to save again.", with Close alone. In create mode it points to the entity's list instead of the record. The working copy stays; a save that did commit meets its own stamp (§9.1) |
+| `unavailable`, `server` | `present`. It offers Try again, which re-runs `save()`, only when the server proves that nothing committed; otherwise the row above applies |
 | 422 `validation` with `blob-rejected` items | field errors on the blob field (§6.3) |
 
 ### 8.7 The navigation lock
@@ -1073,7 +1167,9 @@ views of them. This section lists them and decides delete, activation and entity
 - **In edit and create modes**, every action other than Save and Cancel answers `refused: disabled`.
 - **Shortcuts** are spec 0027 §4.3's admitted page keys, so a grid that handles `F2` wins. `Mod+S`
   acts in edit and create modes only, and prevents the browser's save dialog.
-- **`visible(entity, { userId })`** (spec 0029 §3) hides an action, built-in `activate` included.
+- **`visible(entity, { userId })`** (spec 0029 §3) hides an action, built-in `activate` included. An
+  action with a `visible` registers only once the record has landed; until then the page shows only
+  the actions without one, disabled, so nothing is offered that the record then takes away.
 - **The overlay's start** (spec 0023 §5.4) depends on whether the trigger is still on screen
   during the write:
   - *On screen.* The trigger shows its busy state in the click's frame, and the scrim follows
@@ -1084,9 +1180,10 @@ views of them. This section lists them and decides delete, activation and entity
 
 ### 10.2 Delete
 
-1. **Confirm.** The dispatcher asks (spec 0026 §9.5): "Delete this {entity}?" / "{name} will be
-   deleted. This can't be undone.", with Cancel and Delete (danger); for descendants, "Delete {name}
-   and everything under it?".
+1. **Confirm.** The dispatcher asks (spec 0026 §9.5): "Delete this record?" / "{name} will be
+   deleted. This can't be undone.", with Cancel and Delete (danger). For descendants it asks "Delete
+   {name} and everything under it?" / "This can't be undone.", with Cancel and "Delete with
+   descendants" (danger).
 2. **Write.** `TmApi.write('{segment}/delete' | 'delete-with-descendants', { ids: [id] })` under the
    overlay "Deleting…", through `TmConfirmations.run` (§9.3). The overlay shows at once, since the
    confirmation has closed (§10.1).
@@ -1113,15 +1210,19 @@ actions alike. An action with arguments opens a dialog generated from their sche
 ```ts
 // @tellma/core/entity — shared by /details and /search
 declare class TmEntityActions {
-  run(entity: string, action: string, ids: readonly TmId[],
-      options?: { arguments?: TmJsonObject; include?: readonly string[]; returnEntities?: boolean }): Promise<TmEntityActionOutcome>;
-  dialog(entity: string, action: string, ids: readonly TmId[],
-      options?: { arguments?: TmJsonObject; include?: readonly string[]; returnEntities?: boolean }): Promise<TmEntityActionOutcome | null>; // null: dismissed
+  offered(entity: string, options?: { record?: TmJsonObject; bulk?: boolean }): readonly TmEntityActionDescriptor[]; // bulk: over a selection
+  confirmation(entity: string, action: string, n: number): TmActionConfirmation; // what a destructive action asks
+  run(entity: string, action: string, ids: readonly TmId[], options?: TmEntityActionOptions): Promise<TmEntityActionOutcome>;
+  dialog(entity: string, action: string, ids: readonly TmId[], options?: TmEntityActionOptions): Promise<TmEntityActionOutcome | null>; // null: dismissed
+}
+interface TmEntityActionOptions {
+  readonly arguments?: TmJsonObject; readonly include?: readonly string[]; readonly returnEntities?: boolean;
+  readonly answered?: (answer: 'continue' | 'skip' | 'cancel') => void; // told each answer to a warning (§9.3)
 }
 type TmEntityActionOutcome =
   | { readonly kind: 'entities'; readonly result: TmEntitiesResult }  // spec 0016 §3.6's envelope
   | { readonly kind: 'own'; readonly result: TmJson }                 // the action's own result
-  | { readonly kind: 'job'; readonly jobId: number }                  // a 202 JobAccepted
+  | { readonly kind: 'job'; readonly jobId: number }                  // an action whose metadata declares result 'job'
   | { readonly kind: 'declined' };                                    // the user cancelled a confirmation (§9.3)
 interface TmEntitiesResult<T = TmJsonObject> {                       // spec 0016 §3.4; null members are omitted
   readonly ids: readonly TmId[];                                      // in the stack's key type (spec 0016 §3.2)
@@ -1132,10 +1233,18 @@ interface TmEntitiesResult<T = TmJsonObject> {                       // spec 001
 interface TmActionDialogContext<A> {                                  // what a declared dialog injects
   readonly entity: string; readonly action: TmEntityActionDescriptor; readonly ids: readonly TmId[];
   readonly initial: Partial<A>;                                       // arguments the invoker supplied, else {}
-  run(args: A, options?: { form?: FieldTree<A>; keepOpen?: boolean; ids?: readonly TmId[];
-      rethrow?: readonly TmApiErrorKind[] }):                         // rethrow: kinds that reject instead of listing
-    Promise<TmEntityActionOutcome | null>;                            // null: errors shown
+  readonly running: Signal<boolean>;                                  // a run is in flight
+  run(args: A, options?: TmActionDialogRunOptions<A>): Promise<TmEntityActionOutcome | null>; // null: errors shown
   close(outcome?: TmEntityActionOutcome | null): void;
+  guard(check: (() => boolean | Promise<boolean>) | null): void;      // asked before the user's own ways of closing; false keeps it open
+}
+interface TmActionDialogRunOptions<A> {
+  readonly form?: FieldTree<A>; readonly keepOpen?: boolean; readonly ids?: readonly TmId[];
+  readonly action?: string;                                           // another of the entity's actions; default the dialog's
+  readonly include?: readonly string[];
+  readonly rethrow?: readonly TmApiErrorKind[];                       // kinds that reject instead of listing
+  readonly report?: (outcome: TmEntityActionOutcome) => TmEntityActionOutcome; // what the dialog reports in the outcome's place
+  readonly failed?: (error: unknown) => void;                         // told each failure the dialog shows
 }
 declare function injectTmActionDialog<A = TmJsonObject>(): TmActionDialogContext<A>;
 ```
@@ -1151,24 +1260,36 @@ declare function injectTmActionDialog<A = TmJsonObject>(): TmActionDialogContext
 - **Defaults.** `include` is the descriptor's `extras`, `permissions` included, and
   `returnEntities` is true. Bulk callers pass `returnEntities: false` and re-read their list (spec
   0030 §12.2).
-- **Which actions appear.** A non-built-in `entity` action appears when the user `allows` it,
-  `visible` admits it, and it either takes no arguments, lists `fields` with a control for each
-  (spec 0029 §2.2, §12.2), or declares a `dialog`. Other actions, and every `api` action, never
-  appear; a development warning names them.
+- **Which actions appear.** A non-built-in `entity` action appears when `visible` admits it, and it
+  either takes no arguments, lists `fields` with a control for each (spec 0029 §2.2, §12.2), or
+  declares a `dialog`. It is enabled when the user `allows` it and the record does not refuse it;
+  a refused action shows disabled, with its reason (§10.1). Other actions, and every `api` action,
+  never appear; a development warning names them.
 - **The generated dialog** is a `TmModal` (`md`, full screen below `sm`), titled with the action's
   label.
-  - Each field, in order, gets one `tm-form-field` and `tm-value-editor`, labelled by `labelKey`,
-    `required` per the field, and a picker when `value.target` is set.
+  - Each field the tenant's shape admits, in order, gets one `tm-form-field` and `tm-value-editor`,
+    labelled by its descriptor's `label` (spec 0029 §4.2), `required` per the field, and a picker
+    when `value.target` is set.
   - The footer holds Cancel and the action's label (primary, or danger when destructive).
-- **A declared dialog** builds its own form from `initial`.
+- **A declared dialog** builds its own form from `initial`. It may guard the user's ways of closing
+  it with `guard`; `close()` is never guarded.
 - **`run`** executes under the busy overlay, through `TmConfirmations.run` (§9.3) with the action's
   `ids`, so a warning on some of them offers "Continue without these". The dialog stays open while
-  it runs, so its action button shows `pending` (spec 0005 §3) in the click's frame (§10.1). A 422
-  whose paths start with `arguments` maps onto `form` by §8.5's walk; other errors list in a
-  `tm-alert` atop the dialog. A kind named in `rethrow` lists nothing: `run()` rejects with its
-  `TmApiError`, so the dialog reads the problem itself (spec 0032 §4.3's `partial-failure`).
-  `keepOpen` keeps the dialog to show the outcome; `ids` retries a subset (spec 0032's
-  invitations).
+  it runs, so its action button shows `pending` (spec 0005 §3) in the click's frame (§10.1), which
+  `running` drives.
+  - *Errors.* A 422 whose paths start with `arguments` maps onto `form` by §8.5's walk. Every other
+    validation or business error lists in a `tm-alert` atop the dialog, and `failed` is told each.
+    A kind named in `rethrow` lists nothing: `run()` rejects with its `TmApiError`, so the dialog
+    reads the problem itself (spec 0032 §4.3's `partial-failure`).
+  - *Step-up and an ended session* go to `TmErrorPresenter`, not to the alert: a step-up asks
+    before it signs in again, and an ended session shows its own expiry dialog. The dialog stays as
+    it was. The action is never replayed after authentication; the user runs it again. Only when
+    the presenter's code fails to load does the alert show the error.
+  - *A lost result.* After `committed-result-lost`, the action has run, so the dialog closes and
+    never offers to run it again. The page shows the error.
+  - *Outcomes.* `keepOpen` keeps the dialog to show the outcome; `ids` retries a subset (spec 0032's
+    invitations). `report` gives the outcome the dialog reports in place of the run's, so a dialog
+    that shows a secret keeps it to itself.
 - **Without arguments,** an action runs at once, unless it declares a `dialog`. A destructive one
   runs after the dispatcher's confirmation. The assistant origin opens the dialog filled from its
   arguments.
@@ -1179,8 +1300,9 @@ declare function injectTmActionDialog<A = TmJsonObject>(): TmActionDialogContext
   `action` being the action's label.
 - **After success,** an `entities` result replaces the server copy, its `permissions` entry
   included; any other kind re-reads the record; then the host calls `markStale`. A `declined`
-  outcome changes nothing. A `job` outcome toasts "Started in the background." with
-  Track, which opens the job's details page (spec 0028 §8.1).
+  outcome changes nothing. A `job` outcome comes only from an action whose metadata declares
+  `result: 'job'` (spec 0029 §2.2), never from the shape of an answer. It toasts "Started in the
+  background." with Track, which opens the job's details page (spec 0028 §8.1).
 
 **Example —** Acme's `set-credit-limit` (spec 0018 §1.4) needs no client code. Its metadata lists one
 field, `{ name: 'creditLimit', labelKey: 'Acme_Customer_CreditLimit', required: true, value: { type:
@@ -1204,7 +1326,7 @@ first. This section decides what a draft holds, when it restores, and when the g
 interface TmDetailsDraft {
   readonly v: 1; readonly mode: 'edit' | 'create';
   readonly contract: string;                          // TmApi.fingerprint(source.writeRoute) (spec 0024 §10.1), awaited as edit or create mode starts, before any draft write; '' when null
-  readonly model: TmJson;                             // the working copy, plain JSON (spec 0024 §10.4)
+  readonly model: TmJson;                             // the working copy, or what the source's draftOf keeps (§3.1); plain JSON (spec 0024 §10.4)
   readonly baseModifiedAt: string | null;             // the stamp the save will send; null in create mode
   readonly clonedFrom?: TmId;                         // a create from ?clone=
   readonly savingAt?: number;                         // set just before a write, cleared by its answer
@@ -1215,6 +1337,7 @@ interface TmDetailsDraft {
 
 - **Written** on every change of `model` while dirty, through `TmDrafts.save`. Writes are debounced
   and flushed on `pagehide`.
+- **Secrets** are never written: a field registered with `secret` is left out of the model (§4.1).
 - **Cleared** on save success, Cancel, Discard, Reload in the conflict dialog, delete and sign-out.
   Picker modals keep no draft (§15).
 - **One create draft per entity per tab.** A clone shares the `new` key; `clonedFrom` tells them
@@ -1229,6 +1352,9 @@ interface TmDetailsDraft {
 | `/{segment}/new?clone=5` | `clonedFrom: 5` | create mode with the draft; record 5 is not read |
 | `/{segment}/new?clone=5` | another or no `clonedFrom` | the draft is discarded; a fresh clone |
 
+- **A source with `resume`** (§3.1) lays the draft over the fresh read itself. It returns the
+  working copy, which carries the stamps the save sends, and says whether the server changed what
+  the draft changes, in place of the `modifiedAt` comparison below.
 - **A changed contract.** When the draft's `contract` differs from the current build's
   fingerprint, the save's shape or meaning may have changed, so the host reconciles instead of
   adopting:
@@ -1251,6 +1377,9 @@ interface TmDetailsDraft {
     started editing. Saving will ask how to resolve it." The old stamp is kept, so Save meets the
     concurrency dialog (§9.1);
   - otherwise: "Your unsaved changes were restored."
+
+  When the edit changed a secret the draft did not keep, any version adds "Secret values weren't
+  kept. Enter them again before saving."
 - **Covered:** a reload, step-up and expiry sign-in (spec 0024 §8.3, §8.6), the outdated-client
   reload, Back from another site, and "reopen closed tab".
 - **Not covered:** a new tab on the same URL.
@@ -1259,8 +1388,9 @@ interface TmDetailsDraft {
 
 ```ts
 // @tellma/core/details — the host calls it, for every page it hosts (the report studio's included, spec 0034 §12.1)
-declare function tmLeaveGuard(check: { readonly dirty: Signal<boolean>; readonly busy?: Signal<boolean> },
-  destroyRef?: DestroyRef): void;   // registers with the routed page's scope while the caller lives
+declare function tmLeaveGuard(check: { readonly dirty: Signal<boolean>; readonly busy?: Signal<boolean>;
+    readonly discard?: () => void },  // what Discard changes does before the page leaves
+  destroyRef?: DestroyRef): void;     // registers with the routed page's scope while the caller lives
 ```
 
 - **When.** The page route's `canDeactivate` (spec 0024 §9.2) runs the checks registered in its
@@ -1268,8 +1398,8 @@ declare function tmLeaveGuard(check: { readonly dirty: Signal<boolean>; readonly
   pages leave silently, and `busy` refuses (§8.7).
 - **The dialog** is `TmDetailsDialogs.leave()`: "Leave without saving?" / "This record has unsaved
   changes. They're lost if you leave now.", with Discard changes (ghost) and Stay (primary,
-  focused). Discard clears the draft and allows the navigation. Stay or Escape refuses it, and
-  history stays put.
+  focused). Discard runs the check's `discard`, which on a details page clears the draft, and allows
+  the navigation. Stay or Escape refuses it, and history stays put.
 - **Exempt:** the host's own navigations (after a create's save, `createdUrl` included, clone,
   delete, §9.2's Discard). Also exempt are full-page navigations (step-up, sign-in), which the
   draft covers. Sign-out asks through spec 0024 §8.4.
@@ -1286,7 +1416,13 @@ returns a reload to edit mode instead (§11.2).
 ## 12. Paging through search results
 
 A record opened from the search page steps to its neighbours in the list's order, across page
-boundaries. Returning to the list shows the page the user ended on.
+boundaries. Returning to the list shows the page the user ended on. The pager shows from `sm` up
+(§5.2).
+
+**Loading.** The pager is a lazy chunk. The search page starts loading it when it opens a row, in
+parallel with the navigation and the record's read. A direct link, or a navigation that carries no
+search origin, never downloads it. While it loads, Refresh waits, so the trailing group appears
+whole; a load that fails or does not settle never keeps Refresh from the user.
 
 ### 12.1 The source
 
@@ -1295,7 +1431,7 @@ boundaries. Returning to the list shows the page the user ended on.
 2. **Recall.** The host recalls the search snapshot with
    `TmPageState.recall<TmSearchSnapshot>(tmFrom)`. When the entry's page differs from the
    snapshot's, §12.2's Back rule reads it first. When there is no snapshot, or it does not hold the
-   id, the pager's slot stays empty at its width.
+   id, no pager shows and it takes no space.
 3. **The entry's page.** Every record entry carries `state: { tmFrom, tmPage }`, the list page it
    belongs to. The search page's open sets it (spec 0030 §7.2), and so does the pager's push
    (§12.2).
@@ -1354,12 +1490,14 @@ interface TmDetailsSnapshot {
 ```
 
 - **Remembered** when the host is destroyed or re-keyed with `status` `ready`, before a clone, and
-  under the target route's key before a create lands on `createdUrl` (§8.3). It holds the server
-  copy. Source pages remember nothing.
+  under the target route's key before a create lands on `createdUrl` (§8.3). Each landing of a new
+  server copy, from a read, a save or an action, is remembered too: it replaces the tab's entry and
+  clears its stale mark. An entry holds the server copy. Source pages remember nothing.
 - **Restored** when `recall(key)` holds a snapshot. The record renders at once with no request. Tabs
   and cards apply before the first render, and scroll after it. Child grids restore their own scroll.
 - **Stale** (`isStale(key)`, spec 0025 §10): the held record renders at once, and a read refreshes
-  it under the progress bar (§3.3).
+  it under the progress bar (§3.3). A record of a `volatile` entity (spec 0029 §3) is always stale
+  on return.
 - **Refused.** A read that fails with `forbidden` or `not-found` forgets the snapshot (spec 0025
   §10), so the next return loads the record as §3.3 does.
 - **A draft wins** for the working copy (§11.2). The read still runs, for the stamp check.
@@ -1375,8 +1513,10 @@ A layout takes part only by naming each tab's collection.
 1. The host parses `child` (`Lines:42`) into `childTarget`. A malformed value is ignored.
 2. After the record loads, the host selects the `tm-details-tab` whose `collection` is `Lines`.
    Without one, it finds a `tm-child-grid collection="Lines"` outside tabs.
-3. Once the grid registers, the host calls `reveal(42, { flash: true })` (spec 0010 §C.8). It
-   politely announces "Showing line 42", or the row's display name. Focus stays on the title.
+3. Once the grid registers and its bindings have rendered the row, the host calls `reveal(42, {
+   flash: true })` (spec 0010 §C.8), from an `afterRenderEffect`: a plain `effect` runs before the
+   grid's bindings update, when the grid does not hold the row yet. It politely announces "Showing
+   line 42", or the row's display name. Focus stays on the title.
 4. The host removes `child` from the URL (`replaceUrl`) and clears `childTarget`. So a reload, pin
    or recent never flashes again.
 
@@ -1405,7 +1545,8 @@ It runs the same host and layout in a `TmModal` of size `lg` (full screen below 
 |---|---|---|
 | entry, mode | the route; view first | spec 0029 §14.4's `context { entity, filter, kind: 'create' \| 'edit' }`; create, or edit at once |
 | create defaults | §3.6 | §3.6, then the typed text in the display-name source's active slot (`name2` for an Arabic user) |
-| header | crumb, title, toolbar, pager | the modal's title ("New customer", or the display name); Cancel and Save in the footer |
+| header | crumb, title, toolbar, pager | the modal's title, "{entity plural} › {record}" (`tm.details.pickerTitle`): "Customers › New", or "Customers › Al Noor Trading"; Cancel and Save in the footer |
+| band | the whole region under the header | the same band, its grey and padding run to the modal's edges |
 | success | view mode | `close({ id, label, item })`: the display name and the saved entity |
 | record gone (edit, 404) | the not-found state | `close(null)` |
 | dismiss while dirty | the leave guard | `canDismiss` asks `TmDetailsDialogs.leave()` |
@@ -1440,14 +1581,23 @@ source (§3.1). In the table, quoted values are those of Acme's sales-invoice pa
 Every suite runs on PR.
 
 - **Unit (vitest):** the path splitter and `FieldTree` walk (children, unknown segments, the root,
-  `arguments`); the clone strip; create defaults; dirty by reference; §11.2's table; paging
+  `arguments`); the clone strip; create defaults; dirty by reference; §11.2's table, a source's
+  `draftOf` and `resume`, and a withheld secret; paging
   arithmetic and edge reads; snapshot rules; §10.4's body selection; exact totals with
   `TmDecimals`; draft reconcile vectors (a renamed member, a kind change, a removed enum value, a
   renamed child collection, a same-shape contract change) and the notice order.
 - **Harness** (`TmDetailsPageHarness`, fake `TmApi`, fake clock):
-  - load; Edit; Cancel with and without changes; Save 200, where create replaces the URL; a create
-    landing on `createdUrl` with its snapshot and no request; a clean Save in edit mode sends
-    nothing;
+  - load; Edit focusing the first editable field on screen, else the title; Cancel with and without
+    changes; Save 200, where create replaces the URL; a create landing on `createdUrl` with its
+    snapshot and no request, and a `savedAnnouncement` replacing "Saved"; a clean Save in edit mode
+    sends nothing;
+  - validation rules loaded with the layout, and a load that fails or resolves without rules showing
+    the error state, whose Try again loads both;
+  - a pending and an invalid child cell refusing Save, by the button, `Mod+S` and `save()`, with the
+    cell named and revealed;
+  - uploads: Save waiting for a running one; a failed one writing nothing and named in the summary;
+    a rejected child file leaving the model; a retryable one keeping its row; a failed replacement
+    keeping the previous image;
   - Refresh, a step and a stale return keep the held record under the bar, Edit (and on a step the
     record actions) disabled, and no template instantiated while loading with nothing held; a
     quiet refresh with no bar and no `aria-busy`;
@@ -1456,22 +1606,31 @@ Every suite runs on PR.
     collapsed card's error dot and `focus()` expanding it;
   - permission-disabled Edit, New and menu items with their reasons; `ReadOnly` and `Frozen`
     reasons winning over a missing grant; row-level refusals by `outside-filter` and by a rule key;
-  - 409 with each choice, and the self and no-author cases; 404 Discard; §8.6's presenter calls;
-    the step-up draft;
+  - 409 with each choice, and the self and no-author cases; 404 Discard; §8.6's presenter calls, an
+    unknown outcome offering Close alone in edit and create mode, and Try again only after a
+    failure that proves nothing committed; the step-up draft;
   - confirmations: one 409 with two warnings confirmed in one dialog and resent with both keys;
     Cancel keeping edit mode; a conflict, Overwrite, then a warning resending `Override` and the
     key; "Continue without these" on a bulk action; the fifth round failing; a `declined` action;
+  - the toolbar at each width: Edit and Cancel as icons below `sm`, no pager there; focus after Save
+    and Cancel on Edit, on the More actions trigger and on the title;
+  - the status strip drawn only with a message; the band as a tab stop when it scrolls and holds
+    nothing focusable;
   - the compact header: no toolbar row or pager, the band, the action bar's menu and its below-`sm`
     move; a card section holding tabs, and the development error without the attribute;
   - delete; activate; entity actions with the generated and a declared dialog, a
     metadata-destructive action without a declaration confirming with the default text, argument
     errors, `keepOpen`, `rethrow` (a `partial-failure` rejecting `run()` while a 500 lists in the
-    alert) and a 202;
+    alert), a step-up and an ended session going to the presenter with the dialog kept, a
+    `committed-result-lost` closing it, and a declared `job` result;
+  - an action with a `visible` registering only once the record lands;
   - the overlay's start (§10.1): Save and a dialog's action button busy in the click's frame with
     the scrim after 200 ms; immediate after a menu item, a confirmation and the conflict dialog;
   - paging within and across pages, pushing per record; Back across an edge re-reading the page;
-    `supersedes` on a jump to the list's entry; within `ids` with `request: null`;
-  - a `changes` move while editing a source with `rebase`;
+    `supersedes` on a jump to the list's entry; within `ids` with `request: null`; the pager's chunk
+    loaded from a row's open and never from a direct link, and Refresh usable when it fails;
+  - a `changes` move while editing a source with `rebase`, and one without it re-reading after the
+    edit;
   - leave guard Discard and Stay; a source page with `validate` problems and the step-up notice; a
     hatch with `edit: 'page'`, and a `tm-details-page` over the same entity on another route still
     entering edit mode; a hatch with `refresh: 'page'` (no `details.refresh`, its own action
@@ -1496,16 +1655,17 @@ Every suite runs on PR.
 
 | Rule | How this design meets it | Pinning test |
 |---|---|---|
-| Instant warm launch | the header, toolbar, pager and the layout's labels render from descriptors, access, the display-name cache and the search snapshot; only the record's read waits (§3.3) | spec 0024's `warm-launch.spec` on `/17/customers/5` and `/17/sales-invoices/1284` with every request held: title row, toolbar, labels and skeletons within 1 s |
+| Instant warm launch | the header, toolbar and the layout's labels render from descriptors, access, the display-name cache and the search snapshot, and so does the pager for a record opened from search; only the record's read waits (§3.3, §12) | spec 0024's `warm-launch.spec` on `/17/customers/5` and `/17/sales-invoices/1284` with every request held: title row, toolbar, labels and skeletons within 1 s |
 | Instant feedback | Edit, Cancel, New and paging change the screen in the click's frame: a step moves the pager and shows the bar over the held record, and Refresh shows the bar; Save spins in the click's frame and the page turns inert at once; commands whose trigger has closed show the overlay at once (§3.3, §3.4, §5.2, §8.1, §10.1) | `details-feedback.spec` (a rAF probe after Edit, Cancel, New, next, Refresh); harness: Edit sends nothing |
 | Non-blocking | reads abort on leave and are superseded by paging; the held record stays interactive; writes block only while in flight (§3.3, §8.7) | `paging-aborts.spec`: three fast nexts, two aborted reads, one applied |
-| Stable layout | equal field geometry in both modes; an end-anchored trailing group; fixed child-grid heights; fixed badge, counter and error-dot boxes; the overlaying strip and bar; summary items that never leave (§5, §6, §8.4) | `details-geometry.spec`: boxes of row 1, the trailing group, every field and the grid identical across load, Edit, typing, adding a row, a failed Save, fixing fields and Cancel |
-| RTL | logical properties; the aside at the inline end; mirrored chevrons; "52 / 293" in a `dir="ltr"` isolate; the title's display name in `tm-display-name`, with no bidi control characters (spec 0024 §7.9); slot fields in their content direction | every §17 e2e in `ar`; `details-rtl.spec` |
-| WCAG AA | focus moves and one polite region (next bullet); icon and text cues; 24 px targets | `details-keyboard.spec`: F2, a field and a grid cell, Mod+S, a 422 fixed from the summary, the conflict dialog, delete; the axe battery |
+| Stable layout | equal field geometry in both modes; an end-anchored trailing group; fixed child-grid heights; fixed badge, counter and error-dot boxes; the overlaying bar; a strip whose message moves the band once, by its own height; summary items that never leave (§5, §6, §8.4) | `details-geometry.spec`: boxes of row 1, the trailing group, every field and the grid identical across load, Edit, typing, adding a row, fixing fields and Cancel, and within the band across a failed Save, which moves the band by the strip's height alone |
+| RTL | logical properties; the aside at the inline end; mirrored chevrons; "52 / 293" in a `dir="ltr"` isolate; the title's display name in `tm-display-name`, with no bidi control characters (spec 0024 §7.9); every field in the page's direction, numbers at its start edge | every §17 e2e in `ar`; `details-rtl.spec` |
+| WCAG AA | focus moves and one polite region (next bullet); icon and text cues; 24 px targets; a band the keyboard can always scroll (§5.3) | `details-keyboard.spec`: F2, a field and a grid cell, Mod+S, a 422 fixed from the summary, the conflict dialog, delete; the axe battery |
 
-- **WCAG AA in detail.** Focus moves: Edit → the first field; Save and Cancel → Edit; a failed Save
-  → the summary; dialogs → the primary choice and back. One polite region announces "Editing
-  {name}", "Saved", "Showing line 42", and the record's name after paging.
+- **WCAG AA in detail.** Focus moves: Edit → the first editable field on screen, else the title;
+  Save and Cancel → Edit, else More actions, else the page heading (§5.4); a failed Save → the
+  summary; dialogs → the primary choice and back. One polite region announces "Editing {name}",
+  "Saved" or the page's own text, "Showing line 42", and the record's name after paging.
 - **Page context.** `details` per §16, `settings` from source pages, overlays for every dialog.
 - **Telemetry** (closed properties, spec 0026 §3.2):
   - timings: `tm.details.load { source: network | state | stale, outcome: ok | not-found |
@@ -1537,8 +1697,9 @@ Every suite runs on PR.
    test; re-keying per record leaks no state (§3.1, §4.2).
 4. **The layout renders while loading** — nothing moves when the record lands (§3.3).
 5. **Save blocks; reads never do** — no optimistic write to roll back (§8).
-6. **Errors in an overlaying status strip plus field errors, not a modal** — fixed in place, with
-   nothing shifting (§5.3, §8.4).
+6. **Errors in a status strip plus field errors, not a modal** — fixed in place. The strip takes a
+   row of its own while it has a message, so it never covers a card; the shift is one row, once.
+   Rejected: room kept above the cards for a strip that seldom shows (§5.3, §8.4).
 7. **Server errors reach fields through one tree validator held by the host** — Signal Forms
    submission errors clear only on a value change and have no public reset (§8.5).
 8. **A conflict offers Reload or Overwrite; a deletion offers Discard** — `Override` exists; a merge
@@ -1584,8 +1745,8 @@ Every suite runs on PR.
 
 1. **An inline error summary, not a 422 modal** (§8.4). Alternative: a modal listing the errors.
    Flips on a preference for a blocking acknowledgement.
-2. **The status strip overlays the band's top edge** (§5.3). Alternative: insert the summary above
-   the cards, moving them. Flips if users miss content under the strip.
+2. **The status strip pushes the cards down while it shows** (§5.3). Alternative: overlay the band's
+   top edge, moving nothing. Flips if the shift disturbs users as a message appears.
 3. **No `beforeunload` prompt while dirty** (§11.4). Alternative: prompt whenever dirty. Flips on
    data-loss reports from closed tabs.
 4. **Clone keeps `unique` values** (§3.6). Alternative: clear them. Flips if the `Unique` error
