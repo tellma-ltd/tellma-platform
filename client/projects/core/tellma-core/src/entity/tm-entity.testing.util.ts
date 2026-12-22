@@ -150,8 +150,11 @@ function language(code: string, dir: 'ltr' | 'rtl', tm: TmStringTree = {}): TmLa
 /**
  * An Entities chunk whose multilingual groups number their first slot too:
  * the group `Name` holds `Name1`, `Name2` and `Name3`, and no property has
- * the group's name. A test over it shows that code reads a group by the
- * group the metadata names, never by its first slot's property.
+ * the group's name. The entity's lists of properties (what a related record
+ * carries, the natural keys, what search matches) name the numbered slot, as
+ * the display name's source names the group. A test over it shows that code
+ * reads a group by the group the metadata names, never by its first slot's
+ * property.
  *
  * @param chunk - The chunk, left as it is.
  * @returns The chunk with every first slot numbered.
@@ -165,6 +168,9 @@ export function tmNumberedSlots(chunk: TmEntitiesChunk): TmEntitiesChunk {
       return {
         ...entity,
         relatedSelect: entity.relatedSelect.map(numbered),
+        naturalKeys: entity.naturalKeys.map(numbered),
+        searchable: entity.searchable.map(numbered),
+        prefixSearchable: entity.prefixSearchable.map(numbered),
         properties: entity.properties.map((property) => (first.has(property.name) ? { ...property, name: `${property.name}1`, json: `${property.json}1` } : property)),
       };
     }),

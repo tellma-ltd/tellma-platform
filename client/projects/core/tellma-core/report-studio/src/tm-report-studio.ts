@@ -26,6 +26,7 @@ import { Router, RouterLink } from '@angular/router';
 import { TmEntities, TmLaunchCache, TmLocalization, TmPageActions, TmPermissions, TmServerText, TmTelemetry, TmUrls } from '@tellma/core';
 import { ɵTmDetailsHeaderEnd } from '@tellma/core/details';
 import { type TmPathNode, TmPathPicker } from '@tellma/core/path-picker';
+import { ɵtmSlotName } from '@tellma/core/private';
 import { TmBreakpoints } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmConfirm } from '@tellma/core-ui/confirm';
@@ -788,10 +789,11 @@ export class TmReportStudio {
       if (!restored && this.clone() !== undefined) {
         details.update((model) => {
           const next = { ...model };
-          for (const { suffix } of state.slots()) {
-            const title = model[`title${suffix}`];
+          for (const { slot } of state.slots()) {
+            const member = ɵtmSlotName('title', slot);
+            const title = model[member];
             if (typeof title === 'string' && title !== '') {
-              next[`title${suffix}`] = state.text('copyOf', { title });
+              next[member] = state.text('copyOf', { title });
             }
           }
           return next;

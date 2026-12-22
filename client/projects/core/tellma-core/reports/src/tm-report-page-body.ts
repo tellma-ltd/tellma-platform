@@ -50,6 +50,7 @@ import { TmDetailsHeaderBand, TmDetailsTitleExtra, TmPageActionBar, ɵTM_DETAILS
 import { TmEntityActions } from '@tellma/core/entity';
 import { TmErrorPresenter, TmErrorState, type TmErrorView } from '@tellma/core/errors';
 import { tmPageStateKey } from '@tellma/core/memory';
+import { ɵtmSlotName } from '@tellma/core/private';
 import { TmBadge } from '@tellma/core-ui/badge';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmIcon, TmIconRegistry, type TmIconSource } from '@tellma/core-ui/icon';
@@ -391,7 +392,7 @@ export class ɵTmReportPageBody {
       return null;
     }
     const slot = this.#localization.contentSlot();
-    const description = record[slot === 1 ? 'description' : `description${slot}`] ?? record['description'];
+    const description = record[ɵtmSlotName('description', slot)] ?? record[ɵtmSlotName('description', 1)];
     const standard = record['ownerId'] === null || record['ownerId'] === undefined;
     const about: TmAbout = {
       kind: kindText,

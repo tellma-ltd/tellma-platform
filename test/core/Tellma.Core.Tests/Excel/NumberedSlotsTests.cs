@@ -9,9 +9,12 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Settings;
+using Tellma.Core.Data.Queries;
 using Tellma.Core.Excel;
 using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
+using Tellma.Core.Reports;
+using Tellma.Core.Tests.Infrastructure;
 using Tellma.Core.Tests.Localization;
 using Tellma.Testing.Entities;
 
@@ -21,7 +24,8 @@ namespace Tellma.Core.Tests.Excel
     ///     A multilingual group is read by its own name, never by its first slot's property: over the
     ///     fixture model with every first slot numbered too, so the group <c>Name</c> holds
     ///     <c>Name1</c>, <c>Name2</c> and <c>Name3</c> and no property is called <c>Name</c>, the
-    ///     labels, the import's paths and headers, and the exports still name the group.
+    ///     labels, the import's paths and headers, the exports, a report's paths and the conventional
+    ///     keys still name the group.
     /// </summary>
     /// <param name="composition">The fixture model with its labels, composed once for the class.</param>
     public sealed class NumberedSlotsTests(FixtureLabelsComposition composition) : IClassFixture<FixtureLabelsComposition>
@@ -67,6 +71,9 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal("Name", Target("Title").Path);
             Assert.Equal(("Name", "ar"), (Target($"Title ({scope.Symbol("ar")})").Path, Target($"Title ({scope.Symbol("ar")})").Language));
             Assert.Equal("Name1", Target("Name1").Path);
+            Assert.Equal("Name", Target("Name").Path);
+            Assert.Equal("CreatedBy.Name", Target("CreatedBy.Name").Path);
+            Assert.Equal("CreatedBy.Name", Target($"{Labels().NavigationLabel(typeof(Widget), "CreatedBy")} / Name").Path);
 
             HeaderTarget Target(string header)
             {
@@ -127,11 +134,44 @@ namespace Tellma.Core.Tests.Excel
                 [new ExportColumn("Name", Header: null), new ExportColumn("CreatedBy.Name", Header: null)],
                 scope.Context with { Labels = Labels() },
                 new QueryexEngine(),
-                composition.Services.GetRequiredService<IQueryexSchemaProvider>().GetSchema(MultilingualShape.PrimaryAndSecondary),
+                Schema(MultilingualShape.PrimaryAndSecondary).Schema,
                 composition.Services.GetRequiredService<IDisplayNames>());
 
             Assert.Equal(["Name2", "Name1", "CreatedBy.Name2", "CreatedBy.Name1"], columns.SelectPaths);
             Assert.Equal("العنوان", columns.Specs[0].Header);
+        }
+
+        [Theory]
+        [InlineData("Name", ReportTermKind.Text, "Name", "Name1", "Name1,Name2")]
+        [InlineData("name", ReportTermKind.Text, "Name", "Name1", "Name1,Name2")]
+        [InlineData("CreatedBy.Name", ReportTermKind.Text, "CreatedBy.Name", "Name1", "Name1,Name2")]
+        [InlineData("Name1", ReportTermKind.Value, "Name1", "Name1", "")]
+        [InlineData("Name2", ReportTermKind.Value, "Name2", "Name2", "")]
+        internal void A_reports_path_names_the_group_by_its_name_and_a_slot_by_its_own(string path, ReportTermKind kind, string canonical, string property, string twins)
+        {
+            QueryexSchemaMap map = Schema(MultilingualShape.PrimaryAndSecondary);
+
+            var resolved = ReportPath.Resolve(map, map.Descriptor(_metadata.Get(typeof(Widget))), path, composition.Services.GetRequiredService<NamedEnums>());
+
+            Assert.NotNull(resolved);
+            Assert.Equal((kind, canonical, property), (resolved.Kind, resolved.Canonical, resolved.Property?.Name));
+            Assert.Equal(twins, string.Join(',', resolved.Twins));
+        }
+
+        [Fact]
+        public void The_conventional_keys_are_the_groups()
+        {
+            IReadOnlySet<string> numbered = ConventionalStringKeys.Of(new NumberedServices(composition.Services, _metadata));
+
+            Assert.Equal(ConventionalStringKeys.Of(composition.Services).Order(StringComparer.Ordinal), numbered.Order(StringComparer.Ordinal));
+        }
+
+        /// <summary>The query schema of a shape over the numbered model.</summary>
+        /// <param name="shape">The tenant's shape.</param>
+        /// <returns>The schema with the numbered metadata.</returns>
+        private QueryexSchemaMap Schema(MultilingualShape shape)
+        {
+            return _metadata.Map(composition.Services.GetRequiredService<QueryexSchemaProvider>().Map(shape));
         }
 
         /// <summary>The labels over the numbered model.</summary>
@@ -163,96 +203,15 @@ namespace Tellma.Core.Tests.Excel
             return Planner().PlanEditable(_metadata.Get(typeof(TEntity)), request, 100, scope.Context with { Labels = Labels() });
         }
 
-        /// <summary>A model's metadata with every multilingual group's first slot numbered.</summary>
-        /// <param name="inner">The model's own metadata.</param>
-        private sealed class NumberedMetadata(IEntityMetadataProvider inner) : IEntityMetadataProvider
+        /// <summary>A composition's services with the numbered model in the place of its own.</summary>
+        /// <param name="inner">The composition's services.</param>
+        /// <param name="metadata">The numbered model.</param>
+        private sealed class NumberedServices(IServiceProvider inner, NumberedMetadata metadata) : IServiceProvider
         {
-            /// <summary>The numbered entities, each copied once, by the entity it copies.</summary>
-            private readonly Dictionary<EntityMetadata, EntityMetadata> _copies = [];
-
             /// <inheritdoc />
-            public IReadOnlyList<EntityMetadata> All => [.. inner.All.Select(Numbered)];
-
-            /// <inheritdoc />
-            public string StorageFingerprint => inner.StorageFingerprint;
-
-            /// <inheritdoc />
-            public EntityMetadata Get(Type entityType)
+            public object? GetService(Type serviceType)
             {
-                return Numbered(inner.Get(entityType));
-            }
-
-            /// <summary>Copies an entity's own parts, each property replaced; it has no children, references, blobs or tree.</summary>
-            /// <param name="entity">The entity.</param>
-            /// <param name="map">Gives a property's replacement, the same one each time.</param>
-            /// <param name="naturalKeys">The copy's natural keys; the entity's own, replaced, when null.</param>
-            /// <param name="children">The copy's children; none when null.</param>
-            /// <param name="references">The copy's references; none when null.</param>
-            /// <returns>The copy.</returns>
-            public static EntityMetadata Copy(
-                EntityMetadata entity,
-                Func<PropertyMetadata, PropertyMetadata> map,
-                IReadOnlyList<NaturalKeyMetadata>? naturalKeys = null,
-                Func<EntityMetadata, IReadOnlyList<ChildCollectionMetadata>>? children = null,
-                Func<EntityMetadata, IReadOnlyList<ReferenceMetadata>>? references = null)
-            {
-                MultilingualGroup[] groups = [.. entity.MultilingualGroups.Select(group => group with
-                {
-                    Primary = map(group.Primary),
-                    Secondary = group.Secondary is null ? null : map(group.Secondary),
-                    Tertiary = group.Tertiary is null ? null : map(group.Tertiary),
-                })];
-                DisplayNameMetadata display = entity.DisplayName;
-                return new EntityMetadata(
-                    entity.ClrType,
-                    entity.Name,
-                    entity.Table,
-                    entity.TableTypePhysicalName,
-                    map(entity.Key),
-                    [.. entity.Properties.Select(map)],
-                    naturalKeys ?? [.. entity.NaturalKeys.Select(key => key with { Property = map(key.Property) })],
-                    groups,
-                    uniqueIndexes: [],
-                    entity.IsTopLevel,
-                    entity.IsTemporal,
-                    entity.IsActivatable,
-                    entity.IsJobEntity,
-                    entity.IsCacheable,
-                    tree: null,
-                    blobReferences: [],
-                    new DisplayNameMetadata(
-                        map(display.Source),
-                        groups.FirstOrDefault(group => group.Name == display.Group?.Name),
-                        display.Prefix is null ? null : map(display.Prefix)),
-                    () => Activator.CreateInstance(entity.ClrType)!,
-                    children ?? (static _ => []),
-                    references ?? (static _ => []),
-                    static entity => entity.Name);
-            }
-
-            /// <summary>An entity with its first slots numbered, and its children's and references' entities too.</summary>
-            /// <param name="entity">The entity.</param>
-            /// <returns>The numbered copy.</returns>
-            private EntityMetadata Numbered(EntityMetadata entity)
-            {
-                if (_copies.TryGetValue(entity, out EntityMetadata? copy))
-                {
-                    return copy;
-                }
-
-                // --- Each property once, so the parts that share a property share its copy ---
-                var renamed = entity.Properties.ToDictionary(
-                    static property => property,
-                    property => entity.MultilingualGroups.Any(group => ReferenceEquals(group.Primary, property)) ? property with { Name = property.Name + "1" } : property);
-
-                // The children's and references' entities are read on first use, so a cycle of entities ends.
-                copy = Copy(
-                    entity,
-                    property => renamed[property],
-                    children: _ => [.. entity.Children.Select(child => child with { Child = Numbered(child.Child) })],
-                    references: _ => [.. entity.References.Select(reference => reference with { ForeignKey = renamed[reference.ForeignKey], Target = Numbered(reference.Target) })]);
-                _copies.Add(entity, copy);
-                return copy;
+                return serviceType == typeof(IEntityMetadataProvider) ? metadata : inner.GetService(serviceType);
             }
         }
     }

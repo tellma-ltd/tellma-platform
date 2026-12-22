@@ -34,7 +34,7 @@ namespace Tellma.Core.Crud.Save
         private const string StampFormat = "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffffzzz";
 
         /// <summary>A user's name columns, in language order.</summary>
-        private static readonly string[] NameColumns = ["Name", "Name2", "Name3"];
+        private static readonly string[] NameColumns = MultilingualSlots.NamesOf("Name");
 
         /// <summary>The stored child rows the save deletes by synchronisation, by entity and id.</summary>
         private readonly HashSet<(EntityMetadata Entity, long Id)> _deleted = [];
@@ -294,7 +294,7 @@ namespace Tellma.Core.Crud.Save
             for (int row = 0; row < rows.RowCount; row++)
             {
                 string? primary = Text(rows, 1, row);
-                int twin = Array.IndexOf(columns, language == 1 ? "Name" : $"Name{language}");
+                int twin = Array.IndexOf(columns, MultilingualSlots.NameOf("Name", language));
                 string? localized = twin > 0 ? Text(rows, twin + 1, row) : null;
                 names[Convert.ToInt32(ids.GetValue(row), CultureInfo.InvariantCulture)] = string.IsNullOrEmpty(localized) ? primary : localized;
             }

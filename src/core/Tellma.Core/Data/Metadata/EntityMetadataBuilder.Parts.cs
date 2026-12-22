@@ -412,9 +412,10 @@ namespace Tellma.Core.Data.Metadata
             {
                 if (member.PropertyType == typeof(string) && EntityShapes.GetAttribute<MultilingualAttribute>(member) is not null)
                 {
-                    groupOf[member.Name] = member.Name;
-                    _ = groupOf.TryAdd(member.Name + MultilingualAttribute.SecondarySuffix, member.Name);
-                    _ = groupOf.TryAdd(member.Name + MultilingualAttribute.TertiarySuffix, member.Name);
+                    string group = MultilingualSlots.GroupOf(member.Name);
+                    groupOf[member.Name] = group;
+                    _ = groupOf.TryAdd(MultilingualSlots.NameOf(group, 2), group);
+                    _ = groupOf.TryAdd(MultilingualSlots.NameOf(group, 3), group);
                 }
             }
 
@@ -609,15 +610,15 @@ namespace Tellma.Core.Data.Metadata
                 }
 
                 RelationalTypeMapping anchorMapping = anchor.GetRelationalTypeMapping();
-                var twins = new PropertyMetadata?[2];
-                string[] suffixes = [MultilingualAttribute.SecondarySuffix, MultilingualAttribute.TertiarySuffix];
-                for (int i = 0; i < suffixes.Length; i++)
+                string group = MultilingualSlots.GroupOf(member.Name);
+                var twins = new PropertyMetadata?[MultilingualSlots.Count - 1];
+                for (int i = 0; i < twins.Length; i++)
                 {
-                    string twinName = member.Name + suffixes[i];
+                    string twinName = MultilingualSlots.NameOf(group, i + 2);
                     if (!leaf.Properties.TryGetValue(twinName, out PropertyMetadata? twin) || leaf.EntityType.FindProperty(twinName) is not IProperty twinProperty)
                     {
                         Report(
-                            $"The entity {Display(leaf)} declares the multilingual group {member.Name}, but maps no twin {twinName}.",
+                            $"The entity {Display(leaf)} declares the multilingual group {group}, but maps no twin {twinName}.",
                             $"Add the twin: public string? {twinName} {{ get; set; }}.");
                         continue;
                     }
@@ -633,7 +634,7 @@ namespace Tellma.Core.Data.Metadata
                     twins[i] = twin;
                 }
 
-                groups.Add(new MultilingualGroup(member.Name, primary, twins[0], twins[1]));
+                groups.Add(new MultilingualGroup(group, primary, twins[0], twins[1]));
             }
 
             return groups;

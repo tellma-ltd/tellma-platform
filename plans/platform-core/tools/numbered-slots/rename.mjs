@@ -7,7 +7,8 @@
  * Renames slot 1 of every multilingual group from `P` to `P1`, then follows
  * the compiler: it builds, reads each "no such member" error about a renamed
  * type, fixes that exact position, and repeats until nothing is left. It
- * touches only what the compiler proves reads a renamed member.
+ * touches only what the compiler proves reads a renamed member, and only the
+ * files it scanned: it stops at an error in any other, such as a generated one.
  *
  *   node plans/platform-core/tools/numbered-slots/rename.mjs [options]
  *
@@ -28,6 +29,7 @@ import { readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { mayEdit } from './scope.mjs';
 import { CODE, codeOnly, files, here, lex, normalize, offsetOf, read, root, run, write } from './source.mjs';
 
 const { values: options } = parseArgs({
@@ -377,6 +379,9 @@ function fix(language, diagnostics, renamed, sources) {
     if (!group || !words.some((word) => derives(word, renamed.get(group), sources.bases))) {
       left.push(diagnostic);
       continue;
+    }
+    if (!mayEdit(language, diagnostic.path, sources.declared)) {
+      throw new Error(`${diagnostic.path}:${diagnostic.line} reads the renamed ${subject.member}, and is no source this script may edit. Nothing of this round is written. ${diagnostic.message}`);
     }
 
     // --- The position: the member itself, or a documentation tag that holds it ---

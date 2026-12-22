@@ -29,7 +29,10 @@ package, built with `tsc -b` into `dist/`, and nothing in it ships to the browse
 The preset also enables typescript-eslint's `restrict-plus-operands` at its strictest, so a decimal's
 text is never added to a number; ESLint's `no-restricted-imports` against the `lucide` index and the
 `@lucide/*` packages, whose message (`TM_LUCIDE_INDEX_MESSAGE`, the platform workspace's own) names the
-per-icon form (below); and takes the distribution's slug as the component and directive selector
+per-icon form (below); the same rule and `no-restricted-syntax` against test code (`@tellma/core-testing`,
+`@tellma/core-ui-testing` and any package's `testing` entry point), imported or loaded with `import()`,
+in every file but specs and `*.testing.util.ts` (`TM_TEST_CODE_RESTRICTIONS`, which the platform workspace
+sets on its feature packs too); and takes the distribution's slug as the component and directive selector
 prefix: by default, the `prefix` of the one application in the nearest `angular.json`.
 
 ```js

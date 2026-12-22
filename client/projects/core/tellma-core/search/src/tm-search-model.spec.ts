@@ -4,9 +4,10 @@
 // LICENSE file in the root directory of this source tree.
 
 import { TestBed } from '@angular/core/testing';
-import { TmEntities } from '@tellma/core';
+import { TmEntities, type TmEntitiesChunk } from '@tellma/core';
+import { tmTestEntities } from '@tellma/core-testing';
 
-import { tmEntityRig } from '../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, tmNumberedSlots } from '../../src/entity/tm-entity.testing.util';
 import {
   TM_SEARCH_EXPRESSION_LABEL,
   tmSearchBadgeTone,
@@ -18,6 +19,7 @@ import {
   tmSearchPageSizes,
   tmSearchPathKeys,
   tmSearchSameColumns,
+  tmSearchTileParts,
   tmSearchTilePaths,
   tmSearchTreeKeys,
   tmSearchWidthView,
@@ -73,6 +75,30 @@ describe('search model', () => {
       expect(tmSearchSameColumns([expression], [{ expression: 'CreditLimit * 2', labelKey: 'Y' }])).toBe(true);
       expect(tmSearchSameColumns([expression], [{ expression: 'creditlimit * 2', labelKey: 'X' }])).toBe(false);
       expect(tmSearchSameColumns([expression], ['CreditLimit * 2'])).toBe(false);
+    });
+  });
+
+  describe('the natural keys beside the display name', () => {
+    /** Customers whose natural keys are their code and their first name, as an entity known by its name has them. */
+    const chunk = (): TmEntitiesChunk => {
+      const recorded = tmTestEntities().chunk;
+      return {
+        ...recorded,
+        entities: recorded.entities.map((entity) => (entity.name === 'acme.Customer' ? { ...entity, naturalKeys: ['Code', 'Name'] } : entity)),
+      };
+    };
+
+    it.each([
+      ["the first slot has the group's name", chunk],
+      ['every slot is numbered', () => tmNumberedSlots(chunk())],
+    ])('leave out the slots of the name the display name shows, when %s', async (_, entities) => {
+      await tmEntityRig({ access: { isSystem: true }, languages: 2, chunk: entities() });
+      const customers = TestBed.inject(TmEntities).get('acme.Customer');
+      expect(tmSearchDefaultColumns(customers, {})).toEqual(['Code', 'Name', 'IsActive']);
+      expect(tmSearchTileParts(tmSearchTestSetting('acme.Customer')).subtitle).toBeNull();
+      // Another entity's keys, which its display name does not show, stay.
+      expect(tmSearchDefaultColumns(TestBed.inject(TmEntities).get('core.User'), {})).toEqual(['Name', 'Email', 'Subject', 'IsActive']);
+      expect(tmSearchTileParts(tmSearchTestSetting('core.User')).subtitle).toBe('Email');
     });
   });
 

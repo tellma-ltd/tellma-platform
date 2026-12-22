@@ -30,6 +30,7 @@ import {
   type TmWidgetReportSummary,
   type TmWidgetTypeDeclaration,
 } from '@tellma/core';
+import { ɵtmSlotName } from '@tellma/core/private';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
 import { TmIcon } from '@tellma/core-ui/icon';
@@ -64,8 +65,8 @@ interface TmGalleryEntry {
   readonly id: string;
   /** Its title. */
   readonly title: string;
-  /** Its description, if any. */
-  readonly description: string | null;
+  /** Its description, if any; a saved report's list shows none. */
+  readonly description?: string | null;
   /** Its icon. */
   readonly icon: string;
   /** What choosing it adds. */
@@ -232,7 +233,7 @@ export class ɵTmDashboardGallery {
   /** Built-in: the coded reports whose securable passes, by title. */
   protected readonly builtIn: Signal<readonly TmGalleryEntry[]> = computed(() =>
     this.#declarations.reports
-      .filter((report) => this.#permissions.can(report.securable[0], report.securable[1])())
+      .filter((report) => this.#permissions.can(...report.securable)())
       .map((report) => ({
         id: `key:${report.key}`,
         title: this.#l10n.ɵtext(report.titleKey)(),
@@ -249,7 +250,7 @@ export class ɵTmDashboardGallery {
     loader: async ({ params, abortSignal }) => {
       await this.#entities.load();
       // The first title and the active slot's: a tenant's schema has only the title slots its languages use.
-      const select = `Id,Title${params.slot > 1 ? `,Title${String(params.slot)}` : ''}`;
+      const select = `Id,${ɵtmSlotName('Title', 1)}${params.slot > 1 ? `,${ɵtmSlotName('Title', params.slot)}` : ''}`;
       const body = { select, ...(params.search !== '' && { search: params.search }), orderBy: 'Title', take: TAKE };
       const page = await this.#api.read<{ readonly rows: TmQueryRowSet }>('reports/query', body, { signal: abortSignal });
       return tmRowsToObjects(this.#entities.get('core.Report'), page.rows);
@@ -261,12 +262,11 @@ export class ɵTmDashboardGallery {
     const slot = this.#l10n.contentSlot();
     return (this.saved.hasValue() ? this.saved.value() : []).map((row) => {
       const id = Number(row['id']);
-      // The first slot has no `title1`, so it takes `title`, as an empty title in another slot does.
-      const own = row[`title${String(slot)}`];
+      const titled = (slot: 1 | 2 | 3): string => String(row[ɵtmSlotName('title', slot)] ?? '').trim();
       return {
         id: `id:${String(id)}`,
-        title: (typeof own === 'string' && own.trim() !== '' ? own : String(row['title'] ?? '')).trim(),
-        description: null,
+        // An empty title in the active slot gives way to the first slot's.
+        title: titled(slot) || titled(1),
         icon: 'chart-column',
         choice: { type: 'core.report', report: { id } },
       };
@@ -277,8 +277,9 @@ export class ɵTmDashboardGallery {
   protected readonly others: Signal<readonly TmGalleryEntry[]> = computed(() =>
     // A declaration that carries its component is a definition: the assertion only widens its type.
     (this.#declarations.widgets as readonly (TmWidgetTypeDeclaration & Partial<TmWidgetDefinition>)[])
-      .filter((declaration) => declaration.key !== 'core.report' && declaration.component !== undefined)
-      .filter((declaration) => declaration.requires === undefined || this.#permissions.can(declaration.requires[0], declaration.requires[1])())
+      .filter(
+        ({ key, component, requires }) => key !== 'core.report' && component !== undefined && (requires === undefined || this.#permissions.can(...requires)()),
+      )
       .map((declaration) => ({
         id: `type:${declaration.key}`,
         title: declaration.labelKey === undefined ? declaration.key : this.#l10n.ɵtext(declaration.labelKey)(),

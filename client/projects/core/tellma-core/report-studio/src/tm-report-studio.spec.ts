@@ -1420,6 +1420,64 @@ describe('the report studio', () => {
       ]);
     });
 
+    it("writes each content language's title, description and labels under its own slot's member", async () => {
+      await start({}, { languages: 2 });
+      discovers();
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      await harness.switchKind('Summary');
+      await harness.addField('CustomerType', 'Columns');
+      await harness.addField('Name', 'Columns (count)');
+      await (await harness.getFilter())!.setValue('Name = @Who');
+      await tmSettleUntil(() => document.querySelector('[data-parameter="who"]') !== null, 'the card shows');
+
+      // --- General: a title and a description per language, each under its member ---
+      const general = (member: string): HTMLInputElement => document.querySelector<HTMLInputElement>(`[data-section="general"] [data-member="${member}"]`)!;
+      for (const member of ['title', 'title2', 'description', 'description2']) {
+        type(general(member), `The ${member}`);
+      }
+      expect(document.querySelectorAll('[data-section="general"] [data-member^="title"], [data-section="general"] [data-member^="description"]')).toHaveLength(4);
+
+      // --- A parameter's label, an item's label and a table's label, per language ---
+      const card = document.querySelectorAll<HTMLInputElement>('[data-parameter="who"] tm-form-field:not([data-field]) input[tminput]');
+      type(card[0]!, 'Who');
+      type(card[1]!, 'من');
+      await harness.openTerm('columns', 0);
+      await tmSettleUntil(() => document.querySelector('tm-studio-item-editor') !== null, 'the item editor loads');
+      const item = (await harness.getItem())!;
+      await (await item.getSelect('enumName'))!.selectOption('A table of labels');
+      await item.clickButton('Add a label');
+      await tmSettle();
+      const labels = document.querySelectorAll<HTMLInputElement>('tm-studio-item-editor > tm-form-field:not([data-field]) input[tminput]');
+      type(labels[0]!, 'Type');
+      await tmSettle();
+      type(labels[1]!, 'النوع');
+      await tmSettle();
+      const cells = (): NodeListOf<HTMLInputElement> => document.querySelectorAll<HTMLInputElement>('.tm-studio-item-editor__choices tbody input');
+      for (const [index, text] of ['Retail', 'Shops', 'متاجر'].entries()) {
+        type(cells()[index]!, text);
+        await tmSettle();
+      }
+
+      savesAs9();
+      await save();
+      await tmSettleUntil(() => calls('reports/save').length === 1, 'the save goes');
+      const call = calls('reports/save')[0]!;
+      expect((call.body as { readonly entities: readonly TmJsonObject[] }).entities[0]).toMatchObject({
+        title: 'The title',
+        title2: 'The title2',
+        description: 'The description',
+        description2: 'The description2',
+      });
+      const document_ = written(call);
+      expect(document_.parameters).toEqual([{ key: 'Who', label: 'Who', label2: 'من' }]);
+      expect(document_.summary?.columns[0]).toMatchObject({
+        path: 'CustomerType',
+        label: 'Type',
+        label2: 'النوع',
+        format: { choices: [{ value: 'Retail', label: 'Shops', label2: 'متاجر' }] },
+      });
+    });
+
     it('re-renders a label edit with no request, and with Auto-preview off says when a cleared label or a query edit leaves the preview out of date', async () => {
       await start();
       discovers();

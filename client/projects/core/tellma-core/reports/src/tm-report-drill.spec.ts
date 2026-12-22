@@ -202,6 +202,20 @@ describe('the drill-through filter', () => {
     expect(ɵtmReportDrillFilter(related, [member(['Acme', 'أكمي'])], [], resolve)).toBe("Customer.Name = 'Acme' and Customer.Name2 = 'أكمي'");
   });
 
+  it("names a text term's slots from the term's own path when it does not resolve, as many as the member holds", () => {
+    const related = summary([{ kind: 'Text', path: 'Supplier.Name', cells: 3 }]);
+    expect(ɵtmReportDrillFilter(related, [member(['Acme', '', 'أكمي'])], [], resolve)).toBe(
+      "Supplier.Name = 'Acme' and Supplier.Name2 = null and Supplier.Name3 = 'أكمي'",
+    );
+    expect(ɵtmReportDrillFilter(summary([{ kind: 'Text', path: 'Supplier.Name', cells: 1 }]), [member(['Acme'])], [], resolve)).toBe("Supplier.Name = 'Acme'");
+  });
+
+  it("compares a text term with the slots the metadata names, whatever the first one's name", () => {
+    const resolution = { end: { kind: 'text', slots: [{ name: 'Name1' }, { name: 'Name2' }] } } as unknown as TmPathResolution;
+    const own = summary([{ kind: 'Text', path: 'Name', cells: 2 }]);
+    expect(ɵtmReportDrillFilter(own, [member(['Acme', 'أكمي'])], [], () => resolution)).toBe("Name1 = 'Acme' and Name2 = 'أكمي'");
+  });
+
   it("compares an expression dimension's bound text with its value, and refuses one without its text", () => {
     const result = summary([{ kind: 'Expression', expression: 'year(PostingDate)', type: 'Numeric' }], { terms: ['year(PostingDate)', null] });
     expect(ɵtmReportDrillFilter(result, [member([2026])], [], resolve)).toBe('(year(PostingDate)) = 2026');

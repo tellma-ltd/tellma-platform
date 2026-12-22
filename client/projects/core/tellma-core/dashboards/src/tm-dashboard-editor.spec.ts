@@ -159,11 +159,13 @@ describe('the dashboard editor', () => {
    *
    * @param metadata - The Core chunk's members to replace.
    * @param languages - The tenant's number of content languages; one when omitted.
+   * @param language - The user's language; English when omitted.
    */
-  async function start(metadata?: Partial<TmClientMetadata>, languages?: 1 | 2 | 3): Promise<void> {
+  async function start(metadata?: Partial<TmClientMetadata>, languages?: 1 | 2 | 3, language?: 'ar'): Promise<void> {
     rig = await tmEntityRig({
       metadata,
       ...(languages !== undefined && { languages }),
+      ...(language !== undefined && { language }),
       access: { isSystem: true },
       labels: {
         en: {
@@ -612,6 +614,28 @@ describe('the dashboard editor', () => {
     await gallery.showKind('Other');
     await tmSettle();
     expect(await gallery.getEntries('other')).toContain('Recently visited');
+  });
+
+  it("titles the gallery's saved reports in the reader's language, and by the first slot where it has no text", async () => {
+    // An Arabic reader of a tenant whose second language is Arabic.
+    TestBed.resetTestingModule();
+    await start(undefined, 2, 'ar');
+    rig.api.respond('reports/query', () => ({
+      rows: {
+        columns: ['Id', 'Title', 'Title2'].map((name) => ({ name, type: name === 'Id' ? 'Numeric' : 'String', nullable: name === 'Title2', path: [name], groupingKey: false })),
+        rows: [
+          [12, 'Open orders', 'الطلبات المفتوحة'],
+          [13, 'Closed orders', null],
+        ],
+      },
+    }));
+    await rig.router.navigateByUrl('/17/dashboards/new');
+    await tmSettleUntil(() => document.querySelector('.tm-dashboard-editor__first') !== null, 'the empty canvas shows');
+    await tmSettle();
+    await invoke('dashboard.add-widget');
+    await tmSettleUntil(() => document.querySelector('[data-group="saved"] .tm-dashboard-gallery__title') !== null, 'the saved reports show');
+    expect(calls('reports/query').map((call) => (call.body as { readonly select: string }).select)).toEqual(['Id,Title,Title2']);
+    expect(await (await documentLoader().getHarness(TmDashboardGalleryHarness)).getEntries('saved')).toEqual(['الطلبات المفتوحة', 'Closed orders']);
   });
 
   it("opens an added report's dialog when a required parameter has no source, and refuses its report default there", async () => {

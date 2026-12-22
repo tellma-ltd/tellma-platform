@@ -5,6 +5,7 @@
 
 using System.Globalization;
 using System.Text.Json;
+using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
@@ -49,7 +50,7 @@ namespace Tellma.Core.Reports
         /// <returns>The sheet, and its shown column members in order.</returns>
         private (ReportSheet Sheet, List<CubeMember> Groups) CompactPlan(ReportResult result, ReportCube cube, string title, ReportCulture culture)
         {
-            Pivot pivot = new(result, cube);
+            Pivot pivot = new(result, cube, column => SlotKeys(result.Root, column));
             List<CubeMember> groups = Shown(pivot.Columns);
             int measures = pivot.Measures.Count;
             int attributes = pivot.Attributes.Count;
@@ -108,7 +109,7 @@ namespace Tellma.Core.Reports
                             CubeLevel at = cube.ColumnLevels[level];
                             if (chain.TryGetValue((at.Dimension, at.Level), out CubeMember? above))
                             {
-                                header[level][column] = CompactLabel(above, pivot.Columns, pivot.ColumnDimensions, culture);
+                                header[level][column] = CompactLabel(above, pivot, pivot.Columns, pivot.ColumnDimensions, culture);
                             }
                         }
 
@@ -137,7 +138,7 @@ namespace Tellma.Core.Reports
         /// <returns>The rows.</returns>
         private IEnumerable<ReportSheetRow> CompactRows(ReportResult result, ReportCube cube, ReportCulture culture)
         {
-            Pivot pivot = new(result, cube);
+            Pivot pivot = new(result, cube, column => SlotKeys(result.Root, column));
             List<CubeMember> groups = Shown(pivot.Columns);
             int measures = pivot.Measures.Count;
             int attributes = pivot.Attributes.Count;
@@ -146,14 +147,14 @@ namespace Tellma.Core.Reports
             foreach (CubeMember row in rows)
             {
                 object?[] cells = new object?[1 + attributes + (groups.Count * measures)];
-                cells[0] = CompactLabel(row, pivot.Rows, pivot.RowDimensions, culture);
+                cells[0] = CompactLabel(row, pivot, pivot.Rows, pivot.RowDimensions, culture);
 
                 // --- The attributes: a member's of the one row dimension ---
                 if (row.Kind == CubeMemberKind.Member && row.Attributes is IReadOnlyList<JsonElement?> values)
                 {
                     for (int attribute = 0; attribute < attributes && attribute < values.Count; attribute++)
                     {
-                        cells[1 + attribute] = Attribute(values[attribute], pivot.Attributes[attribute], culture);
+                        cells[1 + attribute] = Attribute(values[attribute], pivot, pivot.Attributes[attribute], culture);
                     }
                 }
 
@@ -213,17 +214,18 @@ namespace Tellma.Core.Reports
 
         /// <summary>A compact caption: the total's, (None)'s, a phantom's over its parent's, else the member's own.</summary>
         /// <param name="member">The member.</param>
-        /// <param name="axis">Its axis.</param>
+        /// <param name="pivot">The pivot.</param>
+        /// <param name="axis">The member's axis.</param>
         /// <param name="dimensions">The axis's dimensions' columns, by position.</param>
         /// <param name="culture">The localization.</param>
         /// <returns>The caption.</returns>
-        private string CompactLabel(CubeMember member, Axis axis, IReadOnlyList<ReportColumn> dimensions, ReportCulture culture)
+        private string CompactLabel(CubeMember member, Pivot pivot, Axis axis, IReadOnlyList<ReportColumn> dimensions, ReportCulture culture)
         {
             return member.Kind switch
             {
                 CubeMemberKind.Total => Caption(TotalKey, "Total"),
-                CubeMemberKind.Phantom when member.Parent is int parent && axis.ById.TryGetValue(parent, out CubeMember? node) => Direct(CompactLabel(node, axis, dimensions, culture)),
-                CubeMemberKind.Member when member.Dimension < dimensions.Count && MemberText(member, dimensions[member.Dimension], culture) is string text => text,
+                CubeMemberKind.Phantom when member.Parent is int parent && axis.ById.TryGetValue(parent, out CubeMember? node) => Direct(CompactLabel(node, pivot, axis, dimensions, culture)),
+                CubeMemberKind.Member when member.Dimension < dimensions.Count && MemberText(member, pivot, dimensions[member.Dimension], culture) is string text => text,
                 CubeMemberKind.Member or CubeMemberKind.Phantom or CubeMemberKind.None => Caption(NoneKey, FlatNone),
                 _ => Caption(NoneKey, FlatNone),
             };
@@ -274,7 +276,7 @@ namespace Tellma.Core.Reports
         /// <returns>The sheet, and its member columns.</returns>
         private (ReportSheet Sheet, List<FlatColumn> Members) FlatPlan(ReportResult result, ReportCube cube, string title, ReportCulture culture)
         {
-            Pivot pivot = new(result, cube);
+            Pivot pivot = new(result, cube, column => SlotKeys(result.Root, column));
             List<ReportSheetColumn> columns = [];
             List<FlatColumn> members = [];
 
@@ -316,7 +318,7 @@ namespace Tellma.Core.Reports
         /// <returns>The rows.</returns>
         private IEnumerable<ReportSheetRow> FlatRows(ReportResult result, ReportCube cube, ReportCulture culture)
         {
-            Pivot pivot = new(result, cube);
+            Pivot pivot = new(result, cube, column => SlotKeys(result.Root, column));
             (ReportSheet sheet, List<FlatColumn> members) = FlatPlan(result, cube, string.Empty, culture);
             int attributes = pivot.Attributes.Count;
             int first = sheet.Columns.Count - attributes - pivot.Measures.Count;
@@ -343,9 +345,9 @@ namespace Tellma.Core.Reports
                     (cells[member.Ordinal], object? id) = at.Kind switch
                     {
                         CubeMemberKind.None => (FlatNone, null),
-                        CubeMemberKind.Phantom => (FlatValue(at, member.Dimension, culture) + FlatDirect, Key(at)),
-                        CubeMemberKind.Member or CubeMemberKind.Total => (FlatValue(at, member.Dimension, culture), Key(at)),
-                        _ => (FlatValue(at, member.Dimension, culture), Key(at)),
+                        CubeMemberKind.Phantom => (FlatValue(at, pivot, member.Dimension, culture) + FlatDirect, Key(at)),
+                        CubeMemberKind.Member or CubeMemberKind.Total => (FlatValue(at, pivot, member.Dimension, culture), Key(at)),
+                        _ => (FlatValue(at, pivot, member.Dimension, culture), Key(at)),
                     };
                     if (member.Id is int ordinal)
                     {
@@ -359,7 +361,7 @@ namespace Tellma.Core.Reports
                 {
                     for (int attribute = 0; attribute < attributes && attribute < values.Count; attribute++)
                     {
-                        cells[first + attribute] = Attribute(values[attribute], pivot.Attributes[attribute], culture);
+                        cells[first + attribute] = Attribute(values[attribute], pivot, pivot.Attributes[attribute], culture);
                     }
                 }
 
@@ -377,13 +379,14 @@ namespace Tellma.Core.Reports
 
         /// <summary>A member's value in a flat cell: a navigation's display name, a text's slot, else its typed key.</summary>
         /// <param name="member">The member.</param>
-        /// <param name="dimension">Its dimension's column.</param>
+        /// <param name="pivot">The pivot.</param>
+        /// <param name="dimension">The member's dimension's column.</param>
         /// <param name="culture">The localization.</param>
         /// <returns>The value.</returns>
-        private object? FlatValue(CubeMember member, ReportColumn dimension, ReportCulture culture)
+        private object? FlatValue(CubeMember member, Pivot pivot, ReportColumn dimension, ReportCulture culture)
         {
             return dimension.Kind is ReportColumnKind.Navigation or ReportColumnKind.Text
-                ? MemberText(member, dimension, culture)
+                ? MemberText(member, pivot, dimension, culture)
                 : Value(ReportValues.FromJson(member.Key, dimension.Type), dimension.Display, dimension.Format, culture);
         }
 
@@ -402,10 +405,11 @@ namespace Tellma.Core.Reports
         ///     as its display renders it.
         /// </summary>
         /// <param name="member">The member.</param>
-        /// <param name="dimension">Its dimension's column.</param>
+        /// <param name="pivot">The pivot.</param>
+        /// <param name="dimension">The member's dimension's column.</param>
         /// <param name="culture">The localization.</param>
         /// <returns>The text; null for a member without a key.</returns>
-        private string? MemberText(CubeMember member, ReportColumn dimension, ReportCulture culture)
+        private string? MemberText(CubeMember member, Pivot pivot, ReportColumn dimension, ReportCulture culture)
         {
             if (dimension.Kind == ReportColumnKind.Navigation && member.Display is JsonElement { ValueKind: JsonValueKind.Object } display && dimension.Entity is string entity)
             {
@@ -414,7 +418,7 @@ namespace Tellma.Core.Reports
 
             if (dimension.Kind == ReportColumnKind.Text)
             {
-                return TwinText(member.Display, dimension, culture) ?? KeyText(member.Key);
+                return TwinText(member.Display, pivot.SlotKeys(dimension), culture) ?? KeyText(member.Key);
             }
 
             object? value = Value(ReportValues.FromJson(member.Key, dimension.Type), dimension.Display, dimension.Format, culture);
@@ -423,15 +427,16 @@ namespace Tellma.Core.Reports
 
         /// <summary>An attribute's value: a navigation's display name, a text's twin in the slot, else its value.</summary>
         /// <param name="value">The attribute's value as the cube encodes it.</param>
+        /// <param name="pivot">The pivot.</param>
         /// <param name="attribute">The attribute's column.</param>
         /// <param name="culture">The localization.</param>
         /// <returns>The cell.</returns>
-        private object? Attribute(JsonElement? value, ReportColumn attribute, ReportCulture culture)
+        private object? Attribute(JsonElement? value, Pivot pivot, ReportColumn attribute, ReportCulture culture)
         {
             return attribute.Kind switch
             {
                 ReportColumnKind.Navigation when value is JsonElement { ValueKind: JsonValueKind.Object } display && attribute.Entity is string entity => DisplayName(entity, display, culture),
-                ReportColumnKind.Text => TwinText(value, attribute, culture),
+                ReportColumnKind.Text => TwinText(value, pivot.SlotKeys(attribute), culture),
                 ReportColumnKind.File => value is JsonElement { ValueKind: JsonValueKind.String } name ? name.GetString() : null,
                 ReportColumnKind.Image => null,
                 ReportColumnKind.Navigation or ReportColumnKind.Value or ReportColumnKind.Expression => Value(ReportValues.FromJson(value, attribute.Type), attribute.Display, attribute.Format, culture),
@@ -457,34 +462,34 @@ namespace Tellma.Core.Reports
             return values.Length == 0 || values[0] is null ? null : _displayNames.Render(entity, values, culture.Slot, culture.Culture, culture.Calendar);
         }
 
-        /// <summary>A text's twin in the slot from its display row, its twins named after its anchor.</summary>
-        /// <param name="display">The display row, keyed by the twins' camel-cased names.</param>
-        /// <param name="column">The text's column, whose path names its anchor.</param>
+        /// <summary>The keys a text column's display rows hold each slot under: its group's properties' camel-cased names.</summary>
+        /// <param name="root">The report's root entity; null for a coded table.</param>
+        /// <param name="column">The text's column, whose path ends with the group.</param>
+        /// <returns>The keys, in slot order; none when the model has no such group.</returns>
+        private string[] SlotKeys(string? root, ReportColumn column)
+        {
+            return GroupAt(root, column.Path) is not MultilingualGroup group
+                ? []
+                : [.. new[] { group.Primary, group.Secondary, group.Tertiary }
+                    .TakeWhile(static slot => slot is not null)
+                    .Select(static slot => JsonNamingPolicy.CamelCase.ConvertName(slot!.Name))];
+        }
+
+        /// <summary>A text's twin in the slot from its display row.</summary>
+        /// <param name="display">The display row, or a text alone.</param>
+        /// <param name="keys">The keys the row holds each slot under, in slot order.</param>
         /// <param name="culture">The localization.</param>
         /// <returns>The text; null when no twin has a value.</returns>
-        private static string? TwinText(JsonElement? display, ReportColumn column, ReportCulture culture)
+        private static string? TwinText(JsonElement? display, IReadOnlyList<string> keys, ReportCulture culture)
         {
-            if (display is not JsonElement { ValueKind: JsonValueKind.Object } row || column.Path is not string path)
+            return display switch
             {
-                return display is JsonElement { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
-            }
-
-            // A group's twins are its anchor's name, then the name with each slot's suffix.
-            string anchor = JsonNamingPolicy.CamelCase.ConvertName(path[(path.LastIndexOf('.') + 1)..]);
-            string?[] twins = new string?[ReportTitles.MaxSlots];
-            foreach (JsonProperty property in row.EnumerateObject())
-            {
-                int slot = string.Equals(property.Name, anchor, StringComparison.OrdinalIgnoreCase) ? 0
-                    : string.Equals(property.Name, anchor + Abstractions.Entities.MultilingualAttribute.SecondarySuffix, StringComparison.OrdinalIgnoreCase) ? 1
-                    : string.Equals(property.Name, anchor + Abstractions.Entities.MultilingualAttribute.TertiarySuffix, StringComparison.OrdinalIgnoreCase) ? 2
-                    : -1;
-                if (slot >= 0 && property.Value.ValueKind == JsonValueKind.String)
-                {
-                    twins[slot] = property.Value.GetString();
-                }
-            }
-
-            return Twin(twins, culture.Slot);
+                { ValueKind: JsonValueKind.Object } row => Twin(
+                    [.. keys.Select(key => row.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null)],
+                    culture.Slot),
+                { ValueKind: JsonValueKind.String } text => text.GetString(),
+                _ => null,
+            };
         }
 
         /// <summary>A key's text as the wire encodes it.</summary>
@@ -559,10 +564,14 @@ namespace Tellma.Core.Reports
         /// <summary>A pivot's result, indexed: its axes, its dimensions', attributes' and measures' columns, its cells.</summary>
         private sealed class Pivot
         {
+            /// <summary>The keys of each text column's display rows, in slot order.</summary>
+            private readonly Dictionary<ReportColumn, IReadOnlyList<string>> _slotKeys = new(ReferenceEqualityComparer.Instance);
+
             /// <summary>Indexes a pivot's result.</summary>
             /// <param name="result">The result.</param>
             /// <param name="cube">Its cube.</param>
-            public Pivot(ReportResult result, ReportCube cube)
+            /// <param name="slotKeys">Gives a text column the keys its display rows hold each slot under.</param>
+            public Pivot(ReportResult result, ReportCube cube, Func<ReportColumn, IReadOnlyList<string>> slotKeys)
             {
                 RowDimensions = [.. result.Columns.Where(static column => column is { Role: ReportColumnRole.Dimension, Axis: 0 }).OrderBy(static column => column.Dimension)];
                 ColumnDimensions = [.. result.Columns.Where(static column => column is { Role: ReportColumnRole.Dimension, Axis: 1 }).OrderBy(static column => column.Dimension)];
@@ -570,6 +579,11 @@ namespace Tellma.Core.Reports
                 Measures = [.. result.Columns.Where(static column => column.Role == ReportColumnRole.Measure)];
                 Rows = new Axis(cube.RowMembers);
                 Columns = new Axis(cube.ColumnMembers);
+                foreach (ReportColumn column in result.Columns.Where(static column => column.Kind == ReportColumnKind.Text))
+                {
+                    _slotKeys[column] = slotKeys(column);
+                }
+
                 foreach (CubeCell cell in cube.Cells)
                 {
                     Cells[(cell.Row, cell.Column)] = cell;
@@ -596,6 +610,14 @@ namespace Tellma.Core.Reports
 
             /// <summary>Each cell, by its row and column members' ids.</summary>
             public Dictionary<(int Row, int Column), CubeCell> Cells { get; } = [];
+
+            /// <summary>The keys a text column's display rows hold each slot under, in slot order.</summary>
+            /// <param name="column">The column.</param>
+            /// <returns>The keys; none for a column of another kind.</returns>
+            public IReadOnlyList<string> SlotKeys(ReportColumn column)
+            {
+                return _slotKeys.GetValueOrDefault(column) ?? [];
+            }
         }
 
         /// <summary>One axis's members, indexed by id and by parent.</summary>

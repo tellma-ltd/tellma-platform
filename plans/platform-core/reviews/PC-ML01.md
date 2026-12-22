@@ -11,6 +11,7 @@ started. Base 0ba9ad665.
 | `PC-ML01: stage 1 (server)` | A multilingual group is named by `MultilingualGroup.Name`, never by its first slot's property |
 | `PC-ML01: stage 1 (client)` | The same, by `property.multilingual.group` |
 | `PC-ML01: fix PC-F302 (...)` | The GL recording in `@tellma/module-gl/testing`; a generic `recordings` option in the kit |
+| `PC-ML01: review 1 fixes` | The sites review 1 found, fixed in stage 1 where nothing changes today; the rest in "Stage 2: by hand" |
 
 ### Stage 0: the scripts
 
@@ -26,15 +27,25 @@ started. Base 0ba9ad665.
   - It prints a "Review by hand" list: about 40 `nameof` sites and one anonymous object. **The list
     covers one run only**, so keep the log of the first run.
   - The client side was only dry-run.
-- **`sweep.mjs`** lists the bare names no compiler checks, against `ledger.json`. The production
-  sources are reviewed: 154 lines, 33 of them to change. About 2,650 lines in the tests and
-  `client/` are left for stage 2.
+  - It edits only the files it scans. A diagnostic in any other file stops it before it writes that
+    round.
+- **`sweep.mjs`** lists the bare names no compiler checks, against `ledger.json`. Every production
+  line is reviewed, on the server, in the client and in Acme. In all, 3,208 lines hold a bare name:
+  66 to change, 681 settled, and 2,461 unreviewed, all of them in tests, which are stage 2's.
+  - It also reads lower-case wire names in C# strings and JSON pointers, a bare name before `${`, and
+    `${x}2` beside `${x}3`.
+  - `--fix` never changes a line where code completes the name, unless the ledger holds the whole new
+    line (`"to"`).
+  - Its last line counts what it does not judge: 1,610 lines in 443 files. I read the 61 in
+    `src/` and those of the client's production code: none names a slot.
+  - `words.mjs` says which spellings it finds, `scope.mjs` what `rename.mjs` may edit.
+    `node --test "plans/platform-core/tools/numbered-slots/*.test.mjs"` runs their 31 tests.
 - **`regenerate.mjs`** was only dry-run: there is nothing to regenerate yet.
 
 ### Stage 1: what changed
 
 Today the group's name equals its first slot's property name, so no output can change. The proof is
-that no golden or fixture changed.
+that no golden or fixture changed. Review 1 added one exception, a child grid's error focus (R1-C5).
 
 **Server.**
 
@@ -52,11 +63,28 @@ that no golden or fixture changed.
 **Client.** `resolve()` in `tm-entity-model.ts`, the path picker's tree, the config check's resolver,
 and the select plan's column key.
 
+**Added after review 1.**
+
+| File | Change |
+|---|---|
+| `Core.Abstractions/Entities/MultilingualSlots.cs` | New: the one place the server spells a slot's name from its group's. The convention, the metadata builder, `LocalizedText`, `ActionArguments`, the save checks, the report validator and schema, and the dashboards' read-through use it |
+| `Reports/ReportLayout.cs`, `ReportLayout.Pivot.cs` | A column's header finds the group by name. A pivot's texts are read by the slots' own names |
+| `Excel/HeaderCandidates.cs` | The group's name is a technical header of its own, alone and behind a navigation |
+| `core/private/src/tm-slot-name.ts` | New: the client's one place, for the report studio, the reports and the dashboards |
+| `core/search/src/tm-search-model.ts` | A natural key is "in the display name" by its group |
+| `core/details/src/tm-child-grid-view.ts` | An error's member finds a text column by any of its slots. Slot 2 now focuses its cell; before, only slot 1 did |
+
 **Tests.** Each side has a model whose first slot is numbered too, so no property has the group's
-name: `Excel/NumberedSlotsTests.cs`, and `tmNumberedSlots()` in `tm-entity.testing.util.ts`. Run
-against the old sources, 13 of the 16 server cases and all 4 client tests fail. The 3 server cases
-that pass there are ones the old code already got right. The existing suites cannot fail, because the
-two names are equal there.
+name: `Infrastructure/NumberedMetadata.cs`, and `tmNumberedSlots()` in `tm-entity.testing.util.ts`.
+Run against the sources before stage 1, 13 of the first 16 server cases and all 4 first client tests
+fail. The existing suites cannot fail, because the two names are equal there.
+
+- **Covered by a numbered model.** Server: `ImportPaths`, `HeaderCandidates`, `ExportPlanner`,
+  `DisplayColumns`, `LabelProvider`, `ConventionalStringKeys`, `ReportPath` and `ReportLayout`.
+  Client: `resolve()`, the path picker, the config check, the select plan, the search defaults and the
+  child grid.
+- **First exercised by stage 2.** `EntityMetadataBuilder` and `ClientEntityModel`, which read a real
+  EF model, `ShareCommands`, and `EntityDescriber`. These rest on reading.
 
 ### Where the design was wrong
 
@@ -77,12 +105,35 @@ two names are equal there.
    apart.
 6. **The paste, drill, landing and display-name vectors have no generators** (section 6). They are
    maintained by hand, so the sweep covers them.
-7. **Stage 2 sites missing from the hand list**:
-   - `nameof(X.Title) + slot` concatenations in `DashboardReadThrough.cs` and
-     `ReportLayout.Pivot.cs`, which would yield `Title12`.
-   - `SaveRun.Checks`, `ResultSetCursor` and Acme's `invoice-search.ts`.
-   - `HeaderCandidates`, which needs the group's bare name as a technical header of its own once no
-     property adds it.
+7. **Its hand list for stage 2 is far from complete.** The section "Stage 2: by hand" replaces it. An
+   earlier version of this point called `ReportLayout.Pivot.cs` a `nameof` concatenation. It was not:
+   it added `2` and `3` to the last word of the column's path, which no compiler or script reports.
+
+### Stage 2: by hand
+
+**The order.** Run `sweep.mjs --fix` first, then `rename.mjs`. Some reviewed lines hold a C# member
+that the rename changes too, and the ledger knows them by their text before it. Then do this list.
+
+| File | What to write | What catches a miss |
+|---|---|---|
+| `Core.Abstractions/Entities/MultilingualSlots.cs` | `NameOf` slot 1 is `group + "1"`; `GroupOf` takes the anchor's `1` off | `MultilingualSlotsTests`, whose expected names change; every model fails to build |
+| `core/private/src/tm-slot-name.ts` | Return `` `${group}${slot}` ``. `--fix` writes the type | Its spec; `tm-report-studio.spec.ts`, "writes each content language's title…"; `tm-dashboard-model.spec.ts` |
+| `core/src/entity/tm-display-names.ts:139` | `` term(`${rule.source}${slot}`) `` for every slot. The file is in the primary, so it does not import the helper | `tm-display-names.spec.ts`, "before the Entities chunk loads" |
+| `Dashboard.cs:37`, `Report.cs:37`, Acme's `Customer.cs:22`, and the test models | `[DisplayNameSource("Title")]` or `("Name")`: the group. `rename.mjs` writes `nameof(Title1)`, one plain slot, and it compiles. Stage 3 can go back to `nameof(Title)` | The client entity and stack goldens: `multilingual` turns false. Do not record them before reading this |
+| `RoleConfiguration.cs:36`, `UserConfiguration.cs:80`, `SettingsConfiguration.cs:62` | `Name1 =` in the seeds. They are anonymous objects, so they compile unchanged | EF refuses a seed without a required `Name1`: the first migration, and every database test |
+| `SaveRun.cs:433, 442`, `PersistFailures.cs:176`, `AttributeWalker.cs:93` | The argument `property` is `property.MultilingualGroup ?? property.Name`; `AttributeWalker` is given the group's name by its caller. The path keeps the slot | To add: a required name left empty in slots 1 and 2, in English and Arabic, through `ProblemRenderer` and through `tm-server-text.ts`. Both must say the group's label |
+| `core/admin/src/roles/tm-role-members.ts:480` (`#label`) | The label of `entities.resolve('core.User', name)`, since no property is called `Name`. In a tenant of two languages the header loses its "(En)" | `tm-role-details.spec.ts`, "heads the names with the metadata's own label…", added now. In English the fallback looks right |
+| Acme's `invoice-search.ts:47` | `['Customer.Name1']`, and `` ['Customer.Name1', `Customer.Name${slot}`] `` | `invoice-search.spec.ts`, three lines `--fix` changes |
+| `test/core/Tellma.Core.Tests/Infrastructure/NumberedMetadata.cs`, `tmNumberedSlots()` | Delete both and run their tests over the real model. They would number a numbered slot again | The tests that use them: `Name11` |
+| `nameof` sites `rename.mjs` prints, about 40 | Nothing in production but the `DisplayNameSource` lines above, which its list left out: I searched for every other one, and each means slot 1's column. In tests, one by one | The suite each is in |
+| `report-document.schema.json`, and the hand-kept vectors | The first by `regenerate.mjs`; `launch-landing-vectors.json` by `--fix`; the display-name, paste and drill vectors by hand | The suites on both sides that read them |
+
+**What `sweep.mjs --fix` writes**, so nobody has to: 43 reviewed production lines, the landing
+vectors, and three lines of Acme's invoice spec. The production ones are the SQL and the `GetOrdinal` calls, `Schedule.cs`'s default select, `/me`'s `name1` in `BffEndpoints.cs`, and the
+client's member lists. An integration suite reads each SQL statement; `BffEndpointTests` pins `/me`,
+and its own expected line is among the unreviewed test lines.
+
+**Stays the group's.** `StringKeyConventions.cs:43`, and every line the ledger calls logical.
 
 ### PC-F302
 
@@ -144,6 +195,10 @@ failing spec is one this change edits.
 - The client side of `rename.mjs`, and `regenerate.mjs`, have not run for real.
 - `LabelProvider` gives the group's own name a label with no language suffix once the names differ.
   Today it adds the first language's. `DisplayColumns` strips a suffix if there is one, so both work.
+  The header of a report's unlabelled `Name` column loses the suffix too, which is right: its cells
+  follow the reader's language.
+- A server message about slot 2 names its field without the language once the argument is the group.
+  The path still says which slot.
 
 ### New estimate for stages 2 to 6
 
@@ -152,10 +207,281 @@ Only the server rename is measured (about 25 minutes); the rest is judgement.
 
 | Stage | Design | Now | Why |
 |---|---|---|---|
-| 2 | 6 | 6.5 | The server rename is mechanical, but about 40 `nameof` sites and 2,650 swept lines are reviewed by hand, and the client side has not run |
+| 2 | 6 | 6.5 | The server rename is mechanical, and the production lines are reviewed. 2,461 test lines are not, and the client side has not run |
 | 3 | 3.5 | 3.5 | Nothing learnt |
 | 4 | 2.5 | 2 | The select plan's key is done |
 | 5 | 1.5 | 1 | `ImportPaths`, `ExportPlanner` and the headers already tell the group from the slot |
 | 6 | 1.5 | 2 | Four vector files are maintained by hand |
 | Labels (`label1` to `label3`) | 1.5, not in the total | 1.5 | Approved since |
 | Total | 15, or 16.5 with labels | 16.5 | |
+
+## Review 1
+
+### Findings
+
+Server part (stage 0's scripts, `bce9e6483`, and the .NET part of PC-F302). Review by reading only: nothing was built or run except `sweep.mjs` in its listing mode.
+
+**R1-S1 (major): A text in an exported pivot is still matched by "group name is slot 1", and the notes misdescribe the site.**
+- **Where.** `src/core/Tellma.Core/Reports/ReportLayout.Pivot.cs:465-487` (`TwinText`). It takes the last segment of the column's path (`name`) as slot 1's JSON key and adds `2` and `3` for the others. The keys are really the slots' property names (`CubeDisplay(null, text.Twins, ...)`, `ReportCompiler.Planner.cs:457`).
+- **Scenario.** After stage 2 the path stays `CreatedBy.Name` and the display row is `{"name1":"Riyadh","name2":"..."}`. `name1` matches nothing, so slot 1 is null.
+- **Effect.** Silent wrong data in the Excel export and the MCP Markdown of a pivot. `Twin` (`ReportLayout.cs:328`) falls to the first slot with a value, so a slot-1 reader sees the second language's text. A slot-2 reader whose slot is empty loses the fallback to slot 1. In a one-language tenant an attribute's cell is blank, since only `MemberText` falls back to the key.
+- **Not caught.** The design lists line 478, but the notes ("Where the design was wrong", point 7) call it a `nameof(X.Title) + slot` concatenation that yields `Title12`. It is not: it has no `nameof`, so neither the compiler, `rename.mjs`'s review list nor `sweep.mjs` reports it. I found no test that lays out a multilingual text in a pivot.
+- **Fix.** Do it in stage 1: resolve the slots' names from the model's group and read those keys. Correct point 7. Add a layout test with a text dimension and a text attribute at slots 1 and 2, over a numbered model.
+
+**R1-S2 (major): The slash label of a report's column looks a group up as a property. No list names this site.**
+- **Where.** `src/core/Tellma.Core/Reports/ReportLayout.cs:283-284` (`SlashLabel`): `owner.Properties.FirstOrDefault(name == segment)`, else the raw segment.
+- **Scenario.** After stage 2 a column with `path: "Customer.Name"` and no label finds no property `Name`.
+- **Effect.** The header becomes the raw word `Name`, whatever the reader's language, in every report export and in the MCP output. An Arabic workbook silently gets an English header. This is the same lookup `ReportPath.Resolve` and `DisplayColumns.Resolve` were changed for.
+- **Not caught.** It is absent from the design, the notes and the sweep. The report export tests I read give their columns a `label` or use ordinary properties.
+- **Fix.** Look for the group by name first (ignoring case, as here) and label it with `PropertyLabel(owner.ClrType, group.Name)`, which prints the same text as today. Add a test for an unlabelled multilingual path over a numbered model.
+
+**R1-S3 (major): `sweep.mjs` does not see lower-case wire names in C#, so it reports "settled" over places that stage 2 breaks silently.**
+- **Where.** `sweep.mjs`, `wordsOf`: `.cs` files are read with `WORD` (`Name`, `Title`, ...), while only TypeScript and JSON get `KEY`, which adds `"name"`, `"title"`, `"description"` and `"label"`. The script's header claims it covers JSON the compiler cannot check, and the notes say the production sources are reviewed.
+- **Missed in production code:**
+  - `src/core/Tellma.Core.AspNetCore/Bff/BffEndpoints.cs:278`: `writer.WriteString("name", tenant.Name)` beside `name2` and `name3`. The tenant's name is to be numbered (D-597 (2)). `rename.mjs` changes `tenant.Name` and leaves the key, so the server sends `name` to a client that reads `name1`. The test beside it (`BffEndpointTests.cs:475`) pins the same literal, is not swept either, and stays green.
+  - `src/core/Tellma.Core/Reports/ReportValidator.Run.cs:1028`: the pointers `/label`, `/label2`, `/label3`. After `label1` (D-597 (3)) the error points at a member that does not exist.
+  - `src/core/Tellma.Core/Reports/ReportDocumentSchema.cs:203`: `property.Name is "label" or ...`. `label1` would lose its `maxLength`; `ReportDocumentSchemaTests` should catch this one.
+- **In the tests** many request bodies are built as `["name"] = ...`, for example `AcmeDeployment.cs:245`, `RoundTripBudgetTests.cs` and Acme's `SampleDataTests.cs:670`. The "about 2,650 lines" left for stage 2 leaves them out.
+- **Fix.** Read `.cs` strings with `KEY`, allowing for escaped and doubled quotes, review the new lines, and correct the count and estimate in the notes.
+
+**R1-S4 (minor): More stage 2 sites are missing from the hand list. The compiler and the scripts are silent about all of them.**
+- The seeds in `RoleConfiguration.cs:36`, `UserConfiguration.cs:80` and `SettingsConfiguration.cs:62` set `Name = ...` on an anonymous object given to `HasData`. This compiles after the rename, is not a string, and is not on `rename.mjs`'s review list. EF should refuse a seed with no `Name1`; running it is the only proof.
+- `LocalizedText.ResolveGroup` (`LocalizedText.cs:95-112`) reads the group's name as slot 1's property. `ShareCommands.cs:498` now passes it the group's name, so it must learn `Name1` in the same commit as the rename, or sharing a named record throws at run time.
+- `HeaderCandidates`: the notes mention the group's bare name as a technical header. The two reference forms, `<Navigation>.<Group>` and `<label> / <Group>` (lines 128-129), are lost in the same way, and such a header would then import as an unknown column.
+- **Fix.** Add these to the notes' stage 2 list.
+
+**R1-S5 (minor): Six of the eleven changed source files have no test that fails if the change is undone.**
+- **Where.** `NumberedSlotsTests` covers `LabelProvider`, `ImportPaths`, `HeaderCandidates`, `ExportPlanner` and `DisplayColumns`. Nothing reads a numbered model through `ReportPath`, `EntityMetadataBuilder` (natural key and display-name source), `ClientEntityModel`, `ConventionalStringKeys`, `ShareCommands` or `EntityDescriber`.
+- **Effect.** The existing suites cannot tell the two names apart, as the notes say, so these rest on reading alone. `ReportPath.Resolve` matters most, because its lookup order changed. The notes' "each side has a model whose first slot is numbered" reads as wider cover than there is.
+- **Also.** `A_display_export_shows_the_group_by_its_name` pairs numbered metadata with the un-numbered query schema, so it cannot show that `Name1` resolves there.
+- **Fix.** Test `ReportPath.Resolve` for `Name`, `Name1` and `Name2` over a numbered schema now. State in the notes that the rest are first exercised by stage 2.
+
+**R1-S6 (minor): `rename.mjs` writes to any path a diagnostic names.**
+- **Where.** `diagnosticsOf` turns the compiler's path into one relative to the root, and `fix` reads and writes it with no check. A path outside the root becomes `../...`, and generated files under `obj/` and `Migrations/`, which `scan` leaves out, are accepted too.
+- **Scenario.** It needs a compile item from outside the scanned set that reads a renamed member, so it is unlikely. The brief asks that the scripts cannot leave their scope.
+- **Fix.** In `fix`, put a diagnostic whose path is not in `sources.declared` (or the client's templates) in `left`, so it is printed instead of edited.
+
+**R1-S7 (minor): Nothing yet shows that the integration suites pass on this code.**
+- **Where.** The notes list unit suites only. The change touches import, export, reports and sharing, whose integration tests are the ones that would show a changed statement or message. The only CI run on `pc/PC-ML01` (50960579789) was skipped.
+- **Fix.** Integrate only on a full green run of this head.
+
+**Checked and found right.** Today every group's name equals its first slot's property, and under that condition:
+- `ImportPaths.SlotOf`: `byGroup` is true exactly where `slot == 1` was, so each path and language resolves as before.
+- `ReportPath.Resolve`: navigations still come first; the group is matched ignoring case, as the property was; the first slot is in every shape. No existing path resolves differently.
+- `ExportPlanner`: the requested reference key and the natural key kept in a subset pick the same property and column.
+- `EntityMetadataBuilder`, `ConventionalStringKeys` and `ClientEntityModel` give the same keys, order and labels.
+- No golden, fixture or API report changed in `bce9e6483`. `gl-entities.json` moved byte for byte, and `ClientEntityFixturesTests` reads it at the new path.
+- `regenerate.mjs` finds the snapshots in their nested `Migrations` folders and names every suite that records goldens. The files are LF and need Node 24, which the repo requires. I found no Windows or Linux path fault by reading.
+
+### Responses
+
+- **R1-S1: fixed.** `ReportLayout.Pivot.cs` takes the slots' names from the model's group and reads
+  those keys. `ReportLayoutSlotsTests` lays out a text dimension and a text attribute at slots 1 and 2,
+  over the model as it is and over a numbered one. Point 7 is corrected.
+- **R1-S2: fixed.** The header looks for the group first. It also has to follow one-to-one sibling
+  navigations, as the property lookup did, and a test covers that. One correction: it prints the same
+  text as today only while the two names are equal. In stage 2 the "(E)" goes; see "Open risks".
+- **R1-S3: fixed.** The sweep reads the four spellings, and your examples and the client reviewer's
+  are its test cases. The run over the whole tree lost no line and added about 400. I read all of them
+  in production code. New ones to change: `BffEndpoints.cs:278`, and 17 in the client. Of your three,
+  the validator's pointers and the schema's names now come from `MultilingualSlots`.
+- **R1-S4: done.** `HeaderCandidates` is fixed now, both reference forms included. `LocalizedText`
+  goes through `MultilingualSlots`, so `ShareCommands` and it change together. The seeds are on the
+  list, now under "Stage 2: by hand".
+- **R1-S5: done as far as a copy of the metadata reaches.** `ReportPath` and `ConventionalStringKeys`
+  are tested, and the display export runs over a numbered query schema. The notes name the four files
+  stage 2 exercises first.
+- **R1-S6: fixed.** `rename.mjs` stops, before it writes that round, when a diagnostic names a file it
+  did not scan. Tested in `words.test.mjs`.
+- **R1-S7:** for CI, at integration.
+
+## Review 1, client part (Reviewer 1)
+
+Range `0ba9ad665..5d5b60a87`: the client commit `aec77bf13` and PC-F302 `32531eee4`.
+Counts: **0 blocking, 3 major, 4 minor**.
+
+`core/` below is `client/projects/core/tellma-core/`.
+
+The places stage 1 changed are changed the right way round, and I found no difference in today's
+behaviour. The findings are about places it missed. R1-C1 to R1-C6 do nothing wrong today; the rank
+is what stage 2 or 3 would do there. Everything here comes from reading. The one thing I ran is the
+sweep in its listing mode, which writes nothing.
+
+### Major
+
+**R1-C1 (major). Validation messages would name a slot-1 field "Name1", in every language.**
+`core/src/l10n/tm-server-text.ts:86-89, 136-139`
+
+- `error()` turns `arguments.property` into the label key `<Schema>_<Entity>_<Property>`, and shows
+  the raw property when no pack holds the key.
+- The server sends the physical name in that argument (`SaveRun.cs:433, 442`,
+  `PersistFailures.cs:176`, `AttributeWalker.cs:93`). `ProblemRenderer` uses the label only inside
+  its own `message`; it returns `error.Arguments` unchanged.
+- Label keys exist for the group only (`Acme_Customer_Name`), and the design keeps them so.
+- Failure: in stage 2 a customer saved without a name answers `property: "Name1"`. The key
+  `Acme_Customer_Name1` does not exist, so the message names the field "Name1", in English and
+  Arabic alike. The client prefers its own rendering, so the server's correct `message` is not shown.
+- Slot 2 already does this today (`Name2`). Stage 2 extends it to the commonest slot.
+- Neither the compiler nor the sweep reports it, and neither the notes nor the design lists it.
+- Fix: resolve a slot to its group's label. This file is in the `@tellma/core` primary, which is at
+  57.48 of 57.5 KB, so a client lookup may not fit; CI has to measure it. The alternative is a server
+  argument that already names the group. That changes the wire, so it belongs in stage 2. Either way,
+  put it on the stage 2 list now, with a test for slots 1 and 2.
+
+**R1-C2 (major). The report studio and the dashboards build slot names as "no suffix, 2, 3".**
+
+| Place | What it does |
+|---|---|
+| `core/report-studio/src/tm-studio-state.ts:64, 269` | Defines `suffix` as `''`, `'2'`, `'3'`; the source of the rows below, except the checks and the dashboard |
+| `core/report-studio/src/tm-studio-definition.ts:88, 93` | Reads and writes `'title' + slot.suffix`, `'description' + slot.suffix` |
+| `core/report-studio/src/tm-report-studio.ts:791-794` | Prefixes a clone's titles with "Copy of" |
+| `core/report-studio/src/tm-studio-checks.ts:902-909` | Its own `suffix`; registers the fields server errors land on |
+| `core/report-studio/src/tm-studio-item-editor.ts:570, 595, 663, 686-687` | Item labels |
+| `core/report-studio/src/tm-studio-parameters.ts:337, 358` | Parameter labels |
+| `core/dashboards/src/tm-dashboard-model.ts:68` (callers 104-105) | Reads `[name, name2, name3]` from a JSON row |
+
+- Failure in stage 2, for the report's own `title` and `description` and the dashboard's texts: the
+  model is an untyped `TmJsonObject`, so everything compiles. The studio shows an empty primary title
+  for a saved report, a clone loses "Copy of", and a save sends `title`, which the server refuses with
+  400. Dashboard tiles silently lose their slot-1 title and description.
+- The item and parameter labels need the same decision: check whether those JSON members are renamed
+  too, and change them together with the server.
+- The sweep lists only some of these: the two definition lines, checks 904-905, item editor 686 and
+  the dashboard's callers. Its `--fix` is wrong there: `'title' + slot.suffix` becomes
+  `'title1' + slot.suffix`, which is `title12` for slot 2.
+- The notes' "Stage 2 sites missing from the hand list" names none of them.
+- Fix: put all of them on the hand list, marked "do not auto-fix". In stage 2 make the suffix
+  `String(slot)` for every slot, from one shared helper that the checks and the dashboard also use.
+
+**R1-C3 (major). Two queries name slot 1 where the sweep cannot see it.**
+
+- `core/dashboards/src/tm-dashboard-gallery.ts:252`: `` `Id,Title${params.slot > 1 ? … : ''}` ``.
+  The sweep's pattern skips a bare name followed by `${`, and running it confirmed the line is absent.
+  - Stage 2: `Title` no longer resolves, so every gallery load is refused with 400.
+  - Stage 3: `Title` resolves again as the localized field, but `tmRowsToObjects` finds no property
+    of that name, so the gallery's titles come back blank with no error.
+- `core/reports/src/tm-report-drill.ts:147`: the fallback `` [path, `${path}2`, `${path}3`] `` for a
+  Text column whose path does not resolve. Also absent from the sweep's output.
+  - Stage 2: the drilled list's filter names a missing property and is refused.
+  - Stage 3: `Name` is the reader's localized text, compared with slot 1's value. A reader in the
+    second language drills into the wrong rows, or none, with no error.
+  - The drill specs always give text paths their slots, so I saw none that covers this fallback.
+- Fix: add both to the hand list (`Id,Title1`, `` `${path}1` ``), add a spec for the drill fallback,
+  and make the sweep report a bare slot-1 name directly before `${`, and `` `${x}2` `` with
+  `` `${x}3` ``. The second pattern also catches the dashboard line in R1-C2.
+
+### Minor
+
+**R1-C4 (minor). An undeclared search page would show a multilingual natural key twice.**
+`core/search/src/tm-search-model.ts:353-372` and `:493-501`
+
+- Both compare `displayName.source` (the group's name) with `naturalKeys` (physical names) as strings.
+- Failure in stage 2: `Name` and `Name1` differ. In a one-language tenant the default columns include
+  two columns labelled "Name", and a default tile's subtitle repeats its title.
+- In the recorded metadata only `core.Role` has such keys. It declares its columns, and its subtitle
+  is `Code`, so today this reaches only a distribution's own entity.
+- Fix: compare by the property's `multilingual.group`, as `inName` in `tm-entity-pickers.ts` does.
+  This changes nothing today, so it fits stage 1.
+
+**R1-C5 (minor). Clicking an error on a slot-1 cell of a child grid would no longer focus the cell.**
+`core/details/src/tm-child-grid-view.ts:431-437`
+
+- `#keyOf` compares the problem's physical member name with `plan.key`, which is the group's name.
+- Failure in stage 2: an error at `Lines[0].Description1` matches no column, so the summary scrolls to
+  the row but focuses no cell. Slot 2 already behaves so today. No shipped child grid has a
+  multilingual column.
+- Fix: also match any slot's name when `end.kind === 'text'`.
+
+**R1-C6 (minor). The numbered test fixture is not what stage 2 will emit.**
+`core/src/entity/tm-entity.testing.util.ts:159-172`
+
+- `tmNumberedSlots` numbers `properties` and `relatedSelect`. It leaves `naturalKeys`, `searchable`
+  and `prefixSearchable` with the old names, although the server emits physical names there too
+  (`ClientEntityModel.cs:211-223`).
+- Failure: a spec run over this fixture passes where the real stage 2 chunk would not. It hides R1-C4.
+- Fix: number those three lists as well, and add search-model cases over the fixture.
+
+**R1-C7 (minor). PC-F302: a distribution's runtime code can still import the testing entry point.**
+`client/eslint.config.mjs` (`TESTING_RESTRICTION`), `core-tools/src/eslint/index.ts:181-187`,
+`client/projects/core/tellma-core-testing/README.md:115`
+
+- The lint rule covers `projects/module/**` only. The preset distributions use restricts only the
+  Lucide index, so a runtime file in Acme can import `@tellma/module-gl/testing` unrefused.
+- `no-restricted-imports` and `staticGraphExcludes` both look at static imports only, so a dynamic
+  `import()` in a pack's runtime file passes both.
+- The owner asked that the entry point have no way into a runtime bundle, and the README says "a lint
+  rule refuses the import outside tests". The cost of a slip is small, about 2 KB of recorded metadata.
+- Fix: add the restriction to the distribution preset, exempting `*.spec.ts` and `*.testing.util.ts`;
+  refuse the dynamic form too (`no-restricted-syntax` on `ImportExpression`); test both. Otherwise
+  narrow the README sentence.
+
+### Checked and sound
+
+- **Changed the right way round:** `tm-entity-model.ts` (`resolve`), `tm-select-plan.ts:542`,
+  `tm-path-tree.ts`, `tm-entity-checks.ts`. Leaving `property()` and `#jsonPath` without an alias is
+  right, for the reason the notes give.
+- **Already right through the metadata:** `tm-display-names.ts:127-137`, `tm-entity-pickers.ts`,
+  `tm-details-picker-page.ts`, `tm-grid-column-for.ts`, `tm-filter.ts:208`, `tm-child-files-body.ts`,
+  `tm-report-pivot.ts:230`, `tm-search-host.ts:1731`.
+- **Behaviour today:** the only client goldens in the diff are the API report changes PC-F302 needs
+  (`core-testing.api.md`, the new `module-gl.testing.api.md`). I found no changed test that hides a
+  difference: the kit's GL assertions moved to `tm-gl-recording.spec.ts`. R1-C6 hides a future one.
+- **PC-F302, the owner's six points:** five hold by reading.
+  - Replacement is explicit (`replaces`), and an unknown replaced name is an error.
+  - Duplicate entities, enums and route segments each have a clear error and a test.
+  - The server's order is kept.
+  - Each call returns a fresh mutable copy, and `tmTestEntities()` with no argument is unchanged.
+  - The backend test reads the moved JSON, which is byte-identical (blob `2c13f4b9` on both sides).
+  - The sixth, no way into a runtime bundle, holds for static imports within the packs only (R1-C7).
+- **Ceilings:** no cap is raised; the only new line is the entry point's own 2 KB.
+
+### Not checked
+
+- No build, test, lint or size run (D-424). The stage 2 and 3 failures above are traced through the
+  code, not reproduced.
+- The full CI gate has not run on this head: its only CI run (50960579789) was skipped.
+- Not read: `rename.mjs` beyond its list of handled codes, the spec sections the design cites, and
+  the server commit except where a client finding depends on it.
+
+### Responses
+
+- **R1-C1: ruled, on the list.** From stage 2 the server's `property` names the group. No client code.
+- **R1-C2: fixed.** `ɵtmSlotName` in `@tellma/core/private` names every slot in your table, the item
+  and parameter labels included. The suffix is gone from the studio's state. The wider sweep found two
+  more, now through it as well: the studio's preview title (`tm-studio-state.ts:350`) and the report
+  page's description (`tm-report-page-body.ts:394`). A new studio test writes the title, the
+  description, and an item's, a table's and a parameter's label in two languages.
+- **R1-C3: fixed, neither is on the list.** Both go through the helper, so stage 2 asks for `Id,Title1`
+  without another edit. New specs: the drill's fallback, and the gallery read by an Arabic user.
+- **R1-C4: fixed**, by the group, as `inName` does. Tested over the recorded and the numbered model.
+- **R1-C5: fixed**, for every slot, as proposed. Tested over both models. **This changes behaviour
+  today, for slot 2 and 3:** clicking such an error in a child grid now focuses its cell, where it only
+  scrolled to the row. No shipped child grid has a multilingual column, so no page shows it yet.
+- **R1-C6: fixed.** The fixture numbers the three lists.
+- **R1-C7: fixed.** The distribution preset refuses test code, imported or loaded with `import()`,
+  outside `*.spec.ts` and `*.testing.util.ts`. The packs' rule refuses the dynamic form too. Both read
+  one constant, and both are tested. Acme has no file it newly refuses. The constant is exported, so
+  `api/core-tools.eslint.api.md` gains it: the only golden this round changes.
+- **Found while fixing:** the header of a role's members would fall back to the English word `Name` in
+  stage 2. It is on the list, with a test added now.
+
+### Local checks, review 1 fixes
+
+| Check | Result |
+|---|---|
+| Solution build | succeeded, 0 warnings, 0 errors |
+| `dotnet format --verify-no-changes` | 0 of 4,065 files |
+| Core.Tests / Core.Abstractions.Tests / Core.Mcp.Tests | 7,625 (2 skipped) / 1,072 / 103, no failures |
+| `ng test core`, 16 touched spec files | 497 of 501. The other 4 timed out waiting for a first load, with a library build beside them; their 4 files, run alone, pass 159 of 159 |
+| Client `lint`, `typecheck`, `typecheck:emitted`, `build`, `size:check` | pass |
+| Client `api:check` | pass, after approving the one new export |
+| Client `lint:test` | 620 of 620. An earlier run failed to load `lucide-icon-paths.spec.mts`: it lists every `package.json` while another spec adds and removes a fixture's. Neither spec is touched here |
+| The scripts' own tests | 31 of 31 |
+| Acme client lint, units, Release build | pass, 42 of 42, 0 budget errors or warnings |
+
+**Sizes.** No ceiling moved. The gallery chunk went over at first (3.08 of 3.05). I made its own code
+shorter, with no change to what it shows, and it measures 3.05. These have almost nothing left for
+stage 2: the gallery 3.05 of 3.05, the item editor 5.04 of 5.05, the definition 11.14 of 11.15, the
+studio 12.49 of 12.5, and Acme's `initialJs` 243.95 of a 244 warning line.
+
+PC-F303 is not in this commit. It needs PC-FB46's code, which comes with the integration merge.
