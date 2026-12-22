@@ -56,6 +56,7 @@ export const TM_DETAILS_SAVE_STRINGS_EN = {
   cell: '{collection} · row {row} · {column}: {message}',
   row: '{collection} · row {row}: {message}',
   uploadFailed: "The file didn't upload. Try it again or remove it.",
+  held: 'Not ready to save yet.',
 } as const satisfies TmStringTree;
 
 /** The kind of a recorded server or source error, which the summary tells apart from a client rule's. */
@@ -216,13 +217,16 @@ class TmDetailsSaveRun<T> {
     const uploads = record.uploads;
     // Spec 0031 §8.5: every server error, and the summary, clear on the next Save, whichever way it ends.
     this.#clear();
+    // --- An editor still open, as when a shortcut saves, commits first: its text is part of what the user sees ---
+    untracked(record.collections).forEach((collection) => collection.commitEdit?.());
     // --- A file whose upload failed holds the write: the edit stays, and the summary points at the file ---
     if (untracked(uploads.failed).size > 0) {
       return this.#uploadFailed();
     }
-    // --- A clean edit returns to view mode and sends nothing; an upload in flight is a change still arriving ---
+    // --- A clean edit returns to view mode and sends nothing; an upload in flight is a change still arriving, and
+    // rejected text in a cell that was empty leaves the record clean, yet the user still has it to fix ---
     const running = untracked(uploads.running).size > 0;
-    if (this.#mode === 'edit' && !untracked(record.dirty) && !running) {
+    if (this.#mode === 'edit' && !untracked(record.dirty) && !running && this.#cellProblems().length === 0) {
       this.#host.leaveClean(record);
       return true;
     }
@@ -244,7 +248,7 @@ class TmDetailsSaveRun<T> {
         return this.#uploadFailed();
       }
       // An upload that landed with nothing else changed leaves nothing to write.
-      if (this.#mode === 'edit' && !untracked(record.dirty)) {
+      if (this.#mode === 'edit' && !untracked(record.dirty) && this.#cellProblems().length === 0) {
         this.#release();
         this.#host.leaveClean(record);
         return true;
@@ -254,7 +258,8 @@ class TmDetailsSaveRun<T> {
 
     // --- Step 3: the client's checks; any error opens the summary and nothing is sent ---
     const source = record.source;
-    const checking = source.validate?.(untracked(record.model));
+    // A held cell's value is its cleared one, which the source would judge as if the user had entered it.
+    const checking = this.#cellProblems().length > 0 ? undefined : source.validate?.(untracked(record.model));
     if (checking instanceof Promise && !running) {
       // A check that answers later holds the page inert under the overlay, so the body sent is the copy it checked.
       this.#hold(signal(this.#text('saving')));
@@ -264,12 +269,13 @@ class TmDetailsSaveRun<T> {
     let valid = false;
     await submit(record.form as FieldTree<unknown>, { action: () => ((valid = true), Promise.resolve(undefined)) });
     // A source problem on the record itself sits on no field, so the form alone cannot refuse it.
-    if (!valid || placed.length > 0) {
-      const found = [...placed, ...this.#clientProblems()];
-      // The summary opens on a live page: the run that spanned the upload wait ends first.
-      this.#release();
-      await this.#open(found);
-      return this.#done('client-invalid', found.length);
+    // The cells are read last, since one may have changed while a check answered; a cell's own problem replaces what
+    // the form says of its cleared value, such as that it is required.
+    const cells = this.#cellProblems();
+    if (!valid || placed.length > 0 || cells.length > 0) {
+      const held = new Set(cells.map((cell) => cell.json.join('.')));
+      const found = [...cells, ...[...placed, ...this.#clientProblems()].filter((problem) => !held.has(problem.json.join('.')))];
+      return this.#refuse(found);
     }
 
     // --- Step 4: the payload, on a copy: beforeSave changes values only, so each index into the body matches the model ---
@@ -277,6 +283,11 @@ class TmDetailsSaveRun<T> {
     let body = record.ɵsaveBody();
     if (beforeSave !== undefined) {
       body = await beforeSave(structuredClone(body));
+      // A cell that changed while the hook ran is not in the body it was given: the Save refuses here too.
+      const late = this.#cellProblems();
+      if (late.length > 0) {
+        return this.#refuse(late);
+      }
     }
     return this.#write(this.#stamp(body), 'Check', [], false);
   }
@@ -564,9 +575,8 @@ class TmDetailsSaveRun<T> {
    *
    * @returns `false`.
    */
-  async #uploadFailed(): Promise<boolean> {
+  #uploadFailed(): Promise<boolean> {
     const record = this.#record;
-    this.#release();
     this.#host.announce(this.#l10n.ɵtext('tm.details.uploadsFailed')());
     const message = this.#text('uploadFailed');
     const found = [...untracked(record.uploads.failed)].map((path) => {
@@ -582,6 +592,18 @@ class TmDetailsSaveRun<T> {
         fixed: computed(() => !record.uploads.failed().has(path)),
       };
     });
+    return this.#refuse(found);
+  }
+
+  /**
+   * Ends the Save with nothing sent and the summary open.
+   *
+   * @param found - The problems.
+   * @returns `false`: nothing was saved.
+   */
+  async #refuse(found: readonly TmSaveProblem[]): Promise<boolean> {
+    // The summary opens on a live page: the run that spanned an upload wait or a check ends first.
+    this.#release();
     await this.#open(found);
     return this.#done('client-invalid', found.length);
   }
@@ -629,6 +651,37 @@ class TmDetailsSaveRun<T> {
       });
     }
     record.errors.set(recorded);
+    return found;
+  }
+
+  /**
+   * The cells the rendered collections hold back, still being looked up or
+   * holding text their grid rejected, each a problem on its cell; one on the
+   * collection, when it does not name them. The working copy has their cleared values, which pass the form's
+   * own rules, so nothing else would refuse a save that loses their text.
+   *
+   * @returns The problems.
+   */
+  #cellProblems(): TmSaveProblem[] {
+    const record = this.#record;
+    const found: TmSaveProblem[] = [];
+    for (const [name, { pending, invalid, held }] of untracked(record.collections)) {
+      const count = computed(() => pending() + invalid());
+      const json = this.#descriptor.child(name)?.json ?? name;
+      const rows = (untracked(record.model) as Readonly<Record<string, readonly TmJsonObject[] | undefined>>)[json] ?? [];
+      for (const cell of untracked(count) === 0 ? [] : untracked(held ?? signal([null]))) {
+        const segments = cell === null ? [json] : [json, rows.findIndex((row) => row['id'] === cell.rowId), cell.column];
+        const target = this.#walk(segments);
+        found.push({
+          json: segments.slice(0, target.path.length),
+          names: target.path,
+          code: cell?.message ? 'parse' : 'pending',
+          message: cell?.message ?? this.#text('held'),
+          resolved: target.resolved,
+          fixed: computed(() => count() === 0 || (cell !== null && !held!().some((other) => other.rowId === cell.rowId && other.column === cell.column))),
+        });
+      }
+    }
     return found;
   }
 

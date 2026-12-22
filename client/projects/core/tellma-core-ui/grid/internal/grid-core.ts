@@ -59,6 +59,7 @@ import {
   type TmGridEditSession,
   type TmGridEngineColumn,
   type TmGridHistorySnapshot,
+  type TmGridInvalidInput,
   type TmGridModelWriter,
   type TmGridResolutionRequest,
   type TmGridTreeOptions,
@@ -105,7 +106,12 @@ import type {
   TmGridRowEndHeaderDef,
 } from '../tm-grid-templates';
 import type { TmGridStateHandle, TmGridStateStore } from '../tm-grid-state-store';
-import type { TmGridEditorPopup, TmGridRowActivation, TmGridSort } from '../tm-grid-types';
+import type {
+  TmGridEditorPopup,
+  TmGridHeldCell,
+  TmGridRowActivation,
+  TmGridSort,
+} from '../tm-grid-types';
 import { ɵTmGridAnnouncements } from './announcements';
 import { ɵTmGridClipboardDom, ɵtmGridResolvePasteSource } from './clipboard-dom';
 import { ɵTmGridColumnResize } from './column-resize';
@@ -1401,6 +1407,8 @@ export class ɵTmGridCore<T>
    * waits for it to reach 0.
    */
   readonly pendingCount: Signal<number>;
+  /** The cells whose model value is not what they show: awaiting a resolution, or holding rejected text. */
+  readonly heldCells: Signal<readonly TmGridHeldCell[]>;
   /** The column-resize pointer controller. */
   readonly resize: ɵTmGridColumnResize;
   /** What the context menu reads to build its entries. */
@@ -1937,6 +1945,24 @@ export class ɵTmGridCore<T>
       return count;
     });
     this.pendingCount = computed(() => this.engine.annotations.pendingCount());
+    this.heldCells = computed(() => {
+      const annotations = this.engine.annotations;
+      if (annotations.pendingCount() + annotations.invalidCount() === 0) {
+        return []; // the usual case walks no row
+      }
+      const rowIdOf = this.deps.rowId();
+      return this.rows().flatMap((row) => {
+        const rowId = rowIdOf(row);
+        return this.columnsInternal().flatMap((column): TmGridHeldCell[] => {
+          const invalid = annotations.invalidInput(rowId, column.id);
+          const pending = annotations.isPending(rowId, column.id);
+          // As in the tally, a cell the user can no longer edit is not an error to fix.
+          return pending || (invalid !== undefined && this.errorCellEditable(rowId, column.id))
+            ? [{ rowId, column: column.id, message: pending ? null : this.invalidMessage(invalid!, column) }]
+            : [];
+        });
+      });
+    });
     this.errorCellRefs = computed(() => {
       const engine = this.engine;
       const seen = new Set<string>();
@@ -2022,34 +2048,7 @@ export class ɵTmGridCore<T>
       }
       const invalid = this.engine.annotations.invalidInput(view.id, column.id);
       if (invalid !== undefined) {
-        const header = column.header();
-        switch (invalid.reason) {
-          case 'parse':
-            return deps.translate('grid.cellErrors.invalidInput', {
-              text: invalid.rawText,
-              column: header,
-            })();
-          case 'precision':
-            return deps.translate('grid.cellErrors.precision', {
-              text: invalid.rawText,
-              maxDigits: TM_NUMBER_MAX_DIGITS,
-            })();
-          case 'notFound':
-            return deps.translate('grid.cellErrors.notFound', {
-              collection: header,
-              label: invalid.rawText,
-            })();
-          case 'ambiguous':
-            return deps.translate('grid.cellErrors.ambiguous', {
-              collection: header,
-              label: invalid.rawText,
-            })();
-          case 'resolutionFailed':
-            return deps.translate('grid.cellErrors.resolutionFailed', {
-              collection: header,
-              label: invalid.rawText,
-            })();
-        }
+        return this.invalidMessage(invalid, column);
       }
       return this.activeCellResolvedErrors()[0]?.message ?? '';
     });
@@ -4385,6 +4384,20 @@ export class ɵTmGridCore<T>
     return row !== undefined && !column.engineColumn.isCellReadonly(row);
   }
 
+  /** Why a cell's text was rejected, in the active language. */
+  private invalidMessage(invalid: TmGridInvalidInput, column: ColumnInternal<T>): string {
+    const { rawText, reason } = invalid;
+    const header = column.header();
+    // Each reason but `parse` is its message's own key; a message names only the arguments it uses.
+    return this.deps.translate(`grid.cellErrors.${reason === 'parse' ? 'invalidInput' : reason}`, {
+      text: rawText,
+      label: rawText,
+      column: header,
+      collection: header,
+      maxDigits: TM_NUMBER_MAX_DIGITS,
+    })();
+  }
+
   private attributeErrorColumn(
     error: ValidationError.WithFieldTree,
     columns: readonly ColumnInternal<T>[],
@@ -5526,7 +5539,7 @@ export class ɵTmGridCore<T>
    * editing code arrives, the draft commits (see `commitDraft`). Without a
    * session there is nothing to commit.
    */
-  private commitEditor(opts: { refocus: boolean }): void {
+  commitEditor(opts: { refocus: boolean }): void {
     if (this.editing !== null) {
       this.editing.commit(opts);
       return;

@@ -38,6 +38,7 @@ import {
 import { type TmGridColumnConfig, ɵtmGridColumnFor, tmSelectPlan, TmValue } from '@tellma/core/entity';
 
 import { injectTmDetailsRecord } from './tm-details-record';
+import { ɵtmGridCells } from './tm-details-grid-cells';
 import { TM_DETAILS_SCOPE } from './tm-details-scope';
 
 // The grid of a child collection (spec 0031 §6.4), in its own chunk: the
@@ -340,7 +341,7 @@ export class TmChildGridView {
       ready.set(true);
       this.#record.registerCollection(
         untracked(this.child).name,
-        { ready: ready.asReadonly(), visible: this.#visible, reveal: (rowId, options) => this.#reveal(rowId, options) },
+        { ready: ready.asReadonly(), visible: this.#visible, ...ɵtmGridCells(this.grid), reveal: (rowId, options) => this.#reveal(rowId, options) },
         destroyRef,
       );
     });

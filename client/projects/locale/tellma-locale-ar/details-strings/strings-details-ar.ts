@@ -80,6 +80,7 @@ export const TM_DETAILS_STRINGS_AR: TmStringTree = {
     cell: '{collection} · الصف {row} · {column}: {message}',
     row: '{collection} · الصف {row}: {message}',
     uploadFailed: 'تعذّر رفع الملف. أعد المحاولة أو أزِله.',
+    held: 'غير جاهز للحفظ بعد.',
   },
   detailsDialogs: {
     conflict: {
