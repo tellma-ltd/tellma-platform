@@ -213,6 +213,7 @@ namespace Tellma.Core.Tests.Composition
                 ["core.entity-pipeline"] = false,
                 ["core.enlistments"] = false,
                 ["core.stack-securables"] = false,
+                ["core.reference-targets"] = false,
                 ["excel"] = false,
                 ["excel.deployment"] = true,
                 ["blobs"] = false,

@@ -8,12 +8,14 @@ using System.Reflection;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Access;
 using Tellma.Core.Composition.Checks;
 using Tellma.Core.Crud.Checks;
 using Tellma.Core.Localization;
 using Tellma.Core.Tests.Access;
+using Tellma.Core.Tests.Crud.Save;
 using Tellma.Core.Tests.Infrastructure;
 
 namespace Tellma.Core.Tests.Crud
@@ -483,6 +485,44 @@ namespace Tellma.Core.Tests.Crud
 
             Assert.Equal(
                 ["The securable 'sm.SmGadget:Delete', which the stack of sm.SmGadget requires, is not registered, so no grant can name it."],
+                problems.Select(static problem => problem.Problem));
+        }
+
+        // --- core.reference-targets ---
+
+        [Fact]
+        public async Task A_reference_a_client_writes_to_a_target_nobody_guards_fails_unless_its_own_property_declares_an_open_lookup()
+        {
+            // The document names tags through a declared property and an undeclared one, a vault
+            // through an undeclared one, and guarded categories, documents, lines and sub-lines.
+            IReadOnlyList<CompositionProblem> problems = await TestComposition.CheckAsync(PipelineSaveModel.Compose);
+
+            Assert.Equal(
+                [
+                    "The reference ps.PsDocument.SealedTagId names ps.PsTag, which no securable guards and no guarded entity owns, so every value a client writes in it is refused as not found.",
+                    "The reference ps.PsDocument.VaultId names ps.PsVault, which no securable guards and no guarded entity owns, so every value a client writes in it is refused as not found.",
+                ],
+                Problems(problems, CoreCheckNames.ReferenceTargets));
+            Assert.Contains("declare [OpenLookup] on ps.PsDocument.VaultId", problems.From(CoreCheckNames.ReferenceTargets)[^1].Fix!, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task A_reference_to_a_target_whose_securables_have_no_read_fails_on_the_root_and_on_a_collections_rows()
+        {
+            await using ServiceProvider provider = StackScenarios.Gadgets().BuildServiceProvider(validateScopes: true);
+            IStackRegistry stacks = provider.GetRequiredService<IStackRegistry>();
+            SecurableDescriptor[] kept = [.. provider.GetRequiredService<ISecurableRegistry>().All
+                .Where(static securable => !(securable.Resource == StackModel.Gizmos && securable.Action == AccessActions.Read))];
+            SecurableRegistry securables = SecurableRegistryTests.Compose(("sm", builder => Keep(builder, kept)));
+
+            List<CompositionProblem> problems = [];
+            new ReferenceTargetsCheck().Audit(stacks, provider.GetRequiredService<IEntityMetadataProvider>(), securables, problems);
+
+            Assert.Equal(
+                [
+                    "The reference sm.SmGadget.GizmoId names sm.SmGizmo, which the securables of sm.SmGizmo guard without a Read among them, so no grant can admit a value a client writes in it.",
+                    "The reference sm.SmGadgetPart.GizmoId names sm.SmGizmo, which the securables of sm.SmGizmo guard without a Read among them, so no grant can admit a value a client writes in it.",
+                ],
                 problems.Select(static problem => problem.Problem));
         }
 

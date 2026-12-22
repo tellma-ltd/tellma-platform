@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Microsoft.Extensions.DependencyInjection;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Entities;
@@ -10,6 +11,7 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Excel;
+using Tellma.Core.Tests.Crud.ExcelRows;
 using Tellma.Core.Tests.Excel.Corpus;
 using Tellma.Core.Tests.Localization;
 using Tellma.Testing.Entities;
@@ -132,6 +134,31 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal(
                 [(2, true), (3, false)],
                 chunk.Errors.Where(static error => error.Code == ExcelErrorCodes.ImportReferenceNotFound).Select(static error => (error.Row!.Value, (bool)error.Arguments["collation"]!)).Order());
+        }
+
+        [Fact]
+        public async Task Cells_of_an_open_lookup_are_asked_apart_and_what_they_find_never_answers_another_references_cells()
+        {
+            await using ServiceProvider services = FixtureComposition.Compose(new ServiceCollection(), compose: ExcelRowsModel.Compose).BuildServiceProvider();
+            using ImportKit kit = new(services);
+            using ExportScope scope = new(services, "en", "en");
+            byte[] workbook = new SyntheticWorkbook(Producer.Excel, new RawSheet("Sheets", [
+                [RawCell.Text("Name"), RawCell.Text("Stamp.Id"), RawCell.Text("SealedStamp.Id")],
+                [RawCell.Text("A"), RawCell.Number(6), RawCell.Number(6)],
+            ])).Build();
+
+            ExcelImportSession<XrSheet> session = await kit.ParseAsync<XrSheet>(workbook, scope.Context);
+            IReadOnlyList<ExcelQuery> queries = session.LookupsFor(0, 0);
+
+            // --- One value, asked once for the reference that declares it open and once for the other ---
+            Assert.Equal([(ExcelRowsModel.Stamps, nameof(XrSheet.StampId)), (ExcelRowsModel.Stamps, null)], queries.Select(static query => (query.RootEntity, query.OpenLookup?.ForeignKey.Name)));
+            ExcelChunk<XrSheet> chunk = session.Resolve(
+                0,
+                0,
+                queries.ToDictionary(static query => query, static query => (IReadOnlyList<IReadOnlyList<object?>>)(query.OpenLookup is null ? [] : [[6]])),
+                [],
+                NoCommitted);
+            Assert.Equal([("C", ExcelErrorCodes.ImportReferenceNotFound)], chunk.Errors.Select(static error => (error.Column!, error.Code)));
         }
 
         [Fact]

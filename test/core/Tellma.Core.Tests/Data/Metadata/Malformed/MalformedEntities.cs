@@ -692,6 +692,25 @@ namespace Tellma.Core.Tests.Data.Metadata.Malformed
         public string? Code { get; set; }
     }
 
+    /// <summary>Open lookups on a property that is no reference and on a reference the server owns.</summary>
+    [Table("OpenedInVain", Schema = "fixture")]
+    [TableType]
+    public class OpenedInVain : TopLevelEntity
+    {
+        [OpenLookup]
+        public int? Count { get; set; }
+
+        [References(typeof(OpenedInVain))]
+        [ServerOwned]
+        [OpenLookup]
+        public int? OriginId { get; set; }
+
+        [References(typeof(OpenedInVain))]
+        [WriteOnce]
+        [OpenLookup]
+        public int? SourceId { get; set; }
+    }
+
     // --- Annotations ---
 
     /// <summary>An annotation on a property the model does not map.</summary>

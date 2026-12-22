@@ -100,7 +100,9 @@ namespace Tellma.Core.Crud.ExcelRows
                     // The decision comes from the set the batch is composed under, which the batch's
                     // prologue validates: a moved permissions tag recomposes the batch from the fresh
                     // set, so a stale denial never stands (spec 0014 §6.4).
-                    TargetRead read = operation.Reads.Of(user, node.Entity);
+                    // An open lookup is held to the reference it was declared on (spec 0015 §7.4).
+                    bool open = node.Query.OpenLookup is { IsOpenLookup: true } reference && reference.Target.Name == node.Entity.Name;
+                    TargetRead read = operation.Reads.Of(user, node.Entity, open);
                     if (read.IsDenied)
                     {
                         return Chunk.Empty(node, take, countCap);

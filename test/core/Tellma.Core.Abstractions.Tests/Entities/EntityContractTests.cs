@@ -69,6 +69,7 @@ namespace Tellma.Core.Abstractions.Tests.Entities
         [InlineData(typeof(TreeAttribute), AttributeTargets.Class, false)]
         [InlineData(typeof(ParentKeyAttribute), AttributeTargets.Property, false)]
         [InlineData(typeof(ReferencesAttribute), AttributeTargets.Property, false)]
+        [InlineData(typeof(OpenLookupAttribute), AttributeTargets.Property, false)]
         [InlineData(typeof(TableIndexAttribute), AttributeTargets.Class, true)]
         [InlineData(typeof(MaxChildrenAttribute), AttributeTargets.Property, false)]
         [InlineData(typeof(ServerOwnedAttribute), AttributeTargets.Property, false)]

@@ -472,6 +472,17 @@ namespace Tellma.Core.Tests.Data.Metadata
             Assert.Contains("declares [Defaulted] on Code, which is ServerOwned", MetadataModels.SingleProblem(typeof(DefaultedOwned)), StringComparison.Ordinal);
         }
 
+        [Fact]
+        public void An_open_lookup_on_a_property_that_is_not_a_reference_a_client_writes_is_refused()
+        {
+            Assert.Equal(
+                [
+                    $"The entity {typeof(OpenedInVain).FullName} declares [OpenLookup] on Count, which is not a reference a client writes, so it opens nothing.",
+                    $"The entity {typeof(OpenedInVain).FullName} declares [OpenLookup] on OriginId, which is not a reference a client writes, so it opens nothing.",
+                ],
+                MetadataModels.Build([typeof(OpenedInVain)]).Problems.Select(static problem => problem.Problem).Order(StringComparer.Ordinal));
+        }
+
         // --- Annotations and members ---
 
         [Fact]

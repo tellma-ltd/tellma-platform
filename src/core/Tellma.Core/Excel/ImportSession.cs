@@ -133,7 +133,9 @@ namespace Tellma.Core.Excel
         ///     The lookups of a chunk: one query per target and key across every sheet's reference
         ///     cells, the natural row key's cells and the references to the stack's entity the chunk
         ///     does not bind itself, each restricted to the distinct normal values, a query per id
-        ///     ceiling's worth. A negative or zero identity names no stored row and is never looked up.
+        ///     ceiling's worth. The cells of references that declare an open lookup are asked apart, so
+        ///     a declaration answers for its own cells alone. A negative or zero identity names no
+        ///     stored row and is never looked up.
         /// </summary>
         /// <param name="fromRow">The chunk's first position.</param>
         /// <param name="toRow">The chunk's last position.</param>
@@ -143,14 +145,15 @@ namespace Tellma.Core.Excel
             CheckRange(fromRow, toRow);
 
             // --- The distinct values of each target and key, in first-seen order ---
-            Dictionary<(string Target, string Key), LookupGroup> groups = [];
+            Dictionary<LookupName, LookupGroup> groups = [];
             List<LookupGroup> ordered = [];
-            foreach ((EntityMetadata target, PropertyMetadata key, object value) in LookupValues(fromRow, toRow))
+            foreach ((EntityMetadata target, PropertyMetadata key, ReferenceMetadata? open, object value) in LookupValues(fromRow, toRow))
             {
-                if (!groups.TryGetValue((target.Name, key.Name), out LookupGroup? group))
+                LookupName name = new(target.Name, key.Name, open is not null);
+                if (!groups.TryGetValue(name, out LookupGroup? group))
                 {
-                    group = new LookupGroup(target, key);
-                    groups[(target.Name, key.Name)] = group;
+                    group = new LookupGroup(target, key, open);
+                    groups[name] = group;
                     ordered.Add(group);
                 }
 
@@ -169,7 +172,7 @@ namespace Tellma.Core.Excel
                 IReadOnlyList<string> select = byId ? [group.Target.Key.Name] : [group.Key.Name, group.Target.Key.Name];
                 foreach (object[] chunk in group.Values.Chunk(ceiling))
                 {
-                    queries.Add(new ExcelQuery(group.Target.Name, select, OrderBy: null, new KeySetRestriction(group.Key.Name, LookupTable), chunk, Take: null, CountCap: null, Dependents: null));
+                    queries.Add(new ExcelQuery(group.Target.Name, select, OrderBy: null, new KeySetRestriction(group.Key.Name, LookupTable), chunk, Take: null, CountCap: null, Dependents: null) { OpenLookup = group.Open });
                 }
             }
 

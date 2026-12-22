@@ -22,9 +22,10 @@ namespace Tellma.Core.Tests.Crud.Save
     // The save pipeline suite's model: an activatable document whose columns carry every ownership
     // the pipeline judges (server-owned, write-once, derived, defaulted, multilingual twins, a value
     // set, a display-name prefix, whitespace kept or trimmed), a unique code and a unique write-once
-    // serial, references to a guarded category whose read is sensitive, to an unguarded tag, to
-    // another document, to a line (a child with a query surface) and to a sub-line (a child
-    // without one), lines with a code unique within their document and a barcode unique across
+    // serial, references to a guarded category whose read is sensitive, one of them declaring an open
+    // lookup in vain, two to a tag no securable guards, one of them declaring an open lookup and the
+    // other not, one to another document, to a line (a child with a query surface) and to a sub-line
+    // (a child without one), a vault no securable guards and no reference opens, lines with a code unique within their document and a barcode unique across
     // documents, sub-lines below them, a warning a validator may raise, and a tree. Two persist
     // effects and the service's persist hooks report to one shared body a test sets; a details
     // contributor serves an extra whose assembly fails, and the access guards record their calls.
@@ -40,6 +41,9 @@ namespace Tellma.Core.Tests.Crud.Save
 
         /// <summary>The tags' entity, which no securable guards.</summary>
         public const string Tags = "ps.PsTag";
+
+        /// <summary>The vaults' entity, which no securable guards and no reference declares open.</summary>
+        public const string Vaults = "ps.PsVault";
 
         /// <summary>The lines' entity, a child query surface of the documents.</summary>
         public const string Lines = "ps.PsLine";
@@ -64,6 +68,7 @@ namespace Tellma.Core.Tests.Crud.Save
                 .Entity<PsDocument, PsDocumentService>()
                 .Entity<PsCategory>()
                 .Entity<PsTag>()
+                .Entity<PsVault>()
                 .Entity<PsNode>()
                 .Validator<PsDocument, PsDocumentValidator>()
                 .PersistEffect<PsDocument, PsFirstEffect>()
@@ -151,9 +156,23 @@ namespace Tellma.Core.Tests.Crud.Save
         [References(typeof(PsCategory))]
         public int? CategoryId { get; set; }
 
-        /// <summary>The tag, an entity no securable guards.</summary>
+        /// <summary>The fallback category, whose open lookup a guarded target ignores.</summary>
+        [References(typeof(PsCategory))]
+        [OpenLookup]
+        public int? FallbackCategoryId { get; set; }
+
+        /// <summary>The tag, an entity no securable guards, whose rows this property alone may name.</summary>
         [References(typeof(PsTag))]
+        [OpenLookup]
         public int? TagId { get; set; }
+
+        /// <summary>A second tag, which declares nothing, so it can name none.</summary>
+        [References(typeof(PsTag))]
+        public int? SealedTagId { get; set; }
+
+        /// <summary>The vault, an entity no securable guards and nothing declares open.</summary>
+        [References(typeof(PsVault))]
+        public int? VaultId { get; set; }
 
         /// <summary>Another document.</summary>
         [References(typeof(PsDocument))]
@@ -244,6 +263,17 @@ namespace Tellma.Core.Tests.Crud.Save
     [TableType]
     [Stack(Operations = StackOperations.None)]
     public class PsTag : TopLevelEntity
+    {
+        /// <summary>The name.</summary>
+        [MaxLength(50)]
+        public string Name { get; set; } = null!;
+    }
+
+    /// <summary>A vault, whose stack declares no operation, so no securable guards it.</summary>
+    [Table("Vaults", Schema = "ps")]
+    [TableType]
+    [Stack(Operations = StackOperations.None)]
+    public class PsVault : TopLevelEntity
     {
         /// <summary>The name.</summary>
         [MaxLength(50)]

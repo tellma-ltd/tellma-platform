@@ -43,7 +43,7 @@ namespace Tellma.Core.Data.Metadata
         /// <summary>The column annotations, each of which a property it decorates must be mapped for.</summary>
         private static readonly Type[] ColumnAnnotations =
         [
-            typeof(ParentKeyAttribute), typeof(ReferencesAttribute), typeof(NaturalKeyAttribute), typeof(UniqueAttribute),
+            typeof(ParentKeyAttribute), typeof(ReferencesAttribute), typeof(OpenLookupAttribute), typeof(NaturalKeyAttribute), typeof(UniqueAttribute),
             typeof(BlobReferenceAttribute), typeof(MultilingualAttribute), typeof(ServerOwnedAttribute), typeof(WriteOnceAttribute),
             typeof(DerivedAttribute), typeof(DefaultedAttribute), typeof(SearchableAttribute), typeof(JsonColumnAttribute),
             typeof(CollationAttribute), typeof(ExcludeFromTableTypeAttribute), typeof(PreserveWhitespaceAttribute),

@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Abstractions.Excel
@@ -43,6 +44,13 @@ namespace Tellma.Core.Abstractions.Excel
         /// <inheritdoc cref="ExcelQuery(string, IReadOnlyList{string}, string?, KeySetRestriction?, IReadOnlyList{object}?, int?, int?, IReadOnlyList{ExcelQuery}?)" />
         public IReadOnlyList<string> SelectPaths { get; init => field = value ?? throw new ArgumentNullException(nameof(SelectPaths)); } =
             SelectPaths ?? throw new ArgumentNullException(nameof(SelectPaths));
+
+        /// <summary>
+        ///     The reference an import looks up through the query when that reference declares an open
+        ///     lookup; null for every other query. It lets the row source read a root no permission
+        ///     guards, which is otherwise denied, and changes nothing for a root one does.
+        /// </summary>
+        public ReferenceMetadata? OpenLookup { get; init; }
 
         /// <summary>Refuses a blank entity name.</summary>
         /// <param name="value">The name.</param>

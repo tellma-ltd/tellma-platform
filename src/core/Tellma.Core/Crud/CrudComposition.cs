@@ -143,6 +143,7 @@ namespace Tellma.Core.Crud
                 new EntityPipelineCheck(),
                 new EnlistmentsCheck(),
                 new StackSecurablesCheck(),
+                new ReferenceTargetsCheck(),
             ];
             record.BuiltInChecks.AddRange(checks);
             foreach (IStartupCheck check in checks)

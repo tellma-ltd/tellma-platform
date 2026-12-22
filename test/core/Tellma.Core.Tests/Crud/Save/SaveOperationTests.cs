@@ -122,7 +122,7 @@ namespace Tellma.Core.Tests.Crud.Save
 
             // --- Every read the save may make: the before images, the codes and the serials, the line
             // codes and barcodes, the referenced ids, the tree, the modifiers' names and the save
-            // grant's count; the validators' visible loads of categories and sub-lines; the read-back
+            // grant's count; the validators' visible loads; the read-back
             // beside the persist or after it; and every persist's save and raw statements ---
             _ = _rig.Script
                 .OnQuery(statement => statement.Batch.Purpose != BatchPurpose.Validate ? _readBack : Restriction(statement.Query<PsDocument>().Restrictions) switch
@@ -135,6 +135,8 @@ namespace Tellma.Core.Tests.Crud.Save
                 .OnQuery<PsCategory>(static statement => statement.Query<PsCategory>().Restrictions is []
                     ? [new PsCategory { Id = 3, Name = "C" }]
                     : [.. statement.KeySet<IdList>().Select(static row => new PsCategory { Id = row.Id, Name = "C" })])
+                .OnQuery<PsTag>(static _ => [new PsTag { Id = 6, Name = "T" }])
+                .OnQuery<PsVault>(static _ => [new PsVault { Id = 8, Name = "V" }])
                 .OnQuery<PsSubLine>(static _ => [new PsSubLine { Id = 31, LineId = 12, Note = "N" }])
                 .OnRows(Rows)
                 .OnCount(_ => _saveCount ?? throw new InvalidOperationException("The test scripts no save count."))
@@ -644,7 +646,7 @@ namespace Tellma.Core.Tests.Crud.Save
         }
 
         [Fact]
-        public async Task A_new_or_changed_reference_must_name_a_row_the_caller_sees_and_an_unguarded_target_need_only_hold_it()
+        public async Task A_new_or_changed_reference_must_name_a_row_the_caller_sees_and_an_open_lookup_of_an_unguarded_target_need_only_name_one()
         {
             Grant(categories: "Name != 'hidden'");
             Store(5, configure: static stored => stored.CategoryId = 4);
@@ -670,6 +672,87 @@ namespace Tellma.Core.Tests.Crud.Save
             Assert.Equal([3, 4], categories.KeySet<IdList>().Select(static row => row.Id).Order());
             Assert.Contains("Name != 'hidden'", QueryRig.Render(categories.Spec.Filter), StringComparison.Ordinal);
             Assert.Null(Assert.Single(reads, static read => read.Spec.Root.Name == PipelineSaveModel.Tags).Spec.Filter);
+        }
+
+        [Fact]
+        public async Task A_reference_to_a_target_nobody_guards_names_no_row_and_the_open_lookup_of_another_property_opens_nothing_to_it()
+        {
+            Warm();
+            _visible[PipelineSaveModel.Tags] = [6];
+            _visible[PipelineSaveModel.Vaults] = [8];
+            PsDocument document = New(-1, "A");
+            (document.TagId, document.SealedTagId, document.VaultId) = (6, 6, 8);
+
+            ValidationException refused = await RefusedAsync(document);
+
+            // --- One stored tag, named twice: the declared property binds it, the other is told nothing ---
+            Assert.Equal(["[0].SealedTagId Fk.NotFound", "[0].VaultId Fk.NotFound"], Lines(refused));
+            ScriptedStatement read = Assert.Single(Assert.Single(ValidationBatches).Of(ScriptedKind.Rows));
+            Assert.Equal(PipelineSaveModel.Tags, read.Spec.Root.Name);
+        }
+
+        [Fact]
+        public async Task A_new_reference_to_a_target_nobody_guards_is_refused_alike_whether_the_row_exists_or_not()
+        {
+            Warm();
+            _visible[PipelineSaveModel.Vaults] = [8];
+            PsDocument stored = New(-1, "A");
+            stored.VaultId = 8;
+            PsDocument absent = New(-1, "A");
+            absent.VaultId = 9;
+
+            ValidationError there = Assert.Single((await RefusedAsync(stored)).Errors);
+            ValidationError missing = Assert.Single((await RefusedAsync(absent)).Errors);
+
+            // --- Nothing is read, so nothing but the id the caller sent tells the two apart ---
+            Assert.Equal((there.Path.ToString(), there.Code), (missing.Path.ToString(), missing.Code));
+            Assert.DoesNotContain(ValidationBatches, static batch => batch.Of(ScriptedKind.Rows).Count > 0);
+        }
+
+        [Fact]
+        public async Task An_open_lookup_of_a_guarded_target_opens_nothing_the_guard_closes()
+        {
+            Warm();
+            _visible[PipelineSaveModel.Categories] = [3];
+            _rig.Grant(WithoutCategories());
+
+            // --- Without a grant on the target, the reference is not found; with one, its filter holds ---
+            Assert.Equal(["[0].FallbackCategoryId Fk.NotFound"], Lines(await RefusedAsync(Referring())));
+            Assert.Empty(Assert.Single(ValidationBatches).Of(ScriptedKind.Rows));
+
+            Grant(categories: "Name != 'hidden'");
+            await ValidatedAsync(Referring());
+            ScriptedStatement read = Assert.Single(ValidationBatches[^1].Of(ScriptedKind.Rows));
+            Assert.Contains("Name != 'hidden'", QueryRig.Render(read.Spec.Filter), StringComparison.Ordinal);
+
+            static PsDocument Referring()
+            {
+                PsDocument document = New(-1, "A");
+                document.FallbackCategoryId = 3;
+                return document;
+            }
+        }
+
+        [Fact]
+        public async Task A_visible_load_of_a_target_nobody_guards_finds_rows_only_where_a_reference_of_the_stacks_rows_declares_an_open_lookup()
+        {
+            Warm();
+            ContextRef<IReadOnlyList<PsTag>>? tags = null;
+            ContextRef<IReadOnlyList<PsVault>>? vaults = null;
+            _validation.Validate = async context =>
+            {
+                tags = context.Loader.Visible<PsTag>(FilterTree.Leaf("Name != 'x'"));
+                vaults = context.Loader.Visible<PsVault>(FilterTree.Leaf("Name != 'x'"));
+                await context.Loader.LoadAsync();
+            };
+
+            await ValidatedAsync(New(-1, "A"));
+
+            // --- The declared tag's rows under the rule's own filter; the vault is never read ---
+            Assert.Equal([6], tags!.Value.Select(static tag => tag.Id));
+            Assert.Empty(vaults!.Value);
+            ScriptedStatement read = Assert.Single(Assert.Single(ValidationBatches).Of(ScriptedKind.Query));
+            Assert.Equal((typeof(PsTag), "Name != 'x'"), (read.Entity, QueryRig.Render(read.Query<PsTag>().Filter)));
         }
 
         [Fact]

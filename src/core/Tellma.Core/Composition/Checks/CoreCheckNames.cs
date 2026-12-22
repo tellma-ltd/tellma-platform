@@ -147,6 +147,12 @@ namespace Tellma.Core.Composition.Checks
         public const string StackSecurables = "core.stack-securables";
 
         /// <summary>
+        ///     Every reference a client can write names a target whose read a permission can admit, or
+        ///     one nobody guards that its property declares an open lookup of.
+        /// </summary>
+        public const string ReferenceTargets = "core.reference-targets";
+
+        /// <summary>
         ///     Every cacheable entity is a top-level entity with an int key and no child collection, its
         ///     resolved row limit is within the ceiling, and its read securable has no row filter.
         /// </summary>

@@ -26,13 +26,13 @@ namespace Tellma.Core.Crud.Save
         private int? _saveCount;
 
         /// <summary>The referenced ids each target holds under the caller's read decision, once round trip 1 ran.</summary>
-        private readonly Dictionary<EntityMetadata, HashSet<long>> _visible = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<ReferenceUse, HashSet<long>> _visible = [];
 
-        /// <summary>The decision each target was read under, once round trip 1 ran.</summary>
-        private readonly Dictionary<EntityMetadata, AccessDecision> _referenceReads = new(ReferenceEqualityComparer.Instance);
+        /// <summary>The permission decision each target was read under, once round trip 1 ran; none for a target no permission guards.</summary>
+        private readonly Dictionary<ReferenceUse, AccessDecision> _referenceReads = [];
 
         /// <summary>The targets read under a sensitive securable, whose new or changed references ask for the step-up a direct read asks for.</summary>
-        private readonly HashSet<EntityMetadata> _sensitive = new(ReferenceEqualityComparer.Instance);
+        private readonly HashSet<ReferenceUse> _sensitive = [];
 
         /// <summary>Whether the checks that follow round trip 1 ran.</summary>
         private bool _settled;
@@ -101,9 +101,9 @@ namespace Tellma.Core.Crud.Save
             }
 
             // --- The referenced rows of every reference, by target ---
-            foreach ((EntityMetadata target, HashSet<long> ids) in _targets)
+            foreach ((ReferenceUse use, HashSet<long> ids) in _targets)
             {
-                readers.Add(ComposeTargets(batch, user, target, ids));
+                readers.Add(ComposeTargets(batch, user, use, ids));
             }
 
             return () =>
@@ -119,28 +119,25 @@ namespace Tellma.Core.Crud.Save
         // every reference to it not found. A child entity without a read securable of its own (one
         // with no query surface) is read under its owner's decision, seen through its navigation to
         // the owner's row, up to the first owner that has one, as a read of the owner's details
-        // would reach it. Only an entity no grant can reach (no stack serves it, or its stack
-        // serves no operation) is checked for existence alone. The decision comes from the set the
-        // batch is composed under, which the batch's prologue validates: a moved permissions tag
-        // recomposes the round from the fresh set, so a stale denial never stands (spec 0014 §6.4).
+        // would reach it. An entity no permission guards (no stack serves it, or its stack serves no
+        // operation) is denied, unless the referring property declares an open lookup, which checks
+        // it for existence alone. The decision comes from the set the batch is composed under, which
+        // the batch's prologue validates: a moved permissions tag recomposes the round from the
+        // fresh set, so a stale denial never stands (spec 0014 §6.4).
         /// <summary>Composes the referenced rows of one target, under the caller's read decision on it.</summary>
         /// <param name="batch">The round's batch.</param>
         /// <param name="user">The connected user.</param>
-        /// <param name="target">The target entity.</param>
+        /// <param name="use">The target, and whether the references to it are open lookups.</param>
         /// <param name="ids">The referenced ids.</param>
         /// <returns>Reads the ids the caller sees, and whether the read is sensitive, into the save.</returns>
-        private Action ComposeTargets(IDataBatch batch, ConnectedUser user, EntityMetadata target, HashSet<long> ids)
+        private Action ComposeTargets(IDataBatch batch, ConnectedUser user, ReferenceUse use, HashSet<long> ids)
         {
             // --- The decision: nothing to load for a denied target ---
-            TargetRead read = ReadOf(user, target);
+            EntityMetadata target = use.Target;
+            TargetRead read = ReadOf(user, target, use.Open);
             if (read.IsDenied)
             {
-                return () =>
-                {
-                    _visible[target] = [];
-                    _referenceReads[target] = read.Decision;
-                    _ = _sensitive.Remove(target);
-                };
+                return () => Loaded([]);
             }
 
             // --- The ids the target holds under the decision ---
@@ -153,13 +150,18 @@ namespace Tellma.Core.Crud.Save
                 new QuerySpec { Root = descriptor, Select = key, Filter = read.Decision.Filter, Restrictions = [new KeySetRestriction(key, table.Name)] },
                 arguments: null,
                 options: null);
-            bool sensitive = read.IsSensitive;
-            return () =>
+            return () => Loaded(Keys(rows.Value.Rows));
+
+            // Notes what the composition that ran read, over an earlier one's.
+            void Loaded(HashSet<long> visible)
             {
-                _visible[target] = Keys(rows.Value.Rows);
-                _referenceReads[target] = read.Decision;
-                _ = sensitive ? _sensitive.Add(target) : _sensitive.Remove(target);
-            };
+                _visible[use] = visible;
+                _ = read.IsSensitive ? _sensitive.Add(use) : _sensitive.Remove(use);
+                if (read.RestsOnPermission)
+                {
+                    _referenceReads[use] = read.Decision;
+                }
+            }
         }
 
         /// <summary>Every collection the payload carries on an update root, at any depth, dotted, parents first.</summary>

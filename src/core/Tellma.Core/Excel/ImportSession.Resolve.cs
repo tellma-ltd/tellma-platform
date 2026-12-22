@@ -83,8 +83,8 @@ namespace Tellma.Core.Excel
         /// <summary>The cells a chunk looks up: each reference cell it does not bind itself, and each natural row key's cell.</summary>
         /// <param name="fromRow">The chunk's first position.</param>
         /// <param name="toRow">The chunk's last position.</param>
-        /// <returns>Each cell's target, key and normal value.</returns>
-        private IEnumerable<(EntityMetadata Target, PropertyMetadata Key, object Value)> LookupValues(int fromRow, int toRow)
+        /// <returns>Each cell's target, key, reference when it declares an open lookup, and normal value.</returns>
+        private IEnumerable<(EntityMetadata Target, PropertyMetadata Key, ReferenceMetadata? Open, object Value)> LookupValues(int fromRow, int toRow)
         {
             for (int position = fromRow; position <= toRow; position++)
             {
@@ -94,7 +94,7 @@ namespace Tellma.Core.Excel
                 if (Shape is { Mode: not ImportMode.Insert, RowKey: not ImportPaths.Id, KeyColumn: ImportColumn key }
                     && ImportKeys.Normalize(parent[key]) is object keyValue)
                 {
-                    yield return (Shape.Entity, key.Path.Property, keyValue);
+                    yield return (Shape.Entity, key.Path.Property, null, keyValue);
                 }
 
                 // --- Every reference cell of the row and the rows under it ---
@@ -104,7 +104,8 @@ namespace Tellma.Core.Excel
                     {
                         if (LookedUp(row, column, fromRow, toRow) is object value)
                         {
-                            yield return (column.Path.Reference!.Target, column.Path.Key!, value);
+                            ReferenceMetadata reference = column.Path.Reference!;
+                            yield return (reference.Target, column.Path.Key!, reference.IsOpenLookup ? reference : null, value);
                         }
                     }
                 }
@@ -163,7 +164,7 @@ namespace Tellma.Core.Excel
                 ? null
                 : Shape.RowKey == ImportPaths.Id
                     ? row.Id is long id and > 0 ? id : null
-                    : ImportKeys.Normalize(row[key]) is object value && lookups.Find(Shape.Entity, key.Path.Property, value) is [long found] ? found : null;
+                    : ImportKeys.Normalize(row[key]) is object value && lookups.Find(new LookupName(Shape.Entity.Name, key.Path.Property.Name, Open: false), value) is [long found] ? found : null;
         }
 
         /// <summary>A row's id, as a whole number.</summary>
@@ -240,17 +241,23 @@ namespace Tellma.Core.Excel
             return list;
         }
 
-        /// <summary>A chunk's lookups as their rows answered them, by target and key.</summary>
+        /// <summary>What a chunk's lookups are told apart by.</summary>
+        /// <param name="Target">The target entity's name.</param>
+        /// <param name="Key">The key property's name.</param>
+        /// <param name="Open">Whether the cells asking belong to references that declare an open lookup.</param>
+        private readonly record struct LookupName(string Target, string Key, bool Open);
+
+        /// <summary>A chunk's lookups as their rows answered them, by target, key and openness.</summary>
         private sealed class Lookups
         {
             /// <summary>Each target and key's ids, by normal value.</summary>
-            private readonly Dictionary<(string Target, string Key), Dictionary<object, List<long>>> _found = [];
+            private readonly Dictionary<LookupName, Dictionary<object, List<long>>> _found = [];
 
             /// <summary>
             ///     Each target and key's stored text values that matched no value the chunk asked for,
             ///     folded loosely: the rows a collation equivalence found that the codec cannot tell.
             /// </summary>
-            private readonly Dictionary<(string Target, string Key), HashSet<string>> _unattributed = [];
+            private readonly Dictionary<LookupName, HashSet<string>> _unattributed = [];
 
             /// <summary>Reads the lookups' rows: each a key and an id, or an id alone for a lookup by identity.</summary>
             /// <param name="lookupRows">Each lookup with the rows it read.</param>
@@ -264,7 +271,7 @@ namespace Tellma.Core.Excel
                         continue;
                     }
 
-                    (string, string) name = (query.RootEntity, query.SelectPaths[0]);
+                    LookupName name = new(query.RootEntity, query.SelectPaths[0], query.OpenLookup is not null);
                     HashSet<object> asked = new(query.RestrictionValues.Select(ImportKeys.Normalize).OfType<object>(), ImportKeys.Comparer);
                     if (!_found.TryGetValue(name, out Dictionary<object, List<long>>? found))
                     {
@@ -314,13 +321,12 @@ namespace Tellma.Core.Excel
             }
 
             /// <summary>The ids a value names.</summary>
-            /// <param name="target">The target entity.</param>
-            /// <param name="key">The key property.</param>
+            /// <param name="lookup">The lookup that asked for the value.</param>
             /// <param name="value">The normal value.</param>
             /// <returns>The ids; empty for none.</returns>
-            public List<long> Find(EntityMetadata target, PropertyMetadata key, object value)
+            public List<long> Find(LookupName lookup, object value)
             {
-                return _found.TryGetValue((target.Name, key.Name), out Dictionary<object, List<long>>? found) && found.TryGetValue(value, out List<long>? ids)
+                return _found.TryGetValue(lookup, out Dictionary<object, List<long>>? found) && found.TryGetValue(value, out List<long>? ids)
                     ? ids
                     : [];
             }
@@ -329,14 +335,13 @@ namespace Tellma.Core.Excel
             ///     Whether a stored row of a target and key that matched no value asked for matches this
             ///     one loosely: a collation equivalence the codec cannot tell, so the value hints at it.
             /// </summary>
-            /// <param name="target">The target entity.</param>
-            /// <param name="key">The key property.</param>
+            /// <param name="lookup">The lookup that asked for the value.</param>
             /// <param name="value">The normal value the cell asked for.</param>
             /// <returns>True when one does.</returns>
-            public bool Unattributed(EntityMetadata target, PropertyMetadata key, object value)
+            public bool Unattributed(LookupName lookup, object value)
             {
                 return value is string text
-                    && _unattributed.TryGetValue((target.Name, key.Name), out HashSet<string>? loose)
+                    && _unattributed.TryGetValue(lookup, out HashSet<string>? loose)
                     && loose.Contains(Fold(text));
             }
 
@@ -365,13 +370,17 @@ namespace Tellma.Core.Excel
         /// <summary>The values one lookup restricts on, distinct after normalisation, in first-seen order.</summary>
         /// <param name="target">The target entity.</param>
         /// <param name="key">The key property.</param>
-        private sealed class LookupGroup(EntityMetadata target, PropertyMetadata key)
+        /// <param name="open">A reference asking for the values, when those asking declare an open lookup; null otherwise.</param>
+        private sealed class LookupGroup(EntityMetadata target, PropertyMetadata key, ReferenceMetadata? open)
         {
             /// <summary>The target entity.</summary>
             public EntityMetadata Target { get; } = target;
 
             /// <summary>The key property.</summary>
             public PropertyMetadata Key { get; } = key;
+
+            /// <summary>A reference asking for the values, when those asking declare an open lookup; null otherwise.</summary>
+            public ReferenceMetadata? Open { get; } = open;
 
             /// <summary>The values, in first-seen order.</summary>
             public List<object> Values { get; } = [];
@@ -548,7 +557,7 @@ namespace Tellma.Core.Excel
             private Identity ByNaturalKey(ImportRow row, ImportColumn key, Dictionary<long, object> stored)
             {
                 object? value = ImportKeys.Normalize(row[key]);
-                List<long> ids = value is null ? [] : lookups.Find(session.Shape.Entity, key.Path.Property, value);
+                List<long> ids = value is null ? [] : lookups.Find(new LookupName(session.Shape.Entity.Name, key.Path.Property.Name, Open: false), value);
                 switch (ids.Count)
                 {
                     case 1 when stored.TryGetValue(ids[0], out object? found):
@@ -672,14 +681,15 @@ namespace Tellma.Core.Excel
 
                 // --- Else the lookup: exactly one row binds ---
                 object? asked = LookedUp(row, column, fromRow, toRow);
-                List<long> ids = asked is not null ? lookups.Find(targetEntity, key, asked) : [];
+                LookupName lookup = new(targetEntity.Name, key.Name, column.Path.Reference.IsOpenLookup);
+                List<long> ids = asked is not null ? lookups.Find(lookup, asked) : [];
                 switch (ids.Count)
                 {
                     case 1:
                         value = ids[0];
                         return true;
                     case 0:
-                        ReferenceNotFound(row, column, asked is not null && lookups.Unattributed(targetEntity, key, asked));
+                        ReferenceNotFound(row, column, asked is not null && lookups.Unattributed(lookup, asked));
                         return false;
                     default:
                         Raise(row, column, ExcelErrorCodes.ImportReferenceAmbiguous, new()

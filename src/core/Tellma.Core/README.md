@@ -1558,6 +1558,7 @@ feature.
 | `core.entity-pipeline` | `IEntityPipelineFactory` or an `IEntityPipeline<,>` is registered with a type, an instance or a factory that is not the platform's pipeline | no |
 | `core.enlistments` | a writer's `IEnlists<TTarget>` names an entity no stack serves, or a stack whose operations lack `Enlist`; the declared enlistments between stacks form a cycle (a writer enlisting its own stack does not count) | no |
 | `core.stack-securables` | a securable a stack, an action, a routed service or a child surface requires is not registered: a stack's standard operations are read from the segments it projects, apart from the stacks' securable contributor, so a gap in either fails (judged only when the securable registry builds) | no |
+| `core.reference-targets` | a reference a client writes, on the rows of a stack that saves at any depth, names a target no securable guards and no guarded entity owns, and its property declares no `[OpenLookup]`; or the securables guarding the target have no `Read` among them, so no grant can admit a value (judged only when the model and both registries build) | no |
 
 ### The entity pipeline and the query path
 
@@ -1780,9 +1781,11 @@ check runs once, before the first page.
   further batches of `MaxTake`. A restriction's values bind as the column's table type (strings
   matched under the tenant's collation, numbers out of the column's range dropped). A lookup's
   target is read as a save's reference to it is (`TargetReads`): under the caller's `Read` decision
-  on its own securable, else on its owner's seen through the child's navigation, else, for an
-  entity no grant can reach, unrestricted; a denied target reads no rows, and a sensitive one asks
-  for the step-up.
+  on its own securable, else on its owner's seen through the child's navigation. An entity no
+  permission guards is denied to every caller, unless the query carries, in `OpenLookup`, the
+  reference to it that declares `[OpenLookup]`; the import asks the cells of such references apart,
+  so what they find never answers another reference's cells. A denied target reads no rows, and a
+  sensitive one asks for the step-up.
 
 The traversal rule, the search's length and the refusal re-check apply as in a query; an arithmetic
 failure and exhausted retries translate as the query's do.
@@ -1813,13 +1816,15 @@ failure and exhausted retries translate as the query's do.
    collection the payload carries (a denied read loads none, so every update id is not found);
    the `Save` filter's count over the same ids; each reference target's ids under its `Read`
    decision (a denied target loads nothing; a child entity without a query surface is read under
-   its owner's decision, seen through its navigation to the owner's row; an entity no grant can
-   reach is checked for existence alone); the rows holding every unique value; and a tree's
+   its owner's decision, seen through its navigation to the owner's row; an entity no permission
+   guards is denied, but for the values of a property that declares `[OpenLookup]`, which are
+   checked for existence alone); the rows holding every unique value; and a tree's
    parents. The batch's prologue validates the set the decisions came from, so a moved
    permissions tag recomposes the round from the fresh set: its decisions are taken again and a
    deferred reservation is given back and taken afresh. A validator's `Visible` load is decided as
    a reference target's read is, a sensitive one asking for the step-up before any row reaches
-   it.
+   it; it names no property, so it reads a target no permission guards when any reference of the
+   rows written, the stack's own or an enlisted group's, declares an open lookup of it.
 5. **The ordered checks**, before any validator resumes: an update root missing or hidden is
    `NotFoundException` naming the ids, one outside the save filter `ForbiddenException`
    (`OutsideFilter`); under `ConcurrencyMode.Check`, an update without a stamp is

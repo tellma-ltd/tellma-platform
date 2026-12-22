@@ -186,7 +186,7 @@ namespace Tellma.Core.Data.Metadata
                     continue;
                 }
 
-                references.Add((properties.IndexOf(column), new ReferenceMetadata(navigation, column, target.Metadata)));
+                references.Add((properties.IndexOf(column), new ReferenceMetadata(navigation, column, target.Metadata, IsOpenLookup(leaf, column))));
 
                 // A blob or job column never travels in a spreadsheet, so its target's natural key serves
                 // nothing; nor does a child's parent key, which a sheet fills from its owner's Id
@@ -201,6 +201,29 @@ namespace Tellma.Core.Data.Metadata
             }
 
             leaf.References.AddRange(references.OrderBy(static item => item.Position).Select(static item => item.Reference));
+
+            // --- An open lookup is a reference the client writes: on any other property it would open nothing ---
+            foreach (PropertyMetadata property in properties.Where(property => IsOpenLookup(leaf, property)))
+            {
+                bool written = property.Ownership is PropertyOwnership.Editable or PropertyOwnership.WriteOnce
+                    && leaf.ParentKey?.Name != property.Name
+                    && EntityShapes.GetAttribute<BlobReferenceAttribute>(leaf.Members[property.Name]) is null;
+                if (!written || !leaf.References.Exists(reference => ReferenceEquals(reference.ForeignKey, property)))
+                {
+                    Report(
+                        $"The entity {Display(leaf)} declares [OpenLookup] on {property.Name}, which is not a reference a client writes, so it opens nothing.",
+                        $"Remove the [OpenLookup] from {property.Name}, or declare it beside the [References] of an editable or write-once property.");
+                }
+            }
+        }
+
+        /// <summary>Whether a property of a leaf declares that it may name any row of a target no permission guards.</summary>
+        /// <param name="leaf">The leaf.</param>
+        /// <param name="property">The property.</param>
+        /// <returns>True when it does.</returns>
+        private static bool IsOpenLookup(Leaf leaf, PropertyMetadata property)
+        {
+            return EntityShapes.GetAttribute<OpenLookupAttribute>(leaf.Members[property.Name]) is not null;
         }
 
         /// <summary>

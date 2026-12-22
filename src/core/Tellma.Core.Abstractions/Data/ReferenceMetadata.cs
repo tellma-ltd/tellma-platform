@@ -3,6 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Tellma.Core.Abstractions.Entities;
+
 namespace Tellma.Core.Abstractions.Data
 {
     /// <summary>
@@ -17,5 +19,6 @@ namespace Tellma.Core.Abstractions.Data
     /// </param>
     /// <param name="ForeignKey">The foreign-key property.</param>
     /// <param name="Target">The metadata of the referenced entity's leaf.</param>
-    public sealed record ReferenceMetadata(string Navigation, PropertyMetadata ForeignKey, EntityMetadata Target);
+    /// <param name="IsOpenLookup">Whether the foreign key may name any row of a target no permission guards (<see cref="OpenLookupAttribute" />).</param>
+    public sealed record ReferenceMetadata(string Navigation, PropertyMetadata ForeignKey, EntityMetadata Target, bool IsOpenLookup);
 }

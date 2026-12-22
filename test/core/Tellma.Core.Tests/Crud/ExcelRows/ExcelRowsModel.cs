@@ -14,7 +14,8 @@ namespace Tellma.Core.Tests.Crud.ExcelRows
 {
     /// <summary>
     ///     The row-source model: a sheet with lines that hold notes, two collections deep, and a tag
-    ///     to look up beside it; the sheet's ceilings are tiny, so a test reaches a full chunk at
+    ///     to look up beside it, and a stamp no securable guards, which one of the sheet's two
+    ///     references to it declares an open lookup of; the sheet's ceilings are tiny, so a test reaches a full chunk at
     ///     every depth with a few rows.
     /// </summary>
     internal static class ExcelRowsModel
@@ -31,6 +32,9 @@ namespace Tellma.Core.Tests.Crud.ExcelRows
         /// <summary>The tag's resource, a lookup target.</summary>
         public const string Tags = "xr.XrTag";
 
+        /// <summary>The stamp's entity, a lookup target no securable guards.</summary>
+        public const string Stamps = "xr.XrStamp";
+
         /// <summary>The sheet's take ceiling, the size of every chunk.</summary>
         public const int MaxTake = 3;
 
@@ -43,7 +47,8 @@ namespace Tellma.Core.Tests.Crud.ExcelRows
         {
             _ = tellma.AddFeature(new TestFeature<Tag.D>("rows", contribute: static contribution => contribution
                 .Entity<XrSheet>()
-                .Entity<XrTag>()));
+                .Entity<XrTag>()
+                .Entity<XrStamp>()));
         }
     }
 
@@ -56,6 +61,20 @@ namespace Tellma.Core.Tests.Crud.ExcelRows
         /// <summary>The name.</summary>
         [MaxLength(255)]
         public string? Name { get; set; }
+
+        /// <summary>The tag.</summary>
+        [References(typeof(XrTag))]
+        [OpenLookup]
+        public int? TagId { get; set; }
+
+        /// <summary>The stamp, whose rows this property may name.</summary>
+        [References(typeof(XrStamp))]
+        [OpenLookup]
+        public int? StampId { get; set; }
+
+        /// <summary>A second stamp, which declares nothing.</summary>
+        [References(typeof(XrStamp))]
+        public int? SealedStampId { get; set; }
 
         /// <summary>The lines.</summary>
         [NotMapped]
@@ -94,6 +113,17 @@ namespace Tellma.Core.Tests.Crud.ExcelRows
     [Table("Tags", Schema = "xr")]
     [TableType]
     public class XrTag : TopLevelEntity
+    {
+        /// <summary>The code.</summary>
+        [Column(TypeName = "varchar(50)")]
+        public string? Code { get; set; }
+    }
+
+    /// <summary>A stamp, whose stack declares no operation, so no securable guards it.</summary>
+    [Table("Stamps", Schema = "xr")]
+    [TableType]
+    [Stack(Operations = StackOperations.None)]
+    public class XrStamp : TopLevelEntity
     {
         /// <summary>The code.</summary>
         [Column(TypeName = "varchar(50)")]

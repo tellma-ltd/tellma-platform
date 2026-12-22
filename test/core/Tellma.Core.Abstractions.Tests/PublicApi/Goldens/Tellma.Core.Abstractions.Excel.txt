@@ -85,6 +85,7 @@ public sealed record ExcelQuery : IEquatable<ExcelQuery>
     public IReadOnlyList<object>? RestrictionValues { get; init; }
     public IReadOnlyList<string> SelectPaths { get; init; }
     public KeySetRestriction? Restriction { get; init; }
+    public ReferenceMetadata? OpenLookup { get; init; }
     public bool Equals(ExcelQuery? other)
     public ctor(string RootEntity, IReadOnlyList<string> SelectPaths, string? OrderBy, KeySetRestriction? Restriction, IReadOnlyList<object>? RestrictionValues, int? Take, int? CountCap, IReadOnlyList<ExcelQuery>? Dependents)
     public int? CountCap { get; init; }

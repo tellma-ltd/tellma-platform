@@ -411,19 +411,19 @@ namespace Tellma.Core.Crud.Save
                 }
 
                 // --- The step-up of a sensitive target, as a direct read of it asks for it ---
-                if (_sensitive.Contains(reference.Target))
+                var use = ReferenceUse.Of(reference);
+                if (_sensitive.Contains(use))
                 {
                     EnsureStepUp();
                 }
 
                 // --- An unchanged reference relied on no decision; a judged one holds the persist to its target's ---
-                EntityMetadata target = reference.Target;
-                if (_referenceReads.TryGetValue(target, out AccessDecision? read))
+                if (_referenceReads.TryGetValue(use, out AccessDecision? read))
                 {
-                    Rely(read, user => ReadOf(user, target).Decision, target: false);
+                    Rely(read, user => ReadOf(user, use.Target, use.Open).Decision, target: false);
                 }
 
-                if (!(_visible.TryGetValue(reference.Target, out HashSet<long>? visible) && visible.Contains(value)))
+                if (!(_visible.TryGetValue(use, out HashSet<long>? visible) && visible.Contains(value)))
                 {
                     _errors.Add(row.At(reference.ForeignKey.Name), ValidationCodes.FkNotFound, Arguments(("entity", reference.Target.Name), ("id", value)));
                 }

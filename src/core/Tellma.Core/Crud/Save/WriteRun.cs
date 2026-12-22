@@ -120,22 +120,25 @@ namespace Tellma.Core.Crud.Save
         /// <summary>
         ///     The connected user's read of an entity, as a reference to it or a visible load of it is
         ///     judged: its own read decision when a securable guards it, its owner's seen through the
-        ///     navigation to the owner's row for a child entity without one, and no restriction for an
-        ///     entity no grant can reach.
+        ///     navigation to the owner's row for a child entity without one, and for an entity no
+        ///     permission guards a denial, unless the use is declared an open lookup.
         /// </summary>
         /// <param name="user">The connected user.</param>
         /// <param name="target">The entity.</param>
+        /// <param name="open">Whether the use is declared an open lookup.</param>
         /// <returns>The read.</returns>
         /// <exception cref="InvalidOperationException">A child entity on the way declares no navigation through its parent key.</exception>
-        protected TargetRead ReadOf(ConnectedUser user, EntityMetadata target)
+        protected TargetRead ReadOf(ConnectedUser user, EntityMetadata target, bool open)
         {
-            return Services.Reads.Of(user, target);
+            return Services.Reads.Of(user, target, open);
         }
 
         // Spec 0015 §7.4 loads the references through the visible load, so a validator's visible load
         // is decided as a reference target's read is: a child without a securable of its own under its
         // owner's decision, and a sensitive read asking for the step-up a direct read asks for (spec
         // 0014 §4.3) before its rows reach the validator. A denied read loads nothing and asks nothing.
+        // The load of a target nobody guards is open when a reference of the rows the write carries,
+        // its own stack's or an enlisted group's, declares it so.
         /// <summary>The caller's read decision on an entity, for the user the current round is composed for.</summary>
         /// <param name="entityType">The entity's class.</param>
         /// <returns>The decision.</returns>
@@ -144,13 +147,20 @@ namespace Tellma.Core.Crud.Save
         protected AccessDecision ReadDecision(Type entityType)
         {
             EntityMetadata target = Services.Metadata.Get(entityType);
-            TargetRead read = ReadOf(Composer, target);
+            bool open = Services.Reads.IsOpenTo(Resource, target)
+                || (Enlistments is EnlistmentRounds enlistments && enlistments.Groups.Any(group => Services.Reads.IsOpenTo(group.Target.Resource, target)));
+            TargetRead read = ReadOf(Composer, target, open);
             if (read.IsSensitive)
             {
                 EnsureStepUp();
             }
 
-            _visibleReads.Add((read.Decision, user => ReadOf(user, target).Decision));
+            // A read no permission decides cannot move with the caller's permissions.
+            if (read.RestsOnPermission)
+            {
+                _visibleReads.Add((read.Decision, user => ReadOf(user, target, open).Decision));
+            }
+
             return read.Decision;
         }
 

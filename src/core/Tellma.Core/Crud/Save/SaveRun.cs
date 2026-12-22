@@ -106,8 +106,8 @@ namespace Tellma.Core.Crud.Save
         /// <summary>The references the save validates: each row's foreign key values above zero.</summary>
         private readonly List<(SaveRow Row, ReferenceMetadata Reference, long Value)> _references = [];
 
-        /// <summary>The referenced ids to load, by target entity.</summary>
-        private readonly Dictionary<EntityMetadata, HashSet<long>> _targets = new(ReferenceEqualityComparer.Instance);
+        /// <summary>The referenced ids to load, by target, the values of an open lookup apart from the others'.</summary>
+        private readonly Dictionary<ReferenceUse, HashSet<long>> _targets = [];
 
         /// <summary>The uniqueness checks, one per entity and unique property the payload holds values of.</summary>
         private readonly List<UniqueProbe> _probes = [];
@@ -485,7 +485,7 @@ namespace Tellma.Core.Crud.Save
         // target's read decision. Whether a value changed is known only once the before images
         // loaded, so every value above zero loads and the check reports the new and changed ones.
         // A temporary id refers to a row of this payload, which needs no load.
-        /// <summary>Collects every reference value above zero, by target.</summary>
+        /// <summary>Collects every reference value above zero, by target and by whether the reference is an open lookup.</summary>
         private void CollectReferences()
         {
             foreach (SaveRow row in _rows)
@@ -495,9 +495,10 @@ namespace Tellma.Core.Crud.Save
                     if (PayloadRows.ValueOf(reference.ForeignKey, row.Row) is long value && value > 0)
                     {
                         _references.Add((row, reference, value));
-                        if (!_targets.TryGetValue(reference.Target, out HashSet<long>? ids))
+                        var use = ReferenceUse.Of(reference);
+                        if (!_targets.TryGetValue(use, out HashSet<long>? ids))
                         {
-                            _targets[reference.Target] = ids = [];
+                            _targets[use] = ids = [];
                         }
 
                         _ = ids.Add(value);

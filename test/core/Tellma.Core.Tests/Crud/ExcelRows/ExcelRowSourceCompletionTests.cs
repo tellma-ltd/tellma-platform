@@ -112,6 +112,38 @@ namespace Tellma.Core.Tests.Crud.ExcelRows
             Assert.Empty(_rig.Script.Batches);
         }
 
+        [Fact]
+        public async Task A_lookup_of_a_target_nobody_guards_reads_rows_only_for_the_reference_that_declares_it_open()
+        {
+            _rig.Grant((ExcelRowsModel.Sheets, AccessActions.Read, null));
+            _ = _rig.Script.OnRows(static _ => new RowPage(Ids(1), null, null, null));
+            EntityMetadata sheet = _rig.Services.GetRequiredService<IEntityMetadataProvider>().Get(typeof(XrSheet));
+            ReferenceMetadata Reference(string property)
+            {
+                return sheet.References.Single(reference => reference.ForeignKey.Name == property);
+            }
+
+            // --- The one lookup of the declared reference; then none, the undeclared reference, one
+            // declared for another target, and a declaration on a target a securable guards ---
+            ExcelQuery stamps = Lookup(ExcelRowsModel.Stamps, "Code", ["a"]);
+            ExcelQuery[] queries =
+            [
+                stamps with { OpenLookup = Reference(nameof(XrSheet.StampId)) },
+                stamps,
+                stamps with { OpenLookup = Reference(nameof(XrSheet.SealedStampId)) },
+                stamps with { OpenLookup = Reference(nameof(XrSheet.TagId)) },
+                Lookup(ExcelRowsModel.Tags, "Code", ["a"]) with { OpenLookup = Reference(nameof(XrSheet.TagId)) },
+            ];
+
+            await using AsyncServiceScope scope = _rig.Scope();
+            IReadOnlyList<IReadOnlyList<IReadOnlyList<object?>>> answers = await Sheets(scope).ExcelRowSource(new ExportSource.All()).ReadAsync(queries, Token);
+
+            Assert.Equal([1, 0, 0, 0, 0], answers.Select(static rows => rows.Count));
+            ScriptedStatement read = Assert.Single(Assert.Single(_rig.Script.Batches).Of(ScriptedKind.Rows));
+            Assert.Equal(ExcelRowsModel.Stamps, read.Spec.Root.Name);
+            Assert.Null(read.Spec.Filter);
+        }
+
         /// <summary>A flat lookup of a target's rows by one column's values.</summary>
         /// <param name="entity">The target.</param>
         /// <param name="column">The column the values match.</param>
