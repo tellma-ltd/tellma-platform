@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -90,33 +88,67 @@ documentation comments, bodies and cancellation tokens are omitted.
 | The app | `distributions/<slug>/src/Tellma.Distro.<Slug>.Client/` | A member of the repo-root pnpm workspace: one Angular instance for platform and app |
 
 `@tellma/core-testing` holds `provideTellmaTesting()` (a fake `TmApi`, a fake clock in place of
-`TM_NOW`, an in-memory store, test metadata), `TmFakeApi` and `tmTestMetadata()`. Its Node entry
-point `/e2e`, with the optional peer `@playwright/test`, holds `warmUp`, `holdNetwork`, `goOffline`,
-`openTabs`, `signInAs`, `fakeProblem` and `expectNoAxeViolations` (§13).
+`TM_NOW`, an in-memory store, test metadata), `TmFakeApi`, `tmTestMetadata()` and
+`tmTestEntities()`. Its Node entry point `/e2e`, with the optional peer `@playwright/test`, holds
+`warmUp`, `holdNetwork`, `goOffline`, `openTabs`, `signInAs`, `fakeProblem` and
+`expectNoAxeViolations` (§13).
+
+`tmTestEntities()` holds core's own entities and accepts more as recordings: entity summaries,
+entity metadata and named enums, passed through one generic option. Replacing a core fixture is
+explicit, and an unexpected duplicate entity, enum or route is an error. A pack may publish its
+recordings from an optional `<package>/testing` entry point, such as `@tellma/module-gl/testing`,
+which nothing imports at run time.
 
 | `@tellma/core` entry point | Holds (owner) | Loaded |
 |---|---|---|
 | primary | this spec's API; `tmEntity` (0029), `tmCodedReport`, `tmInlineReport`, `tmShareDialog`, `tmTransferDialog` (0034), `tmWidget` (0035), `TmTileDeclaration`, `TmCustomFilterDeclaration`, type-only `TmSearchSnapshot` (0030); the primary services of 0025–0029 | eager |
-| `/shell`, `/attention` | shells and app bar (0027); bell, tray, toast policy (0028) | eager, modulepreloaded |
-| `/realtime` | `TmHub` (0025) | lazy, by the leader tab |
+| `/shell`, `/attention` | shells and app bar (0027); bell, tray, toast policy (0028; 6.5 KB, its two panels a further 10.5 KB loaded by `import()`) | eager, modulepreloaded |
+| `/attention-rows` | what the panels, the toasts and the home page share: `TmAttentionText`, `tmIcuArguments`, `TmAssignmentList`, `tmJobOwner`, `tmFollowJob` (0028 §1; 7.5 KB) | lazy, shared |
+| `/updates` | `TmUpdates`, the worker's registration and the Trusted Types policy (§5.4, §5.5) | lazy, after first render or on the first update check |
+| `/errors` | `TmErrorPresenter`, `tm-error-state` and the step-up dialog (§11, §8.7) | lazy, with the first error |
+| `/config-check` | `tmCheckAppConfig` (§3.6) and `tmCheckEntityDeclaration` (0029) | lazy, in development; the build |
+| `/leader`, `/realtime` | the leader election and the leader tab's work; `TmHub` (0025 §7, §8) | lazy, after first render; by the leader tab |
+| `/drafts`, `/memory` | `TmDrafts`; `TmPageState` and `TmTreeExpansion` (0025) | lazy, with the hosts that use them |
+| `/recents` | `TmRecents`, the recently visited pages (0025) | lazy, after first render |
+| `/page-names` | the names pins and recents show in the active language (0025); no API goldens, never for app code | lazy, shared |
+| `/page-snapshot` | `tmSerializePageContext` (0026 §9) | lazy, by its callers |
 | `/support` | dump, screenshot, support dialog (0026) | lazy, on demand |
-| `/entity` | descriptor data, client Queryex, editors, filter controls, picker binding, `TmEntityActions` (0029); `TmConfirmations` (0031 §9.3) | lazy, shared |
+| `/entity` | descriptor data, client Queryex, `TmFormats`, `tm-value`, `TmEntityActions` (0029); `TmConfirmations` (0031 §9.3) | lazy, shared |
+| `/entity-editing` | the value editor, the entity fields and the picker binding (0029) | lazy, when a page or dialog edits |
+| `/column-filter`, `/expression-editor`, `/path-picker` | one column's filter; one Queryex clause's editor; an entity's fields as a tree (0029) | lazy, on use |
+| `/uploads` | `TmUploads`, a form's uploads (0029) | lazy, with a form's host |
+| `/error-paths` | the server's error paths onto a form (0031) | lazy, shared |
+| `/search-normalize` | the one text folding of the launcher, the filters and the lists (0027 §9.8) | lazy, shared |
+| `/import-result` | what an import came to (0030) | lazy, on use |
 | `/sharing` | the share and transfer dialogs of every shareable (0034 §10.3, §10.4) | lazy, when a dialog opens |
 | `/search`, `/details` | the search and details hosts (0030, 0031) | lazy routes |
 | `/admin`, `/attention-pages` | stock pages (0032); attention pages (0028) | lazy routes |
 | `/reports`, `/report-studio`, `/dashboards` | report pages, studio (0034); dashboards, home (0035) | lazy routes |
 | `/private` | shared unstable wiring; no API goldens; never for app code | — |
 
+Every entry point but `/private` and `/page-names` is public. Three parts of the primary are lazy
+chunks of their own, each with a fallback for a chunk that fails to load:
+
+- the session flows (§8.4–§8.8), which load after the first render: an ended session deletes the
+  profile cookie and reloads, so `tm-boot.js` runs step 3c; `signOut()` rejects;
+- the outdated-client verdict (§5.6): the worker's answer decides;
+- file transfers (§10.1): the attempt fails as a network failure does.
+
 Import rules:
 
 - **Static imports follow one graph**, always as `@tellma/core/<ep>`, never `../`: the primary
-  imports no other entry point, `/attention` only the primary, `/shell` the primary and
-  `/attention`. No eager entry point imports a lazy one. An ESLint boundary rule and the package
-  build enforce it; the build also refuses cycles.
+  imports no other entry point, `/private` and `/attention` only the primary, `/shell` the primary
+  and `/attention`. Every entry point but the primary may also import `/private`. No eager entry
+  point imports a lazy one. An ESLint boundary rule and the package build enforce it; the build
+  also refuses cycles.
 - **Dynamic imports may cross the graph:** route loaders, declaration members (`details`, `search`,
-  `component`, `home`), the picker binding's pages, the `/realtime` loader and the time-zone
-  dialog (§7.8). `import type` crosses any boundary. `/shell` and `/attention` load through
-  `import()` with `modulepreload` links (§2.6).
+  `component`, `home`, `lazy`), the picker binding's pages, the `/realtime` loader, the time-zone
+  dialog (§7.8), the panels of `/attention`, the after-first-render loads of `/updates`, `/leader`
+  and `/recents`, and the primary's lazy parts. The primary reaches `/updates` and `/errors`
+  through one loader token each, `TM_UPDATES_LOAD` and `TM_ERRORS_LOAD`, which a test replaces;
+  0025's sync shows an error through `TM_SYNC_ERRORS.present(error, tenantId)` over the second.
+  `import type` crosses any boundary. `/shell` and `/attention` load through `import()` with
+  `modulepreload` links (§2.6).
 - **Packs:** a pack's primary entry point holds declarations only; layouts ship in secondary entry
   points (`@tellma/module-gl/centers`).
 
@@ -163,20 +195,26 @@ beside the server projects (Non-goals). Acme's files are the reference.
 | absent on purpose | `app.routes.ts`, `proxy.conf.js`, `aspnetcore-https.js`, `ngsw-config.json`, `i18n/*.json`, interceptors, guards, stores |
 
 - **`angular.json`** has one application on `@angular/build:application`, prefix `acme`: assets
-  `public/**` and `generated/assets/**` (output `tm-metadata/`), `serviceWorker: false` (§5.3),
-  `outputHashing: all`, `optimization`
+  `public/**`, `generated/assets/**` (output `tm-metadata/`) and `generated/root/**` (output the
+  root), `serviceWorker: false` (§5.3), `outputHashing: all`, `optimization`
   `{ scripts: true, styles: { minify: true, inlineCritical: false }, fonts: true }` (Decision 33),
-  a `test` target on `@angular/build:unit-test`, and no budgets (§12).
+  a `serve` target on `@angular/build:dev-server` (§2.6), a `test` target on
+  `@angular/build:unit-test`, and no budgets (§12).
 - **The esproj** uses `Microsoft.VisualStudio.JavaScript.Sdk`, with `BuildCommand`
   `pnpm run build:esproj` and `BuildOutputFolder` `dist/acme/browser`. Its `ProjectReference` to
   the Migrator sets `ReferenceOutputAssembly=false`, so MSBuild has built the Migrator and the
   script passes `--no-dotnet-build` (spec 0011 §1.2).
 - **`eslint.config.mjs`** re-exports `@tellma/core-tools/eslint`. Its distribution rules are
-  `tm/no-raw-http` (no `fetch`, `XMLHttpRequest` or `HttpClient`), `tm/no-web-storage`,
-  `tm/lazy-layouts`, `tm/literal-declaration-keys`, `tm/no-decimal-operators`, the slug as
-  selector prefix and typescript-eslint's `restrict-plus-operands` (§10.4).
-  `tm/lazy-layouts` requires `details`, `page`, `create`, `search`, `component`, `display`,
-  `dialog`, `home` and `settingsEditor` to be `() => import(…)`.
+  `tm/no-raw-http` (no `fetch`, `XMLHttpRequest` or `HttpClient`), `tm/no-web-storage` (no
+  `localStorage`, `sessionStorage`, `indexedDB` or `caches`), `tm/lazy-layouts`,
+  `tm/literal-declaration-keys`, `tm/no-decimal-operators`, the slug as selector prefix,
+  typescript-eslint's `restrict-plus-operands` at its strictest (§10.4), and the icon rule below.
+  - `tm/lazy-layouts` requires `details`, `page`, `create`, `search`, `component`, `display`,
+    `dialog`, `panel`, `home`, `settingsEditor` and an entity's `lazy` (0029 §3) to be an inline
+    `() => import(…)`.
+  - The icon rule refuses an import of `lucide`'s index or of any `@lucide/*` package, which reach
+    every icon. Its message names the form to use, one module per icon:
+    `import Check from 'lucide/dist/esm/icons/check.mjs'`.
 
 ### 2.2 The distribution API
 
@@ -192,7 +230,8 @@ interface TmAppConfig {
 }
 interface TmLanguageDefinition {
   code: string; dir: 'ltr' | 'rtl';                          // 'ar', 'rtl'; the server owns the region (§7.7)
-  strings: () => Promise<TmStringTable>;                     // the client tables (§7.3)
+  strings?: () => Promise<TmStringTable>;                    // one loader for every client table (§7.3)
+  featureStrings?: Readonly<Record<string, () => Promise<TmStringTable>>>; // a loader per feature key (§7.3)
 }
 interface TmStringTable { readonly tm: TmStringTree; readonly tmUi: TmStringTree }  // one language's client scopes
 type TmStringTree = { readonly [key: string]: string | TmStringTree };
@@ -246,15 +285,20 @@ interface TmAppDeclarations {                    // merged, hide-applied (§2.3)
     `TM_NOW` (`Date.now`), `TM_BLOB_FETCHER` (§10.5), `TM_CLIENT_METADATA` and
     `TM_APP_DECLARATIONS`;
   - `TmErrorHandler` as Angular's `ErrorHandler` (0026 §4.1);
-  - `provideTellmaToasts({ maxVisible: 3, overflow })`, with spec 0028 §8.1's overflow action;
-  - the platform's icon names (below) and each feature's `icons`;
+  - `provideTellmaToasts({ maxVisible: 3 })`; `TmArrivals` installs the overflow action once it
+    loads, through `TmToasts.ɵsetOverflow` (spec 0028 §8.1);
+  - the first frame's icon names (below) and each feature's `icons`;
   - the boot initializers (§4.3) and the worker (§5.4);
   - each feature's `providers`, in order, then `TmTitleStrategy` (§4.4).
 - **The "anything Angular" hatch:** providers listed after `provideTellma(…)` win.
-- **Platform icons.** `src/icons/platform-icons.ts` in `@tellma/core` is the one place the platform
-  registers icon names: every name a platform declaration, shell or page uses. Spec 0023 §3.1's
-  directional glyphs are registered in the object form with `mirrorInRtl: true`. A spec that uses a
-  new name adds it there, and an unknown name's development error (spec 0023 §3.1) is the check.
+- **Platform icons.** `src/icons/platform-icons.ts` in `@tellma/core` registers the names the first
+  frame draws, and no others. Spec 0023 §3.1's directional glyphs are registered in the object form
+  with `mirrorInRtl: true`.
+  - A surface off the first frame, such as the launcher's entries, the dashboards, the error views
+    and the admin actions, registers the other names it draws from its own chunk, before it renders.
+  - A lazy registration adds only names the registry does not hold, so it never replaces a feature's
+    or a distribution's icon. One name means one glyph across the platform.
+  - An unknown name's development error (spec 0023 §3.1) is the check.
 - **Configuration problems:** every rule of §2.2–§2.4 and §3.5 has a code in Appendix A, checked
   by §3.6.
 
@@ -284,6 +328,9 @@ configuration problem (Appendix A).
   inherited one whole (arrays are replaced, never concatenated); an unset member inherits. A
   `tmEntity`, `tmPage` or `tmWidget` value patches its own key; `tmOverride` patches a section,
   entry, settings tab or app-bar slot. Patching a missing key is `dangling-override`.
+- **An entity's `lazy` part** (0029 §3) is the one member that composes. The merge keeps each
+  feature's part and folds their loaded members in feature order by the override rule, so an
+  override's `lazy` adds to the earlier parts and never replaces them.
 - **Coded reports** exist as their `codedReports` entries in the metadata (spec 0033 §11.4). A
   `tmCodedReport` value is always a patch of its key's entry, merged in feature order from
   `reports` or `overrides` alike, so a pack and a distribution may both patch one key. The
@@ -364,7 +411,9 @@ one `code key feature` line, where `key` is the declaration or the file concerne
 | `serve [--port n]` | Runs the development server (below). |
 | `build [--no-dotnet-build]` | Runs the production build and its checks (below). |
 
-**`serve`** runs `emit` and exports the ASP.NET Core development certificate. It serves on
+**`serve`** runs `emit` and exports the ASP.NET Core development certificate. It writes
+`tm-boot.js` (§4.2) and the default brand files (§7.6) to `generated/root/`, so the development
+server serves them as the built app does, and then runs the project's `serve` target. It serves on
 `<SLUG>_CLIENT` from `.dev-ports.local`, else 4200, and proxies the server words of
 `metadata.routing`, websockets included, to `<SLUG>_WEB`, else 7052. It sets no CSP and registers
 no worker. In Acme, it first runs the platform's generated-asset steps (`tokens:build-css`).
@@ -372,8 +421,8 @@ no worker. In Acme, it first runs the platform's generated-asset steps (`tokens:
 **`build`** runs these steps in order:
 
 1. `emit`; then the source checks, which read only sources: the config check (§3.6), the
-   `index.html` rules (§4.1), the manifest (§5.1) and the brand files (§7.6); then
-   `ng build --stats-json`;
+   `index.html` rules (§4.1), the manifest (§5.1) and the brand files (§7.6); then it refreshes
+   `generated/root/`, so no stale copy reaches the output, and runs `ng build --stats-json`;
 2. copies the brand files (§7.6), writes `tm-boot.js` (§4.2) and adds the localized names to the
    manifest (§5.1);
 3. injects preloads: fonts for Latin and each offered language's script, from the fragment map
@@ -518,7 +567,8 @@ These rules govern the emit and its files:
 
 | When | What |
 |---|---|
-| before first render | the Core chunk and the string packs of the active language and English (§7.3), on every route |
+| before first render | the Core chunk, the string packs of the active language and English, and the active language's client tables for the shared parts and the initial page (§7.3), on every route |
+| with a feature's code | that feature's client tables, which its text waits for (§7.3) |
 | before the first API call | the Contracts chunk, awaited once by `TmApi` |
 | on entity routes | the Entities chunk, through `TmEntities.load()` (0029 §4.1), awaited by the route host beside the page chunk (§4.4) |
 
@@ -568,20 +618,26 @@ interface TmConfigProblem {
   readonly code: TmConfigProblemCode; readonly severity: 'error' | 'warning'; // Appendix A's config codes
   readonly key: string; readonly feature: string; readonly message: string;   // 'page:centers/map', 'acme', the text
 }
-declare function tmCheckAppConfig(config: TmAppConfig, metadata: TmClientMetadata, entities: TmEntitiesChunk): readonly TmConfigProblem[];
+interface TmCheckAppConfigOptions { skipLazyParts?: boolean } // check the eager members only
+declare function tmCheckAppConfig(config: TmAppConfig, metadata: TmClientMetadata, entities: TmEntitiesChunk,
+  strings?: Readonly<Record<string, Readonly<Record<string, string>>>>, options?: TmCheckAppConfigOptions): Promise<readonly TmConfigProblem[]>; // strings: the string packs, for label-missing
 declare function tmAppConfigOf(appConfig: ApplicationConfig): TmAppConfig | null; // the config provideTellma received
 ```
 
 - **In the build.** After the emit, a Node step loads `src/app.config.ts` through `tsx` and takes
-  the config with `tmAppConfigOf`. It reads the Core and Entities chunks and calls
-  `tmCheckAppConfig`, which also runs 0029's `tmCheckEntityDeclaration`. The step imports
+  the config with `tmAppConfigOf`. It reads the Core and Entities chunks and the string packs, and
+  awaits `tmCheckAppConfig`, which also runs 0029's `tmCheckEntityDeclaration`. The step imports
   `@angular/compiler` first, because the partially compiled Angular code in `@tellma/core` and the
-  packs calls the JIT facade when its modules evaluate. Declarations are plain objects whose lazy
-  members are never called, and nothing is instantiated, so no template compiles and no browser
+  packs calls the JIT facade when its modules evaluate.
+- **Lazy parts.** Declarations are plain objects. The check loads each entity declaration's `lazy`
+  part (0029 §3) and checks its members like the eager ones; a part that fails to load, or that
+  sets a member the launcher and the routes read before it loads, is `invalid-lazy-declaration`.
+  It calls no other lazy member and instantiates nothing, so no template compiles and no browser
   runs. Errors fail the build; `label-missing` warnings (0029 §2.4) print and pass.
-- **At startup.** In development, the boot initializer runs the same function and throws
-  `TmConfigError` listing every problem. In production it emits each problem as
-  `tm.config.problem { code }`.
+- **At startup.** In development, the app runs the same function with `{ skipLazyParts: true }`, so
+  the check fetches none of the chunks the first frame leaves out. It awaits the answer beside the
+  boot, never blocking the first render, and then throws `TmConfigError` listing every problem. In
+  production it emits each problem as `tm.config.problem { code }`.
 
 ## 4. Boot
 
@@ -595,7 +651,7 @@ only local reads before its first render.
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
+    <meta charset="utf-8" /> <base href="/">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" /> <meta name="theme-color" content="#001722" />
     <title>Acme</title>
@@ -608,14 +664,17 @@ only local reads before its first render.
 
 The scaffold carries the `tm-boot.js` tag, and `build` generates the file (§4.2). The `<title>`
 is the fallback until `tm-boot.js` sets the localized display name. `build` fails with
-`index-html-invalid` when `tm-boot.js` is not the first script in `<head>`, when `<tm-app>`, the
-manifest link or the `color-scheme` meta is missing, or when any inline script exists. The output
-checks read the built `index.html` again, where an inline script or an `on*` attribute is
+`index-html-invalid` when `<base href="/">` does not come before every element that loads a URL,
+when `tm-boot.js` is not the first script in `<head>`, when `<tm-app>`, the manifest link or the
+`color-scheme` meta is missing, or when any inline script exists. The output checks read the built
+`index.html` again for the same base, where an inline script or an `on*` attribute is
 `index-html-invalid` too (§2.6).
 
 ### 4.2 `tm-boot.js`
 
-`tm-boot.js` is a blocking classic script of at most 3 KB gzip. `tellma-client build` generates it
+`tm-boot.js` is a blocking classic script of at most 3.15 KB gzip with its English strings, plus
+0.4 KB for each further language's. The limit is 3 KB without the guards of §4.4's recovery
+reload, and returns to it when that workaround is removed. `tellma-client build` generates it
 from `@tellma/core/boot/tm-boot.template.js` by replacing one marker with the JSON literal
 `TM_BOOT` below. Its logic is a pure function `tmBoot(env)` over an injected environment (cookie
 string, storages, location, navigator facts); the generated file calls it with the real globals.
@@ -628,7 +687,8 @@ var TM_BOOT = {"v":1,"languages":[{"code":"en","dir":"ltr"},{"code":"ar","dir":"
 The script reads:
 
 - `TM_BOOT`;
-- the profile cookie, treated as absent when it fails to decode, has `v ≠ 2` or has an empty `sub`;
+- the profile cookie, treated as absent when it fails to decode, has `v ≠ 2` or has an empty `sub`
+  or `sh`;
 - the boot record, treated as absent when it is invalid JSON or has `v ≠ 1`;
 - the sign-in mark `sessionStorage['tm.login']` (below);
 - `location`, `navigator.languages`, `navigator.cookieEnabled` and `prefers-color-scheme`;
@@ -639,7 +699,7 @@ The script writes:
 - `<html lang dir data-theme>` before first paint, where `data-theme` is `light` or `dark`;
 - `document.title`: the boot language's display name;
 - a fresh boot record `{ v: 1, theme, lang, dir, sub: null, lastTenantId: null }` when none exists
-  or its `sub` differs from the profile's; the app writes `sub` later (§8.1);
+  or its `sub` differs from the profile's; the store's boot step writes `sub` later (0025 §2.6);
 - `window.__tmBoot = { state: 'run' | 'redirect' | 'page', profile, record, cold, auto, mark }`,
   which `bootstrapTellma` reads. `auto` is the tenant of an automatic entry, else null (§9.3).
   `mark` is the `TmLoginMark` step 4 consumed, else null; `TmSession` acts on it (§8.1).
@@ -729,16 +789,19 @@ config's `displayName` fills a missing one.
    `run`.
 2. **Initializers.** `bootstrapApplication(TmApp, …)` runs its initializers in parallel:
    - the Core chunk;
-   - the active language's tables and string pack, and English's (§7.3);
+   - the string packs of the active language and English, and the client tables of the shared parts
+     and the initial page (§7.3);
    - `TmSession` parses the cookie;
-   - `TmClientStore` opens and runs its boot step's one store read: the device partition, the user
-     partition and, on a tenant path, the tenant partition (0025 §2.6).
+   - `TmClientStore` opens and runs its boot step's one store read: the device partition, the user's
+     partition and session partition and, on a tenant path, the tenant partition (0025 §2.6).
 
    A cached calendar other than `gc` imports its entry point next.
 3. **First render.** Initial navigation, then first render: `tm-app`, the shell (0027), the route
    host's skeleton, then the page. On a cold entry the page comes after the launch documents (§4.4).
-4. **After first render:** worker registration (§5.4), the Contracts chunk, and idle preloads
-   through `TmUrls.preload`. Spec 0027 calls `preload` for pins, recents and home.
+4. **After first render:** worker registration (§5.4), the Contracts chunk, the lazy entry points
+   `/leader`, `/updates` and `/recents`, and idle preloads through `TmUrls.preload`. Spec 0027 calls
+   `preload` for pins, recents and home. An entry point that fails to load is tried again (0025
+   §7.2).
 
 - **No network before a warm render.** No initializer, guard or resolver awaits `TmApi`, so a warm
   launch has no network wait.
@@ -746,7 +809,10 @@ config's `displayName` fills a missing one.
   cold tenant entry (§4.4). A single-tenant user who signs in at `/` has one: the BFF lands them in
   the tenant (§9.3).
 - **Load failure.** A Core or string load that rejects shows the boot page with reason
-  `load-failed` and emits `tm.boot.load-failed { chunk }`.
+  `load-failed` and emits `tm.boot.load-failed { chunk }`. When the chunk was lost as a module, on a
+  page a service worker controls while the browser is online, the document first reloads once under
+  §4.4's recovery guard. No update check runs this early. A second loss within the guard's 30 s
+  shows `load-failed`.
 - **Launch timing.** Each launch emits `tm.launch.cold` or `tm.launch.warm`, with the time from
   navigation start to chrome rendered and the `routeKind`.
 
@@ -758,7 +824,7 @@ frame, loads the page and gives it a page scope.
 ```ts
 interface TmRouteData {
   readonly kind: TmPageKind;                         // 0026 §9.1
-  readonly skeleton: 'search' | 'details' | 'report' | 'dashboard' | 'home' | 'me' | 'blank'; // 'me': the My settings hub (0032 §8)
+  readonly skeleton: 'search' | 'details' | 'report' | 'dashboard' | 'home' | 'me' | 'blank'; // 'me': a page with a section nav: the My settings hub and the tenant's settings (0032 §7, §8)
   readonly load?: TmLazyComponent;                   // static pages; entity routes resolve their host
   readonly titleKey?: string; readonly securable?: TmSecurableRef;
 }
@@ -791,10 +857,46 @@ interface TmRouteData {
   adds a context of the declaration's `kind`, `custom` by default, unless the page registers its
   own: the title comes from `titleKey`, and `status` is `ready` once rendered.
 - **Failure.** A chunk that fails to load runs `TmUpdates.check()` (§5.5). On `ready` or `failed`
-  the host shows the error view `client-outdated` inline, and on any other result `offline` (§11).
+  the host shows the error view `client-outdated` inline. On any other result it shows `offline`
+  (§11), unless the recovery reload below runs. A module that failed to load recovers only in a new
+  document, so Try again reloads the document when the browser is online and the reload would lose
+  nothing (below). Otherwise the view stays and says why. While offline the view reads "Check your
+  connection, then try again.", and a press announces "You're offline".
+- **Would a reload lose work?** One app-level check answers it, for the recovery reload and for
+  every Try again that reloads. It covers the writes in flight, the routed page's form and every
+  open dialog. A dialog that does not report its state counts as unknown, and unknown blocks the
+  reload. That a page keeps a draft does not by itself make a reload safe.
 - **Title and focus.** `TmTitleStrategy` sets `document.title` to `<page title> · {displayName}`.
   On a path change, never a query-only change, focus moves to the page's `[tmPageTitle]` heading
-  (`tabindex="-1"`) once it renders, else to `main`.
+  (`tabindex="-1"`) once it renders, else to `main`. A move between the categories of a settings
+  page is a path change like any other. Two cases differ:
+  - A navigation whose history state carries `tmPageFocus: false` moves no focus, and the page
+    places it. The imperative navigation that adopts a created record is one: the page focuses
+    Edit, or its fallback (0031 §5.4, §8.3). A later Back or Forward to that entry follows the
+    ordinary rule.
+  - While the launcher is open, the page's arrival focus move is held. On close it runs before the
+    launcher gives focus back, so focus ends where the close puts it (0027 §9).
+
+**The recovery reload.** A Chromium bug can lose a script that the service worker answers from its
+cache, although the whole script arrived. A document cannot load that script again, so the app
+reloads the document once instead of showing `offline`, a chunk's error view or a blank page. It
+covers `tm-boot.js`, the main bundle, the startup's chunks (§4.3), a route's chunk and a chunk
+inside a page. This is a temporary workaround, removed once browsers with the bug are rare and the
+telemetry shows the reload firing for a negligible share of sessions.
+
+- **Scope.** Only on a page a service worker controls, while the browser is online. For a route's
+  or a page's chunk, the update check runs first, and only two of its answers may reload:
+  - `none`: the worker reached the server and found no newer version;
+  - `unreachable`, when the check's own chunk was lost and one `/health/live` probe, sent past the
+    worker, answers 2xx with no redirect. This path proves neither that the worker is healthy nor
+    that the Chromium bug lost the chunk, so a degraded worker before an answering server, or
+    another browser, may cost one needless reload.
+- **Guards.** At most one automatic reload per tab within 30 s, kept in session storage, so it never
+  loops. In the running app, none happens while the check above finds a write in flight, unsaved
+  changes or an unknown dialog.
+- **Report.** Each reload is reported once, by a later document, as
+  `tm.sw.recovery-reload { kind, loaded }`. `kind` is `boot`, `main`, `route` or `lazy`, and
+  `loaded` says whether the reloaded document showed its page.
 
 **Example —** Farah opens a link to `/17/centers/5` from an email. Her launch documents for tenant
 17 are not current, so the entry is cold:
@@ -849,12 +951,19 @@ every hash matches.
 |---|---|
 | `appData`, strategy | `{ version, platformVersion }`; `navigationRequestStrategy: performance` |
 | data groups | none: the API is POST-only, and blobs use the HTTP cache and `tm-images-v1` |
-| `navigationUrls` | derived from the `routing` words: `/**` minus `/**/*.*`, `/**/*__*` and `/**/*__*/**`; minus `/<w>` and `/<w>/**` for each `serverFirstSegments` word `w`; minus `/*/<w>/**` for each `serverTenantSegments` word |
+| `navigationUrls` | derived from the `routing` words: `/**` minus `/**/*.*`, `/**/*__*` and `/**/*__*/**`; minus `/<w>` and `/<w>/**` for each `serverFirstSegments` word `w`; minus `/*/<w>` and `/*/<w>/**` for each `serverTenantSegments` word |
 | `on-demand` (`lazy`, `lazy`) | the chunks reachable only through the ECharts engine's dynamic import, `@tellma/core/report-studio` or `@tellma/core/support`; the manifest and icons |
 | `shell` (`prefetch`, `prefetch`) | everything else: every other chunk (read from `stats.json`), styles, the Latin and offered-script fonts, `brand/*`, every `tm-metadata/*` file |
 
 The first install runs after first render. Every file the worker caches is anonymous (§6), so an
 update also completes while signed out. Angular never activates a half-cached version.
+
+**Prefetching is caching, not running.** Once the app has settled, the worker's `shell` group
+fetches the lazy controls users meet often, the column filter included, and each executes only when
+first used. A click before the caching completes, or a session without a worker, may still need a
+network fetch. Hover or focus preloading is added only where a measurement shows a first-use delay
+a user can notice. Lazy modules are never all executed at idle, and the chunks only ECharts, the
+report studio and support use stay on demand.
 
 ### 5.4 Registration
 
@@ -976,11 +1085,15 @@ These rules fix what the server answers to every browser request that is not an 
   `Azure:SignalR:ConnectionString` is set. `form-action` adds the authority only in Standalone
   identity mode. Inline styles are allowed because Angular inserts component styles and a cached
   `index.html` cannot carry a nonce.
+- **The app's own frames.** The email body and the PDF preview are `blob:` frames, which inherit
+  this policy. `frame-ancestors 'self'` and `font-src data:` let them load in every engine. The
+  identity server, which has no such frame, keeps `frame-ancestors 'none'` and
+  `X-Frame-Options: DENY`.
 
 ```text
 default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;
-font-src 'self'; connect-src 'self' <Azure SignalR https:// and wss:// origins>; frame-src 'self' blob:;
-frame-ancestors 'none'; form-action 'self' <authority origin>; base-uri 'self'; object-src 'none';
+font-src 'self' data:; connect-src 'self' <Azure SignalR https:// and wss:// origins>; frame-src 'self' blob:;
+frame-ancestors 'self'; form-action 'self' <authority origin>; base-uri 'self'; object-src 'none';
 worker-src 'self'; manifest-src 'self'; require-trusted-types-for 'script'; trusted-types angular angular#bundler tellma
 ```
 
@@ -1001,7 +1114,7 @@ declare class TmLocalization {
   readonly dir: Signal<'ltr' | 'rtl'>;
   readonly calendar: Signal<TmCalendar>;
   readonly calendarCode: Signal<string>;                       // 'gc' | 'uq' | 'et' | …
-  readonly contentSlot: Signal<1 | 2 | 3>;                     // which Name slot the active language reads
+  readonly contentSlot: Signal<1 | 2 | 3>;                     // which numbered slot the active language reads: Name1, Name2 or Name3
   readonly timeZone: Signal<string>;                           // IANA; the zone instants display in
   readonly deviceTimeZone: Signal<string>;                     // the browser's resolved zone (§7.8)
   readonly displayName: Signal<string>;                        // the localized display name (§3.1)
@@ -1061,8 +1174,11 @@ member set to `null` goes in `reset`.
 - **`localeSave`** is `saving` from the first queued change, `saved` after the write lands and
   `failed` after a refusal.
 - **Failures.** An applied change stands either way. `offline` keeps the queue and retries once
-  when `TmApi.online` turns true. Any other failure sets `failed`, and the Language & region
-  section shows it (spec 0032 §8).
+  when `TmApi.online` turns true. When the write fails that way while the app counts as online, it
+  retries up to 4 times, after 5 s and then twice the wait each time, capped at 30 s, and then sets
+  `failed`. Any other failure sets `failed` at once, and the Language & region section shows it
+  (spec 0032 §8).
+- **Other tabs** follow only a real switch, never a write that repeats the value they hold.
 - **Leaving the page.** On `pagehide`, a queued change goes out at once through
   `TmApi.send('users/me/locale', …)` (§10.1), as the preference flush does (0025 §9.4), and the
   response is never read.
@@ -1075,8 +1191,22 @@ member set to `null` goes in `reset`.
   and the definition's `tmUi` and `tm` tables. `tmEnglish()` ships English for both scopes, and
   `tmArabic()` (`@tellma/locale-ar`) ships Arabic. A string pack key that begins `tm.` or `tmUi.`
   is `string-key-collision`.
-- **Loading.** The active language and English load at boot (§4.3); another language loads on its
-  first switch.
+- **Loading.** The string packs of the active language and English load at boot (§4.3). A language
+  definition supplies its client tables in one `strings()` loader, in a loader per feature
+  (`featureStrings`), or both.
+  - At startup load the shared tables (the component library, the platform and the shell) and those
+    of the initial page, a direct link's included.
+  - Each feature's tables load in parallel with its code, and its text renders only when they are
+    ready. A loaded table is reused. The service worker may still prefetch the tables in the
+    background, under §5.3's caching policy.
+  - A language switch first loads the shared tables and those of every visible feature, open
+    dialogs and overlays included, then switches everything in one pass. So no raw key and no
+    interim English shows.
+  - A definition with only `strings()` loads whole.
+- **Pins.** The pins' Arabic strings ship in `@tellma/locale-ar/pins-strings`, which loads with the
+  pins chunk (spec 0027 §8) and not with the platform's strings.
+- **Messages with arguments** use ICU MessageFormat, which the component library's own interpreter
+  reads at run time (spec 0002 §5). It generates no code, so the CSP needs no `unsafe-eval`.
 - **The seam.** `provideTellmaUi({ translations })` (0010 §B.3) receives a loader that merges a
   language's dictionary: the string pack at the root, then `tmUi`, then `tm`. `availableLangs` is
   the offered list.
@@ -1122,8 +1252,10 @@ request.
 - **`theme-color`.** An effect sets `<meta name="theme-color">` to `--tm-theme-color` under
   `TmTheme.effective`. In both Tellma themes that is the ink app bar's color; `@layer tm.theme` may
   change it.
-- **Styles.** `@tellma/core/styles.css` imports the tokens CSS, the core-ui fonts, the directive
-  stylesheets (0023's `styles/tm-description-list.css` among them) and the boot-page styles.
+- **Styles.** `@tellma/core/styles.css` imports the tokens CSS, the core-ui fonts, the component
+  library's global stylesheets (`styles/tm-link.css`, which themes every plain link, spec 0002 §4,
+  and 0023's `tm-description-list.css`, `tm-search.css` and `tm-drop-target.css`), the boot-page
+  styles, and the frame, skeleton and dashboard styles the first frame draws with.
   Locale packages such as `@tellma/locale-ar` add their fonts. Distribution deltas live in
   `@layer tm.theme`.
 - **Brand files.** `brand/{wordmark,mark}-on-{dark,light}.svg` default to `@tellma/core/brand/`,
@@ -1159,6 +1291,9 @@ The client resolves them in this order:
    `resolvedOptions().locale` of `Intl.DateTimeFormat` and `Intl.NumberFormat`.
    - A miss falls back to the language's default region, then to the default language's locale.
      It emits `tm.l10n.locale-fallback { language }` once per launch.
+   - When the fallback's tag belongs to another language than the active one, `locale` carries the
+     active language in a private-use subtag, such as `en-US-x-om` for Oromo. So a rule the
+     library keeps per language, such as Oromo's and Tigrinya's day-first dates, survives.
    - The fallback changes only `locale`, the string the client formats with. `Accept-Language`
      keeps step 4's string (§10.2).
 
@@ -1183,8 +1318,8 @@ The client resolves them in this order:
   - My settings' Language & region section, with `tm-region-field` and `tm-digits-field` (spec
     0032 §4.2, §8): the regions offered with the active language;
   - the Users page, with the same fields: every region offered with any offered language;
-  - the Settings General tab's Formats card (spec 0032 §7.5): every region offered with any
-    offered language.
+  - the Formats card of the Settings page's General category (spec 0032 §7.5): every region offered
+    with any offered language.
 
   The session menu has no format switch: formats are set once, not switched like the language.
 - **Server text.** The SPA sends step 4's string as `Accept-Language` (§10.2). Server text always
@@ -1257,8 +1392,11 @@ The check, where `seen` is this tenant's entry:
 7. **Prompt.**
    1. Take the Web Lock `tm:<slug>:<sub>:zone-prompt` with `ifAvailable`. Without it, stop:
       another tab asks.
-   2. Wait for `TmInputIdle.whenIdle()` (spec 0028 §9.3) and for no open modal.
-   3. Re-run steps 2–6, then open the dialog.
+   2. Wait until the tab has been visible for two seconds without input (`TmInputIdle.whenIdle()`,
+      spec 0028 §9.3). A return to the tab starts a fresh two-second wait, even when the idle clock
+      already reads idle.
+   3. Re-run steps 2–6, check that no modal is open, then open the dialog. When one is open, wait
+      for it to close and repeat from the wait above.
    4. Record when the user answers or dismisses. A tab closed before that records nothing, so the
       next check asks again.
 
@@ -1333,15 +1471,17 @@ user sees, and a copied value pastes into a spreadsheet, a document or a shell u
   parts differ in direction, such as the display name "1101 - Cash", renders each part in its own
   isolating element, while the string API stays plain (spec 0029 §5).
 - **Where no markup reaches:**
-  - an `<input>` or `<textarea>` value takes `dir="auto"`, or the content's direction, and the
-    browser's ordering;
+  - an `<input>` or `<textarea>` value takes the app's direction, whatever its content, so a value
+    reads the same in edit mode as in view mode (spec 0002 §7). A number or a time input keeps
+    `dir="auto"`, because it holds digits (spec 0005 §5, spec 0023 §6.4);
   - `<option>` text and a plain `title` are plain strings on an element with `dir="auto"`;
   - accessible names are plain, since screen readers read the logical order;
   - `document.title` is plain (§4.4).
 - **Chart canvas text, the one exception.** No markup reaches canvas pixels, and nobody selects,
   copies or finds them. So spec 0034 §7.4's `canvasText()` adapter, and nothing else, gives each run
   of a canvas-drawn label its direction with LRM and RLM (U+200E, U+200F), inside the chart engine's
-  option strings only, and the canvas element takes the page's base direction through CSS. The
+  option strings only, and the canvas element takes the page's base direction through CSS. An ALM
+  (U+061C) also closes each word of an Arabic-class script, which WebKit otherwise misorders. The
   chart's spec, table view, ARIA text, tooltips rendered as DOM, drill-through, chips, clipboard and
   exports stay plain.
 - **Search strips the set.** Text pasted from another application can carry it, so
@@ -1365,7 +1505,7 @@ declare class TmSession {
   readonly profile: Signal<TmProfile | null>;
   readonly state: Signal<'active' | 'expired' | 'signing-out'>;
   signIn(options?: { returnUrl?: string; stepUp?: TmStepUpChallenge }): Promise<never>;
-  signOut(): Promise<never>;                 // rejects with a TmApiError when the BFF could not be reached (§8.4)
+  signOut(): Promise<void>;                  // resolves when the user cancels; rejects after the failure toast (§8.4)
   check(): 'same' | 'missing' | 'changed';   // reads the cookie now
 }
 declare const tmSessionGuard: CanActivateFn;
@@ -1385,8 +1525,8 @@ tellma.profile=eyJ2IjoyLCJzdWIiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwM
   is re-issued with the session cookie. Background requests, the hub route group and the telemetry
   relay renew neither (spec 0011 §5.5). So a present cookie means a live server session, because
   the session cookie is persistent (spec 0011 §5.5).
-- **`sub` in the boot record.** `TmSession` writes `boot.patch({ sub })` after the store's boot
-  step (0025 §2.6).
+- **`sub` in the boot record.** The store's boot step writes it, and only when the store opened on
+  disk (0025 §2.6). `TmSession` never does.
 - **After a sign-in.** When `__tmBoot.mark` is set (§4.2), `TmSession` at its first injection:
   - posts `session.started { sub }`, so the user's other tabs reload (§8.6);
   - reports `tm.session.expired { source: 'boot' }` when `mark.expired`;
@@ -1445,16 +1585,17 @@ sequenceDiagram
   BFF-->>A: 200 {redirectUrl}, profile cookie cleared, Clear-Site-Data: "cache"
   A->>A: session clean-up (0025 §2.6), drafts cleared
   A->>O: session.signed-out: clear drafts, replace to /signed-out
-  A->>IdS: location.assign(redirectUrl) → /signout-callback-oidc → /signed-out
+  A->>IdS: location.replace(redirectUrl) → /signout-callback-oidc → /signed-out
 ```
 
 Sign-out waits for running saves first, then asks only about what is still at risk.
 
 1. **At once.** The acting tab runs `TmBusyOverlay.run(…, { label, immediate: true })` (0023
    §5.4), where `label` is a signal that starts at "Signing out…". The scrim, spinner and label
-   show in the click's frame, since no trigger stays on screen. It posts `drafts.query`. Every
-   tab answers within 300 ms with
-   `{ dirty: TmDrafts.dirtyCount(), busy: TmApi.writesInFlight() > 0 }` (0025 §6.2).
+   show in the click's frame, since no trigger stays on screen. It posts `drafts.query`. The
+   acting tab, and every tab that answers, first sends its changed preference keys (0025 §9.4) and
+   its queued locale write (§7.2), which count as running saves. Every tab answers within 300 ms
+   with `{ dirty: TmDrafts.dirtyCount(), busy: TmApi.writesInFlight() > 0 }` (0025 §6.2).
 2. **Wait.** While any tab is busy, the label reads "Waiting for a save to finish…", and the tab
    re-asks every second, for at most the 60 s write watchdog (§10.3). The saving tab is not
    blocked, so it shows its save's outcome. The wait has no Cancel, and Escape does nothing.
@@ -1487,8 +1628,14 @@ Sign-out waits for running saves first, then asks only about what is still at ri
   out. Check your connection and try again." (0028 §8.1), and `signOut()` rejects. Other tabs
   re-check the cookie and lift their overlay after 15 s without `session.signed-out`.
 - **Clean-up.** Spec 0025 §2.6's session clean-up, then `TmDrafts.clearAll(sub)`.
+- **Its own echo.** The acting tab ignores the messages that echo its own sign-out, and a leader tab
+  already in `signing-out` ignores the hub's `session.ended` (§8.5).
+- **Leaving.** Every tab leaves with `location.replace`, so Back never returns to the signed-in
+  page. A page the back-forward cache restores after a session ended leaves again.
 
-Telemetry: `tm.session.signed-out { origin: 'self' | 'other-tab' | 'elsewhere' }`.
+Telemetry: `tm.session.signed-out { origin: 'self' | 'other-tab' | 'elsewhere' }`. A session's end
+stops its telemetry, so the tab writes the event to session storage, and the next authenticated
+start reports it (0026 §3.4).
 
 ### 8.5 Signed out elsewhere
 
@@ -1506,13 +1653,19 @@ stale profile cookie (`tellma.profile=; Max-Age=0; Path=/; Secure`) and replaces
    tenant (§4.2 step 3c).
 3. **Every tab of that `sub`** keeps its drafts and shows the session-ended dialog (`alertdialog`,
    focus on the button): "Your session ended" / "Sign in to continue. Your work is kept." with a
-   Sign in button. On `session.expired`, each other tab first sets `state` to `expired` and aborts
+   Sign in button. Escape does nothing, there is no close button, and Back or Forward leaves the
+   dialog open (`closeOnNavigation: false`, spec 0010 §D.2). On `session.expired`, each other tab
+   first sets `state` to `expired` and aborts
    its reads, as §8.4's signing-out tabs do. The `expired` state releases the hub lock (0025 §7.2)
    and stops store writes (0025 §2.5).
 4. **Sign in** calls `signIn()` from that tab. Back from sign-in, its entry is cold (§4.4), since
    the clean-up swept the launch documents. It restores its draft (0031 §11), and `TmSession`
    posts `session.started` from the consumed mark (§8.1). The other tabs of that `sub` reload and
    restore theirs.
+
+**An expiry right after a sign-in.** When the session ends in the app within 60 s of the consumed
+sign-in mark's `at` (§4.2), the tab shows the boot page with reason `sign-in-failed` in place of the
+dialog, so a sign-in that cannot hold never loops.
 
 Telemetry: `tm.session.expired { source: 'boot' | 'cookie' | '401' }`. For `boot`, `tm-boot.js`
 writes the sign-in mark with `expired: true` (§4.2), and `TmSession` reports it from the mark the
@@ -1562,7 +1715,7 @@ lookups happen at match time, after the boot initializers have loaded the metada
 'signed-out'    /shell: signed-out page       0027 §6.3; the one route without tmSessionGuard
 ':t'            /shell: tenant shell          a positive integer; tmSessionGuard
   ''              TmHomeHost                    0035 §15
-  'settings[/:category]'                       one route, a UrlMatcher with an optional category, so a tab click reuses the host (0032 §7.1)
+  'settings[/:category]'                       one route, a UrlMatcher with an optional category, so a category's link reuses the host (0032 §7.1); skeleton 'me'
   'me'            the My settings hub (0032 §8); its sections are child routes, so the hub persists
     '', 'profile', 'region', 'display', 'notifications'       0032 §8; 0028 §10.3 for the last
   'list/:segment'                              the drill-through list: the search host with its #d= payload's fixed filter (§9.5; 0030 §17, 0034 §8.3); a stack or child segment
@@ -1582,7 +1735,7 @@ lookups happen at match time, after the boot initializers have loaded the metada
 - **Under an entity segment**, the coded reports come before the generic routes. So do the pages a
   feature declares under the segment of an entity it declares itself (`reports/:id/studio`,
   `notifications/:id/open`). Any other page path starting with an entity segment is
-  `reserved-path`.
+  `reserved-path`, whether or not a feature declares that entity.
 - **Router options:** shells by `loadComponent: () => import('@tellma/core/shell')`;
   `withComponentInputBinding()`; `paramsInheritanceStrategy: 'always'`;
   `canceledNavigationResolution: 'computed'`, so a cancelled Back restores the URL;
@@ -1686,6 +1839,7 @@ interface TmRouteMatch {
   readonly page?: TmPageDeclaration;                              // 'page': the matched tmPage
   readonly securable?: TmSecurableRef;                            // 'page': its securable; 'report': its codedReports entry's
   readonly template: string;                                      // '/:t/centers/:id'
+  readonly hash?: string;                                         // the raw fragment, when the URL has one
   readonly pinnable: boolean;                                     // every tenant route
 }
 ```
@@ -1739,7 +1893,7 @@ interface TmListPayload { readonly filter: string | null; readonly cols?: readon
 | `inactive` | include inactive rows | `inactive=1` |
 | `x.{key}` | a distribution's custom filter | `x.overdue=1` |
 | `order` | the sort column, `:desc` for descending | `order=Name:desc` |
-| `cols` | columns; a navigation means its display name, a multilingual group its active slot | `cols=Code,Name,Parent` |
+| `cols` | columns; a navigation means its display name, a multilingual group's name (`Name`) the reader's content slot, else slot 1, and a slot's own name (`Name2`) that slot | `cols=Code,Name,Parent` |
 | `page`, `size` | 1-based page, page size | `page=2&size=100` |
 | `view`, `list` | grid or tiles; a tree shown as a flat list | `view=tiles&list=1` |
 
@@ -1803,14 +1957,18 @@ interface TmWriteOptions {    // no signal: a write is never aborted
   long?: boolean;             // only for a route outside the Contracts chunk: the watchdog allows 6 min (§3.4)
   confirmations?: readonly string[]; // sends Tellma-Confirm: the warnings the user confirmed (spec 0031 §9.3)
 }
+interface TmDownloadOptions extends TmReadOptions { onProgress?: (bytes: number) => void }
+interface TmSendOptions { background?: boolean; tenantId?: number }                    // tenantId: default the routed tenant
+interface TmBlobFetchOptions { ifNoneMatch?: string; signal?: AbortSignal }            // 0010 §D.6's, as TmBlobFetchResult is
 interface TmUploadOptions { fileName: string; signal: AbortSignal; onProgress?: (fraction: number) => void; tenantId?: number }
 interface TmDownload { readonly fileName: string; readonly contentType: string; readonly blob: Blob }
 declare class TmApi {
   read<T>(route: string, body: unknown, options: TmReadOptions): Promise<T>;
   write<T>(route: string, body: unknown, options?: TmWriteOptions): Promise<T>;
-  download(route: string, body: unknown, options: TmReadOptions & { onProgress?: (bytes: number) => void }): Promise<TmDownload>;
+  download(route: string, body: unknown, options: TmDownloadOptions): Promise<TmDownload>;
+  fetchBlob(url: string, options?: TmBlobFetchOptions): Promise<TmBlobFetchResult>;     // what TM_BLOB_FETCHER calls (§10.5)
   upload(kind: string, file: Blob, options: TmUploadOptions): Promise<TmBlobDescriptor>; // 0017 §3.1's BlobDescriptor; its long size is a TmDecimal
-  send(route: string, body: unknown, options?: { background?: boolean }): void;         // keepalive, unread, ≤ 16 KB
+  send(route: string, body: unknown, options?: TmSendOptions): void;                    // keepalive, unread, ≤ 16 KB
   fingerprint(route: string): Promise<string | null>;  // 'centers/save' → its Contracts fingerprint (§3.4); null outside the map
   readonly online: Signal<boolean>;
   readonly writesInFlight: Signal<number>;                                              // this tab's unsettled writes
@@ -1834,6 +1992,12 @@ type TmApiErrorKind = 'cancelled' | 'offline' | 'unauthenticated' | 'step-up' | 
 declare class TmApiError extends Error {
   readonly kind: TmApiErrorKind; readonly status: number;          // 0 for client-side kinds
   readonly code: string; readonly traceId: string; readonly problem: TmProblem | null; readonly retryAfterMs: number | null;
+  readonly challenge: TmStepUpChallenge | null;                    // set on 'step-up' (§8.1)
+  constructor(init: TmApiErrorInit);
+}
+interface TmApiErrorInit {                                         // kind, and any other member; each has a default
+  kind: TmApiErrorKind; status?: number; code?: string; message?: string; traceId?: string;
+  problem?: TmProblem | null; retryAfterMs?: number | null; challenge?: TmStepUpChallenge | null;
 }
 type TmProblem = TmJsonObject & { readonly code: string; readonly instance: string; readonly status: number }; // 0016 §7.2's body
 type TmProblemError = TmJsonObject & { readonly code: string; readonly message: string };            // one errors[] item (0016 §7.3)
@@ -1843,7 +2007,7 @@ type TmProblemError = TmJsonObject & { readonly code: string; readonly message: 
   is tenantless and sent as is. Every call is a `POST`, except a `read` with `method: 'GET'`.
 - **No tenant.** A tenant route with no `tenantId` and no routed tenant is a programming error. It
   throws in development; in production it rejects with kind `server`, code `no-tenant`, without
-  sending.
+  sending. A path off this origin does the same with code `invalid-url`.
 - **`read` or `write`.** `read` serves spec 0016 §2.2's retried class: a `GET` route, or a route
   the Contracts chunk lists as `idempotent` (§3.4). `read` on any other mapped route throws in
   development and runs without retry in production. `write` serves everything else. A read route
@@ -1875,7 +2039,11 @@ type TmProblemError = TmJsonObject & { readonly code: string; readonly message: 
 | `Tellma-Priority` | `low` | reads with `priority` |
 | `Tellma-Confirm` | the keys, comma-separated (`Inventory.BackdatedRecost, Sales.OpenOrders`): at most 16 of at most 100 ASCII characters (spec 0016 §6.1) | writes with `confirmations` |
 | `Content-Type` | `application/json`; an upload sends the file's type | calls with a body |
+| `ngsw-bypass` | `true` | every call but a `keepalive` `send` (below) |
 
+- **Past the worker.** `ngsw-bypass` tells Angular's worker to leave the call to the browser, so an
+  abort reaches the server and a long answer never keeps the worker alive. A `send` meant to
+  outlive the page, such as the `pagehide` telemetry, stays on the worker without it.
 - **No `Tellma-Time-Zone`.** The server's preference-then-tenant rule decides the zone (0016 §6.1),
   and the client formats instants in the same zone (§7.1).
 - **The trace id exists before the response**, so a cancelled or failed call still has a reference
@@ -1883,7 +2051,8 @@ type TmProblemError = TmJsonObject & { readonly code: string; readonly message: 
 
 ### 10.3 One call, step by step
 
-1. **User check.** For an authenticated call, `TmSession.check()` runs first. On `missing`, the
+1. **User check.** For an authenticated call, `TmSession.check()` runs first; an anonymous route
+   (`/health/live`, `/api/distribution-info`) skips it here and in step 4. On `missing`, the
    call is not sent, the expiry path runs (§8.6) and the call rejects `unauthenticated`. On
    `changed`, the call is not sent, the changed-user path runs (§8.7) and the call rejects
    `cancelled`.
@@ -1893,15 +2062,21 @@ type TmProblemError = TmJsonObject & { readonly code: string; readonly message: 
    caller's signal and the watchdog: 60 s, or 6 min for a long route (§3.4) or with `long`.
    `TmRequestLog.begin` records the call as pending (0026 §8.1). The watchdog ends a black-holed
    call: on a write the outcome is unknown, so it rejects `offline` with code `outcome-unknown`,
-   while a persist that reached the server completes there (spec 0012 §6.1).
+   while a persist that reached the server completes there (spec 0012 §6.1). An upload's and a
+   download's watchdog restarts on each progress event.
 4. **Response check.** `check()` runs again. On `missing`, the expiry path runs and the call
    rejects `unauthenticated`. On `changed`, the body is discarded, the changed-user path runs and
-   the call rejects `cancelled`. Only a checked response continues.
+   the call rejects `cancelled`. Only a checked response continues. The sign-out write skips this
+   check, since its answer clears the cookie. A `401` for a session the cookie no longer names (the
+   same user signed in again) ends nothing and rejects `cancelled`.
 5. **Observers.** The request-log handle's `end` records the outcome, status, code and
    `Tellma-Build`. The first 2xx from a tenant calls `TmLaunch.settle(t)` (§9.3).
    `Tellma-Version-Tags` go to `TmCacheRefresher.observe(t, tags, 'header')` (0025 §5.3) one task
    after step 6 delivers the body, so a write's caller adopts its own result first.
 6. **Status.** The status maps to a kind per §10.6; a success body parses per §10.4.
+
+After the app is destroyed, an answer that lands rejects `cancelled`, a write's included; the write
+itself completes on the server.
 
 ### 10.4 Plain JSON
 
@@ -1939,17 +2114,21 @@ string, so nothing is lost.
 | keystroke reads (search field, picker, `queryex/discover`) | one per search the field fires (0023 §6.2) | the next one | yes, unless superseded |
 | long reads (export download, report run) | the page's and a visible Cancel | Cancel, navigation | yes |
 | background reads (polling, refresh) | the owner's lifetime | the owner's destruction | yes |
+| blob fetches (`tm-image`, an email's inline images) | the caller's | destroy, a new `src` or `etag`, leaving the viewport | yes |
 | uploads | the field's | removing the file, navigation | never |
 | writes, persist round trips, `send` | none | never | never |
 
-Only reads retry, on the failures below. An abort ends any wait at once, the page stays in its
-loading state meanwhile, and each retry emits
+Only reads retry, on the failures below. `committed-result-lost` and `commit-unknown` are never
+retried, on any route. An abort ends any wait at once, the page stays in its loading state
+meanwhile, and each retry emits
 `tm.api.retry { reason: network | 429 | 503 | server-outdated }`.
 
 | Read failure | Wait before each retry | Retries |
 |---|---|---|
 | network failure, while `navigator.onLine` | 1 s, then 3 s (±25 % jitter) | up to 2 |
-| `429` | `Retry-After`, capped at 10 s | up to 2 |
+| `429` without a readable `Retry-After` | 1 s (±25 % jitter) | up to 2 |
+| `429` with a `Retry-After` of at most 10 s | that delay plus 0 to 25 % jitter, never earlier than the server asked and at most 10 s in all | up to 2 |
+| `429` with a `Retry-After` over 10 s | — : the read rejects at once with the rate-limit error | none |
 | `503` with `Retry-After` | `Retry-After`, capped at 30 s | up to 2 |
 | `412` or `404 route-not-found` judged `server-outdated` (§5.6) | 30 s | 1 |
 
@@ -1960,7 +2139,8 @@ loading state meanwhile, and each retry emits
   visible tab then probes `GET /health/live` every 5 s, backing off to 30 s; any HTTP answer (even
   a 429) or the next successful call sets it true. 0028 §9.5 shows the `tm.offline` banner from it.
 - **`TM_BLOB_FETCHER`** is a `fetch` `GET` with `If-None-Match`, §10.3's user check and the
-  caller's signal (spec 0010 §D.6). It is never retried; blob URLs come from `TmUrls.blob`.
+  caller's signal (spec 0010 §D.6). A transient failure is retried as a read's is, never after an
+  abort or the watchdog. Blob URLs come from `TmUrls.blob`.
 
 ### 10.6 Status to kind
 
@@ -1979,8 +2159,10 @@ loading state meanwhile, and each retry emits
 | 409 `concurrency-conflict`, `count-mismatch` | `conflict` | 0031 §9's dialog, else 400 dialog |
 | 409 `confirmation-required` | `confirmation`, with `errorDetails.confirmations` (spec 0016 §7.4) | `TmConfirmations` (0031 §9.3), else 400 dialog |
 | 422 `validation`; `blob-rejected` at any status | `validation` | 0031 §8.5's fields or the uploading field, else 400 dialog |
-| 429 `rate-limited`; 503 (any code); 504 `timeout` | `unavailable` (that code) | a read: inline; a write: 5xx dialog |
+| 429 `rate-limited`; 503 (any other code); 504 `timeout` | `unavailable` (that code) | a read: inline; a write: 5xx dialog |
+| 503 `commit-unknown`: the server could not tell whether the write committed | `unavailable` (that code) | 5xx dialog, worded by the code (§11) |
 | 502 `partial-failure` | `partial-failure` | the caller, else 400 dialog |
+| 500 `committed-result-lost`: the action committed, but its result could not be built | `server` (that code) | 5xx dialog, worded by the code (§11) |
 | 403 `csrf-rejected`, `individual-required`; 405; 415; 500; anything else | `server` | 5xx dialog |
 
 - **Trace id:** `Tellma-Trace-Id`, else `problem.instance`, else the client's `traceparent` id.
@@ -2003,10 +2185,11 @@ interface TmErrorView {
   readonly tone: 'error' | 'warning' | 'info'; readonly icon: string;      // a registry name (0023 §3)
   readonly title: Signal<string>; readonly message: Signal<string>;
   readonly items: Signal<readonly string[]>;               // server errors, rendered by TmServerText
-  readonly traceId: string | null;                         // "Reference …" with Copy
+  readonly traceId: string | null;                         // "Reference …" with Copy; null when the view shows none
+  readonly permission: string | null;                      // the raw pair a forbidden view shows for support
   readonly actions: Signal<readonly ('retry' | 'reload' | 'reload-anyway' | 'sign-in' | 'continue' | 'switch-tenant' | 'close')[]>;
 }
-interface TmErrorContext { readonly kind: 'read' | 'save' | 'action'; readonly entity?: string }
+interface TmErrorContext { readonly kind: 'read' | 'save' | 'action'; readonly entity?: string; readonly tenantId?: number } // default: the routed tenant
 declare class TmErrorPresenter {
   describe(error: TmApiError, context: TmErrorContext): TmErrorView;
   present(error: TmApiError, context: TmErrorContext & { retry?: () => void }): Promise<void>;
@@ -2016,18 +2199,22 @@ declare class TmErrorPresenter {
 
 | Kind (code or reason) | Title | Message | Actions |
 |---|---|---|---|
-| `offline` (`network`) | "You're offline" | "Check your connection. We'll keep trying." | retry |
+| `offline` (`network`), where the page reads again by itself once the server is in reach | "You're offline" | "Check your connection. We'll keep trying." | retry |
+| `offline` everywhere else, a module that failed to load (§4.4) included | "You're offline" | "Check your connection, then try again." | retry |
 | `offline` (`not-sent`) | "You're offline" | "Your changes are kept. Save again when you're back online." | close |
-| `offline` (`outcome-unknown`) | "We couldn't confirm this" | "The connection dropped before {displayName} answered. Check whether it went through before you try again." | close |
+| `offline` (`outcome-unknown`) on a save | "We couldn't confirm this" | "We couldn't confirm whether your changes were saved. Check the record before trying to save again."; a create says to check the entity's list (0031 §8.6) | close |
+| `offline` (`outcome-unknown`) on any other write | "We couldn't confirm this" | "The connection dropped before {displayName} answered. Check whether it went through before you try again." | close |
 | `forbidden` (`no-grant`) | "You don't have permission for this" | "It needs “{permission}”. Ask your administrator to grant it." | — |
 | `forbidden` (`outside-filter`) | "Your access doesn't cover this record" | "Your “{permission}” permission covers only some records. Ask your administrator if you need this one." | — |
 | `forbidden` (`restricted-path`) | "You can't see {field} here" | "It needs full “{resource}: Read” access. Ask your administrator to grant it." | — |
 | `not-found` | "This {entity} doesn't exist or you can't see it" | — | — |
 | `read-only` (`tenant-read-only`) | "{tenant} is read-only" | "You can view data but not change it. Contact your administrator." | — |
 | `read-only` (`tenant-frozen`) | "{tenant} is under maintenance" | "You can view data but not change it until it ends." | — |
+| `unavailable` (`commit-unknown`) | "We couldn't confirm this" | on a save, the `outcome-unknown` row's message for a save; on any other write, the problem's own detail, which says the change may have been saved and to check the records first | close |
 | `unavailable` | "{displayName} is busy" | "Try again in a moment." | retry |
 | `client-outdated` (`client-outdated`) | "{displayName} was updated" | "Reload to continue. Your unsaved changes come back after the reload." | reload |
 | `client-outdated` (`server-outdated`) | "{displayName} is being updated" | "Try again in a minute." | retry |
+| `server` (`committed-result-lost`) | "An action succeeded, but its result was lost", the problem's own title | "Its changes were saved. Refresh the page or check the records to see what changed before you run anything again.", its detail | close |
 | `server` | "Something went wrong" | "{displayName} couldn't finish this. Try again. If it keeps happening, send this reference to support." | retry |
 
 - **`forbidden` names the permission** from the 403's `arguments` (spec 0016 §7.1).
@@ -2043,6 +2230,12 @@ declare class TmErrorPresenter {
   - A page action disabled for a missing permission names it with the same label (spec 0026
     §9.4).
   - Roles, filters and other users never appear. `access/check` (spec 0014 §10) answers those.
+- **Retry never reloads** for an ordinary request: it runs the request again in place. Only a module
+  that failed to load needs a new document (§4.4).
+- **`outcome-unknown` and `commit-unknown` never offer a retry**, since the first try may have gone
+  through. Nor does `committed-result-lost`: the action did go through, and only its result is
+  missing. On a save, `unavailable` and `server` offer one only when the server proves that nothing
+  committed (0031 §8.6).
 - **`read-only` names the tenant** as the shell shows it (spec 0027 §7.4). Pages disable such
   writes ahead with the same words (spec 0029 §7), so the dialog meets only a state that changed
   under an open page.
@@ -2091,8 +2284,13 @@ declare class TmErrorPresenter {
   - the table's title and message for a kind the table lists, else the title from the problem
     (its `Problem_` key, 0013 §10.1), else "Couldn't complete this";
   - the items through `TmServerText`;
-  - the reference, small, with Copy;
+  - the reference, small, with Copy, except on a `validation` refusal (422), which the user corrects
+    without support;
   - one Close button.
+
+  A `validation` problem's own title and detail say whether there are fields to correct (spec 0016
+  §7.1): "Validation failed" / "Correct the highlighted values and try again." when an error names a
+  field, else "Couldn't complete this" / "Nothing was changed."
 - **One at a time.** A second error while a dialog is open replaces its content with the latest;
   every error still reaches telemetry and the request log. Dialogs are full width below `sm` (0010
   §D.2), and references sit in `dir="ltr"` isolates inside RTL text (§7.9).
@@ -2102,27 +2300,65 @@ declare class TmErrorPresenter {
 ## 12. Budgets and gates
 
 This spec owns the app's bundle budgets and CI gates. Each package keeps its own entry-point
-budgets (`"tellma".budgetsInKb`, spec 0002).
+budgets (`"tellma".budgetsInKb`, spec 0002) and those of its lazy chunks
+(`"tellma".lazyChunkBudgetsInKb`).
 
-| Budget (gzip level 9) | Warn | Error |
-|---|---|---|
-| Initial JavaScript, with the modulepreloaded `/shell` and `/attention` | 230 KB | 260 KB |
-| Initial CSS, fonts excluded | — | 40 KB |
-| The search route beyond the initial set (`/search`, `/entity`, layout chunks) | — | 110 KB |
-| The details route beyond the initial set (`/details`, `/entity`, layout chunks) | — | 80 KB |
-| The ECharts engine chunk of `@tellma/core-ui/chart` | — | 170 KB |
-| The worker's `shell` group | 1.5 MB | — |
-| The `@tellma/core` primary's own weight, the sum of its shares (below) | — | 50 KB |
-| The Core chunk's `codedReports` section (0033 §11.4), on the first-render path, about 80 reports | — | 16 KB |
+| Budget (gzip level 9) | Name | Warn | Error |
+|---|---|---|---|
+| Initial JavaScript, with the modulepreloaded `/shell` and `/attention` | `initialJs` | 230 KB | 260 KB |
+| Initial CSS, fonts excluded | `initialCss` | — | 40 KB |
+| The search route beyond the initial set (`/search`, `/entity`, layout chunks) | `searchRoute` | — | 121 KB |
+| The details route beyond the initial set (`/details`, `/entity`, layout chunks) | `detailsRoute` | — | 90 KB |
+| The ECharts engine chunk of `@tellma/core-ui/chart` | `echartsEngine` | — | 200 KB |
+| The worker's `shell` group | `workerShell` | 1.5 MB | — |
+| The `@tellma/core` primary's code on the app's first frame (below) | `corePrimaryFirstFrame` | — | 56 KB |
+| The Core chunk's `codedReports` section (0033 §11.4), on the first-render path, about 80 reports | `codedReports` | — | 16 KB |
+| `tm-boot.js` (§4.2) with its English strings, plus 0.4 KB for each further language's | `bootScript` | — | 3.15 KB |
+
+These are the platform's levels, which hold for every distribution. Acme, with its own layouts,
+warns at 244 KB on `initialJs` and raises `searchRoute` to 122 KB, `detailsRoute` to 94.5 KB and
+`corePrimaryFirstFrame` to 56.5 KB.
 
 - **Measuring.** `build`'s last step measures the budgets from `stats.json` and the output, and
   reports Brotli beside them. A figure over its error level is `budget-exceeded`, and over its warn
-  level the warning `budget-warning`. A route's figure is the closure of the route host's dynamic
-  import plus the distribution's layouts. A `@defer`red chunk is budgeted on its own line. The
-  `codedReports` figure is that section's JSON, compressed alone.
-- **Primary shares.** The primary's ceiling is the sum of every share, rounded up: this spec's own
-  services 14 KB, the platform icon data (§2.2) 4 KB, and the shares specs 0025–0029, 0032, 0034
-  and 0035 state in their §1. A share that grows raises the ceiling, with a note.
+  level the warning `budget-warning`. A figure the output does not let the build measure is
+  `budget-unmeasurable`. A route's figure is the closure of the route host's dynamic import plus the
+  distribution's layouts. The `codedReports` figure is that section's JSON, compressed alone.
+- **Own weight** is an entry point's whole linked code, every member counted whether or not an app
+  uses it. It leaves out the agreed externals (`@angular/*`, `rxjs`, `tslib`, `@jsverse/*` and other
+  `@tellma` entry points) and the lazy chunks with budgets of their own.
+- **The `@tellma/core` primary has two checks.** The package's `size:check` caps its own weight at
+  58 KB (`"tellma".capsInKb`). `build` checks its code on the app's first frame, a lower bound of
+  that weight: what this app ships of the primary at once.
+- **Primary shares.** The shares below are planning estimates, which sum to 57.50 KB, within the
+  cap. They come from source maps and marginal compressed contributions. Modules share compression
+  context, so weight may move between shares within the cap. Raising the cap takes a separate,
+  explicit decision by the platform owner.
+
+  | Share | KB | Share | KB |
+  |---|---|---|---|
+  | this spec's app foundation | 28.00 | spec 0028 | 1.35 |
+  | platform icons (§2.2) | 0.80 | spec 0029 | 4.40 |
+  | spec 0025 | 11.90 | spec 0032 | 0.40 |
+  | spec 0026 | 5.25 | spec 0034 | 0.25 |
+  | spec 0027 | 4.90 | spec 0035 | 0.25 |
+- **Deferred chunks.** Every chunk loaded by `import()` or `@defer` has a hard ceiling on its own
+  code in its package's `lazyChunkBudgetsInKb`, such as 0.5 KB for the back-navigation chunk of
+  `@tellma/core/details`. `size:check` fails for a chunk loaded by `import()` that has none. The app
+  build reports each one's full static closure beyond the initial set with no level, because shared
+  code can move between chunks.
+- **Interactions.** Hard limits on the incremental download apply to four interactions, each
+  measured from a stated starting state with the files already loaded left out. Their levels come
+  from measured application builds and follow the raise rule below.
+
+  | Interaction | Starting state |
+  |---|---|
+  | opening an editable grid | the details route |
+  | opening the report studio | the reports route |
+  | showing the first chart | a report without one |
+  | entering the dashboard editor | the dashboard page |
+- **The ECharts engine** loads by `import()` on the first chart that draws and stays in the worker's
+  `on-demand` group (§5.3). A page without a chart never downloads it.
 - **Raising a budget** takes a note in `package.json`, for example
   `"tellma": { "budgets": { "initialJs": { "error": 280, "note": "…" } } }`. A raise without a note
   is `budget-note-missing`.
@@ -2131,29 +2367,40 @@ budgets (`"tellma".budgetsInKb`, spec 0002).
 |---|---|---|
 | Lint (ESLint presets with the boundary rule, `tm/no-decimal-operators` and `restrict-plus-operands`; stylelint), typecheck, API goldens of every `@tellma/core` entry point | PR | the public API; the import rule (§1); no text arithmetic or comparison on a `TmDecimal` (§10.4) |
 | `tellma-client build` on Acme; unit, harness and Playwright suites on the Acme host (Chromium; `@cross-engine` subsets on Firefox and WebKit), with axe | PR | §3.5, §3.6, §5.1, §6, the budgets; §13 |
-| Installability (§5.2); Lighthouse cold on "Slow 4G" (LCP ≤ 4 s, warn); warm chrome ≤ 300 ms in Playwright with 4× CPU throttling, since Lighthouse resets storage | nightly | §5.2, warm launch |
+| Installability (§5.2); the cold launch; the warm launch and landing pages (all below) | nightly | §5.2, launch times |
 | Staging smoke | every deployment | abort propagation (the server's cancelled counter moves), headers and CSP per response class, a worker update across a slot swap |
 
-The client job runs on Ubuntu and Windows.
+The client job runs on Ubuntu and Windows. The nightly launch measurements run in Playwright:
+
+- **Cold launch.** LCP is at most 4 s for a signed-in, uncached launch on Slow 4G with 4× CPU
+  throttling, both set through the DevTools protocol. It measures production-equivalent delivery:
+  the published host, with its precompressed JavaScript and CSS. The target warns until the Linux
+  and the Windows nightlies have both met it for a week. It then becomes binding, and a miss fails
+  the nightly. The target changes only when measurements establish an architectural constraint.
+- **Warm launch.** The chrome shows within 300 ms with 4× CPU throttling. Until the launch meets
+  that on the CI runners, the gate holds at an interim 500 ms (1,000 ms on CI, with its
+  multiplier).
+- **Landing pages.** The tenant home and a stored dashboard are measured warm, with 4× CPU
+  throttling (spec 0035 §17).
 
 ## 13. Testing
 
 | Suite | Tier | Pins |
 |---|---|---|
 | `tmBoot(env)` vectors | unit, PR | every step of §4.2: the gate, cookies off, the loop guard, the expiry delete with its 1 s box and `oldVersion = 0` abort, 3d's three `returnUrl` cases, the mark's `hash` restored by step 4 only when the landing equals `returnUrl` and has no hash, the `sign-in-failed` retry keeping the mark's `returnUrl` and `hash`, step 4's two `auto` cases, the cold language order, the warm `/` rewrite and its mark, the display name as `document.title`, `/signed-out` |
-| Profile cookie parser | unit, PR | v1, v2, padding, bad base64url, an empty `sub` |
-| `tmCheckAppConfig`; the Node step; the build checks | unit; integration, PR | every config code of Appendix A, merge order, arrays replaced, each `hide` kind, `tmOverride`; two features patching one coded report, and an unpatched key in `TM_APP_DECLARATIONS.reports`; Acme's `app.config.ts` loads through `tsx` from the built packages, with `@angular/compiler` imported first and no browser; each source and output check code on an injected problem, with exit 3; a source problem stops the build before `ng build`; a built `index.html` with an `onload` attribute fails `index-html-invalid`; the output holds `ngsw-worker.js` and `safety-worker.js`, and `ngsw.json`'s hashes match the files |
+| Profile cookie parser | unit, PR | v1, v2, padding, bad base64url, an empty `sub`, an empty `sh` |
+| `tmCheckAppConfig`; the Node step; the build checks | unit; integration, PR | every config code of Appendix A, merge order, arrays replaced, each `hide` kind, `tmOverride`; two features' `lazy` parts of one entity folded in order; a `lazy` part that fails to load, and `skipLazyParts` loading none; two features patching one coded report, and an unpatched key in `TM_APP_DECLARATIONS.reports`; Acme's `app.config.ts` loads through `tsx` from the built packages, with `@angular/compiler` imported first and no browser; each source and output check code on an injected problem, with exit 3; a source problem stops the build before `ng build`; a built `index.html` with an `onload` attribute fails `index-html-invalid`; the output holds `ngsw-worker.js` and `safety-worker.js`, and `ngsw.json`'s hashes match the files |
 | Route assembly, launch redirect, `TmUrls`, `TmSearchQuery` | unit, PR | §9.2's table; `/17/currencies/5` matching no details route and `target('acme.Currency', 5)` null, since Acme declares no `details` member for it; §9.3's conditions; `tmSingleLiveTenant` over `launch-landing-vectors.json`, which spec 0011's BFF tests share; `TmLaunch`: each way the mark ends; `forTenant`, the routed default and the no-tenant rule; `/017`, `/17/`, `/17/Centers`; §9.5's tables; `search(parseSearch(x))` is canonical `x`, and `list` over `parseList` likewise, a malformed `d` parsing to a null payload; a `#d=` payload with Arabic text and `&` survives `navigateByUrl` and parses from the raw hash; a malformed `d` dropped on a search page; `describe` telling two lists apart by `d`; a `q` holding §7.9's characters parses and builds without them, ZWNJ kept; `preload` of an entity route loads its layout and hatch chunks once and runs no guard |
 | Plain JSON, `TmDecimals` | unit, PR | §10.4's table through `JSON.parse` and `JSON.stringify` (`"9007199254740993"` stays exact); `parse` of `1e3`, `-0.0` and 30 digits; `add`, `subtract` and `compare` at 28 digits; `toNumber`; `fromNumber`; `tm/no-decimal-operators` refuses each of its operators on a `TmDecimal` and passes them on numbers and plain strings |
-| `TmApi` | unit, PR | headers, `priority` and `confirmations` included; the user check at both ends; §10.6 row by row (fake `fetch`); retries, the one 30 s retry on `server-outdated`, and an aborted wait (fake clock); the watchdog, and 6 min for a long route without the option; `read` on a non-idempotent route (development throw, production without retry); a tenant route with no tenant; an offline write; `send`'s cap; `upload` progress and abort (fake XHR); `begin`/`end`; `settle` on the first 2xx; `observe` one task after the body |
-| `TmLocalization`, `TmUpdates` | unit, PR | §7.1's table; §7.7's resolution and locale strings, and the browser check's fallback, which leaves `Accept-Language` unchanged; switch atomicity; the locale write's coalescing (two changes within 600 ms send one write, a reset member goes in `reset`), adoption and retry; `check()` per result and `update()` with a fake `SwUpdate`; §5.6's precedence cases, the unordered case with its 3 s cap, and the rollback tie-break under the same cap |
+| `TmApi` | unit, PR | headers, `priority` and `confirmations` included; the user check at both ends; §10.6 row by row (fake `fetch`); retries, the three `429` rows, the one 30 s retry on `server-outdated`, and an aborted wait (fake clock); no retry on `committed-result-lost` or `commit-unknown`; `ngsw-bypass` on every call but a keepalive `send`; a path off this origin; the watchdog, and 6 min for a long route without the option; `read` on a non-idempotent route (development throw, production without retry); a tenant route with no tenant; an offline write; `send`'s cap; `upload` progress and abort (fake XHR); `begin`/`end`; `settle` on the first 2xx; `observe` one task after the body |
+| `TmLocalization`, `TmUpdates` | unit, PR | §7.1's table; §7.7's resolution and locale strings, and the browser check's fallback, which leaves `Accept-Language` unchanged; switch atomicity; the locale write's coalescing (two changes within 600 ms send one write, a reset member goes in `reset`), adoption and retry; a language definition with a loader per feature, whose switch shows no raw key and no English; `check()` per result and `update()` with a fake `SwUpdate`; §5.6's precedence cases, the unordered case with its 3 s cap, and the rollback tie-break under the same cap |
 | `TmDeviceZone`, the zone dialog | unit; harness, PR | each step of §7.8's check with a fake clock, locks and store, a `Frozen` and a `ReadOnly` tenant among them: two tabs and one dialog, Keep with the box ticked, each failure; the dialog in `en` and `ar`, both themes, 390 and 1440 px, focus, Escape and axe |
-| `TmErrorPresenter` | unit, PR | each `forbidden` reason with its labels and raw pair; `tenant-read-only` and `tenant-frozen` with the tenant's name; Reload's busy state, the download failure and "Reload anyway", as the dialog's `primary` and `secondary` (0023 §5.6); `tenant-not-found` on an automatic entry and on a chosen one |
+| `TmErrorPresenter` | unit, PR | each `forbidden` reason with its labels and raw pair; `tenant-read-only` and `tenant-frozen` with the tenant's name; both `offline` messages; `outcome-unknown` on a save, a create and another write; `commit-unknown` on a save and another write, and `committed-result-lost`, each with Close alone; no reference on a `validation` refusal; Reload's busy state, the download failure and "Reload anyway", as the dialog's `primary` and `secondary` (0023 §5.6); `tenant-not-found` on an automatic entry and on a chosen one |
 | Offered pairs | unit, `@cross-engine`, PR | every offered (language, region) pair resolves exactly in each engine, apart from the known gap list (`om`, `ti` and `so` on Chromium) |
 | C# emit and hosting | unit; integration, PR | deterministic bytes and names with no database; `Tellma-Build` equals `distribution.version`; headers per response class; metadata chunks anonymous and `public`; the fallback matrix (navigate or fetch, reserved words, `/17/api/x` → `route-not-found`) |
 | Playwright, Acme host | e2e, PR | the flows listed below |
 | Responsive and RTL | e2e, PR | the boot page, dialogs and overlays at 390, 768, 992 and 1440 px in `en` and `ar` |
-| Installability, Lighthouse, warm timing; staging smoke | nightly; deployment | §12 |
+| Installability, cold and warm launch times; staging smoke | nightly; deployment | §12 |
 
 **The Acme e2e host.** Every client spec's Playwright suite runs on one fixture, owned here:
 
@@ -2164,10 +2411,13 @@ The client job runs on Ubuntu and Windows.
   names, and `Tellma__PublicOrigin` set to the host's own `https://localhost:<web port>`, which
   also moves the in-proc authority (spec 0011 §5.7). The database is LocalDB on Windows and a
   Testcontainers SQL Server on Linux.
-- **Principals.** The administrator `admin@localhost` from the bootstrap and the e2e principals
-  `acme.sample-data` writes and invites (spec 0018 §6.3).
+- **Principals.** The administrator `admin@localhost` from the bootstrap, and the e2e principals
+  that `acme.sample-data` writes and binds, in Development, to fixed subjects the in-process identity
+  server seeds (spec 0018 §6.3). They are not invited. One of them, `editor@localhost`, may read and
+  save customers in every development tenant, and reads Arabic.
 - **`signInAs(page, email)`** signs in through the email-code path and reads the code from the
-  capturing sender that replaces the Development email sink in this host (spec 0003 §10.6).
+  capturing sender that replaces the Development email sink in this host (spec 0003 §10.6). Separate
+  tests cover inviting a user and accepting the invitation.
 - **`fakeProblem(page, route, problem)`** answers one API route with a problem body through
   Playwright route interception; the server is untouched.
 
@@ -2193,7 +2443,11 @@ The Playwright flows on the Acme host:
   - a save that fails shows the confirm;
   - a dirty idle tab shows the confirm at once;
   - every tab shows the overlay in the click's frame;
-  - the telemetry batch leaves before `/bff/logout`.
+  - the telemetry batch leaves before `/bff/logout`;
+  - a preference changed just before is saved first.
+- **Lost chunks:** a route's, a page's and a startup chunk lost once reload the document once and
+  land on the page; a second loss within 30 s shows the error view, and so does a loss while a form
+  holds unsaved changes; Try again reloads only when nothing would be lost.
 - **Updates and network:** 412 with a newer and with an older server build; a 412 with the update
   download blocked shows "Couldn't download the update", then "Reload anyway"; the update banner;
   an old tab whose background `client/sync` answers 412 after a deployment shows the update banner;
@@ -2241,7 +2495,7 @@ The Playwright flows on the Acme host:
   framework's.
 - **Telemetry.** Request outcomes and error records are 0026's, fed by §10.3. This spec's own
   events are defined where they fire: `tm.launch.cold`, `tm.launch.warm` and `tm.boot.load-failed`
-  (§4.3), `tm.launch.tenant-gone` (§11), `tm.config.problem` (§3.6), `tm.sw.*` (§5.4, §5.5),
+  (§4.3), `tm.launch.tenant-gone` (§11), `tm.config.problem` (§3.6), `tm.sw.*` (§4.4, §5.4, §5.5),
   `tm.api.*` (§5.6, §10.5), `tm.urls.no-tenant` (§9.4), `tm.session.*` (§8.3–§8.7) and
   `tm.l10n.*` (§7.2, §7.7, §7.8).
 - **What Acme adds** (its server side is spec 0018 §1.4):
@@ -2252,8 +2506,11 @@ The Playwright flows on the Acme host:
     `@tellma/module-gl/centers`. The report is declared on its projected `[ApiAction]`
     `acme-reports/credit-exposure`, with `Long = true` (spec 0033 §11.1), so the metadata carries
     it, the Contracts chunk lists it and no call passes `long`;
-  - `tmPage('credit-review')`, a work queue of customers near or over their credit limit, with the
-    preference key `acme.creditReview.threshold` (0025 §9);
+  - `tmPage('credit-review')`, a work queue of customers near or over their credit limit. It runs
+    the coded report `acme-credit-exposure` with the user's threshold, the preference
+    `acme.creditReview.threshold` (0025 §9), and lists the customer, credit limit, outstanding
+    amount, utilization and headroom. Its `securable` is the report's own,
+    `acme.CreditExposureReport × Read`;
   - one `@layer tm.theme` delta and the platform's default brand files.
 
 ## Decisions record
@@ -2312,7 +2569,7 @@ The Playwright flows on the Acme host:
 | 12 | **Unverified hosting facts:** abort propagation on App Service, Azure SignalR with the raised client timeout (§12) | — | the staging smoke's results |
 | 13 | **One error dialog at a time, the latest wins** (§11) | queue the dialogs | users missing an earlier error that mattered |
 | 14 | **A cold tenant entry waits for the launch documents before the page** (§4.4) | start the page's read beside the sync, and have pages re-check access and re-plan when `me` and `settings` land | cold-launch timings where the extra round trip costs more than the re-plan |
-| 15 | **No format switch in the session menu**: region and digits are edited in My settings, on the Users page and in the Settings Formats card (§7.7) | a "Format" row in the session menu | users switching formats often |
+| 15 | **No format switch in the session menu**: region and digits are edited in My settings, on the Users page and in the Settings page's Formats card (§7.7) | a "Format" row in the session menu | users switching formats often |
 | 16 | **The zone prompt is a dialog** (§7.8) | a level-5 banner whose action opens the dialog | users finding the dialog intrusive after travel |
 | 17 | **`seen` per tenant, so a multi-tenant user is asked once per tenant** (§7.8) | one `seen` per user | multi-tenant users finding repeated prompts noisy |
 | 18 | **The device partition keeps a `sub`, a flag and zones after sign-out** (§7.8) | the user partition, forgotten at sign-out; or a hashed `sub` | a privacy review |
@@ -2335,7 +2592,7 @@ Every code is an error that fails `tellma-client build` (exit 3), except the war
 | `unknown-section` | a `section` member names no section | §2.3 |
 | `app-bar-overflow`, `app-bar-reserved-id` | more than three app-bar slots in all features; a slot with the id `help` or `assistant` | §2.3, 0027 §7.2 |
 | `invalid-path` | a page path outside the grammar, or a page with parameters and a `section` | §2.4 |
-| `reserved-path` | a page path or patched coded-report key whose first segment is a routing word, `new`, or the segment of an entity another feature declares; the server's `core.coded-reports` check covers keys without a patch (spec 0033 §11.2) | §9.1, §9.2 |
+| `reserved-path` | a page path or patched coded-report key whose first segment is a routing word, `new`, or the segment of any entity the page's own feature does not declare; the server's `core.coded-reports` check covers keys without a patch (spec 0033 §11.2) | §9.1, §9.2 |
 | `invalid-report-key` | a patched coded-report key that is not kebab-case with a hyphen | §9.1 |
 | `coded-report-not-registered` | a `tmCodedReport` patch whose key the `codedReports` section lacks | §3.5, 0034 §2.2 |
 | `coded-report-redeclared` | a patch that sets a member the server owns: the title, kind, securable, parameters or route | §3.5, 0034 §2.2 |
@@ -2350,6 +2607,7 @@ Every code is an error that fails `tellma-client build` (exit 3), except the war
 | `widget-missing`, `widget-not-registered` | a server widget type with no client declaration; a client declaration with no server type | 0035 §4.3 |
 | `unknown-path`, `unknown-action` | a `columns`, `orderBy`, `tile` or `picker.description` path that does not resolve; an `actions[].name` the metadata does not list | 0029 §3 |
 | `operation-missing`, `entity-not-routable` | a member whose operation the entity lacks; `section` on an entity with no segment or no `query` | 0029 §3 |
+| `invalid-lazy-declaration` | an entity's `lazy` part that fails to load, or that sets a member the launcher and the routes read before it loads | §3.6, 0029 §3 |
 | `label-missing` (warning) | the emit wrote a label fallback | 0029 §2.4 |
 
 **The other source checks, and the output checks** (each rule is stated in its section):
@@ -2359,5 +2617,5 @@ Every code is an error that fails `tellma-client build` (exit 3), except the war
 | `index-html-invalid` | an `index.html` rule fails, in the source or in the built file | §4.1, §2.6 |
 | `manifest-invalid` | a manifest check fails | §5.1 |
 | `brand-file-invalid` | a brand SVG check fails | §7.6 |
-| `budget-exceeded`, `budget-warning` (warning), `budget-note-missing` | a figure over its error level; over its warn level; a raised budget without a note | §12 |
+| `budget-exceeded`, `budget-warning` (warning), `budget-note-missing`, `budget-unmeasurable` | a figure over its error level; over its warn level; a raised budget without a note; a figure the output does not let the build measure | §12 |
 | `unhashed-asset` | a file that must have a hashed name lacks one | §6 |

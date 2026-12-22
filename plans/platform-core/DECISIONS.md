@@ -386,6 +386,36 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-601 — The spec round is done; what it left open (2026-12-21)
+
+- **Done:** docs/specs/0002 to 0035 and ARCHITECTURE.md carry the register (all sections), the 74 round 3 rulings and the numbered names of PC-ML01. Every row is accounted for. The review checked every D-596 row and every older row: about 35 were wrong or incomplete and are fixed, and five requirements lost by accident are restored. New register rows from here on are applied by the batch's landing or by a short follow-up before the merge to `main`.
+- **Deviation from the cap:** the reviewer ran six short read-only checkers, so for about half an hour more than four agents were at work. They ran no builds.
+- **The status line:** specs no longer call themselves frozen. 0010 still amends 0001 to 0009, and a correction may be made in either.
+- **Rulings of the orchestrator:**
+  - Text direction: the entity picker, the search field, the launcher's inputs, the support message and a report's text parameter follow the app (round 3 item 1). Number and time fields keep `dir="auto"`, because they hold digits.
+  - Excel import: a column in a language the tenant lacks is ignored with a warning (0019 §8.2). The naming design's §3.8 gives way.
+  - `tenant-schema-behind` is answered to active members only (#116's ruling). PC-FB48 builds it, and 0011 §3.3 and 0012 §4.3 follow.
+  - A job row that a stopping host releases untouched does not count toward the interruption limit: nothing was attempted.
+  - Stored formats: every stored document whose shape PC-ML01 changes goes up one version; the specs follow its landing.
+  - `commit-unknown` keeps the client kind `unavailable`, without a retry.
+- **Left as worded:** 32 rules whose figure or name no ruling gives. The batch that builds one completes the sentence. The list is in the review report (scratchpad spec-round/review-report.md), with 11 places where code and text differ and no row decides.
+- **For Ahmad:** the line under the email preview (0032 §10.2), and #145 (global sign-out).
+
+## D-600 — The next window: spec round, PC-HT03, the naming switch and more issues, 16 hours (2026-12-21)
+
+- **Ahmad, verbatim:** "As soon as you receive a message from @[Tellma platform-core human testing] letting you know that PC-HT03 is ready. Proceed with the following: 1. Update the specs, (include the the rulings in …\\.tmp\\round-3-design-changes.md), commit and push (start this first) 2. Pick up PC-HT03. 3. Pick up as much of the remaining work as can be completed in the next 16-hour window in parallel with the `Name1, Name2, Name3` item and PC-HT03, the 6-hour window is extended. Mark anything you pick up that's on GitHub `In Progress`, and `Close` it when it's merged to platform-core."
+- **What this changes in D-583:** the spec round comes before PC-HT03 instead of last. docs/ may be edited from the message on. The .github cleanup and moving plans/ stay at the end. PR 18 is still never merged by the run.
+- **The window started** at 21:48 on 2026-12-21, when Ahmad said PC-HT03 was ready (the other session's message never arrived), and ends at 13:48 on 2026-12-22.
+- **Ahmad, later the same evening, verbatim:** "Skip the board, just mark the GitHub issues Closed when they're merged to platform-core. Note: We are granted 2x token usage as a holiday promotion, so treat the remaining 11% as 22%." So no `In Progress` marking, and the §6.3 gates read R as twice the figure `get_usage` leaves.
+- **Kept from the last window:** at most four agents at a time (the naming agent is one), batches of up to five fixes, one reviewer and one CI gate per batch, one nightly at the end.
+- **Order inside the window:** server batches start at once; client batches wait for PC-HT03 to land, because it touches 165 files and raises the ceilings they need.
+
+## D-599 — The combined nightly: 11 of 13 green, two sightings of the Firefox freeze (#27) (2026-12-21)
+
+- Nightly 50968170822 on 9faa8ddf (the three batches together): 11 of 13 jobs green, integration-windows and all Windows legs included. Warm-launch medians 529 and 328 ms against 1,000.
+- The two red jobs each had one flaky test that passed on retry: settings.spec:248 (acme-e2e) and type-to-search.spec:97 (quarantine), both Firefox on Linux. In both, the home page starts fully in about a second, then answers nothing for about 30 s. That is #27's symptom (PC-F255) in a new place, so the evidence went there.
+- The batches' own tests passed on every leg. The client changes since the last green nightly do not run on the home page, by reading. So the dispatch that D-596 asked for is met. If the freeze shows in the next nightly too, it is no longer rare, and its cause is looked for before the merge to `main`.
+
 ## D-598 — The six-hour window closed with all three batches landed (2026-12-21)
 
 - **Landed, in this order:** PC-FB45 (456c81c0, 18:45), PC-FB46 (3506f6f2, 19:44) and PC-FB44 (5680bc35, 19:59). All ten items (PC-F291 to PC-F300) are built, none dropped. The merge blocker, #71 item 1, is closed.

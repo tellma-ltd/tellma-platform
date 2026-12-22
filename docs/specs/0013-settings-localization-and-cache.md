@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -25,7 +23,7 @@ every round trip, after spec 0012's schema guard, and bumped as the last stateme
 commit — by the batch executor of spec 0012, from declarations on entity classes, never by service
 code. A service author cannot forget to bump a tag because no service ever bumps one.
 
-The spec builds on the frozen engine and conventions: spec 0008 fixes `today()` as the current
+The spec builds on the existing engine and conventions: spec 0008 fixes `today()` as the current
 date in the tenant's zone and `TimeZone` as the backend zone name (spec 0008 §10.6, §13.1),
 reserves the calendar codes `'gc'`, `'uq'`, `'et'` (spec 0008 §10.4), and keys its caches on schema
 identity (spec 0008 §16); spec 0001 supplies the standalone table types and the reserved seed
@@ -35,7 +33,7 @@ specs 0011, 0012, 0014 and 0015; this spec consumes them by contract name and re
 members it uses.
 
 Two axes that are easy to conflate are kept apart throughout: the tenant's **content languages**
-(at most three, deciding which `Name`, `Name2`, `Name3` column holds which language) and the
+(at most three, deciding which `Name1`, `Name2`, `Name3` column holds which language) and the
 request's **culture** (any language the distribution ships strings for, deciding resource lookup
 and formatting). An English-speaking auditor at an Amharic tenant reads English messages over
 Amharic content. Likewise the **tenant time zone** (binding `today()`, a business fact) is kept
@@ -81,7 +79,7 @@ spec 0014 as well — this spec supplies the cache primitive and the tags they v
 - **The batch executor, emitter and analyzers** that emit this spec's statements (spec 0012).
 - **The connect prologue, the permissions cache value and `core.UserPreferences`** (spec 0014).
 - **The pipeline that declares dependencies, re-runs once, projects `[Cacheable]` and nulls gated
-  twins** (spec 0015); **the routes, headers and problem mapping** on the wire (spec 0016).
+  slots** (spec 0015); **the routes, headers and problem mapping** on the wire (spec 0016).
 - **Number-to-words and other language utilities, and fonts** — Locale packs, later. The SPA's own
   strings are the client workspace's; the server's reach it through the string pack (§10.4).
 - **A pack-level language declaration** — deferred; the surfaces below leave room for it.
@@ -97,8 +95,9 @@ spec 0014 as well — this spec supplies the cache primitive and the tags they v
 ### 1.1 Projects, namespaces, edges
 
 Contract blocks are C# sketches: names and shapes are normative; `using` directives, XML
-documentation, cancellation-token parameters, method bodies and accessibility details are omitted,
-so a block is never pasted into code. SQL statements are the exact shape to emit.
+documentation, cancellation-token parameters (but for §3.1's cache loads), method bodies and
+accessibility details are omitted, so a block is never pasted into code. SQL statements are the exact
+shape to emit.
 
 | Project | What this spec adds | Dependency edges |
 |---|---|---|
@@ -189,7 +188,8 @@ All report into spec 0011's realised gate as `CompositionProblem`s; none throws 
 - **Languages**: every declared code is in the catalogue or added by `AddLanguage`; a declared
   region is one of its language's `Regions` (§7.2); the `Tellma.Core` satellite assembly of every
   declared non-English code is present; catalogue symbols are unique.
-- **String pack**: no `Strings` key is declared by two composed assemblies (§10.4).
+- **String pack** (`core.string-pack`): no `Strings` key is declared by two composed assemblies
+  (§10.4).
 - **Calendars**: registered codes are unique, lower-case, ≤ 16 characters; `gc`, `uq`, `et`
   are present and agree with spec 0008's reserved codes.
 - **Value sets**: the rules of §7.7. The `core.time-zones` check, a warning rather than a problem,
@@ -216,7 +216,7 @@ Tenant-level tags live in `core.VersionTags`, one row per name:
 | `settings` | `core.Settings`, `core.SettingEntries` | the settings cache, schema-shape selection, negotiation |
 | `permissions` | `core.Roles`, `core.Permissions` (spec 0014 declares); `SettingsService.Save` when a language column changed (§6.3) | the permissions cache, together with the user's `PermissionsTag` |
 | `entities` | any `[Cacheable]` entity's table (composite) | the client: "some cached list changed" |
-| `entity:<EntityName>` | that entity's table | the server list cache; the client's per-entity list |
+| `entity:<EntityName>` | that entity's table; `SettingsService.Save`, for every such name, when a language column changed (§6.3) | the server list cache; the client's per-entity list |
 | pack names | tables carrying `[BumpsVersionTag("<name>")]` | the pack's own caches |
 
 User-level tags are two columns of `core.UserStamps` (spec 0014 §3.3): `PermissionsTag`, bumped by
@@ -307,7 +307,7 @@ public sealed class CacheableAttribute(int MaxRows = 0) : Attribute;   // on ent
 public sealed class VersionTagList
 {
     public string Name { get; set; }                    // nvarchar(128); key
-    public Guid Tag { get; set; }                       // uniqueidentifier
+    public Guid? Tag { get; set; }                      // uniqueidentifier; null = lock the row, compare nothing (§2.5)
     public bool Bumped { get; set; }                    // bit; 1 when the batch itself bumps the name (§2.5)
 }
 ```
@@ -358,9 +358,9 @@ user-level `PreferencesTag` through fixed rules, §2.4).
 | any `[Cacheable]` entity | implied `entity:<Name>` + `entities` | §4 |
 | `core.UserPreferences`, `core.NotificationPreferences` | fixed rule → `Preferences`, `UserId` | this spec's registry |
 
-`Settings` declares `settings` only; the `permissions` bump on a language change is an explicit
-`IDataBatch.BumpVersionTag("permissions")` call inside `SettingsService.Save` (§6.3), so that an
-ordinary settings edit never sends every user down the cold path.
+`Settings` declares `settings` only; the bumps of `permissions` and of every `entity:*` name on a
+language change are explicit `IDataBatch.BumpVersionTag` calls inside `SettingsService.Save` (§6.3),
+so that an ordinary settings edit never sends every user down the cold path.
 
 ### 2.5 The statements
 
@@ -384,30 +384,53 @@ SELECT [Name], [Tag] FROM [core].[VersionTags];
 lock when the batch takes one (spec 0012 §5.5), in every `Persist` batch on a caller's behalf.
 `@tm_expectedTags : VersionTagList` always holds `settings` and, outside a `System` scope (spec 0012
 §5.5), `permissions`, with the tags the connect confirmed, plus every tenant-level dependency the
-batch declared through `DependsOn`, each with its `ExpectedTag`, and `Bumped = 1` on every name the
-batch itself bumps — known at composition from its written tables and `BumpVersionTag` calls;
+batch declared through `DependsOn`, each with its `ExpectedTag`. It also holds every name the batch
+itself bumps, with `Bumped = 1` — known at composition from its written tables and `BumpVersionTag`
+calls — and the name of every list the batch read through `FromCache` on a miss (§4.4). A name with no
+expectation has a null `Tag`: the guard locks its row and compares nothing.
 `@tm_UserId` and `@tm_ExpectedUserPermissionsTag` are the connect prologue's parameters (spec 0014).
-The guard seeks the expected rows (`FORCESEEK`), so no other row is locked. A row the batch only
-reads is read under `REPEATABLEREAD`, which holds its shared lock to `COMMIT`: a concurrent bump of
-it — a role save, a settings save — waits for this transaction instead of committing under it, a
-wait bounded by one round trip and paid by the writers of those rows and by any persist whose guard
-arrives while such a bump is queued behind them. A row the batch will bump is read under `UPDLOCK`:
-two writers of one row — two role saves, two settings saves, two saves of a cacheable entity whose
-validators read its own list — serialise on the update lock, and the second fails the comparison and
-recomposes instead of deadlocking on the conversion from a shared to an exclusive lock. An ordinary
-save takes no update lock, so no row serialises a tenant's saves. The caller's `UserStamps` row is
-read under `UPDLOCK` instead when the batch writes that row: its written tables include
-`core.UserStamps` or a table with a `Preferences` rule (§2.4). Two self-writes by one user, such as
-two tabs or a preference flush racing an inbox `seen`, then serialise on that row instead of
-deadlocking on the conversion.
+
+- **One row at a time, by a seek on its name alone.** The comparison follows the read. Inside the seek
+  it would be a residual predicate, and SQL Server releases the lock of every row such a predicate
+  rejects, which here is every row that still matches. No other row is locked.
+- **Final lock modes.** A row the batch only reads is read under `REPEATABLEREAD`, which holds its
+  shared lock to `COMMIT`: a concurrent bump of it — a role save, a settings save — waits for this
+  transaction instead of committing under it, a wait bounded by one round trip and paid by the writers
+  of those rows and by any persist whose guard arrives while such a bump is queued behind them. A row
+  the batch will bump is read under `XLOCK`, so the bump converts no lock: two writers of one row — two
+  role saves, two settings saves, two saves of a cacheable entity — serialise in the guard. The
+  second then fails the comparison and recomposes when it expects a tag there: always for a role or
+  settings save, and for a cacheable entity when its validators read its own list. An ordinary save
+  takes no exclusive lock, so no row serialises a tenant's saves.
+- **One order.** The names are taken in binary order (`Latin1_General_100_BIN2`), and every tag row
+  before any stamp row, so two batches meet first at the same row.
+- **The caller's `UserStamps` row comes last.** It is read under `UPDLOCK` instead when the batch's plan
+  writes `core.UserStamps`, itself or through a user-level rule (§2.4). Two self-writes by one user,
+  such as two tabs or a preference flush racing an inbox `seen`, then serialise on that row instead of
+  deadlocking on the conversion.
+- **What the order does not prevent.** Two batches that each write the stamp row of the other's caller,
+  or a stamp lock taken before the guard, can still deadlock. The victim (1205) re-runs, and then either
+  commits or fails with `50412`.
 
 ```sql
--- Guard (after BEGIN TRAN and any application lock in every Persist batch on a caller's behalf; @tm_expectedTags : VersionTagList always holds 'settings', 'permissions' outside a System scope, and declared dependencies,
--- Bumped = 1 on the names this batch bumps; FORCESEEK locks the expected rows only; REPEATABLEREAD holds the shared locks on the rows the batch only reads to COMMIT, UPDLOCK serialises the writers of a bumped row):
-IF EXISTS (SELECT 1 FROM [core].[VersionTags] AS t WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK) JOIN @tm_expectedTags AS e ON e.[Name] = t.[Name] WHERE e.[Bumped] = 0 AND t.[Tag] <> e.[Tag])
-   OR EXISTS (SELECT 1 FROM [core].[VersionTags] AS t WITH (UPDLOCK, ROWLOCK, FORCESEEK) JOIN @tm_expectedTags AS e ON e.[Name] = t.[Name] WHERE e.[Bumped] = 1 AND t.[Tag] <> e.[Tag])
-   -- UserStamps arm: WITH (UPDLOCK, ROWLOCK) instead when the batch writes the caller's stamp row (core.UserStamps or a Preferences rule among its written tables); omitted in a System scope (spec 0012 §5.5)
-   OR EXISTS (SELECT 1 FROM [core].[UserStamps] AS s WITH (REPEATABLEREAD, ROWLOCK) WHERE s.[UserId] = @tm_UserId AND s.[PermissionsTag] <> @tm_ExpectedUserPermissionsTag)
+-- Guard (after BEGIN TRAN and any application lock in every Persist batch on a caller's behalf; @tm_expectedTags : VersionTagList always holds 'settings', 'permissions' outside a System scope, declared dependencies,
+-- the bumped names with Bumped = 1, and the lock-only names with a null Tag). One seek per name in binary order, each under its final lock mode; a null on either side of the comparison is never stale:
+DECLARE @tm_guardOrder TABLE ([Name] nvarchar(128) COLLATE Latin1_General_100_BIN2 NOT NULL PRIMARY KEY, [Tag] uniqueidentifier NULL, [Bumped] bit NOT NULL);
+INSERT INTO @tm_guardOrder ([Name], [Tag], [Bumped]) SELECT [Name], [Tag], [Bumped] FROM @tm_expectedTags;
+DECLARE @tm_guardName nvarchar(128) = (SELECT MIN([Name]) FROM @tm_guardOrder), @tm_guardExpected uniqueidentifier, @tm_guardBumped bit, @tm_guardTag uniqueidentifier, @tm_guardStale bit = 0;
+WHILE @tm_guardName IS NOT NULL
+BEGIN
+    SELECT @tm_guardExpected = [Tag], @tm_guardBumped = [Bumped] FROM @tm_guardOrder WHERE [Name] = @tm_guardName;
+    IF @tm_guardBumped = 1
+        SET @tm_guardTag = (SELECT [Tag] FROM [core].[VersionTags] WITH (XLOCK, ROWLOCK, FORCESEEK) WHERE [Name] = @tm_guardName);
+    ELSE
+        SET @tm_guardTag = (SELECT [Tag] FROM [core].[VersionTags] WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK) WHERE [Name] = @tm_guardName);
+    IF @tm_guardExpected <> @tm_guardTag SET @tm_guardStale = 1;
+    SET @tm_guardName = (SELECT TOP (1) [Name] FROM @tm_guardOrder WHERE [Name] > @tm_guardName ORDER BY [Name]);
+END;
+IF @tm_guardStale = 1
+   -- UserStamps arm: WITH (UPDLOCK, ROWLOCK) instead when the batch's plan writes core.UserStamps; omitted in a System scope (spec 0012 §5.5). Summed rather than filtered, so the row's lock is held:
+   OR (SELECT SUM(IIF(s.[PermissionsTag] = @tm_ExpectedUserPermissionsTag, 0, 1)) FROM [core].[UserStamps] AS s WITH (REPEATABLEREAD, ROWLOCK) WHERE s.[UserId] = @tm_UserId) > 0
     THROW 50412, N'StaleVersionTag', 1;
 ```
 
@@ -422,7 +445,13 @@ holds the distinct tenant-level names (`entities` added whenever any `entity:*` 
 Each `@tm_userIds_<Column>` is a batch-local table the epilogue declares and fills by `INSERT …
 SELECT DISTINCT … WHERE NOT EXISTS` from every source: the emitter's rows (the rule's
 `UserIdColumn` read from both TVPs and from the deleted-children capture of every statement that
-writes the table) and every raw statement's `SqlOptions.UserIds` table.
+writes the table), the capture ahead of a delete (below) and every raw statement's
+`SqlOptions.UserIds` table.
+
+**Users a key's action reaches.** A delete can change rows of a table with a user-level rule through a
+referencing key's `ON DELETE` action. Such a delete selects those rows' users first, under `UPDLOCK` and
+`HOLDLOCK`, before its deletes run, so a row inserted meanwhile waits. A save that would need such a
+capture is refused at startup (`core.version-tags`).
 
 ```sql
 -- Bump (executor epilogue, last before COMMIT; @tm_tag one Guid per batch; @tm_tagNames : StringList = declared writes' names + BumpVersionTag(name) calls; 'entities' added when any 'entity:*' name is present):
@@ -448,8 +477,8 @@ int NOT NULL PRIMARY KEY);` (and the `Preferences` twin), so the join never mult
   rows fresh until the next bump (stale forever).
 - **The bump takes an exclusive lock** on each touched `VersionTags` row until commit; two
   concurrent saves of one cacheable table serialize on that row only for the trailing statements,
-  never across business statements (there is no client I/O inside a batch) — unless both guards
-  read the row, in which case the guard's update lock serialises them from the guard onward.
+  never across business statements (there is no client I/O inside a batch) — unless the batches carry
+  the guard, whose exclusive lock serialises them from the guard onward.
 - **`UPDATE` only; a missing row never fails silently.** `THROW 50422 VersionTag.Missing` is a
   deployment defect, not a user error: spec 0012 §6.3 maps it to a 500, and it is metered. A name
   absent from the *prelude* (`VersionTagSnapshot.Has(name) = false`) marks the cache kind behind it
@@ -485,6 +514,10 @@ user and column. The publisher's null default (spec 0021) publishes nothing.
 | a user's `PreferencesTag` | that user | `{ tag: "preferences", value: <wire> }` |
 | `entities`, pack names | — | nothing |
 
+A commit that only the commit probe proved (spec 0012 §6.5) lost the result set that names the users.
+The events of the tenant-level names are then unchanged, and each bumped user-level column sends its tag
+name to the tenant group, with no value.
+
 **Example —** an administrator adds Omar to the Accountants role. The membership save bumps
 Omar's `PermissionsTag`, and only Omar's tabs receive `{ tag: "permissions", value: <composite> }`;
 a tab that already holds that value skips the refresh.
@@ -502,8 +535,10 @@ guard, as `settings` always does (§2.5).
 | `settings` on a `Read` batch | every caller batch (a `TenantSettings` is always in use) | `Refresh` | The result is served — physical columns never disappear, so a query compiled under the old shape still executes; the fresh settings ride the same round trip (§5.7) and warm the cache, and the response carries the new tag. |
 | `settings` on a `Validate` or `Persist` batch | every caller batch | `Rerun` | The connect prologue reports `SettingsStale` and fails its guard; the fresh settings ride the failed round trip, the runner applies them and re-runs this spec's initializer (§9.3), and the batch is recomposed once. A validator never decides under a setting that changed under it. |
 | `PreferencesTag` | spec 0014's profile cache | `Refresh` | As settings. |
-| `entity:<Name>` | `FromCache<TEntity>` on a `Read` batch | `Refresh` | The cached list is invalidated; the result came from the database anyway. |
-| `entity:<Name>` | `FromCache<TEntity>` on a `Validate` batch; re-declared by spec 0015's persist batch through `DependsOn` | `Rerun` | A validator never accepts a row from a list that changed under it. |
+| `entity:<Name>` | `FromCache<TEntity>` served from the cache, on a `Read` batch | `Refresh` | The cached list is invalidated and the next read loads it. |
+| `entity:<Name>` | `FromCache<TEntity>` served from the cache, on a `Validate` batch; re-declared by spec 0015's persist batch through `DependsOn` | `Rerun` | A validator never accepts a row from a list that changed under it. |
+
+`FromCache` on a miss declares nothing, because its rows are the batch's own read (§4.4).
 
 The write guard leaves no window on the rows it holds: a bump of any expected name, tenant-level
 or user-level, that would commit after the guard read waits for this transaction. What remains
@@ -604,7 +639,7 @@ public enum CacheOutcome { Hit, Miss, Stale, Oversized, Uncached }
 
 public sealed record CacheResult<TValue>(TValue? Value, VersionTag Tag, CacheOutcome Outcome);   // Value null only when Outcome = Oversized (§4.4)
 
-public sealed class CacheOptions                        // Tellma:Cache; ValidateOnStart
+public sealed class CacheOptions                        // Tellma:Cache; validated by core.options (spec 0011 §2.3)
 {
     public int SettingsEntries { get; set; } = 10000;
     public int PreferencesEntries { get; set; } = 50000;
@@ -616,15 +651,29 @@ public sealed class CacheOptions                        // Tellma:Cache; Validat
 }
 
 // Tellma.Core.Caching (runtime base: the singleton store of one kind — a private bounded MemoryCache, single-flight loads, meters — behind a scoped façade)
+public sealed class CacheLoad<TValue>                   // what a loader returns: a value, or an oversized list without one
+{
+    public TValue? Value { get; }                       // null when IsOversized
+    public VersionTag Tag { get; }                      // the tag the load's own prelude read
+    public bool IsOversized { get; }
+}
+
+public static class CacheLoad
+{
+    public static CacheLoad<TValue> Loaded<TValue>(TValue value, VersionTag tag);
+    public static CacheLoad<TValue> Oversized<TValue>(VersionTag tag);
+}
+
 public abstract class VersionedCache<TKey, TValue>
 {
     protected VersionedCache(string kind, long sizeLimit, IMeterFactory meters);
-    public Task<CacheResult<TValue>> GetAsync(TKey key, VersionTag currentTag, ITenantDatabase database);
+    public Task<CacheResult<TValue>> GetAsync(TKey key, VersionTag currentTag, ITenantDatabase database, CancellationToken cancellationToken = default);
     public TValue? Peek(TKey key, VersionTag currentTag);   // the entry when present and its tag matches; never loads
     public TValue? Peek(TKey key, Func<TValue, bool> isCurrent);   // the entry when present and isCurrent accepts it; never loads
     public void Set(TKey key, TValue value, VersionTag tag, bool aged = false);
     public void Remove(TKey key);
-    protected virtual Task<(TValue Value, VersionTag Tag, long Size)> LoadAsync(TKey key, ITenantDatabase database);   // one Read batch on the handle; tag from its prelude; the base throws NotSupportedException
+    protected virtual Task<CacheLoad<TValue>> LoadAsync(TKey key, ITenantDatabase database, CancellationToken cancellationToken);   // one Read batch on the handle; tag from its prelude; the base throws NotSupportedException
+    protected virtual long SizeOf(TValue value);        // in the kind's unit, for a load and for Set alike; the base returns 1
     public void Dispose();
 }
 ```
@@ -636,16 +685,17 @@ public abstract class VersionedCache<TKey, TValue>
 | `Peek(key, isCurrent)` | For a kind whose validity is not one tag. The `permissions` kind stores its entries under `VersionTag.None` and peeks with both tags: `access => access.Tag == permissions && access.UserTag == userPermissionsTag` (spec 0014 §6.2). |
 | `Set` | Stores a value under the tag it is valid for: a save's new state under the batch's post-bump tag, so the writing instance is warm without a reload; spec 0014's prologue rows: a `preferences` entry under the `PreferencesTag` that prologue read, a `permissions` entry under `VersionTag.None`. `aged = true` meters the entry it replaces with `cache.reason = age` instead of `replaced`: spec 0014's rebuild after `PermissionsMaxAge`. |
 | `Remove` | Drops one entry when present; metered `cache.reason = removed`. Spec 0014's `Invalidate` and a refusing prologue. |
-| `LoadAsync` | The loader of a kind that loads on a miss (`settings`, `entities`): exactly one `Read` batch created on the handle it was passed (`database.CreateBatch(Read)`), carrying no connect prologue, returning the value together with the tag that batch's prelude returned and the entry's size in the kind's unit. The kinds whose rows ride spec 0014's connect prologue (`permissions`, `preferences`) read through `Peek`, are fed by `Set`, never call `GetAsync`, and leave the base. |
+| `LoadAsync` | The loader of a kind that loads on a miss (`settings`, `entities`): exactly one `Read` batch created on the handle it was passed (`database.CreateBatch(Read)`), carrying no connect prologue, returning `Loaded` with the value and the tag that batch's prelude returned, or `Oversized` with the tag alone (§4.4). The kinds whose rows ride spec 0014's connect prologue (`permissions`, `preferences`) read through `Peek`, are fed by `Set`, never call `GetAsync`, and leave the base. |
 
 ### 3.2 Behaviour
 
 - **Private `MemoryCache` per kind**, never the DI `IMemoryCache`: `SizeLimit` in the kind's own
   unit, `TrackStatistics = true`, entries `(Tag, Value)`. Compaction is the runtime's
   (priority, then least recently used), so idle tenants age out first.
-- **Single flight.** A per-key guard (`ConcurrentDictionary<TKey, Lazy<Task<Entry>>>`, removed on
-  completion) ensures one loader per key under any number of concurrent callers; a faulted loader
-  is removed before its exception propagates, so the next caller retries.
+- **Single flight.** One loader runs per key and current tag, under any number of concurrent callers. A
+  caller that knows a newer tag never joins a load that began under an older one. A faulted load is
+  forgotten before its exception propagates, so the next caller retries. A cancelled one stores nothing
+  and does not fail the callers that joined it, which load again.
 - **No age limit.** The tag is the only invalidation channel. Settings and preferences are
   written only through the pipeline; a write that bypasses the executor — a script against a
   reference table — is repaired by `settings/refresh-caches` (§6.4) or the migrator's wholesale
@@ -668,7 +718,10 @@ public abstract class VersionedCache<TKey, TValue>
 | `settings` | `(TenantId)` | `TenantSettings` + the pre-serialized `TenantSettingsForClient` bytes, one entry | entries / `SettingsEntries` | this spec |
 | `preferences` | `(TenantId, UserId)` | `UserProfile` | entries / `PreferencesEntries` | spec 0014 |
 | `permissions` | `(TenantId, UserId)` | `UserAccess`, stored under `VersionTag.None`; valid when both `permissions` and `PermissionsTag` match, read through `Peek(key, isCurrent)` | entries / `PermissionsEntries` | spec 0014 |
-| `entities` | `(TenantId, EntityName)` | `CachedEntitySet<TEntity>` | rows / `EntityRows` | §4 |
+| `entities` | `(TenantId, EntityName, MultilingualShape)` | `CachedEntitySet<TEntity>` | rows / `EntityRows` | §4 |
+
+The shape is in the `entities` key because it decides which slots of a multilingual group a list's rows
+carry (§7.4), so a list read under one shape is never served under another.
 
 Spec 0014's connect cache, keyed `(TenantId, Subject)`, is not a `VersionedCache` kind: it holds
 the last `ConnectedUser` whose premises the prologue re-validates on every request. Limits come
@@ -744,8 +797,15 @@ The load is a capped probe: one `IDataBatch.Query<TEntity>` with `Select` = ever
 of the entity (no navigations), no `Filter`, `OrderBy = "Id"`, `Take = MaxRows + 1`, emitted after
 the prelude. `FromCache<TEntity>` checks the cache first and appends the probe only on a miss; the
 result populates the cache before the consumer's `BatchResult` resolves, so a cold lookup costs no
-round trip of its own. On a `Validate` or `Persist` batch `FromCache` declares
-`VersionTagDependency(entity:<Name>, tag, Rerun)`; on a `Read` batch, `Refresh` (§2.6).
+round trip of its own.
+
+- **On a hit** it declares `VersionTagDependency(entity:<Name>, tag, Rerun)` on a `Validate` or
+  `Persist` batch, and `Refresh` on a `Read` batch (§2.6).
+- **On a miss** it declares no dependency, because no cached list stood in for the batch's own rows. A
+  `Persist` batch's guard still locks the `entity:<Name>` row to the commit, comparing nothing (§2.5),
+  so a concurrent write of the table waits for it.
+- **After a write to the entity's table** in the same batch it is refused: the probe would read the
+  batch's own uncommitted rows, and a hit would not show them.
 
 **Overflow.** `MaxRows + 1` rows coming back is a signal, not a list: the rows are discarded,
 nothing is cached, and `ICacheableEntities.GetAsync` and `FromCache` report `Outcome = Oversized`
@@ -784,13 +844,13 @@ they have no endpoint of their own beyond `SettingsService`.
 ### 5.2 Tables
 
 **`core.Settings`** — single row; `[Temporal]` → `core.SettingsHistory`; UDTT `SettingsList`
-(period columns excluded by derivation); carries `TopLevelEntity`; `[Multilingual]` on `Name`.
+(period columns excluded by derivation); carries `TopLevelEntity`; `[Multilingual]` on `Name1`.
 
 | Column | Type | Null | Constraints | Notes |
 |---|---|---|---|---|
 | `Id` | `int` | no | `PK_Settings`; `CK_Settings_Id CHECK ([Id] > 0)`; `CK_Settings_SingleRow CHECK ([Id] = 1)` | the sequence `core.sq_Settings` that spec 0012's convention emits for every keyed table exists and is never consumed: the single row is a `HasData` placeholder completed by provisioning (§5.7) |
 | `TenantId` | `int` | no | | routing guard, never a filter; `0` = unprovisioned placeholder |
-| `Name` | `nvarchar(255)` | no | | tenant display name, primary language |
+| `Name1` | `nvarchar(255)` | no | | tenant display name, primary language |
 | `Name2` | `nvarchar(255)` | yes | | |
 | `Name3` | `nvarchar(255)` | yes | | |
 | `PrimaryLanguage` | `varchar(35)` | no | | BCP 47 language tag ∈ the distribution's declared languages |
@@ -820,7 +880,7 @@ The three language columns carry `[ValueSet(CoreValueSets.Language)]`, the two c
 `core.Calendar`, `TimeZone` `core.TimeZone` and `Region` `core.Region` (§7.7), so every surface
 labels them alike.
 
-`HasData` (reserved band): `Id = 1`, `TenantId = 0`, `Name = N''`, `PrimaryLanguage = 'en'`,
+`HasData` (reserved band): `Id = 1`, `TenantId = 0`, `Name1 = N''`, `PrimaryLanguage = 'en'`,
 `PrimaryCalendar = 'gc'`, `TimeZone = 'UTC'`, audit columns = the system user (`1`) at the
 migration's fixed timestamp.
 
@@ -890,7 +950,7 @@ public sealed record SettingKeyDescriptor(          // a key as the settings pag
     string LabelKey,                                // Setting_<key with '.' -> '_'>
     string? DescriptionKey);                        // Setting_<…>_Description, only when a neutral Strings resource of the composition declares it (§10.1)
 
-public sealed record SettingCategoryDescriptor(     // one settings tab
+public sealed record SettingCategoryDescriptor(     // one category of the settings page
     string Name,
     string Resource,                                // core.Settings.General for general, else core.Settings.<Name> (§5.5)
     int Order,                                      // the tab order
@@ -913,13 +973,13 @@ in declaration order.
 |---|---|
 | Name grammar `^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$`, ≤ 128 characters | startup gate |
 | Uniqueness across the composition (ordinal) | startup gate |
-| `T` ∈ `bool`, `int`, `long`, `decimal`, `string`, `DateOnly`, `TimeOnly`, `Guid`, enums (as strings), their nullable and array forms — or the key supplies a `JsonTypeInfo<T>` from the declaring package's own source-generated context (the platform's context cannot know a pack's record type). Values use spec 0016 §3.2's scalar encodings: a `long` or `decimal` is a JSON string, and a number is accepted on input | startup gate |
+| `T` ∈ `bool`, `int`, `long`, `decimal`, `string`, `DateOnly`, `TimeOnly`, `Guid`, enums (as strings), their nullable forms and their `ImmutableArray<>` forms — or the key supplies a `JsonTypeInfo<T>` from the declaring package's own source-generated context (the platform's context cannot know a pack's record type). Values use spec 0016 §3.2's scalar encodings: a `long` or `decimal` is a JSON string, and a number is accepted on input | startup gate |
 | A nullable `T` defaults to `null` | startup gate |
 | A `Secret` key defaults to `null`, so no secret default reaches the emit (§1.2) | startup gate |
 | `Category` is a single grammar segment; `general` (ordinal-ignore-case) shares the typed row's securables `core.Settings.General` | startup gate |
 | A key's group is its `group` argument, else its name's segments between the first and the last, less a leading segment equal to its category: `gl.posting.autoNumberOnPost` → `posting`; `acme.invoicing.prefix` in category `invoicing` → none; `gl.defaultCenterId` → none, and `posting` with `group: "posting"`. A group lives inside its category, so one group name in two categories is two cards | derived |
 | A stated group matches `^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$`, ≤ 64 characters | startup gate |
-| `References` names a stack entity of spec 0015's `IStackRegistry` (a base resolves to its leaf through spec 0012's `IEntityMetadataProvider.Get`, so `typeof(Center)` stands for a distribution's leaf) keyed by `int`, and `T` ∈ `int`, `int?`, `int[]`; the value is never checked against the target table, so a deleted target leaves an id the editor shows bare | startup gate; documented |
+| `References` names a stack entity of spec 0015's `IStackRegistry` (a base resolves to its leaf through spec 0012's `IEntityMetadataProvider.Get`, so `typeof(Center)` stands for a distribution's leaf) keyed by `int`, and `T` ∈ `int`, `int?`, `ImmutableArray<int>`; the value is never checked against the target table, so a deleted target leaves an id the editor shows bare | startup gate; documented |
 | `Secret` and `References` are exclusive | startup gate |
 | A `Secret` key's row holds, as a JSON string, the Data Protection ciphertext of its JSON (`IDataProtectionProvider.CreateProtector("Tellma.Core.Settings.Secret", <the tenant id's invariant decimal string>)`), written by `save` (§6.3) and unprotected on the first `Get<T>` — never on load, so the migrator and a process without the key ring never touch it; a value that fails to unprotect is treated as the default, logged `SettingsSecretUnreadable(key)` Critical and metered `tellma.settings.entries.invalid`, which is what a clone, or a restore under another tenant id, key ring or application name (spec 0011), yields; the history table holds ciphertext only. `TenantSettingsStore` takes `IDataProtectionProvider?`: a host without one reads every `Secret` key as its default with the same event, and a host whose job handlers read `Secret` keys registers Data Protection with the web host's application name and key ring (spec 0011) | `save`; `Get<T>` |
 | `Validate` returns a dotted PascalCase validation code or `null` | documented; a thrown exception in the delegate is a 500 |
@@ -998,11 +1058,11 @@ public interface ITenantSettingsCache                  // scoped façade over th
 
 | Member | Meaning |
 |---|---|
-| `Names` | `[Name, Name2, Name3]` by language position 1..3. |
+| `Names` | `[Name1, Name2, Name3]` by language position 1..3. |
 | `Languages` | One to three `LanguageInfo` in position order, resolved against `ILanguageCatalog`. |
 | `Shape` | `Languages.Count` as `MultilingualShape`; the Queryex schema key (§7.4). |
 | `Calendars` | One or two `ICalendarSystem`, primary first. |
-| `TimeZone` / `SqlServerTimeZoneName` | The tenant zone as `TimeZoneInfo`, and the Windows id (`TimeZoneInfo.TryConvertIanaIdToWindowsId`, computed once per load) that spec 0012 binds to spec 0008's `TimeZone` slot. |
+| `TimeZone` / `SqlServerTimeZoneName` | The tenant zone as `TimeZoneInfo`, and the Windows id, read once per load from the platform's pinned CLDR zone table and never from the host's conversion, that spec 0012 binds to spec 0008's `TimeZone` slot. |
 | `Region` / `Digits` | The tenant's default formats, below each user's own preference (spec 0014 §3.1). Negotiation reads `Region` (§9.2); the client reads both (spec 0024 §7.7). |
 | `Entries` | Stored values by key, undeclared keys dropped; a `Secret` key's value as stored, protected. |
 | `Get<T>` | The stored value parsed as `T`, else `DefaultValue`; a `Secret` value first run through `Unprotect`, which the loader binds to the tenant-scoped protector (§5.3); parsed once and memoized per entry. |
@@ -1033,7 +1093,7 @@ bare after the prelude. Either way the prelude's tag read precedes the rows.
 
 ```sql
 -- Cold settings load (prologue contributor at Order 60, after the tag read; on a caller batch under IF @tm_SettingsStale = 1 OR @tm_LoadSettings = 1; the loader asserts TenantId = the routed tenant, else a 500)
-SELECT [Id], [TenantId], [Name], [Name2], [Name3], [PrimaryLanguage], [SecondaryLanguage], [TertiaryLanguage],
+SELECT [Id], [TenantId], [Name1], [Name2], [Name3], [PrimaryLanguage], [SecondaryLanguage], [TertiaryLanguage],
        [PrimaryCalendar], [SecondaryCalendar], [TimeZone], [Region], [Digits], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]
   FROM [core].[Settings];
 SELECT [Key], [Value] FROM [core].[SettingEntries];
@@ -1065,7 +1125,7 @@ migrator's step-runner scope (spec 0011's
 `ITenantScopeFactory.CreateScopeAsync(snapshot, allowNonActive: true)`, `Kind = System`) and
 completes the placeholder through the pipeline:
 
-- **Defaults.** `TenantId` = the tenant's id, `Name` = `TenantProvisioningContext.Tenant.Name`,
+- **Defaults.** `TenantId` = the tenant's id, `Name1` = `TenantProvisioningContext.Tenant.Name1`,
   `PrimaryLanguage` = the distribution's default language, `PrimaryCalendar = 'gc'`,
   `TimeZone = 'UTC'`.
 - **Seeded tenants.** A seeded tenant (spec 0011 §8, `Seed:Tenants`) that lists `Languages` or
@@ -1100,7 +1160,7 @@ public sealed record TenantSettingsDetails(             // the editor's view: on
     IReadOnlyDictionary<string, DateTimeOffset> EntryStamps, RelatedEntities Related);   // EntryStamps: one per stored row, by key
 
 public sealed record TenantSettingsPatch(               // field mask; a listed null clears
-    IReadOnlyList<string> Fields, string? Name, string? Name2, string? Name3, string? PrimaryLanguage,
+    IReadOnlyList<string> Fields, string? Name1, string? Name2, string? Name3, string? PrimaryLanguage,
     string? SecondaryLanguage, string? TertiaryLanguage, string? PrimaryCalendar, string? SecondaryCalendar,
     string? TimeZone, string? Region, DigitStyle? Digits, IReadOnlyDictionary<string, JsonElement?>? Entries,
     DateTimeOffset? ExpectedModifiedAt,                                 // required only when Fields names a typed member
@@ -1115,7 +1175,7 @@ public sealed record SettingsSaveResult(TenantSettingsDetails Details, TenantSet
 | `Client` | `[ApiAction]` `client`, member-only, idempotent, `Mutation = false` |
 | `EntityTags` | `[ApiAction]` `entity-tags`, member-only, idempotent, `Mutation = false` |
 | `Details` | `[ApiAction]` `details`, member-only, idempotent, `Mutation = false`; in code, one `IAccessEvaluator.Evaluate` over `core.Settings.General` and every category × `Read` (a `Save` grant satisfies `Read`, spec 0014), `ForbiddenException` (`NoGrant`, naming `core.Settings.General` × `Read`) when none is granted; the view holds the categories granted |
-| `Save` | `[ApiAction]` `save`, member-only; in code (§6.3 step 1), `core.Settings.General × Save` when `Fields` names a typed member and `core.Settings.<Category> × Save` per listed entry key, through spec 0014's `RequireAsync`, which carries the typed row's step-up; calls `batch.BumpVersionTag("permissions")` only when a language column changed (the Queryex schema shape follows the languages), so an ordinary settings edit never cold-paths every user |
+| `Save` | `[ApiAction]` `save`, member-only; in code (§6.3 step 1), `core.Settings.General × Save` when `Fields` names a typed member and `core.Settings.<Category> × Save` per listed entry key, through spec 0014's `RequireAsync`, which carries the typed row's step-up; bumps `permissions` and every `entity:*` name only when a language column changed (the Queryex schema shape and the columns of every cached list follow the languages), so an ordinary settings edit never cold-paths every user |
 | `RefreshCaches` | `[ApiAction]` `refresh-caches`, resource `core.Settings.General`, action `Save`, idempotent; sensitive; bumps every tag |
 
 ### 6.2 `client`, `entity-tags` and `details`
@@ -1176,7 +1236,7 @@ The stamps are per row, so two administrators editing different keys never confl
   from `details` (`EntryStamps`), or `null` when no row was read.
 - **Overwrite.** `Concurrency = Override` skips every stamp check.
 
-**Example —** Farah and Omar open the `gl` settings tab together. Farah saves
+**Example —** Farah and Omar open the `gl` settings category together. Farah saves
 `gl.posting.autoNumberOnPost` with its entry stamp; Omar then saves `gl.posting.defaultCenterId`
 with its own. Both succeed, because neither patch lists the other's key or a typed member.
 
@@ -1185,7 +1245,10 @@ Pipeline, two round trips through `IGuardedBatchRunner`:
 1. **Authorization** before any batch, through spec 0014's `RequireAsync`, which raises the typed
    row's step-up: `core.Settings.General × Save` when `Fields` names any typed member;
    `core.Settings.<Category> × Save` for every distinct category of the listed entry keys
-   (`general` maps to the typed row's securable); a request touching two categories needs both.
+   (`general` maps to the typed row's securable); a request touching two categories needs both. A
+   round recomposed under a stale tag decides every one of these grants again, for the user it is
+   composed for, as in spec 0015 §5.1; a denial is `ForbiddenException`. The categories the answer
+   covers are likewise decided from that user, here and in `details`.
 2. **Validate batch**: `Query<Settings>` (the single row) only when a typed member is listed, and
    `Query<SettingEntry>` restricted to the listed keys through spec 0012's
    `KeySetRestriction("Key", StringList)`, with their `ModifiedAt`; a moved `settings` tag
@@ -1200,7 +1263,8 @@ Pipeline, two round trips through `IGuardedBatchRunner`:
    - **Entries:** each entry key declared, its value deserializable as `T` (through the key's
      `JsonTypeInfo<T>` when supplied), and accepted by `Validate`. A `Secret` entry's value, once
      accepted, is protected (§5.3) and only the ciphertext reaches the row.
-   - **Shape:** the merged row's new shape nulls `Name2`/`Name3` beyond it (§7.5).
+   - **Shape:** the merged row's new shape nulls `Name2`/`Name3` beyond it (§7.5). A blank name is
+     stored as null.
    - **Stamps, under `Check`:** a listed typed member without `ExpectedModifiedAt`, or a listed
      entry without an expected stamp, is `Concurrency.StampRequired`. An entry whose row carries
      another stamp, exists when `null` was expected, or is gone when a stamp was expected is spec
@@ -1213,7 +1277,8 @@ Pipeline, two round trips through `IGuardedBatchRunner`:
      their hydrated `ModifiedAt`, checked unless `Override`. A `UX_SettingEntries_Key` violation on
      an insert (a concurrent first write of the key) is `ConcurrencyException`, not `Unique`;
    - `Delete<SettingEntry>` `ByIds` for reset entries, with the hydrated stamps unless `Override`;
-   - `BumpVersionTag("permissions")` when any of the three language columns changed;
+   - `BumpVersionTag` for `permissions` and every `entity:*` name when any of the three language
+     columns changed;
    - the closing reads, which end the batch: `Query<Settings>`, `Query<SettingEntry>` with
      `Select = "Key,Value,ModifiedAt"`, and the related reads of every reference key whose id
      appears in the merged values of a category the caller reads.
@@ -1231,15 +1296,15 @@ Pipeline, two round trips through `IGuardedBatchRunner`:
 
 A language change also switches every subsequent request of the tenant to the schema of the new
 `MultilingualShape` on this instance and, through the `permissions` bump, forces every user's next
-request to recompose against it (§7.4); spec 0015's preprocessing nulls gated twins from then on.
+request to recompose against it (§7.4); spec 0015's preprocessing nulls gated slots from then on.
 
 ### 6.4 `refresh-caches`
 
 For use after out-of-band changes. One `Persist` batch through the runner:
 
 - **Tenant tags.** `batch.BumpVersionTag(name)` for every name of `IVersionTagRegistry.Names`. The
-  guard reads the expected `settings` and `permissions` rows under its update lock; the epilogue
-  binds `@tm_tag`, bumps every name and overlays the post-batch snapshot (§2.5).
+  guard locks every row exclusively, in name order, and compares `settings` and `permissions`; the
+  epilogue binds `@tm_tag`, bumps every name and overlays the post-batch snapshot (§2.5).
 - **User tags.** One raw statement with `Writes = { core.UserStamps }` and
   `SqlOptions.Idempotent = true`:
 
@@ -1261,7 +1326,7 @@ culture; the path is the patch member or `entries.<key>`.
 
 | Code | Condition |
 |---|---|
-| `Required` | `Name`, `PrimaryLanguage`, `PrimaryCalendar` or `TimeZone` cleared |
+| `Required` | `Name1`, `PrimaryLanguage`, `PrimaryCalendar` or `TimeZone` cleared |
 | `Settings.FieldUnknown` | a `Fields` entry names no typed member and no `entries.<key>` |
 | `Settings.LanguageNotOffered` | a language outside `ILanguageCatalog.Offered` |
 | `Settings.LanguagesNotDistinct` | two positions with one language |
@@ -1297,7 +1362,8 @@ public sealed record LanguageFormats(
 public interface ILanguageCatalog
 {
     IReadOnlyList<LanguageInfo> Offered { get; }
-    LanguageInfo? Find(string code);                    // over the whole catalogue, offered or not
+    IReadOnlyList<LanguageInfo> All { get; }            // every described language, catalogued or added, offered or not
+    LanguageInfo? Find(string code);                    // over All
     bool IsOffered(string code);                        // a bare language code ("ar"); "ar-SA" is not offered
     LanguageFormats Formats(string language);           // any catalogued or added language; KeyNotFoundException for an unknown code
     bool IsRegionOffered(string region);                // the region is offered with at least one offered language
@@ -1312,7 +1378,7 @@ public static class CoreStrings
 public interface ILabelProvider
 {
     string EntityLabel(Type entityType, bool plural = false);
-    string PropertyLabel(Type entityType, string propertyName);   // twins carry " (E)" / " (ع)"
+    string PropertyLabel(Type entityType, string propertyName);   // a slot carries " (E)" / " (ع)" when the tenant has several languages
     string NavigationLabel(Type entityType, string navigation);   // "Parent", "CreatedBy"
     string CollectionLabel(Type entityType, string collection);   // a [NotMapped] child collection
     string ActionLabel(Type entityType, string action);           // the action name: "take-over", "preferences/set"
@@ -1334,15 +1400,15 @@ public interface ILabelProvider
 ### 7.2 The catalogue
 
 The catalogue is **data in code** in `Tellma.Core`'s `LanguageCatalog`: a frozen list of every
-language the platform can *describe*, additive by platform pull request, reachable only through
-`Find`, which searches all of it so that a tenant whose stored language a distribution stopped
-offering still resolves its column labels. Initial entries (`Code`, `Symbol`):
+language the platform can *describe*, additive by platform pull request, reachable through `All`,
+which lists it, and `Find`, which searches all of it so that a tenant whose stored language a
+distribution stopped offering still resolves its column labels. Initial entries (`Code`, `Symbol`):
 `en E`, `ar ع`, `am አ`, `om Om`, `ti ት`, `so So`, `sw Sw`, `fr F`, `es Es`, `pt P`, `de D`, `tr T`,
 `ur ا`, `hi हि`, `zh 中`. `Symbol` is the short native-script mark used in labels; symbols are
 unique across the catalogue and every code is a predefined culture (both pinned by tests).
-Describing a language is not shipping its strings: strings fall back to English per key (§10.3),
-so a catalogue entry is safe before any translation exists. `Find` and `IsOffered` compare
-ordinal-ignore-case.
+Describing a language is not shipping its strings, so a catalogue entry is safe before any translation
+exists. Offering one is not: it needs a `Tellma.Core` satellite (§1.3), whose missing keys then fall
+back to English one by one (§10.3). `Find` and `IsOffered` compare ordinal-ignore-case.
 
 Each entry also carries its formats (`LanguageFormats`, §7.1), fixed in code so a host's ICU
 version never changes what a user may store:
@@ -1372,7 +1438,8 @@ version never changes what a user may store:
   and stored (`ar`). A region outside the language's `Regions` is a startup problem.
 - **Added languages.** `tellma.AddLanguage(info, formats)` adds a language the catalogue does not
   describe, with its `LanguageFormats` under the same code (its regions, default region and native
-  digits). So `Formats` covers every offered language.
+  digits). So `Formats` covers every offered language. An added language is described at once and can be
+  offered only when a `Tellma.Core` satellite for it is present; otherwise startup fails (§1.3).
 
 The startup checks are §1.3. `SatelliteResourceLanguages` in the distribution's project trims
 shipped satellites to the declared set (a build-side optimization, not required for correctness).
@@ -1380,15 +1447,17 @@ Packs declare no language support in this release: a pack lacking a tenant's lan
 to English string by string.
 
 A tenant's content languages (`core.Settings`) must be offered, distinct, and tertiary ⇒ secondary
-(§6.5). They decide which `Name`/`Name2`/`Name3` column holds which language and how those columns
+(§6.5). They decide which `Name1`/`Name2`/`Name3` column holds which language and how those columns
 are labelled, and nothing else.
 
 ### 7.4 `MultilingualShape` and the Queryex schema
 
 Spec 0012's `IQueryexSchemaProvider.GetSchema(shape)` returns one immutable schema per shape —
-`Primary`, `PrimaryAndSecondary`, `All` — omitting the `*2`/`*3` twins of `[Multilingual]` groups
+`Primary`, `PrimaryAndSecondary`, `All` — omitting slots 2 and 3 of `[Multilingual]` groups
 beyond the shape: at most three schemas per process, built lazily, shared by every tenant with that
-shape. The tenant's shape is `TenantSettings.Shape`, selected per request from the settings cache,
+shape. Each schema also declares the group's own name as a localized field over the slots it holds
+(§7.5); the reader's slot is a compile option and never another schema (spec 0010 §F.24). The tenant's
+shape is `TenantSettings.Shape`, selected per request from the settings cache,
 so a settings change that adds a language switches variants on the next request with no cache to
 flush; the engine's own caches, keyed on schema identity (spec 0008 §16), are shared across
 tenants. Physical columns are never gated, so a query compiled a moment before a change still
@@ -1398,14 +1467,28 @@ composition and child-entity path rewriting are `FilterTree` work, never schema 
 ### 7.5 `[Multilingual]` semantics
 
 `[Multilingual]` (declared in `Tellma.Core.Abstractions.Entities` with spec 0012's entity contract)
-sits on the primary property of a text group; the twins `<Name>2` and `<Name>3` are found by name
-and must be nullable strings of the same maximum length (startup check by spec 0012's metadata
-builder). What the declaration produces: schema gating (§7.4); the twin labels (§7.6); Excel column
-mapping through the shape (spec 0019); search across the group (spec 0015); and **gated twins are
-nulled** by spec 0015's preprocessing before validation, so a client that still sends `Name3` after
-the tertiary language was removed writes nothing. An Excel column mapped to a gated twin is spec
-0015's `Import.LanguageNotConfigured` when a value is supplied. A twin beyond the tenant's shape is
-absent from the wire (spec 0016).
+sits on slot 1 of a text group, `Name1`, whose name less its `1` names the group. The slots `Name2` and
+`Name3` are found by name and must be nullable strings of the same maximum length (startup check by spec
+0012's metadata builder, whose §2.6 has the whole rule). What the declaration produces: schema gating
+(§7.4); the slot labels (§7.6); Excel column mapping through the shape (spec 0019); search across the
+group (spec 0015); and **gated slots are nulled** by spec 0015's preprocessing before validation, so a
+client that still sends `name3` after the tertiary language was removed writes nothing. An Excel column
+mapped to a gated slot is spec 0015's `Import.LanguageNotConfigured` when a value is supplied. A slot
+beyond the tenant's shape is absent from the wire (spec 0016).
+
+**The logical name.** `Name` without a number is a read-only field with no column, "the name in the
+reader's language":
+
+- **One slot rule.** The reader's slot is `ContentLanguageIndex` (§9.2) of `LocalizationScope.Current`
+  (§10.2) when a scope is open, else of the request, held to the slots the tenant's shape has. Work with
+  no reader uses slot 1. Every surface that picks a language takes it from here.
+- **Null-only fallback.** `Name` reads the reader's slot, and `Name1` when that slot is null. Every write
+  path stores a blank slot as null, `settings/save` and the user's own profile included, so the fallback
+  tests nothing else.
+- **`Name1`, `Name2` and `Name3`** each read their own column, verbatim.
+
+**Example —** a tenant holds English and Arabic, and a center is `{ Name1: "East", Name2: null }`. An
+Arabic reader's `Name` is "East", and `Name2` is null for everyone.
 
 ### 7.6 Labels
 
@@ -1421,10 +1504,11 @@ refuses a key that two assemblies declare. So no lookup names an assembly: an en
 | Call | Lookup order |
 |---|---|
 | `PropertyLabel(T, p)` | `<Schema>_<Entity>_<Property>` (the key grammar of §10.1) → `<Property>` (Core ships `Name`, `Code`, `IsActive`, `Description`, `CreatedAt`, …) → the humanized property name |
-| twin `<Name>2` / `<Name>3` | the primary's label + `" (" + Symbol + ")"` of the tenant language at that position (`Name (E)`, `Name (ع)`); for a mono-lingual tenant the primary carries no suffix; a twin beyond the shape has no label and is not offered |
+| a multilingual group, `PropertyLabel(T, "Name")` | the group's own chain, as a property's: "Name", with no suffix |
+| a slot `<Name>1`, `<Name>2`, `<Name>3` | the group's label + `" (" + Symbol + ")"` of the tenant language at that position (`Name (E)` for `Name1`, `Name (ع)` for `Name2`); for a mono-lingual tenant `Name1` carries no suffix; a slot beyond the shape has no label and is not offered |
 | `EntityLabel(T)` | `<Schema>_<Entity>` → the humanized class name |
 | `EntityLabel(T, plural: true)` | `<Schema>_<Entity>_Plural` → the singular label; serves Excel sheet names (spec 0019) and list titles |
-| `NavigationLabel(T, n)` | `<Schema>_<Entity>_<Navigation>` → the foreign key's `PropertyLabel` chain → `<Navigation>` (Core ships `Parent`, `CreatedBy`) → the humanized navigation name |
+| `NavigationLabel(T, n)` | `<Schema>_<Entity>_<Navigation>` → the foreign key's `PropertyLabel` chain, its shared key included → `<Navigation>` (Core ships `Parent`) → the humanized navigation name |
 | `CollectionLabel(T, c)` | `<Schema>_<Entity>_<Collection>` → the child entity's `EntityLabel(plural: true)` |
 | `ActionLabel(T, a)` | `<Schema>_<Entity>_Action_<Name>` (`<Name>` per §10.1) → `Action_<Name>` (Core ships `Action_Activate`) → the humanized action name |
 | `EnumValueLabel(E, v)` | `<Schema>_<Enum>_<Value>` → the humanized value |
@@ -1433,10 +1517,14 @@ refuses a key that two assemblies declare. So no lookup names an assembly: an en
 The same provider serves Excel headers (spec 0019) and validation messages naming a field (spec
 0016).
 
+**Shared member keys.** Core ships the shared `<Property>` key of the conventional columns every entity
+or tree carries, so no entity declares its own: `Id`, `CreatedById`, `ModifiedById`, `SubtreeCount` and
+`ActiveSubtreeCount` among them. A `CreatedBy` navigation therefore takes its label from `CreatedById`.
+
 **Key-resolving twins.** Each call has a twin method (`PropertyLabelKey`, …) that returns the first
 key of its chain that the English merged dictionary holds (the neutral `Strings` of every composed
-feature), or `null`. For a multilingual twin property (`Name2`, `Name3`) it returns the primary's
-key.
+feature), or `null`. For a slot of a multilingual group (`Name1`, `Name2`, `Name3`) it returns the
+group's key.
 
 - **Who uses them.** Spec 0029's emit writes these keys into the client metadata, so the client
   never walks a chain.
@@ -1567,11 +1655,21 @@ public interface ICalendarRegistry
 ### 8.2 The three systems
 
 `Tellma.Core.Calendars` implements and `CoreFeature` registers: `gc` over `GregorianCalendar`;
-`uq` over `UmAlQuraCalendar` (AD 1900-04-30 … 2077-11-16 = AH 1318 … 1500); `et` as a port of the
+`uq` over `UmAlQuraExtendedCalendar` (below); `et` as a port of the
 Ethiopian calendar (Julian-day-number conversion, 13 months, leap rule `year % 4 == 3`, single era,
 AD 1752-09-14 … 2500-01-01, conformance vectors in §12). The codes are the strings spec 0008 §10.4
 reserves for the `cal` argument; the startup check asserts agreement. A distribution registers a
 further system through `contribution.Calendar<TCalendar>()`.
+
+**`UmAlQuraExtendedCalendar`** is .NET's Umm al-Qura table for AH 1318 … 1500 (AD 1900-04-30 …
+2077-11-16, the exact range `MinSupported` and `MaxSupported` state), and the tabular Hijri calendar
+(adjustment 0) outside it, from AD 622-07-18.
+
+- **The seam.** Muharram 1501 starts on the day after the table ends and has 29 days (AD 2077-11-17 …
+  2077-12-15), so within it a date is one day off the tabular calendar. From Safar 1501 every date
+  equals CLDR's `islamic-tbla`.
+- **Before the calendar's epoch** a date has no year in it. It renders as `yyyy-MM-dd gc`, which
+  `TryParse` refuses.
 
 Queryex reads Umm al-Qura months from a table: spec 0010 §F.11 emits `'uq'` over
 `core.CalendarMonths`, which spec 0012 §11.1 maps as the schema's calendar map.
@@ -1605,9 +1703,8 @@ renders one of four styles — `Short` numeric in the culture's date order and s
 day, abbreviated month, year; `Long` day, full month, year; `Full` with the weekday name from the
 culture. It never assigns a calendar to `DateTimeFormatInfo` (impossible for custom calendars and
 for calendars outside a culture's `OptionalCalendars`) and never routes through `-u-ca-` culture
-names. Dates beyond `UmAlQuraCalendar`'s range render through `HijriCalendar` with `HijriAdjustment
-= 0`, documented in the member's remarks as a tabular approximation; `MaxSupported` exposes the
-exact range.
+names. A `'uq'` date outside the Umm al-Qura table renders by §8.2's tabular extension, documented in the
+member's remarks as an approximation; `MinSupported` and `MaxSupported` expose the exact range.
 
 ## 9. Time zones, negotiation, and the request context
 
@@ -1625,7 +1722,10 @@ Excel cells and is negotiated per request; there is no `X-Today` header.
 ```csharp
 // Tellma.Core.Abstractions.Localization
 public sealed record LocalizationContext(               // copied onto RequestContext by the initializer at Order 200
-    CultureInfo Culture, ICalendarSystem Calendar, TimeZoneInfo TimeZone, int ContentLanguageIndex);
+    CultureInfo Culture, ICalendarSystem Calendar, TimeZoneInfo TimeZone, int ContentLanguageIndex,
+    IReadOnlyList<LanguageInfo> ContentLanguages,       // the tenant's, in position order; empty outside a tenant; labels name slots by them (§7.6)
+    string Language,                                    // the negotiated language as the catalogue spells it ("ar")
+    string CultureTag);                                 // the negotiated pair ("ar-SA"), whatever culture the host resolved it to
 
 public sealed record NegotiationInput(
     string? AcceptLanguage, string? CalendarHeader, string? TimeZoneHeader, string? PreferredLanguage,
@@ -1659,25 +1759,30 @@ of its messages, not the user's: the MCP surface passes them (spec 0016 §11.4),
 passes neither. `ContentLanguageIndex` (1..3) is derived from the culture the rest of the
 negotiation yields (header → preference → tenant primary), never from `MessageLanguage`: the
 position of the tenant content language whose language subtag equals that culture's, else 1, so a
-message in the override language still names records in the user's content language. Servers use
-it wherever they must pick "the" name of an entity (a message naming a record, an export's default
-name column) and to resolve a `LocalizedText` argument (spec 0021 §2.4); no stored preference
-exists for it.
+message in the override language still names records in the user's content language. It is the
+reader's slot of §7.5, used wherever the server must pick "the" name of an entity (a message naming a
+record, an export's default name column) and to resolve a `LocalizedText` argument (spec 0021 §2.4); no
+stored preference exists for it.
 
 The negotiated culture, `RequestContext.Culture`, is `<language>-<region>` (`ar-SA`). At every
 step of the Region row, a region not offered with the negotiated language is skipped. The SPA
 sends the pair it resolved in `Accept-Language`. It adds a `-u-nu-*` extension when the user's
 digits need one; the server ignores the extension (spec 0024 §7.7).
 
-- **Latin digits in server text.** The negotiated `CultureInfo` is a clone of
-  `<language>-<region>-u-nu-latn`, so server text (emails, MCP, problem details) always
+- **Pinned formats.** The negotiated `CultureInfo` is named `<language>-<region>` and carries CLDR 48's
+  Latin-digit Gregorian formats, set field by field from data that ships with `Tellma.Core`. So two hosts
+  with different ICU versions render one text. The data makes two corrections to CLDR: the numeric dates
+  of `om` and `ti` stay day-first (`dd/MM/yyyy`), as the client writes them, and `ar-SA` and `ar-SO` use
+  `%` as their percent sign. A pair outside the catalogue, which only an added language has, takes the
+  host's formats.
+- **Latin digits in server text.** Server text (emails, MCP, problem details) always
   shows "1,234,567.89", never the hybrid "1٬234٬567٫89" .NET prints for `ar-SA`. A user whose
   digits are `Native` sees Arabic-Indic digits in the app and Latin ones in server text (Review
   flag 7).
-- **No bidi controls in server text** (spec 0024 §7.9). The clone's number and date patterns drop
+- **No bidi controls in server text** (spec 0024 §7.9). The culture's number and date patterns drop
   the directional marks CLDR's Arabic data carries (U+200F between date parts, U+061C before a
   minus sign), so a date or amount pasted from an email or an export stays a date or a number.
-- **Gregorian.** The clone sets `DateTimeFormat.Calendar = GregorianCalendar` where
+- **Gregorian.** The culture sets `DateTimeFormat.Calendar = GregorianCalendar` where
   `OptionalCalendars` allows it (true for every catalogue pair; pinned by test), so any incidental
   `ToString()` prints Gregorian and calendar rendering is always explicit through
   `ICalendarSystem`.
@@ -1703,9 +1808,12 @@ digits need one; the server ignores the extension (spec 0024 §7.7).
 3. calls `Negotiate` with the three headers, the four preferences and the two message inputs
    (§9.2);
 4. returns the context with `Language`, `Culture`, `CultureInfo`, `Calendar`, `CalendarSystem`,
-   `TimeZone`, `TenantTimeZone`, `Today`, `ContentLanguageIndex` and `TenantSettings` set;
-5. sets `CultureInfo.CurrentCulture` and `CurrentUICulture` for the request (they flow with the
-   execution context).
+   `TimeZone`, `TenantTimeZone`, `Today`, `ContentLanguageIndex` and `TenantSettings` set.
+
+An initializer cannot set the thread cultures, because what an awaited call sets does not flow back to
+its caller. The front door does it once the chain has run: `RequestContext.ApplyCultures()` sets
+`CultureInfo.CurrentCulture` and `CurrentUICulture`, which then flow with the execution context. So does
+every caller that replaces the context, spec 0014's runner included.
 
 The scoped context is the source of truth and the thread cultures are set from it, never the other
 way round. `RequestLocalizationMiddleware` is not used: its default culture is static and this one
@@ -1731,7 +1839,8 @@ name, spec 0012's `EntityMetadata.Name`, with the schema in PascalCase and `.` a
 `Gl_Center`, `Gl_Center_Plural`, `Gl_Center_Name`; `core.User` → `Core_User_Email`); an enum's
 values `<Schema>_<Enum>_<Value>` under the schema of the entities that carry it
 (`Gl_CenterType_Abstract`); the bare `<Property>` keys of Core's `Strings` are the shared fallback
-of §7.6. The prefix keeps two packs that each ship an `Invoice` apart in one string pack (§10.4).
+of §7.6. A multilingual group has one key, under its own name, and its slots have none. The prefix
+keeps two packs that each ship an `Invoice` apart in one string pack (§10.4).
 Settings are `Setting_<key with '.' → '_'>`; a validation code is looked up as written, `.` → `_`
 (`Settings.LanguageNotOffered` → `Settings_LanguageNotOffered`); problem titles and details are
 `Problem_<code with '-' → '_'>` and `Problem_<…>_Detail` (`Problem_concurrency_conflict`); month
@@ -1781,10 +1890,14 @@ Further key conventions:
     `path` renders as sent.
   - **Example —** a `no-grant` refusal of `acme.SalesInvoice` × `Save` reads "It needs “Sales
     invoices: Create and edit”. Ask your administrator to grant it."
+- **The `validation` problem.** `Problem_validation` and `Problem_validation_Detail` are ICU `select`s
+  on the 422's `scope` (spec 0016 §7.1). `fields` reads "Validation failed" / "Correct the highlighted
+  values and try again."; `records` reads "Couldn't complete this" / "Nothing was changed."
 - **Reports and dashboards** (specs 0033, 0035), all in Core:
   - actions `Action_Share`, `Action_Publish`, `Action_Transfer`;
-  - kinds `ReportKind_List`, `ReportKind_Summary`, `ReportKind_Pivot`, `ReportKind_Chart`;
-  - share access `ShareAccess_View`, `ShareAccess_Edit`;
+  - kinds `Core_ReportKind_List`, `Core_ReportKind_Summary`, `Core_ReportKind_Pivot`,
+    `Core_ReportKind_Chart`, an enum's values as every other's;
+  - share access `Core_ShareAccess_View`, `Core_ShareAccess_Edit`;
   - the codes `Report.*`, `Sharing.*` and `Dashboard.*`;
   - notifications `Notification_core_report_shared`, `Notification_core_dashboard_shared`;
   - synonyms `Core_Report_Synonyms`, `Core_Dashboard_Synonyms`;
@@ -1861,8 +1974,9 @@ key absent everywhere returns the key text and counts `tellma.localization.missi
 `culture`, the offered set) once per key per culture per process. The neutral `.resx` is English by
 construction, which is how "an English string must always be supplied" is enforced.
 
-*Content:* the requested content-language index → the primary column (`Name3 ?? Name`, `Name2 ??
-Name`), applied by the client for display and by the server wherever it renders a name.
+*Content:* the reader's slot → slot 1 (`Name3 ?? Name1`, `Name2 ?? Name1`), on null alone: §7.5's rule,
+applied by the client for display, by Queryex where a text reads `Name`, and by the server wherever it
+renders a name.
 
 ### 10.4 The string pack
 
@@ -1974,7 +2088,7 @@ Warning once; `MessageFormatMalformed(baseName, key)` Warning once;
 `TenantDatabaseMismatch(expected, actual)` Critical. No event carries a setting value. Alert queries
 live under `infra/monitoring/` and are cross-checked by the existing name test.
 
-**Configuration.** `Tellma:Cache` → `CacheOptions` (§3.1), `ValidateOnStart`: every limit
+**Configuration.** `Tellma:Cache` → `CacheOptions` (§3.1), validated by `core.options`: every limit
 ≥ 1, `EntityMaxRowsDefault ≤ EntityMaxRowsCeiling`. Nothing else is configurable: the language
 list, its regions and the calendars are code because they are facts about what the distribution
 ships, not about where it runs.
@@ -1987,10 +2101,13 @@ suite.
 **`test/core/Tellma.Core.Tests`** (PR tier, hermetic, cross-platform):
 
 - **Catalogue invariants**: unique symbols; every code a predefined culture; every catalogue pair
-  of §7.2 resolves with `predefinedOnly: true`, on Ubuntu and on Windows; its `-u-nu-latn` clone
-  accepts `GregorianCalendar` and formats with Latin digits only (`ar-SA` → "1,234,567.89");
+  of §7.2 resolves with `predefinedOnly: true`, on Ubuntu and on Windows; its negotiated culture
+  accepts `GregorianCalendar` and formats with Latin digits only (`ar-SA` → "1,234,567.89"), its name is
+  the pair, and every pinned field reads alike on both; the day-first numeric dates of `om` and `ti` and
+  the `%` of `ar-SA` and `ar-SO`; the generator reproduces the pinned data;
   `Formats` and `IsRegionOffered` for a declared region, a catalogue default and an unknown code;
-  a language added with `AddLanguage` answers both from the formats it was given.
+  a language added with `AddLanguage` answers both from the formats it was given, is listed by `All`,
+  and is refused as an offered language without a `Tellma.Core` satellite.
 - **Negotiation table**: headers × preferences × tenant for language, region, calendar and display
   zone; each region step (header, `PreferredRegion`, tenant `Region`, `DefaultRegion`), with a
   region not offered with the language skipped (`en-SA` → `en-GB`); extension stripping
@@ -1999,8 +2116,10 @@ suite.
   derivation; a `MessageLanguage` setting the culture while `ContentLanguageIndex` follows the
   header's; a `MessageCalendar` outside the tenant's pair taken as the calendar.
 - **Calendars**: Ethiopian conformance vectors (Appendix A) and round trips against the Julian day
-  number; `ICalendarSystem` golden strings per calendar × style × culture; the AH 1500 overflow
-  through `HijriCalendar`; `TryParse` inverts `Format(…, Short)`; the `core.CalendarMonths` seed
+  number; `ICalendarSystem` golden strings per calendar × style × culture; the tabular extension before
+  AH 1318 and after AH 1500, the 29-day Muharram 1501 and equality with `islamic-tbla` from Safar 1501
+  among its vectors; a date before an epoch as `yyyy-MM-dd gc`, which `TryParse` refuses; `TryParse`
+  inverts `Format(…, Short)`; the `core.CalendarMonths` seed
   equals `UmAlQuraCalendar`'s months AH 1318–1500, contiguous and non-overlapping.
 - **ICU**: plural categories for `ar` and `am`; gender select; malformed pattern → raw value;
   `{d, date, medium}` in every calendar; both fallback chains; `CoreStrings` addressing from a
@@ -2013,26 +2132,36 @@ suite.
   declared by two assemblies refused; `ServerStrings` entries absent; the emitted files are spec
   0024's to pin.
 - **Client metadata**: `SettingsClientAssetContributor` writes the four sections of §1.2 for a
-  composition with two categories, a grouped key and an enum key; categories in tab order, groups
+  composition with two categories, a grouped key and an enum key; categories in the page's order, groups
   per §5.3, `DescriptionKey` only where the resource exists; each language with its default
   region, offered regions and native digits.
 - **Labels**: every chain of §7.6, including navigations, collections and actions, and each
-  key-resolving twin; a multilingual twin property resolves its primary's key; `null` when no key
+  key-resolving twin; a slot of a multilingual group resolves the group's key, and carries a suffix only
+  under several languages; a `CreatedBy` navigation resolves `CreatedById`; `null` when no key
   exists; an entity declared in one assembly whose keys ship in another composed assembly's
   `Strings` resolving server-side in Arabic and English, to the key its twin returns.
 - **Resource audit**: every key of each composed assembly's neutral `Strings.resx` and
-  `ServerStrings.resx` is either derived by convention from the composed model — entity, plural,
-  property, navigation, collection and action labels, create and action-field labels (§10.1), enum
-  values, `Setting_` (with `_Description`), `SettingCategory_`, `SettingGroup_`, `Securable_`,
-  `Queryex_`, `Notification_`, `NotificationType_`, `NotificationChannel_`, `Problem_`,
-  `Calendar_` codes and months, `Region_`, the four `Distribution_` keys of §10.1 — or appears
-  verbatim, or in its
-  dotted form, as a string literal under `src/`. An orphan fails the test, as does a satellite
-  key absent from its neutral file. The audit is `test/shared/Tellma.Testing.Resources` (§1.1),
+  `ServerStrings.resx` passes one of three rules, and an orphan fails the test, as does a satellite
+  key absent from its neutral file:
+  - **Derived by convention from the composed model:** entity, plural, property, navigation,
+    collection and action labels, create and action-field labels (§10.1), the labels of read-only roots
+    and of their columns, enum values, `Setting_` (with `_Description`), `SettingCategory_`
+    (`SettingCategory_general` always), `SettingGroup_`, `Securable_`, `Feature_`, the `Action_` key of
+    every platform action, `Notification_`, `NotificationType_`, `NotificationChannel_`, `JobHandler_`,
+    each coded report's title, description and parameter label keys, `Calendar_` codes and months,
+    `Region_`, and the four `Distribution_` keys of §10.1.
+  - **A code literal:** a kebab-case problem code under `src/` accepts `Problem_<code>` and its
+    `_Detail`, and a `QX####` literal accepts `Queryex_QX####`.
+  - **The key itself,** verbatim or in its dotted form, as a string literal under `src/`, or in the
+    TypeScript of `client/projects/` outside `*.spec.ts`.
+
+  A key shipped ahead of the feature that reads it is listed as pending, and a listed key that is no
+  longer an orphan fails the test too. The audit is `test/shared/Tellma.Testing.Resources` (§1.1),
   run here over Core and by each pack's and distribution's own suite over its own assemblies
   (spec 0018's reference stacks first).
-- **`VersionedCache`**: tag mismatch is a miss; one loader under 64 concurrent callers; a
-  faulted loader retried; bounds and eviction; `Uncached`, nothing stored, when the loader's
+- **`VersionedCache`**: tag mismatch is a miss; one loader under 64 concurrent callers of one tag, and
+  a second loader for a caller holding a newer tag; a faulted loader retried; a cancelled loader failing
+  no caller that joined it; bounds and eviction; `Uncached`, nothing stored, when the loader's
   prelude returns no row for the kind's name; every key begins with the tenant id; the loader runs
   on the handle it is passed; `Peek(key, isCurrent)` returns the entry only when the predicate
   accepts it.
@@ -2046,14 +2175,16 @@ suite.
   details view; category securables, `Read` and `Save`.
 - **Version-tag registry**: attribute resolution to names and rules; the fixed preference-table
   rules; hand-written `entity:` names rejected; `[Cacheable]` startup checks.
-- **`[Multilingual]`**: twin discovery, label suffixes per shape, schema gating over spec 0012's
-  fixture model.
+- **`[Multilingual]`**: slot discovery, label suffixes per shape, schema gating over spec 0012's
+  fixture model; the reader's slot from an open `LocalizationScope`, from the request and with no reader,
+  held to the shape; the fallback on null alone.
 - **Value sets**: the four core sets' values, order and labels; `core.TimeZone` equal to
   `QueryexTimeZones.Ids`, its `Aliases` to `QueryexTimeZones.Aliases`, and `Asia/Calcutta` saved as
   the tenant zone refused with `Settings.TimeZoneUnknown`; `ValueLabel` and its twin for a key, a
   literal and an unknown value; each startup gate of §7.7; the `core.time-zones` warning against a
   host lacking a zone (a fake resolver).
-- **Settings patch**: field-mask merge semantics, every code of §6.5, the gated-twin nulling.
+- **Settings patch**: field-mask merge semantics, every code of §6.5, the gated-slot nulling, a blank
+  name stored as null.
 
 **`test/core/Tellma.Core.IntegrationTests`** (`Category=Integration`; LocalDB on Windows,
 Testcontainers on Linux; spec 0012's fixture database, whose shared project
@@ -2063,12 +2194,16 @@ Testcontainers on Linux; spec 0012's fixture database, whose shared project
 - **End-to-end bump**: saving the fixture cacheable entity moves `entity:fixture.Lookup` and
   `entities` and leaves `settings` untouched; a membership save bumps only that user's
   `PermissionsTag`; a raw statement with `SqlOptions.UserIds` bumps the named users; a bump naming
-  an unseeded row raises `VersionTag.Missing` as a 500; after the commit (a recording
-  `IClientEventPublisher`) each row of §2.5's `cache.changed` table publishes as stated.
+  an unseeded row raises `VersionTag.Missing` as a 500; a delete whose key action reaches a table with a
+  user-level rule bumps the users of the rows it reaches; after the commit (a recording
+  `IClientEventPublisher`) each row of §2.5's `cache.changed` table publishes as stated, and after a
+  commit only the probe proved, each bumped user-level column publishes to the tenant group.
 - **Guard and policies**: the guard raises `50412` on a moved tag and the runner re-runs once;
   a concurrent bump under `REPEATABLEREAD` waits for the persist; two writers of one tag row
-  serialise on the update lock with no deadlock, and so do two self-writes of one user on the stamp
-  row and two `refresh-caches`; `refresh-caches` answers the new tenant tags in the response header;
+  serialise on the exclusive lock with no deadlock, and so do a settings save and a role save, a
+  settings save and a write of the saver's stamp, two self-writes of one user on the stamp
+  row and two `refresh-caches`; a lock-only row is held to the commit and never compared, while an
+  expectation of `VersionTag.None` is; `refresh-caches` answers the new tenant tags in the response header;
   the prelude heads every batch after the schema guard and the tag-then-rows ordering holds under a
   concurrent bump; `Rerun` and `Refresh` behave per §2.6, including a `settings` bump from a second
   instance that fails a validate batch's guard with the fresh rows in that round trip while a read
@@ -2085,7 +2220,8 @@ Testcontainers on Linux; spec 0012's fixture database, whose shared project
   row, a concurrent first write of one key is a 409 and not `Unique`, and `Override` skips every
   stamp check; `save` answers a `SettingsTag` equal to the response header's `settings` tag;
   `Region` and `Digits` round-trip through `save`, the cold load and both views; a
-  language change bumps `permissions` and switches the schema shape; a `Name` change mirrors into
+  language change bumps `permissions` and every `entity:*` name and switches the schema shape; a
+  recomposed `save` decides its grants again for the fresh user; a `Name1` change mirrors into
   the catalog after the commit and a failing mirror is logged, not surfaced; `refresh-caches` moves
   every row and both columns; `details` and `save` by a member holding no settings grant answer
   `403`; `details` holds only the categories the caller holds `Read` on, with the related rows of
@@ -2151,11 +2287,12 @@ The load-bearing decisions, where not already evident above:
    under moved permissions; settings and lists refresh on reads, where staleness is harmless, and
    re-run on validate and persist batches, where a validator must never decide under an input that
    moved (§2.6).
-6. **Shared locks on every expected tag row inside the persist transaction, update locks on the
-   rows the batch bumps** — closes the revocation race and the settings race at the cost of one
-   bounded wait for the writers of those rows and the saves queued behind a pending bump, with no
-   deadlock between two writers of one row; writers of different rows that each read the other's
-   remain a retried victim (spec 0012) (§2.5).
+6. **One lock per expected tag row, in name order and in its final mode: shared on the rows the batch
+   reads, exclusive on the rows it bumps, every tag row before a stamp row** — closes the revocation
+   race and the settings race at the cost of one bounded wait for the writers of those rows and the
+   saves queued behind a pending bump. No lock converts and every batch locks in one order, so tag rows
+   never deadlock; two batches that each write the other caller's stamp row remain a retried victim
+   (spec 0012) (§2.5).
 7. **`UPDATE`-only bump with `VersionTag.Missing`; migrator-only seed** — a self-healing insert
    would race across instances for no gain; a missing row degrades reads to uncacheable, never to
    stale, and fails a write that bumps it as a deployment defect (§2.5, §2.8).
@@ -2259,11 +2396,11 @@ The load-bearing decisions, where not already evident above:
 5. **Calendars in Core versus Locale packs (§8.2).** Alternative: `Tellma.Locale.Sa` and
    `Tellma.Locale.Et` now, referenced per distribution. Flips when Locale packs exist and carry
    enough else to justify the references.
-6. **Umm al-Qura beyond AH 1500 (§8.3).** Chosen: tabular `HijriCalendar` approximation.
+6. **Umm al-Qura outside AH 1318 to 1500 (§8.2).** Chosen: the tabular Hijri approximation.
    Alternative: reject the date with a diagnostic. Flips if a tenant reports a wrong rendered
    date rather than a refused one.
-7. **Server text always uses Latin digits (§9.2).** Chosen: the negotiated `CultureInfo` is the
-   `-u-nu-latn` clone, so a `Native` user reads Latin digits in emails and MCP. Alternative:
+7. **Server text always uses Latin digits (§9.2).** Chosen: the negotiated `CultureInfo` carries
+   Latin-digit formats, so a `Native` user reads Latin digits in emails and MCP. Alternative:
    substitute native digits after formatting. Flips if `Native` users object to Latin digits in
    server text.
 8. **`Tellma-Time-Zone` display header shipped now (§9.2; cross-cutting S15).** Alternative: the
@@ -2280,10 +2417,10 @@ The load-bearing decisions, where not already evident above:
     stands alone as the security backstop. Alternative: a bounded age per kind, which reloads
     lists the SPA would still cache under the unmoved tag. Flips if scripted writes to reference
     tables go unnoticed in production.
-12. **`UPDLOCK` on the tag rows a batch bumps and on the caller's stamp row when the batch writes
+12. **`XLOCK` on the tag rows a batch bumps, `UPDLOCK` on the caller's stamp row when the batch writes
     it, `REPEATABLEREAD` on the rest (§2.5).** Alternative: shared locks everywhere, accepting a
     deadlock-and-retry between two writers of one row (two role saves), as spec 0012 accepts for its
-    concurrency guard. Flips if the update lock's serialisation of concurrent writers of one
+    concurrency guard. Flips if the exclusive lock's serialisation of concurrent writers of one
     cacheable table shows up under load.
 13. **Explicit `SettingKeys(typeof(…))` registration (§5.3).** Alternative: manifest or reflection
     discovery. Flips when the manifest generator exists.
@@ -2318,7 +2455,7 @@ The load-bearing decisions, where not already evident above:
     pack's size or the drift between the two ICU renderers (calendar-aware dates) proves costly.
 23. **`core.CalendarMonths` ends at AH 1500 (§8.2).** Chosen: the months `UmAlQuraCalendar`
     converts exactly, so a `'uq'` result outside them is absent. Alternative: extend the table with
-    tabular `HijriCalendar` months, as formatting does beyond AH 1500 (§8.3). Flips if a tenant
+    the tabular months formatting uses outside them (§8.2). Flips if a tenant
     reports on dates before 1900-04-30 or after 2077-11-16.
 24. **Offered regions are every .NET pair, frozen in code (§7.2).** Alternative: a short market
     list per language, or the host's ICU at startup. Flips if users get lost among 104 English
@@ -2346,6 +2483,7 @@ file, so the server, the Queryex SQL and the client agree.
 | 2500-01-01 | 2492-04-19 |
 
 Leap rule: an Ethiopian year `y` has 366 days when `y % 4 == 3` (Pagume has 6 days). From March
-1900 to February 2100, New Year falls on Gregorian 11 September, or 12 September in the year before
-a Gregorian leap year. Each Gregorian century year not divisible by 400 moves it a day later:
+1900 to February 2100, New Year falls on Gregorian 11 September, or on 12 September when the Ethiopian
+year that has just ended was a leap year (1 Meskerem 2092 is 2099-09-12, although 2100 is not a
+Gregorian leap year). Each Gregorian century year not divisible by 400 moves it a day later:
 1 Meskerem 1745 is 1752-09-09 and 1 Meskerem 2492 is 2499-09-15.

@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -119,7 +117,8 @@ The document's C# records are the only code that reads or writes the document.
 - *Run* — one execution of a stored, inline or coded report.
 - *Root* — the entity a document queries, named by its `Root` column.
 - *Term* — a column, dimension, measure or attribute of the document (§3.1).
-- *Dimension* — a grouping term of a pivot or chart. *Measure* — an aggregate term.
+- *Dimension* — a grouping key: a summary's key column, or a pivot's or a chart's dimension.
+  *Measure* — an aggregate term.
 - *Attribute* — a column beside a pivot's only row dimension, with one value per member.
 - *Aggregate kinds* — summary, pivot and chart. A *grouping key* is an expression they group by.
 - *Member* — of a tenant or a role: a user (§5, §6). Of a dimension: one of its values on an axis,
@@ -132,7 +131,8 @@ The document's C# records are the only code that reads or writes the document.
   §F.14).
 - *Phantom child* — the row of a tree member that holds the facts on the member itself (§8.6).
 - *Fan-out* — a join that repeats a fact row once per match, inflating sums and counts.
-- *Content slot* — slot 1, 2 or 3 of a multilingual value: `Title`, `Title2`, `Title3` (spec 0013 §7.5).
+- *Content slot* — slot 1, 2 or 3 of a multilingual value: `Title1`, `Title2`, `Title3` (spec 0013
+  §7.5). `Title` alone is the group: the reader's slot, else slot 1.
 - *Decision* — spec 0014's answer for one securable: `Unrestricted`, `Filtered` or `Denied`.
 - *Owner* — the user a stored report belongs to. *Grantee* — the user or role a share names, or
   everyone.
@@ -151,19 +151,19 @@ The document's C# records are the only code that reads or writes the document.
 // Tellma.Core.Abstractions.Reports
 [Table("Reports", Schema = "core"), TableType, Temporal]
 [ApiResource(Segment = "reports"), Stack(Operations = Query | Details | Save | Delete | Enlist)] // Enlist: the seed steps (§13)
-[DisplayNameSource(nameof(Title))]
+[DisplayNameSource("Title")]                                        // the group (spec 0012 §2.6)
 public class Report : TopLevelEntity, IActivatable, IShareable
 {
     [NaturalKey] public string? Code { get; set; }                  // a natural key, ≤ 50; seed codes are reserved (§13)
-    [Multilingual, Searchable, Defaulted] public string Title { get; set; } // ≤ 255; empty: the default title
+    [Multilingual, Searchable, Defaulted] public string Title1 { get; set; } // ≤ 255; empty: the default title
     public string? Title2 { get; set; } public string? Title3 { get; set; }
-    [Multilingual] public string? Description { get; set; }         // ≤ 1,024
+    [Multilingual] public string? Description1 { get; set; }        // ≤ 1,024
     public string? Description2 { get; set; } public string? Description3 { get; set; }
     public string Root { get; set; }                                // an entity name: 'acme.SalesInvoiceLine'
     public ReportKind Kind { get; set; }
     [JsonColumn] public string DefinitionJson { get; set; }         // the document (§3); ≤ 256 KB
     [Derived] public int QueryexVersion { get; set; }               // the Queryex version of its expressions
-    [Derived] public int? OwnerId { get; set; }                     // IShareable (§5.1); null: a standard report
+    [ServerOwned] public int? OwnerId { get; set; }                 // IShareable (§5.1); null: a standard report
     [WriteOnce] public int? BasedOnId { get; set; }                 // IShareable; the report a "Save as" copied
     [ServerOwned] public bool IsActive { get; set; } = true;
 }
@@ -186,8 +186,8 @@ public enum ReportKind { List, Summary, Pivot, Chart }
 |---|---|---|---|
 | `Id` | `int` | no | PK; `CK_Reports_Id CHECK ([Id] > 0)` |
 | `Code` | `nvarchar(50)` | yes | `UX_Reports_Code WHERE [Code] IS NOT NULL` |
-| `Title`, `Title2`, `Title3` | `nvarchar(255)` | `Title` no | content slots (spec 0013 §7.5) |
-| `Description`, `Description2`, `Description3` | `nvarchar(1024)` | yes | |
+| `Title1`, `Title2`, `Title3` | `nvarchar(255)` | `Title1` no | content slots (spec 0013 §7.5) |
+| `Description1`, `Description2`, `Description3` | `nvarchar(1024)` | yes | |
 | `Root`; `Kind` | `varchar(128)`; `varchar(8)` | no | `IX_Reports_Root`; `List` … `Chart` |
 | `DefinitionJson`; `QueryexVersion` | `nvarchar(max)`; `int` | no | |
 | `OwnerId` | `int` | yes | `FK → core.Users`; `IX_Reports_OwnerId (OwnerId) INCLUDE (IsActive)` |
@@ -212,17 +212,18 @@ with `CK_ReportShares_Target CHECK ([UserId] IS NULL OR [RoleId] IS NULL)` and
   report by its `ModifiedAt` (§8.10).
 - **No `Export` or `Import` operation.** The routes `export` and `export/start` therefore belong to
   the report service's own actions (§12.1, spec 0015 §2.3).
+- **No `DeleteByQuery` operation,** because the service judges its deletes (§5.6; spec 0015 §2.6).
 - **`QueryexVersion`.** The service sets it after the before image loads (spec 0015 §6.2). It is
   `QueryexLanguage.Version` when any expression changed; otherwise it keeps the stored value. The
   expressions are `filter`, `having`, each term's `expr`, each `orderBy` expression and each
   parameter `default`; paths and `drillColumns` are column keys. Save's compile check (§3.4 rule
   5) runs under the version about to be stored.
-- **Default title.** `Title` is `[Defaulted]` (spec 0012 §2.2): a save may leave it empty, and
+- **Default title.** `Title1` is `[Defaulted]` (spec 0012 §2.2): a save may leave it empty, and
   `PreprocessAsync` fills it, so a quick ad-hoc report needs no name.
   - The text is `Core_Report_DefaultTitle`, "{entity} – {kind}", such as "Sales invoice lines –
     chart", where `entity` is the root's plural label. Each language pack chooses its own order and
     separator. The result is cut to 255 characters.
-  - An empty `Title` fills `Title` and every other empty configured slot, each in that slot's
+  - An empty `Title1` fills `Title1` and every other empty configured slot, each in that slot's
     tenant language, as seeds do (§13). A slot the user typed keeps its text.
   - When `Root` or `Kind` changes, a slot that still equals the before image's default is derived
     again. A validator does this after RT1, since it reads the before image (spec 0015 §6.2).
@@ -237,7 +238,9 @@ with `CK_ReportShares_Target CHECK ([UserId] IS NULL OR [RoleId] IS NULL)` and
 
 ### 2.2 Securables, operations and routes
 
-Every route is under `/{t}/api/web/reports/` and requires one securable on `core.Report`.
+Every route is under `/{t}/api/web/reports/`. Every route but the two exports requires one securable
+on `core.Report`. `export` and `export/start` are member-only at the route and authorize by source
+(§12.1), because they also export coded reports, which hold no `core.Report` grant.
 
 - **Retry classes** are spec 0016 §2.2's.
 - **Long routes.** `run`, `export` and `audience` declare `Long = true`. They take the
@@ -245,16 +248,20 @@ Every route is under `/{t}/api/web/reports/` and requires one securable on `core
   §8.3). They also take the `tellma-reports` policy (spec 0016 §8.2).
 - **Sensitive pairs.** No pair is sensitive by default. A distribution may mark `Publish` or
   `Transfer` with `MarkSensitive`.
+- **MCP.** `run`, `audience` and both export routes declare `Mcp = Hidden`, so no generic tool
+  projects them. `run` and `audience` stay hidden until `tellma_report` ships (spec 0016 §11.8),
+  with that tool's own check that it never serves a stack hidden from MCP.
 
 | Route | Kind | Securable (`core.Report` ×) |
 |---|---|---|
 | `query`, `get`, `get-by-ids` | standard; `query` takes the named filter `shared-with-me` (§5.5); `get` answers the `permissions` and `shares` extras (§5.2) | `Read` |
-| `save`; `delete`, `delete-by-query` | standard | `Save`; `Delete` |
+| `save`; `delete` | standard | `Save`; `Delete` |
 | `activate`, `deactivate` | built-in actions | `Activate` |
 | `share`, `publish`, `transfer` | `[EntityAction]` (§5.4) | `Share`, `Publish`, `Transfer` |
-| `run`, `export` | `[ApiAction]`, `Mutation = false`, `Idempotent`, `Long` (§8, §12); `export` streams `.xlsx` | `Read` |
+| `run` | `[ApiAction]`, `Mutation = false`, `Idempotent`, `Long` (§8) | `Read` |
 | `audience` | `[ApiAction]`, `Mutation = false`, `Idempotent`, `Long` (§6) | `Share` |
-| `export/start` | `[ApiAction]`, `Mutation = true`, `AllowWhenReadOnly`; `202 JobAccepted` (§12) | `Read` |
+| `export` | `[ApiAction]`, `MemberOnly`, `Mutation = false`, `Idempotent`, `Long` (§12); streams `.xlsx` | by source (§12.1) |
+| `export/start` | `[ApiAction]`, `MemberOnly`, `Mutation = true`, `AllowWhenReadOnly`; `202 JobAccepted` (§12) | by source (§12.1) |
 
 ## 3. The definition document
 
@@ -274,7 +281,7 @@ interface ReportDocument {
 interface ReportTerm {                       // a column, dimension, measure or attribute
   path?: string;                             // a column key: scalar, group anchor, navigation, image or file
   expr?: string;                             // a Queryex value expression; exactly one of path and expr
-  label?: string; label2?: string; label3?: string; // content slots 1–3, ≤ 255 each
+  label1?: string; label2?: string; label3?: string; // content slots 1–3, ≤ 255 each
   labelKey?: string;                         // a string-pack key instead of the three (seeds)
   display?: ReportDisplay;                   // §3.2; absent: the default display
   format?: ReportFormat;
@@ -288,7 +295,7 @@ interface ReportFormat {                     // the parameters of a display
 }
 interface ReportChoice {                     // one value's label under display 'enum'
   value: string | number | boolean;          // the term's value (§3.2)
-  label?: string; label2?: string; label3?: string; labelKey?: string; // as a term's labels
+  label1?: string; label2?: string; label3?: string; labelKey?: string; // as a term's labels
 }
 type ReportDisplay = 'number' | 'integer' | 'percent' | 'monthName' | 'weekdayName' | 'text' | 'enum'
   | 'date' | 'month' | 'quarter' | 'year' | 'datetime' | 'instant' | 'bool';
@@ -328,14 +335,14 @@ out so that `Disallow` refuses it:
 // every enum member carries [JsonStringEnumMemberName] with the spelling above: MonthName → "monthName", DateTime → "datetime".
 public sealed record ReportDocument(int FormatVersion, IReadOnlyList<ReportParameter>? Parameters, string? Filter,
     ReportList? List, ReportSummary? Summary, ReportPivot? Pivot, ReportChart? Chart, IReadOnlyList<string>? DrillColumns);
-public record ReportTerm(string? Path, string? Expr, string? Label, string? Label2, string? Label3, string? LabelKey,
+public record ReportTerm(string? Path, string? Expr, string? Label1, string? Label2, string? Label3, string? LabelKey,
     ReportDisplay? Display, ReportFormat? Format);
-public sealed record ReportDimension(string? Path, string? Expr, string? Label, string? Label2, string? Label3,
+public sealed record ReportDimension(string? Path, string? Expr, string? Label1, string? Label2, string? Label3,
     string? LabelKey, ReportDisplay? Display, ReportFormat? Format, ReportSortOrder? Order, bool? Expand, bool? Tree,
-    IReadOnlyList<ReportTerm>? Attributes) : ReportTerm(Path, Expr, Label, Label2, Label3, LabelKey, Display, Format);
+    IReadOnlyList<ReportTerm>? Attributes) : ReportTerm(Path, Expr, Label1, Label2, Label3, LabelKey, Display, Format);
 public sealed record ReportFormat(int? Decimals, bool? Grouping, ReportDateStyle? DateStyle,
     string? Calendar, string? Enum, IReadOnlyList<ReportChoice>? Choices);       // Calendar: 'gc', 'uq' or 'et'
-public sealed record ReportChoice(JsonElement Value, string? Label, string? Label2, string? Label3, string? LabelKey);
+public sealed record ReportChoice(JsonElement Value, string? Label1, string? Label2, string? Label3, string? LabelKey);
 public sealed record ReportOrder(int? Term, string? Expr, bool? Desc);           // exactly one of Term and Expr
 public sealed record ReportList(IReadOnlyList<ReportTerm> Columns, IReadOnlyList<ReportOrder>? OrderBy, int? Top);
 public sealed record ReportSummary(IReadOnlyList<ReportTerm> Columns, IReadOnlyList<ReportOrder>? OrderBy,
@@ -347,7 +354,7 @@ public sealed record ReportChart(ReportChartType Type, IReadOnlyList<ReportDimen
 public sealed record ReportChartOptions(ReportStack? Stack, ReportLegend? Legend, bool? Markers, bool? Labels,
     ReportPalette? Palette, double? Min, double? Max, IReadOnlyList<ReportThreshold>? Thresholds);
 public sealed record ReportThreshold(double Value, ReportTone Tone);
-public sealed record ReportParameter(string Key, string? Label, string? Label2, string? Label3, string? LabelKey,
+public sealed record ReportParameter(string Key, string? Label1, string? Label2, string? Label3, string? LabelKey,
     bool? Required, string? Default, string? Type, string? Entity, ReportDisplay? Display, ReportFormat? Format); // §4.1
 
 public enum ReportDisplay { Number, Integer, Percent, MonthName, WeekdayName, Text, Enum, Date, Month, Quarter, Year,
@@ -371,11 +378,26 @@ public enum ReportTone { Positive, Warning, Negative }
   unknown display (§3.4).
 - **Absent booleans** are false unless a comment says otherwise.
 - **Format upgrades.** A newer format upgrades old documents in the migrator, never at read time.
-- **A `path` is a column key** with spec 0029 §6.1's kinds: `value`, `text` (a group anchor),
-  `navigation`, `image`, `file`. Save rewrites an `expr` that is lexically a bare path (spec 0008
-  §4.2) as a `path`: `"expr": "Amount"` is stored as `"path": "Amount"`.
-- **Labels** fill content slots 1–3 and show in the active slot, falling back to slot 1. A term
-  with no label uses the path's slash label (spec 0029 §11.4) or the expression text.
+- **A `path` is a column key** with spec 0029 §6.1's kinds: `value`, `text` (a group anchor, such as
+  `Name`), `navigation`, `image`, `file`. A numbered slot, such as `Name1`, is a `value`.
+- **A bare-path `expr`.** Save rewrites an `expr` that is lexically a bare path (spec 0008 §4.2) as
+  a `path` only when the path is a value column and the term's meaning, type and effective display
+  and format are the same either way: `"expr": "Amount"` is stored as `"path": "Amount"`. Every
+  other bare path stays an `expr`: a navigation, a multilingual text group, an image, a file, or an
+  enum that the path would label. The rules of §3.4 judge the document as written.
+- **`path: "Name"` and `expr: "Name"` group differently.**
+  - `path: "Name"` groups by every available slot, and shows and orders by the reader's slot. Its
+    groups are the same in every language.
+  - `path: "Name1"` groups by that slot alone.
+  - `expr: "Name"`, or any expression that reads `Name`, groups by the text the reader sees, so its
+    groups may differ by language. The totals do not.
+
+  **Example —** two customers share the Arabic name "النور" and have the English names "Al Noor" and
+  "Alnour". `expr: "Customer.Name"` gives an Arabic reader one group and an English reader two;
+  `path: "Customer.Name"` gives both readers two.
+- **Labels** `label1` to `label3` fill content slots 1–3 and show in the active slot, falling back
+  to slot 1. A term with no label uses the path's slash label (spec 0029 §11.4) or the expression
+  text.
 - **Chart semantics** are spec 0034 §7's; this section fixes only the stored vocabulary. The names
   `heatmap`, `treemap` and `gauge` are reserved for later renderers and refused at save.
 
@@ -430,7 +452,7 @@ An override changes how a value renders, never the query. It must suit the term'
     order use numbers.
 
   **Example —** size bands in each language: `{ "expr": "if(Amount > 10000, 3, if(Amount > 1000,
-  2, 1))", "display": "enum", "format": { "choices": [ { "value": 1, "label": "Small", "label2":
+  2, 1))", "display": "enum", "format": { "choices": [ { "value": 1, "label1": "Small", "label2":
   "صغير" }, … ] } }`.
 
 ### 3.3 Drill-through columns
@@ -450,7 +472,9 @@ round trip: the schema and metadata are in memory, and the engine compiles witho
 - **Codes** are Core string keys. The QX codes below are engine diagnostics, reported through
   rule 5.
 
-1. **Root.** `Root` names a stack with `Query`, or a child query surface (§10): `Report.UnknownRoot`.
+1. **Root.** `Root` names a stack with `Query`, or a child query surface (§10):
+   `Report.UnknownRoot`, with an empty `pointer` (the whole document) and the argument `root`, the
+   root's name.
 2. **Kind block.** The document holds exactly the block that `Kind` names: `Report.KindMismatch`.
 3. **Counts** (`Report.TermCount`):
    - a list has 1–100 columns, and a summary 1–50 terms;
@@ -475,7 +499,9 @@ round trip: the schema and metadata are in memory, and the engine compiles witho
      reads a path outside an aggregation, or has no aggregation at all, is QX4011;
    - attributes are grouping keys whose paths start with their dimension's path
      (`Report.AttributeNotOfDimension`), allowed only when the pivot has exactly one row
-     dimension (`Report.AttributesNeedOneRow`).
+     dimension (`Report.AttributesNeedOneRow`). On a flat row dimension, an attribute's type must be
+     one that `max()` reads (§8.5 step 2): a `Guid` or a `Geography` is
+     `Report.AttributeNotOrderable` at the attribute's pointer, with the argument `type`.
 7. **`tree: true`** appears only on a navigation to a tree entity (`Report.NotATree`).
 8. **`having` and `top`.** `having` appears only on a summary, pivot or chart
    (`Report.HavingNotAllowed`). `top` is 1–10,000 on a list and 1–1,000 on a summary or
@@ -511,12 +537,12 @@ store it as report 42.
 
 ```json
 { "formatVersion": 1,
-  "parameters": [ { "key": "From", "label": "From", "label2": "من", "required": true, "default": "startOfYear(today())" },
-                  { "key": "To", "label": "To", "label2": "إلى", "type": "Date" } ],
+  "parameters": [ { "key": "From", "label1": "From", "label2": "من", "required": true, "default": "startOfYear(today())" },
+                  { "key": "To", "label1": "To", "label2": "إلى", "type": "Date" } ],
   "filter": "Invoice.PostingDate >= @From and Invoice.PostingDate <= @To",
   "summary": { "columns": [ { "path": "Invoice.Customer" },
-                            { "expr": "sum(Amount)", "label": "Sales", "label2": "المبيعات" },
-                            { "expr": "count()", "label": "Lines", "label2": "البنود" } ],
+                            { "expr": "sum(Amount)", "label1": "Sales", "label2": "المبيعات" },
+                            { "expr": "count()", "label1": "Lines", "label2": "البنود" } ],
                "orderBy": [ { "term": 1, "desc": true } ], "having": "sum(Amount) > 0", "top": 50, "totals": true },
   "drillColumns": [ "Invoice.SerialNumber", "Invoice.PostingDate", "Center", "Amount" ] }
 ```
@@ -554,7 +580,7 @@ them too.
 ```ts
 interface ReportParameter {
   key: string;                               // ^[A-Za-z][A-Za-z0-9_]{0,63}$; matched ignoring case, as Queryex does
-  label?: string; label2?: string; label3?: string; labelKey?: string; // default label: the key
+  label1?: string; label2?: string; label3?: string; labelKey?: string; // default label: the key
   required?: boolean;
   default?: string;                          // a Queryex value expression with no path and no parameter (§4.3)
   type?: 'Numeric' | 'String' | 'Bool' | 'Date' | 'DateTime' | 'DateTimeOffset' | 'Guid'; // stored after save (§4.2)
@@ -613,10 +639,12 @@ before the report itself.
 | The request carries | Optional parameter | Required parameter |
 |---|---|---|
 | a value | that value | that value |
-| `null` | omitted | `422 Report.ArgumentRequired` at `arguments.<Key>` |
+| `null` | omitted | `422 Report.ArgumentRequired` at `arguments.<key>` |
 | nothing, a default exists | the default | the default |
 | nothing, no default | omitted | `422 Report.ArgumentRequired` |
 
+- **Error paths** write the key in camelCase, like every validation path: `arguments.asOf` for the
+  parameter `AsOf`. The error's `key` argument carries the declared spelling, `AsOf`.
 - **Values** use the platform scalar encoding of the declared type (spec 0016 §3.2): for example
   `"2026-10-01"` for a `Date`, and `"5000"` for a `Numeric`, which travels as a `decimal`. A
   `Numeric` argument may also arrive as a JSON number. Either way, its echo is the string (§9).
@@ -678,7 +706,7 @@ distribution's own entity. Coded reports never take part (§11).
 // Tellma.Core.Abstractions.Sharing
 public interface IShareable                                 // on a TopLevelEntity
 {
-    int? OwnerId { get; set; }                              // [Derived]; null: a standard row
+    int? OwnerId { get; set; }                              // [ServerOwned]; null: a standard row
     int? BasedOnId { get; set; }                            // [WriteOnce]
 }
 public interface IShareRow                                  // on the share entity beside it, an Entity<int>
@@ -697,7 +725,8 @@ public abstract class ShareableService<TEntity, TShare> : EntityService<TEntity,
 // FeatureContribution extension over a ShareableContributionItem, which Tellma.Core realises. Registers the
 // criteria (§5.3), IShareCommands (§5.4), the shares extra (§5.2), the named filter shared-with-me (§5.5),
 // the audience source (§6) and the notification type (§7), and runs the startup checks below.
-public static FeatureContribution Shareable<TEntity, TShare>(this FeatureContribution contribution, string notificationType)
+public static FeatureContribution Shareable<TEntity, TShare>(this FeatureContribution contribution, string notificationType,
+    string notificationCategory = "reports")
     where TEntity : TopLevelEntity, IShareable where TShare : Entity<int>, IShareRow;
 
 public sealed class SharingOptions { public int MaxAudienceMembers { get; init; } = 2000; } // Tellma:Sharing (§14)
@@ -706,6 +735,9 @@ public sealed class SharingOptions { public int MaxAudienceMembers { get; init; 
 - **Startup checks.** `TShare` has exactly one foreign-key navigation to `TEntity`, and it is
   neither a stack nor a child collection. The entity's service derives from
   `ShareableService<TEntity, TShare>`.
+- **Notification category.** `notificationCategory` groups the share notice in the user's
+  notification settings. It follows spec 0021 §2.3's category grammar, and its label is the resource
+  `NotificationCategory_<category>`, declared by the package that first uses the category.
 - **Owner.** A new row takes the caller's user id, or null in a system scope (§13). An existing row
   keeps its before image's value. Only `transfer` writes a new owner.
 - **Shares are not part of the row.** A save neither reads nor writes them, so a details payload
@@ -858,8 +890,8 @@ filter:
 
 - **Delete removes the report for everyone,** shares included, after the host's plain
   confirmation (spec 0034 §10.3). Deactivation is the soft path. `ShareableService` deletes the
-  share rows ahead of the row itself, as a persist participant (spec 0015 §13.1), for `delete`
-  and `delete-by-query` alike.
+  share rows ahead of the row itself, as a persist participant (spec 0015 §13.1). There is no
+  `delete-by-query`, because the widget check below judges every delete.
 - **Save as** is a client create with `BasedOnId`. No share is copied.
 - **A dashboard widget blocks the delete.** `FK_DashboardWidgets_ReportId` is `NO ACTION`
   (spec 0035 §3.1). Before the persist, the service calls
@@ -909,7 +941,7 @@ resolver is generic over shareables; dashboards call it too (spec 0035 §7.1).
 ### 6.1 Contract
 
 ```csharp
-[ApiAction("audience", Action = "Share", Mutation = false, Idempotent = true, Long = true)]
+[ApiAction("audience", Action = "Share", Mutation = false, Idempotent = true, Long = true, Mcp = McpExposure.Hidden)]
 public Task<ShareAudience> AudienceAsync(IdRequest request);
 
 // Tellma.Core.Abstractions.Sharing
@@ -919,6 +951,7 @@ public sealed record AudienceQuery(string Resource, int Id,
     string? ThroughResource, IReadOnlyList<int>? ThroughIds); // rows whose audience also sees this one
 public sealed record ShareAudience(
     int Total, bool Capped,                                 // distinct audience users; Members cut at MaxAudienceMembers
+    IReadOnlyList<SecurableRef> Data,                       // the query's Data, in order; every CannotRead below indexes it
     IReadOnlyList<int> CannotRead,                          // parallel to Data: distinct audience users who lack it, exact
     IReadOnlyList<AudienceMember>? Members,                 // null unless the caller holds core.Role × Read; by display name
     IReadOnlyList<AudienceGrant> Grants,                    // one row per grant, for the share dialog
@@ -928,7 +961,8 @@ public sealed record AudienceMember(int UserId, AudienceAccess Access, IReadOnly
 public sealed record AudienceReason(AudienceReasonKind Kind, AudienceAccess Access, int? RoleId, int? SharedById,
     DateTimeOffset? SharedAt, int? PermissionId, bool Filtered, int? ThroughId); // ids that fit Kind; Filtered: the permission has a filter
 public sealed record AudienceGrant(AudienceReasonKind Kind, int? UserId, int? RoleId, int? PermissionId, int? ThroughId,
-    AudienceAccess Access, int Members, IReadOnlyList<int> CannotRead); // CannotRead: parallel to Data
+    AudienceAccess Access, int Members, IReadOnlyList<int> CannotRead, // CannotRead: parallel to Data
+    bool DependsOnViewer);                                  // the grant's filter reads the current user: it adds to no count (§6.2)
 public enum AudienceReasonKind { Owner, UserShare, RoleShare, Everyone, Permission, Through }
 public enum AudienceAccess { View, Edit, Owner }
 ```
@@ -936,6 +970,10 @@ public enum AudienceAccess { View, Edit, Owner }
 - **The report service's query** is `("core.Report", id, [(Root, Read)], "core.Dashboard",
   DashboardsUsing([id]))`, with up to 20 dashboards. A dashboard passes its tiles' distinct data
   securables instead (spec 0035 §7.1).
+- **Naming the counts.** A reader names each `CannotRead` count by its securable in `Data`: a
+  report's source, or a dashboard's tiles.
+- **`DependsOnViewer`** on a `Through` grant means that some grant of the row seen through depends
+  on the viewer.
 
 ### 6.2 Resolution
 
@@ -946,7 +984,8 @@ counts wherever §5.3's criterion admits it.
 
 1. **Authorize.** The row loads under the caller's `Share` decision; an invisible row is 404.
    Without `core.Role × Read`, `Members` is null and the answer carries only grants and counts.
-2. **Grants,** all in one Read round trip:
+2. **Grants,** in one Read round trip, or two when a matched permission carries a filter that must
+   be compiled:
    - the owner and each user grant: the user, when an audience user. A grant of a deactivated user
      stays in `Grants` with `Members: 0`;
    - each role grant: the active role's members. For a public role, every audience user;
@@ -955,17 +994,20 @@ counts wherever §5.3's criterion admits it.
      any action on `Resource` or on `*` (spec 0014 §5.2), since a grant of any action on a resource
      matches its `Read`. Its holders are selected in this round trip: the role's current members
      (`AccessFilters.CurrentMembershipSql`, spec 0014 §5.1), or every audience user for a public
-     role. A filtered permission counts only when the row satisfies it: one count of `Id = @id and
-     (<filter>)` per distinct filter text, under that filter's own Queryex version. The shareable's
-     own criterion (§5.3) is not a permission grant; the owner and share bullets above cover it.
+     role. A filtered permission counts only when the row satisfies it: one count of
+     `Id = @id and (<filter>)` per distinct filter text, under that filter's own Queryex version. A
+     filter that calls `me()` is never evaluated: one evaluation would answer for the caller alone,
+     and none is run per member. Its grant is listed with `DependsOnViewer = true` and `Members` 0,
+     and adds to no total, member or `CannotRead` count. The shareable's own criterion (§5.3) is not
+     a permission grant; the owner and share bullets above cover it.
    - **Data readers.** The same round trip marks, per audience user and per `Data` securable,
      whether they can read it. A user can when they hold a stored permission, with any action, on
      the securable's resource, on `*` or on an owner up its chain (spec 0014 §5.5), through a role
-     they belong to or a public role. A bespoke criterion with the action `Read` or `*` for that
-     resource or an owner up its chain counts for every user: the test runs once per securable, and
-     when it passes, no user lacks it. Filters are not evaluated, so the count warns about members
-     who would be refused, never about members who see few rows.
-3. **Through.** `ThroughIds`' grants resolve as in step 2, in one more round trip, and add the
+     they belong to or a public role. A bespoke criterion for that resource or an owner up its
+     chain, with the action `Read`, `*` or the data securable's own, counts for every user: the test
+     runs once per securable, and when it passes, no user lacks it. Filters are not evaluated, so
+     the count warns about members who would be refused, never about members who see few rows.
+3. **Through.** `ThroughIds`' grants resolve as in step 2, within its first round trip, and add the
    reason `Through` with the row's id. Nothing deeper is followed.
 4. **Merge.** Each user becomes one member with every reason and its `CannotRead` indexes.
    `Access` is the highest: `Owner` > `Edit` > `View`, where `Edit` comes from an `Edit` grant or
@@ -985,13 +1027,14 @@ Sales invoice lines."
 ## 7. The `core.report.shared` notification
 
 A newly added user grant raises the shareable's notification type for the grantee, and removing the
-grant withdraws it; for reports the type is `core.report.shared`. Role grants, the Everyone grant
-and access changes raise nothing. Spec 0021 §2.3 owns the catalogue row; this section states what
-`ShareCommands` sends.
+grant withdraws it; for reports the type is `core.report.shared`. The type takes the shareable's
+notification category (§5.1): `reports`, unless the registration names another. Role grants, the
+Everyone grant and access changes raise nothing. Spec 0021 §2.3 owns the catalogue row; this section
+states what `ShareCommands` sends.
 
 - **One request per raise.** `title` is `LocalizedText.Names(row, "Title")` and `actorName` is
   `LocalizedText.Names(sharer)` (spec 0021 §2.4), so each grantee reads them in their own content
-  slot. The sharer's `core.User` row (`Name`, `Name2`, `Name3`) loads through `context.Loader`
+  slot. The sharer's `core.User` row (`Name1`, `Name2`, `Name3`) loads through `context.Loader`
   beside the existing grants. `ActorUserId` is the sharer.
 - **Dedup.** `DedupKey = '<resource>:<id>'`, such as `'core.Report:42'`, with
   `OnDuplicate = Replace`; removing the grant appends `WithdrawRequest('<resource>:<id>', [userId])`.
@@ -1007,7 +1050,7 @@ constant statement runs first (§4.3). Coded reports run through their own actio
 ### 8.1 Contract
 
 ```csharp
-[ApiAction("run", Action = "Read", Mutation = false, Idempotent = true, Long = true)]
+[ApiAction("run", Action = "Read", Mutation = false, Idempotent = true, Long = true, Mcp = McpExposure.Hidden)]
 public Task<ReportResult> RunAsync(ReportRunRequest request);
 
 public sealed record ReportRunRequest(
@@ -1110,9 +1153,9 @@ A navigation expands through `IDisplayNames.Columns(entity, shape, navigationPat
 
 | Term | List: select items | Aggregate kinds: grouping key | Aggregate kinds: label items |
 |---|---|---|---|
-| value path `Amount`, `Invoice.PostingDate` | the path | the path | — |
-| text path `Name` (a group anchor) | `Name`, `Name2` (admitted slots) | every admitted slot | — |
-| navigation `Invoice.Customer` | its `Id` and display-name columns | `Invoice.Customer.Id` | `max(Invoice.Customer.Name)`, `max(Invoice.Customer.Name2)` |
+| value path `Amount`, `Invoice.PostingDate`, a slot `Name1` | the path | the path | — |
+| text path `Name` (a group anchor) | `Name1`, `Name2` (admitted slots) | every admitted slot | — |
+| navigation `Invoice.Customer` | its `Id` and display-name columns | `Invoice.Customer.Id` | `max(Invoice.Customer.Name1)`, `max(Invoice.Customer.Name2)` |
 | image `Image`, file `File` | `ImageId`, `Image.Variants`; `FileId`, `File.FileName` | refused (§3.4 rule 4) | — |
 | `expr` | the expression | the expression: a key, or a measure as written | — |
 
@@ -1122,10 +1165,16 @@ A navigation expands through `IDisplayNames.Columns(entity, shape, navigationPat
   (§9.2). A child root adds its owner's key through the owner navigation, such as `Invoice.Id`. A
   grandchild root adds its parent's key and its top-level owner's key.
 - **Ordering.** `{ term: i }` orders a value by its path, and a text term by its active slot
-  (`coalesce(Name2, Name)` at slot 2). A navigation orders by prefix, then by name in the active
+  (`coalesce(Name2, Name1)` at slot 2). A navigation orders by prefix, then by name in the active
   slot; in aggregate kinds, over its label items. The active slot is the request language's (spec
-  0013 §9.2). Without `orderBy`, a list uses the root's `DefaultOrderBy` and a summary its first
-  grouping key.
+  0013 §9.2). Without `orderBy`:
+  - a list uses the root's `DefaultOrderBy`;
+  - a summary sorts by its first grouping key as `{ term: i }` orders it, that is by its displayed
+    value in the reader's language. With no grouping key, it sorts by its first measure.
+
+  Every grouping key that is not already in a summary's ordering is appended as a tie-breaker, so
+  rows with equal displayed values keep one order across pages. **Example —** §3.5's summary without
+  its `orderBy` lists the customers by name, in Arabic for an Arabic reader, never by `Id`.
 - **Top and paging.** A page is `Skip`/`Take` within `top`: the take is `min(Take, top − Skip)`,
   and `count` is capped at `top`. **Example —** with `top: 50`, `Skip` 40 and `Take` 20, the page
   holds rows 41–50.
@@ -1165,17 +1214,22 @@ statement per tree dimension runs in the same batch.
      ancestors. `tree: false` groups the same way and renders flat;
    - `quarter(Invoice.PostingDate)` for a value or an expression;
    - every admitted slot for a text term (§8.4).
-2. **Labels.** A flat navigation's label items and attributes read as `max(...)` (§8.4). A tree
-   dimension's labels and attributes come from its member statement (step 5).
+2. **Labels.** A flat navigation's label items and attributes read as `max(...)` (§8.4). An
+   attribute of an unordered type, which `max()` cannot read, is therefore refused at save (§3.4
+   rule 6); the compiler never adds a grouping key for it. A tree dimension's labels and attributes
+   come from its member statement (step 5), so there an attribute of any type is allowed.
 3. **Measures.** The document's measures go to `QuerySpec.Measures` (spec 0010 §F.14), never to
    `Select`. The engine appends their partial columns, with each shared partial once.
 4. **Having** is a plain SQL `HAVING` on the leaf rows. A failing leaf row never leaves SQL.
 5. **Member statements.** One per tree dimension, over the tree entity, with no row filter. Trees
    are master data, so it holds thousands of rows at most.
    - **Columns.** `Id` and `ParentId` are structural keys, read without a traversal check. The
-     display columns and `Code` are the tree entity's related projection (spec 0012 §2.5), which
-     any viewer may read through a navigation (spec 0014 §5.3). Attribute paths, made relative to
-     the tree (`Center.Code` → `Code`), pass the traversal rule like every other path (§8.2).
+     display-name columns are in the tree entity's related projection (spec 0012 §2.5), which any
+     viewer may read through a navigation (spec 0014 §5.3). An attribute path is read relative to
+     the tree (`Center.Code` → `Code`), but checked as a navigation into the tree entity, its first
+     segment included, under the viewer's own `Read` on that entity (§8.2). It never gains the
+     exemption a child root has for its owner, so a path past the related projection is refused with
+     `restricted-path`.
    - **Rows.** The ancestors of a leaf row's node show their display columns even when the
      viewer's own `Read` filter on the tree entity would hide them, as a navigation's joined rows
      do (spec 0014 §5.3). The builder drops every node that is neither a leaf row's node nor an
@@ -1191,7 +1245,7 @@ Measures  = sum(Amount), count()
 Aggregate = true, OrderBy = Center.Id, Take = MaxPivotRows + 1
 Filter    = year(Invoice.PostingDate) = @Year  and  <the root decision's filter>
 
-Members of Center: Root = gl.Center, Select = Id, ParentId, Name, Name2, Code
+Members of Center: Root = gl.Center, Select = Id, ParentId, Name1, Name2, Code    -- Code: the attribute Center.Code
 ```
 
 ### 8.6 The rollup
@@ -1259,7 +1313,7 @@ and Jeddah (12) have the rest.
 
 | Leaf row | `sum(Amount)` | `sum(Amount, …'Corporate')` | `count(Amount)` |
 |---|---|---|---|
-| 10 | 2,000.0000 | 500.0000 | 1 |
+| 10 | 2,000.0000 | 500.0000 | 2 |
 | 11 | 30,000.0000 | 9,000.0000 | 4 |
 | 12 | 20,000.0000 | 4,000.0000 | 2 |
 
@@ -1268,12 +1322,13 @@ truncated as SQL Server truncates:
 
 | Row | Sales | Corporate share | Average line |
 |---|---|---|---|
-| Head office | 52,000.0000 | 13,500 / 52,000 = 0.259615 | 52,000 / 7 = 7,428.571428 |
-| — Head office (direct) | 2,000.0000 | 0.250000 | 2,000.000000 |
+| Head office | 52,000.0000 | 13,500 / 52,000 = 0.259615 | 52,000 / 8 = 6,500.000000 |
+| — Head office (direct) | 2,000.0000 | 0.250000 | 1,000.000000 |
 | — Riyadh | 30,000.0000 | 0.300000 | 7,500.000000 |
 | — Jeddah | 20,000.0000 | 0.200000 | 10,000.000000 |
 
-Averaging the children's shares would give 0.25, and averaging their averages would give 6,500.
+Averaging the children's shares would give 0.25, and averaging their averages would give
+6,166.67.
 With `having: "sum(Amount) >= 5000"`, leaf row 10 fails in SQL. Head office then has no phantom
 child, and both Head office and the total show 50,000.
 
@@ -1302,10 +1357,14 @@ the others are fixed, or owned by the spec cited.
 | pivot row members, column members, cells | `MaxPivotRowMembers` 20,000, `MaxPivotColumnMembers` 2,000, `MaxPivotCells` 500,000 | 413 `Report.TooManyCells` |
 | pivot cell partials | `MaxPivotCellPartials` 5,000,000: cells × partials, the cell cap with 10 partials | 413 `Report.TooManyCells` |
 | summary totals | the first page, when it holds every row (§8.4) | the totals row is omitted |
-| `ReportLimits` (a `QueryexLimits` profile) | `MaxListItems` 512, `MaxJoins` 64, `MaxParameters` 1,024, `MaxTypedNodes` 8,192; the rest `Default` | diagnostics |
+| `ReportLimits` (a `QueryexLimits` profile) | `MaxListItems` 512, `MaxJoins` 64, `MaxParameters` 1,024, `MaxTypedNodes` 8,192, `MaxInputLength` 65,536 characters, `MaxTokens` 16,384; the rest `Default` | diagnostics |
 | command timeout | `CommandTimeout` 120 s | as any timeout (spec 0016 §7.1) |
 | concurrent runs per user | two lanes: interactive 4, queue 8; batch 6, queue 24 (spec 0016 §8.2) | 429 |
 
+- **Long clauses.** `MaxInputLength` and `MaxTokens` allow 128 characters and 32 tokens for each of
+  the 512 list items. They are independent of the column limit, so a report within its column limit
+  can still exceed them. The failure is `Report.InvalidExpression` with the engine code QX5001 or
+  QX5002, at the pointer of the item that crosses the ceiling.
 - **How a 413 travels.** Every refusal above throws `LimitExceededException` (spec 0015 §14.1):
   `413 limit-exceeded` whose `arguments.limit` names the limit, `MaxTake`, `Report.TooManyRows`,
   `Report.TooManyPoints`, `Report.TooManyCells` or `Report.ExportTooWide` (§12.3). Clients match
@@ -1339,8 +1398,9 @@ holds a viewer's part, so one entry serves every viewer of a report.
     parsed `ReportDocument` re-serialised with `TellmaJson.Options` (spec 0016 §3.1). Whitespace
     and member order therefore never split the cache, and a card that runs on every record open is
     planned once. It is still validated on every call (§8.3);
-  - every source: the tenant's `MultilingualShape` and the request's `ContentLanguageIndex`
-    (spec 0013 §7.4, §9.2), which choose the admitted slots and the active slot (§8.4).
+  - every source: the tenant's `MultilingualShape` and the request's `ContentLanguageIndex` (spec
+    0013 §7.4, §9.2), which choose the admitted slots, the active slot (§8.4) and the slot that a
+    localized field in an expression, such as `Name`, reads (spec 0010 §F.24).
 - **No invalidation.** A save, or a settings change that adds a language, changes the key; the old
   entry ages out of the LRU.
 - **Queryex's own caches** key on text and options (spec 0008 §16, spec 0010 §F.0). Step 5's
@@ -1391,8 +1451,11 @@ The failure comes from either side:
 - **Captions.** A navigation or text member's caption is its display text in the request's content
   slot. A phantom's caption is its node's. A value or expression member's caption is its value as
   text in spec 0016 §3.2's encoding (`"3"`, `"2026-03-01"`). `null` stands only for (None).
-- **Several failures.** The answer names the first failing cell in member order (§9.3), so it is
-  deterministic.
+- **Several failures.** Cells are evaluated in (row, column) order, so the answer names the first
+  failing cell in member order (§9.3) and is deterministic.
+- **An overflow in a sum.** A cell whose sum overflows while loading or folding is marked, together
+  with every cell that folds it in. A marked cell fails as `overflow` before its own measures are
+  evaluated, with the pointer `/pivot/measures`, since the sum may serve several measures.
 
 **Example —** if Jeddah's lines sum to zero, §8.6's corporate share fails with `pointer`
 `/pivot/measures/1`, `reason` `divide-by-zero`, `row` `["Jeddah"]` and `column` `[]`. With rows
@@ -1424,6 +1487,7 @@ public sealed record ReportResult(
     ReportCube? Cube,                                    // Pivot
     ReportChartLayout? Chart,                            // Chart: the document's type and options
     ReportDrill? Drill,                                  // Summary, Pivot, Chart; null otherwise
+    bool Localized,                                      // an expression of the report read a localized field, such as Name
     DateTimeOffset ExecutedAt);                          // the request's Now
 public sealed record ReportArgumentValue(string Key, JsonElement? Value, ReportArgumentSource Source);
 public enum ReportArgumentSource { Supplied, Default, Omitted }
@@ -1433,14 +1497,23 @@ public sealed record ReportColumn(
     ReportColumnRole Role,                               // Column, Dimension, Attribute, Measure
     ReportColumnKind Kind,                               // Value, Text, Navigation, Image, File, Expression
     QueryexType Type, int? Scale,                        // Scale: a Numeric term's; a pivot measure's from MeasureEvaluator.ResultTypes
-    string? Label, string? Label2, string? Label3, string? LabelKey, // as stored; all null: derive from Path, else Expression
+    string? Label1, string? Label2, string? Label3, string? LabelKey, // as stored; all null: derive from Path, else Expression
     string? Path,                                        // the column key, for derived labels and drill conditions
     string? Expression,                                  // an expr term's text as stored: the header when nothing else names it
     string? Entity,                                      // a navigation's target: 'acme.Customer'
     ReportDisplay? Display, ReportFormat? Format,        // effective: stated, else the default display (§3.2)
     string? BlobKind,                                    // Image and File: the blob kind its ids belong to (spec 0017)
-    int? Dimension, int? Axis, bool? Expand);            // pivot: the dimension, 0 rows or 1 columns, expanded when opened
+    int? Dimension, int? Axis, bool? Expand);            // pivot: the dimension's index on its axis, from 0; 0 rows or 1 columns; expanded when opened
 ```
+
+**Roles.** `Dimension` marks a summary's grouping keys and the dimensions of a pivot or a chart,
+`Measure` an aggregate, `Attribute` a pivot row's attribute, and `Column` a list's column, in no
+other kind. Only a list result's navigation cells are links.
+
+**`Localized`** tells the client that the numbers or groups depend on the reader's language, so a
+language switch must run the report again (spec 0034 §3.2). It is true when an expression of the
+document read a localized field (spec 0010 §F.24); a `path` such as `Name`, whose slots all travel
+in the result, never sets it.
 
 `BlobKind` comes from the `[BlobReference]` at the column's path, or from a coded table's
 `ReportColumnSpec` (§11.3). The client builds an image's URL from it.
@@ -1498,12 +1571,12 @@ public sealed record ReportCube(
     IReadOnlyList<CubeLevel> RowLevels, IReadOnlyList<CubeLevel> ColumnLevels,
     IReadOnlyList<CubeMember> RowMembers, IReadOnlyList<CubeMember> ColumnMembers,
     IReadOnlyList<CubeCell> Cells);                      // sparse: absent means no surviving facts
-public sealed record CubeLevel(int Dimension, int Level); // the levels present in the data; Level: 1… in a tree dimension, 0 in a flat one
+public sealed record CubeLevel(int Dimension, int Level); // the levels present in the data (below)
 public sealed record CubeMember(
     int Id, int? Parent, int Depth,                      // Depth 0: the axis total; 1: the first level
     CubeMemberKind Kind, int Dimension, int Level,
     JsonElement? Key,                                    // the id or the value; null for (None)
-    JsonElement? Display,                                // a navigation's or text term's display row: { id, name, name2 }
+    JsonElement? Display,                                // a navigation's or text term's display row: { id, name1, name2 }
     IReadOnlyList<JsonElement?>? Attributes);            // parallel to the dimension's attributes
 public enum CubeMemberKind { Member, Phantom, None, Total }
 public sealed record CubeCell(int Row, int Column, IReadOnlyList<JsonElement?> Values); // wire: [row, column, v0, v1, …]
@@ -1512,6 +1585,9 @@ public sealed record CubeCell(int Row, int Column, IReadOnlyList<JsonElement?> V
 - **One tree per axis.** `Parent` links a member to the member one level up. The next dimension's
   members hang under each deepest member of the previous one: a node with no children, or a
   phantom child.
+- **Dimensions and levels.** `Dimension` counts from 0 on its own axis, so (axis, `Dimension`) names
+  a dimension, as `ReportColumn` does. `Level` is 1 and up in a tree dimension: a phantom's is its
+  node's plus 1, and a tree's "(None)" is 1. It is 0 for a flat dimension's members and for `Total`.
 - **Which members exist.** §8.6 decides, over the surviving leaf rows. The axis also has the
   `Total` member (id 0, depth 0) when it has totals or no dimension.
 - **Values.** Each cell holds its measures, evaluated over the cell's combined partials (§8.6), in
@@ -1551,7 +1627,7 @@ measure, written through spec 0029 §8.2's `tmQx` (`raw` for the bound text):
 | tree member with children in the cube | `descendantOf(Center.Id, 10)`: the member and its subtree |
 | tree member without children in the cube; a phantom; (None) | `CenterId = 11`; `CenterId = 10`; `CenterId = null` |
 | value member | `Region = 'East'`; a date `Invoice.PostingDate = cast('2026-03-01', 'date')` |
-| text member | every slot it grouped by: `Name = 'Jeddah' and Name2 = 'جدة'` (`= null` for an empty slot) |
+| text member | every slot it grouped by: `Name1 = 'Jeddah' and Name2 = 'جدة'` (`= null` for an empty slot) |
 | expression member | `(<Terms[i]>) = <literal>`, such as `(quarter(Invoice.PostingDate)) = 3` |
 | `Total` | none |
 | the clicked measure (a pivot cell, a chart point) | `(<Terms[i]>)` when it has a condition |
@@ -1621,7 +1697,9 @@ renders a `component` that fetches its own data, has no report action and regist
 
 ```csharp
 // Tellma.Distro.Acme — the server side of Acme's credit exposure report (spec 0018 §1.4):
-// per customer, the credit limit, open invoices posted on or before AsOf, the headroom and an over-limit flag
+// per customer, the credit limit, open invoices posted on or before AsOf, the headroom and an over-limit flag.
+// MinimumUtilizationPercent adds a having: only customers with a positive credit limit whose open amount × 100 is at
+// least the limit × the percentage. Omitted, every customer is listed.
 [ApiRoute("acme-reports")]
 public sealed class AcmeReports(IGuardedBatchRunner runner, IReportResults results)
 {
@@ -1632,7 +1710,8 @@ public sealed class AcmeReports(IGuardedBatchRunner runner, IReportResults resul
 }
 public sealed record CreditExposureArguments(                   // positional: parameter order = constructor order
     [property: ReportParameter(required: true, hasDefault: true)] DateOnly? AsOf,   // the method applies AsOf ?? today
-    [property: ReportParameter(required: false, hasDefault: false, Entity = "acme.Customer")] int? Customer);
+    [property: ReportParameter(required: false, hasDefault: false, Entity = "acme.Customer")] int? Customer,
+    [property: ReportParameter(required: false, hasDefault: false)] decimal? MinimumUtilizationPercent);
 // composition: contribution.ApiService<AcmeReports>() registers acme.CreditExposureReport × Read (spec 0014 §4.2)
 
 // a hatch report, registered with its securable and its optional export action
@@ -1750,8 +1829,9 @@ check refuses:
 
 - **Required parameters.** A missing `required` parameter without `hasDefault` answers
   `422 Report.ArgumentRequired` before the method runs. Its path is the member's camelCase name on
-  the report's own route, whose body is the arguments record (`asOf`), and `arguments.<Key>` on
-  `reports/export` (`arguments.AsOf`).
+  the report's own route, whose body is the arguments record (`asOf`), and `arguments.<key>` in
+  camelCase on `reports/export` (`arguments.asOf`). The error's `key` argument is the declared key,
+  `AsOf`.
 - **Undeclared defaults.** An echo with source `Default` for a parameter declared without
   `hasDefault` logs `ReportEvents.DefaultUndeclared` (warning).
 - **Telemetry.** It emits `tellma.reports.run.duration` with `source` `coded`, and the activity tag
@@ -1821,9 +1901,9 @@ Markdown for the MCP report tool, which waits for its own spec.
 ### 12.1 Routes
 
 ```csharp
-[ApiAction("export", Action = "Read", Mutation = false, Idempotent = true, Long = true)] // an .xlsx stream
+[ApiAction("export", MemberOnly = true, Mutation = false, Idempotent = true, Long = true, Mcp = McpExposure.Hidden)] // an .xlsx stream
 public Task<ExportOutcome> ExportAsync(ReportExportRequest request);
-[ApiAction("export/start", Action = "Read", Mutation = true, Idempotent = false, AllowWhenReadOnly = true)] // 202 JobAccepted
+[ApiAction("export/start", MemberOnly = true, Mutation = true, Idempotent = false, AllowWhenReadOnly = true, Mcp = McpExposure.Hidden)] // 202 JobAccepted
 public Task<JobAccepted> StartExportAsync(ReportExportRequest request);
 
 public sealed record ReportExportRequest(
@@ -1832,22 +1912,32 @@ public sealed record ReportExportRequest(
     IReadOnlyDictionary<string, JsonElement>? Arguments, int? DashboardId = null);
 ```
 
+- **Authorization by source.** The routes admit any member; the source then decides, on both routes:
+
+  | Source | Requires |
+  |---|---|
+  | stored or inline | `core.Report` × `Read`, and the data permissions of §8.2 |
+  | a coded key | that report's own securable, and its data permissions; no `core.Report` grant |
+  | a coded key with a custom export | the export action's declared securable |
+
 - **Stored and inline reports** load as `run` loads them (§8.2), the dashboard read-through
   included, and read through `IReportEngine.PagesAsync` (§8.1).
-- **Coded reports.** `Key` resolves through `ICodedReportRegistry`; an unknown key is
-  `400 bad-request`. The descriptor's `Export` decides the rest:
+- **Coded reports.** `Key` resolves through `ICodedReportRegistry` before any permission check; an
+  unknown key is `400 bad-request` for every caller. The client offers Export for a coded report
+  whenever its descriptor has an export, so the two agree. The descriptor's `Export` decides the
+  rest:
   - `Platform`: the export invokes the report action through `IApiActionInvoker`, with `Arguments`
     deserialized into the action's arguments record under `TellmaJson.Options` (spec 0016 §3.1),
     keys matched ignoring case (§4.4) and an absent key leaving the member null, under the action's
     own securable, synchronously or in the background as below.
   - `Custom`: `export` invokes the export action with the same record and streams its
     `ExportOutcome`.
-    Custom exports are synchronous: their `413` names no `export/start`, and `export/start`
+    Custom exports are synchronous: their `413` carries no `arguments.remedy`, and `export/start`
     refuses such a key with `400 bad-request`.
   - `None`: both routes refuse with `400 bad-request`, and the client offers no Export.
 - **Synchronous export.** `export` handles a list or summary of at most `MaxSynchronousExportRows`
   rows. A pivot or a chart always fits, because §8.8 already bounds it. Above the limit, `export`
-  answers `413 Excel.Export.RowLimitExceeded`, naming `export/start`.
+  answers `413 Excel.Export.RowLimitExceeded`, whose `arguments.remedy` is `export/start`.
 - **Background export.** `export/start` enqueues `core.export` with `ReportExportJobArguments`,
   whose `Resource` is `core.Report` for every report, coded ones included, and the label
   `Core_Job_ExportReport { title }` (spec 0019 §12.2). The handler re-runs the report as
@@ -1900,7 +1990,7 @@ The layout owns every rule about what a sheet holds; the writers only encode cel
   column member and measure. Members follow the screen's order (spec 0034 §6.2): an expanded
   member's children, then its subtotal column. The "Total" column comes last.
 - **Headers.** One header row per column level, plus a row of measure names when there are two or
-  more measures. No cells are merged.
+  more measures or no column level. No cells are merged.
 - **Size.** Beyond 16,384 columns or 1,048,576 rows, export fails with `413 Report.ExportTooWide`.
 
 **Flat,** for Markdown, has one row per cube cell, so a reader never joins members to cells:
@@ -2013,7 +2103,8 @@ Unit suites pin the document, the compiler and the cube; integration suites run 
 run on PR except the performance suite, which runs nightly.
 
 - **Document, validator, corpus** (unit). Each §3.4, §4.5 and §4.6 rule, `EnumSourceInvalid`,
-  `ChoiceInvalid` and the `running` refusal included; normalization; a stated `entity` against an
+  `ChoiceInvalid`, `AttributeNotOrderable` and the `running` refusal included; normalization, a
+  bare-path `expr` that stays an `expr` for each kind of path included; a stated `entity` against an
   inferred one; checked-in documents with their expected diagnostics (`pointer`, code, span);
   QX4010 and QX4011 on a pivot measure and on a summary measure with totals, and neither without
   totals; a keys-only summary, its count and drill, and `TotalsNeedMeasure`; every enum value
@@ -2023,6 +2114,10 @@ run on PR except the performance suite, which runs nightly.
   `'gc'`, an enum path, a stated member overriding an inferred one member by member, an edited
   expression taking its new default, and default decimals from `Scale`: 0 for a count and under
   `integer`, `Scale` − 2 under `percent`, 6 for a floating result, and a `Scale` above 6 cut to 6.
+- **Languages** (integration). `path: "Name"` gives the same groups and counts in every language,
+  and `path: "Name1"` groups by slot 1; `expr: "Name"` groups by the reader's text and sets
+  `Localized`, and `path` never does; a summary's default order follows the reader's language, with
+  equal names in one order across pages.
 - **Default title** (unit). Each slot in its tenant language, a typed slot kept, the 255 cut, and
   re-derivation on a `Root` or `Kind` change only while the slot equals the old default.
 - **Compiler and SQL goldens** (unit). §8.4 per term kind and shape; a pivot's leaf, member
@@ -2061,26 +2156,28 @@ run on PR except the performance suite, which runs nightly.
     or folds to `true`, `LeavesOnly` under `having` and under a summary's `top`, and a tree member
     whose children all failed `having` drilling on its own key.
 - **Sharing and audience** (integration). Every criterion and reason kind; `Edit` saves and `View`
-  does not; the Everyone row and its uniqueness; standard rows share but refuse save and transfer;
-  a share never stamps the row; delete removes the shares; one SQL text for two users; an expired
-  and a future membership; `shared-with-me`; the `permissions` and `shares` extras; `CannotRead`
-  per grant and per member, a bespoke `Read` criterion counting for all; a service account in a
-  shared role, a public role and a role with a permission; a deactivated grantee with
+  does not; the Everyone row and its uniqueness; standard rows share but refuse save and transfer; a
+  share never stamps the row; delete removes the shares; one SQL text for two users; an expired and
+  a future membership; `shared-with-me`; the `permissions` and `shares` extras; `CannotRead` per
+  grant and per member, a bespoke `Read` criterion counting for all; a permission filtered by `me()`
+  listed with `DependsOnViewer` and counted nowhere; `Data` naming each count; a service account in
+  a shared role, a public role and a role with a permission; a deactivated grantee with
   `Members: 0`; hidden `Members`; the cap; a role permission with more than 500 holders counted
   exactly.
 - **Child routes, coded reports, seeds** (integration). `Via` rebasing, the owner path,
-  grandchildren, a child export; every `core.coded-reports` refusal of §11.2; both declaration
-  forms in the registry and the `codedReports` emit; the interceptor's 422 and its warning; the
-  interceptor's 500 on a result whose `Kind` differs from the descriptor's; `Table` refusing
-  `Pivot` and `Chart` with a 500 and `MaxTake + 1` rows with a 413; a code document's list of
-  `MaxTake + 1` rows refused with the same 413, and one with a §3.4 error failing with a 500; a
-  `Platform` export of a coded report invoking its action once and writing its one result; Acme's
-  credit exposure runs and exports by key under its securable; a `Custom` export, one whose table
-  has no title taking the descriptor's `TitleKey`, its refused `export/start`, and a `None` key;
-  seed insert, rewrite, grants on insert only, and missing role; a removed seed leaving its row
-  while another seed's raised `Version` re-runs only its own step; a user's `Code` under a
-  feature's prefix refused with `Report.CodeReserved`, and an owned row keeping such a code saving
-  other edits; a seed whose `Code` an owned row holds skipped with `SeedCodeTaken`.
+  grandchildren, a child export; every `core.coded-reports` refusal of §11.2; both declaration forms
+  in the registry and the `codedReports` emit; the interceptor's 422 and its warning; the
+  interceptor's 500 on a result whose `Kind` differs from the descriptor's; `Table` refusing `Pivot`
+  and `Chart` with a 500 and `MaxTake + 1` rows with a 413; a code document's list of `MaxTake + 1`
+  rows refused with the same 413, and one with a §3.4 error failing with a 500; a `Platform` export
+  of a coded report invoking its action once and writing its one result; Acme's credit exposure runs
+  and exports by key under its securable; a `Custom` export, one whose table has no title taking the
+  descriptor's `TitleKey`, its refused `export/start`, and a `None` key; a coded export under its
+  own securable with no `core.Report` grant, and an unknown key's 400 for a caller with no grant at
+  all; seed insert, rewrite, grants on insert only, and missing role; a removed seed leaving its row
+  while another seed's raised `Version` re-runs only its own step; a user's `Code` under a feature's
+  prefix refused with `Report.CodeReserved`, and an owned row keeping such a code saving other
+  edits; a seed whose `Code` an owned row holds skipped with `SeedCodeTaken`.
 - **Export** (integration). The layout's sheets for each kind and shape, independent of bytes: image
   columns left out, a file's `FileName`, the Flat pivot's level columns and "(Total)" rows. Each
   kind's workbook (headers, styles, indent, panes, RTL view, formats, `enum`, `monthName`,
@@ -2088,10 +2185,15 @@ run on PR except the performance suite, which runs nightly.
   text, and `quarter` and `year` as text); the Markdown encoding per display; the 413; the
   background job and `core.export.ready`; a summary's export Total equals the screen's whenever both
   exist, and a multi-page export totals every page.
-- **Performance** (nightly). A pivot over 1M lines, with a 6-level tree and two column dimensions,
-  runs under 2 s on the CI SQL tier. A pivot at the caps keeps the managed heap under 512 MB:
-  250,000 leaf rows, a 6-deep tree × 3 column dimensions, and cells × partials at
-  `MaxPivotCellPartials`.
+- **Performance** (nightly), in one reference environment: the dotnet job of `nightly-tier.yml`, a
+  Release build on Linux with the SQL Server container. The runner's configuration and the SQL
+  Server image version are recorded with the results.
+  - **Time.** A pivot runs over 1M lines, with a 6-level tree and two column dimensions. Each of
+    three warm runs finishes under 2 s. One cold run is timed and reported on its own, with an alert
+    on a material regression.
+  - **Memory.** A pivot at the caps keeps the managed heap under 512 MB: 250,000 leaf rows, a 6-deep
+    tree × 3 column dimensions, and cells × partials at `MaxPivotCellPartials`.
+  - A timing override is a development diagnostic only and has no effect in this gate.
 
 ## 16. Definition of done
 

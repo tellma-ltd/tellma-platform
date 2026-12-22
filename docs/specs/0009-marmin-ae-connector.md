@@ -3,8 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 21 August 2026
 
-**Status:** Implemented. Frozen on merge as the historical record of what shipped — never updated
-thereafter as the code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 

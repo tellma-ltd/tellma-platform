@@ -3,8 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 23 July 2026
 
-**Status:** Frozen **historical** record of the design and its reasoning at authoring time. It is not
-updated as the code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -74,12 +73,14 @@ budgets, as before):
 |---|---|
 | `@tellma/core-ui/button` | `tmButton` directive. |
 | `@tellma/core-ui/input` | Gains `textarea[tmInput]` (§4); no new entry point. |
-| `@tellma/core-ui/number` | `tmNumber` directive (uses `l10n`). |
-| `@tellma/core-ui/date-picker` | `tm-date-picker` + the calendar popup views (uses `l10n`, `private`). |
+| `@tellma/core-ui/number` | `tmNumber` directive (uses `l10n`, `l10n-input`). |
+| `@tellma/core-ui/date-picker` | `tm-date-picker` + the calendar popup views (uses `l10n`, `l10n-input`, `private`). |
 | `@tellma/core-ui/calendar-umalqura` | The Umm al-Qura `TmCalendar` provider (§6.5). |
 | `@tellma/core-ui/calendar-ethiopic` | The Ethiopic `TmCalendar` provider (§6.5). |
-| `@tellma/core-ui/l10n` | Number codec (hoisted from the grid), date format/parse engine, the `TmCalendar` seam + Gregorian implementation, week-info helper (§2.2). |
-| `@tellma/core-ui/image` | `tm-image` viewer/editor + the image blob cache (§7). |
+| `@tellma/core-ui/l10n` | The number formatter (hoisted from the grid), the date formatter, the `TmCalendar` seam + Gregorian implementation (§2.2). |
+| `@tellma/core-ui/l10n-input` | The input side of `l10n`: `tmParseNumber`, `tmNumberDigitCount`, `TM_NUMBER_MAX_DIGITS`, `tmParseDate`, `tmDatePlaceholder`, `tmFirstDayOfWeek`, and the internal (`ɵ`) zone wall-time helpers (§2.2). Its own entry point, so a page that only shows values never loads it. |
+| `@tellma/core-ui/image` | `tm-image` viewer/editor + the image blob cache (§7). Re-exports `blob-fetcher`. |
+| `@tellma/core-ui/blob-fetcher` | The `TM_BLOB_FETCHER` token and its types, `TmBlobFetcher`, `TmBlobFetchOptions` and `TmBlobFetchResult` (§7.1). |
 | `@tellma/core-ui/files` | `tmFilePicker`, `tm-dropzone` (§8.1–8.2). |
 | `@tellma/core-ui/file-preview` | `tm-file-preview` (§8.4; uses `modal`). |
 | `@tellma/core-ui/tabs` | `tm-tab-group` + `tm-tab` on `@angular/aria/tabs`. |
@@ -123,7 +124,8 @@ picker), so the proven composition is extracted once into `@tellma/core-ui/priva
 
 ### 2.2 `l10n/` — number & date codecs, the calendar seam
 
-A new runtime entry point for locale-sensitive formatting/parsing. Everything here is pure
+Two new runtime entry points for locale-sensitive text: `l10n` formats and holds the calendar seam, and
+`l10n-input` parses what users type. Everything here is pure
 TypeScript + `Intl` (+ `@internationalized/date` for calendar math): no DOM, no DI, no components
 — enforced by the same boundary lint that guards `contracts` and `grid-engine`.
 
@@ -140,6 +142,7 @@ export interface TmNumberFormatOptions {
   percent?: boolean;      // default false — format fraction as percentage, parse percentage to fraction
 }
 export function tmFormatNumber(value: unknown, locale: string, options?: TmNumberFormatOptions): string;
+// @tellma/core-ui/l10n-input
 export function tmParseNumber(text: string, locale: string,
   options?: TmNumberFormatOptions & { sourceLocale?: string }): number | null | TmParseError;
 ```
@@ -160,6 +163,7 @@ parses them per locale × calendar:
 export type TmDateStyle = 'numeric' | 'medium' | 'long';
 export function tmFormatDate(iso: string, locale: string,
   options?: { calendar?: TmCalendar; dateStyle?: TmDateStyle }): string;
+// @tellma/core-ui/l10n-input
 export function tmParseDate(text: string, locale: string,
   options?: { calendar?: TmCalendar; today?: string }): string | null | TmParseError;
 export function tmDatePlaceholder(locale: string,
@@ -226,7 +230,8 @@ library's public surface never leaks its backing arithmetic (§6.5), and so nati
 replace it later without an API change. Dates are pure calendar dates — no time-of-day, no time
 zone; `today()` is the user's local date.
 
-**Week info.** `tmFirstDayOfWeek(locale)` resolves via `Intl.Locale.prototype.getWeekInfo()` where
+**Week info.** `tmFirstDayOfWeek(locale)`, in `l10n-input`, resolves via
+`Intl.Locale.prototype.getWeekInfo()` where
 available, with a small region fallback table — the day-grid's column order (§6.4).
 
 **Reactive facade.** The `l10n` functions are pure and public — the standalone path for any
@@ -291,11 +296,12 @@ always safe.
 ## 4. Text area — `tmInput` on `<textarea>`
 
 A textarea is the same control as a text input at every layer that matters (string value channel,
-field chrome, bidi, Signal Forms), so the existing directive's selector extends to
+field chrome, direction, Signal Forms), so the existing directive's selector extends to
 `textarea[tmInput]` — **no new directive, no new entry point, no new API**. Deltas:
 
 - The element type generalizes (`HTMLInputElement | HTMLTextAreaElement`); `value` stays
-  `model<string>`; `dir="auto"` and all state/aria host bindings apply unchanged.
+  `model<string>`; the app's text direction (spec 0002 §7) and all state/aria host bindings apply
+  unchanged.
 - **Fixed size:** height comes from the authored `rows` (native attribute; consumer-set) and the
   field tokens; the directive's stylesheet sets `resize: none` (the size-stability rule — a
   user-draggable resize handle shifts the layout below), as an ordinary class rule a consumer
@@ -319,9 +325,14 @@ field chrome, bidi, Signal Forms), so the existing directive's selector extends 
 - **Host:** `type="text"` guarded (never `type="number"` — its spinner, scroll-to-increment, and
   locale quirks are the reason this control exists) + `inputmode="decimal"` for the numeric mobile
   keypad (known limitation: the iOS decimal keypad has no minus key, so negative amounts there
-  need the standard keyboard — accepted and documented); `text-align: right` — physical, not
-  logical, so numerals stay right-aligned in RTL locales too (the grid's `number`-column
-  default); the same `aria-*`/state host bindings as `tmInput`.
+  need the standard keyboard — accepted and documented); the same `aria-*`/state host bindings as
+  `tmInput`.
+- **Alignment:** `text-align: var(--tm-number-align, right)`. The default is physical, not logical, so
+  numerals stay right-aligned in RTL locales too, as the grid's `number` columns are, where the digits
+  must line up. **A number in a form is aligned as its view mode shows it**: a details form sets the
+  property to the start edge, left in an LTR app and right in an RTL one, on every details page.
+- **Direction:** the host sets `dir="auto"`, unlike `tmInput`. Digits and signs carry no strong
+  direction, so a number resolves to left-to-right and its minus stays at the left in an RTL app.
 - **Format/parse loop.** Built on Signal Forms' `transformedValue` (stable in v22): the typed
   `value` model is the source of truth; the raw text signal parses through `tmParseNumber` and
   formats through `tmFormatNumber` (§2.2) with the active locale (+ `percent`). **Gaining focus
@@ -368,7 +379,7 @@ field chrome, bidi, Signal Forms), so the existing directive's selector extends 
   `seed()` replaces content) and becomes the **built-in editor for `number` columns**. When
   grid-hosted the grid owns the value channel and the parse (the column's `parse` — the same
   `l10n` codec), so the control's own `transformedValue` loop is inert in a cell; what the
-  editor contributes there is `inputmode="decimal"`, the physical right alignment, and one
+  editor contributes there is `inputmode="decimal"`, the column's right alignment, and one
   control to theme. Display cells stay static DOM formatted by the codec, unchanged.
 
 ## 6. Date picker — `tm-date-picker`
@@ -398,7 +409,8 @@ The component renders an internal native `<input>` (free-text entry) plus a trai
 button, and reports `ownsChrome: false` — inside `tm-form-field` the field supplies the bordered
 box, focus ring, label (`<label for>` targets the internal input via `controlId`), hint/error
 wiring; standalone or in a grid cell the bare input + button fill the host. The input carries
-`aria-haspopup="dialog"` + `aria-expanded`, `dir="auto"`, and a placeholder defaulting to
+`aria-haspopup="dialog"` + `aria-expanded`, the app's text direction like every text field (spec 0002
+§7), and a placeholder defaulting to
 `tmDatePlaceholder()` (the locale's field order, e.g. `dd/mm/yyyy`) unless overridden.
 
 **The calendar button is not a tab stop** (`tabindex="-1"`), following the APG combobox-datepicker
@@ -452,6 +464,9 @@ the APG date-picker-dialog pattern with the APG combobox-datepicker's focus/open
   typed text through the §6.3 parse, then moves focus into the active view — onto the day
   matching the field's (just-committed) value, else today. **Esc** closes without committing
   and returns focus to the input; selection commits, closes, and returns focus to the input.
+- **The first open loads the views** (§16). The popup opens in the key's own frame with a loading state
+  of the views' size. Focus stays in the input until the calendar renders, Esc dismisses the popup, and a
+  load that lands after a dismissal does not reopen it.
 - **Views:** day grid → month grid → year grid, cycled by the header button exactly as the mode
   ladder requires: the header shows "month year" in day view (clicking it switches to month
   view and the label becomes the year), "year" in month view (clicking switches to year view,
@@ -587,9 +602,10 @@ interface TmImageFit {              // normalized to the ORIGINAL image, all 0..
 }
 ```
 
-The component talks to the network through a `TM_BLOB_FETCHER` token (default implementation:
-`HttpClient` with the app's interceptors — so auth headers, and later BFF cookies, apply without
-any component knowledge). The consumer sends `TmImageEdit` to the server (multipart, §8.3); the
+The component talks to the network through a `TM_BLOB_FETCHER` token, in its own entry point
+`@tellma/core-ui/blob-fetcher` so other code can fetch blobs without the image component (default
+implementation: `HttpClient` with the app's interceptors — so auth headers, and later BFF cookies, apply
+without any component knowledge). The consumer sends `TmImageEdit` to the server (multipart, §8.3); the
 backend standardizes format, crops to `rect`, and generates renditions. **Re-fitting an existing
 image emits `blob: null`** — what the component holds for display is a rendition (already
 cropped/downscaled), so re-emitting it would silently downgrade the stored original; the server
@@ -647,8 +663,9 @@ the `Accept` header server-side — no client code).
 Fixed `width`/`height` box (`aspect-ratio` reserved up front — zero CLS), `shape: 'circle'`
 clips via `border-radius: 50%`. Pipeline: deferred until near-viewport (`defer`, IO with a
 200px root margin) → cache/fetch (§7.2) → `img.decode()` off-DOM → swap in (no
-flash-of-partial-image) → `URL.revokeObjectURL` of any replaced object URL; all object URLs are
-revoked on destroy. Placeholder template shows until the swap (and permanently when `src` is
+flash-of-partial-image). **Object URLs are shared**: every instance showing the same blob, or the same
+sized URL under the same version stamp, uses one object URL and one decode, and the last instance
+showing it revokes it. Placeholder template shows until the swap (and permanently when `src` is
 empty).
 
 ### 7.5 Edit mode
@@ -969,8 +986,9 @@ outside the DoD). Per-component semantics live in §3–§13; the cross-cutting 
 - Direction from CDK `Directionality`; all new geometry is logical (calendar grid column order,
   tab strip, popover/tooltip positions, dropzone layout, modal header). The date popup's arrow
   keys are direction-mapped (inline-start/end) like the grid's. Numerals in `tmNumber` and date
-  displays render via `Intl` with the locale's numbering system; numeric fields align
-  physically right (§5), so numerals stay right-aligned under RTL too. The date placeholder
+  displays render via `Intl` with the locale's numbering system; numeric grid cells align
+  physically right (§5), so numerals stay right-aligned under RTL too, while a number in a details form
+  starts at the app's start edge, as its view mode does. The date placeholder
   keeps the directional marks ICU puts in the pattern: without them an ASCII hint (`dd/mm/yyyy`)
   lays out left-to-right inside an RTL field and its fields read in the opposite order to the
   value that replaces them.
@@ -992,17 +1010,19 @@ outside the DoD). Per-component semantics live in §3–§13; the cross-cutting 
 - **Budgets** (gzipped self-weight ratchets in each package's `"tellma".budgetsInKb`, the
   established mechanism): `button` ≤ 2, `input` ≤ 4 (textarea addition), `number` ≤ 4,
   `date-picker` ≤ 14 (three views + parse + overlay wiring), `calendar-umalqura` ≤ 5 (tables +
-  the re-bundled dependency core), `calendar-ethiopic` ≤ 2, `l10n` ≤ 8 (codecs + Gregorian
-  engine), `image` ≤ 10, `files` ≤ 5, `file-preview` ≤ 8, `tabs` ≤ 4, `modal` ≤ 6, `popover` ≤ 4,
-  `tooltip` ≤ 3, `alert` ≤ 2, `private` ≤ 4. Two existing ceilings rise with what this phase adds
-  to them: the primary entry point 4 → 5 (`TmL10n`, `TM_CALENDAR`, the date validators, the
-  active-locale signal) and `grid` 34 → 35 (the date-editor machinery). The codec hoist itself
+  the re-bundled dependency core), `calendar-ethiopic` ≤ 2, `l10n` ≤ 8 (formatters + Gregorian
+  engine), `l10n-input` ≤ 4.5, `image` ≤ 10, `blob-fetcher` ≤ 1, `files` ≤ 5, `file-preview` ≤ 8,
+  `tabs` ≤ 4, `modal` ≤ 6, `popover` ≤ 4,
+  `tooltip` ≤ 3, `alert` ≤ 2, `private` ≤ 4. Two existing ceilings rise: the primary entry point's to
+  9.26 (`TmL10n`, `TM_CALENDAR`, the date validators, the active-locale signal, the application
+  foundation of spec 0010 Part B and the library's English strings) and
+  `grid` 34 → 35 (the date-editor machinery). The codec hoist itself
   leaves the grid budget alone — imports move, and the weight moves to `l10n`. **What the numbers count:** third-party code outside the measurement's externalized
   set (`@angular/*`, `rxjs`, `tslib`, `@jsverse/*`, `@tellma/*`) is bundled into the importing
   entry point's measured weight, and every entry point measures in isolation — so
   `@internationalized/date`'s core is counted inside `l10n` *and again* inside each calendar
   entry point. The ceilings above are sized with that in mind: `l10n` absorbs the dep core +
-  Gregorian on top of both codecs; each calendar entry point carries its calendar class plus the
+  Gregorian on top of the formatters; each calendar entry point carries its calendar class plus the
   shared core.
 - **Lazy everything that floats:** date popup, popover, tooltip, modal content, and preview
   renderers are created on first open and torn down on close; closed instances cost their
@@ -1010,8 +1030,9 @@ outside the DoD). Per-component semantics live in §3–§13; the cross-cutting 
 - **`@defer` for heavy cold branches:** the date popup's views (`@defer` until first open) and
   `tm-image`'s edit-mode chrome (view mode is the hot path in lists) sit behind Angular defer
   blocks, so consuming apps keep their common-path chunks lean; budgets still bind per entry
-  point. The preview's and edit pane's per-kind renderers do NOT — the heavy step is the content
-  component itself, which already instantiates lazily on open, and the renderers under it are
+  point. While the date popup's views load, the open popup shows a loading state of a stable size in the
+  key's own frame (§6.4). The preview's and edit pane's per-kind renderers do NOT — the heavy step is
+  the content component itself, which already instantiates lazily on open, and the renderers under it are
   native `img`/`video`/`pre` elements with no dependency graph to split.
 - **Image pipeline:** deferred fetch (IO), one in-flight request per URL per tab, decode
   off-DOM, fixed boxes (zero CLS), bucketed renditions (bounded server/cache cardinality),
@@ -1053,7 +1074,9 @@ outside the DoD). Per-component semantics live in §3–§13; the cross-cutting 
   active-only-DOM assertion + `preserveContent`; tooltip 1.4.13 behaviors (Esc dismiss,
   hoverable surface) + `AriaDescriber` wiring; popover flip/RTL mirror; image caching behaviors
   (single network request for N instances, etag-mismatch refetch, error glyph), edit-mode
-  pan/zoom via pointer and keyboard; dropzone drag-over/drop/reject announcements (synthetic
+  pan/zoom via pointer and keyboard; the date popup's first open on a slow connection (the loading
+  state's size, focus kept in the input, Esc before the load lands); dropzone drag-over/drop/reject
+  announcements (synthetic
   `DataTransfer`, with the known Firefox/WebKit shims); preview per-kind rendering including
   the PDF iframe path and the HTML-is-never-rendered policy; pending-button size stability;
   axe on every new component in every state (open popups included), light/dark, LTR/RTL;
@@ -1064,8 +1087,8 @@ outside the DoD). Per-component semantics live in §3–§13; the cross-cutting 
 - **Fixtures are committed and offline** — tiny generated files (1×1 PNGs, a minimal valid PDF,
   a beep WAV, text/CSV samples) live in the repo; no test fetches the network.
 - API goldens + `api:approve` cover every new entry point; co-located `*.examples.ts` feed
-  `components.json`/`llms.txt`/MCP; the boundary lint covers `l10n` (no DOM/DI) and `private`
-  (excluded from goldens).
+  `components.json`/`llms.txt`/MCP; the boundary lint covers `l10n` and `l10n-input` (no DOM/DI) and
+  `private` (excluded from goldens).
 
 ## 18. Definition of done
 
@@ -1083,7 +1106,8 @@ outside the DoD). Per-component semantics live in §3–§13; the cross-cutting 
    mode, commit rounding (model = display), the 15-significant-digit envelope rejection,
    commit-only-when-dirty (pristine focus+blur never rewrites the model), parse-error state
    with localized message, `min`/`max` kinds resolve, `inputmode="decimal"`, physical right
-   alignment; it is the grid's built-in `number` editor via `TM_CELL_EDITOR_HOST` with the
+   alignment unless its form sets `--tm-number-align` (§5); it is the grid's built-in `number` editor
+   via `TM_CELL_EDITOR_HOST` with the
    grid-owned parse path (§5), and grid number commits **and pastes** round to the column's
    `maxDecimals` and enforce the envelope — the grid suite is updated for the editor swap and
    both invariants, and green.
@@ -1094,7 +1118,8 @@ outside the DoD). Per-component semantics live in §3–§13; the cross-cutting 
    completion-from-today, two-digit pivot, ISO fast path, and every rejection rule — unit-
    covered per locale × calendar; parse errors show the expected-pattern message.
 7. Date popup per §6.4: APG keyboard matrix green; view ladder (day↔month↔year, opening on the
-   day view and drilling down); focus moves in on open and back on close; fixed six-row grid with
+   day view and drilling down); focus moves in on open, once the views have loaded, and back on close;
+   fixed six-row grid with
    empty out-of-month cells and no resize across months or views; Today/Clear; navigation reaches
    out-of-range months and renders their cells disabled; month/year heading announces politely.
 8. Calendars: Gregorian default via `TM_CALENDAR`; Umm al-Qura and Ethiopic entry points
@@ -1156,7 +1181,8 @@ Answers to the design brief's open questions, where not already evident above:
    channel and chrome are identical; only sizing rules differ.
 2. **Numeric input** — a new `tmNumber` directive, not a `tmInput` parameter (the Signal Forms
    value type is different) and not a component (bare-native-input grid embedding, §5).
-3. **Number codec** — hoisted out of the grid into `@tellma/core-ui/l10n` unchanged (§2.2); the
+3. **Number codec** — hoisted out of the grid unchanged, the formatter into `@tellma/core-ui/l10n` and the
+   parser into `@tellma/core-ui/l10n-input` (§2.2); the
    grid re-imports it, and `tmNumber` becomes the grid's built-in `number` editor with the grid
    still owning the value channel and the parse (§5).
 4. **Date picker in a grid** — the calendar button is never a tab stop (`tabindex="-1"`, the
