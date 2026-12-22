@@ -1979,7 +1979,16 @@ no row and every id is not found.
   batch exists: its table-valued parameters and declared tables are named by the recording
   (`ReservedSqlNames.RecordingPrefix`, `@tm_rec<n>_…`) and keep those names wherever the recording
   lands, one recording's per batch, while an append that answers at once from its batch (a raw save or delete, a cache read) is
-  `InvalidOperationException`. `await context.PersistAsync()` holds the method until the persist
+  `InvalidOperationException`. A method that calls another system between the round trips calls
+  `context.BeginExternalOperation()` immediately before it, which throws when the request is cancelled
+  already. From the call's answer on, the rounds, the enlistments and the persist no longer observe the
+  request's cancellation, so what the other system did is recorded; they run under the server's own
+  limit instead, `Tellma:Data:WriteBackTimeout` (30 s, at most an hour), whose clock starts when the
+  pipeline goes on after the call. A finish that runs past it is a `DependencyUnavailableException`
+  (`database`) with nothing written, logged as `ActionWriteBackExpired`; a persist already sent runs to
+  its end under its command timeout, and nothing cancels what follows the commit.
+  `context.CancellationToken` is the request's before the call, which takes it, and the run's after.
+  `await context.PersistAsync()` holds the method until the persist
   committed, after which its appends answer what they read. Only the suspension on that await tells
   the pipeline the task has finished composing: calling `PersistAsync()`, or holding its awaitable
   while another system answers, signals nothing, so what the flow then writes or reports belongs to
@@ -2741,38 +2750,44 @@ The two identity actions call the identity server between the action's round tri
 transaction open, once every validator has spoken (`ActionContext.ValidatedAsync`, which resumes the
 method at the validation's quiet point without a round trip of its own, and answers false when an
 error, an unconfirmed warning or the tenant's state will refuse the action, so the identity server is
-never called for an action that will not persist):
+never called for an action that will not persist). An invite then finishes under the server's own limit
+(`ActionContext.BeginExternalOperation`), so a request cancelled after the identity server answered, in
+full or in part, still records the answer; `issue-credentials` keeps following the request, since the
+one-time secret would reach nobody, and deletes the client it created:
 
 - **`invite`** sends one invitation per target in request order (the user's language or the tenant's
-  first, the name in that language's content slot, the tenant's link, and a lookup only on a sandbox),
-  then appends one write-back statement to the persist batch: each answered user's account linked
-  unless it holds another, `InvitedAt` and `InviteStatus` written on success, `LastInviteError`
-  replaced, the row stamped, and every answered user's preferences tag moved. The statement then
-  answers, for every one of them, whether the row still exists, whether it is active, whether it
-  names another account and whether the account answered is taken, and the first of these that stopped
-  the write is the user's own error, the others' writes standing: a row deleted meanwhile is
-  `Entity.NotFound`, with no membership hint, no notice and no welcome email; one whose stored account
-  differs from the one answered is `Users.SubjectMismatch`, untouched; and one whose account another
-  user holds, or another user of the invite was answered too, is `Unique`, untouched. Only a write
-  another request commits between that check and the unique index still fails the whole action, as
-  `Unique`. A sandbox's
-  unknown address or credential-less account is `Users.SandboxRequiresExistingIdentity`. Once the
-  action committed, the users who gained an account are recorded in the membership directory, each
-  active or not as the write-back found the row, not as it was loaded. A
-  prefix the identity server answered is recorded and raised as `partial-failure` with the ids never
-  attempted. A recompose of the persist replays the write-back and never calls the identity server
-  again, the welcome emails it enlisted included: their rows reference no blob, so the outbox's one
-  validator judged nothing a moved permission set could change. Every answered user with a status whose loaded row holds no account or the one answered,
-  and whose account no other user of the invite was answered, is
-  sent a welcome email through the outbox with the action's frame, so it commits with the write-back:
-  to their contact address, else their sign-in address, in their own negotiated language and content
-  slot (`Email_UserAdded_Subject`, `_Text` and `_Html` in Core's server resources, naming the tenant,
-  the caller and the tenant's link, and telling an invited or reinvited user to set up their sign-in
-  first). A user whose address the outbox would refuse is skipped and logged as
-  `WelcomeEmailSkipped`; the invite stands. The same users are noticed with `core.user.added` through
-  the action's `Notify` (arguments `tenantName` and `actorName`, both every content slot; no target;
-  the caller as actor, none for the platform; deduplicated by the type's key, so a re-invite before
-  the user read the first adds none), one request per `MaxRecipientsPerRequest` users.
+  first, the name in that language's content slot, the tenant's link, and a lookup only on a
+  sandbox), then appends one write-back statement to the persist batch: each answered user's account
+  linked unless it holds another, `InvitedAt` and `InviteStatus` written on success,
+  `LastInviteError` replaced, the row stamped, and every answered user's preferences tag moved. The
+  statement then answers, for every one of them, whether the row still exists, whether it is active,
+  whether it names another account and whether the account answered is taken, and the first of these
+  that stopped the write is the user's own error, the others' writes standing: a row deleted
+  meanwhile is `Entity.NotFound`, with no membership hint, no notice and no welcome email; one whose
+  stored account differs from the one answered is `Users.SubjectMismatch`, untouched; and one whose
+  account another user holds, or another user of the invite was answered too, is `Unique`,
+  untouched. Only a write another request commits between that check and the unique index still
+  fails the whole action, as `Unique`. A sandbox's unknown address or credential-less account is
+  `Users.SandboxRequiresExistingIdentity`. Once the action committed, the users who gained an
+  account are recorded in the membership directory, each active or not as the write-back found the
+  row, not as it was loaded. A prefix the identity server answered is recorded and raised as
+  `partial-failure` with the ids never attempted; so is the prefix of a call the request's
+  cancellation cut short. A call cancelled before it answered, or a write-back that fails, records
+  nothing though the identity server may have sent its message already, so inviting the user again
+  can send it twice. A recompose of the persist replays the write-back and never calls the identity
+  server again, the welcome emails it enlisted included: their rows reference no blob, so the
+  outbox's one validator judged nothing a moved permission set could change. Every answered user
+  with a status whose loaded row holds no account or the one answered, and whose account no other
+  user of the invite was answered, is sent a welcome email through the outbox with the action's
+  frame, so it commits with the write-back: to their contact address, else their sign-in address, in
+  their own negotiated language and content slot (`Email_UserAdded_Subject`, `_Text` and `_Html` in
+  Core's server resources, naming the tenant, the caller and the tenant's link, and telling an
+  invited or reinvited user to set up their sign-in first). A user whose address the outbox would
+  refuse is skipped and logged as `WelcomeEmailSkipped`; the invite stands. The same users are
+  noticed with `core.user.added` through the action's `Notify` (arguments `tenantName` and
+  `actorName`, both every content slot; no target; the caller as actor, none for the platform;
+  deduplicated by the type's key, so a re-invite before the user read the first adds none), one
+  request per `MaxRecipientsPerRequest` users.
 - **`issue-credentials`** (single target) creates a client, joins the account on its first
   credentials, links it to the client only while it is still active and still names the client it was
   loaded with (else `Users.Inactive` or `Users.CredentialsConcurrent`, and nothing commits), and

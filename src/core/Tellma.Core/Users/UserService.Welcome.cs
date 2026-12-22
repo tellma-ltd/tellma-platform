@@ -17,10 +17,12 @@ namespace Tellma.Core.Users
 {
     // Spec 0018 §3.3 step 3: the welcome email, the one message a user keeps to find the
     // distribution again. It is enqueued through the action's frame, so its rows commit or roll back
-    // with the write-back: a cancel after the identity server answered loses both, and the retry that
-    // re-invites re-emails. Each email renders in its recipient's own localization, never the
-    // caller's, and a recipient whose email the outbox would refuse is skipped with a warning, since
-    // one bad address must never fail an invite the identity server already answered.
+    // with the write-back. A request cancelled after the identity server answered loses neither, but a
+    // write-back that fails, or a call cancelled before it answered, does: the retry that re-invites
+    // then has the identity server send its message again. Each email renders in its recipient's own
+    // localization, never the caller's, and a recipient whose email the outbox would refuse is skipped
+    // with a warning, since one bad address must never fail an invite the identity server already
+    // answered.
     public partial class UserService<TUser>
     {
         /// <summary>The resource of the welcome email's subject. Arguments: <c>tenantName</c>, <c>actorName</c>, <c>link</c> and <c>status</c>.</summary>

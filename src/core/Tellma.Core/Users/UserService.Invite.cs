@@ -24,8 +24,10 @@ namespace Tellma.Core.Users
     // waits for every validator's verdict (ActionContext.ValidatedAsync), calls the identity server
     // once per chunk, composes the write-back onto the deferred persist batch, and reads what the
     // statement found of each user once the action committed: a row deleted meanwhile, a row linked to
-    // another account, an account another user holds, and whether the user is active now. A recompose of round trip 2 replays the
-    // composed write-back and never invokes the method, so the identity server is called once.
+    // another account, an account another user holds, and whether the user is active now. A recompose of
+    // round trip 2 replays the composed write-back and never invokes the method, so the identity server
+    // is called once. From the call on the action finishes under the server's own time limit (spec 0015 §11.2), so a
+    // request cancelled after the identity server answered, in full or as a prefix, still records it.
     // The core.user.added notices of §3.3 step 3 are appended to the same batch, and the welcome
     // emails enlisted with the action's frame, after the write-back is composed, so all three commit
     // together and a recompose replays them with it.
@@ -84,9 +86,13 @@ namespace Tellma.Core.Users
             IdentityInvitation[] invitations = [.. targets.Select(user => Invitation(user, settings, returnUrl, existingOnly))];
 
             // --- Phase 2: the remote call, with no batch in flight; a failure before any chunk
-            // completed raises with nothing written ---
+            // completed raises with nothing written. The caller may still cancel the call, which then
+            // answers the chunks it completed; what it answered is recorded whether or not the caller
+            // is still there ---
+            CancellationToken caller = context.CancellationToken;
+            context.BeginExternalOperation();
             IReadOnlyList<IdentityInvitationResult> answered = await _dependencies.Identity
-                .InviteAsync(invitations, context.CancellationToken).ConfigureAwait(false);
+                .InviteAsync(invitations, caller).ConfigureAwait(false);
             if (answered.Count > invitations.Length)
             {
                 throw new InvalidOperationException(
@@ -103,10 +109,10 @@ namespace Tellma.Core.Users
             {
                 // The caller is connected by the action's first round trip, and the tenant's names
                 // are the cached settings, so neither costs a load.
-                ConnectedUser caller = await _dependencies.Connection.CurrentAsync(context.CancellationToken).ConfigureAwait(false);
+                ConnectedUser actor = await _dependencies.Connection.CurrentAsync(context.CancellationToken).ConfigureAwait(false);
                 LocalizedText tenantName = OutgoingEmailText.TenantName(settings, request.RequireTenant());
-                LocalizedText actorName = new(caller.Profile.Name, caller.Profile.Name2, caller.Profile.Name3);
-                NotifyAdded(context, [.. added.Select(static pair => pair.User.Id)], request.IsSystem ? null : caller.UserId, tenantName, actorName);
+                LocalizedText actorName = new(actor.Profile.Name, actor.Profile.Name2, actor.Profile.Name3);
+                NotifyAdded(context, [.. added.Select(static pair => pair.User.Id)], request.IsSystem ? null : actor.UserId, tenantName, actorName);
                 await EnqueueWelcomeAsync(context, added, settings, tenantName, actorName, returnUrl).ConfigureAwait(false);
             }
 

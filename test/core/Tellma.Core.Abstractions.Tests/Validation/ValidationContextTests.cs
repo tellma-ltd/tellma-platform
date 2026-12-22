@@ -298,6 +298,22 @@ namespace Tellma.Core.Abstractions.Tests.Validation
             Assert.Equal([second], (IEnumerable<NotificationRequest>)recorder.Calls[1].Arguments[1]!);
         }
 
+        [Fact]
+        public void An_action_context_built_outside_the_pipeline_follows_its_token_until_an_external_operation_begins()
+        {
+            using CancellationTokenSource caller = new();
+            ActionContext<Widget, int> action = ActionUnder(caller.Token);
+            ActionContext<Widget, int> late = ActionUnder(caller.Token);
+
+            action.BeginExternalOperation();
+            caller.Cancel();
+
+            // --- The one that began is off the caller's cancellation; the other may call nothing ---
+            Assert.Equal(CancellationToken.None, action.CancellationToken);
+            Assert.Equal(caller.Token, Assert.Throws<OperationCanceledException>(late.BeginExternalOperation).CancellationToken);
+            Assert.Equal(caller.Token, late.CancellationToken);
+        }
+
         /// <summary>A delete context over one id, its rows not yet loaded.</summary>
         /// <returns>The context.</returns>
         private static DeleteContext<Widget, int> Delete()
@@ -326,6 +342,16 @@ namespace Tellma.Core.Abstractions.Tests.Validation
         /// <returns>The context.</returns>
         private static ActionContext<Widget, int> Action(INotifier? notifier = null, Action? suspending = null)
         {
+            return ActionUnder(CancellationToken.None, notifier, suspending);
+        }
+
+        /// <summary>An action context over one id that a caller's token cancels, its rows not yet loaded.</summary>
+        /// <param name="caller">The caller's token.</param>
+        /// <param name="notifier">The scope's notifier; null for a host that registers none.</param>
+        /// <param name="suspending">What a flow suspending on the persist tells; null for nothing.</param>
+        /// <returns>The context.</returns>
+        private static ActionContext<Widget, int> ActionUnder(CancellationToken caller, INotifier? notifier = null, Action? suspending = null)
+        {
             return new ActionContext<Widget, int>
             {
                 Ids = [1],
@@ -336,6 +362,7 @@ namespace Tellma.Core.Abstractions.Tests.Validation
                 Host = CrudTestItems.ForeignHost(),
                 Notifier = notifier,
                 PersistSuspending = suspending,
+                CancellationToken = caller,
             };
         }
 

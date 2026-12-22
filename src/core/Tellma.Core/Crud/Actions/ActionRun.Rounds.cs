@@ -16,6 +16,7 @@ using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud.Enlistment;
 using Tellma.Core.Crud.Validation;
+using Tellma.Core.Data;
 using Tellma.Core.Data.Batches;
 
 namespace Tellma.Core.Crud.Actions
@@ -73,6 +74,9 @@ namespace Tellma.Core.Crud.Actions
         /// <summary>The first refusal of a write composed after a flow of its task awaited the persist, whichever flow raised it; null when none was.</summary>
         private Exception? _composedLate;
 
+        /// <summary>The cancellation of the rounds and the persist; null on the one-round-trip path, which the caller's token alone cancels.</summary>
+        private ActionCancellation? _cancellation;
+
         /// <summary>The first run's scheduler, which records a load refused after its task left the rounds; null on the one-round-trip path.</summary>
         private ValidationScheduler? _scheduler;
 
@@ -115,7 +119,10 @@ namespace Tellma.Core.Crud.Actions
         {
             using ConfirmationFrame frame = Services.Confirmations.Frame(Resource, OperationName);
             _confirmations = frame;
-            ValidationScheduler scheduler = new(_stack.Limits.MaxValidationRounds, OperationName, DispatchAsync, Services.Metrics, _cancellationToken);
+            using ActionCancellation cancellation = new(
+                Services.Services.GetService<DataCancellation>(), Services.WriteBackTimeout, Services.Time, _cancellationToken);
+            _cancellation = cancellation;
+            ValidationScheduler scheduler = new(_stack.Limits.MaxValidationRounds, OperationName, DispatchAsync, Services.Metrics, cancellation.Token);
             _scheduler = scheduler;
             _loader = new ContextLoader(Services.Metadata, _map, scheduler, ReadDecision);
             _recording = RecordingBatch.Deferred(CallbackFailed, PersistGate.EnsureComposing);
@@ -124,7 +131,7 @@ namespace Tellma.Core.Crud.Actions
             // waits for the persist composes nothing more, an enlistment included.
             _frame = new PipelineFrame(Services, _stack, OperationName, frame, OpenWriteFrame.SourceOf(Services.Accessor.Current), PersistGate.EnsureComposing, _descriptor.Name);
             using IDisposable flow = FrameFlow.Enter(_frame);
-            _frame.BeginComposing(scheduler, _loader, _map, _errors, _cancellationToken);
+            _frame.BeginComposing(scheduler, _loader, _map, _errors, cancellation.Token);
             _context = NewContext(_loader, _errors, _frame, _recording, scheduler, tracked: true);
             try
             {
@@ -135,6 +142,7 @@ namespace Tellma.Core.Crud.Actions
                 scheduler.RequestRound();
                 Start(scheduler, _context, withMethod: true);
                 _ = await scheduler.RunAsync().ConfigureAwait(false);
+                cancellation.Resume();
 
                 // --- Composing closes, the enlisted groups' with it, then the outcome in the order a
                 // caller can act on ---
@@ -148,8 +156,17 @@ namespace Tellma.Core.Crud.Actions
                 Enlistments?.Count(failure: null);
                 return result;
             }
-            catch (Exception failure) when (failure is not OutOfMemoryException)
+            catch (Exception caught) when (caught is not OutOfMemoryException)
             {
+                // A finish that ran past its limit is the server's failure, never the caller's
+                // cancellation: the database could not take the write-back in time.
+                Exception failure = caught;
+                if (cancellation.Expired(caught))
+                {
+                    CrudLog.ActionWriteBackExpired(Services.Logger, Resource, OperationName, Services.WriteBackTimeout, Activity.Current?.TraceId.ToString(), caught);
+                    failure = DataAccessTranslation.Unavailable(caught);
+                }
+
                 // What ended the action ends a method waiting for its persist; a committed action's
                 // wait already completed, so this changes nothing then. The flows that waited
                 // for it resume with the failure, and the action raises it only once they returned.
@@ -157,7 +174,12 @@ namespace Tellma.Core.Crud.Actions
                 await SettleReleasedAsync().ConfigureAwait(false);
                 Observe(_methodTask);
                 Enlistments?.Count(failure);
-                throw;
+                if (ReferenceEquals(failure, caught))
+                {
+                    throw;
+                }
+
+                throw failure;
             }
             finally
             {
@@ -187,7 +209,12 @@ namespace Tellma.Core.Crud.Actions
                 Errors = errors,
                 Batch = batch,
                 Host = host,
-                CancellationToken = _cancellationToken,
+                CancellationToken = _cancellation!.MethodToken,
+
+                // A re-run answers from memory: its hook sees the run's cancellation as it stands and
+                // changes nothing of it.
+                Running = () => _cancellation.MethodToken,
+                Detach = tracked ? _cancellation.Detach : static () => { },
                 Resource = Resource,
                 Notifier = Services.Services.GetService<INotifier>(),
                 AssignmentsService = Services.Services.GetService<IAssignments>(),
@@ -454,6 +481,8 @@ namespace Tellma.Core.Crud.Actions
         /// <returns>A task that completes when the round's refs are filled.</returns>
         private async Task DispatchAsync(int round, CancellationToken cancellationToken)
         {
+            // A round runs only once every task waits, so a method's external call has answered.
+            _cancellation!.Resume();
             await DispatchRoundAsync(_loader!, cancellationToken).ConfigureAwait(false);
             if (round == 1)
             {
@@ -491,7 +520,7 @@ namespace Tellma.Core.Crud.Actions
                 OperationName,
                 static (_, _) => throw new InvalidOperationException("A re-run of the validators answers from the rounds already run and dispatches none."),
                 metrics: null,
-                _cancellationToken);
+                _cancellation!.Token);
             RerunHost host = new(_frame!, scheduler, frame, Services.Metadata);
             ActionContext<TEntity, TKey> context = NewContext(_loader, errors, host, RecordingBatch.Deferred(), scheduler, tracked: false);
             context.Entities = _targets;

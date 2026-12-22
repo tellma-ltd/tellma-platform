@@ -22,6 +22,7 @@ using Tellma.Core.Abstractions.Identity;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud.Validation;
+using Tellma.Core.Data;
 using Tellma.Core.Data.Ids;
 using Tellma.Core.IntegrationTests.Access;
 using Tellma.Testing.Support.Identity;
@@ -34,7 +35,7 @@ namespace Tellma.Core.IntegrationTests.Users
     ///     decision, service credentials issued, rotated and revoked, refused when the account changed
     ///     while its client was created or deleted when a deactivation overtakes them, users deleted or
     ///     deactivated while the identity server answers their invitation, an account another user
-    ///     holds, an invite answered in part, a recomposed persist that calls the identity server once,
+    ///     holds, an invite whose request is cancelled around the answer, an invite answered in part, a recomposed persist that calls the identity server once,
     ///     the welcome emails and the added users' notices committed with the invite's write-back, an unconfirmed warning that calls it never, the round-trip budgets of
     ///     the users' writes, no transaction open while the identity server is called, and a user delete
     ///     that takes the rows its keys cascade to.
@@ -358,6 +359,121 @@ namespace Tellma.Core.IntegrationTests.Users
             // The welcome's ids then ride a round of their own after the identity server answered.
             Instance.GetRequiredService<IdAllocator>().ForgetTenant(ConnectDatabase.TenantA);
             _ = await RecomposedInviteAsync(ann, admin, ada);
+        }
+
+        // --- A request cancelled around the identity server's answer ---
+
+        [Fact]
+        public async Task A_request_cancelled_once_the_identity_server_answered_still_records_the_invite_its_notice_and_its_email()
+        {
+            (_, string admin) = await fixture.SeedAdministratorAsync("Ann");
+            int ada = await SeedNewAsync("Ada");
+            using CancellationTokenSource request = new();
+            _identity.OnInvite = async (invitations, _) =>
+            {
+                await request.CancelAsync();
+                return [new IdentityInvitationResult(invitations[0].Email, ScriptedIdentityClient.SubjectOf(invitations[0].Email), InviteStatus.Invited, null)];
+            };
+
+            IReadOnlyList<InviteResult> results = await InviteAsRequestAsync(admin, Instance, request.Token, ada);
+
+            Assert.Equal([new InviteResult(ada, InviteStatus.Invited, null)], results);
+            UserRow row = await RowAsync(ada);
+            Assert.Equal((ScriptedIdentityClient.SubjectOf(Email(ada)), "Invited"), (row.Subject, row.State));
+            Assert.Equal([(ConnectDatabase.TenantA, ScriptedIdentityClient.SubjectOf(Email(ada)), true)], _memberships.Records());
+            _ = Assert.Single(await NoticesAsync(ada));
+            Assert.Equal("Pending", Assert.Single(await WelcomesAsync(ada))["JobStatus"]);
+        }
+
+        [Fact]
+        public async Task A_request_cancelled_while_the_identity_server_works_records_the_part_it_answered_and_raises_the_rest()
+        {
+            (_, string admin) = await fixture.SeedAdministratorAsync("Ann");
+            int ada = await SeedNewAsync("Ada");
+            int bob = await SeedNewAsync("Bob");
+            using CancellationTokenSource request = new();
+            _identity.OnInvite = async (invitations, cancellationToken) =>
+            {
+                // The first chunk completed when the caller went away: the client answers it alone.
+                await request.CancelAsync();
+                Assert.True(cancellationToken.IsCancellationRequested);
+                return [new IdentityInvitationResult(invitations[0].Email, ScriptedIdentityClient.SubjectOf(invitations[0].Email), InviteStatus.Invited, null)];
+            };
+
+            PartialFailureException partial = await Assert.ThrowsAsync<PartialFailureException>(() => InviteAsRequestAsync(admin, Instance, request.Token, ada, bob));
+
+            Assert.Equal([bob.ToString(CultureInfo.InvariantCulture)], partial.Failed);
+            Assert.Equal(ScriptedIdentityClient.SubjectOf(Email(ada)), (await RowAsync(ada)).Subject);
+            Assert.Null((await RowAsync(bob)).Subject);
+            Assert.Equal([ada], (await WelcomesAsync(ada, bob)).Select(static email => (int)email["RecipientUserId"]!));
+        }
+
+        [Fact]
+        public async Task A_request_cancelled_before_the_identity_server_is_called_sends_and_writes_nothing()
+        {
+            (_, string admin) = await fixture.SeedAdministratorAsync("Ann");
+            int ada = await SeedNewAsync("Ada");
+            UserRow before = await RowAsync(ada);
+            using CancellationTokenSource request = new();
+            AfterLoad abandoned = new("invite", request.CancelAsync);
+            await using ServiceProvider instance = fixture.CreateInstance(
+                configure: services => Scripted(services.AddSingleton(abandoned)),
+                compose: static tellma => tellma.AddFeature(new AfterLoadFeature()));
+
+            _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => InviteAsRequestAsync(admin, instance, request.Token, ada));
+
+            Assert.Empty(_identity.Invites);
+            Assert.Empty(_memberships.Records());
+            Assert.Equal(before, await RowAsync(ada));
+            Assert.Empty(await WelcomesAsync(ada));
+        }
+
+        [Fact]
+        public async Task A_persist_recomposed_once_the_request_is_gone_commits_once_too()
+        {
+            (int ann, string admin) = await fixture.SeedAdministratorAsync("Ann");
+            int ada = await SeedNewAsync("Ada");
+            await WarmAsync(admin);
+            await WarmInviteAsync(admin);
+
+            _ = await RecomposedInviteAsync(ann, admin, ada, abandoned: true);
+        }
+
+        [Fact]
+        public async Task A_write_back_blocked_past_the_servers_limit_ends_as_an_unavailable_database_with_nothing_written()
+        {
+            (_, string admin) = await fixture.SeedAdministratorAsync("Ann");
+            int ada = await SeedNewAsync("Ada");
+            UserRow before = await RowAsync(ada);
+
+            // The re-runs alone would last for hours: only the limit ends them.
+            await using ServiceProvider instance = fixture.CreateInstance(configure: services => Scripted(services.PostConfigure<DataOptions>(static options =>
+            {
+                options.CommandTimeout = TimeSpan.FromSeconds(1);
+                options.WriteBackTimeout = TimeSpan.FromSeconds(3);
+                options.RetryAttempts = 100;
+            })));
+            await using SqlConnection other = new(fixture.ConnectionString(ConnectDatabase.TenantA));
+            await other.OpenAsync(Token);
+            await using var holding = (SqlTransaction)await other.BeginTransactionAsync(Token);
+            using CancellationTokenSource request = new();
+            _identity.OnInvite = async (invitations, cancellationToken) =>
+            {
+                await using SqlCommand hold = new(Invariant($"UPDATE [core].[Users] SET [Name] = [Name] WHERE [Id] = {ada};"), other, holding);
+                _ = await hold.ExecuteNonQueryAsync(cancellationToken);
+                await request.CancelAsync();
+                return [new IdentityInvitationResult(invitations[0].Email, ScriptedIdentityClient.SubjectOf(invitations[0].Email), InviteStatus.Invited, null)];
+            };
+
+            DependencyUnavailableException expired = await Assert.ThrowsAsync<DependencyUnavailableException>(
+                () => InviteAsRequestAsync(admin, instance, request.Token, ada));
+            await holding.RollbackAsync(Token);
+
+            Assert.Equal("database", expired.Dependency);
+            Assert.Equal(before, await RowAsync(ada));
+            Assert.Empty(_memberships.Records());
+            Assert.Empty(await NoticesAsync(ada));
+            Assert.Empty(await WelcomesAsync(ada));
         }
 
         // --- The added users' notice ---
@@ -894,6 +1010,19 @@ namespace Tellma.Core.IntegrationTests.Users
             return await scope.Users().ExecuteActionAsync<IReadOnlyList<InviteResult>>("invite", ids, null, new ActionOptions(), Token);
         }
 
+        /// <summary>Invites users in a stepped-up scope of the caller that a request's token cancels, as the edge sets one up.</summary>
+        /// <param name="subject">The caller.</param>
+        /// <param name="instance">The instance.</param>
+        /// <param name="request">The request's token.</param>
+        /// <param name="ids">The users.</param>
+        /// <returns>The results.</returns>
+        private async Task<IReadOnlyList<InviteResult>> InviteAsRequestAsync(string subject, ServiceProvider instance, CancellationToken request, params int[] ids)
+        {
+            await using AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(subject, instance);
+            scope.ServiceProvider.GetRequiredService<DataCancellation>().Token = request;
+            return await scope.Users().ExecuteActionAsync<IReadOnlyList<InviteResult>>("invite", ids, null, new ActionOptions(), request);
+        }
+
         /// <summary>Issues a service account's credentials in a stepped-up scope of the caller.</summary>
         /// <param name="subject">The caller.</param>
         /// <param name="id">The account.</param>
@@ -946,19 +1075,27 @@ namespace Tellma.Core.IntegrationTests.Users
         /// <param name="ann">The caller's user id.</param>
         /// <param name="admin">The caller's subject.</param>
         /// <param name="ada">The user invited.</param>
+        /// <param name="abandoned">Whether the request is cancelled as the identity server answers.</param>
         /// <returns>The round trips the invite took.</returns>
-        private async Task<int> RecomposedInviteAsync(int ann, string admin, int ada)
+        private async Task<int> RecomposedInviteAsync(int ann, string admin, int ada, bool abandoned = false)
         {
+            using CancellationTokenSource request = new();
             _identity.OnInvite = async (invitations, _) =>
             {
                 await fixture.BumpPermissionsAsync(ann);
+                if (abandoned)
+                {
+                    await request.CancelAsync();
+                }
+
                 return [.. invitations.Select(static invitation => new IdentityInvitationResult(invitation.Email, ScriptedIdentityClient.SubjectOf(invitation.Email), InviteStatus.Invited, null))];
             };
 
             await using AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(admin, Instance);
             DataAccessScope access = scope.ServiceProvider.GetRequiredService<DataAccessScope>();
+            scope.ServiceProvider.GetRequiredService<DataCancellation>().Token = request.Token;
             int start = access.RoundTrips;
-            IReadOnlyList<InviteResult> results = await scope.Users().ExecuteActionAsync<IReadOnlyList<InviteResult>>("invite", [ada], null, new ActionOptions(), Token);
+            IReadOnlyList<InviteResult> results = await scope.Users().ExecuteActionAsync<IReadOnlyList<InviteResult>>("invite", [ada], null, new ActionOptions(), request.Token);
             int trips = access.RoundTrips - start;
 
             Assert.Equal([new InviteResult(ada, InviteStatus.Invited, null)], results);

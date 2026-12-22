@@ -40,7 +40,7 @@ namespace Tellma.Core.Crud.Actions
     /// <param name="ids">The target ids, as sent.</param>
     /// <param name="arguments">The arguments: the action's arguments record, or its JSON; null for none.</param>
     /// <param name="options">What the action answers.</param>
-    /// <param name="cancellationToken">Cancels the validation rounds; a persist already sent completes regardless.</param>
+    /// <param name="cancellationToken">Cancels the validation rounds, until the method begins an operation in another system; a persist already sent completes regardless.</param>
     internal sealed partial class ActionRun<TEntity, TKey>(
         SaveOperation operation,
         StackDescriptor stack,
@@ -76,7 +76,7 @@ namespace Tellma.Core.Crud.Actions
         /// <summary>What the action answers.</summary>
         private readonly ActionOptions _options = options;
 
-        /// <summary>Cancels the validation rounds.</summary>
+        /// <summary>The caller's cancellation, which the general path follows through <see cref="_cancellation" />.</summary>
         private readonly CancellationToken _cancellationToken = cancellationToken;
 
         /// <summary>The stack's root entity.</summary>
