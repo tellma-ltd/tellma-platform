@@ -3,9 +3,11 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Validation;
@@ -550,6 +552,54 @@ namespace Tellma.Core.Tests.Crud.Validation
             Assert.Same(loaded!.Value, ByList(loader, Ids(1, 2)).Value);
         }
 
+        /// <summary>Text rows are compared letter by letter, so lists that differ only in case are two requests.</summary>
+        /// <returns>A task that completes when the check has passed.</returns>
+        [Fact]
+        public async Task Lists_of_text_ids_that_differ_only_in_case_are_two_raw_reads()
+        {
+            BatchScript script = new BatchScript().OnSql(static _ => new RawResult([ValidationRig.IntRows(["Id"], [1])]));
+            (ValidationScheduler scheduler, ContextLoader loader) = _rig.Loader(script);
+            ContextRef<RawResult>? lower = null;
+            ContextRef<RawResult>? upper = null;
+            scheduler.Run("validator", async () =>
+            {
+                lower = ByTexts(loader, "a", "b");
+                upper = ByTexts(loader, "A", "b");
+                await loader.LoadAsync();
+            });
+            _ = await scheduler.RunAsync();
+
+            // --- Each was sent, and each is answered by its own read ---
+            Assert.Equal(2, script.Batches[0].Of(ScriptedKind.Sql).Count);
+            loader.AnswerOnly();
+            Assert.NotSame(lower!.Value, upper!.Value);
+            Assert.Same(lower.Value, ByTexts(loader, "a", "b").Value);
+            Assert.Same(upper.Value, ByTexts(loader, "A", "b").Value);
+            _ = Assert.Throws<StaleContextException>(() => ByTexts(loader, "a", "B"));
+        }
+
+        /// <summary>A list of rows with a binary column is known by the list itself, so an equal one built anew is another request.</summary>
+        /// <returns>A task that completes when the check has passed.</returns>
+        [Fact]
+        public async Task A_raw_read_by_rows_with_a_binary_column_is_answered_only_for_the_same_list()
+        {
+            BatchScript script = new BatchScript().OnSql(static _ => new RawResult([ValidationRig.IntRows(["Id"], [1])]));
+            (ValidationScheduler scheduler, ContextLoader loader) = _rig.Loader(script);
+            byte[] digest = [1, 2];
+            List<DigestRow> rows = [new() { Digest = digest }];
+            ContextRef<RawResult>? loaded = null;
+            scheduler.Run("validator", async () =>
+            {
+                loaded = ByDigests(loader, rows);
+                await loader.LoadAsync();
+            });
+            _ = await scheduler.RunAsync();
+
+            loader.AnswerOnly();
+            Assert.Same(loaded!.Value, ByDigests(loader, rows).Value);
+            _ = Assert.Throws<StaleContextException>(() => ByDigests(loader, [new() { Digest = digest }]));
+        }
+
         // ------------------------------------------------------------------
         // Rounds
         // ------------------------------------------------------------------
@@ -622,6 +672,25 @@ namespace Tellma.Core.Tests.Crud.Validation
             return loader.Sql($"SELECT [t].[Id] FROM {rows} AS [t];", new SqlOptions(resultSets: 1));
         }
 
+        /// <summary>Requests a raw read by a list of texts, built anew.</summary>
+        /// <param name="loader">The loader.</param>
+        /// <param name="ids">The texts, in order.</param>
+        /// <returns>The pending read.</returns>
+        private static ContextRef<RawResult> ByTexts(ContextLoader loader, params string[] ids)
+        {
+            List<StringList> rows = [.. ids.Select(static id => new StringList { Id = id })];
+            return loader.Sql($"SELECT [t].[Id] FROM {rows} AS [t];", new SqlOptions(resultSets: 1));
+        }
+
+        /// <summary>Requests a raw read by a list of rows with a binary column.</summary>
+        /// <param name="loader">The loader.</param>
+        /// <param name="rows">The list.</param>
+        /// <returns>The pending read.</returns>
+        private static ContextRef<RawResult> ByDigests(ContextLoader loader, List<DigestRow> rows)
+        {
+            return loader.Sql($"SELECT [t].[Digest] FROM {rows} AS [t];", new SqlOptions(resultSets: 1));
+        }
+
         /// <summary>A script answering widget queries by their key set, leaving out the ids marked missing.</summary>
         /// <returns>The script.</returns>
         private BatchScript WidgetScript()
@@ -630,6 +699,15 @@ namespace Tellma.Core.Tests.Crud.Validation
                 [.. statement.KeySet<IdList>()
                     .Where(row => !_missing.Contains(row.Id))
                     .Select(static row => new VmWidget { Id = row.Id, Code = string.Create(CultureInfo.InvariantCulture, $"W{row.Id}") })]);
+        }
+
+        /// <summary>A table-type row whose one column is binary, so it is not told apart by its values.</summary>
+        [TableType]
+        private sealed class DigestRow
+        {
+            /// <summary>The digest.</summary>
+            [MaxLength(32)]
+            public byte[] Digest { get; set; } = [];
         }
     }
 }
