@@ -1942,6 +1942,9 @@
   <data name="Jobs_CommittedResultLost" xml:space="preserve">
     <value>حُفظ إجراء نُفّذ مع هذه المهمة، لكن نتيجته فُقدت، وربما لم تنجز هذه المهمة عملها. راجع السجلات قبل تشغيلها مرة أخرى.</value>
   </data>
+  <data name="Jobs_PartialFailure" xml:space="preserve">
+    <value>أنجز إجراء نُفّذ مع هذه المهمة عمله لبعض السجلات، ولم ينجزه في {count, plural, zero {# سجل} one {سجل واحد} two {سجلين} few {# سجلات} many {# سجلًا} other {# سجل}}. حُفظ ما أُنجز. راجع السجلات قبل تشغيلها مرة أخرى.</value>
+  </data>
   <data name="Jobs_Cancelled" xml:space="preserve">
     <value>أُلغيت المهمة.</value>
   </data>

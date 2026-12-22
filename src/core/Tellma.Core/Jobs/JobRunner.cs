@@ -540,6 +540,10 @@ namespace Tellma.Core.Jobs
             {
                 JobsLog.JobHandlerFailed(_logger, thrown!, handler.Key);
             }
+            else if (thrown is PartialFailureException)
+            {
+                JobsLog.JobActionPartiallyFailed(_logger, thrown, handler.Key);
+            }
 
             List<JobItemFacts> facts = [.. items.Select((item, index) => new JobItemFacts(
                 item.Job.Attempts, partition.Rows[index].ConfirmedKeys, item.CancellationReason, item.Mark, slots[index].Observed, item.StateJson))];

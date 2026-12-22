@@ -124,6 +124,46 @@ namespace Tellma.Core.Tests.Jobs
             Assert.Equal(Lost, JobOutcomeRules.AfterFailedCompletion(Item(), JobEnding.OfUnsent(escaped, new FormatException()), Policy, TraceId, new Random(1)));
         }
 
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void An_action_that_committed_in_part_fails_the_job_with_its_code_and_results_rather_than_run_again(bool cancelled, bool hostStopping)
+        {
+            var partial = JobEnding.Of(HalfSent(), cancelled, hostStopping);
+
+            // --- Every unmarked item fails, a cancelled one too; the marks stand ---
+            IReadOnlyList<JobOutcome>? outcomes = JobOutcomeRules.Decide(
+                [Item(observed: true), Item(), Item(reason: JobCancellationReason.CancelRequested), Item(mark: JobItemMark.Succeeded)],
+                partial,
+                Policy,
+                TraceId,
+                new Random(1));
+
+            Assert.NotNull(outcomes);
+            Assert.Equal([InPart, InPart, InPart, JobOutcome.Succeeded(State)], outcomes);
+        }
+
+        [Fact]
+        public void A_partial_failure_outlives_the_completion_that_failed_to_record_it_whether_it_escaped_or_was_marked()
+        {
+            var escaped = JobEnding.Of(HalfSent(), cancelled: false, hostStopping: false);
+            JobItemMark marked = new(JobItemMarkKind.Failed, null, new JobError("Acme.HalfSent"), InPart.ErrorArgumentsJson) { IsPartialFailure = true };
+            var refused = JobEnding.OfRefused(JobEnding.Returned, new TimeoutException());
+
+            // --- The guard failed ---
+            Assert.Equal(InPart, JobOutcomeRules.AfterGuardFailure(Item(), escaped, Policy, TraceId));
+            Assert.Equal(InPart, JobOutcomeRules.AfterGuardFailure(Item(mark: marked), JobEnding.Returned, Policy, TraceId));
+
+            // --- The database refused the batch, or it could not be sent ---
+            Assert.Same(escaped, JobEnding.OfRefused(escaped, new TimeoutException()));
+            Assert.Equal(InPart, JobOutcomeRules.AfterFailedCompletion(Item(), escaped, Policy, TraceId, new Random(1)));
+            Assert.Equal(InPart, JobOutcomeRules.AfterFailedCompletion(Item(mark: marked), refused, Policy, TraceId, new Random(1)));
+
+            // --- An item keeps its own action's failure when another's ends the invocation ---
+            Assert.Equal(InPart, JobOutcomeRules.AfterGuardFailure(Item(mark: marked), JobEnding.Of(new CommittedResultLostException(null), false, false), Policy, TraceId));
+        }
+
         [Fact]
         public void A_validation_failure_records_its_first_error_with_its_arguments()
         {
@@ -398,6 +438,17 @@ namespace Tellma.Core.Tests.Jobs
 
         /// <summary>The outcome of an item whose action committed and lost its result.</summary>
         private static JobOutcome Lost => JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.CommittedResultLost, null, TraceId), State);
+
+        /// <summary>The outcome of an item whose action threw <see cref="HalfSent" />.</summary>
+        private static JobOutcome InPart => JobOutcome.Failed(
+            new JobOutcomeError("Acme.HalfSent", /*lang=json,strict*/ """{"count":2,"failed":["6","7"],"results":["sent 5"]}""", TraceId), State);
+
+        /// <summary>What an action that finished one row of three throws.</summary>
+        /// <returns>The exception.</returns>
+        private static PartialFailureException HalfSent()
+        {
+            return new PartialFailureException("Acme.HalfSent", (string[])["sent 5"], ["6", "7"]);
+        }
 
         /// <summary>Decides one item's outcome under the test policy and trace.</summary>
         /// <param name="item">The item.</param>

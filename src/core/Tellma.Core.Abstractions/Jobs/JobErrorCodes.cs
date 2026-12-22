@@ -35,6 +35,20 @@ namespace Tellma.Core.Abstractions.Jobs
         /// </remarks>
         public const string CommittedResultLost = "Jobs.CommittedResultLost";
 
+        /// <summary>
+        ///     An action the handler ran committed only part of its work and raised the platform's
+        ///     <c>partial-failure</c>; an action that raised a code of its own leaves that one. The job is not
+        ///     retried, since a new attempt would repeat the part that committed. Its argument
+        ///     <c>count</c> is the number of rows that failed or were not attempted, <c>failed</c> their ids
+        ///     and <c>results</c> the results of the others, each of the two left out when it does not fit.
+        /// </summary>
+        /// <remarks>
+        ///     It also stands in for an action's code longer than <see cref="JobLimits.MaxKeyLength" />
+        ///     characters. A handler whose batch size is over one marks the item whose action raised it with
+        ///     <see cref="JobItem{TItem}.FailPartially" />; one that escapes fails every unmarked item.
+        /// </remarks>
+        public const string PartialFailure = "Jobs.PartialFailure";
+
         /// <summary>The job was stopped: a cancel was requested, or retention stopped a job that waited too long.</summary>
         public const string Cancelled = "Jobs.Cancelled";
 

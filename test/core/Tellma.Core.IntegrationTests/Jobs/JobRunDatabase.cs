@@ -17,11 +17,13 @@ using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Realtime;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud;
 using Tellma.Core.Data;
 using Tellma.Core.Data.Batches;
@@ -1018,7 +1020,10 @@ namespace Tellma.Core.IntegrationTests.Jobs
         /// <summary>The batches the handlers were invoked with, by key, in order.</summary>
         public ConcurrentQueue<(string Key, int[] JobIds)> Invocations { get; } = new();
 
-        /// <summary>Forgets every script and invocation.</summary>
+        /// <summary>The shipments each run of <see cref="RunShipmentService.Dispatch" /> was given, in order.</summary>
+        public ConcurrentQueue<long[]> Dispatched { get; } = new();
+
+        /// <summary>Forgets every script, invocation and dispatch.</summary>
         public void Reset()
         {
             Probe = null;
@@ -1027,6 +1032,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
             Inbox = null;
             ShipmentEffect = null;
             Invocations.Clear();
+            Dispatched.Clear();
         }
 
         /// <summary>Records an invocation.</summary>
@@ -1049,6 +1055,10 @@ namespace Tellma.Core.IntegrationTests.Jobs
         /// <inheritdoc />
         public void Declare(FeatureDeclaration declaration)
         {
+            ArgumentNullException.ThrowIfNull(declaration);
+
+            // Depending on the fixture's feature lets the registration below replace its shipment service.
+            _ = declaration.Requires(FixtureFeature.FeatureName);
         }
 
         /// <inheritdoc />
@@ -1056,6 +1066,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
         {
             ArgumentNullException.ThrowIfNull(contribution);
             _ = contribution
+                .Add(new StackContributionItem(typeof(Shipment), typeof(RunShipmentService), StackOperations.All | StackOperations.Enlist))
                 .JobHandler<RunProbeHandler>()
                 .JobHandler<RunShipHandler>()
                 .JobHandler<RunStepsHandler>()
@@ -1070,6 +1081,34 @@ namespace Tellma.Core.IntegrationTests.Jobs
             {
                 _ = contribution.Confirmation(key);
             }
+        }
+    }
+
+    /// <summary>The shipments' service, whose one action calls an external system per shipment and finishes the first alone.</summary>
+    /// <param name="factory">The pipeline factory.</param>
+    /// <param name="script">The script, which records each dispatch.</param>
+    public sealed class RunShipmentService(IEntityPipelineFactory factory, JobRunScript script) : EntityService<Shipment, long>(factory)
+    {
+        /// <summary>The action's name.</summary>
+        public const string Dispatch = "dispatch";
+
+        /// <summary>The code of the action's partial failure.</summary>
+        public const string PartialCode = "Test.HalfDispatched";
+
+        /// <summary>Notes the dispatch in the first shipment's payload, and then fails for the others.</summary>
+        /// <param name="context">The action's context.</param>
+        /// <returns>Never: the action always fails in part.</returns>
+        /// <exception cref="PartialFailureException">Always, once the first shipment's change is composed.</exception>
+        [EntityAction(Dispatch)]
+        public async Task DispatchAsync(ActionContext<Shipment, long> context)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            await context.Loader.LoadAsync();
+            script.Dispatched.Enqueue([.. context.Entities.Select(static shipment => shipment.Id)]);
+            Shipment first = context.Entities[0];
+            first.Payload += "+dispatched";
+            context.Save([first]);
+            throw new PartialFailureException(PartialCode, new[] { first.Id }, [.. context.Entities.Skip(1).Select(static shipment => shipment.Id.ToString(CultureInfo.InvariantCulture))]);
         }
     }
 

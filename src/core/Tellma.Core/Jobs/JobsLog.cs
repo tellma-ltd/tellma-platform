@@ -85,6 +85,20 @@ namespace Tellma.Core.Jobs
         public static partial void JobHandlerFailed(ILogger logger, Exception exception, string handlerKey);
 
         /// <summary>
+        ///     An action a handler ran committed only part of its work and the handler let that escape: its
+        ///     unmarked jobs fail with the action's code and do not run again. The recorded trace id is
+        ///     this event's.
+        /// </summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="exception">The partial failure, which names the rows not finished.</param>
+        /// <param name="handlerKey">The handler key.</param>
+        [LoggerMessage(
+            EventName = "JobActionPartiallyFailed",
+            Level = LogLevel.Error,
+            Message = "An action the handler of {HandlerKey} ran committed only part of its work; its unmarked jobs fail and do not run again.")]
+        public static partial void JobActionPartiallyFailed(ILogger logger, Exception exception, string handlerKey);
+
+        /// <summary>
         ///     A completion failed: its handler statements and enlisted writes are discarded and a
         ///     completion carrying the outcomes alone follows, or its lease is left to lapse.
         /// </summary>

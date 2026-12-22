@@ -562,6 +562,45 @@ namespace Tellma.Core.IntegrationTests.Jobs
                 polled.Select(static job => (job.JobId, job.Status, job.ErrorCode)));
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task An_action_that_committed_only_part_of_its_work_fails_its_job_with_its_code_and_results_and_never_runs_again(bool guardFails)
+        {
+            int id = await fixture.InsertJobAsync(JobRunKeys.Probe, runAs: WellKnownIds.SystemUserId);
+            foreach (int offset in (int[])[0, 1, 2])
+            {
+                await fixture.InsertShipmentAsync(FirstShipment + offset, await fixture.InsertJobAsync(JobRunKeys.Inbox, dueSecondsAgo: -3600), $"stored-{offset}");
+            }
+
+            fixture.Script.Probe = async (batch, context) =>
+            {
+                if (guardFails)
+                {
+                    // The tenant's permissions move while the handler runs, so the completion's guard fails.
+                    await SqlServerFixture.ExecuteAsync(fixture.ConnectionString, "UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'permissions';");
+                }
+
+                _ = await context.Services.GetRequiredService<EntityService<Shipment, long>>()
+                    .ExecuteActionAsync(RunShipmentService.Dispatch, [FirstShipment, FirstShipment + 1, FirstShipment + 2], null, new ActionOptions(), Token);
+            };
+
+            PolledJob polled = Assert.Single(await PollAsync(JobRunKeys.Probe));
+
+            // --- The action committed its part; the job fails with what it answered ---
+            Assert.Equal(new PolledJob(id, JobRunKeys.Probe, PolledJobEnd.Completed, JobStatus.Failed, RunShipmentService.PartialCode), polled);
+            JobRow row = await fixture.JobAsync(id);
+            Assert.Equal(/*lang=json,strict*/ """{"count":2,"failed":["7001","7002"],"results":["7000"]}""", row.ErrorArgumentsJson);
+            FakeLogRecord logged = Assert.Single(fixture.Log.GetSnapshot(), static record => record.Id.Name == "JobActionPartiallyFailed");
+            Assert.Equal(row.ErrorTraceId, TraceIdOf(logged));
+            Assert.Equal(JobNotices.FailedType, Assert.Single(fixture.Notices.Raised).Type);
+
+            // --- Nothing is due again, and the action ran once ---
+            Assert.Empty(await PollAsync(JobRunKeys.Probe));
+            Assert.Equal([FirstShipment, FirstShipment + 1, FirstShipment + 2], Assert.Single(fixture.Script.Dispatched));
+            Assert.Equal(["stored-0+dispatched", "stored-1", "stored-2"], await PayloadsAsync());
+        }
+
         [Fact]
         public async Task A_tag_the_transactions_recheck_finds_moved_retries_every_item_at_once_without_the_handlers_statements()
         {

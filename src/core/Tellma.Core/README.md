@@ -3167,6 +3167,12 @@ under the token, rolling back whatever their transaction carries.
   item failed with the code, and goes on with the rest. The outcome stands through a completion that
   fails (a failed guard, a refused or unsent batch). Only a completion nothing could record, after a
   lost lease or a crash, leaves the item to run again.
+- **An action that committed only part of its work.** A `PartialFailureException` follows the same rule,
+  with the action's own code; the platform's `partial-failure` becomes `Jobs.PartialFailure`. The
+  arguments are `count`, the rows that failed or were not attempted, `failed`, their ids, and `results`,
+  the results of the others; the ids, then the results, are left out when they do not fit the column. A
+  batch handler catches it around each item's action and calls `JobItem.FailPartially`. One that escapes
+  is logged as `JobActionPartiallyFailed`.
 - **Failures.** A failed guard retries every other item at once in a completion of the outcomes alone.
   Any other failure discards the handler's work and records the outcomes the failure maps to, a
   constraint an enlisted group breaks failing every item with its translated error. A batch that

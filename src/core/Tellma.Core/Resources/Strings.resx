@@ -1942,6 +1942,9 @@
   <data name="Jobs_CommittedResultLost" xml:space="preserve">
     <value>An action that ran with this job was saved, but its result was lost. This job may not have done its work. Check the records before you run it again.</value>
   </data>
+  <data name="Jobs_PartialFailure" xml:space="preserve">
+    <value>An action that ran with this job finished for some records but not for {count, plural, one {# record} other {# records}}. What finished was saved. Check the records before you run it again.</value>
+  </data>
   <data name="Jobs_Cancelled" xml:space="preserve">
     <value>The job was cancelled.</value>
   </data>

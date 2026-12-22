@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Notifications;
 
 namespace Tellma.Core.Abstractions.Jobs
@@ -14,15 +15,17 @@ namespace Tellma.Core.Abstractions.Jobs
     /// <remarks>
     ///     <para>
     ///         An item the handler marks keeps its outcome, and the last of <see cref="Succeed" />,
-    ///         <see cref="Retry" /> and <see cref="Fail" /> wins. An item left unmarked follows how the
-    ///         handler ended: a normal return succeeds it, <see cref="JobFailedException" /> fails it, a
-    ///         validation failure fails it with its first error, an unconfirmed warning leaves it
-    ///         waiting for confirmation, <see cref="OperationCanceledException" /> releases it (when the
-    ///         handler never touched it) or retries it at once, and any other exception retries it
-    ///         with an internal error. An unmarked item whose <see cref="CancellationReason" /> is
+    ///         <see cref="Retry" />, <see cref="Fail" /> and <see cref="FailPartially" /> wins. An item
+    ///         left unmarked follows how the handler ended: a normal return succeeds it,
+    ///         <see cref="JobFailedException" /> fails it, an action that committed only part of its
+    ///         work or lost its result fails it, a validation failure fails it with its first error, an
+    ///         unconfirmed warning leaves it waiting for confirmation,
+    ///         <see cref="OperationCanceledException" /> releases it (when the handler never touched it)
+    ///         or retries it at once, and any other exception retries it with an internal error. An
+    ///         unmarked item whose <see cref="CancellationReason" /> is
     ///         <see cref="JobCancellationReason.CancelRequested" /> ends cancelled however the handler
-    ///         ended, and when any item of the batch lost its lease, no outcome is kept at all. A
-    ///         handler never marks an item cancelled itself.
+    ///         ended, unless an action is known to have committed, and when any item of the batch lost
+    ///         its lease, no outcome is kept at all. A handler never marks an item cancelled itself.
     ///     </para>
     ///     <para>
     ///         Items are safe to mark from the handler's own concurrent work, one item per flow; the
@@ -184,6 +187,29 @@ namespace Tellma.Core.Abstractions.Jobs
             ArgumentNullException.ThrowIfNull(error);
             string? arguments = JobJson.SerializeArguments(error, nameof(error));
             Volatile.Write(ref _mark, new JobItemMark(JobItemMarkKind.Failed, null, error, arguments));
+        }
+
+        /// <summary>
+        ///     Marks the item failed, for good, because an action it ran committed only part of its work:
+        ///     the job records the action's own code, and running the item again would repeat that part.
+        ///     The mark stands even when the completion that records it has to be repeated.
+        /// </summary>
+        /// <remarks>
+        ///     A handler whose batch size is over one catches the exception around each item's action and
+        ///     marks that item with it. One that lets it escape fails every item it left unmarked, since
+        ///     the worker cannot tell whose action committed.
+        /// </remarks>
+        /// <param name="failure">
+        ///     What the action threw. Its count of unfinished rows, their ids and its results become the
+        ///     error's arguments <c>count</c>, <c>failed</c> and <c>results</c>, less the ids or the
+        ///     results that do not fit <see cref="JobLimits.MaxArgumentsLength" />.
+        /// </param>
+        /// <exception cref="ArgumentNullException"><paramref name="failure" /> is null.</exception>
+        public void FailPartially(PartialFailureException failure)
+        {
+            ArgumentNullException.ThrowIfNull(failure);
+            (JobError error, string? arguments) = JobPartialFailures.Of(failure);
+            Volatile.Write(ref _mark, new JobItemMark(JobItemMarkKind.Failed, null, error, arguments) { IsPartialFailure = true });
         }
 
         /// <summary>
