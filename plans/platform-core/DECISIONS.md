@@ -386,6 +386,15 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-600 — The next window: spec round, PC-HT03, the naming switch and more issues, 16 hours (2026-12-21)
+
+- **Ahmad, verbatim:** "As soon as you receive a message from @[Tellma platform-core human testing] letting you know that PC-HT03 is ready. Proceed with the following: 1. Update the specs, (include the the rulings in …\\.tmp\\round-3-design-changes.md), commit and push (start this first) 2. Pick up PC-HT03. 3. Pick up as much of the remaining work as can be completed in the next 16-hour window in parallel with the `Name1, Name2, Name3` item and PC-HT03, the 6-hour window is extended. Mark anything you pick up that's on GitHub `In Progress`, and `Close` it when it's merged to platform-core."
+- **What this changes in D-583:** the spec round comes before PC-HT03 instead of last. docs/ may be edited from the message on. The .github cleanup and moving plans/ stay at the end. PR 18 is still never merged by the run.
+- **The window started** at 21:48 on 2026-12-21, when Ahmad said PC-HT03 was ready (the other session's message never arrived), and ends at 13:48 on 2026-12-22.
+- **Ahmad, later the same evening, verbatim:** "Skip the board, just mark the GitHub issues Closed when they're merged to platform-core. Note: We are granted 2x token usage as a holiday promotion, so treat the remaining 11% as 22%." So no `In Progress` marking, and the §6.3 gates read R as twice the figure `get_usage` leaves.
+- **Kept from the last window:** at most four agents at a time (the naming agent is one), batches of up to five fixes, one reviewer and one CI gate per batch, one nightly at the end.
+- **Order inside the window:** server batches start at once; client batches wait for PC-HT03 to land, because it touches 165 files and raises the ceilings they need.
+
 ## D-599 — The combined nightly: 11 of 13 green, two sightings of the Firefox freeze (#27) (2026-12-21)
 
 - Nightly 50968170822 on 9faa8ddf (the three batches together): 11 of 13 jobs green, integration-windows and all Windows legs included. Warm-launch medians 529 and 328 ms against 1,000.
