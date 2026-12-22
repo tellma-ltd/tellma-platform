@@ -367,7 +367,8 @@ export class TmSessionFlows {
    * next sign-in to report, and the broadcast, then the session-ended
    * dialog, whose Sign in waits for them. Right after a sign-in the sign-in
    * is failing, so the boot's sign-in-failed page shows instead, and its
-   * Try again signs in.
+   * Try again signs in. A tab that starts leaving during the clean-up, for
+   * the signed-out page or for another user, does none of the rest.
    *
    * @param source - What found the expiry: the cookie check, or a `401` from the server.
    */
@@ -375,6 +376,12 @@ export class TmSessionFlows {
     const sub = this.#sub();
     // Spec 0024 §8.6 step 2: the expiry keeps the drafts, and the boot record's user and tenant.
     const done = this.#cleanUp(sub, false).then(() => {
+      // The session's end can reach the tab during the clean-up: another tab's
+      // sign-out, or another user's sign-in. That path then owns the cookie,
+      // which may be the new user's, the kept end and what the tabs hear.
+      if (this.#leaving) {
+        return;
+      }
       // After a 401 the cookie may still be present; deleting it keeps the
       // returning boot from running the app again into the same 401.
       this.#host.writeCookie(TM_PROFILE_COOKIE_DELETE);

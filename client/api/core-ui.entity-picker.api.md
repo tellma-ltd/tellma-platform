@@ -217,6 +217,7 @@ export type TmEntityPickerPage = Type<unknown> | {
     component: Type<unknown>;
     size?: 'lg' | 'md' | 'sm';
     title?: string;
+    panelClass?: string;
     context?: unknown;
 };
 

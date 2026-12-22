@@ -94,7 +94,7 @@ const COLLAPSED_LINES = 6;
       </ng-template>
       <!-- Edit and create mode: the text as typed, six rows, mono and left to right. -->
       <ng-template tmFieldEdit let-field let-label="label">
-        <textarea tmInput class="tm-json-field__input" rows="6" dir="ltr" spellcheck="false" [formField]="textField(field)" [attr.aria-label]="label"></textarea>
+        <textarea tmInput class="tm-input--boxed tm-json-field__input" rows="6" dir="ltr" spellcheck="false" [formField]="textField(field)" [attr.aria-label]="label"></textarea>
       </ng-template>
     </tm-field>
   `,

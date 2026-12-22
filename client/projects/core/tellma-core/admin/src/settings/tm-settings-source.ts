@@ -11,6 +11,7 @@ import {
   TmClientStore,
   type TmJson,
   type TmJsonObject,
+  TmLocalization,
   type TmSecurableRef,
   type TmSettingKeyMetadata,
   TmTelemetry,
@@ -23,6 +24,7 @@ import { ɵtmLoad } from '@tellma/core/entity';
 
 import { TM_SETTINGS_GENERAL, TM_SETTINGS_GENERAL_RESOURCE, tmSettingsAccess } from './tm-settings-access';
 import { TM_SETTINGS_TYPED_MEMBERS, tmSettingsChanges, tmSettingsErrorSegments, type TmSettingsModel, tmSettingsTypedValue } from './tm-settings-diff';
+import { tmSettingCategoryLabel } from './tm-settings-keys';
 
 // The settings page's source (spec 0032 §7.2): it reads `settings/details`
 // as one record, the typed row with every readable value under `entries`
@@ -194,7 +196,7 @@ function settingsResume(draft: TmSettingsModel, fresh: TmSettingsModel): TmDetai
  * members of a category the user may not save stay read-only. Call it in
  * an injection context.
  *
- * @param category - The selected tab, `undefined` before one is chosen.
+ * @param category - The shown category, `undefined` before one is chosen.
  * @returns The source.
  *
  * @example
@@ -210,9 +212,18 @@ export function tmSettingsSource(category: Signal<string | undefined>): TmDetail
   const refresher = inject(TmCacheRefresher);
   const store = inject(TmClientStore);
   const telemetry = inject(TmTelemetry);
+  const l10n = inject(TmLocalization);
   const access = tmSettingsAccess();
   const record = signal<ɵTmDetailsRecordState<TmSettingsModel> | null>(null);
   const generalSavable = access.savable(TM_SETTINGS_GENERAL);
+  const shown = computed(() => category() ?? access.readable()[0]?.name ?? TM_SETTINGS_GENERAL);
+
+  // --- The header names the shown category; one the user may not read leaves the page's own title ---
+  const label = computed(() => {
+    const current = access.readable().find((candidate) => candidate.name === shown());
+    return current === undefined ? null : tmSettingCategoryLabel(l10n, current);
+  });
+  const pageName = l10n.ɵtext('tm.admin.settings.title');
 
   // --- The tags this page's saves adopted, which `changes` passes over ---
   const adopted = new Set<string>();
@@ -242,7 +253,8 @@ export function tmSettingsSource(category: Signal<string | undefined>): TmDetail
     kind: 'settings',
     entity: 'core.Settings',
     id: signal(1).asReadonly(),
-    titleKey: 'tm.admin.settings.title',
+    title: computed(() => label() ?? pageName()),
+    pageTitle: computed(() => (label() === null ? pageName() : `${label()} · ${pageName()}`)),
     // The routed tenant's draft of its settings; none outside a tenant.
     draftKey: computed(() => {
       const tenantId = urls.tenantId();
@@ -270,7 +282,7 @@ export function tmSettingsSource(category: Signal<string | undefined>): TmDetail
       ),
     saveSecurable,
     editSecurable: [TM_SETTINGS_GENERAL_RESOURCE, 'Save'],
-    category: computed(() => category() ?? access.readable()[0]?.name ?? TM_SETTINGS_GENERAL),
+    category: shown,
     errorSegments: tmSettingsErrorSegments,
     looseMembers: ['entries', 'entryStamps'],
     schema: (path: SchemaPathTree<TmSettingsModel>) => {

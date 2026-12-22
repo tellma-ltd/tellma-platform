@@ -197,6 +197,7 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       emailHint: 'بريد تسجيل الدخول. لا يمكن تغييره بعد إرسال الدعوة.',
       roleHint: 'الأدوار العامة تنطبق على الجميع ولا تحتاج إلى أعضاء.',
       signature: 'التوقيع',
+      noSignature: 'لا يوجد توقيع',
       signIn: 'تسجيل الدخول',
       access: 'الصلاحيات',
       notInvited: 'لم تُرسل إليه دعوة بعد.',
@@ -242,7 +243,6 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       endTime: 'وقت الانتهاء',
       hour1: 'ساعة',
       hours4: '4 ساعات',
-      hours8: '8 ساعات',
       day1: 'يوم',
       week1: 'أسبوع',
       custom: 'مخصص',
@@ -298,6 +298,7 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
     settingsPage: {
       unknown: 'فئة الإعدادات هذه غير موجودة أو لا يمكنك رؤيتها.',
       firstTab: 'الانتقال إلى {category}',
+      scope: 'تنطبق على جميع المستخدمين في {tenant}.',
       default: 'افتراضي',
       reset: 'إعادة إلى الافتراضي',
       resetLabel: 'إعادة {label} إلى الافتراضي',

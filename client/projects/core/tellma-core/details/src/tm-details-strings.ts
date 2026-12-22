@@ -22,6 +22,7 @@ export const TM_DETAILS_STRINGS_EN = {
   unsaved: 'Unsaved changes',
   loading: 'Loading',
   editing: 'Editing {name}',
+  pickerTitle: '{entity} › {record}',
   saved: 'Saved',
   uploadsFailed: "Nothing was saved: a file didn't upload.",
   refreshFailed: "This record couldn't be refreshed. Your changes are kept.",

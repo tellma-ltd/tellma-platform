@@ -182,19 +182,19 @@ export class TmGridNav {
   }
 
   /**
-   * Remaps the Tab-run origin's row after a reconcile that preserved the run,
-   * or ends the run when the origin's row no longer resolves — so Enter after
-   * a background data change returns to the right line, not a stale view row.
+   * Remaps the Tab-run origin along one axis after a reconcile that
+   * preserved the run, or ends the run when the origin's row or column no
+   * longer resolves — so Enter after a background data change returns to the
+   * right line and column, not a stale index.
+   *
+   * @param axis - The axis that changed.
+   * @param resolve - An old index's new index, or -1 when it is gone.
    */
-  remapTabRun(resolveRow: (oldViewRow: number) => number): void {
-    if (this.tabRunOrigin === null) {
-      return;
-    }
-    const next = resolveRow(this.tabRunOrigin.row);
-    if (next === -1) {
-      this.tabRunOrigin = null;
-    } else if (next !== this.tabRunOrigin.row) {
-      this.tabRunOrigin = { row: next, col: this.tabRunOrigin.col };
+  remapTabRun(axis: keyof TmRowCol, resolve: (oldIndex: number) => number): void {
+    const origin = this.tabRunOrigin;
+    if (origin !== null) {
+      const next = resolve(origin[axis]);
+      this.tabRunOrigin = next === -1 ? null : { ...origin, [axis]: next };
     }
   }
 

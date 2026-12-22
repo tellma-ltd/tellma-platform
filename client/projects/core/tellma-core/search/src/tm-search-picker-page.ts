@@ -36,7 +36,8 @@ import { ɵTM_SEARCH_PICKER_STRINGS_EN } from './tm-search-picker-strings';
 // row, and Done closes with every id kept and added, which it refuses above
 // the picker's maximum. The modal's title names the entity, standing for the
 // page's own, and the page publishes an overlay context in a page scope of
-// its own. A chunk of its own, which the picker page loads with the search
+// its own. While the picker offers Create, the toolbar's New opens it over
+// the page, and the record it saves is picked as an activated row is. A chunk of its own, which the picker page loads with the search
 // entry point.
 //
 // A tree entity's picker under a filter reads a search tree, whose context
@@ -89,12 +90,9 @@ function tmUnlinkedUrls(): TmUrls {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'tm-search-picker-page' },
   styles: `
-    /* The modal's body bounds the page; the page header's own insets give way to the body's padding. */
+    /* The modal's body bounds the page, with no padding of its own: the header keeps the search page's insets, and
+       the grid and the tiles run to the modal's edges, as they run to the page's. */
     :host {
-      --page-header-padding-x: 0;
-      --page-header-padding-y: 0;
-      --page-header-padding-narrow: 0;
-
       display: flex;
       flex: 1 1 auto;
       flex-direction: column;
@@ -174,6 +172,8 @@ export class TmSearchPickerPage {
       titleId: () => this.#element.closest('[role="dialog"]')?.getAttribute('aria-labelledby') ?? null,
       attach: (view) => this.#attach(view),
       activate: (id) => this.#activate(id),
+      // The toolbar's New, while the picker offers its Create.
+      ...(this.#context.create === undefined ? {} : { create: (text: string) => void this.#create(text) }),
     };
 
     // --- A multi-picker takes back a check on a context row, and remembers each row it shows checked, with its label ---
@@ -263,6 +263,29 @@ export class TmSearchPickerPage {
     if (pick !== null) {
       this.#ref.close(pick);
     }
+  }
+
+  /**
+   * Runs the toolbar's New: the picker's Create opens over the page, and
+   * the record it saves is picked as a row's activation picks it: a single
+   * picker closes with it, and a multi-picker's selection gains it, the
+   * rows read again so that it shows.
+   *
+   * @param text - The search field's text, which the new record's name opens with.
+   */
+  async #create(text: string): Promise<void> {
+    const pick = await this.#context.create!(text.trim());
+    const view = untracked(this.#view);
+    if (pick === null || view === null) {
+      return;
+    }
+    if (!this.multiple) {
+      this.#ref.close(pick);
+      return;
+    }
+    this.#picks.set(pick.id, pick);
+    view.context.select([pick.id], 'add');
+    view.context.refresh();
   }
 
   /**

@@ -113,7 +113,7 @@ test.describe('zone labels', () => {
   test('equal offsets never label, whatever the zones are called', async ({ page }) => {
     await page.getByTestId('i18n-device-zone').selectOption('Asia/Kuwait');
     await expect(page.getByTestId('i18n-zone-mismatch')).toHaveText('no');
-    await expect(page.getByTestId('i18n-zone-label')).toHaveText('—');
+    await expect(page.getByTestId('i18n-zone-label')).toHaveText('–');
     await expect(page.getByTestId('i18n-time-header')).not.toContainText('GMT');
     await expect(instantCell(page, 'minutes', 'date-time')).toHaveText('10/20/2026, 10:40 AM');
     await expect(instantCell(page, 'minutes', 'time')).toHaveText('10:40 AM');

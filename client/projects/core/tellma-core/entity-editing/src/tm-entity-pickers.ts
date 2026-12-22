@@ -26,7 +26,8 @@ import {
   type TmQueryRowSet,
 } from '@tellma/core';
 import type { TmLabelResolution, TmPasteContext } from '@tellma/core-ui/contracts';
-import type { TmEntityPickerPage, TmEntitySearchFn, TmEntitySearchResult } from '@tellma/core-ui/entity-picker';
+import type { TmEntityPick, TmEntityPickerPage, TmEntityPickerPageData, TmEntitySearchFn, TmEntitySearchResult } from '@tellma/core-ui/entity-picker';
+import { TmModal } from '@tellma/core-ui/modal';
 import { tmStripBidiControls } from '@tellma/core-ui/l10n';
 import { TmFormats, tmSelectPlan, ɵtmDisplayNameOrder, type TmEntityPickerContext } from '@tellma/core/entity';
 import { tmSearchNormalize } from '@tellma/core/search-normalize';
@@ -49,6 +50,13 @@ const DESCRIPTION_SEPARATOR = ' · ';
 
 /** The most labels a binding memoizes before it starts again. */
 const LABELS = 1000;
+
+/**
+ * The class on a picker page's modal panel: the body has no padding, so the
+ * search page's grid and tiles, and the details page's grey band, run to the
+ * modal's edges, as they run to the page's.
+ */
+const PICKER_PANEL = 'tm-modal-panel--flush';
 
 /**
  * What an entity picker's inputs, and a grid entity column's, are bound to:
@@ -178,6 +186,7 @@ export class TmEntityPickers {
   readonly #launch = inject(TmLaunchCache);
   readonly #telemetry = inject(TmTelemetry);
   readonly #formats = inject(TmFormats);
+  readonly #modal = inject(TmModal);
   /** The app's lifetime: a search or a paste that outlives it reads nothing. */
   readonly #app = inject(DestroyRef);
 
@@ -227,14 +236,21 @@ export class TmEntityPickers {
     // --- The pages, one shim each; the context is read when the picker launches it ---
     const newLabel = this.#localization.ɵtext(summary.newLabelKey, undefined, summary.labelFallback);
     const createLabel = computed(() => this.#localization.ɵtext('tm.picker.newLabel', { label: newLabel() })());
+    const create = (filter: string | null, query: string): Promise<TmEntityPick<TmId, TmJsonObject> | null> =>
+      this.#create(name, filter, query, untracked(newLabel));
     const page = (kind: TmEntityPickerContext['kind']): TmEntityPickerPage => ({
       component: TmLazyPickerPage,
       size: 'lg',
+      panelClass: PICKER_PANEL,
       get title(): string | undefined {
         return kind === 'create' ? untracked(newLabel) : undefined;
       },
       get context(): TmEntityPickerContext {
-        return { entity: name, filter: fieldFilter(), kind };
+        const filter = fieldFilter();
+        // Advanced search offers the picker's own Create as its New, while the picker offers it.
+        return kind === 'search' && offersCreate()
+          ? { entity: name, filter, kind, create: (query) => create(filter, query) }
+          : { entity: name, filter, kind };
       },
     });
     const pages = { search: page('search'), create: page('create'), edit: page('edit') };
@@ -285,6 +301,26 @@ export class TmEntityPickers {
       },
     };
     return binding;
+  }
+
+  /**
+   * Opens an entity's Create page in a picker modal of its own, as a
+   * picker's Create does: advanced search's New opens it over the search
+   * page.
+   *
+   * @param entity - The entity's name.
+   * @param filter - The field's Queryex filter, which the page's own pickers do not read.
+   * @param query - The text the new record's name opens with.
+   * @param title - The modal's title until the page names the record.
+   * @returns The saved record's pick, or `null` when the page closed without one.
+   */
+  async #create(entity: string, filter: string | null, query: string, title: string): Promise<TmEntityPick<TmId, TmJsonObject> | null> {
+    const context: TmEntityPickerContext = { entity, filter, kind: 'create' };
+    const data: TmEntityPickerPageData<TmId> = { query, context };
+    const ref = this.#modal.open<TmEntityPick<TmId, TmJsonObject> | null>(TmLazyPickerPage, { size: 'lg', title, panelClass: PICKER_PANEL, data });
+    const outcome = await ref.closed;
+    // Only Save closes the page with a value: Cancel, Escape, the close button and the backdrop leave none.
+    return outcome.via === 'api' ? (outcome.value ?? null) : null;
   }
 
   /**
@@ -381,22 +417,9 @@ export class TmEntityPickers {
     const slots = twins.length > 0 ? twins.map(term) : sourceProperty ? [term(sourceProperty)] : [];
     const prefixProperty = rule.prefix === undefined ? undefined : descriptor.property(rule.prefix);
     const prefix = prefixProperty ? term(prefixProperty) : null;
-    const shown = new Set([...slots.map((slot) => slot.name.toLowerCase()), ...(prefix ? [prefix.name.toLowerCase()] : [])]);
-    const inName = (name: string): boolean => {
-      const property = descriptor.property(name);
-      return shown.has(name.toLowerCase()) || (rule.multilingual && property?.multilingual?.group.toLowerCase() === rule.source.toLowerCase());
-    };
 
-    // --- The description: the declared paths, else the natural keys the name does not show and a tree's parent ---
-    let paths: readonly string[];
-    if (declaration?.description === false) {
-      paths = [];
-    } else if (declaration?.description !== undefined) {
-      paths = declaration.description;
-    } else {
-      const parent = descriptor.capabilities.has('tree') ? descriptor.navigations.find((navigation) => navigation.target === descriptor.name && navigation.name === 'Parent') : undefined;
-      paths = [...descriptor.naturalKeys.filter((key) => !inName(key)), ...(parent ? [parent.name] : [])];
-    }
+    // --- The description: the declared paths, else none, so a row is its display name alone unless its entity asks for a second line ---
+    const paths: readonly string[] = declaration?.description || [];
     const injector = this.#injector;
     const plan = tmSelectPlan(descriptor, paths, this.#names.select(descriptor.name), { injector });
 

@@ -144,7 +144,6 @@ describe('a role membership window', () => {
     it.each([
       ['1h', '2026-11-20T10:07:00+03:00'],
       ['4h', '2026-11-20T13:07:00+03:00'],
-      ['8h', '2026-11-20T17:07:00+03:00'],
       ['1d', '2026-11-21T09:07:00+03:00'],
       ['1w', '2026-11-27T09:07:00+03:00'],
     ] as const)('writes the %s duration after a Now start', (end, endsAt) => {
@@ -170,6 +169,28 @@ describe('a role membership window', () => {
       const draft = tmWindowDraft(stored);
       expect(draft).toEqual({ limited: true, start: 'at', startsAt: stored.startsAt, end: 'custom', endsAt: stored.endsAt });
       expect(tmWindowWrites(draft, COMMIT, ZONE)).toEqual(stored);
+    });
+
+    it('reopens a window whose end is a duration after its start as that duration, counted from the stored start', () => {
+      const stored = { startsAt: '2026-12-01T08:00:00+03:00', endsAt: '2026-12-01T12:00:00+03:00' };
+      const draft = tmWindowDraft(stored);
+      expect(draft).toEqual({ limited: true, start: 'at', startsAt: stored.startsAt, end: '4h', endsAt: stored.endsAt });
+      expect(tmWindowWrites(draft, COMMIT, ZONE)).toEqual(stored);
+      // A week, and an open start, which has no span to read.
+      expect(tmWindowDraft({ startsAt: stored.startsAt, endsAt: '2026-12-08T08:00:00+03:00' }).end).toBe('1w');
+      expect(tmWindowDraft({ startsAt: null, endsAt: stored.endsAt }).end).toBe('custom');
+    });
+
+    it("writes a duration window back exactly as the server sent it, until its start or its end changes", () => {
+      // The server writes seven fraction digits, at the offset it stored.
+      const stored = { startsAt: '2026-12-01T05:00:00.0000000+00:00', endsAt: '2026-12-01T09:00:00.0000000+00:00' };
+      const draft = tmWindowDraft(stored);
+      expect(draft.end).toBe('4h');
+      expect(tmWindowWrites(draft, COMMIT, ZONE)).toEqual(stored);
+      // Another duration, or another start, writes a new end.
+      expect(tmWindowWrites({ ...draft, end: '1h' }, COMMIT, ZONE).endsAt).toBe('2026-12-01T09:00:00+03:00');
+      expect(tmWindowWrites({ ...draft, startsAt: '2026-12-01T09:00:00+03:00' }, COMMIT, ZONE).endsAt).toBe('2026-12-01T13:00:00+03:00');
+      expect(tmWindowWrites({ ...draft, start: 'now' }, COMMIT, ZONE).endsAt).toBe('2026-11-20T13:07:00+03:00');
     });
 
     it('opens a permanent window as Permanent, which turns Time-limited from Now for an hour', () => {

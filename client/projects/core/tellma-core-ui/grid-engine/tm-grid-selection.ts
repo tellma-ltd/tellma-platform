@@ -12,6 +12,7 @@ import type {
 } from '@tellma/core-ui/contracts';
 
 import type { TmGridDataModel, TmGridOrderSnapshot } from './tm-grid-data-model';
+import { tmNearestSurvivor } from './tm-grid-survivor';
 import type { TmGridRange, TmGridRect, TmRowCol } from './tm-grid-types';
 
 /** Construction inputs of {@link TmGridSelectionModel}. */
@@ -122,9 +123,9 @@ export class TmGridSelectionModel {
     const lastCol = Math.max(0, untracked(() => this.model.columnCount()) - 1);
     const top = Math.min(range.anchor.row, range.focus.row);
     const bottom = Math.max(range.anchor.row, range.focus.row);
-    // Columns have no reconcile of their own: clamp stored indices to the
-    // current extent so a shrunk `columns` input can't hand copy an
-    // out-of-range column (which then reads `undefined` and crashes).
+    // Clamp stored indices to the current extent: until the component layer
+    // reconciles a shrunk column set, they could hand copy an out-of-range
+    // column (which then reads `undefined` and crashes).
     const left = Math.min(Math.min(range.anchor.col, range.focus.col), lastCol);
     const right = Math.min(Math.max(range.anchor.col, range.focus.col), lastCol);
     switch (range.kind) {
@@ -258,34 +259,43 @@ export class TmGridSelectionModel {
   }
 
   /**
-   * Remaps every range after the rows array changed, keying on row
-   * identity: each endpoint follows its row's new view position; an
-   * endpoint whose row vanished substitutes the nearest surviving row
-   * inside the range's old span; a range with no surviving rows drops.
+   * Remaps every range along one axis after the rows array or the column
+   * set changed: each endpoint follows its row's or column's new position;
+   * an endpoint whose row or column vanished substitutes the nearest
+   * surviving one inside the range's old span; a range with none left
+   * drops.
+   *
+   * @param axis - The axis that changed.
+   * @param resolve - An old index's new index, or -1 when it is gone.
    */
-  remap(before: TmGridOrderSnapshot): void {
+  remap(axis: keyof TmRowCol, resolve: (oldIndex: number) => number): void {
     const ranges = untracked(this.rangesSignal);
     if (ranges.length === 0) {
       return;
     }
     const remapped: TmGridRange[] = [];
     for (const range of ranges) {
-      if (range.kind === 'cols' || range.kind === 'all') {
-        remapped.push(range); // extent-relative; rectOf re-derives the rows
+      if (range.kind === 'all' || range.kind === (axis === 'row' ? 'cols' : 'rows')) {
+        remapped.push(range); // extent-relative on this axis; rectOf re-derives it
         continue;
       }
-      const top = Math.min(range.anchor.row, range.focus.row);
-      const bottom = Math.max(range.anchor.row, range.focus.row);
-      const anchorRow = this.remapRow(range.anchor.row, top, bottom, before);
-      const focusRow = this.remapRow(range.focus.row, top, bottom, before);
-      if (anchorRow === null || focusRow === null) {
-        continue;
+      const { anchor, focus } = range;
+      const follow = (index: number): number =>
+        tmNearestSurvivor(
+          index,
+          Math.min(anchor[axis], focus[axis]),
+          Math.max(anchor[axis], focus[axis]),
+          resolve,
+        );
+      const start = follow(anchor[axis]);
+      // Both endpoints search one span, so either both resolve or neither.
+      if (start !== -1) {
+        remapped.push({
+          ...range,
+          anchor: { ...anchor, [axis]: start },
+          focus: { ...focus, [axis]: follow(focus[axis]) },
+        });
       }
-      remapped.push({
-        ...range,
-        anchor: { row: anchorRow, col: range.anchor.col },
-        focus: { row: focusRow, col: range.focus.col },
-      });
     }
     this.rangesSignal.set(remapped);
   }
@@ -367,40 +377,6 @@ export class TmGridSelectionModel {
   }
 
   // ---- internals ----
-
-  private remapRow(
-    oldRow: number,
-    oldTop: number,
-    oldBottom: number,
-    before: TmGridOrderSnapshot,
-  ): number | null {
-    const direct = this.newIndexOfOldRow(oldRow, before);
-    if (direct !== null) {
-      return direct;
-    }
-    // The endpoint's row vanished: search the old span inward-then-outward
-    // for the nearest surviving row.
-    for (let distance = 1; distance <= oldBottom - oldTop; distance++) {
-      for (const candidate of [oldRow - distance, oldRow + distance]) {
-        if (candidate >= oldTop && candidate <= oldBottom) {
-          const found = this.newIndexOfOldRow(candidate, before);
-          if (found !== null) {
-            return found;
-          }
-        }
-      }
-    }
-    return null;
-  }
-
-  private newIndexOfOldRow(oldRow: number, before: TmGridOrderSnapshot): number | null {
-    const id = before.visibleIds[oldRow];
-    if (id === undefined) {
-      return null;
-    }
-    const index = this.model.viewIndexOfRow(id);
-    return index === -1 ? null : index;
-  }
 
   private rowIdAt(viewRow: number): TmRowId | null {
     return this.model.rowAt(viewRow)?.id ?? null;

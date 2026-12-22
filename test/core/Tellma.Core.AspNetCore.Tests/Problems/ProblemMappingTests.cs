@@ -68,6 +68,7 @@ namespace Tellma.Core.AspNetCore.Tests.Problems
             ["count-mismatch"] = static () => new CountMismatchException(2, 3),
             ["limit"] = static () => new LimitExceededException(LimitNames.MaxIds, 5, 3),
             ["validation"] = static () => new ValidationException([new ValidationError(ValidationPath.Root.Index(1).Property("Code"), "Validation.Required", new Dictionary<string, object?> { ["property"] = "Code" })]),
+            ["validation-records"] = static () => new ValidationException([new ValidationError(ValidationPath.Root.Index(0), "Users.CannotDeactivateSelf", new Dictionary<string, object?>())]),
             ["import"] = static () => new ImportException([new ImportError("Centers", 4, "C", "Code", "Code", "Validation.Required", new Dictionary<string, object?>())], 7, [new RowRange(1, 3)]),
             ["blob-too-large"] = static () => new BlobRejectedException(BlobRejectedException.TooLarge, new Dictionary<string, object?> { [BlobRejectedException.MaxBytesArgument] = 1024 }),
             ["partial"] = static () => new PartialFailureException("partial-failure", new[] { "sent" }, ["email"]),
@@ -105,6 +106,7 @@ namespace Tellma.Core.AspNetCore.Tests.Problems
                 { "count-mismatch", 409, "count-mismatch" },
                 { "limit", 413, "limit-exceeded" },
                 { "validation", 422, "validation" },
+                { "validation-records", 422, "validation" },
                 { "import", 422, "validation" },
                 { "blob-too-large", 413, "blob-rejected" },
                 { "partial", 502, "partial-failure" },
@@ -166,6 +168,8 @@ namespace Tellma.Core.AspNetCore.Tests.Problems
                 { "confirmation", "errorDetails.confirmations[0].arguments.days", "3" },
                 { "stale", "errorDetails.dependencies[0]", "\"settings\"" },
                 { "dependency", "arguments.dependency", "\"database\"" },
+                { "validation", "arguments.scope", "\"fields\"" },
+                { "validation-records", "arguments.scope", "\"records\"" },
                 { "blob-too-large", "errors[0].code", "\"Blob.TooLarge\"" },
                 { "blob-too-large", "errors[0].arguments.maxBytes", "1024" },
                 { "bad-request", "detail", "\"The ids are not distinct.\"" },
@@ -319,6 +323,19 @@ namespace Tellma.Core.AspNetCore.Tests.Problems
             Assert.Equal("Validation.Required", error.GetProperty("code").GetString());
             Assert.False(string.IsNullOrWhiteSpace(error.GetProperty("message").GetString()));
             Assert.Equal("Code", error.GetProperty("arguments").GetProperty("property").GetString());
+        }
+
+        [Theory]
+        [InlineData("validation", "Validation failed", "Correct the highlighted values and try again.")]
+        [InlineData("validation-records", "Couldn’t complete this", "Nothing was changed.")]
+        public async Task A_validation_problem_asks_to_correct_values_only_when_an_error_names_a_field(string name, string title, string detail)
+        {
+            TellmaTestHost host = fixture.Started;
+
+            using JsonDocument body = await BodyAsync(host, name);
+
+            Assert.Equal(title, body.RootElement.GetProperty("title").GetString());
+            Assert.Equal(detail, body.RootElement.GetProperty("detail").GetString());
         }
 
         [Fact]

@@ -8,6 +8,7 @@ import { TmLocalization } from '@tellma/core';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmDetailsKit } from '@tellma/core/details';
 
+import { TmScopeLine } from '../hub/tm-scope-line';
 import { TmSignatureField } from '../users/tm-signature-field';
 import { tmRegisterAdminStrings } from '../tm-admin-strings';
 import { tmRegisterMeStrings } from './tm-me-strings';
@@ -30,18 +31,12 @@ import { tmMeTenant } from './tm-me-tenant';
  */
 @Component({
   selector: 'tm-me-profile-layout',
-  imports: [TmAlert, TmDetailsKit, TmSignatureField],
+  imports: [TmAlert, TmDetailsKit, TmScopeLine, TmSignatureField],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styles: `
-    .tm-me-profile-layout__scope {
-      margin: 0;
-      color: var(--text-secondary);
-    }
-  `,
   template: `
     <!-- Under the title: where the profile applies, and why nothing may change on a frozen tenant -->
     @if (tenant.scoped()) {
-      <p class="tm-me-profile-layout__scope">{{ tenant.scope() }}</p>
+      <tm-scope-line>{{ tenant.scope() }}</tm-scope-line>
     }
     @if (tenant.frozen()) {
       <tm-alert kind="info">{{ tenant.frozenText() }}</tm-alert>

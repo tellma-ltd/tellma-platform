@@ -75,6 +75,7 @@ export class TmSearchHost implements OnInit {
         label: string;
         reason: string | null;
     } | null>;
+    protected createInPicker(): void;
     protected readonly createLink: Signal<{
         href: string;
         label: string;
@@ -158,6 +159,7 @@ export class TmSearchHost implements OnInit {
         maxPage: number;
         disabled: boolean;
     }>;
+    protected readonly pickerCreate: Signal<string | null>;
     protected readonly primaryActions: Signal<{
         id: string;
         icon: string | undefined;

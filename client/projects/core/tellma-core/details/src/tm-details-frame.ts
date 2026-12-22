@@ -49,6 +49,7 @@ import {
   TmTelemetry,
   TmTitleStrategy,
   TmUrls,
+  ɵtmScrollReach,
 } from '@tellma/core';
 import ChevronDown from 'lucide/dist/esm/icons/chevron-down.mjs';
 import CircleCheck from 'lucide/dist/esm/icons/circle-check.mjs';
@@ -176,7 +177,8 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
         @defer (on immediate) {
           <tm-details-actions [width]="width()" />
         } @placeholder {
-          @if (mode() === 'view' && !compact()) {
+          <!-- A settings page has record actions only when it registers its own, so no place is held for the menu. -->
+          @if (mode() === 'view' && !compact() && !settings()) {
             @if (lg()) {
               @for (action of promoted(); track action.name) {
                 <button tmButton class="tm-details__promoted" type="button" disabled [attr.aria-label]="action.label()">
@@ -194,7 +196,7 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
         } @error {
           <!-- Their code could not load (offline, or a deploy replaced it): below lg New stays on the toolbar, since
                the menu that holds it there cannot open, and the trigger says why it is disabled. -->
-          @if (mode() === 'view' && !compact()) {
+          @if (mode() === 'view' && !compact() && !settings()) {
             @if (creates() && !lg()) {
               <ng-container [ngTemplateOutlet]="createButton" />
             }
@@ -217,7 +219,7 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
               <tm-skeleton class="tm-details__title-skeleton" width="14rem" />
           }
         </h1>
-        <!-- The badges, each in a box of its own: Active or Inactive, then Unsaved changes. -->
+        <!-- The badges, each in a box of its own: Active or Inactive, the layout's extras, then Unsaved changes. -->
         @if (activity(); as state) {
           <span tmPageTitleExtra class="tm-details__badge">
             @if (state === 'loading') {
@@ -229,15 +231,16 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
             }
           </span>
         }
+        <!-- The layout's title extras, after Active, each in a box of its own. -->
+        @for (extra of controller.record()?.titleExtras() ?? []; track extra) {
+          <span tmPageTitleExtra class="tm-details__badge"><ng-container [ngTemplateOutlet]="extra" /></span>
+        }
         @if (mode() !== 'view') {
-          <!-- Kept in edit and create mode and shown while dirty, so the first keystroke moves nothing. -->
+          <!-- Always the last badge, kept in edit and create mode and shown while dirty: its hidden box ends the row,
+               where it leaves no gap between badges, and the first keystroke moves nothing. -->
           <span tmPageTitleExtra class="tm-details__badge" [class.tm-details__badge--hidden]="!dirty()">
             <tm-badge tone="warning" dot>{{ text('unsaved') }}</tm-badge>
           </span>
-        }
-        <!-- The layout's title extras, after the badges, each in a box of its own. -->
-        @for (extra of controller.record()?.titleExtras() ?? []; track extra) {
-          <span tmPageTitleExtra class="tm-details__badge"><ng-container [ngTemplateOutlet]="extra" /></span>
         }
 
         <!-- The layout's header end leads the title row's end slot, its own elements the slot's items, so while it draws
@@ -259,7 +262,9 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
           <div tmPageToolbar class="tm-details__group">
             @if (writes()) {
               @if (mode() === 'view') {
-                <!-- A hatch that edits on its own route has no Edit here (spec 0031 §3.7). -->
+                <!-- A hatch that edits on its own route has no Edit here (spec 0031 §3.7). Narrower than sm, Edit is
+                     its icon alone, named by its label, so the toolbar fits a phone. One element at every width, so
+                     the focus Save and Cancel return to it survives the header's first measure. -->
                 @if (!page().edit) {
                   <button
                     #editButton
@@ -270,9 +275,13 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
                     [disabled]="!editEnabled() && !controller.editReason()"
                     [disabledReason]="controller.editReason()"
                     [pending]="running().has(ids().edit)"
+                    [attr.aria-label]="sm() ? null : text('edit')"
                     (click)="invoke(ids().edit)"
                   >
-                    <tm-icon name="pencil" />{{ text('edit') }}
+                    <tm-icon name="pencil" />
+                    @if (sm()) {
+                      {{ text('edit') }}
+                    }
                   </button>
                 }
                 <!-- Below lg, New moves into the Actions menu's first group (spec 0031 §5.2). -->
@@ -291,23 +300,20 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
                 >
                   {{ text('save') }}
                 </button>
-                @if (wide()) {
-                  <button tmButton class="tm-details__cancel" type="button" [disabled]="controller.busy()" (click)="invoke(ids().cancel)">
-                    <tm-icon name="x" />{{ text('cancel') }}
-                  </button>
-                } @else {
-                  <button
-                    tmButton
-                    class="tm-details__cancel"
-                    type="button"
-                    [disabled]="controller.busy()"
-                    [attr.aria-label]="text('cancel')"
-                    [tmTooltip]="text('cancel')"
-                    (click)="invoke(ids().cancel)"
-                  >
-                    <tm-icon name="x" />
-                  </button>
-                }
+                <!-- Labelled from sm, as Edit is: in edit mode Save and Cancel have the row to themselves. -->
+                <button
+                  tmButton
+                  class="tm-details__cancel"
+                  type="button"
+                  [disabled]="controller.busy()"
+                  [attr.aria-label]="sm() ? null : text('cancel')"
+                  (click)="invoke(ids().cancel)"
+                >
+                  <tm-icon name="x" />
+                  @if (sm()) {
+                    {{ text('cancel') }}
+                  }
+                </button>
               }
             }
             <ng-container [ngTemplateOutlet]="recordActions" />
@@ -332,8 +338,10 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
                 <tm-icon name="refresh-cw" />
               </button>
             }
+            <!-- Narrower than sm the pager is not drawn: the toolbar has no room for it on a phone, where the list is
+                 a step back away. -->
             <span class="tm-details__pager">
-              @if (paging(); as pager) {
+              @if (sm() && paging(); as pager) {
                 <ng-container *ngComponentOutlet="pager.component; inputs: { paging: pager }" />
               }
             </span>
@@ -346,7 +354,7 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       }
     }
 
-    <!-- Row 3: the band, under the progress bar and the status strip, which overlay its top edge. -->
+    <!-- Row 3: the status strip, while it has a message, then the band; the progress bar overlays their top edge. -->
     <div class="tm-details__body">
       <!-- The bar runs over a held record, and from New's click until the create page replaces this one, so New
            changes the screen in its click's frame however long the router takes to get there. -->
@@ -417,17 +425,34 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
     }
 
     /* In the picker's modal: a flex item of the page's column, which the modal's body bounds, so the band's height is
-       definite: a size container takes none from its content. The modal's body pads it. */
+       definite: a size container takes none from its content. The body has no padding, so the band's grey, its
+       padding and its rule run to the modal's edges as they run to the page's, and the status strip takes its own
+       row above the band. */
     .tm-details--picker {
       flex: 1 1 auto;
       block-size: auto;
     }
 
-    .tm-details--picker .tm-details__band {
-      --tm-details-band-padding: 0;
+    /* A compact header, as the search page's: its controls are all small, so each row is their height and the
+       padding is tighter, 84 px for both rows, the same height as the search page's; the toolbar's buttons and
+       the pager read at 12 px. */
+    .tm-details tm-page-header {
+      --tm-page-header-row-size: var(--field-height-sm);
+      --page-header-padding-y: var(--space-2);
+      --page-header-padding-narrow: var(--space-2) var(--page-header-padding-x);
+      --button-font-size-sm: var(--text-xs);
+    }
 
-      border-block-start: none;
-      background: transparent;
+    .tm-details tm-page-header tm-pager {
+      --field-font-size-sm: var(--text-xs);
+    }
+
+    /* The crumb reads as the list page's title, in its size and weight and at its place, so the entity's plural
+       label stays put from the list to a record. The selector outweighs the page header's own for its crumb link. */
+    .tm-details .tm-page-header [tmPageBack].tm-details__crumb {
+      font-size: var(--page-header-title-font-size);
+      font-weight: var(--weight-semibold);
+      line-height: var(--page-header-title-line-height);
     }
 
     /* The title's placeholder sits on the title's line, so the h1 keeps one full line's height until the title lands. Its
@@ -438,8 +463,11 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       vertical-align: middle;
     }
 
-    /* A badge's box keeps its place while its badge hides, so the title row never moves. */
-    .tm-details__badge {
+    /* A badge's box keeps its place while its badge hides, so the title row never moves. A layout's own element
+       in the box, such as a badge's component, is a flex box too, so its badge stands centred on the row as the
+       frame's own do rather than on a text line's baseline. */
+    .tm-details__badge,
+    .tm-details__badge > * {
       display: inline-flex;
       align-items: center;
     }
@@ -453,7 +481,15 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       display: contents;
     }
 
-    .tm-details__pager:empty {
+    /* The pager's place: a flex box, so the pager stands centred on the row beside Refresh rather than on a text
+       line's baseline. With no pager, or one that is not drawn, it is gone, gap and all, so Refresh ends the row. */
+    .tm-details__pager {
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .tm-details__pager:empty,
+    .tm-details__pager:has(> .tm-details-pager--hidden) {
       display: none;
     }
 
@@ -473,13 +509,13 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       inset-inline: 0;
     }
 
-    /* The status strip: one row over the band's top, taking no space; empty, it is not drawn. */
+    /* The status strip: one row between the header and the band, so a message never covers a card; empty, it is not
+       drawn and takes no space. It stands over the band, for its shadow and for the error summary's open list. */
     .tm-details__strip {
-      position: absolute;
+      position: relative;
       z-index: 1;
-      inset-block-start: 0;
-      inset-inline: 0;
       display: flex;
+      flex: none;
       align-items: center;
       block-size: 36px;
       background: var(--surface-card);
@@ -505,6 +541,9 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       --tm-details-band-padding: var(--page-header-padding-x);
 
       container: tm-details-band / size;
+      /* The containing block of what the content hides from sight, such as a field's error region: without it those
+         boxes escape the band's scrolling and lengthen the document, which then scrolls to an empty area. */
+      position: relative;
       display: flex;
       flex: 1 1 auto;
       flex-direction: column;
@@ -514,8 +553,14 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       overflow: auto;
       border-block-start: var(--border-width) solid var(--border-subtle);
       background: var(--surface-subtle);
-      scroll-padding-block-start: 36px;
       scrollbar-gutter: stable;
+    }
+
+    /* As a tab stop, which it is only while it scrolls with nothing in it the keyboard reaches, the band shows the
+       keyboard's focus inside its edge. */
+    .tm-details__band:focus-visible {
+      outline: var(--focus-ring-width) solid var(--focus-ring-color);
+      outline-offset: calc(-1 * var(--focus-ring-width));
     }
 
     /* Narrower than sm: a 44 px strip and 10 px padding. */
@@ -526,8 +571,6 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
 
       .tm-details__band {
         --tm-details-band-padding: var(--page-header-padding-narrow);
-
-        scroll-padding-block-start: 44px;
       }
     }
 
@@ -701,8 +744,11 @@ export class TmDetailsFrame implements OnInit {
   /** The header's width, which labels the buttons and which the record's actions lay theirs out by; wide until measured. */
   protected readonly width = signal(Number.POSITIVE_INFINITY);
 
-  /** Whether every button is labelled: the header reaches `xl`. */
+  /** Whether New and the promoted actions are labelled too: the header reaches `xl`. */
   protected readonly wide = computed(() => this.width() >= TM_BREAKPOINTS.xl);
+
+  /** Whether Edit and Cancel are labelled and the pager drawn: the header reaches `sm`; below it, each is its icon alone. */
+  protected readonly sm = computed(() => this.width() >= TM_BREAKPOINTS.sm);
 
   /** Whether New stays on the toolbar: the header reaches `lg`; below it, New is in the Actions menu. */
   protected readonly lg = computed(() => this.width() >= TM_BREAKPOINTS.lg);
@@ -710,15 +756,17 @@ export class TmDetailsFrame implements OnInit {
   /**
    * The entity's actions its declaration promotes to the toolbar, in the
    * declaration's order as the toolbar shows them, whose places the first
-   * frame holds until the record's actions load.
+   * frame holds until the record's actions load. An action whose `visible`
+   * judges the record is left out, as the loaded actions leave it out until
+   * the record arrives.
    */
   protected readonly promoted = computed(() => {
-    if (this.controller.source().kind !== 'details') {
+    if (this.settings()) {
       return [];
     }
     const { declaration, actions } = this.controller.descriptor();
     const entries = declaration['actions'];
-    const names = Array.isArray(entries) ? (entries as readonly TmEntityActionDeclaration<string>[]).filter((entry) => entry.button === true).map((entry) => entry.name) : [];
+    const names = Array.isArray(entries) ? (entries as readonly TmEntityActionDeclaration<string>[]).filter((entry) => entry.button === true && entry.visible === undefined).map((entry) => entry.name) : [];
     return names.flatMap((name) => actions.filter((action) => action.name === name));
   });
 
@@ -771,6 +819,9 @@ export class TmDetailsFrame implements OnInit {
     return { label: this.#entities.label(source.entity, true), url };
   });
 
+  /** Whether the page shows settings rather than a record of a list, such as My settings' Profile. */
+  protected readonly settings = computed(() => this.controller.source().kind === 'settings');
+
   /**
    * The Active or Inactive badge's state, on an activatable entity outside
    * create mode: `loading` holds its box while the record loads. The compact
@@ -779,7 +830,8 @@ export class TmDetailsFrame implements OnInit {
   protected readonly activity = computed<'active' | 'inactive' | 'loading' | null>(() => {
     const descriptor = this.controller.descriptor();
     const record = this.controller.record();
-    if (!descriptor.capabilities.has('activatable') || record?.mode() === 'create' || this.controller.status() === 'error') {
+    // A settings page shows one's own or the tenant's settings, which nobody deactivates there.
+    if (this.settings() || !descriptor.capabilities.has('activatable') || record?.mode() === 'create' || this.controller.status() === 'error') {
       return null;
     }
     const entity = record?.entity();
@@ -863,6 +915,16 @@ export class TmDetailsFrame implements OnInit {
       const observer = new ResizeObserver(([entry]) => this.width.set(entry?.contentRect.width ?? element.clientWidth));
       observer.observe(element);
       destroyRef.onDestroy(() => observer.disconnect());
+    });
+
+    // --- The band is a tab stop while it scrolls with nothing in it the keyboard reaches ---
+    // WCAG 2.1.1: a read-only record taller than the band, its cards holding text alone, gives the keyboard no other
+    // way to scroll it. The band is no focus target otherwise, so a click inside it focuses nothing.
+    effect((onCleanup) => {
+      const band = this.band()?.nativeElement;
+      if (band !== undefined) {
+        onCleanup(ɵtmScrollReach(band, null));
+      }
     });
 
     // --- The aside column's scroll is remembered with the record's (spec 0031 §6.7) ---

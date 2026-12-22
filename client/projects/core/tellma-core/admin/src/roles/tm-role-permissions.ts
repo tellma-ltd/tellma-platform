@@ -45,9 +45,10 @@ import { tmRegisterRoleStrings } from './tm-role-strings';
 // and the status band, set when the record lands), registered as the
 // record's collection once its rows render. Its columns are a narrow status
 // column, whose marker and text say why a row grants nothing or what is
-// wrong with it; Resource, a grouped picker whose change clears an action
-// the new resource lacks in the same undo step; Action, the resource's
-// actions, a sensitive pair marked; Filter, mono and left to right in the
+// wrong with it, drawn only while some row does; Resource, a grouped picker
+// of labels alone, whose change clears an action the new resource lacks in
+// the same undo step; Action, the resource's actions, a sensitive pair
+// marked; Filter, mono and left to right in the
 // cell, edited in a popup pane that checks it as a role save would, or
 // "All records" on a pair that takes no filter; and Notes; then a row-end
 // link to the access page on a pair without wildcards. A banner over the
@@ -181,6 +182,9 @@ function stored(id: TmId | undefined): id is number {
     /* The frame: the header, the rows shown, the scroller's border and the status band, in every mode. */
     .tm-role-permissions__frame {
       box-sizing: border-box;
+      /* A grid item of the host's column, so its width is the column's, and the grid scrolls its columns inside it
+         rather than widening the tab past a narrow screen's edge. */
+      min-inline-size: 0;
       block-size: calc(var(--grid-row-height) * (var(--tm-role-permissions-rows) + 1) + 2 * var(--border-width) + var(--grid-status-height));
     }
 
@@ -285,18 +289,21 @@ function stored(id: TmId | undefined): id is number {
         [dependentEdits]="dependentEdits"
         [size]="size()"
       >
-        <!-- Status: why a row grants nothing, or what is wrong with it, as a marker with its text -->
-        <tm-grid-column [header]="statusHeader()" [value]="status()" [readonly]="true" [width]="statusWidth" [minWidth]="statusWidth">
-          <span *tmGridHeader="let header" class="tm-role-permissions__hidden">{{ header }}</span>
-          <ng-container *tmGridDisplay="let value; row as row">
-            @let reason = filterText(value);
-            @if (reason) {
-              <span class="tm-role-permissions__marker" [class.tm-role-permissions__marker--error]="hasLocalError(row)" [tmTooltip]="reason">
-                <tm-icon [svg]="markerIcon" [label]="reason" />
-              </span>
-            }
-          </ng-container>
-        </tm-grid-column>
+        <!-- Status: why a row grants nothing, or what is wrong with it, as a marker with its text; while no row has
+             either, the column is not drawn -->
+        @if (marked()) {
+          <tm-grid-column [header]="statusHeader()" [value]="status()" [readonly]="true" [width]="statusWidth" [minWidth]="statusWidth">
+            <span *tmGridHeader="let header" class="tm-role-permissions__hidden">{{ header }}</span>
+            <ng-container *tmGridDisplay="let value; row as row">
+              @let reason = filterText(value);
+              @if (reason) {
+                <span class="tm-role-permissions__marker" [class.tm-role-permissions__marker--error]="hasLocalError(row)" [tmTooltip]="reason">
+                  <tm-icon [svg]="markerIcon" [label]="reason" />
+                </span>
+              }
+            </ng-container>
+          </tm-grid-column>
+        }
 
         <!-- Resource: the securables by feature, "All resources" first -->
         <tm-grid-column key="resource" [header]="resourceHeader()" [format]="resourceText()" [parse]="parseResource()" [readonly]="locked()" [width]="220">
@@ -547,7 +554,7 @@ export class TmRolePermissions {
     };
   });
 
-  /** The Resource picker's groups, "All resources" disabled on a public role. */
+  /** The Resource picker's groups, labels alone, "All resources" disabled on a public role. */
   // Spec 0014 §3.7: a public role may not grant every resource.
   protected readonly resourceGroups = computed<readonly TmPermissionChoiceGroup[]>(() => {
     const publicRole = this.#public();
@@ -557,7 +564,8 @@ export class TmRolePermissions {
       choices: group.resources.map((resource) => ({
         value: resource.value,
         label: resource.label,
-        description: resource.description,
+        // Labels alone: the list is the cell's width, which a description beside each label would trim both to.
+        description: '',
         disabled: publicRole && resource.value === TM_PERMISSION_WILDCARD,
         sensitive: resource.sensitive,
       })),
@@ -642,6 +650,9 @@ export class TmRolePermissions {
     }
     return reasons;
   });
+
+  /** Whether the status column shows: some row grants nothing or has an error. */
+  protected readonly marked = computed(() => this.#reasons().size > 0);
 
   /** The status column's value of a row: its status text, empty when all is well. */
   protected readonly status = computed(() => {

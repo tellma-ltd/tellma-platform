@@ -21,9 +21,9 @@ export class TmCounterHarness extends ComponentHarness {
   }
 
   /** The fill tone, read off the host's `data-tone`. */
-  async getTone(): Promise<'neutral' | 'accent' | 'attention'> {
+  async getTone(): Promise<'neutral' | 'subtle' | 'accent' | 'attention'> {
     const tone = await (await this.host()).getAttribute('data-tone');
-    return tone === 'accent' || tone === 'attention' ? tone : 'neutral';
+    return tone === 'subtle' || tone === 'accent' || tone === 'attention' ? tone : 'neutral';
   }
 
   /** Whether the counter is inline or overlaid on its parent's corner. */

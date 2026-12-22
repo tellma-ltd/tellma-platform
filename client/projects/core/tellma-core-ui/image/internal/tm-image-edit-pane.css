@@ -36,7 +36,7 @@
 .tm-image__crop-img {
   position: absolute;
   /* stylelint-disable-next-line liberty/use-logical-spec -- physical
-     coordinates: the fit transform is computed in physical px. */
+     coordinates: the fit transform pans from the physical left edge. */
   left: 0;
   /* stylelint-disable-next-line liberty/use-logical-spec -- see above. */
   top: 0;

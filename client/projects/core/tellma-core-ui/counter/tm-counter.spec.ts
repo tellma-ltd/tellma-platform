@@ -114,5 +114,8 @@ describe('tm-counter', () => {
     host.tone.set('accent');
     fixture.detectChanges();
     expect(await counter.getTone()).toBe('accent');
+    host.tone.set('subtle');
+    fixture.detectChanges();
+    expect(await counter.getTone()).toBe('subtle');
   });
 });

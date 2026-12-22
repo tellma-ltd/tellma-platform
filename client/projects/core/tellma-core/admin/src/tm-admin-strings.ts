@@ -45,8 +45,10 @@ export const TM_ADMIN_STRINGS_EN = {
     stateJoined: 'Joined',
     emailHint: "Sign-in email. It can't change after the invitation is sent.",
     roleHint: "Public roles apply to everyone and don't need members.",
-    // The signature image's text alternative.
+    // The signature image's text alternative, and its tab's label.
     signature: 'Signature',
+    // The empty signature box's text alternative.
+    noSignature: 'No signature',
     // The tabs beside Roles, whose label is the collection's.
     signIn: 'Sign-in',
     access: 'Access',
@@ -97,7 +99,6 @@ export const TM_ADMIN_STRINGS_EN = {
     endTime: 'End time',
     hour1: '1 hour',
     hours4: '4 hours',
-    hours8: '8 hours',
     day1: '1 day',
     week1: '1 week',
     custom: 'Custom',
@@ -143,6 +144,8 @@ export const TM_ADMIN_STRINGS_EN = {
     // A category the URL names that the user may not read, or that does not exist.
     unknown: "This settings category doesn't exist or you can't see it.",
     firstTab: 'Go to {category}',
+    // Whom the settings reach, over the first card.
+    scope: 'Applies to everyone in {tenant}.',
     // A key's Default chip and its reset button, whose accessible name names the key.
     default: 'Default',
     reset: 'Reset to default',

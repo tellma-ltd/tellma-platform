@@ -8,6 +8,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, untracked, type InputSignal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import Check from 'lucide/dist/esm/icons/check.mjs';
+import ImageGlyph from 'lucide/dist/esm/icons/image.mjs';
 import {
   TmDisplayName,
   TmDisplayNames,
@@ -15,6 +16,7 @@ import {
   TmLocalization,
   TmPermissions,
   TmUrls,
+  type TmBadgeTones,
   type TmBlobKindPolicy,
   type TmColumnPlan,
   type TmDisplayNameParts,
@@ -27,7 +29,7 @@ import {
   type TmValueDescriptor,
 } from '@tellma/core';
 import { TmAvatar } from '@tellma/core-ui/avatar';
-import { TmBadge } from '@tellma/core-ui/badge';
+import { TmBadge, type TmBadgeTone } from '@tellma/core-ui/badge';
 import { TmIcon } from '@tellma/core-ui/icon';
 import { TmImage } from '@tellma/core-ui/image';
 
@@ -38,7 +40,8 @@ import { ɵtmPlanBlobPath } from './tm-select-plan';
 // A typed value in view mode (spec 0029 §12.2's text column): the text
 // `TmFormats` gives, and the markup some types take beyond text. An id
 // renders its row's display name, a link when the user may open it, with an
-// avatar when the entity has an image; an enum value renders a badge; an
+// avatar when the entity has an image; an enum value renders its label as
+// text, or a badge in its tone when the host passes the tones; an
 // image renders a thumbnail, requested only when the blob lists one; a file
 // renders its name as a download link; a guid or a time renders mono.
 // The avatar and the thumbnail load in `@defer` blocks, on their first use:
@@ -57,12 +60,13 @@ interface TmValueItem {
 
 /** What a value renders as. */
 type TmValueView =
-  | { readonly kind: 'text'; readonly text: string; readonly mono: boolean; readonly dir: string }
+  | { readonly kind: 'text'; readonly text: string; readonly mono: boolean; readonly dir: string | null }
   | { readonly kind: 'none'; readonly text: string }
-  | { readonly kind: 'badges'; readonly labels: readonly string[] }
+  | { readonly kind: 'badges'; readonly badges: readonly { readonly label: string; readonly tone: TmBadgeTone }[] }
   | { readonly kind: 'flag'; readonly on: boolean; readonly label: string }
   | { readonly kind: 'rows'; readonly items: readonly TmValueItem[] }
   | { readonly kind: 'image'; readonly src: string; readonly alt: string }
+  | { readonly kind: 'noImage'; readonly label: string }
   | { readonly kind: 'file'; readonly name: string; readonly href: string; readonly size: string };
 
 /** A blob a value names, with what the value knows of it. */
@@ -81,7 +85,7 @@ interface TmBlobRef {
 const AS_IS = (src: string): string => src;
 
 /** The width and height of a thumbnail, by surface: a grid's fits inside its smallest row (30px) with room above and below. */
-const THUMBNAIL: Readonly<Record<TmValueStyle, number>> = { grid: 24, details: 72 };
+const THUMBNAIL: Readonly<Record<TmValueStyle, number>> = { grid: 24, details: 90 };
 
 /** Whether a value is absent: `null`, `undefined` or empty text. */
 function empty(value: unknown): boolean {
@@ -149,6 +153,17 @@ function objectOf(value: unknown): TmJsonObject | null {
     .tm-value__image-slot {
       display: inline-block;
     }
+    /* No picture: the picture's box with the image glyph, drawn as an empty tm-image draws it. */
+    .tm-value__no-image {
+      --icon-size: var(--image-glyph-size);
+
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--image-radius);
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+    }
     .tm-value__size {
       color: var(--text-secondary);
       white-space: nowrap;
@@ -164,10 +179,10 @@ function objectOf(value: unknown): TmJsonObject | null {
       @case ('none') {
         <span class="tm-value__none">{{ shown.text }}</span>
       }
-      <!-- An enum value, or each value of a list, as a badge -->
+      <!-- An enum value, or each value of a list, as a badge in its tone, when the host asks for badges -->
       @case ('badges') {
-        @for (label of shown.labels; track $index) {
-          <tm-badge tone="neutral">{{ label }}</tm-badge>
+        @for (badge of shown.badges; track $index) {
+          <tm-badge [tone]="badge.tone">{{ badge.label }}</tm-badge>
         }
       }
       <!-- A flag in a grid: a check for yes, nothing visible for no; each named for assistive technology -->
@@ -205,6 +220,12 @@ function objectOf(value: unknown): TmJsonObject | null {
           <span class="tm-value__image-slot" aria-hidden="true" [style.inline-size.px]="size()" [style.block-size.px]="size()"></span>
         }
       }
+      <!-- No picture, on a details view: the picture's empty box with the image glyph -->
+      @case ('noImage') {
+        <span class="tm-value__no-image" role="img" [attr.aria-label]="shown.label" [style.inline-size.px]="size()" [style.block-size.px]="size()">
+          <tm-icon [svg]="imageIcon" />
+        </span>
+      }
       <!-- A file's name, downloading it, and its size when the value says -->
       @case ('file') {
         <a [attr.href]="shown.href" download dir="auto">{{ shown.name }}</a>
@@ -231,11 +252,21 @@ export class TmValue {
   /** The value as the wire sends it; for a select plan's column, the row. */
   readonly value: InputSignal<unknown> = input<unknown>(null);
 
-  /** The surface: a details view shows "—" for no value and a larger thumbnail; a grid shows nothing. */
+  /** The surface: a details view shows "–" for no value and the image itself; a grid shows nothing and a thumbnail. */
   readonly surface: InputSignal<TmValueStyle> = input<TmValueStyle>('details');
+
+  /**
+   * An enum's tones by value, such as the entity declaration's `badges` give
+   * a state: the value then shows as a badge in its tone, `neutral` for a
+   * value the tones do not name. `null`, the default, shows its label as text.
+   */
+  readonly tones: InputSignal<TmBadgeTones | null> = input<TmBadgeTones | null>(null);
 
   /** The glyph a flag that is set shows in a grid. */
   protected readonly checkIcon = Check;
+
+  /** The glyph an empty picture shows on a details view, as an empty image box shows it. */
+  protected readonly imageIcon = ImageGlyph;
 
   /** A blob URL as built, for the thumbnail. */
   protected readonly asIs = AS_IS;
@@ -375,15 +406,25 @@ export class TmValue {
     if (of.type === 'bool' && style === 'grid' && !Array.isArray(value)) {
       return { kind: 'flag', on: value === true, label: this.#formats.text(value, of, style) };
     }
-    if (of.type === 'enum') {
+    // An enum is its label as text, a list of them a localized list, unless the host gives the tones of a badge.
+    const tones = this.tones();
+    if (of.type === 'enum' && tones !== null) {
       const item = { ...of, array: undefined };
-      return { kind: 'badges', labels: (Array.isArray(value) ? value : [value]).map((element) => this.#formats.text(element, item, style)) };
+      return {
+        kind: 'badges',
+        badges: (Array.isArray(value) ? value : [value]).map((element) => ({
+          label: this.#formats.text(element, item, style),
+          tone: (typeof element === 'string' ? tones[element] : undefined) ?? 'neutral',
+        })),
+      };
     }
+    // Text takes the app's direction, whatever its own language, as its editor does; other values (a number, a
+    // date) resolve their own, so a minus or a unit stays on its side.
     return {
       kind: 'text',
       text: this.#formats.text(value, of, style),
       mono: of.type === 'guid' || of.type === 'time',
-      dir: of.contentDir ?? 'auto',
+      dir: of.type === 'string' ? null : 'auto',
     };
   }
 
@@ -448,11 +489,15 @@ export class TmValue {
    */
   #blobView(kind: 'image' | 'file', policy: TmBlobKindPolicy, blob: TmBlobRef | null, alt: string, style: TmValueStyle): TmValueView {
     if (blob === null) {
-      return this.#none(style);
+      // A details view shows no picture as the picture's box, so the field keeps its shape and says what is missing.
+      return kind === 'image' && style === 'details' ? { kind: 'noImage', label: this.#localization.ɵtext('tm.value.noImage')() } : this.#none(style);
     }
     if (kind === 'image') {
-      // The thumbnail is asked for only when the blob lists it.
-      const thumb = policy.thumbnail && (blob.variants ?? '').split(',').some((variant) => variant.trim() === 'thumb');
+      // A grid cell asks for the thumbnail, and only when the blob lists it. A details view asks for the image
+      // itself: its box is larger than a small kind's thumbnail on a dense screen (an avatar's is 96 pixels, the box
+      // 90 CSS pixels, 135 device pixels at 1.5×), and the image editor that Edit shows loads the same image.
+      const thumb =
+        style === 'grid' && policy.thumbnail && (blob.variants ?? '').split(',').some((variant) => variant.trim() === 'thumb');
       return { kind: 'image', src: this.#urls.blob(policy.kind, blob.id, thumb ? { variant: 'thumb' } : undefined), alt };
     }
     return {
@@ -491,7 +536,7 @@ export class TmValue {
   }
 
   /**
-   * No value: empty in a grid, "—" in a details view.
+   * No value: empty in a grid, "–" in a details view.
    *
    * @param style - The surface.
    * @returns The view.

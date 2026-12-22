@@ -231,8 +231,8 @@ function onPage(query: TmSearchQuery, page: number): TmSearchQuery {
 /**
  * The details page's pager: the record's position in the search results,
  * "52 / 293", and the Previous and Next arrows, which invoke the page's
- * actions. Its slot keeps its width while the snapshot does not hold the
- * record. Internal: the frame renders it.
+ * actions. It is not drawn, and takes no room, while the snapshot does not
+ * hold the record, so Refresh ends the row. Internal: the frame renders it.
  */
 @Component({
   selector: 'tm-details-pager',
@@ -244,9 +244,9 @@ function onPage(query: TmSearchQuery, page: number): TmSearchQuery {
       display: inline-flex;
     }
 
-    /* Not drawn while the snapshot does not hold the record: the slot keeps its width. */
+    /* Not drawn while the snapshot does not hold the record, and no room kept: Refresh then ends the row. */
     :host(.tm-details-pager--hidden) {
-      visibility: hidden;
+      display: none;
     }
   `,
   template: `

@@ -6,7 +6,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { type Page, type Response } from '@playwright/test';
+import { type Locator, type Page, type Response } from '@playwright/test';
 import { tmE2eHost, tmMailIsFor, type TmDroppedMail } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect } from './acme';
@@ -24,6 +24,8 @@ import { DETAILS, DETAILS_TEXT, openTenant } from './details';
 export interface AdminText {
   /** The users' Sign-in tab. */
   readonly signInTab: string;
+  /** The users' Signature tab. */
+  readonly signatureTab: string;
   /** The users' Access tab. */
   readonly accessTab: string;
   /** The title row's badge of a person never invited. */
@@ -70,6 +72,7 @@ export interface AdminText {
 export const ADMIN_TEXT: Readonly<Record<AcmeLanguage, AdminText>> = {
   en: {
     signInTab: 'Sign-in',
+    signatureTab: 'Signature',
     accessTab: 'Access',
     notInvited: 'Not invited',
     invited: 'Invited',
@@ -93,6 +96,7 @@ export const ADMIN_TEXT: Readonly<Record<AcmeLanguage, AdminText>> = {
   },
   ar: {
     signInTab: 'تسجيل الدخول',
+    signatureTab: 'التوقيع',
     accessTab: 'الصلاحيات',
     notInvited: 'لم تتم دعوته',
     invited: 'مدعو',
@@ -310,4 +314,25 @@ export async function droppedTo(email: string, since: number): Promise<readonly 
     ),
   );
   return mails.filter((mail) => tmMailIsFor(mail, email) && Date.parse(mail.sentAt) >= since);
+}
+
+/** A column of a role's permissions grid, by its key. */
+export type PermissionColumn = 'resource' | 'action' | 'filter' | 'notes';
+
+/**
+ * A permissions row's cell in a column, found through the column's header.
+ * The status column before Resource is drawn only while some row is marked,
+ * so a column's place moves as the first mark comes and the last one goes:
+ * look the cell up again after either.
+ *
+ * @param row - The row, a `[role="row"]` of the permissions grid.
+ * @param key - The column's key.
+ * @returns The cell's locator.
+ */
+export async function permissionCell(row: Locator, key: PermissionColumn): Promise<Locator> {
+  const header = row
+    .locator('xpath=ancestor::tm-grid[1]')
+    .locator(`[role="columnheader"][data-key="${key}"]`);
+  const column = await header.getAttribute('data-col');
+  return row.locator(`[role="gridcell"][data-col="${column ?? ''}"]`);
 }

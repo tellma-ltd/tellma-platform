@@ -78,7 +78,9 @@ export const TM_NOTIFICATION_SETTINGS_LOAD = new InjectionToken<() => Promise<Tm
     } @else if (body() === null) {
       <!-- While the chunk loads: the body's first-read layout, an empty status line over skeleton cards. -->
       <div class="tm-notification-settings__placeholder" aria-hidden="true">
-        <div class="tm-notification-settings__header"></div>
+        @if (statusLine()) {
+          <div class="tm-notification-settings__header"></div>
+        }
         @for (index of [0, 1]; track index) {
           <tm-card>
             <tm-skeleton width="30%" />
@@ -118,6 +120,9 @@ export class TmNotificationSettings {
   /** The cards' heading level: 2 on the hub's page, 3 inside a dialog. */
   readonly headingLevel = input<TmCardHeadingLevel>(2);
 
+  /** Whether the section draws its save status over its cards; a host that draws it itself turns it off. */
+  readonly statusLine = input(true);
+
   /** Where the body is created. */
   protected readonly slot = viewChild.required('slot', { read: ViewContainerRef });
 
@@ -149,6 +154,7 @@ export class TmNotificationSettings {
       const body = this.#body();
       body?.setInput('user', this.user());
       body?.setInput('headingLevel', this.headingLevel());
+      body?.setInput('statusLine', this.statusLine());
     });
   }
 

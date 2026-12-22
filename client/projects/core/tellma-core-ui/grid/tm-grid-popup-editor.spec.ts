@@ -155,6 +155,9 @@ class TestFilterEditor implements TmCellEditor<string | null> {
       [(activeRowId)]="active"
       style="block-size: 300px"
     >
+      @if (marked()) {
+        <tm-grid-column header="Mark" [value]="mark" [readonly]="true" [width]="40" />
+      }
       <tm-grid-column key="user" header="User" [width]="120" />
       <tm-grid-column
         key="window"
@@ -189,6 +192,10 @@ class PopupHost {
   readonly readonly = signal(false);
   readonly searchable = signal(false);
   readonly active = signal<TmRowId | null>(null);
+  /** Whether a marker column stands before the others. */
+  readonly marked = signal(false);
+  /** The marker column's value. */
+  readonly mark = (): string => '!';
   readonly rowId = (grant: Grant): number => grant.id;
   readonly windowText = (window: GrantWindow | null): string =>
     window === null || (window.startsAt === null && window.endsAt === null)
@@ -432,6 +439,23 @@ describe('tm-grid (popup editors)', () => {
     expect(document.activeElement).toBe(cellAt(scroller, 0, 2));
   });
 
+  it('an open pane stays on its own cell, with its text, while a column before it comes and goes', async () => {
+    const { fixture, host, scroller } = await setup();
+    await activate(fixture, scroller, 0, 2);
+    keydown(cellAt(scroller, 0, 2)!, 'F2');
+    await stable(fixture);
+    const textarea = pane(scroller)!.querySelector('textarea')!;
+    typeInto(textarea, 'C = 3');
+    host.marked.set(true);
+    await stable(fixture);
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.closest('[data-tm-cell]')).toBe(cellAt(scroller, 0, 3));
+    keydown(textarea, 'Enter', tmIsApplePlatform() ? { metaKey: true } : { ctrlKey: true });
+    await stable(fixture);
+    expect(host.model()[0]).toMatchObject({ user: 'Ann', window: PERMANENT, filter: 'C = 3' });
+    expect(document.activeElement).toBe(cellAt(scroller, 0, 3));
+  });
+
   it('a commit is one undo step', async () => {
     const { fixture, host, scroller } = await setup();
     await activate(fixture, scroller, 0, 1);
@@ -643,6 +667,24 @@ describe('tm-grid (popup editors)', () => {
       await stable(fixture);
       expect(pane(scroller)).toBeNull();
       expect(host.model()[1].filter).toBe('B = 2');
+      expect(document.activeElement).toBe(cellAt(scroller, 1, 2));
+    });
+
+    it('stays open on its own cell while a column before it comes and goes', async () => {
+      const { fixture, host, scroller } = await setup();
+      await activate(fixture, scroller, 1, 2);
+      keydown(cellAt(scroller, 1, 2)!, 'F2');
+      await stable(fixture);
+      const textarea = pane(scroller)!.querySelector('textarea')!;
+      for (const marked of [true, false]) {
+        host.marked.set(marked);
+        await stable(fixture);
+        expect(document.activeElement).toBe(textarea);
+        expect(textarea.closest('[data-tm-cell]')).toBe(cellAt(scroller, 1, marked ? 3 : 2));
+      }
+      keydown(textarea, 'Escape');
+      await stable(fixture);
+      expect(pane(scroller)).toBeNull();
       expect(document.activeElement).toBe(cellAt(scroller, 1, 2));
     });
 

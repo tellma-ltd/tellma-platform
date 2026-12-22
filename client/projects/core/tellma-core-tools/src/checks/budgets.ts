@@ -203,7 +203,13 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // the shared rule): the search entry point went from 31.45 to 31.99 KB,
   // and the fixture's build measured the route at 120.11. The level is that
   // measure rounded up to the next 0.5 KB.
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 120.5 },
+  // Raised to 121 KB by the product owner on 2026-12-20 for the third round
+  // of human testing: enums shown as text unless a badge's tones are given,
+  // an empty picture's image placeholder in the value view, inputs in the
+  // app's direction, hints close under their box and links themed by
+  // default. The fixture's build measured the route at 120.62 (120.11
+  // before). The level is that measure rounded up to the next 0.5 KB.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 121 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details
@@ -284,7 +290,16 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // 89.17, as the details entry point measured 28.92 against its last noted
   // 28.72 (+0.20 KB). The level is that measure rounded up to the next
   // 0.5 KB, within 1.25 times the route's specified 80 KB.
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 89.5 },
+  // Raised from 89.5 KB to 90 KB by the product owner on 2026-12-20 (Ahmad)
+  // for the human-testing fixes to the details page: the picker modal's
+  // title and band, the Audit info card held back in create mode, the band
+  // that reserves the status strip's height and joins the tab order while
+  // it scrolls with nothing focusable, and Edit drawn as its icon alone with
+  // no pager on a phone. The fixture's build measured the route at 89.63 on
+  // CI, a local Release build of Acme at 93.91 against its own 94. The level
+  // is that measure rounded up to the next 0.5 KB, within 1.25 times the
+  // route's specified 80 KB.
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 90 },
   // Raised from 170 KB to 200 KB, a deviation against the 170 KB spec 0024
   // §12 sets for the engine, pending the product owner's ruling. No build
   // reached the engine until the coded reports' route joined the route

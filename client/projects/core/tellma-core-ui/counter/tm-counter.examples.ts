@@ -11,7 +11,7 @@
 
 /** An inline count beside a label; it reserves two digits, so 9 → 10 moves nothing. */
 export const Inline = {
-  template: `<span>Lines <tm-counter [value]="12" /></span>`,
+  template: `<span>Lines <tm-counter tone="subtle" [value]="12" /></span>`,
 };
 
 /**

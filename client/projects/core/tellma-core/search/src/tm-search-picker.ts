@@ -55,6 +55,13 @@ export interface ɵTmSearchPicker {
    * @param id - The row's id.
    */
   activate(id: TmId): void;
+  /**
+   * The toolbar's New: opens the picker's Create over the search page.
+   * Absent while the picker offers no Create, and the toolbar has no New.
+   *
+   * @param text - The search field's text, which the new record's name opens with.
+   */
+  readonly create?: (text: string) => void;
 }
 
 /** The setup of the picker page a search host runs in, which puts it in picker mode. Internal. */

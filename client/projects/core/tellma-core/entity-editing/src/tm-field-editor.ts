@@ -73,6 +73,10 @@ export interface ɵTmFieldEditorEditing {
   readonly assisted?: Signal<string | null>;
   /** What else follows the label, such as a setting's Default chip; `null` or omitted for nothing. */
   readonly labelExtra?: Signal<TemplateRef<unknown> | null>;
+  /** An image's box in pixels, such as a signature's wide one; `undefined` or omitted for the square thumbnail. */
+  readonly imageSize?: Signal<{ readonly width: number; readonly height: number } | undefined>;
+  /** An enum's values the editor does not offer; omitted for all of them. */
+  readonly omitValues?: Signal<readonly string[]>;
 }
 
 /** Counts the groups, so each has its own id. */
@@ -127,8 +131,15 @@ export class ɵTmFieldEditGroup {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'tm-field-editor' },
   styles: `
+    /* A number starts at the edge its value starts at in view mode, so Edit does not move it across the field. The
+       page's direction decides the edge, not the number's own, which its dir="auto" resolves left to right. */
     :host {
       display: block;
+      --tm-number-align: left;
+    }
+
+    :host(:dir(rtl)) {
+      --tm-number-align: right;
     }
 
     .tm-field-editor__assisted {
@@ -167,7 +178,16 @@ export class ɵTmFieldEditGroup {
       <!-- A value: the control its type takes. -->
       <tm-form-field [label]="current.label()" [hint]="field.hint()">
         <ng-container ngProjectAs="[tmLabelExtra]" [ngTemplateOutlet]="assistedGlyph" />
-        <tm-value-editor [property]="edited" [field]="field.node" [path]="path()" [create]="field.creating()" [blob]="field.blob?.()" />
+        <tm-value-editor
+          [property]="edited"
+          [field]="field.node"
+          [path]="path()"
+          [create]="field.creating()"
+          [blob]="field.blob?.()"
+          [imageWidth]="field.imageSize?.()?.width ?? 90"
+          [imageHeight]="field.imageSize?.()?.height ?? 90"
+          [omitValues]="field.omitValues?.() ?? []"
+        />
       </tm-form-field>
     }
   `,

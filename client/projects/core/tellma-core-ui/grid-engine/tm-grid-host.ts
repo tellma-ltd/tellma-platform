@@ -64,7 +64,11 @@ export type TmGridNotice =
   | { readonly kind: 'undoSkippedMissingRows' }
   | { readonly kind: 'redoSkippedMissingRows' }
   | { readonly kind: 'moveIntoDescendantRejected' }
-  | { readonly kind: 'editorCancelledRowRemoved' }
+  | {
+      readonly kind: 'editorCancelled';
+      /** What went with the edited cell. */
+      readonly removed: 'row' | 'column';
+    }
   | { readonly kind: 'rowsInserted'; readonly count: number }
   | {
       readonly kind: 'rowsDeleted';

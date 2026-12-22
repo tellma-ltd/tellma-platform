@@ -199,7 +199,7 @@ let nextPanel = 0;
             <!-- At sm: the panel's own field. -->
             <label class="tm-launcher__field">
               <tm-icon [svg]="searchIcon" />
-              <input #ownField type="text" class="tm-launcher__own-input" autocomplete="off" spellcheck="false" dir="auto" [placeholder]="searchLabel()" [attr.aria-label]="searchLabel()" [value]="query()" [attr.aria-activedescendant]="activeId()" [attr.aria-controls]="listboxId" [attr.aria-describedby]="hintId" aria-autocomplete="list" aria-expanded="true" role="combobox" [attr.aria-keyshortcuts]="keyShortcuts" (input)="typed($event)" (keydown)="keydown($event)" (keyup)="keyup()" (compositionstart)="composing.set(true)" (compositionend)="compositionEnd()" />
+              <input #ownField type="text" class="tm-launcher__own-input" autocomplete="off" spellcheck="false" [placeholder]="searchLabel()" [attr.aria-label]="searchLabel()" [value]="query()" [attr.aria-activedescendant]="activeId()" [attr.aria-controls]="listboxId" [attr.aria-describedby]="hintId" aria-autocomplete="list" aria-expanded="true" role="combobox" [attr.aria-keyshortcuts]="keyShortcuts" (input)="typed($event)" (keydown)="keydown($event)" (keyup)="keyup()" (compositionstart)="composing.set(true)" (compositionend)="compositionEnd()" />
             </label>
           }
           <ng-container [ngTemplateOutlet]="body" />
@@ -1084,6 +1084,9 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
     const newTab = event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey;
     this.#report(option, newTab);
     this.launcher.close('chosen');
+    if (!newTab) {
+      this.#leaveInput();
+    }
     this.#keepFocus(option, newTab);
   }
 
@@ -1095,21 +1098,36 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
     this.#report(option, newTab && run === null);
     this.launcher.close('chosen');
     if (run !== null) {
-      // A command may open a dialog, which gives focus back where it was at
-      // the dialog's open: focus leaves the launcher's input first, for the
-      // control that opened the launcher, else the Menu button, so that return
-      // does not open the launcher again.
-      const returnTo = this.#returnTo;
-      this.#restore(returnTo !== null && returnTo !== this.launcher.ɵfield && returnTo.isConnected ? returnTo : this.launcher.ɵmenu);
+      this.#giveFocusBack();
       run();
     } else if (newTab) {
       this.#document.defaultView?.open(option.href, '_blank', 'noopener');
       this.#keepFocus(option, true);
     } else {
+      this.#leaveInput();
       this.#keepFocus(option, false);
       if (option.link !== null) {
         void this.#router.navigateByUrl(option.link);
       }
+    }
+  }
+
+  /**
+   * Moves focus to the control that opened the launcher, else to the Menu
+   * button, before a choice that may open a dialog: a command's own, or the
+   * question a page with unsaved changes asks before it leaves. The dialog
+   * gives focus back where it was at the dialog's open, and the app bar's
+   * field, given focus, would open the launcher again.
+   */
+  #giveFocusBack(): void {
+    const returnTo = this.#returnTo;
+    this.#restore(returnTo !== null && returnTo !== this.launcher.ɵfield && returnTo.isConnected ? returnTo : this.launcher.ɵmenu);
+  }
+
+  /** Before a navigation here: focus leaves the app bar's field when it is there, as {@link #giveFocusBack} says why. */
+  #leaveInput(): void {
+    if (this.#document.activeElement === this.launcher.ɵfield) {
+      this.#giveFocusBack();
     }
   }
 

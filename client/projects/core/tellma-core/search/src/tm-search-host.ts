@@ -560,7 +560,7 @@ class TmSearchChunkFailed {
   template: `
     <!-- The header: the title and the search field, then Create and the page actions at the toolbar's start, Refresh
          and the pager at its end. A picker's modal title stands for the page's, and its toolbar keeps the pager, the
-         page size and the view toggle alone. -->
+         page size and the view toggle, with New while the picker offers its Create. -->
     <tm-page-header>
       @if (crumbHref) {
         <!-- A drill-through list's crumb: back to the page the drill came from. -->
@@ -677,6 +677,23 @@ class TmSearchChunkFailed {
           <tm-icon [svg]="glyphs.create" />
           @if (!compact()) {
             {{ action.label }}
+          }
+        </button>
+      }
+      <!-- A picker's New: the picker's own Create, over the search page, while the picker offers it. -->
+      @if (pickerCreate(); as label) {
+        <button
+          tmButton
+          tmPageToolbar
+          type="button"
+          variant="primary"
+          data-tm-create
+          [attr.aria-label]="compact() ? label : null"
+          (click)="createInPicker()"
+        >
+          <tm-icon [svg]="glyphs.create" />
+          @if (!compact()) {
+            {{ label }}
           }
         </button>
       }
@@ -1954,6 +1971,17 @@ export class TmSearchHost implements OnInit {
 
   /** The router state a row opens with: this page's state key and the shown page, for the details page's stepping. */
   protected readonly openState = computed(() => ({ tmFrom: this.from, tmPage: this.state().query.page ?? 1 }));
+
+  /** A picker's New: its label while the picker offers its Create, which the picker has judged; `null` else, and outside a picker. */
+  protected readonly pickerCreate = computed(() => {
+    const summary = this.#entities.summary(this.descriptor().name);
+    return this.#picker?.create === undefined || summary === undefined ? null : this.#l10n.ɵtext(summary.newLabelKey, undefined, summary.labelFallback)();
+  });
+
+  /** Runs a picker's New: the picker page opens its Create over the search page, with the search field's text. */
+  protected createInPicker(): void {
+    this.#picker?.create?.(untracked(this.fieldText));
+  }
 
   /** Create as a link, while the user may create. */
   protected readonly createLink = computed(() => {

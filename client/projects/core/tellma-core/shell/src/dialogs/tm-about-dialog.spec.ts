@@ -129,7 +129,7 @@ describe('the About dialog', () => {
     const version = TestBed.inject(TmAppVersion);
     expect(versions(element)).toEqual([
       ['Acme', version.label],
-      ['Server', '—'],
+      ['Server', '–'],
       ['Platform', version.platform],
       ['gl', '1.0.0'],
       ['acme', '1.0.0'],

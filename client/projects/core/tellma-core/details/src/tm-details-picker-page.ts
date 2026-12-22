@@ -166,10 +166,12 @@ export class TmDetailsPickerPage {
     // --- Escape, the close button and the backdrop ask first while there are changes ---
     ref.ɵsetCanDismiss(() => (untracked(controller.record)?.dirty() === true ? this.#dialogs.leave().then((choice) => choice === 'discard') : true));
 
-    // --- The modal's title names the record: "New customer", or its display name once known ---
+    // --- The modal's title reads as the page's crumb and title: "Customers › New", or the display name once known ---
+    const plural = entities.label(context.entity, true);
     effect(() => {
-      const title = controller.title().text;
-      if (title !== '') {
+      const record = controller.title().text;
+      if (record !== '') {
+        const title = this.#l10n.ɵtext('tm.details.pickerTitle', { entity: plural(), record })();
         untracked(() => ref.ɵsetTitle(title));
       }
     });

@@ -321,6 +321,50 @@ describe('TmSessionFlows', () => {
       expect([sessionSweeps(sweep), rig.cache.sweeps(), rig.host.cookieWrites, drafts(rig)]).toEqual([[], [], [], 1]);
     });
 
+    /**
+     * Expires the session and holds the expiry's clean-up at the browser's
+     * stores: its sweep has a time box, which a slow machine could outlast.
+     *
+     * @param rig - The test app.
+     * @returns Lets the clean-up go on, and waits for the rest of the expiry path.
+     */
+    async function heldExpiry(rig: TmFlowsRig): Promise<() => Promise<void>> {
+      let release!: () => void;
+      const clear = vi.spyOn(rig.cache, 'clearAll').mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)));
+      rig.paths.expired('401');
+      await tmSettleUntil(() => clear.mock.calls.length > 0, "the expiry's clean-up reached the browser's stores");
+      return async () => {
+        release();
+        // The rest of the path follows in the same task.
+        await new Promise((resolve) => setTimeout(resolve));
+      };
+    }
+
+    it('leaves the end of a sign-out another tab announced while the clean-up ran', async () => {
+      const rig = await setUp();
+      const finish = await heldExpiry(rig);
+      rig.bus.receive({ type: 'session.signed-out', sub: TM_TEST_SUB, sh: SH });
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
+      await finish();
+      expect(ended(rig)).toEqual({ event: 'signed-out', origin: 'other-tab' });
+      expect(rig.host.replaced).toEqual(['/signed-out']);
+      expect(rig.host.cookieWrites).toEqual([TM_PROFILE_COOKIE_DELETE]);
+      expect(rig.bus.types()).toEqual([]);
+    });
+
+    it('leaves the cookie of another user who signed in while the clean-up ran', async () => {
+      const rig = await setUp();
+      const finish = await heldExpiry(rig);
+      rig.host.cookieJar = tmProfileCookies('new-user', 'en');
+      rig.bus.receive({ type: 'session.started', sub: 'new-user' });
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the app restarted');
+      await finish();
+      expect(rig.host.cookieWrites).toEqual([]);
+      expect(ended(rig)).toEqual({ event: 'changed-user' });
+      expect(rig.host.replaced).toEqual(['/']);
+      expect(rig.bus.types()).toEqual(['session.changed']);
+    });
+
     it('reloads a tab that saw the session end once the user signs in again elsewhere', async () => {
       const rig = await setUp();
       rig.bus.receive({ type: 'session.started', sub: TM_TEST_SUB });

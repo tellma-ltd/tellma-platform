@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { computed, inject, Injectable, linkedSignal, type Signal, signal, type Type, type WritableSignal } from '@angular/core';
+import { computed, type DestroyRef, inject, Injectable, linkedSignal, type Signal, signal, type Type, type WritableSignal } from '@angular/core';
 import type { FieldTree } from '@angular/forms/signals';
 import { TM_APP_DECLARATIONS, type TmJson, type TmLazyComponent, type TmSettingCategoryMetadata, type TmSettingKeyMetadata } from '@tellma/core';
 import { injectTmDetails, type TmDetailsContext } from '@tellma/core/details';
@@ -11,20 +11,20 @@ import { injectTmDetails, type TmDetailsContext } from '@tellma/core/details';
 import { type TmSettingsAccess, tmSettingsAccess } from './tm-settings-access';
 import type { TmSettingsModel } from './tm-settings-diff';
 
-// What a settings tab reads (spec 0032 §7.5): the record through its details
-// context, the readable categories in tab order, the selected one, each
+// What a settings category's body reads (spec 0032 §7.5): the record through its details
+// context, the readable categories in the nav's order, the shown one, each
 // key's metadata, form node and stored state, whether a category takes
-// input, and a distribution's own body for a tab, loaded on first use. The
-// page provides the state; the layout and every tab body read it through
+// input, and a distribution's own body for one, loaded on first use. The
+// page provides the state; the layout and every body read it through
 // `injectTmSettings`.
 
-/** What a settings tab reads: the record, the categories, and each key's metadata, node and state. */
+/** What a settings category's body reads: the record, the categories, and each key's metadata, node and state. */
 export interface TmSettingsContext {
   /** The record, over the settings source. */
   readonly details: TmDetailsContext<TmSettingsModel>;
-  /** The categories the user may read, in tab order. */
+  /** The categories the user may read, in the nav's order. */
   readonly categories: Signal<readonly TmSettingCategoryMetadata[]>;
-  /** The selected tab's category; setting it selects the tab and names it in the URL. */
+  /** The shown category; setting it shows another and names it in the URL. */
   readonly category: WritableSignal<string>;
   /**
    * A key's metadata.
@@ -35,7 +35,7 @@ export interface TmSettingsContext {
    */
   key(name: string): TmSettingKeyMetadata;
   /**
-   * One key's form node, which a tab body binds or reads.
+   * One key's form node, which a category's body binds or reads.
    *
    * @param name - The key's name.
    * @returns The node; `undefined` while the record loads, and for a secret the user has not touched, whose value never travels.
@@ -56,25 +56,26 @@ export interface TmSettingsContext {
    */
   editable(category: string): Signal<boolean>;
   /**
-   * The distribution's own body for a tab, once it loads.
+   * The distribution's own body for a category, once it loads.
    *
    * @param category - The category's name.
-   * @returns The loaded component's signal, `null` while it loads; `null` itself when no feature replaces the tab's body.
+   * @returns The loaded component's signal, `null` while it loads; `null` itself when no feature replaces the category's body.
    */
   tab(category: string): Signal<Type<unknown> | null> | null;
 }
 
-/** A tab body a feature declares, as it loads. */
+/** A category's body a feature declares, as it loads. */
 interface TmSettingsTabLoad {
   /** The component once it loads. */
   readonly component: WritableSignal<Type<unknown> | null>;
-  /** Whether its chunk failed to load, so the tab shows its generic body. */
+  /** Whether its chunk failed to load, so the category shows its generic body. */
   readonly failed: WritableSignal<boolean>;
 }
 
 /**
  * The settings page's state, which the page provides: the routed and the
- * selected category, the categories and keys, and the tabs' own bodies.
+ * shown category, the categories and keys, the features' own bodies, and
+ * which categories hold an error.
  * Internal: the page, its layout and `injectTmSettings` read it.
  */
 @Injectable()
@@ -82,22 +83,25 @@ export class ɵTmSettingsPageState {
   /** The categories and keys, and the user's grants on them. */
   readonly access: TmSettingsAccess = tmSettingsAccess();
 
+  /** What says whether each category's rendered fields hold an error, by category. */
+  readonly #errors = signal<ReadonlyMap<string, Signal<boolean>>>(new Map());
+
   /** The signal of the category the URL names, which the page hands over. */
   readonly #routed = signal<Signal<string | undefined>>(signal(undefined));
 
   /** The category the URL names; `undefined` on the bare settings route. */
   readonly routed: Signal<string | undefined> = computed(() => this.#routed()());
 
-  /** The selected tab: the routed category, else the first readable one. */
+  /** The shown category: the routed one, else the first readable one. */
   readonly category: WritableSignal<string> = linkedSignal(() => this.routed() ?? this.access.readable()[0]?.name ?? '');
 
-  /** Whether the selected category is one the user may read, so its tab shows. */
+  /** Whether the shown category is one the user may read. */
   readonly known = computed(() => this.access.readable().some((category) => category.name === this.category()));
 
-  /** The tab bodies features declare, by category. */
+  /** The bodies features declare, by category. */
   readonly #declared = new Map<string, TmLazyComponent>(inject(TM_APP_DECLARATIONS).settingsTabs.map((tab) => [tab.category, tab.component]));
 
-  /** The tab bodies asked for so far, by category. */
+  /** The bodies asked for so far, by category. */
   readonly #loads = new Map<string, TmSettingsTabLoad>();
 
   /**
@@ -110,10 +114,32 @@ export class ɵTmSettingsPageState {
   }
 
   /**
-   * A tab's own body, loading it on first use.
+   * Whether a category's rendered fields hold an error, which its link in the nav shows.
    *
    * @param category - The category's name.
-   * @returns Its load, or `null` when no feature replaces the tab's body.
+   * @returns Whether they do.
+   */
+  invalid(category: string): boolean {
+    return this.#errors().get(category)?.() ?? false;
+  }
+
+  /**
+   * Takes a rendered category's error state, until `destroyRef` ends.
+   *
+   * @param category - The category's name.
+   * @param invalid - Whether its fields hold an error.
+   * @param destroyRef - What ends it.
+   */
+  hold(category: string, invalid: Signal<boolean>, destroyRef: DestroyRef): void {
+    this.#errors.update((errors) => new Map(errors).set(category, invalid));
+    destroyRef.onDestroy(() => this.#errors.update((errors) => new Map([...errors].filter(([, held]) => held !== invalid))));
+  }
+
+  /**
+   * A category's own body, loading it on first use.
+   *
+   * @param category - The category's name.
+   * @returns Its load, or `null` when no feature replaces the category's body.
    */
   load(category: string): TmSettingsTabLoad | null {
     const declared = this.#declared.get(category);
@@ -136,7 +162,7 @@ export class ɵTmSettingsPageState {
 }
 
 /**
- * The settings page's context, for a settings tab's body and the page's
+ * The settings page's context, for a category's body and the page's
  * own layout. Call it in an injection context under the settings page.
  *
  * @returns The context.
