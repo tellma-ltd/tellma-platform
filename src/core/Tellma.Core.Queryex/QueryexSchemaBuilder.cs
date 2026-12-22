@@ -112,8 +112,10 @@ namespace Tellma.Core.Queryex
         /// <exception cref="InvalidOperationException">
         ///     The declared model is not coherent: an entity has no key, a navigation names an
         ///     entity or a foreign key that does not exist, a foreign key does not agree in type
-        ///     with the key it references, a hierarchy node is not a hierarchy-node column, or a
-        ///     calendar map names a calendar that reads no table or one already mapped.
+        ///     with the key it references, a hierarchy node is not a hierarchy-node column, a
+        ///     localized field has no slot, shares its name with another member or names slots that
+        ///     are not text of one collation, or a calendar map names a calendar that reads no table
+        ///     or one already mapped.
         /// </exception>
         public QueryexSchema Build()
         {
@@ -325,6 +327,9 @@ namespace Tellma.Core.Queryex
             /// <summary>The declared properties, in declaration order.</summary>
             private readonly List<PropertyDescriptor> _properties = [];
 
+            /// <summary>The declared localized fields, paired with the names of the slots they choose from.</summary>
+            private readonly List<(string Name, IReadOnlyList<string> Slots)> _localized = [];
+
             /// <summary>Every logical member name declared so far, properties and navigations alike.</summary>
             private readonly HashSet<string> _memberNames = new(StringComparer.OrdinalIgnoreCase);
 
@@ -447,6 +452,36 @@ namespace Tellma.Core.Queryex
                 return this;
             }
 
+            /// <summary>Declares a field that reads whichever of its slots holds the reader's language.</summary>
+            /// <param name="name">The logical field name, unique among the entity's members.</param>
+            /// <param name="slots">
+            ///     The logical names of one to three text properties, declared separately, slot 1 first.
+            /// </param>
+            /// <returns>This builder, for chaining.</returns>
+            /// <remarks>
+            ///     <para>
+            ///         The field stands wherever a scalar path does. For a reader of a later slot
+            ///         (<see cref="QueryCompilationOptions.ContentSlot" />) it is that slot, or slot 1
+            ///         where that one is absent; for any other reader it is slot 1 alone. It takes its
+            ///         nullability, store type and collation from slot 1, and is never unique, since two
+            ///         rows may share a text in one language and not in another.
+            ///     </para>
+            ///     <para>
+            ///         The name and the slots are checked by <see cref="Build" />, when every property is
+            ///         known.
+            ///     </para>
+            /// </remarks>
+            /// <exception cref="ArgumentException">The name is empty or malformed.</exception>
+            public EntityBuilder Localized(string name, params IReadOnlyList<string> slots)
+            {
+                ArgumentException.ThrowIfNullOrWhiteSpace(name);
+                ArgumentNullException.ThrowIfNull(slots);
+                ValidateLogicalName(name, nameof(name));
+
+                _localized.Add((name, [.. slots]));
+                return this;
+            }
+
             /// <summary>Marks an already-declared property as the entity's hierarchy node.</summary>
             /// <param name="name">The logical name of a hierarchy-node property.</param>
             /// <returns>This builder, for chaining.</returns>
@@ -506,6 +541,7 @@ namespace Tellma.Core.Queryex
                         Invariant($"Entity '{Descriptor.Name}' declares no key. Every entity needs one: it anchors join conditions and the paging tiebreaker."));
                 }
 
+                LinkLocalized();
                 Descriptor.Properties = _properties;
                 Descriptor.Navigations = [.. _navigations.Select(static pending => pending.Descriptor)];
                 Descriptor.BuildLookups();
@@ -534,6 +570,53 @@ namespace Tellma.Core.Queryex
                     }
 
                     Descriptor.TreeNode = node;
+                }
+            }
+
+            /// <summary>Gives every localized field its columns and slot 1's facets.</summary>
+            private void LinkLocalized()
+            {
+                var declared =
+                    _properties.ToDictionary(static property => property.Name, StringComparer.OrdinalIgnoreCase);
+
+                foreach ((string name, IReadOnlyList<string> slots) in _localized)
+                {
+                    if (!_memberNames.Add(name))
+                    {
+                        throw new InvalidOperationException(
+                            Invariant($"The localized field '{Descriptor.Name}.{name}' shares its name with another member."));
+                    }
+
+                    if (slots.Count is < 1 or > QueryCompilationOptions.MaxContentSlot)
+                    {
+                        throw new InvalidOperationException(
+                            Invariant($"The localized field '{Descriptor.Name}.{name}' has {slots.Count} slots; it takes one to {QueryCompilationOptions.MaxContentSlot}."));
+                    }
+
+                    string[] columns = new string[slots.Count];
+                    for (int index = 0; index < columns.Length; index++)
+                    {
+                        // The slots stand in for one another, so what can be done with the field must
+                        // hold for each: text, compared under one collation.
+                        columns[index] = declared.TryGetValue(slots[index], out PropertyDescriptor? slot)
+                            && slot.Type == QueryexType.QxString
+                            && string.Equals(slot.Collation, declared[slots[0]].Collation, StringComparison.Ordinal)
+                            && !columns.Contains(slot.Column)
+                                ? slot.Column
+                                : throw new InvalidOperationException(
+                                    Invariant($"The slot '{slots[index]}' of the localized field '{Descriptor.Name}.{name}' is not a text property of its own, declared on the entity with the first slot's collation."));
+                    }
+
+                    PropertyDescriptor first = declared[slots[0]];
+                    _properties.Add(new PropertyDescriptor(
+                        name,
+                        first.Column,
+                        first.Type,
+                        first.IsNotNull,
+                        isUnique: false,
+                        first.StoreType,
+                        first.Collation,
+                        columns));
                 }
             }
 

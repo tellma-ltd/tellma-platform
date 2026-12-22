@@ -196,6 +196,10 @@ namespace Tellma.Core.Queryex.Pipeline
                     Visit(exists.Inner, schema, searched, location.Exists(exists.Entity), rowLevel, parameterName);
                     return;
 
+                case FilterTree.LanguageNeutralNode neutral:
+                    Visit(neutral.Inner, schema, root, location, rowLevel, parameterName);
+                    return;
+
                 default:
                     return;
             }

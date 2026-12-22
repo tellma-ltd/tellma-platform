@@ -46,6 +46,9 @@ namespace Tellma.Core.Queryex
         /// <summary>The month table of each table calendar the host maps, by canonical code.</summary>
         private readonly FrozenDictionary<string, string> _calendarSources;
 
+        /// <summary>How many slots the localized field with the most of them has; 1 when there is none.</summary>
+        private readonly int _slots;
+
         /// <summary>Initializes the schema. Built through <see cref="QueryexSchemaBuilder" />.</summary>
         /// <param name="entities">The entities, in registration order.</param>
         /// <param name="calendarSources">The month table of each mapped calendar, by canonical code.</param>
@@ -58,6 +61,9 @@ namespace Tellma.Core.Queryex
                 static entity => entity.Name,
                 StringComparer.OrdinalIgnoreCase);
             _calendarSources = calendarSources.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+            _slots = entities
+                .SelectMany(static entity => entity.Properties)
+                .Aggregate(1, static (most, property) => Math.Max(most, property.SlotColumns.Count));
         }
 
         /// <summary>The entities, in registration order.</summary>
@@ -79,6 +85,17 @@ namespace Tellma.Core.Queryex
         internal string? CalendarSource(string calendar)
         {
             return _calendarSources.GetValueOrDefault(calendar);
+        }
+
+        /// <summary>A reader's slot as this schema tells it apart from others.</summary>
+        /// <param name="contentSlot">The reader's slot.</param>
+        /// <returns>
+        ///     The slot, or 1 when no localized field here has it: every field then reads what a reader
+        ///     of slot 1 reads, and one compilation serves both.
+        /// </returns>
+        internal int ClampSlot(int contentSlot)
+        {
+            return contentSlot <= _slots ? contentSlot : 1;
         }
 
         /// <summary>Whether the given entity belongs to this schema.</summary>

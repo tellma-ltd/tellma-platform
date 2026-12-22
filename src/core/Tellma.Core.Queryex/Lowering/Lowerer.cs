@@ -91,6 +91,9 @@ namespace Tellma.Core.Queryex.Lowering
         /// <summary>The schema, which names the month table of each table calendar it maps.</summary>
         private readonly QueryexSchema? _schema;
 
+        /// <summary>The reader's language slot, which every localized field reads.</summary>
+        private readonly int _contentSlot;
+
         /// <summary>The nullity answers for the clause being lowered.</summary>
         private NullityMap _nullity = NullityMap.Empty;
 
@@ -138,12 +141,14 @@ namespace Tellma.Core.Queryex.Lowering
         /// </param>
         /// <param name="schema">The schema, which names the month tables of its table calendars.</param>
         /// <param name="batchOrdinal">The query's position among the ones executed together.</param>
+        /// <param name="contentSlot">The reader's language slot, which every localized field reads.</param>
         /// <param name="budget">The ceilings, shared with binding.</param>
         /// <param name="sink">Where problems are recorded.</param>
         internal Lowerer(
             EntityDescriptor? root,
             QueryexSchema? schema,
             int batchOrdinal,
+            int contentSlot,
             CompilationBudget budget,
             DiagnosticSink sink)
         {
@@ -152,6 +157,7 @@ namespace Tellma.Core.Queryex.Lowering
             _scope = _laterals;
             _schema = schema;
             _batchOrdinal = batchOrdinal;
+            _contentSlot = contentSlot;
             _budget = budget;
             _sink = sink;
         }

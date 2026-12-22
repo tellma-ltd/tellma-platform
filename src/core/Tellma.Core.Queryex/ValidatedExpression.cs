@@ -35,5 +35,12 @@ namespace Tellma.Core.Queryex
     ///     </para>
     /// </remarks>
     /// <param name="Items">The validated items, in source order.</param>
-    public sealed record ValidatedExpression(IReadOnlyList<ValidatedItem> Items);
+    public sealed record ValidatedExpression(IReadOnlyList<ValidatedItem> Items)
+    {
+        /// <summary>
+        ///     Whether the expression reads a localized field, and so may answer differently for readers
+        ///     of different languages.
+        /// </summary>
+        public bool ContainsLocalized { get; init; }
+    }
 }

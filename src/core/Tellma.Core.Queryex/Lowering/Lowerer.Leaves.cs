@@ -89,11 +89,19 @@ namespace Tellma.Core.Queryex.Lowering
 
         /// <summary>Lowers a path to the column of a joined table.</summary>
         /// <param name="path">The bound path.</param>
-        /// <returns>The lowered value.</returns>
-        private PlanColumn LowerPath(TypedPath path)
+        /// <returns>
+        ///     The column; for a localized field and a reader of one of its later slots, that slot's column
+        ///     with the first slot's behind it.
+        /// </returns>
+        private PlanValue LowerPath(TypedPath path)
         {
             JoinNode table = Walk(path.Navigations, path.Span);
-            return new PlanColumn(path.Span, table, path.Property, Here(path.Span));
+            PlanColumn column = new(path.Span, table, path.Property, Here(path.Span));
+
+            // Plain wherever slot 1 is what is read, so an index over it still serves.
+            return path.Property.SlotColumn(_contentSlot) is string preferred
+                ? new PlanLocalizedColumn(new PlanColumn(path.Span, table, path.Property, Here(path.Span), preferred), column)
+                : column;
         }
 
         /// <summary>

@@ -25,6 +25,7 @@ namespace Tellma.Core.Queryex.Lowering
                 PlanTemplatePredicate template => template.Operands,
                 PlanArithmetic arithmetic => [arithmetic.Left, arithmetic.Right],
                 PlanNegate negate => [negate.Operand],
+                PlanLocalizedColumn localized => [localized.Preferred, localized.Fallback],
                 PlanAggregate aggregate => Present(aggregate.Argument, aggregate.Condition),
                 PlanValueOfPredicate truth => [truth.Inner],
                 PlanPredicateOfValue truth => [truth.Inner],

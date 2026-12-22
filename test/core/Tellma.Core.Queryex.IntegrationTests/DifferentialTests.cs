@@ -120,6 +120,7 @@ namespace Tellma.Core.Queryex.IntegrationTests
             InterpreterContext context = (entry.HasUser ? Context : Context with { UserId = null }) with
             {
                 KeySets = entry.KeySets,
+                ContentSlot = entry.ContentSlot,
                 Omitted = entry.OmittedParameters.ToHashSet(StringComparer.OrdinalIgnoreCase),
             };
 

@@ -261,6 +261,26 @@ namespace Tellma.Core.Queryex
                     : new ExistsNode(entity, navigation, inner, DepthOf([inner], nameof(inner)));
         }
 
+        /// <summary>A criterion that has to mean the same for every reader's language.</summary>
+        /// <param name="inner">The criterion.</param>
+        /// <returns>The node.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="inner" /> is null.</exception>
+        /// <exception cref="ArgumentException">
+        ///     The result would nest deeper than <see cref="MaxDepth" />.
+        /// </exception>
+        /// <remarks>
+        ///     True exactly where <paramref name="inner" /> is, and compiled as it is. A localized field
+        ///     anywhere inside is refused with a diagnostic, at any depth and through rebases and
+        ///     semi-joins, so a stored criterion that decides access never decides it by language.
+        ///     What stands beside the node may still read one.
+        /// </remarks>
+        public static FilterTree LanguageNeutral(FilterTree inner)
+        {
+            ArgumentNullException.ThrowIfNull(inner);
+
+            return new LanguageNeutralNode(inner, DepthOf([inner], nameof(inner)));
+        }
+
         /// <summary>Validates a child list and takes a defensive copy of it.</summary>
         /// <param name="children">The children supplied by the caller.</param>
         /// <param name="parameterName">The caller's parameter name, for the exception.</param>
@@ -407,6 +427,22 @@ namespace Tellma.Core.Queryex
             public string Navigation { get; }
 
             /// <summary>The criterion, whose paths resolve from <see cref="Entity" />.</summary>
+            public FilterTree Inner { get; }
+        }
+
+        /// <summary>A criterion that may read no localized field.</summary>
+        public sealed class LanguageNeutralNode : FilterTree
+        {
+            /// <summary>Initializes the node.</summary>
+            /// <param name="inner">The criterion.</param>
+            /// <param name="depth">The height of this subtree.</param>
+            internal LanguageNeutralNode(FilterTree inner, int depth)
+                : base(depth)
+            {
+                Inner = inner;
+            }
+
+            /// <summary>The criterion, whose paths resolve as they would without this node.</summary>
             public FilterTree Inner { get; }
         }
     }

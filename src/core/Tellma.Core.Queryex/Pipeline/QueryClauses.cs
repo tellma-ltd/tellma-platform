@@ -180,7 +180,7 @@ namespace Tellma.Core.Queryex.Pipeline
         /// <returns>The plan.</returns>
         internal RelationalPlan Lower()
         {
-            Lowerer lowerer = new(_spec.Root, _options.Schema, _options.BatchOrdinal, _budget, _sink);
+            Lowerer lowerer = new(_spec.Root, _options.Schema, _options.BatchOrdinal, _options.ContentSlot, _budget, _sink);
             _root = lowerer.Root;
 
             PlanPredicate? filter = LowerFilter(lowerer);
@@ -934,15 +934,18 @@ namespace Tellma.Core.Queryex.Pipeline
             ImmutableArray<PlanOrderItem>.Builder terms =
                 ImmutableArray.CreateBuilder<PlanOrderItem>(_orderBy.Items.Length + 1);
 
+            List<TypedExpr> ordered = new(_orderBy.Items.Length);
             for (int index = 0; index < _orderBy.Items.Length; index++)
             {
-                if (_repeatedTerms.Contains(index))
+                BoundItem item = _orderBy.Items[index];
+                if (_repeatedTerms.Contains(index) || Ordered(ordered, item.Expression))
                 {
-                    // The same as an earlier term once the omitted parameters were folded out.
+                    // The same as an earlier term once the omitted parameters were folded out, or for
+                    // this reader: a localized field beside the slot it comes down to.
                     continue;
                 }
 
-                BoundItem item = _orderBy.Items[index];
+                ordered.Add(item.Expression);
                 bool descending = item.Direction == QueryexDirection.Descending;
 
                 int matching = MatchingSelectItem(item.Expression);
@@ -969,7 +972,7 @@ namespace Tellma.Core.Queryex.Pipeline
                 terms.Add(new PlanOrderItem(term, null, descending));
             }
 
-            AppendTiebreakers(select, terms);
+            AppendTiebreakers(select, terms, ordered);
 
             // CheckPaging proved an ordering was written, but the loop above drops every term that
             // orders nothing and a grand total has no keys for AppendTiebreakers to fall back on —
@@ -985,6 +988,7 @@ namespace Tellma.Core.Queryex.Pipeline
         /// <summary>Appends what a paged query needs to return the same rows twice running.</summary>
         /// <param name="select">The lowered select list.</param>
         /// <param name="terms">The ordering terms so far.</param>
+        /// <param name="ordered">The expressions they order by.</param>
         /// <remarks>
         ///     A reader's ordering rarely settles every tie, and paging through a partial order
         ///     returns overlapping pages and skips rows. What is appended is whatever makes the
@@ -992,7 +996,8 @@ namespace Tellma.Core.Queryex.Pipeline
         /// </remarks>
         private void AppendTiebreakers(
             ImmutableArray<PlanSelectItem> select,
-            ImmutableArray<PlanOrderItem>.Builder terms)
+            ImmutableArray<PlanOrderItem>.Builder terms,
+            List<TypedExpr> ordered)
         {
             if (_spec.Skip is null && _spec.Take is null)
             {
@@ -1003,10 +1008,11 @@ namespace Tellma.Core.Queryex.Pipeline
             {
                 for (int index = 0; index < _keys.Count; index++)
                 {
-                    string alias = select[_keys[index]].Alias;
-                    if (!terms.Any(term => term.Alias == alias))
+                    TypedExpr grouped = _select.Items[_keys[index]].Expression;
+                    if (!Ordered(ordered, grouped))
                     {
-                        terms.Add(new PlanOrderItem(null, alias, false));
+                        ordered.Add(grouped);
+                        terms.Add(new PlanOrderItem(null, select[_keys[index]].Alias, false));
                     }
                 }
 
@@ -1039,6 +1045,15 @@ namespace Tellma.Core.Queryex.Pipeline
                     new PlanOrigin(default, DiagnosticLocation.Clause(QueryexClause.OrderBy))),
                 null,
                 false));
+        }
+
+        /// <summary>Whether the rows are ordered by an expression already, as this reader sees it.</summary>
+        /// <param name="ordered">The expressions ordered by so far.</param>
+        /// <param name="expression">The expression.</param>
+        /// <returns>True when one of them reads the same; the backend refuses the same column twice.</returns>
+        private bool Ordered(List<TypedExpr> ordered, TypedExpr expression)
+        {
+            return ordered.Exists(earlier => TypedEquivalence.AreEquivalent(earlier, expression, _options.ContentSlot));
         }
 
         /// <summary>Which select item an expression matches, or -1 when none does.</summary>

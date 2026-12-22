@@ -32,11 +32,13 @@ namespace Tellma.Queryex.Testing.Corpus
                 .Concat(Emission())
                 .Concat(Composition())
                 .Concat(Structure())
+                .Concat(Localized())
                 .Concat(Omitted())
                 .Concat(Calendars())
                 .Concat(Measures())
                 .Concat(Refusals())
                 .Concat(StructureRefusals())
+                .Concat(LocalizedRefusals())
                 .Concat(OmittedRefusals())
                 .Concat(MeasureRefusals());
             return [.. all];

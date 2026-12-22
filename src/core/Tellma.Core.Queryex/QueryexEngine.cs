@@ -118,6 +118,14 @@ namespace Tellma.Core.Queryex
             // whoever wrote it is not around to be told.
             CompilationBudget budget = new(options.Limits);
             budget.TryConsumeTypedNodes(bound.NodeCount, default, sink.Scope(DiagnosticLocation.None));
+            if (options.LanguageNeutral)
+            {
+                foreach (BoundItem item in bound.Items)
+                {
+                    LocalizedCheck.Refuse(item.Expression, sink.Scope(DiagnosticLocation.None));
+                }
+            }
+
             if (sink.Count > 0)
             {
                 return new QueryexResult<ValidatedExpression>(sink.Drain());
@@ -136,7 +144,10 @@ namespace Tellma.Core.Queryex
                     item.Expression.ContainsAggregate));
             }
 
-            return new QueryexResult<ValidatedExpression>(new ValidatedExpression(items.ToImmutable()));
+            return new QueryexResult<ValidatedExpression>(new ValidatedExpression(items.ToImmutable())
+            {
+                ContainsLocalized = bound.Items.Any(static item => item.Expression.ContainsLocalized),
+            });
         }
 
         /// <summary>Reports what an expression list refers to, for an authoring tool.</summary>

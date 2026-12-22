@@ -8,6 +8,9 @@ namespace Tellma.Core.Queryex
     /// <summary>Options for compiling a whole query.</summary>
     public sealed record QueryCompilationOptions
     {
+        /// <summary>How many language slots a localized field may have.</summary>
+        internal const int MaxContentSlot = 3;
+
         /// <summary>The schema to bind against.</summary>
         public required QueryexSchema Schema { get; init; }
 
@@ -41,6 +44,25 @@ namespace Tellma.Core.Queryex
                 field = value;
             }
         }
+
+        /// <summary>
+        ///     The reader's language slot, which every localized field reads: 1, 2 or 3.
+        /// </summary>
+        /// <remarks>
+        ///     A field without the slot, or whose slot is absent in a row, reads slot 1. Changes nothing
+        ///     where the schema declares no localized field.
+        /// </remarks>
+        /// <exception cref="ArgumentOutOfRangeException">The slot is not 1, 2 or 3.</exception>
+        public int ContentSlot
+        {
+            get;
+            init
+            {
+                ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+                ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxContentSlot);
+                field = value;
+            }
+        } = 1;
 
         /// <summary>The declared parameters, shared by every clause.</summary>
         public IReadOnlyList<QueryexParameterDeclaration> Parameters
@@ -276,6 +298,17 @@ namespace Tellma.Core.Queryex
 
         /// <summary>Whether execution will have a signed-in user.</summary>
         public bool HasUser { get; init; } = true;
+
+        /// <summary>
+        ///     Whether every reader must get the same answer, whatever their language: true reports
+        ///     each localized field the text reads.
+        /// </summary>
+        /// <remarks>
+        ///     For a criterion that decides something, such as what a permission grants. It is what
+        ///     <see cref="FilterTree.LanguageNeutral" /> refuses when the criterion is compiled, said
+        ///     while the text can still be corrected.
+        /// </remarks>
+        public bool LanguageNeutral { get; init; }
 
         /// <summary>
         ///     Whether the enclosing query has at least one grouping key. Drives the nullity of
