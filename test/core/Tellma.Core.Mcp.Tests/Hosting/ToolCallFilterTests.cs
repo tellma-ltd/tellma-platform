@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using System.Text.Json;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.AspNetCore.Problems;
 using Tellma.Core.Mcp.Hosting;
 using Tellma.Core.Mcp.Observability;
@@ -38,6 +39,12 @@ namespace Tellma.Core.Mcp.Tests.Hosting
             Assert.False(McpToolCallFilter.IsAnswered(new OperationCanceledException(cancelled.Token), cancelled.Token));
             Assert.True(McpToolCallFilter.IsAnswered(new OperationCanceledException(), CancellationToken.None));
             Assert.True(McpToolCallFilter.IsAnswered(new TimeoutException(), cancelled.Token));
+
+            // --- A committed action's result lost to that cancellation goes unanswered too; one lost otherwise is told ---
+            CommittedResultLostException lost = new(new OperationCanceledException(cancelled.Token));
+            Assert.False(McpToolCallFilter.IsAnswered(lost, cancelled.Token));
+            Assert.True(McpToolCallFilter.IsAnswered(lost, CancellationToken.None));
+            Assert.True(McpToolCallFilter.IsAnswered(new CommittedResultLostException(new TimeoutException()), cancelled.Token));
         }
 
         [Fact]

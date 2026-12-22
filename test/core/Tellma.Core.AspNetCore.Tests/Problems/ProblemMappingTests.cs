@@ -19,6 +19,7 @@ using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.AspNetCore.Api;
+using Tellma.Core.AspNetCore.Problems;
 using Tellma.Core.AspNetCore.Tests.Infrastructure;
 using Tellma.Core.Crud.Query;
 using Tellma.Core.Queryex;
@@ -203,9 +204,25 @@ namespace Tellma.Core.AspNetCore.Tests.Problems
 
             // --- Its own words, not the internal error's, and none of the failure's ---
             Assert.Null(response.Headers.RetryAfter);
-            Assert.Equal("Done, but the result couldn’t be shown", problem.Document.GetProperty("title").GetString());
-            Assert.StartsWith("The action succeeded.", problem.Document.GetProperty("detail").GetString(), StringComparison.Ordinal);
+            Assert.Equal("An action succeeded, but its result was lost", problem.Document.GetProperty("title").GetString());
+            Assert.StartsWith("Its changes were saved.", problem.Document.GetProperty("detail").GetString(), StringComparison.Ordinal);
             Assert.DoesNotContain("The read after the commit failed.", problem.Document.GetRawText(), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void An_abandoned_request_gets_no_answer_for_its_cancellation_nor_for_a_committed_result_that_cost()
+        {
+            using CancellationTokenSource gone = new();
+            gone.Cancel();
+            DefaultHttpContext abandoned = new() { RequestAborted = gone.Token };
+            CommittedResultLostException lost = new(new OperationCanceledException(gone.Token));
+
+            Assert.True(TellmaProblemExceptionHandler.IsAbandoned(abandoned, new OperationCanceledException(gone.Token)));
+            Assert.True(TellmaProblemExceptionHandler.IsAbandoned(abandoned, lost));
+
+            // --- A result lost to anything else, or while the caller still waits, is told ---
+            Assert.False(TellmaProblemExceptionHandler.IsAbandoned(abandoned, new CommittedResultLostException(new TimeoutException())));
+            Assert.False(TellmaProblemExceptionHandler.IsAbandoned(new DefaultHttpContext(), lost));
         }
 
         [Theory]

@@ -149,9 +149,10 @@ namespace Tellma.Core.Crud.Actions
         // with an error a caller might retry into a second commit. A method answering no value of its
         // own that fails after the commit is logged, and the action answers its ids; a method
         // answering a value has no other answer to give, so the caller learns that the action
-        // committed and its result was lost, whatever the method failed with. A write a task
-        // composed after a flow of it awaited the persist, and the persist committed without, is an authoring bug
-        // and never answered as success: it is logged and raised for every action.
+        // committed and its result was lost, whatever the method failed with, its own cancellation
+        // included: a job's worker runs a cancelled item again. A write, an error or an unconfirmed
+        // warning of a task whose flow awaited the persist, and the persist committed without, is an
+        // authoring bug and never answered as success: it is logged and raised for every action.
         /// <summary>Raises, or logs, what failed after the action committed.</summary>
         /// <param name="failed">The method's failure after the commit; null when it returned.</param>
         /// <exception cref="CommittedResultLostException">The method answers a value of its own, and failed before it could.</exception>
@@ -183,7 +184,7 @@ namespace Tellma.Core.Crud.Actions
                 return;
             }
 
-            if (!CommittedResults.IsLostBy(failed.SourceException, _cancellationToken))
+            if (!CommittedResults.IsLostBy(failed.SourceException))
             {
                 failed.Throw();
             }
@@ -204,12 +205,12 @@ namespace Tellma.Core.Crud.Actions
         private async ValueTask ComposePersistAsync(ConnectedUser user, IDataBatch batch)
         {
             // --- Every entry is abandoned unsent when a task composed after awaiting the persist, a flow
-            // that left the rounds failed, or a task reported an error once the rounds ended ---
+            // that left the rounds failed, or a task reported an error or a warning once the rounds ended ---
             Persisting(batch);
             ThrowIfReleasedFlowFailed();
-            if (_context is not null && _errors.HasErrors)
+            if (_context is not null)
             {
-                throw new ValidationException(_errors.Items);
+                ValidationOutcome.Raise(staleStamp: null, _errors, _confirmations!);
             }
 
             // --- A re-entry, which the operation's frame counts: the validators re-run in memory under

@@ -41,6 +41,9 @@ namespace Tellma.Core.Tests.Crud.Writes
         /// <summary>The tickets' hooks and methods, shared with the rig's scopes.</summary>
         private readonly PwHooks _hooks = new();
 
+        /// <summary>The confirmations of the scope the last call on the tickets' service ran in; null before one did.</summary>
+        private IConfirmations? _confirmations;
+
         /// <summary>The access guards, which record their calls and append a statement each.</summary>
         private readonly PsGuards _guards = new();
 
@@ -405,6 +408,7 @@ namespace Tellma.Core.Tests.Crud.Writes
         private async Task<T> TicketsAsync<T>(Func<PwTicketService, Task<T>> call)
         {
             await using AsyncServiceScope scope = _rig.Scope();
+            _confirmations = scope.ServiceProvider.GetRequiredService<IConfirmations>();
             return await call(scope.ServiceProvider.GetRequiredService<PwTicketService>());
         }
 

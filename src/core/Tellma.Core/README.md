@@ -1969,8 +1969,11 @@ no row and every id is not found.
   rethrown once its persist committed. Any other failure of the method after the commit is logged
   (`ActionMethodFailedAfterCommit`) and the action answers its ids; a method answering a value of
   its own has no other answer, so the caller gets a `CommittedResultLostException`, which wraps the
-  failure and which nothing retries, whatever the failure was (`CommittedResultLost` logs it). Only
-  the caller's own cancellation is raised as it is. The outcome's stamp is the one the rows `Save`
+  failure and which nothing retries, whatever the failure was, the caller's own cancellation included
+  (`CommittedResultLost` logs it, a cancellation as a warning): a job's worker would run a cancelled
+  item again. The edges leave one a cancellation caused unanswered when their own request was
+  abandoned. An action that runs another lets that one's exception through, so it says that an action
+  committed, not that the outer one did. The outcome's stamp is the one the rows `Save`
   marked carry, else null, as a delete's always is. A re-entered persist re-runs the hooks and
   components in memory under round trip 1's verdicts and replays the recordings; the method is never
   re-invoked.
@@ -2062,8 +2065,8 @@ tenant, in a job that runs on one and in a provisioning step, refused in any oth
   the action, and runs the method inside the action's open frame through every
   `IApiActionInterceptor`, the first registered outermost. A failure of the method or an interceptor
   after the frame's own persist committed is a `CommittedResultLostException` that wraps it, except
-  a `PartialFailure`, the caller's own cancellation, and the failure of a method whose late write the
-  frame refused. A batch the method commits on its own is not the frame's, and a failure after one is
+  a `PartialFailure` and the failure of a method whose late write the frame refused; the caller's own
+  cancellation is wrapped too. A batch the method commits on its own is not the frame's, and a failure after one is
   raised as it is.
 - **Stack table ownership.** `StackTableOwners` maps every root and child table of every stack to
   it, for the batch's append-time check: a statement appended through `IDataBatch`'s public members
@@ -3041,7 +3044,14 @@ under the token, rolling back whatever their transaction carries.
   sends it: until then, executing `JobBatch.Batch` throws `InvalidOperationException`.
 - **Outcomes.** They follow the handler's marks, a requested cancel, then how the invocation
   ended; a retry at the last allowed attempt fails instead. A lost lease records nothing.
-- **Failures.** A failed guard retries every item at once in a completion of the outcomes alone.
+- **An action that committed and lost its result.** A `CommittedResultLostException` that escapes the
+  handler fails every item it left unmarked with `Jobs.CommittedResultLost`, the items it never started
+  included, whatever cancelled the run: the worker cannot tell whose action committed, and a retry
+  could commit it twice. A batch handler therefore catches it around each item's action, marks that
+  item failed with the code, and goes on with the rest. The outcome stands through a completion that
+  fails (a failed guard, a refused or unsent batch). Only a completion nothing could record, after a
+  lost lease or a crash, leaves the item to run again.
+- **Failures.** A failed guard retries every other item at once in a completion of the outcomes alone.
   Any other failure discards the handler's work and records the outcomes the failure maps to, a
   constraint an enlisted group breaks failing every item with its translated error. A batch that
   could not be sent after the handler threw maps the items by what it threw (a stop, its own error,

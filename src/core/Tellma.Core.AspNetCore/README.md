@@ -332,8 +332,8 @@ answers it, keyed in `errors` by its clause) and a malformed JSON body
 `WWW-Authenticate` challenge; `ForbiddenException` and `IndividualRequiredException` 403; not found
 404; concurrency, confirmations, tenant states and count mismatches 409; limits and bodies over
 their ceiling 413; validation and imports 422; refused uploads by their blob code; an action known
-to have committed whose result was lost `500 committed-result-lost`, without `Retry-After`; partial
-failures 502; stale contexts, unavailable dependencies (a busy image processor as `imaging`) and a
+to have committed whose result was lost `500 committed-result-lost`, without `Retry-After` (no answer when the request's own cancellation
+lost it); partial failures 502; stale contexts, unavailable dependencies (a busy image processor as `imaging`) and a
 tenant catalog or schema that is not ready 503 with `Retry-After`. Validation paths are camelCase
 (`entities[3].roleMemberships[1].roleId`, `ids[2]`, `id`, `arguments.postingDate`, `body`).
 

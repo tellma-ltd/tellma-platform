@@ -86,13 +86,13 @@ namespace Tellma.Core.Crud.Actions
                 return await DataAccessTranslation.RunAsync(() => frame.RunAsync(
                     () => Intercepted(action, request, () => ActionInvoker.InvokeAsync(method.Method, handler, arguments), cancellationToken))).ConfigureAwait(false);
             }
-            catch (Exception failure) when (frame.IsCommitted && !frame.RefusedLate && CommittedResults.IsLostBy(failure, cancellationToken))
+            catch (Exception failure) when (frame.IsCommitted && !frame.RefusedLate && CommittedResults.IsLostBy(failure))
             {
                 // Spec 0015 §8's rule for a committed write: whatever failed after the frame's persist
-                // committed, the caller learns the action succeeded, never an error it would answer by
-                // running it again. Work the method added too late was refused and is lost, so that
-                // authoring bug stays loud. A batch the method commits on its own is not the frame's,
-                // so a failure after one is raised as it is.
+                // committed, its cancellation included, the caller learns the action succeeded, never an
+                // error it would answer by running it again. Work the method added too late was refused
+                // and is lost, so that authoring bug stays loud. A batch the method commits on its own
+                // is not the frame's, so a failure after one is raised as it is.
                 CrudLog.CommittedResultLost(writes.Logger, method.Method.Name, method.Owner, $"action:{action.Name}", Activity.Current?.TraceId.ToString(), failure);
                 throw new CommittedResultLostException(failure);
             }

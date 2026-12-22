@@ -15,6 +15,7 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Realtime;
@@ -532,6 +533,33 @@ namespace Tellma.Core.IntegrationTests.Jobs
             Assert.Equal((1, null, null), (row.Attempts, row.ErrorCode, row.LeaseToken));
             Assert.InRange(row.DueAt, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
             Assert.Empty(await fixture.RunLogAsync());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task An_action_that_lost_its_result_stays_failed_through_a_completion_whose_guard_fails(bool escapes)
+        {
+            int first = await fixture.InsertJobAsync(JobRunKeys.Probe);
+            int second = await fixture.InsertJobAsync(JobRunKeys.Probe);
+            fixture.Script.Probe = async (batch, _) =>
+            {
+                // The tenant's permissions move while the handler runs.
+                await SqlServerFixture.ExecuteAsync(fixture.ConnectionString, "UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'permissions';");
+                if (escapes)
+                {
+                    throw new CommittedResultLostException(new OperationCanceledException());
+                }
+
+                batch.Items[0].Fail(new JobError(JobErrorCodes.CommittedResultLost));
+            };
+
+            IReadOnlyList<PolledJob> polled = await PollAsync(JobRunKeys.Probe);
+
+            // --- Escaped, it may be either item's, so neither runs again; marked, only the other item does ---
+            Assert.Equal(
+                [(first, JobStatus.Failed, JobErrorCodes.CommittedResultLost), escapes ? (second, JobStatus.Failed, JobErrorCodes.CommittedResultLost) : (second, JobStatus.Pending, null)],
+                polled.Select(static job => (job.JobId, job.Status, job.ErrorCode)));
         }
 
         [Fact]

@@ -14,17 +14,27 @@ namespace Tellma.Core.Crud.Actions
     {
         /// <summary>
         ///     Whether a failure that followed the commit is answered as a lost result. A partial
-        ///     failure carries the results it kept, a lost result says so already, and the caller's own
-        ///     cancellation leaves nobody to answer: each stays as it is.
+        ///     failure carries the results it kept, and a lost result says so already: each stays as it
+        ///     is. The caller's own cancellation is a lost result like any other failure, since a
+        ///     caller such as the job worker runs a cancelled work again.
         /// </summary>
         /// <param name="failure">The failure.</param>
-        /// <param name="cancellationToken">The invocation's own token.</param>
         /// <returns>True when the failure stands for a lost result.</returns>
-        public static bool IsLostBy(Exception failure, CancellationToken cancellationToken)
+        public static bool IsLostBy(Exception failure)
         {
             ArgumentNullException.ThrowIfNull(failure);
-            return failure is not (OutOfMemoryException or PartialFailureException or CommittedResultLostException)
-                && !(failure is OperationCanceledException && cancellationToken.IsCancellationRequested);
+            return failure is not (OutOfMemoryException or PartialFailureException or CommittedResultLostException);
+        }
+
+        /// <summary>
+        ///     Whether an exception is a cancellation, or a result lost to one: what an edge whose own
+        ///     request was cancelled leaves unanswered, since nobody is there to read it.
+        /// </summary>
+        /// <param name="exception">The exception.</param>
+        /// <returns>True when a cancellation raised it.</returns>
+        public static bool IsCancellation(Exception exception)
+        {
+            return exception is OperationCanceledException or CommittedResultLostException { InnerException: OperationCanceledException };
         }
     }
 }

@@ -26,6 +26,13 @@ namespace Tellma.Core.Abstractions.Jobs
         ///     not retried, since a new attempt would run the action again. The error carries no
         ///     arguments, and its trace id finds the logged exception.
         /// </summary>
+        /// <remarks>
+        ///     A <see cref="Errors.CommittedResultLostException" /> a handler lets escape fails every item
+        ///     it left unmarked with this code, the ones it never started included: the worker cannot tell
+        ///     whose action committed. A handler whose batch size is over one therefore catches it around
+        ///     each item's action, marks that item failed with this code, and goes on with the rest. An
+        ///     item marked so stays failed even when the completion that records it has to be repeated.
+        /// </remarks>
         public const string CommittedResultLost = "Jobs.CommittedResultLost";
 
         /// <summary>The job was stopped: a cancel was requested, or retention stopped a job that waited too long.</summary>

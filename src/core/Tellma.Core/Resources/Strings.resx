@@ -1151,10 +1151,10 @@
     <value>Check the file and try again.</value>
   </data>
   <data name="Problem_committed_result_lost" xml:space="preserve">
-    <value>Done, but the result couldn’t be shown</value>
+    <value>An action succeeded, but its result was lost</value>
   </data>
   <data name="Problem_committed_result_lost_Detail" xml:space="preserve">
-    <value>The action succeeded. Refresh the page or check the records to see what changed, and don’t run it again.</value>
+    <value>Its changes were saved. Refresh the page or check the records to see what changed before you run anything again.</value>
   </data>
   <data name="Problem_partial_failure" xml:space="preserve">
     <value>Some of this didn’t finish</value>
@@ -1937,7 +1937,7 @@
     <value>An unexpected error occurred while running the job.</value>
   </data>
   <data name="Jobs_CommittedResultLost" xml:space="preserve">
-    <value>An action in the job succeeded, but its result was lost. Check the records before you run the job again.</value>
+    <value>An action that ran with this job was saved, but its result was lost. This job may not have done its work. Check the records before you run it again.</value>
   </data>
   <data name="Jobs_Cancelled" xml:space="preserve">
     <value>The job was cancelled.</value>

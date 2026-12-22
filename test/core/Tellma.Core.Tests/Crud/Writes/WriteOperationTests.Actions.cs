@@ -11,11 +11,13 @@ using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud;
 using Tellma.Core.Data;
 using Tellma.Core.Data.Batches;
+using Tellma.Core.Jobs;
 using Tellma.Core.Tests.Crud.Query;
 using Tellma.Core.Tests.Crud.Scripted;
 
@@ -239,7 +241,7 @@ namespace Tellma.Core.Tests.Crud.Writes
 
         // The four things a flow composes or reports, each as a method does it.
         /// <summary>The writes and the error a method may still make while it holds a wait it has not awaited.</summary>
-        public static TheoryData<string> Compositions => ["save", "update", "append", "error"];
+        public static TheoryData<string> Compositions => ["save", "update", "append", "error", "warning"];
 
         [Theory]
         [MemberData(nameof(Compositions))]
@@ -261,11 +263,10 @@ namespace Tellma.Core.Tests.Crud.Writes
 
             Task<EntitiesResult<PwTicket>> run = TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token));
 
-            // --- An error abandons the action unsent; a write is in the one persist batch ---
-            if (composition == "error")
+            // --- An error or a warning abandons the action unsent; a write is in the one persist batch ---
+            if (composition is "error" or "warning")
             {
-                ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => run);
-                Assert.Equal(["Ids[0] Pw.Late"], Lines(refused));
+                await AssertRefusedAsync(run, composition);
                 Assert.All(_rig.Script.Batches, static batch => Assert.Equal(BatchPurpose.Validate, batch.Purpose));
                 Assert.Empty(_hooks.Outcomes);
             }
@@ -297,9 +298,9 @@ namespace Tellma.Core.Tests.Crud.Writes
 
             Task<EntitiesResult<PwTicket>> run = TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token));
 
-            if (composition == "error")
+            if (composition is "error" or "warning")
             {
-                _ = await Assert.ThrowsAsync<ValidationException>(() => run);
+                await AssertRefusedAsync(run, composition);
                 Assert.DoesNotContain(_rig.Script.Batches, static batch => batch.Purpose == BatchPurpose.Persist);
             }
             else
@@ -411,10 +412,10 @@ namespace Tellma.Core.Tests.Crud.Writes
 
             Task<EntitiesResult<PwTicket>> run = TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token));
 
-            // --- A write is refused where it is composed; an error fails the action as any does ---
-            if (composition == "error")
+            // --- A write is refused where it is composed; an error or a warning fails the action as any does ---
+            if (composition is "error" or "warning")
             {
-                _ = await Assert.ThrowsAsync<ValidationException>(() => run);
+                await AssertRefusedAsync(run, composition);
             }
             else
             {
@@ -443,7 +444,7 @@ namespace Tellma.Core.Tests.Crud.Writes
             const string Refused = "awaited PersistAsync and then composed more";
 
             // --- The method beside a waiting child, the service's hook beside one, a child of the
-            // waiting method nobody awaits, and the method reporting an error ---
+            // waiting method nobody awaits, and the method reporting an error or raising a warning ---
             (Func<ActionContext<PwTicket, int>, Task> Close, Func<string, ActionContext<PwTicket, int>, Task>? Hook, string Message)[] runs =
             [
                 (context => LateAsync(context, "update"), null, Refused),
@@ -468,6 +469,7 @@ namespace Tellma.Core.Tests.Crud.Writes
                     await composed.Task;
                 }, null, Refused),
                 (context => LateAsync(context, "error"), null, "reported a validation error after the validation rounds ended"),
+                (context => LateAsync(context, "warning"), null, "raised a warning nobody confirmed after the validation rounds ended"),
             ];
 
             // --- Each: the persist committed without it, and it is raised, never success ---
@@ -484,7 +486,7 @@ namespace Tellma.Core.Tests.Crud.Writes
                 Assert.Equal(run + 1, _rig.Services.GetFakeLogCollector().GetSnapshot().Count(static record => record.Id.Name == "ActionComposedAfterPersisted" && record.Level == LogLevel.Error));
             }
 
-            Assert.Equal(4, _rig.Script.Batches.Count(static batch => batch.Purpose == BatchPurpose.Persist && batch.IsExecuted));
+            Assert.Equal(runs.Length, _rig.Script.Batches.Count(static batch => batch.Purpose == BatchPurpose.Persist && batch.IsExecuted));
 
             async Task LateAsync(ActionContext<PwTicket, int> context, string composition)
             {
@@ -629,8 +631,10 @@ namespace Tellma.Core.Tests.Crud.Writes
             Assert.Empty(_hooks.Outcomes);
         }
 
-        [Fact]
-        public async Task A_caller_who_cancels_after_the_commit_meets_its_own_cancellation()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task A_cancellation_after_the_commit_is_a_lost_result_which_a_job_records_as_failed_and_never_runs_again(bool hostStopping)
         {
             using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
             _hooks.Count = async context =>
@@ -641,10 +645,18 @@ namespace Tellma.Core.Tests.Crud.Writes
                 return 1;
             };
 
-            _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            CommittedResultLostException lost = await Assert.ThrowsAsync<CommittedResultLostException>(
                 () => TicketsAsync(tickets => tickets.ExecuteActionAsync<int>(PipelineWriteModel.Count, [1], null, new ActionOptions(), caller.Token)));
 
+            // --- The cancellation is the cause, no fault of the method's: it is logged as a warning ---
+            _ = Assert.IsType<OperationCanceledException>(lost.InnerException, exactMatch: false);
             _ = Assert.Single(_hooks.Outcomes);
+            FakeLogRecord logged = Assert.Single(_rig.Services.GetFakeLogCollector().GetSnapshot(), static record => record.Id.Name == "CommittedResultLost");
+            Assert.Equal((LogLevel.Warning, lost.InnerException), (logged.Level, logged.Exception));
+
+            // --- A job whose handler ran the action under its cancelled token: failed, neither released nor retried ---
+            var ending = JobEnding.Of(lost, cancelled: true, hostStopping);
+            Assert.Equal((JobEndingKind.Failed, JobErrorCodes.CommittedResultLost), (ending.Kind, ending.Error?.Code));
         }
 
         [Fact]
@@ -739,10 +751,27 @@ namespace Tellma.Core.Tests.Crud.Writes
             await context.PersistAsync();
         }
 
-        /// <summary>Composes one write, or reports one error, on an action's context.</summary>
+        /// <summary>Asserts an action was refused by the error or the warning <see cref="ComposeOn" /> reported.</summary>
+        /// <param name="run">The action's run.</param>
+        /// <param name="composition">Which: <c>error</c> or <c>warning</c>.</param>
+        /// <returns>A task that completes when the assertion holds.</returns>
+        private static async Task AssertRefusedAsync(Task run, string composition)
+        {
+            if (composition == "error")
+            {
+                ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => run);
+                Assert.Equal(["Ids[0] Pw.Late"], Lines(refused));
+                return;
+            }
+
+            ConfirmationRequiredException asked = await Assert.ThrowsAsync<ConfirmationRequiredException>(() => run);
+            Assert.Equal(PipelineWriteModel.Reopen, Assert.Single(asked.Requests).Key);
+        }
+
+        /// <summary>Composes one write, reports one error, or raises one warning, on an action's context.</summary>
         /// <param name="context">The action's context, its targets loaded.</param>
-        /// <param name="composition">Which: <c>save</c>, <c>update</c>, <c>append</c> or <c>error</c>.</param>
-        private static void ComposeOn(ActionContext<PwTicket, int> context, string composition)
+        /// <param name="composition">Which: <c>save</c>, <c>update</c>, <c>append</c>, <c>error</c> or <c>warning</c>.</param>
+        private void ComposeOn(ActionContext<PwTicket, int> context, string composition)
         {
             switch (composition)
             {
@@ -754,6 +783,9 @@ namespace Tellma.Core.Tests.Crud.Writes
                     break;
                 case "append":
                     _ = context.Batch.Sql($"SELECT {"late"};", SqlOptions.None);
+                    break;
+                case "warning":
+                    _confirmations!.Require(PipelineWriteModel.Reopen, [context.Ids[0]]);
                     break;
                 default:
                     context.Errors.Add(ValidationPath.Root.Property("Ids").Index(0), "Pw.Late");

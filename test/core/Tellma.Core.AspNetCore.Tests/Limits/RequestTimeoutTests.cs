@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using System.Net;
 using System.Reflection;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.AspNetCore.Api;
 using Tellma.Core.AspNetCore.Tests.Infrastructure;
 using Tellma.Core.Data;
@@ -167,6 +168,17 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
             await using TellmaTestHost host = await StartAsync("/save", HttpMethod.Post, persists: true, committed, static () => Results.Ok(LargeReadBack()));
 
             await AssertConnectionFailsAsync(host, HttpMethod.Post, "/save", committed.Task);
+
+            Assert.True(committed.Task.IsCompletedSuccessfully);
+        }
+
+        [Fact]
+        public async Task A_committed_action_whose_result_the_timeout_cost_loses_its_connection_rather_than_answering_a_504_or_a_500()
+        {
+            TaskCompletionSource<bool> committed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using TellmaTestHost host = await StartAsync("/act", HttpMethod.Post, persists: true, committed, static () => throw new CommittedResultLostException(new OperationCanceledException()));
+
+            await AssertConnectionFailsAsync(host, HttpMethod.Post, "/act", committed.Task);
 
             Assert.True(committed.Task.IsCompletedSuccessfully);
         }

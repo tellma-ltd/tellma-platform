@@ -92,7 +92,7 @@ namespace Tellma.Core.Crud.Validation
         /// <summary>
         ///     An action with no other answer to give, an entity action answering a value of its own or an
         ///     API action, failed after its write committed: the caller learns that it committed and that
-        ///     its result was lost.
+        ///     its result was lost. A cancellation is no fault, so it warns; anything else is an error.
         /// </summary>
         /// <param name="logger">The logger.</param>
         /// <param name="method">The method's name.</param>
@@ -100,11 +100,23 @@ namespace Tellma.Core.Crud.Validation
         /// <param name="operation">The operation, such as <c>action:close</c>.</param>
         /// <param name="traceId">The operation's trace id; null outside a trace.</param>
         /// <param name="exception">What failed after the commit.</param>
+        public static void CommittedResultLost(ILogger logger, string method, string resource, string operation, string? traceId, Exception exception)
+        {
+            CommittedResultLost(logger, exception is OperationCanceledException ? LogLevel.Warning : LogLevel.Error, method, resource, operation, traceId, exception);
+        }
+
+        /// <summary>Logs a lost result at the level its cause deserves.</summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="level">The level.</param>
+        /// <param name="method">The method's name.</param>
+        /// <param name="resource">The resource the action is declared under.</param>
+        /// <param name="operation">The operation, such as <c>action:close</c>.</param>
+        /// <param name="traceId">The operation's trace id; null outside a trace.</param>
+        /// <param name="exception">What failed after the commit.</param>
         [LoggerMessage(
             EventName = "CommittedResultLost",
-            Level = LogLevel.Error,
-            Message = "The method {Method} of {Operation} on {Resource} failed after its write committed, in trace {TraceId}; its result is lost, and the caller is told the operation succeeded.")]
-        public static partial void CommittedResultLost(ILogger logger, string method, string resource, string operation, string? traceId, Exception exception);
+            Message = "The method {Method} of {Operation} on {Resource} failed or was cancelled after its write committed, in trace {TraceId}; its result is lost, and nothing runs it again.")]
+        private static partial void CommittedResultLost(ILogger logger, LogLevel level, string method, string resource, string operation, string? traceId, Exception exception);
 
         /// <summary>
         ///     A task of an action waiting for its persist, the service's hook or a component, failed after

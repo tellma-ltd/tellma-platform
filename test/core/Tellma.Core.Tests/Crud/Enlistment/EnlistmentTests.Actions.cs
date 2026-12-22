@@ -11,12 +11,14 @@ using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud.Enlistment;
 using Tellma.Core.Crud.Save;
 using Tellma.Core.Data;
 using Tellma.Core.Data.Batches;
+using Tellma.Core.Jobs;
 using Tellma.Core.Provisioning;
 using Tellma.Core.Tests.Crud.Scripted;
 
@@ -182,6 +184,54 @@ namespace Tellma.Core.Tests.Crud.Enlistment
             _ = Assert.Single(Persists);
             FakeLogRecord logged = Assert.Single(_rig.Services.GetFakeLogCollector().GetSnapshot(), static record => record.Id.Name == "CommittedResultLost");
             Assert.Equal((LogLevel.Error, late), (logged.Level, logged.Exception));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task An_api_action_cancelled_after_its_frame_committed_lost_its_result_and_a_job_never_runs_it_again(bool lostResponse)
+        {
+            using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            _hooks.Stamp = async (service, host, body, cancellationToken) =>
+            {
+                _ = await service.EnlistSaveAsync(host, [Note("kept")]);
+                _ = await host.PersistAsync(cancellationToken);
+                await caller.CancelAsync();
+                cancellationToken.ThrowIfCancellationRequested();
+                return body.Name!;
+            };
+            if (lostResponse)
+            {
+                FailPersist(CommitVerdict.Committed);
+            }
+
+            CommittedResultLostException lost = await Assert.ThrowsAsync<CommittedResultLostException>(() => InvokeAsync(EnlistmentModel.Stamp, new EnStamp { Name = "ab" }, caller.Token));
+
+            _ = Assert.IsType<OperationCanceledException>(lost.InnerException, exactMatch: false);
+            _ = Assert.Single(Persists);
+            Assert.Equal(LogLevel.Warning, Assert.Single(_rig.Services.GetFakeLogCollector().GetSnapshot(), static record => record.Id.Name == "CommittedResultLost").Level);
+
+            // --- A job whose handler ran it, cancelled or on a stopping host ---
+            var ending = JobEnding.Of(lost, cancelled: true, hostStopping: lostResponse);
+            Assert.Equal((JobEndingKind.Failed, JobErrorCodes.CommittedResultLost), (ending.Kind, ending.Error?.Code));
+        }
+
+        [Fact]
+        public async Task An_action_whose_nested_action_lost_its_result_passes_it_on_though_its_own_writes_were_never_sent()
+        {
+            CommittedResultLostException nested = new(new InvalidOperationException("The nested action failed after its commit."));
+            _hooks.Stamp = async (service, host, body, cancellationToken) =>
+            {
+                _ = await service.EnlistSaveAsync(host, [Note("dropped")]);
+                throw nested;
+            };
+
+            CommittedResultLostException lost = await Assert.ThrowsAsync<CommittedResultLostException>(() => InvokeAsync(EnlistmentModel.Stamp, new EnStamp { Name = "ab" }));
+
+            // --- The nested one's own exception, which claims no more than that an action committed ---
+            Assert.Same(nested, lost);
+            Assert.StartsWith("An action committed", lost.Message, StringComparison.Ordinal);
+            Assert.Empty(Persists);
         }
 
         [Fact]
@@ -393,15 +443,16 @@ namespace Tellma.Core.Tests.Crud.Enlistment
         /// <summary>Invokes an order action through the invoker, in a scope of its own.</summary>
         /// <param name="name">The action's name.</param>
         /// <param name="body">The body; null for none.</param>
+        /// <param name="cancellationToken">The caller's token; the test's own when null.</param>
         /// <returns>What the action answered.</returns>
-        private async Task<object?> InvokeAsync(string name, object? body)
+        private async Task<object?> InvokeAsync(string name, object? body, CancellationToken? cancellationToken = null)
         {
             await using AsyncServiceScope scope = _rig.Scope();
             _scoped = scope.ServiceProvider;
             _hooks.Committed.Clear();
             try
             {
-                return await scope.ServiceProvider.GetRequiredService<IApiActionInvoker>().InvokeAsync(Action(name), body, Token);
+                return await scope.ServiceProvider.GetRequiredService<IApiActionInvoker>().InvokeAsync(Action(name), body, cancellationToken ?? Token);
             }
             finally
             {

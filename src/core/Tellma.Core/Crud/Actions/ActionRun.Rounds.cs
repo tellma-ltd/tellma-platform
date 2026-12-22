@@ -314,16 +314,21 @@ namespace Tellma.Core.Crud.Actions
 
         /// <summary>
         ///     The first write the run's tasks composed after awaiting the persist: a refused save, update,
-        ///     append or load, recorded whichever flow raised it, or an error reported once the rounds
-        ///     ended; null when none was.
+        ///     append or load, recorded whichever flow raised it, or an error or an unconfirmed warning
+        ///     reported once the rounds ended; null when none was.
         /// </summary>
         /// <returns>The refusal; null when none was.</returns>
         private Exception? ComposedLate()
         {
-            return LateRefusal()
-                ?? (_context is not null && _errors.HasErrors
-                    ? new InvalidOperationException("A task of the action reported a validation error after the validation rounds ended, after awaiting PersistAsync. Report every error before awaiting PersistAsync.")
-                    : null);
+            // The rounds raised every error and warning they ended with, so what is left came later.
+            string? late = _context is null
+                ? null
+                : _errors.HasErrors
+                    ? "A task of the action reported a validation error after the validation rounds ended, after awaiting PersistAsync. Report every error before awaiting PersistAsync."
+                    : _confirmations is { Unconfirmed.Count: > 0 }
+                        ? "A task of the action raised a warning nobody confirmed after the validation rounds ended, after awaiting PersistAsync. Raise every warning before awaiting PersistAsync."
+                        : null;
+            return LateRefusal() ?? (late is null ? null : new InvalidOperationException(late));
         }
 
         /// <summary>The first refusal of a save, an update, an append or a load a task composed after awaiting the persist; null when none was.</summary>

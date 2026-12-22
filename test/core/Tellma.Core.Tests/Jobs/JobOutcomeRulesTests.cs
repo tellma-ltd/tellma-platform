@@ -80,6 +80,51 @@ namespace Tellma.Core.Tests.Jobs
         }
 
         [Fact]
+        public void A_lost_result_that_escapes_a_batch_fails_every_item_the_handler_left_unmarked_and_keeps_the_marks()
+        {
+            var lost = JobEnding.Of(new CommittedResultLostException(new OperationCanceledException()), cancelled: true, hostStopping: false);
+            JobItemMark retry = new(JobItemMarkKind.Retry, TimeSpan.FromMinutes(1), null, null);
+
+            // --- The worker cannot tell which of the two unmarked items' action committed, so neither runs again ---
+            IReadOnlyList<JobOutcome>? outcomes = JobOutcomeRules.Decide(
+                [Item(observed: true), Item(), Item(mark: JobItemMark.Succeeded), Item(mark: retry)],
+                lost,
+                Policy,
+                TraceId,
+                new Random(1));
+
+            Assert.NotNull(outcomes);
+            Assert.Equal([Lost, Lost], outcomes.Take(2));
+            Assert.Equal([JobOutcomeKind.Succeeded, JobOutcomeKind.Retry], outcomes.Skip(2).Select(static outcome => outcome.Kind));
+
+            // --- Nor does a requested cancel hide that an action committed ---
+            Assert.Equal(Lost, Decide(Item(reason: JobCancellationReason.CancelRequested), lost));
+        }
+
+        [Fact]
+        public void A_lost_result_outlives_the_completion_that_failed_to_record_it_whether_it_escaped_or_was_marked()
+        {
+            var escaped = JobEnding.Of(new CommittedResultLostException(new InvalidOperationException()), cancelled: false, hostStopping: false);
+            JobItemMark marked = new(JobItemMarkKind.Failed, null, new JobError(JobErrorCodes.CommittedResultLost), null);
+
+            // --- The guard failed: neither runs again, and an item beside the marked one does ---
+            Assert.Equal(Lost, JobOutcomeRules.AfterGuardFailure(Item(), escaped, Policy, TraceId));
+            Assert.Equal(Lost, JobOutcomeRules.AfterGuardFailure(Item(mark: marked), JobEnding.Returned, Policy, TraceId));
+            Assert.Equal(JobOutcomeKind.Retry, JobOutcomeRules.AfterGuardFailure(Item(), JobEnding.Returned, Policy, TraceId).Kind);
+
+            // --- The database refused the batch: the same, whatever it was refused with ---
+            var refused = JobEnding.OfRefused(escaped, new TimeoutException());
+            Assert.Same(escaped, refused);
+            Assert.Equal(Lost, JobOutcomeRules.AfterFailedCompletion(Item(), refused, Policy, TraceId, new Random(1)));
+            var timedOut = JobEnding.OfRefused(JobEnding.Returned, new TimeoutException());
+            Assert.Equal(Lost, JobOutcomeRules.AfterFailedCompletion(Item(mark: marked), timedOut, Policy, TraceId, new Random(1)));
+            Assert.Equal(JobOutcomeKind.Retry, JobOutcomeRules.AfterFailedCompletion(Item(), timedOut, Policy, TraceId, new Random(1)).Kind);
+
+            // --- The batch could not be sent at all ---
+            Assert.Equal(Lost, JobOutcomeRules.AfterFailedCompletion(Item(), JobEnding.OfUnsent(escaped, new FormatException()), Policy, TraceId, new Random(1)));
+        }
+
+        [Fact]
         public void A_validation_failure_records_its_first_error_with_its_arguments()
         {
             ValidationException invalid = new(
@@ -337,10 +382,10 @@ namespace Tellma.Core.Tests.Jobs
         [Fact]
         public void After_a_failed_guard_every_item_runs_again_at_once_unless_it_used_its_last_attempt()
         {
-            Assert.Equal(JobOutcome.Retry(0, null, State), JobOutcomeRules.AfterGuardFailure(Item(mark: JobItemMark.Succeeded), Policy, TraceId));
+            Assert.Equal(JobOutcome.Retry(0, null, State), JobOutcomeRules.AfterGuardFailure(Item(mark: JobItemMark.Succeeded), JobEnding.Returned, Policy, TraceId));
             Assert.Equal(
                 JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.AttemptsExhausted, null, TraceId), State),
-                JobOutcomeRules.AfterGuardFailure(Item(attempts: 5), Policy, TraceId));
+                JobOutcomeRules.AfterGuardFailure(Item(attempts: 5), JobEnding.Returned, Policy, TraceId));
         }
 
         [Fact]
@@ -350,6 +395,9 @@ namespace Tellma.Core.Tests.Jobs
 
             Assert.Equal(new JobRetryPolicy(3, 10, 90), JobRetryPolicy.Of(options));
         }
+
+        /// <summary>The outcome of an item whose action committed and lost its result.</summary>
+        private static JobOutcome Lost => JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.CommittedResultLost, null, TraceId), State);
 
         /// <summary>Decides one item's outcome under the test policy and trace.</summary>
         /// <param name="item">The item.</param>

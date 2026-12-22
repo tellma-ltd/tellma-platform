@@ -6,6 +6,7 @@
 using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Internal;
 using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Tenancy;
@@ -139,11 +140,18 @@ namespace Tellma.Core.Abstractions.Validation
         ///         A task that waits has finished composing. A load, a save, an update or an append to
         ///         <see cref="Batch" /> from any flow of it, after one of its flows began to wait, is
         ///         refused: await this from the task's own flow, last, and never from a child flow the
-        ///         task runs beside. The action is abandoned unsent when such a refusal, or an error
-        ///         reported as late, comes before its persist is sent, as it always does when the task
-        ///         raises it before awaiting anything else. One that comes later finds the action
-        ///         committed without that write: it is logged, and raised to the caller rather than
-        ///         answered as success.
+        ///         task runs beside. The action is abandoned unsent when such a refusal, or an error or
+        ///         an unconfirmed warning reported as late, comes before its persist is sent, as it
+        ///         always does when the task raises it before awaiting anything else. One that comes
+        ///         later finds the action committed without that write: it is logged, and raised to the
+        ///         caller rather than answered as success.
+        ///     </para>
+        ///     <para>
+        ///         An exception the task itself throws after the persist was sent undoes nothing, even
+        ///         one meant to refuse the action, since nothing tells it from any failure that follows
+        ///         a commit: an action answering its ids logs it and succeeds, and one answering a value
+        ///         of its own raises <see cref="CommittedResultLostException" />. A check that may
+        ///         refuse the action must therefore finish before this is awaited, never run beside it.
         ///     </para>
         ///     <para>
         ///         A wait from a flow that carries none of the task's context, while the validation

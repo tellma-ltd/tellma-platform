@@ -690,7 +690,7 @@ shows a write's or an action's error in the shared 5xx dialog (Try again, or Rel
 update first and offers Reload anyway from the second failed download; with no worker in the way
 it reloads at once, without loading the update service) or the 400 dialog, and
 registers the open dialog as an overlay page context. An action known to have committed whose result
-was lost (`committed-result-lost`) shows the server's words, that it succeeded and to refresh, with
+was lost (`committed-result-lost`) shows the server's words, that an action succeeded and to refresh, with
 Close alone: no context's `retry` runs it again. A step-up asks before it signs in again. On
 any call, a tenant that is gone sweeps its data and goes to the picker, and a suspended tenant
 replaces the shell's main area with the tenant-state page. A cancelled call and an ended session

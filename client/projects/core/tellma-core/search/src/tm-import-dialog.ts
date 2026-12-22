@@ -696,7 +696,8 @@ export class ɵTmImportDialog {
    * a tenant that is gone or unavailable, goes to the presenter even before
    * the first plan, since only its dialog signs in again or leaves the
    * tenant: the first inspection of a stack whose save is sensitive asks
-   * for the step-up.
+   * for the step-up. An import that committed and lost its answer closes the
+   * dialog, which would send the file again, and shows over the page.
    *
    * @param error - The failure.
    * @param imported - Whether an import's write failed, rather than an upload or an inspection.
@@ -722,12 +723,21 @@ export class ɵTmImportDialog {
       this.step.set('result');
       return;
     }
+    // --- An import that committed and lost its answer: nothing here may send the file again ---
+    const lost = error.code === 'committed-result-lost';
+    if (lost) {
+      this.data.busy.set(false);
+      this.#imported();
+      this.ref.close();
+    }
     const { TmErrorPresenter } = await import('@tellma/core/errors');
     const presenter = this.data.injector.get(EnvironmentInjector).get(TmErrorPresenter);
     const context = { kind: 'action', entity: this.#entity } as const;
     // With a plan in hand (an import's write, or a choice's inspection), the check stays, so the step can be tried again.
-    if (untracked(this.answer) !== null) {
-      this.step.set('check');
+    if (lost || untracked(this.answer) !== null) {
+      if (!lost) {
+        this.step.set('check');
+      }
       await presenter.present(error, context);
       return;
     }
@@ -739,7 +749,7 @@ export class ɵTmImportDialog {
     }
   }
 
-  /** After an import in the tab: the entity's remembered pages turn stale, and the page reads again. */
+  /** After an import committed: the entity's remembered pages turn stale, and the page reads again. */
   #imported(): void {
     const { injector, context } = this.data;
     const tenantId = injector.get(TmUrls).tenantId();
