@@ -103,8 +103,8 @@ test.describe('entity language switch', () => {
     expect(await readsBeforeBarrier(page, reads), 'the switch read nothing').toEqual([]);
   });
 
-  // An order by the name is an order by the text the reader sees, so the server says the page
-  // answers one language and the switch reads it again, once (spec 0029 §6.2).
+  // An order by the name is an order by the text the reader sees: its terms name the active
+  // slot, so the switch changes the request and reads the page again, once (spec 0029 §6.1, §6.2).
   test('the customers ordered by name are read again, once, in the other language', async ({
     page,
     lang,
@@ -118,11 +118,13 @@ test.describe('entity language switch', () => {
       new URL(response.url()).pathname.endsWith('/customers/query'),
     );
     await switchLanguage(page, lang, other);
-    const answer = (await (await answered).json()) as {
-      localized?: boolean;
+    const response = await answered;
+    expect(response.request().postDataJSON(), 'the order names the new slot').toMatchObject({
+      orderBy: other === 'en' ? 'Name1' : 'coalesce(Name2, Name1)',
+    });
+    const answer = (await response.json()) as {
       rows: { columns: { name: string }[]; rows: string[][] };
     };
-    expect(answer.localized, 'the page answers one language').toBe(true);
 
     // The grid shows the answer's rows, which start with another customer than the first
     // language's order did.

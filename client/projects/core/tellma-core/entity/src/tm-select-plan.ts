@@ -618,7 +618,7 @@ export function ɵtmGroupSlots(resolution: TmPathResolution): readonly string[] 
 }
 
 /**
- * A group's order terms in a slot: `coalesce(NameS, Name)` beyond the first
+ * A group's order terms in a slot: `coalesce(NameS, Name1)` beyond the first
  * slot, so a row with no text in the slot sorts by the first one, as it
  * shows; the first slot alone otherwise.
  *

@@ -1310,7 +1310,7 @@ card. Its parts have no card of their own, so a distribution's layout reuses the
 | Part | Shows |
 |---|---|
 | `tm-role-fields` | Name, Code and IsPublic, with its hint; the Administrator role's IsPublic is read-only |
-| `tm-role-tabs` | Permissions, which holds the collection's count and errors, and Members |
+| `tm-role-tabs` | Permissions, which holds the collection's count and errors, and Members, read again after a language switch, since the server orders and cuts them by name |
 
 The Permissions tab is an editable grid, between 4 and 12 rows tall, loaded in a chunk of its own
 as the tab first renders (the tab's place registers at once, so a failed save's summary can open
@@ -2133,6 +2133,11 @@ canonical `TmSearchQuery`, the shown columns and their source). Pure functions o
   with the tile's paths and the tree's keys beside them) and the rows request, its leaves and
   named filters in a fixed order with their origins; `tmSearchDiagnose` maps a refused query's
   diagnostics back to those origins.
+
+A language switch renders the held rows in the other language with no request, since a plan reads
+every slot the tenant has. Two pages are read again: one ordered by a multilingual text, whose
+order terms name the active slot, and one the server marked `localized`, because a filter or an
+expression column reads a name in the reader's language.
 
 ## The search field
 
