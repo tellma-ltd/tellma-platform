@@ -342,6 +342,21 @@ export function tmSearchSameColumns(a: readonly TmColumnInput<string>[], b: read
 }
 
 /**
+ * Whether an entity's display name shows a property: its prefix or its
+ * source, or any slot of the multilingual group its source names.
+ *
+ * @param descriptor - The entity's descriptor.
+ * @param name - The property's name, in any case.
+ * @returns Whether the display name shows it.
+ */
+function inDisplayName(descriptor: TmEntityDescriptor, name: string): boolean {
+  const { prefix, source } = descriptor.displayName;
+  return [name, descriptor.property(name)?.multilingual?.group].some(
+    (candidate) => candidate !== undefined && [prefix, source].some((shown) => shown?.toLowerCase() === candidate.toLowerCase()),
+  );
+}
+
+/**
  * The code default columns: the declaration's, else the display name's
  * prefix and source, the other natural keys, then `IsActive` on an
  * activatable entity.
@@ -365,7 +380,7 @@ export function tmSearchDefaultColumns(descriptor: TmEntityDescriptor, declarati
     add(prefix);
   }
   add(source);
-  descriptor.naturalKeys.forEach(add);
+  descriptor.naturalKeys.filter((key) => !inDisplayName(descriptor, key)).forEach(add);
   if (tmSearchIsActivatable(descriptor)) {
     add('IsActive');
   }
@@ -490,12 +505,10 @@ export function tmSearchTileParts(setting: TmSearchSetting): TmSearchTileParts {
 
   // --- No tile declared: the defaults of each part ---
   if (tile === undefined) {
-    const { prefix, source } = descriptor.displayName;
-    const shown = new Set([...(prefix === undefined ? [] : [prefix]), source].map((path) => path.toLowerCase()));
     return {
       image: descriptor.navigations.find((navigation) => resolvesTo(navigation.name, 'image'))?.name ?? null,
       title: null,
-      subtitle: descriptor.naturalKeys.find((key) => !shown.has(key.toLowerCase())) ?? null,
+      subtitle: descriptor.naturalKeys.find((key) => !inDisplayName(descriptor, key)) ?? null,
       topEnd: null,
       badge: tmSearchIsActivatable(descriptor) ? 'IsActive' : null,
     };

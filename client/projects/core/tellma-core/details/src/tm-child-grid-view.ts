@@ -422,17 +422,24 @@ export class TmChildGridView {
   }
 
   /**
-   * The grid column a path names: its column's key, or a navigation's by its key property.
+   * The grid column a path names: its column's key, a navigation's by its key property, or a multilingual text's by any
+   * of its slots.
    *
-   * @param path - The path, such as `Amount`, `Center` or `CenterId`.
+   * @param path - The path, such as `Amount`, `Center`, `CenterId` or `Description2`.
    * @returns The grid column's key, or `undefined` when no column shows it, or its column has no key to focus by.
    */
   #keyOf(path: string): string | undefined {
     const folded = path.toLowerCase();
     const column = untracked(this.gridColumns).find((candidate) => {
       const end = candidate.plan.resolution?.end;
-      const foreignKey = end?.kind === 'navigation' || end?.kind === 'image' || end?.kind === 'file' ? end.navigation.foreignKey : undefined;
-      return candidate.plan.key.toLowerCase() === folded || foreignKey?.toLowerCase() === folded;
+      // The names the server may give the column's value, beside the column's own key.
+      const names =
+        end?.kind === 'navigation' || end?.kind === 'image' || end?.kind === 'file'
+          ? [end.navigation.foreignKey]
+          : end?.kind === 'text'
+            ? end.slots.map((slot) => slot.name)
+            : [];
+      return [candidate.plan.key, ...names].some((name) => name.toLowerCase() === folded);
     });
     return column?.key;
   }

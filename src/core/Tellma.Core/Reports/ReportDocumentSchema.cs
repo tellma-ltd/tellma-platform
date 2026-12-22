@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
 using System.Text.Json.Serialization.Metadata;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Reports;
 
 namespace Tellma.Core.Reports
@@ -200,7 +201,7 @@ namespace Tellma.Core.Reports
             {
                 member["const"] = ReportDocuments.FormatVersion;
             }
-            else if (property.Name is "label" or "label2" or "label3" && property.PropertyType == typeof(string))
+            else if (property.PropertyType == typeof(string) && MultilingualSlots.NamesOf("label").Contains(property.Name))
             {
                 member["maxLength"] = ReportValidator.MaxLabelLength;
             }

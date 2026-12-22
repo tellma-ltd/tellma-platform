@@ -8,7 +8,7 @@ import { defineConfig } from 'eslint/config';
 import eslint from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import angular from 'angular-eslint';
-import { TM_LUCIDE_INDEX_MESSAGE, TM_RESTRICT_PLUS_OPERANDS, tmEslintPlugin } from '@tellma/core-tools/eslint';
+import { TM_LUCIDE_INDEX_MESSAGE, TM_RESTRICT_PLUS_OPERANDS, TM_TEST_CODE_RESTRICTIONS, tmEslintPlugin } from '@tellma/core-tools/eslint';
 
 import tmPrefixExports from './tools/eslint/tm-prefix-exports.mjs';
 import noStateBindingsOnFormField from './tools/eslint/no-state-bindings-on-form-field.mjs';
@@ -329,6 +329,17 @@ export default defineConfig(
     files: ['projects/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', { paths: [SIGNALR_RESTRICTION, LUCIDE_INDEX_RESTRICTION] }],
+    },
+  },
+  // The feature packs: a pack's testing entry point and the platform's test
+  // kits are for specs, so no code an app loads imports them, statically or
+  // with import(). The distribution preset refuses the same.
+  {
+    files: ['projects/module/**/*.ts'],
+    ignores: ['**/*.spec.ts', '**/*.testing.util.ts', 'projects/module/*/testing/**'],
+    rules: {
+      'no-restricted-imports': ['error', { paths: [SIGNALR_RESTRICTION, LUCIDE_INDEX_RESTRICTION], patterns: [TM_TEST_CODE_RESTRICTIONS.imports] }],
+      'no-restricted-syntax': ['error', TM_TEST_CODE_RESTRICTIONS.dynamicImports],
     },
   },
   {

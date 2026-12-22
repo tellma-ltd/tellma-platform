@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 4 September 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -25,7 +23,7 @@ owner, who uploaded a file, or what content type to serve — and storage listin
 operation Azure lifecycle rules, Azurite and the file system all handle differently. Records hold
 only the reference.
 
-The spec builds on the frozen platform: table types (spec 0001) for the `IdList` parameter the
+The spec builds on the existing platform: table types (spec 0001) for the `IdList` parameter the
 sweep binds, the identity server's BFF cookie session (spec 0003 §4) under which the blob endpoints
 authenticate, the sandbox context of spec 0007 §3 (which blob stores never consult — writing to the
 platform's own storage is not an external side effect), and the Queryex engine (spec 0008) through
@@ -55,8 +53,9 @@ built.
   built-in schedules, the `core.blob-container` provisioning step, options and composition.
 - Ship the upload and download endpoints in `Tellma.Core.AspNetCore` on the `Blobs` route group:
   a raw-body single-file `POST` and the platform's one `GET`, ETag-validated and immutable-cached.
-- Ship `Tellma.Core.Imaging` (SkiaSharp and PDFtoImage behind `IImageProcessor`, the one package
-  with native binaries) and `Tellma.Connector.AzureBlobs.Adapter` (`AzureBlobStore` over
+- Ship `Tellma.Core.Imaging` (SkiaSharp behind `IImageProcessor`) with its PDF worker
+  `Tellma.Core.Imaging.PdfWorker` (PDFtoImage), the only packages with native binaries, and
+  `Tellma.Connector.AzureBlobs.Adapter` (`AzureBlobStore` over
   `Azure.Storage.Blobs`), which shares one abstract conformance suite with the file-system store.
 - Pin the two races by construction: a save confirming a blob the sweep is deleting, and a
   released blob being deleted under an open transaction.
@@ -84,13 +83,15 @@ so a block is never pasted into code. SQL statements are the exact shape to emit
 |---|---|---|
 | Blob contracts | `Tellma.Core.Abstractions`, namespace `Tellma.Core.Abstractions.Blobs` (`IBlobStore`, `IBlobService`, `BlobName`, `BlobKindPolicy`, `ImagePolicy`, `ThumbnailPolicy`, `IImageProcessor`, `ProcessedImage`, `ImageRejectedException`, `ImageFit`, `ImageFormat`, `Blob`, `BlobState`, `IBlobKindRegistry`, `BlobKindDescriptor`, `BlobRejectedException`, `BlobStoreException`, `BlobAlreadyExistsException`, `BlobTelemetryNames`); namespace `Tellma.Core.Abstractions.Entities` (`[BlobReference]`, `BlobPreset`, `BlobReadAccess`) | `Tellma.Core.Queryex` only (the package's one edge) |
 | Runtime | `Tellma.Core`, namespace `Tellma.Core.Blobs`: `BlobService`, `BlobKindRegistry`, `BlobConfiguration` (the EF configuration of `core.Blobs`), `FileSystemBlobStore`, `BlobReferenceValidator<T>`, `BlobReferenceEffect<T>`, `BlobSweepHandler`, `BlobReconcileHandler`, `BlobContainerStep`, `BlobOptions`, `FileSystemBlobStoreOptions`, `BlobsBuilder`, `BlobsComposition` | as `Tellma.Core`; never `Tellma.Core.Imaging` or `SkiaSharp` |
-| Imaging | `src/core/Tellma.Core.Imaging/`, namespace `Tellma.Core.Imaging`: `SkiaImageProcessor`, `ImagingComposition.AddTellmaSkia` | `Tellma.Core.Abstractions` + `SkiaSharp` 4.152.1 + `SkiaSharp.NativeAssets.Linux.NoDependencies` 4.152.1 + `PDFtoImage` 5.4.0 only |
+| Imaging | `src/core/Tellma.Core.Imaging/`, namespace `Tellma.Core.Imaging`: `SkiaImageProcessor`, `SkiaImageProcessorOptions`, `ImagingComposition.AddTellmaSkia`, the `core.imaging` startup check | `Tellma.Core.Abstractions` + `Tellma.Core.Imaging.PdfWorker` + `SkiaSharp` 4.152.1 + `SkiaSharp.NativeAssets.Linux.NoDependencies` 4.152.1 only |
+| PDF worker | `src/core/Tellma.Core.Imaging.PdfWorker/`: an executable assembly the image processor starts, one process per PDF thumbnail (§3.6); never referenced directly | `PDFtoImage` 5.4.0 and the `SkiaSharp` packages only; no Tellma package |
 | Endpoints | `Tellma.Core.AspNetCore`: `MapTellmaBlobs` on `TellmaEndpoints.Blobs` | `Tellma.Core` + ASP.NET Core |
 | Azure adapter | `src/connector/azure-blobs/Tellma.Connector.AzureBlobs.Adapter/`, namespace `Tellma.Connector.AzureBlobs`: `AzureBlobStore`, `AzureBlobStoreOptions`, `AzureBlobsComposition.AddAzureBlobStore` | `Tellma.Core.Abstractions` + `Azure.Storage.Blobs` 12.29.2 |
-| Tests | `test/core/Tellma.Core.Tests/Blobs/`, `test/core/Tellma.Core.IntegrationTests/Blobs/`, `test/core/Tellma.Core.Imaging.Tests/`, `test/connector/azure-blobs/Tellma.Connector.AzureBlobs.Adapter.IntegrationTests/` | §11 |
+| Tests | `test/core/Tellma.Core.Tests/Blobs/`, `test/core/Tellma.Core.IntegrationTests/Blobs/`, `test/core/Tellma.Core.Imaging.Tests/`, `test/connector/azure-blobs/Tellma.Connector.AzureBlobs.Adapter.Tests/`, `test/connector/azure-blobs/Tellma.Connector.AzureBlobs.Adapter.IntegrationTests/` | §11 |
 
-- **Native isolation.** `Tellma.Core.Imaging` is the only package that carries native binaries
-  (Skia, PDFium). The reference distribution obtains it through `Tellma.Defaults.Azure`, whose
+- **Native isolation.** `Tellma.Core.Imaging` and its PDF worker are the only packages that carry
+  native binaries: Skia in both, PDFium in the worker alone, so PDFium never runs inside a host. The
+  reference distribution obtains it through `Tellma.Defaults.Azure`, whose
   `UseAzureDefaults()` calls `AddTellmaSkia()` (spec 0011 §1.3); a distribution preferring another
   library registers any `IImageProcessor` through `tellma.Blobs(b => b.ImageProcessor<T>())` and
   drops the package. `Tellma.Core` compiles and runs without it; the realised startup gate fails
@@ -122,7 +123,7 @@ Cost, common case (database round trips counted, storage calls named):
 | Operation | DB | Storage |
 |---|---|---|
 | Upload (stage) | 1 | 1–2 create-only writes (primary, thumbnail), parallel |
-| Save that attaches, replaces or removes a blob | +0 over a plain save | 0 |
+| Save that attaches, replaces or removes a blob | +0 over a plain save; +1 for the one case of §10.1 | 0 |
 | Delete by ids, by query, with descendants | +0 | 0 |
 | `GET` on a cache miss | 1 (two statements) | 1 read |
 | `GET` with a matching `If-None-Match` | 1 | 0 |
@@ -141,6 +142,7 @@ public sealed class BlobOptions                             // bound from Tellma
     public long MaxStagedBytesPerUser { get; set; } = 512L * 1024 * 1024;   // 512 MiB
     public long MaxUploadSize { get; set; } = 100L * 1024 * 1024;           // 100 MiB
     public TimeSpan ThumbnailTimeout { get; set; } = TimeSpan.FromSeconds(5);
+    public TimeSpan ImageProcessTimeout { get; set; } = TimeSpan.FromSeconds(15);
 }
 
 public sealed class FileSystemBlobStoreOptions
@@ -164,6 +166,13 @@ public sealed class BlobsBuilder                            // tellma.Blobs(b =>
 public static class ImagingComposition
 {
     public static void AddTellmaSkia(this IServiceCollection services);
+}
+
+public sealed class SkiaImageProcessorOptions               // bound from Tellma:Blobs
+{
+    public int ImageConcurrency { get; set; }               // default: half the processor count, at least 1
+    public int PdfWorkerConcurrency { get; set; }           // default: a quarter of the processor count, at least 1
+    public long PdfWorkerMemoryLimit { get; set; } = 256L * 1024 * 1024;    // 256 MiB beyond the worker's runtime; at least 32 MiB
 }
 
 // Tellma.Connector.AzureBlobs
@@ -445,7 +454,8 @@ leaves nothing behind.
 2. **Check the length.** `Length` is required (`Blob.LengthRequired` when the caller passes a
    negative or unknown length; the endpoint maps a missing `Content-Length` to it) and must not
    exceed `min(policy.MaxSize, BlobOptions.MaxUploadSize)` (`Blob.TooLarge`). The limit is enforced
-   again while reading: a body that runs past the declared length is `Blob.TooLarge`.
+   again while reading: a body that runs past the declared length is `Blob.TooLarge`, and one that ends
+   short of it is `Blob.LengthRequired`.
 3. **Read the bytes.** Image kinds are buffered in memory (bounded by the policy's `MaxSize`).
    Attachment kinds above 64 KiB stream to a temporary file under spec 0011's `Tellma:ScratchPath`
    (default the operating system's temp directory), opened delete-on-close, while SHA-256 is
@@ -459,8 +469,8 @@ leaves nothing behind.
    `IImageProcessor.ThumbnailAsync` over the primary, from memory or the temporary file. The four
    image types decode under the pixel cap of §3.5, a PDF renders page 1 fitted to `Size`, and
    anything else — an encrypted or unparsable PDF, an image over the cap, a render past
-   `BlobOptions.ThumbnailTimeout` — yields `null`. `null` is never a rejection; `Variants` lists
-   `thumb` only when a thumbnail exists.
+   `BlobOptions.ThumbnailTimeout`, a PDF on a host that renders none (§3.6) — yields `null`. `null` is
+   never a rejection; `Variants` lists `thumb` only when a thumbnail exists.
 7. **Generate the storage key**: `Guid.NewGuid().ToString("N")`, 32 lowercase hex digits from the
    platform's random generator (`key32`); `StorageKey = BlobName.Primary(kind, key32)`; the
    thumbnail is `BlobName.Variant(StorageKey, "thumb")`.
@@ -541,7 +551,11 @@ SELECT @tb{b}_id AS [Id], @tb{b}_exp AS [ExpiresAt];   -- result set: the descri
 | Staged bytes per user | `BlobOptions.MaxStagedBytesPerUser` | 512 MiB |
 | Image input pixels | `ImagePolicy.MaxInputPixels`; its default for a kind with a `Thumbnail` and no `Image` | 50,000,000 |
 | Image decode memory | `MaxInputPixels × 4` bytes per decode; JPEG and WebP decode at reduced scale, PNG and GIF at full size | derived |
+| Image processing | `BlobOptions.ImageProcessTimeout`; work past it is `Blob.ImageRejected`, reason `timeout` | 15 s |
 | Thumbnail render | `BlobOptions.ThumbnailTimeout`; a render past it stores no thumbnail | 5 s |
+| Images worked on at once, per process | `SkiaImageProcessorOptions.ImageConcurrency` | half the processors |
+| PDF workers at once, per process | `SkiaImageProcessorOptions.PdfWorkerConcurrency` | a quarter of the processors |
+| PDF worker memory, enforced by the operating system | `SkiaImageProcessorOptions.PdfWorkerMemoryLimit` | 256 MiB |
 | File name | 255 characters after sanitisation | fixed |
 
 ### 3.6 Image processing
@@ -550,8 +564,10 @@ SELECT @tb{b}_id AS [Id], @tb{b}_exp AS [ExpiresAt];   -- result set: the descri
 // Tellma.Core.Abstractions.Blobs
 public interface IImageProcessor   // decodes, validates, normalises and re-encodes untrusted images; renders thumbnails; replaceable
 {
-    Task<ProcessedImage> ProcessAsync(byte[] input, ImagePolicy policy, ThumbnailPolicy? thumbnail);
-    Task<byte[]?> ThumbnailAsync(Stream input, string contentType, ThumbnailPolicy policy);   // null: not renderable
+    Task<ProcessedImage> ProcessAsync(
+        string kind, byte[] input, ImagePolicy policy, ThumbnailPolicy? thumbnail, TimeSpan timeout);
+    Task<byte[]?> ThumbnailAsync(
+        string kind, Stream input, string contentType, ThumbnailPolicy policy, TimeSpan timeout);   // null: not renderable
 }
 
 public sealed record ProcessedImage(
@@ -559,6 +575,8 @@ public sealed record ProcessedImage(
 
 public sealed class ImageRejectedException(
     string Code, IReadOnlyDictionary<string, object?> Arguments) : Exception;
+
+public sealed class ImageProcessingBusyException(TimeSpan RetryAfter) : Exception;   // no slot in time; 503 with Retry-After (spec 0016 §7.1)
 
 // Tellma.Core.Imaging
 public sealed class SkiaImageProcessor : IImageProcessor;
@@ -570,7 +588,8 @@ the codec's `Info` gives the dimensions, and `width × height > MaxInputPixels` 
 any decode; `GetScaledDimensions` picks the decode scale nearest `MaxDimension` for JPEG and WebP;
 `GetPixels` decodes frame 0 only; `EncodedOrigin` is applied as a transform, since Skia does not
 auto-orient; resize — `Contain` fits within `MaxDimension × MaxDimension` without upscaling,
-`CoverSquare` centre-crops to a square and scales to `MaxDimension`; `SKImage.Encode` writes the
+`CoverSquare` centre-crops to a square whose side is the smaller of `MaxDimension` and the image's shorter
+side, so it never upscales either; `SKImage.Encode` writes the
 policy's `Format` (`image/webp`, `image/jpeg` or `image/png` becomes the stored `ContentType`) and
 carries no metadata, so stripping is inherent. When `thumbnail` is set, the thumbnail comes from
 the normalised image at its `Size`, encoded the same way in its `Format` (`CoverSquare` thumbnails
@@ -585,11 +604,51 @@ everything else); no fit metadata is stored.
 types pass the same identification, pixel cap (§3.5) and frame-0 decode, then fit within
 `Size × Size` keeping the aspect ratio; `application/pdf` renders page 1 through PDFtoImage fitted
 the same way; any other type, an encrypted or unparsable PDF, or an image over the cap returns
-`null`. PDFtoImage renders through PDFium, which is not thread-safe, so the library serialises
-renders behind one process-wide lock. A render past `BlobOptions.ThumbnailTimeout` yields `null`,
-but the lock stays held until the native call returns. The `BlobImageRender` event (§10.2)
-precedes every native decode or render and `tellma.blobs.image.failures` (§10.1) counts every
+`null`. A thumbnail never fails an upload: every refusal, failure and timeout of one is `null`.
+
+**Bounded work.** A native decode cannot be stopped mid-call, so image work runs in `ImageConcurrency`
+slots, each released only when its native work ends. `ProcessAsync` takes `BlobOptions.ImageProcessTimeout`
+as its `timeout`, for the wait and, separately, for the work. No slot in time is
+`ImageProcessingBusyException`: the server is busy, 503 with `Retry-After`. Work past the budget is
+`ImageRejectedException` with reason `timeout`: the input is at fault. The processor records the image
+instruments (§10.1) and the render event itself, which is why it takes the `kind`. The `BlobImageRender`
+event (§10.2) precedes every native decode or render and `tellma.blobs.image.failures` counts every
 failure, so an abrupt process exit is attributable to the last render logged.
+
+**PDFs render in a worker process.** PDFium parses hostile documents in native code that no budget can
+interrupt, so each PDF thumbnail is rendered by a new `Tellma.Core.Imaging.PdfWorker` process, which the
+operating system confines and the host can kill. A worker renders one document and exits, so no upload
+shares a process with another tenant's.
+
+- **Limits.** At most `PdfWorkerConcurrency` workers run at once, apart from the image slots, so an image
+  never waits behind a PDF. A worker is killed when `ThumbnailTimeout` runs out. `PdfWorkerMemoryLimit`
+  and a CPU limit of at most 60 s are the operating system's. The worker reads page 1 alone, walks it
+  first against caps on its side, its images and its object count, and renders at most 2,048 pixels a
+  side.
+- **Confinement.** A worker reads only the runtime and libraries it runs on, never the host's
+  configuration, environment or temporary files. It writes no file, opens no socket, starts no process,
+  can neither signal nor trace another, and cannot push input into the host's terminal. On Linux that is
+  Landlock and a seccomp filter, in a session of its own, non-dumpable and without capabilities. On
+  Windows it is an AppContainer and a job object; the host adds an access entry for the workers'
+  capability to its own files that a worker must read.
+- **The host closes itself.** Before its first worker, a Linux host makes itself non-dumpable and removes
+  its runtime's debugger pipes, since a worker runs under its account. A crash dump of such a host needs
+  `CAP_SYS_PTRACE`.
+- **Failure.** A worker that cannot start, crashes, meets a limit or answers malformed bytes costs its
+  document the thumbnail and nothing else.
+
+| Host | PDF thumbnails |
+|---|---|
+| Linux with glibc, with Landlock | rendered; the production host |
+| Linux with glibc, without Landlock | in Development only, with unconfined workers |
+| Windows | in Development only |
+| macOS | in Development only, with unconfined workers |
+| Linux with another C library (musl) | never |
+
+A host that renders none stores PDFs without a thumbnail and says so once at startup. A host is deployed
+framework-dependent, because a worker runs on the host's own runtime, and in a directory of its own. In
+production it runs as a service under an unprivileged account that runs nothing else, with
+`CAP_SYS_PTRACE` only where crash dumps are wanted.
 
 Every `IImageProcessor` throws `ImageRejectedException(Code, Arguments)` for an input it refuses,
 with `reason` among the arguments; `BlobService` translates it to `Blob.ImageRejected` (§8.2). The
@@ -674,11 +733,12 @@ statements below over that table's capture, through `PersistContext.Batch.Sql` w
 save, a delete by ids, by query or with descendants, `activate`/`deactivate` and every action — so a
 delete releases exactly what its `OUTPUT deleted` captured; on a delete persist
 (`DeletePersistContext<TEntity>`) `Entities` is empty and the statements depend only on the capture
-tables. A column with no entry in `Captures` contributes nothing, so an action persist, whose
-`Captures` is empty, gains no statement. Parameters, under the effect statement's own ordinal `b`
-(spec 0012 §5.4): `@tb{b}_p0` the column's kind, `@tb{b}_p1` the caller's user id
-(`RequestContext.UserId`); `{s}` below is the ordinal inside the capture's identifier. Text for
-`core.Users.ImageId`:
+tables. A column with no entry in `Captures` contributes nothing. An action's `Save` writes through the
+emitter (§4.1), so its captures reach the effect like a save's. The effect confirms on every persist but
+a delete, which only releases. Parameters, under the effect statement's own ordinal `b` (spec 0012
+§5.4): `@tb{b}_p0` the column's kind, `@tb{b}_p1` the caller's user id (`RequestContext.UserId`); `{s}`
+below is the ordinal inside the capture's identifier, and `{d}` that of the id table the effect declares
+for the ids it confirms (`IDataBatch.DeclareIdTable`). Text for `core.Users.ImageId`:
 
 ```sql
 -- release blobs the change dereferenced (old value from OUTPUT, never from memory)
@@ -686,13 +746,15 @@ UPDATE b SET [State] = 'Released', [ExpiresAt] = SYSUTCDATETIME()
 FROM [core].[Blobs] AS b INNER JOIN @tb{s}_blob_core_Users_ImageId AS c ON c.[OldBlobId] = b.[Id]
 WHERE (c.[NewBlobId] IS NULL OR c.[NewBlobId] <> c.[OldBlobId]) AND b.[State] = 'Committed';
 -- confirm newly attached blobs; kind, uploader and expiry re-checked inside the transaction
-DECLARE @tb{b}_expected int = (SELECT COUNT(*) FROM @tb{s}_blob_core_Users_ImageId
-                               WHERE [NewBlobId] IS NOT NULL AND ([OldBlobId] IS NULL OR [OldBlobId] <> [NewBlobId]));
 UPDATE b SET [State] = 'Committed', [CommittedAt] = SYSUTCDATETIME(), [ExpiresAt] = NULL
+OUTPUT inserted.[Id] INTO @tb{d}_ids ([Id])
 FROM [core].[Blobs] AS b INNER JOIN @tb{s}_blob_core_Users_ImageId AS c ON c.[NewBlobId] = b.[Id]
 WHERE (c.[OldBlobId] IS NULL OR c.[OldBlobId] <> c.[NewBlobId])
   AND b.[State] = 'Staged' AND b.[Kind] = @tb{b}_p0 AND b.[CreatedById] = @tb{b}_p1 AND b.[ExpiresAt] > SYSUTCDATETIME();
-IF @@ROWCOUNT <> @tb{b}_expected THROW 50422, N'Blob.NotAttachable', 1;
+IF EXISTS (SELECT 1 FROM @tb{s}_blob_core_Users_ImageId AS c
+           WHERE c.[NewBlobId] IS NOT NULL AND (c.[OldBlobId] IS NULL OR c.[OldBlobId] <> c.[NewBlobId])
+             AND NOT EXISTS (SELECT 1 FROM @tb{d}_ids AS k WHERE k.[Id] = c.[NewBlobId]))
+    THROW 50422, N'Blob.NotAttachable', 1;
 ```
 
 - **Placement.** The statements are `BlobReferenceEffect<T>`'s `ContributeAsync` contribution
@@ -745,8 +807,10 @@ after the TTL. No second write path exists.
 1. Resolve the kind → `BlobKindDescriptor`; unknown → `null` (404). Validate `variant` against
    `BlobName.IsValidVariant`; invalid → `BadRequestException` (400, code `bad-request`).
 2. Evaluate `IAccessEvaluator.EvaluateAsync(OwnerResource, "Read")` (spec 0014) unless the policy is
-   `AnyMember`. A `Denied` outcome skips statement 1 below; `Filtered` conjoins `decision.Filter`;
-   `Unrestricted` and `AnyMember` use the column predicate alone.
+   `AnyMember`. When the owner's `Read` is sensitive, a session below its assurance is refused with
+   `StepUpRequiredException`, whether or not anything would have been found. A `Denied` outcome skips
+   statement 1 below; `Filtered` conjoins `decision.Filter`; `Unrestricted` and `AnyMember` use the
+   column predicate alone.
 3. **One `Read` batch, two statements**, through `IGuardedBatchRunner` (the prologue rides it).
    Statement 1 (`IDataBatch.Rows`): root = `OwnerEntity`, `Select = "Id"`, `Take = 1`, `@id` a
    declared parameter, and `Filter` = the column leaf `Leaf("<OwnerColumn> = @id")` conjoined
@@ -771,13 +835,14 @@ WHERE [Id] = @tb{b}_p0 AND [Kind] = @tb{b}_p1
    kind's `Thumbnail.Format` for `thumb`; `IsImage` is the served content type starting with
    `image/`; `ETag` is `"{id}"` for the primary and `"{id}-{variant}"` for a variant.
 
-Missing, hidden and wrong-kind are indistinguishable (404). `StorageKey` and `Sha256` are outside
-the Queryex schema, which is why the blob row is read by raw SQL rather than through the navigation;
-the outbox's dispatch load (spec 0022 §5 step 2) is the one reader of `StorageKey` outside this
-spec, by raw SQL for the same reason. Authorisation is "if you can read the owner you can read its
-blobs", evaluated on every cache miss, fail-closed; for a child kind it holds through the parent
-chain, since the child row is readable through its parent's grants, and through its own when it is a
-securable root (spec 0014 §5.5).
+Missing, hidden and wrong-kind are indistinguishable (404). A denial from a permission set older than
+spec 0014 §6.4's fast-deny window is checked again before it stands, which takes a second round trip.
+`StorageKey` and `Sha256` are outside the Queryex schema, which is why the blob row is read by raw SQL
+rather than through the navigation; the outbox's dispatch load (spec 0022 §5 step 2) is the one reader
+of `StorageKey` outside this spec, by raw SQL for the same reason. Authorisation is "if you can read the
+owner you can read its blobs", evaluated on every cache miss, fail-closed; for a child kind it holds
+through the parent chain, since the child row is readable through its parent's grants, and through its
+own when it is a securable root (spec 0014 §5.5).
 
 ### 5.2 Read access
 
@@ -833,10 +898,14 @@ the securable check is the service's).
   `Frozen` tenant the prologue writes nothing, so they succeed against a database set read-only;
   `Suspended`, `Provisioning` and `Retired` follow spec 0011's verdicts.
 
+- **Transfer deadline.** Once the object is open, the route leaves the request timeout and a deadline of
+  `RequestTimeout` plus the length at 32 KiB/s, at most one day, takes over (spec 0016 §8.3). Past it the
+  connection is aborted.
+
 A grid of fifty avatars costs fifty one-round-trip `GET`s on a cold browser cache and zero
-afterwards; requests beyond the tenant's `tellma-blobs` concurrency wait in its queue rather than
-fail (spec 0016 §8.2). Output caching is not used (it never serves authenticated requests) and blob
-responses are not compressed (images are pre-compressed).
+afterwards. `tellma-blobs` takes a caller's own allowance first, then the tenant's; requests beyond either
+wait in its queue rather than fail (spec 0016 §8.2). Output caching is not used (it never serves
+authenticated requests) and blob responses are not compressed (images are pre-compressed).
 
 ## 6. Stores
 
@@ -867,9 +936,10 @@ public sealed class BlobAlreadyExistsException(string Name) : Exception;
 
 public static class BlobName                                // grammar {kind}/{k0k1}/{key32}[.{variant}]
 {
-    public static bool IsValidKind(string kind);            // ^[a-z][a-z0-9-]{1,39}$
+    public static bool IsValidKind(string kind);            // ^[a-z][a-z0-9-]{1,39}$, and no Windows device name (con, prn, aux, nul, com0-9, lpt0-9)
     public static bool IsValidVariant(string variant);      // ^[a-z0-9]{1,16}$
     public static bool IsValid(string name);
+    public static bool IsValidPrefix(string prefix);        // whole segments: a kind, or a kind and a fan-out segment
     public static string Primary(
         string kind, string key32);     // key32: ^[0-9a-f]{32}$; k0k1 = its first two characters
     public static string Variant(string primaryName, string variant);
@@ -879,10 +949,10 @@ public static class BlobName                                // grammar {kind}/{k
 | Member | Meaning |
 |---|---|
 | `EnsureTenantAsync` | Creates the tenant's container or directory when absent; idempotent; called by the provisioning step (§6.4) and lazily by the first write for a tenant the process has not seen. |
-| `WriteAsync` | Writes every object create-only, in parallel, best-effort: a failure leaves earlier writes in place and throws `BlobAlreadyExistsException(Name)` or `BlobStoreException(Message, Inner)`. A missing tenant container or directory on a write is created once and the write retried once; a second failure throws. Every name is validated by `BlobName.IsValid` before storage is touched. |
+| `WriteAsync` | Writes every object create-only, in parallel, best-effort: a failure leaves earlier writes in place and throws `BlobAlreadyExistsException(Name)` or `BlobStoreException(Message, Inner)`. A missing tenant container or directory on a write is created once and the write retried once; a second failure throws. Every name is validated by `BlobName.IsValid` before storage is touched, and a stream that does not yield exactly its `Length` fails the write. |
 | `OpenReadAsync` | Opens one object as a seekable stream of known length, or returns `null` when the object, or the tenant's container or directory, does not exist; a read creates nothing. |
 | `DeleteAsync` | Deletes every named object with bounded parallelism; a missing object, container or directory is success, and a delete creates nothing. |
-| `ListAsync` | Enumerates objects under a prefix (a kind, or a kind and fan-out segment); never on a request path. |
+| `ListAsync` | Enumerates objects under a prefix (`BlobName.IsValidPrefix`); never on a request path. |
 | `PurgeIncompleteAsync` | Adapter housekeeping: removes incomplete artefacts older than the cut-off; a no-op on Azure. |
 
 Stores never consult `ISandboxContext`: a sandbox tenant has its own container like any other, and
@@ -898,12 +968,14 @@ its variants written in parallel never share one. A write streams to the `.part`
 disk (`FileStream.Flush(flushToDisk: true)`), then `File.Move(tmp, final, overwrite: false)` —
 atomic because both paths share one volume. `Path.GetFullPath(name, tenantRoot)` resolves every
 path, which must remain under the tenant root (the grammar already forbids traversal; the check is
-belt-and-braces). `OpenReadAsync` returns a `FileStream` opened with `FileShare.Read`; `DeleteAsync`
+belt-and-braces). `OpenReadAsync` returns a `FileStream` opened with `FileShare.Read | FileShare.Delete`,
+so the sweep can delete an object while a download reads it; `DeleteAsync`
 ignores `FileNotFoundException`/`DirectoryNotFoundException`; `ListAsync` walks the prefix
 directory; `PurgeIncompleteAsync` deletes `.part` files older than the cut-off; `EnsureTenantAsync`
 creates `t{tenantId}` and `.tmp`, and a write that finds `t{tenantId}` missing runs it and retries
 once. Startup validation (§9) rejects a `RootPath` that is relative, whose `.tmp` would cross a
-volume, or longer than 160 characters on Windows (the deepest path stays under `MAX_PATH`).
+volume, or longer than 153 characters on Windows (the deepest object adds 106 characters beneath the root,
+so its path stays within `MAX_PATH`).
 
 The file-system store is the default for local development and air-gapped on-premises deployments.
 In Development an unset `RootPath` defaults to `Path.Combine(appData, "Tellma", <slug>, "blobs")` —
@@ -948,14 +1020,14 @@ tenant's job scope as the system user, on a `ReadOnly` tenant too (erasure is bo
 repeats until a short batch or cancellation:
 
 ```sql
--- claim (Maintenance batch; TransactionMode None; Idempotent = false; @tb{b}_p0 SweepBatchSize, @tb{b}_p1 SweepReclaimAfter minutes)
+-- claim (Maintenance batch; TransactionMode None; Idempotent = false; @tb{b}_p0 SweepBatchSize, @tb{b}_p1 SweepReclaimAfter seconds)
 DECLARE @tb{b}_now datetimeoffset(3) = SYSUTCDATETIME();
 WITH due AS (
     SELECT TOP (@tb{b}_p0) [Id], [Kind], [StorageKey], [Variants], [State], [ExpiresAt]
     FROM [core].[Blobs] WITH (ROWLOCK)
     WHERE [State] IN ('Staged', 'Released', 'Deleting') AND [ExpiresAt] < @tb{b}_now
     ORDER BY [ExpiresAt])
-UPDATE due SET [State] = 'Deleting', [ExpiresAt] = DATEADD(minute, @tb{b}_p1, @tb{b}_now)
+UPDATE due SET [State] = 'Deleting', [ExpiresAt] = DATEADD(second, @tb{b}_p1, @tb{b}_now)
 OUTPUT inserted.[Id], inserted.[Kind], inserted.[StorageKey], inserted.[Variants], deleted.[State];
 ```
 
@@ -964,7 +1036,7 @@ then `IBlobStore.DeleteAsync(tenantId, names)` for every claimed row's primary a
 with `@tb{b}_t0 : IdList` holding the ids whose objects are gone:
 
 ```sql
-DELETE b FROM [core].[Blobs] AS b INNER JOIN @tb{b}_t0 AS i ON i.[Id] = b.[Id] WHERE b.[State] = 'Deleting';
+DELETE b OUTPUT deleted.[Id] FROM [core].[Blobs] AS b INNER JOIN @tb{b}_t0 AS i ON i.[Id] = b.[Id] WHERE b.[State] = 'Deleting';
 ```
 
 and, once per run, `IBlobStore.PurgeIncompleteAsync(tenantId, now − 24 h)`.
@@ -972,7 +1044,11 @@ and, once per run, `IBlobStore.PurgeIncompleteAsync(tenantId, now − 24 h)`.
 - **Claim semantics.** A claimed row is `Deleting` for `SweepReclaimAfter` (60 min); a sweep that
   crashes after claiming is retried by the next run when the reclaim time passes. A storage
   failure leaves the row `Deleting` and is metered; the run continues with the other rows. The
-  `deleted.[State]` column feeds `tellma.blobs.sweep.deleted{state}`.
+  `deleted.[State]` column feeds `tellma.blobs.sweep.deleted{state}`, over the ids the row delete returned.
+- **A cancelled run finishes its rows.** The row delete ignores cancellation, since the objects of those
+  rows are already gone.
+- **A row outside the name grammar** has no object the store would accept, so it stays `Deleting` and
+  counts as a failure.
 - **No lease columns on `core.Blobs`.** The schedule's overlap policy `Skip` and
   `MaxConcurrency = 1` keep one runner per tenant; the claim is nonetheless idempotent, so a
   second runner would only find fewer due rows.
@@ -1018,6 +1094,12 @@ scheduled: the `TellmaMigrator` gains a `blobs verify --tenant <id> [--delete-or
 that walks `IBlobStore.ListAsync` per kind against `core.Blobs` (`StorageKey` and the listed
 variants), reports both sets, and deletes unreferenced objects only under the flag. It runs under
 the migrator's identity and never touches rows.
+
+- **What it leaves out.** `Deleting` rows, whose objects the sweep is removing, and rows staged in the
+  last five minutes, whose objects may still be on their way.
+- **Its walk** goes by fan-out segment, 256 to a kind, so neither side is ever held whole.
+- **Its tenants.** It refuses a `Suspended` or a `Retired` tenant. A tenant it finishes is reported with
+  the outcome `verified`.
 
 ### 7.4 Schedules
 
@@ -1067,11 +1149,11 @@ public sealed class BlobRejectedException(
 | Code | HTTP status | Problem `code` | When |
 |---|---|---|---|
 | `Blob.UnknownKind` | 404 | `blob-rejected` | the upload route's kind is not registered (the `GET` resolves an unknown kind to `null`, 404 `not-found`, §5.1) |
-| `Blob.LengthRequired` | 411 | `blob-rejected` | no `Content-Length` |
+| `Blob.LengthRequired` | 411 | `blob-rejected` | no `Content-Length`, or a body shorter than it |
 | `Blob.TooLarge` | 413 | `blob-rejected` | declared or actual length above the kind's or global limit (`Arguments`: `maxBytes`) |
 | `Blob.UnsupportedType` | 415 | `blob-rejected` | content type outside the allowed set or always-rejected (`Arguments`: `contentType`) |
 | `Blob.StagingQuotaExceeded` | 422 | `blob-rejected` | the soft per-user quota (`Arguments`: `maxCount`, `maxBytes`) |
-| `Blob.ImageRejected` | 422 | `blob-rejected` | the processor refused the image (`Arguments`: `reason` ∈ `format`, `too-many-pixels`, `decode-failed`) |
+| `Blob.ImageRejected` | 422 | `blob-rejected` | the processor refused the image (`Arguments`: `reason` ∈ `format`, `too-many-pixels`, `decode-failed`, `timeout`) |
 
 Spec 0016 maps `BlobRejectedException` by code to the status above; the problem body carries
 `errors` with one item at path `body` whose `code` and `arguments` are the exception's, rendered
@@ -1081,27 +1163,41 @@ validation errors (422 `validation`): `Blob.NotAttachable` with its `reason` arg
 with `reason = persist` at `ValidationPath.Root` when the persist-time re-check throws and at the
 property path when the unique index refuses a second owner (§4.4, spec 0015 §14.2). A bad `variant`
 is 400 `bad-request`; a missing, hidden, released or wrong-kind blob, or an unlisted variant, is 404
-`not-found`; a store failure is 500 `internal`.
+`not-found`; a busy image processor is 503 `dependency-unavailable` for `imaging`, with `Retry-After`; a
+store failure is 500 `internal`.
 
 ## 9. Startup checks
 
-`BlobKindRegistry` and the store registration report into spec 0011's realised gate through one
-`IStartupCheck` named `blobs`; every problem is a `CompositionProblem` with a fix hint and any
-problem fails startup:
+Four `IStartupCheck`s report into spec 0011's realised gate; every problem is a `CompositionProblem` with
+a fix hint and any problem fails startup. `blobs` reads the composition alone, so a build step without a
+deployment runs it too. The other three need infrastructure.
 
-- exactly one `IBlobStore` is registered (none, or both stores, is a problem);
+**`blobs`:**
+
 - every `[BlobReference]` sits on an `int?` property of a stack's root or of a child entity of its
   aggregate (a non-nullable property is a problem), and its `MaxSizeBytes` is not negative;
 - every kind is declared by exactly one property in the realised model, its name matches the
   grammar, and every `BlobsBuilder.Kind` / `FeatureContribution.BlobKind` names a declared kind;
 - an `IImageProcessor` is registered when any kind's policy carries an `Image`; at most one
-  processor registration;
-- the file-system `RootPath` is set outside Development (§6.2), absolute, at most 160 characters on
-  Windows, and its `.tmp` shares the volume; the Azure `ContainerPrefix` plus `t2147483647` is a
-  valid DNS label (`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`, no consecutive hyphens), and exactly one of
-  `ServiceUri` and `ConnectionString` is set;
+  processor registration.
+
+**`blobs.deployment`:**
+
+- exactly one `IBlobStore` is registered (none, or both stores, is a problem);
+- the file-system `RootPath` is set outside Development (§6.2), absolute, at most 153 characters on
+  Windows, and its `.tmp` shares the volume;
 - `BlobOptions` values are positive and `MaxUploadSize` is at least the largest kind `MaxSize`
   after narrowing (a kind larger than the global ceiling is a problem, not a silent clamp).
+
+**`blobs.azure`**, the Azure adapter's own:
+
+- `ContainerPrefix` with the shortest tenant suffix (`t1`) and with the longest (`t2147483647`) is a valid
+  DNS label of at least 3 characters (`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`, no consecutive hyphens);
+- exactly one of `ServiceUri` and `ConnectionString` is set.
+
+**`core.imaging`**, the imaging package's own: Skia's native library loads, and on a host that renders PDF
+thumbnails (§3.6) a worker starts, confined, and renders a probe page. A host where no worker can run
+fails startup rather than its first upload.
 
 ## 10. Observability
 
@@ -1151,8 +1247,13 @@ public static class BlobTelemetryNames
 
 `kind` is a closed set per distribution; no tenant or user tag anywhere. `size_class` buckets an
 upload's declared length and a write's total bytes; a `read`'s duration is the time to open the
-stream, so it carries no size class. The upload counts one database round trip in `DataAccessScope`,
-a save adds none, a `GET` counts one; spec 0012's `tellma.data.roundtrips` observes them. Alert
+stream, so it carries no size class. `tellma.blobs.sweep.failures` counts a failed purge too.
+
+The upload counts one database round trip in `DataAccessScope`, and a `GET` one, or two after a stale
+denial (§5.1). A save adds none, with one exception: an insert-only save on a warm id buffer that attaches
+blobs and declares no other load takes one more, which loads every attached blob's row together. On a cold
+buffer that load rides the id reservation, and on a save with updates it rides the before images. Spec
+0012's `tellma.data.roundtrips` observes them. Alert
 queries under `infra/monitoring/` cover `sweep.failures > 0`, `reconcile.released > 0` and the
 `attach.rejected` rate.
 
@@ -1164,7 +1265,20 @@ the log): `BlobStaged` (Information; kind, id, size, contentType, durationMs), `
 `BlobStoreWriteFailed` (Error; kind, id, exception), `BlobDownloadNotFound` (Debug; kind, id),
 `BlobSweepBatch` (Information; claimed, deleted, failed), `BlobSweepRowRetained` (Warning; id),
 `BlobReconcileReleased` (Warning; kind, count), `BlobTenantEnsured` (Information; tenantId,
-container). `BlobImageRender` is written immediately before every native decode or render, so an
+container). Further events:
+
+- of the stores: `BlobFileSystemRoot` (Information; rootPath), `BlobTenantMissingOnWrite` (Warning;
+  tenantId), `BlobSweepStoreFailed` (Warning; operation, rows);
+- of image work: `BlobImageFailed` (Debug; kind, operation, reason), `BlobImageUnexpectedFailure`
+  (Warning), `BlobImageBusy` (Warning; kind, concurrency), `BlobThumbnailFailed` (Warning; kind,
+  contentType);
+- of the PDF worker: `BlobPdfWorkerFailed` (Warning; kind, failure, exitCode), and at startup, each at
+  Warning, `BlobPdfThumbnailsDisabled` (the host renders none, with the reason), `BlobPdfWorkerUnconfined`
+  (a Development host's workers run unconfined), `BlobPdfWorkerPtraceUnrestricted` (unconfined Linux
+  workers on a kernel that lets a process open the memory of its account's others) and
+  `BlobPdfWorkerReadsHostDirectory` (a Windows host installed where every AppContainer may read).
+
+`BlobImageRender` is written immediately before every native decode or render, so an
 abrupt process exit is attributable to its last such line. Messages name no spec and no document.
 
 ## 11. Testing
@@ -1173,7 +1287,8 @@ abrupt process exit is attributable to its last such line. Messages name no spec
 |---|---|---|
 | `test/core/Tellma.Core.Tests/Blobs/` | unit, PR | `BlobName` grammar (valid/invalid kinds, variants, names; traversal strings rejected); content-type determination (§3.3) over fixture byte prefixes including a `PK` OOXML, an `MZ` executable, HTML with leading whitespace, an SVG behind an XML prolog, text with a NUL byte; file-name sanitisation; `BlobKindRegistry` construction (`OwnerResource`, `OwnerEntity` and `OwnerPath` for a root, a child and a grandchild kind) and every §9 problem over synthetic models; the abstract `BlobStoreConformanceTests` run against `FileSystemBlobStore` in a temporary directory (create-only conflict, missing read is `null`, delete of missing is success, list by prefix, purge of `.part` files, `EnsureTenantAsync` idempotence, traversal rejected, a write into a missing tenant directory created and retried, a read stream seekable and of the object's length, a primary and its `thumb` variant written in one call); `BlobService.StageAsync` over a fake store and an in-memory batch (each rejection code, quota mapping, row-before-bytes on a failing store, a `null` thumbnail staged with no `thumb` variant); `ResolveAsync` combination rules (§5.1 step 4, an unlisted variant `null`) over canned result sets; ETag and header computation of the endpoint (`inline` per served content type, `attachment` otherwise and on `download=true`, `frame-ancestors 'self'`) |
 | `test/core/Tellma.Core.IntegrationTests/Blobs/` | `Category=Integration`, PR (LocalDB or the `Testcontainers.MsSql` 4.14.0 container) | the stage statement (id from the sequence, quota `50422`, a `System` scope staging past the quota); the capture and effect statements over the fixture entity `fixture.BlobOwners (Id, Name, FileId [BlobReference("fixture-file")], PhotoId [BlobReference("fixture-photo", Photo)])` and its child `fixture.BlobOwnerFiles (Id, BlobOwnerId [ParentKey], FileId [BlobReference("fixture-child-file")])`, added to spec 0012's shared fixture project `test/shared/Tellma.Testing.Entities`, whose database carries the full `core.Blobs` and `core.sq_Blobs` (spec 0012 §13.2): attach on insert, replace on update, `null` release, delete by ids/by query/with descendants release, an override save releasing the row's actual old value, attach on a new child row, replace on a child row, a child row removed from the collection releasing, a delete of the root releasing the children's blobs, the same id on two rows refused by `UX_BlobOwners_FileId`, an expired row → `Blob.NotAttachable`, a foreign uploader → `Blob.NotAttachable`, a save attaching both `FileId` and `PhotoId` of one row confirming each once; the sweep claim with a `TimeProvider` fake (claims only past-`ExpiresAt` rows, re-claims after `SweepReclaimAfter`, deletes rows only in `Deleting`); **the concurrency test** — a transaction confirms a staged row and holds its lock while the claim runs on a second connection under RCSI; the claim must block and then skip the row; the reconcile statement releases an orphan and leaves a young orphan and a referenced blob alone; the `ResolveAsync` round trip through a filtered `Read` grant (visible owner served, hidden owner 404, staged-to-uploader served, staged-to-other 404) and, for `fixture-child-file`, through the parent's filtered `Read` grant (visible parent served, hidden parent 404) |
-| `test/core/Tellma.Core.Imaging.Tests/` | unit, PR | `SkiaImageProcessor` over fixtures: each accepted format, `Contain` and `CoverSquare` dimensions, thumbnail sizes, `EncodedOrigin` applied and metadata absent from the output, a header declaring 60 megapixels refused before decode, a JPEG/HTML polyglot re-encoded to bytes with no `<` in the first 8 KiB, an animated GIF reduced to one frame, output content type per `ImageFormat`, the `Signature` preset preserving alpha, PDF page 1 rendered at the thumbnail size, an encrypted PDF and an OOXML file yielding no thumbnail |
+| `test/core/Tellma.Core.Imaging.Tests/` | unit, PR | `SkiaImageProcessor` over fixtures: each accepted format, `Contain` and `CoverSquare` dimensions, thumbnail sizes, `EncodedOrigin` applied and metadata absent from the output, a header declaring 60 megapixels refused before decode, a JPEG/HTML polyglot re-encoded to bytes with no `<` in the first 8 KiB, an animated GIF reduced to one frame, output content type per `ImageFormat`, the `Signature` preset preserving alpha, PDF page 1 rendered at the thumbnail size, an encrypted PDF and an OOXML file yielding no thumbnail; the PDF worker: a hostile document stopped by the time, memory, CPU and object limits with the host unharmed, a crashed or silent worker yielding no thumbnail, the confinement refusing a host file, a socket and a signal, the slots released only when a worker is gone; a busy processor as `ImageProcessingBusyException` and an over-budget decode as reason `timeout`; the `core.imaging` check |
+| `test/connector/azure-blobs/Tellma.Connector.AzureBlobs.Adapter.Tests/` | unit, PR | the options validation and the `blobs.azure` check, the shortest and the longest container name included; composition; a stream shorter or longer than its declared length failing the write |
 | `test/connector/azure-blobs/Tellma.Connector.AzureBlobs.Adapter.IntegrationTests/` | `Category=Integration`; every PR on the Linux runner (Testcontainers), skipped on a Windows runner without Docker (spec 0011 §10) | the same `BlobStoreConformanceTests` against Azurite (`Testcontainers.Azurite` 4.14.0); container naming and `EnsureTenantAsync`; create-only conflict as `BlobAlreadyExistsException` |
 | `distributions/acme` end-to-end (spec 0011's host tests) | `Category=Integration`, PR | upload → save `User.ImageId` → `GET` 200 with `immutable` → `GET` with `If-None-Match` 304 → `GET` with a satisfiable `Range` 206 and an unsatisfiable one 416 → save `null` → `GET` 404; a non-member upload 404 `tenant-not-found`; an upload without `Tellma-Client` 403 `csrf-rejected`; an oversize body 413 before the body is read; a `ReadOnly` tenant and a `Frozen` one: upload 403 with each state's code, download 200 |
 
@@ -1185,13 +1300,13 @@ first Azure deployment verifies that Storage Blob Data Contributor covers contai
 
 - **Projects**: `Tellma.Core.Abstractions` (namespaces `.Blobs` and the `.Entities` additions),
   `Tellma.Core` (`Tellma.Core.Blobs`), `Tellma.Core.AspNetCore` (`MapTellmaBlobs`),
-  `src/core/Tellma.Core.Imaging`, `src/connector/azure-blobs/Tellma.Connector.AzureBlobs.Adapter`,
-  and the four test projects of §11 — each with a README stating purpose and usage, XML docs on
-  every member, building and testing on Windows and Linux under warnings-as-errors, wired into
-  `Tellma.slnx`; the package pins of §1.1 in `Directory.Packages.props`;
-  `src/defaults/Tellma.Defaults.Azure` gains the `Tellma.Core.Imaging` and
-  `Tellma.Connector.AzureBlobs.Adapter` references and the `AddAzureBlobStore` and `AddTellmaSkia`
-  calls of spec 0011 §1.3.
+  `src/core/Tellma.Core.Imaging`, `src/core/Tellma.Core.Imaging.PdfWorker`,
+  `src/connector/azure-blobs/Tellma.Connector.AzureBlobs.Adapter`, and the five test projects of §11 —
+  each with a README stating purpose and usage, XML docs on every member, building and testing on
+  Windows and Linux under warnings-as-errors, wired into `Tellma.slnx`; the package pins of §1.1 in
+  `Directory.Packages.props`; `src/defaults/Tellma.Defaults.Azure` gains the `Tellma.Core.Imaging` and
+  `Tellma.Connector.AzureBlobs.Adapter` references and the `AddAzureBlobStore` and `AddTellmaSkia` calls
+  of spec 0011 §1.3.
 - **Behavior**: the model of §2 (table, indexes, entity, navigation, related projection,
   presets), staging per §3 (flow, content types, statement, limits, image processing), the attach
   rule, validator, capture contract and effect of §4 (including deletes and temporal owners),
@@ -1279,6 +1394,9 @@ The load-bearing decisions, where not already evident above:
     (§2.4, §5.1).
 24. **Thumbnails are a kind policy rendered at upload; the projection carries `Variants`** — one
     create-only write, no later mutation of an immutable row (§2.4, §3.2).
+25. **Every PDF renders in a process of its own that the operating system confines** — PDFium parses
+    hostile input in native code no timeout can stop, so a budget the host merely asks for bounds nothing;
+    a killed worker costs one thumbnail, never the host (§3.6).
 
 ## Review flags
 
@@ -1354,9 +1472,8 @@ The load-bearing decisions, where not already evident above:
     staged previews and committed downloads. One call, one round trip, and the endpoint's only
     branch is the cache policy; a security preference for keeping staged bytes off the `GET` path
     entirely would flip it.
-23. **PDF thumbnails rendered in-process behind PDFium's global lock** (§3.6) versus an
-    out-of-process renderer. One render at a time per process and a native crash takes the host
-    down; the pixel cap, timeout, failure counter and pre-render log line are the controls. Measured
-    lock contention or a crash in production would flip it.
+23. **One PDF worker process per document** (§3.6) versus a pool of workers. Starting one costs a few
+    tenths of a second against a budget of five; a pool would save that and lose the isolation between two
+    tenants' uploads. A measured upload latency that PDF thumbnails dominate would flip it.
 24. **An unlisted variant is 404** (§5.1) versus serving the primary. A tile asking for `thumb` on a
     zip must not receive the zip; the projection's `Variants` tells the client.

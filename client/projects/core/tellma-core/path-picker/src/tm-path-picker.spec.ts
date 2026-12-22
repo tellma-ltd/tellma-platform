@@ -23,7 +23,7 @@ import Type from 'lucide/dist/esm/icons/type.mjs';
 import { TM_STRINGS_AR } from '@tellma/locale-ar/platform-strings';
 import { TM_QUERYEX_STRINGS_AR } from '@tellma/locale-ar/queryex-strings';
 
-import { tmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, tmNumberedSlots, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { TmPathPicker } from './tm-path-picker';
 import type { TmPathNode } from './tm-path-tree';
@@ -240,6 +240,17 @@ describe('TmPathPicker', () => {
       expect(await harness.getKind('Attachment')).toBe('file');
       expect(await harness.getPill('Currency')).toBe('Currency');
       expect(await harness.getPill('Code')).toBeNull();
+    });
+
+    it('offers a group by its name when no property has that name, here and under a navigation', async () => {
+      const { harness } = await picker(system({ languages: 2, chunk: tmNumberedSlots(chunk()) }));
+      expect(await harness.getKind('Name')).toBe('text');
+      await (await harness.getNode('CreatedBy')).expand();
+      const keys = await harness.getKeys();
+      expect(keys).toContain('CreatedBy.Name');
+      for (const slot of ['Name1', 'Name2', 'CreatedBy.Name1', 'CreatedBy.Name2']) {
+        expect(keys).not.toContain(slot);
+      }
     });
 
     it("draws each value type's glyph, and each other kind's", async () => {

@@ -1,0 +1,45 @@
+{
+  "about": "What rename.mjs renames: member P of each type below becomes P1. Every C# member that carries [Multilingual] is found by its attribute and is not listed; the carriers are the types that hold a group's three slots without the attribute.",
+  "groups": ["Name", "Title", "Description", "Label"],
+  "cs": {
+    "carriers": [
+      { "type": "UserProfile", "file": "src/core/Tellma.Core.Abstractions/Access/UserProfile.cs", "groups": ["Name"] },
+      { "type": "UserProfileView", "file": "src/core/Tellma.Core.Abstractions/Api/UserProfileView.cs", "groups": ["Name"] },
+      { "type": "WidgetReportSummary", "file": "src/core/Tellma.Core.Abstractions/Dashboards/DashboardView.cs", "groups": ["Title", "Description"] },
+      { "type": "TenantSettingsPatch", "file": "src/core/Tellma.Core.Abstractions/Settings/TenantSettingsPatch.cs", "groups": ["Name"] },
+      { "type": "ConflictRow", "file": "src/core/Tellma.Core/Data/DataStatementExceptions.cs", "groups": ["Name"] },
+      { "type": "SettingsRow", "file": "src/core/Tellma.Core/Settings/SettingsColdLoad.cs", "groups": ["Name"] },
+      { "type": "StoredModifier", "file": "src/core/Tellma.Core/Settings/SettingsReads.cs", "groups": ["Name"] },
+      { "type": "ReportRow", "file": "test/core/Tellma.Core.IntegrationTests/Migrator/ReportSeedProvisioningTests.cs", "groups": ["Title"] },
+      { "type": "TenantDescriptor", "file": "src/core/Tellma.Core.Abstractions/Tenancy/TenantDescriptor.cs", "groups": ["Name"] },
+      { "type": "TenantDisplayNames", "file": "src/core/Tellma.Core.Abstractions/Tenancy/TenantDisplayNames.cs", "groups": ["Name"] },
+      { "type": "CatalogTenant", "file": "src/core/Tellma.Core/Tenancy/Catalog/CatalogRows.cs", "groups": ["Name"] },
+      { "type": "TenantRow", "file": "src/core/Tellma.Core/Tenancy/TenantRow.cs", "groups": ["Name"] },
+      { "type": "VectorTenant", "file": "test/core/Tellma.Core.AspNetCore.Tests/Bff/BffEndpointTests.cs", "groups": ["Name"] },
+      { "type": "VectorTenant", "file": "test/core/Tellma.Core.Tests/Tenancy/TenantLandingTests.cs", "groups": ["Name"] },
+      { "type": "DashboardParameter", "file": "src/core/Tellma.Core.Abstractions/Dashboards/DashboardParameter.cs", "groups": ["Label"] },
+      { "type": "ReportColumn", "file": "src/core/Tellma.Core.Abstractions/Reports/ReportColumn.cs", "groups": ["Label"] },
+      { "type": "ReportTerm", "file": "src/core/Tellma.Core.Abstractions/Reports/ReportDocument.cs", "groups": ["Label"] },
+      { "type": "ReportDimension", "file": "src/core/Tellma.Core.Abstractions/Reports/ReportDocument.cs", "groups": ["Label"] },
+      { "type": "ReportChoice", "file": "src/core/Tellma.Core.Abstractions/Reports/ReportDocument.cs", "groups": ["Label"] },
+      { "type": "ReportParameter", "file": "src/core/Tellma.Core.Abstractions/Reports/ReportDocument.cs", "groups": ["Label"] }
+    ],
+    "ignored": [
+      { "type": "AcmeDevelopmentPrincipal", "reason": "Development principals carry an English and an Arabic name, not a group's slots." }
+    ]
+  },
+  "ts": {
+    "carriers": [
+      { "type": "TmUserProfileView", "file": "client/projects/core/tellma-core/src/state/launch/tm-launch-docs.ts", "groups": ["Name"] },
+      { "type": "TmWidgetReportSummary", "file": "client/projects/core/tellma-core/src/dashboards/tm-widget.ts", "groups": ["Title", "Description"] },
+      { "type": "TmSettingsModel", "file": "client/projects/core/tellma-core/admin/src/settings/tm-settings-diff.ts", "groups": ["Name"] },
+      { "type": "TmMembership", "file": "client/projects/core/tellma-core/src/launch/tm-membership.ts", "groups": ["Name"] },
+      { "type": "TmReportLabelled", "file": "client/projects/core/tellma-core/reports/src/tm-report-format.ts", "groups": ["Label"] },
+      { "type": "TmReportChoice", "file": "client/projects/core/tellma-core/src/reports/tm-coded-report.ts", "groups": ["Label"] },
+      { "type": "TmReportParameter", "file": "client/projects/core/tellma-core/src/reports/tm-coded-report.ts", "groups": ["Label"] },
+      { "type": "TmReportTerm", "file": "client/projects/core/tellma-core/src/reports/tm-report-document.ts", "groups": ["Label"] },
+      { "type": "TmReportColumn", "file": "client/projects/core/tellma-core/src/reports/tm-report-result.ts", "groups": ["Label"] }
+    ],
+    "ignored": []
+  }
+}

@@ -15,6 +15,7 @@ using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Assignments;
 using Tellma.Core.Composition;
 using Tellma.Core.Composition.Checks;
+using Tellma.Core.Crud.Query;
 using Tellma.Core.Data;
 using Tellma.Core.Queryex;
 
@@ -681,9 +682,7 @@ namespace Tellma.Core.Crud
                 if (searchable.Count == 0)
                 {
                     // The search convention: the name group and the code, all by contains (spec 0015 §5.2.1).
-                    searchable.AddRange(((string[])["Name", "Name2", "Name3", CodeProperty])
-                        .Where(column => child.Properties.Any(property => property.Name == column && property.ClrType == typeof(string)))
-                        .Select(static column => (column, SearchKind.Contains)));
+                    searchable.AddRange(QuerySurfaces.Convention(child));
                 }
 
                 List<string> select = [child.Key.Name, collection.ParentKey.Name, .. child.NaturalKeys.Select(static natural => natural.Property.Name), .. NameColumns(child)];

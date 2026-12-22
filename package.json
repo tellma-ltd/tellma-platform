@@ -26,6 +26,7 @@
     "api:approve": "pnpm --dir client run api:approve",
     "docs:build": "pnpm --dir client run docs:build",
     "golden:approve": "pnpm --dir client run golden:approve",
+    "doc-shapes:approve": "pnpm --dir client run doc-shapes:approve",
     "size:check": "pnpm --dir client run size:check",
     "smoke": "node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/smoke.mjs"
   }

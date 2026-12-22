@@ -206,7 +206,7 @@ namespace Tellma.Core.Excel
                 current = reference.Target;
             }
 
-            // --- The last: a navigation, a group's primary (its anchor), or a scalar ---
+            // --- The last: a navigation, a group by its name, or a scalar ---
             string last = segments[^1];
             if (current.References.FirstOrDefault(reference => reference.Navigation == last) is ReferenceMetadata final)
             {
@@ -214,7 +214,7 @@ namespace Tellma.Core.Excel
                 return new Resolved(TermKind.Navigation, segments, navigations, current, final.Target, Property: null, Group: null);
             }
 
-            return current.MultilingualGroups.FirstOrDefault(group => group.Primary.Name == last) is MultilingualGroup group
+            return current.MultilingualGroups.FirstOrDefault(group => group.Name == last) is MultilingualGroup group
                 ? new Resolved(TermKind.Anchor, segments, navigations, current, Target: null, group.Primary, group)
                 : current.Properties.FirstOrDefault(property => property.Name == last) is PropertyMetadata property
                 ? new Resolved(TermKind.Scalar, segments, navigations, current, Target: null, property, Group: null)
@@ -359,14 +359,14 @@ namespace Tellma.Core.Excel
             _folds.Add(row => row[term]);
         }
 
-        /// <summary>A group anchor's label: the primary's, without the language suffix a multilingual tenant's labels carry.</summary>
+        /// <summary>A group's label, without the language suffix a multilingual tenant's slot labels carry.</summary>
         /// <param name="owner">The entity declaring the group.</param>
         /// <param name="group">The group.</param>
         /// <param name="context">The request's context.</param>
         /// <returns>The label.</returns>
         private static string AnchorLabel(EntityMetadata owner, MultilingualGroup group, ExcelContext context)
         {
-            string label = context.Labels.PropertyLabel(owner.ClrType, group.Primary.Name);
+            string label = context.Labels.PropertyLabel(owner.ClrType, group.Name);
             string? symbol = context.TenantLanguages.Count > 1 ? context.Catalog.Find(context.TenantLanguages[0])?.Symbol : null;
             string suffix = $" ({symbol})";
             return symbol is not null && label.EndsWith(suffix, StringComparison.Ordinal) ? label[..^suffix.Length] : label;

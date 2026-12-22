@@ -13,19 +13,19 @@ namespace Tellma.Core.Reports
     // Spec 0033 §3.1 and spec 0029 §6.1: a term's path is a column key, resolved from the report's
     // root through the tenant's query schema, so a key reads exactly what a run can read under the
     // tenant's shape (a third-language twin is no key of a two-language tenant). Every segment but
-    // the last is a navigation; the last is a navigation (a blob's is an image or a file), a group's
-    // anchor (text) or a scalar (value). Names match ignoring case, as the query language matches them.
+    // the last is a navigation; the last is a navigation (a blob's is an image or a file), a group
+    // by its name (text) or a scalar (value). Names match ignoring case, as the query language matches them.
     /// <summary>A column key, resolved from a report's root.</summary>
     /// <param name="Kind">The key's kind: value, text, navigation, image or file.</param>
     /// <param name="Segments">The key's segments as written.</param>
-    /// <param name="Names">The key's segments as the schema names them: each navigation's name, then the last member's.</param>
-    /// <param name="Property">The scalar a value or text key reads; null for a navigation.</param>
+    /// <param name="Names">The key's segments as the model names them: each navigation's name, then the last member's or group's.</param>
+    /// <param name="Property">The scalar a value key reads, or the first slot of a text key's group; null for a navigation.</param>
     /// <param name="Navigation">The navigation a navigation, image or file key ends with; null for a scalar.</param>
     /// <param name="NamedEnum">The named enum a value key's property draws from, a C# enum or a value set; null for none.</param>
     /// <param name="Scale">A numeric value key's scale: a decimal's, or 0 for an integer; null otherwise.</param>
     /// <param name="Twins">
-    ///     A text key's group twins the tenant's shape admits, by name in slot order, its anchor
-    ///     first; empty for any other key.
+    ///     The slots of a text key's group the tenant's shape admits, by property name in slot
+    ///     order; empty for any other key.
     /// </param>
     /// <param name="BlobKind">The blob kind an image or a file key's ids belong to; null for any other key.</param>
     internal sealed record ReportPath(
@@ -45,7 +45,7 @@ namespace Tellma.Core.Reports
         /// <summary>Whether the key is a navigation to a tree entity.</summary>
         public bool IsTree => Kind == ReportTermKind.Navigation && Navigation?.Target.TreeNode is not null;
 
-        /// <summary>The key in the schema's spelling, its segments separated by dots.</summary>
+        /// <summary>The key in the model's spelling, its segments separated by dots.</summary>
         public string Canonical => string.Join('.', Names);
 
         /// <summary>The segments before the last, in the schema's spelling: the navigations the key walks.</summary>
@@ -83,7 +83,7 @@ namespace Tellma.Core.Reports
                 owner = step.Target;
             }
 
-            // --- The last: a navigation (a blob's is an image or a file), else a scalar ---
+            // --- The last: a navigation (a blob's is an image or a file), a group, else a scalar ---
             string last = segments[^1];
             EntityMetadata? metadata = map.Find(owner);
             if (NavigationOf(owner, last) is NavigationDescriptor navigation)
@@ -94,18 +94,19 @@ namespace Tellma.Core.Reports
                 return new ReportPath(kind, segments, [.. names, navigation.Name], Property: null, navigation, NamedEnum: null, Scale: null, Twins: [], blob?.Kind);
             }
 
+            // A group shows the active slot's text; a slot named by itself is a value like any other.
+            if (metadata?.MultilingualGroups.FirstOrDefault(group => string.Equals(group.Name, last, StringComparison.OrdinalIgnoreCase)) is MultilingualGroup named
+                && owner.Properties.FirstOrDefault(property => string.Equals(property.Name, named.Primary.Name, StringComparison.Ordinal)) is PropertyDescriptor primary)
+            {
+                return new ReportPath(ReportTermKind.Text, segments, [.. names, named.Name], primary, Navigation: null, NamedEnum: null, Scale: null, Admitted(owner, named));
+            }
+
             if (owner.Properties.FirstOrDefault(property => string.Equals(property.Name, last, StringComparison.OrdinalIgnoreCase)) is not PropertyDescriptor scalar)
             {
                 return null;
             }
 
-            // A group's anchor shows the active slot's text; a twin is a value like any other.
             names.Add(scalar.Name);
-            if (metadata?.MultilingualGroups.FirstOrDefault(group => string.Equals(group.Primary.Name, scalar.Name, StringComparison.Ordinal)) is MultilingualGroup anchored)
-            {
-                return new ReportPath(ReportTermKind.Text, segments, names, scalar, Navigation: null, NamedEnum: null, Scale: null, Admitted(owner, anchored));
-            }
-
             PropertyMetadata? property = metadata?.Properties.FirstOrDefault(candidate => string.Equals(candidate.Name, scalar.Name, StringComparison.Ordinal));
             return new ReportPath(ReportTermKind.Value, segments, names, scalar, Navigation: null, EnumOf(property, enums), ScaleOf(scalar, property), Twins: []);
         }

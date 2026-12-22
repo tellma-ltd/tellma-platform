@@ -140,7 +140,7 @@ function summary(name: string, segment: string): TmEntitySummary {
  * The test distribution's own entities, ordered by name; the platform's join them from the recording.
  * `test.Center` is the server's test model's own tree, under a test-only key: it has a `Manager`,
  * which the real general ledger module's `gl.Center` lacks, so no spec over it stands in for the
- * module's center. A spec of the module's own center reads `tmTestEntities({ gl: true })`.
+ * module's center. A spec of a pack's own entity hands its recording to `tmTestEntities()`.
  */
 const ENTITIES: readonly TestEntity[] = [
   {

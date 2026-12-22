@@ -6,6 +6,7 @@
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Dashboards;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Tenancy;
@@ -79,7 +80,7 @@ namespace Tellma.Core.Dashboards
             // --- The title column of the request's content slot, when the tenant's shape admits it ---
             RequestContext context = accessor.Current;
             int slot = Math.Clamp(context.ContentLanguageIndex, 1, ReportTitles.Slots(context.TenantSettings));
-            string titleColumn = slot == 1 ? nameof(Dashboard.Title) : nameof(Dashboard.Title) + slot.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string titleColumn = MultilingualSlots.NameOf("Title", slot);
 
             BatchResult<RawResult>? pairs = null;
             BatchResult<EntityQueryResult<Dashboard>>? readable = null;

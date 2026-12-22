@@ -18,6 +18,18 @@ export const TM_LUCIDE_INDEX_MESSAGE: string;
 export const TM_RESTRICT_PLUS_OPERANDS: Linter.RuleEntry;
 
 // @public
+export const TM_TEST_CODE_RESTRICTIONS: {
+    readonly imports: {
+        readonly regex: string;
+        readonly message: string;
+    };
+    readonly dynamicImports: {
+        readonly selector: string;
+        readonly message: string;
+    };
+};
+
+// @public
 export function tmEslintConfig(options?: TmEslintOptions): Linter.Config[];
 
 // @public
