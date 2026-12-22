@@ -237,10 +237,15 @@ namespace Tellma.Core.AspNetCore.Limits
                     problems.Add(Problem(where, $"lets Tellma-Priority choose a lane of the rate policy '{definition.Name}', which has no lanes.", $"Honor the priority on {TellmaRatePolicies.Reports} alone."));
                 }
 
-                // --- A tenant's partition needs the tenant the route names ---
+                // --- A tenant's partition needs the tenant the route names; a permit taken inside the
+                // tenant's guard needs the guard, which no other route runs ---
                 if (definition.NeedsTenant && !tenantRoute)
                 {
                     problems.Add(Problem(where, $"takes the rate policy '{definition.Name}', whose partition is the tenant, on a route that names no tenant.", "Map the endpoint on a tenant group, or take a tenantless policy."));
+                }
+                else if (definition.Stage == RateStage.InTenant && !tenantRoute)
+                {
+                    problems.Add(Problem(where, $"takes the rate policy '{definition.Name}', whose permit the tenant's access guard takes, on a route that names no tenant, so nothing would ever enforce it.", "Map the endpoint on a tenant group, or take a policy enforced ahead of the tenant."));
                 }
             }
 

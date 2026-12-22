@@ -13,6 +13,8 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.AspNetCore.Limits;
 using Tellma.Core.AspNetCore.Observability;
 using Tellma.Core.AspNetCore.Problems;
 using Tellma.Core.Crud.Actions;
@@ -27,13 +29,18 @@ namespace Tellma.Core.Mcp.Hosting
     ///     tenant's permits, as a web request does; it then runs in the request's
     ///     cultures, and whatever it lets escape is mapped exactly as the web surface maps it and
     ///     answered as an <c>isError</c> result the model reads to correct itself, except a request
-    ///     for the client's input, which is the protocol's own answer. Each call is counted, timed
-    ///     and logged with its outcome.
+    ///     for the client's input, which is the protocol's own answer. No call is answered, with a
+    ///     result, a refusal or a form, before the caller's membership is confirmed: a batch the tool
+    ///     ran confirms it, and a call that ran none sends a round trip that does. Each call is
+    ///     counted, timed and logged with its outcome.
     /// </summary>
     internal static class McpToolCallFilter
     {
         /// <summary>The problem code of a sensitive operation, which counts as denied.</summary>
         public const string SensitiveOperationCode = "sensitive-operation";
+
+        /// <summary>What a log line calls a tool the server does not have.</summary>
+        private const string UnknownTool = "unknown";
 
         /// <summary>The outcome tag of a call answered by a form the client puts to its user.</summary>
         private static readonly string ConfirmTag = McpMetrics.Tag(McpToolOutcome.Confirm);
@@ -46,13 +53,7 @@ namespace Tellma.Core.Mcp.Hosting
             ArgumentNullException.ThrowIfNull(next);
             return async (request, cancellationToken) =>
             {
-                // An unknown tool is the protocol's error, which the SDK answers.
-                if (request.MatchedPrimitive is null)
-                {
-                    return await next(request, cancellationToken).ConfigureAwait(false);
-                }
-
-                // A tool that matched always runs inside its request; one that does not is refused, never run unguarded.
+                // Every call runs inside its request; one that does not is refused, never run unguarded.
                 if (request.Services is not IServiceProvider services)
                 {
                     throw new InvalidOperationException($"The MCP tool '{request.Params?.Name}' was called without its request's services, so its tenant's front door cannot run.");
@@ -64,6 +65,17 @@ namespace Tellma.Core.Mcp.Hosting
                 McpCallState state = services.GetRequiredService<McpCallState>();
                 McpRequestAccess access = services.GetRequiredService<McpRequestAccess>();
 
+                // --- An unknown tool: the protocol's error, which the SDK answers a member; not counted, since
+                // its name is the caller's own ---
+                if (request.MatchedPrimitive is null)
+                {
+                    InvalidOperationException unknown = new("The tool is unknown.");
+                    Exception answer = await ConfirmedAsync(access, unknown, cancellationToken).ConfigureAwait(false);
+                    return ReferenceEquals(answer, unknown)
+                        ? await next(request, cancellationToken).ConfigureAwait(false)
+                        : Problem(services, answer, UnknownTool, logger).Result;
+                }
+
                 // --- The front door, decided once per request; then the tool, in the request's cultures,
                 // under the limits its work has over the web surface (spec 0016 §8.2) ---
                 CallToolResult result;
@@ -71,7 +83,7 @@ namespace Tellma.Core.Mcp.Hosting
                 Exception? refused = await access.EnsureAsync(cancellationToken).ConfigureAwait(false);
                 if (refused is not null)
                 {
-                    (result, outcome) = Problem(services, refused, tool, logger);
+                    (result, outcome) = Problem(services, await ConfirmedAsync(access, refused, cancellationToken).ConfigureAwait(false), tool, logger);
                 }
                 else
                 {
@@ -84,22 +96,42 @@ namespace Tellma.Core.Mcp.Hosting
                             await access.TakePermitsAsync([], cancellationToken).ConfigureAwait(false);
                         }
 
+                        // A distribution's tool may write outside the platform's batches, so its caller is
+                        // confirmed first: a failure to confirm them must not hide what it committed.
+                        if (request.MatchedPrimitive is not McpTool)
+                        {
+                            await access.RequireConfirmedAsync(cancellationToken).ConfigureAwait(false);
+                        }
+
                         result = await next(request, cancellationToken).ConfigureAwait(false);
+
+                        // Nothing to do when a batch of the call already verified the caller.
+                        await access.RequireConfirmedAsync(cancellationToken).ConfigureAwait(false);
                         outcome = result.IsError == true && state.Outcome is McpToolOutcome.Ok or McpToolOutcome.Truncated ? McpToolOutcome.Error : state.Outcome;
                     }
-                    catch (InputRequiredException)
+                    catch (InputRequiredException form)
                     {
                         // --- A form the client puts to its user (spec 0016 §11.6): the protocol's own
                         // answer, which the SDK writes; counted as a confirmation asked for ---
-                        McpLog.ToolCalled(logger, tool, ConfirmTag, 0);
-                        services.GetRequiredService<McpMetrics>().RecordCall(tool, McpToolOutcome.Confirm, Stopwatch.GetElapsedTime(started), 0);
-                        throw;
+                        Exception told = await ConfirmedAsync(access, form, cancellationToken).ConfigureAwait(false);
+                        if (ReferenceEquals(told, form))
+                        {
+                            McpServerIdentity.NameTenant(services, request.Server.ServerOptions);
+                            McpLog.ToolCalled(logger, tool, ConfirmTag, 0);
+                            services.GetRequiredService<McpMetrics>().RecordCall(tool, McpToolOutcome.Confirm, Stopwatch.GetElapsedTime(started), 0);
+                            throw;
+                        }
+
+                        (result, outcome) = Problem(services, told, tool, logger);
                     }
                     catch (Exception exception) when (IsAnswered(exception, cancellationToken))
                     {
-                        (result, outcome) = Problem(services, exception, tool, logger);
+                        (result, outcome) = Problem(services, await ConfirmedAsync(access, exception, cancellationToken).ConfigureAwait(false), tool, logger);
                     }
                 }
+
+                // --- The identity the result carries names the tenant to a confirmed member alone ---
+                McpServerIdentity.NameTenant(services, request.Server.ServerOptions);
 
                 // --- Counted, timed and logged once per call ---
                 long chars = result.Content.OfType<TextContentBlock>().Sum(static block => (long)block.Text.Length);
@@ -108,6 +140,33 @@ namespace Tellma.Core.Mcp.Hosting
                 McpLog.ToolCalled(logger, tool, tag, chars);
                 return result;
             };
+        }
+
+        /// <summary>
+        ///     What a caller is told in place of a call's answer: the answer itself, once their
+        ///     membership is confirmed, and otherwise that they are no member or that it could not be
+        ///     confirmed.
+        /// </summary>
+        /// <param name="access">The request's front door.</param>
+        /// <param name="answer">The refusal or the form the call ended with.</param>
+        /// <param name="cancellationToken">Cancels the round trip.</param>
+        /// <returns>The answer, or what stands in its place.</returns>
+        private static async Task<Exception> ConfirmedAsync(McpRequestAccess access, Exception answer, CancellationToken cancellationToken)
+        {
+            if (answer is TenantNotFoundException)
+            {
+                return answer;
+            }
+
+            try
+            {
+                // A refused permit was already told on a check a few seconds old at most.
+                return await access.ConfirmAsync(acceptRecent: answer is RateLimitedException, cancellationToken).ConfigureAwait(false) ?? answer;
+            }
+            catch (TenantNotFoundException stranger)
+            {
+                return stranger;
+            }
         }
 
         /// <summary>The filter around the tool list: the list's cache hints, and the platform's tools first in their fixed order.</summary>

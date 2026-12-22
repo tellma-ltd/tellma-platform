@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using System.Text.Json;
@@ -21,6 +22,25 @@ namespace Tellma.Core.Mcp.Tests.Tools
     /// <param name="fixture">The host.</param>
     public sealed class WriteGateTests(McpHost fixture) : IClassFixture<McpHost>
     {
+        /// <summary>Calls that run no batch of their own: the tenant, the tool, its arguments, and the code an active member is refused with; null for one that succeeds.</summary>
+        public static TheoryData<int, string, string, string?> CallsWithoutABatch => new()
+        {
+            // --- Refused for the tenant's state ---
+            { McpHost.ReadOnlyTenant, McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.Report","entities":[{"id":0}]}""", "tenant-read-only" },
+            { McpHost.ReadOnlyTenant, McpToolNames.Delete, /*lang=json,strict*/ """{"entity":"core.Report","ids":[1]}""", "tenant-read-only" },
+            { McpHost.ReadOnlyTenant, McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.Job","action":"retry","ids":[1]}""", "tenant-read-only" },
+            { McpHost.FrozenTenant, McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.Report","entities":[{"id":0}]}""", "tenant-frozen" },
+            { McpHost.FrozenTenant, McpToolNames.Delete, /*lang=json,strict*/ """{"entity":"core.Report","ids":[1]}""", "tenant-frozen" },
+            { McpHost.FrozenTenant, McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.Job","action":"retry","ids":[1]}""", "tenant-frozen" },
+
+            // --- Refused for what they ask, and answered from what the server holds ---
+            { 1, McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.User","entities":[{"id":0}]}""", "sensitive-operation" },
+            { 1, McpToolNames.Delete, /*lang=json,strict*/ """{"entity":"core.OutgoingEmail","ids":[1]}""", "agent-read-only" },
+            { 1, McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.Job","action":"nothing"}""", "bad-request" },
+            { 1, McpToolNames.Describe, /*lang=json,strict*/ """{"entity":"core.Report"}""", null },
+            { 1, "faulty_bad_request", "{}", "bad-request" },
+        };
+
         /// <summary>The test's cancellation.</summary>
         private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -159,6 +179,45 @@ namespace Tellma.Core.Mcp.Tests.Tools
             }
         }
 
+        [Theory]
+        [MemberData(nameof(CallsWithoutABatch))]
+        public async Task A_call_without_a_batch_answers_an_active_member_and_tells_a_deactivated_one_nothing(int tenantId, string tool, string arguments, string? code)
+        {
+            string subject = "sub-left-" + Guid.NewGuid();
+            await using McpClient client = await fixture.ConnectAsync(tenantId, McpHost.Token(McpHost.Resource(tenantId), subject: subject));
+
+            // --- Active: the tool's own answer, under the tenant's name ---
+            CallToolResult active = await client.CallToolAsync(tool, Arguments(arguments), cancellationToken: Token);
+            Assert.Equal(code is not null, active.IsError == true);
+            Assert.Contains(code is null ? "core.Report" : $"\"code\":\"{code}\"", Text(active), StringComparison.Ordinal);
+            Assert.EndsWith(" (Acme ERP)", ServerTitle(active), StringComparison.Ordinal);
+
+            // --- Deactivated while the host still holds the connection: the answer of a missing tenant, which names none ---
+            int runs = FaultyTools.Runs.Reads;
+            _ = fixture.Host.Users.Deactivated.TryAdd((tenantId, subject), true);
+            CallToolResult gone = await client.CallToolAsync(tool, Arguments(arguments), cancellationToken: Token);
+            Assert.True(gone.IsError, Text(gone));
+            Assert.Contains("\"code\":\"tenant-not-found\"", Text(gone), StringComparison.Ordinal);
+            Assert.Equal("Acme ERP", ServerTitle(gone));
+
+            // --- A distribution's tool did not run for them ---
+            Assert.Equal(runs, FaultyTools.Runs.Reads);
+        }
+
+        [Fact]
+        public async Task An_unknown_tool_is_the_protocol_s_error_to_a_member_and_a_missing_tenant_to_a_deactivated_one()
+        {
+            const string subject = "sub-left-unknown";
+            await using McpClient client = await fixture.ConnectAsync(1, McpHost.Token(McpHost.Resource(1), subject: subject));
+            _ = await Assert.ThrowsAsync<McpProtocolException>(async () => await client.CallToolAsync("nothing", cancellationToken: Token));
+
+            _ = fixture.Host.Users.Deactivated.TryAdd((1, subject), true);
+            CallToolResult gone = await client.CallToolAsync("nothing", cancellationToken: Token);
+
+            Assert.True(gone.IsError);
+            Assert.Contains("\"code\":\"tenant-not-found\"", Text(gone), StringComparison.Ordinal);
+        }
+
         [Fact]
         public async Task A_read_only_tenant_still_serves_the_read_tools()
         {
@@ -203,6 +262,14 @@ namespace Tellma.Core.Mcp.Tests.Tools
         {
             using var document = JsonDocument.Parse(json);
             return document.RootElement.EnumerateObject().ToDictionary(static member => member.Name, static member => (object?)member.Value.Clone(), StringComparer.Ordinal);
+        }
+
+        /// <summary>The server's title, which the protocol's newest revision carries on every result.</summary>
+        /// <param name="result">The result.</param>
+        /// <returns>The title.</returns>
+        private static string ServerTitle(CallToolResult result)
+        {
+            return result.Meta!["io.modelcontextprotocol/serverInfo"]!["title"]!.GetValue<string>();
         }
 
         /// <summary>A result's text block.</summary>

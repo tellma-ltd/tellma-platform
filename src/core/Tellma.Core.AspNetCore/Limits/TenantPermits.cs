@@ -104,15 +104,18 @@ namespace Tellma.Core.AspNetCore.Limits
             held.Add(lease);
         }
 
-        /// <summary>Releases the permits a request holds; nothing when it holds none.</summary>
+        /// <summary>
+        ///     Releases the permits a request holds, at its end. A permit granted to it later, to work
+        ///     it left behind, is released at once.
+        /// </summary>
         /// <param name="http">The request.</param>
         public static void Release(HttpContext http)
         {
             ArgumentNullException.ThrowIfNull(http);
-            if (http.Items.Remove(LeaseKey, out object? held))
-            {
-                ((HeldPermits)held!).Dispose();
-            }
+
+            // The released holder stays, or is left where there was none: a tool call that outlives its
+            // request finds it, and not a new one that nothing would ever release.
+            HeldBy(http).Dispose();
         }
 
         /// <summary>The leases a request holds, empty at first.</summary>

@@ -36,6 +36,12 @@ namespace Tellma.Core.Mcp.Hosting
     ///         without the tenant's name.
     ///     </para>
     ///     <para>
+    ///         The guard's connection may come from this instance's cache, which a deactivation
+    ///         committed elsewhere has not reached. An answer is therefore given only once the
+    ///         membership is confirmed against the tenant's own users: by the first batch a tool runs,
+    ///         or else by <see cref="ConfirmAsync" />.
+    ///     </para>
+    ///     <para>
     ///         A decision reached after the request was cancelled is no decision: the cancellation is
     ///         thrown instead, so a request its timeout outran is answered by the timeout, before
     ///         anything of the server's answer is written.
@@ -53,6 +59,12 @@ namespace Tellma.Core.Mcp.Hosting
         /// <summary>The decision once made: null until then.</summary>
         private Task<Exception?>? _decision;
 
+        /// <summary>Whether this request's own round trip confirmed the membership.</summary>
+        private bool _confirmed;
+
+        /// <summary>Whether the caller was admitted and their membership confirmed, so the tenant may be named to them.</summary>
+        public bool MayNameTenant => _confirmed && _decision is { IsCompletedSuccessfully: true, Result: null };
+
         /// <summary>Runs the door once, and answers its decision on every call after.</summary>
         /// <param name="cancellationToken">Cancels the decision.</param>
         /// <returns>Null when the caller may proceed; the refusal otherwise.</returns>
@@ -61,6 +73,52 @@ namespace Tellma.Core.Mcp.Hosting
         public Task<Exception?> EnsureAsync(CancellationToken cancellationToken)
         {
             return _decision ??= DecideAsync(cancellationToken);
+        }
+
+        /// <summary>
+        ///     Confirms the membership against the tenant's own users, in one round trip unless one of
+        ///     this request already did. A failure to confirm it becomes the door's decision.
+        /// </summary>
+        /// <param name="acceptRecent">Whether a verification a few seconds old suffices, as it does for a refused permit.</param>
+        /// <param name="cancellationToken">Cancels the round trip.</param>
+        /// <returns>Null when the caller may proceed; the refusal otherwise.</returns>
+        /// <exception cref="TenantNotFoundException">The caller is no active member of the tenant.</exception>
+        /// <exception cref="OperationCanceledException">The request was abandoned or timed out before the membership was confirmed.</exception>
+        public async Task<Exception?> ConfirmAsync(bool acceptRecent, CancellationToken cancellationToken)
+        {
+            Exception? refusal = await EnsureAsync(cancellationToken).ConfigureAwait(false);
+            if (_confirmed)
+            {
+                return refusal;
+            }
+
+            try
+            {
+                // A caller the door refused for their rate is refused often, so a recent check serves them.
+                bool recent = acceptRecent || refusal is RateLimitedException;
+                await guard.ConfirmMembershipAsync(recent, cancellationToken).ConfigureAwait(false);
+                _confirmed = !recent;
+                return refusal;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                refusal = Settle(exception, cancellationToken);
+                _decision = Task.FromResult(refusal);
+                return refusal;
+            }
+        }
+
+        /// <summary>Confirms the membership, and throws what stands in the way of it.</summary>
+        /// <param name="cancellationToken">Cancels the round trip.</param>
+        /// <returns>A task that completes when the caller's membership is confirmed.</returns>
+        /// <exception cref="TenantNotFoundException">The caller is no active member of the tenant.</exception>
+        /// <exception cref="DependencyUnavailableException">The membership could not be confirmed.</exception>
+        public async Task RequireConfirmedAsync(CancellationToken cancellationToken)
+        {
+            if (await ConfirmAsync(acceptRecent: false, cancellationToken).ConfigureAwait(false) is Exception refusal)
+            {
+                ExceptionDispatchInfo.Throw(refusal);
+            }
         }
 
         /// <summary>Applies the completed context's cultures to the caller's flow, after an admitted decision.</summary>
@@ -122,6 +180,17 @@ namespace Tellma.Core.Mcp.Hosting
                 refusal = exception;
             }
 
+            return Settle(refusal, cancellationToken);
+        }
+
+        /// <summary>A decision as the door answers it: kept for a member, thrown for a stranger and for a request that is over.</summary>
+        /// <param name="refusal">The refusal; null for none.</param>
+        /// <param name="cancellationToken">The request's cancellation.</param>
+        /// <returns>The refusal.</returns>
+        /// <exception cref="TenantNotFoundException">The refusal is that of a caller who is no member.</exception>
+        /// <exception cref="OperationCanceledException">The request ended before the decision.</exception>
+        private static Exception? Settle(Exception? refusal, CancellationToken cancellationToken)
+        {
             // --- A decision the request's cancellation outran ---
             // A wait inside the guard that does not end with the token (a cold connect's command
             // timeout and retries answered as a 503, a pool wait, an admission) can finish after the

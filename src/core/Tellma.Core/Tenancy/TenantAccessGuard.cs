@@ -115,6 +115,14 @@ namespace Tellma.Core.Tenancy
             return TakeAsync(tenant, takePermits, cancellationToken);
         }
 
+        /// <inheritdoc />
+        public Task ConfirmMembershipAsync(bool acceptRecent, CancellationToken cancellationToken)
+        {
+            TenantDescriptor tenant = holder.Current.Tenant ?? throw new InvalidOperationException(
+                "The access guard was asked to confirm a membership in a scope that is not bound to a tenant.");
+            return ConfirmAsync(tenant, acceptRecent, cancellationToken);
+        }
+
         /// <summary>Takes permits, and tells a refusal to a verified member alone.</summary>
         /// <param name="tenant">The bound tenant.</param>
         /// <param name="takePermits">Takes the permits.</param>

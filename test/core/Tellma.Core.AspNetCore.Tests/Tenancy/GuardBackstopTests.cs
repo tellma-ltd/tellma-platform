@@ -101,6 +101,12 @@ namespace Tellma.Core.AspNetCore.Tests.Tenancy
             return inner.TakePermitsAsync(takePermits, cancellationToken);
         }
 
+        /// <inheritdoc />
+        public Task ConfirmMembershipAsync(bool acceptRecent, CancellationToken cancellationToken)
+        {
+            return inner.ConfirmMembershipAsync(acceptRecent, cancellationToken);
+        }
+
         /// <summary>The number of accesses checked.</summary>
         internal sealed class Counter
         {

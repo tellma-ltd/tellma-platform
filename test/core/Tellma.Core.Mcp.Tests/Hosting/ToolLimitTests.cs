@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
 using System.Globalization;
@@ -31,6 +32,9 @@ namespace Tellma.Core.Mcp.Tests.Hosting
     /// </summary>
     public sealed class ToolLimitTests
     {
+        /// <summary>How a call that was answered with a result ended.</summary>
+        private const string Succeeded = "succeeded";
+
         /// <summary>The test's cancellation.</summary>
         private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -215,7 +219,14 @@ namespace Tellma.Core.Mcp.Tests.Hosting
             gate.Hold();
             Task<HttpResponseMessage> web = WebAsync(host, "exposure");
             await Patience.SignalledAsync(gate.Running, web);
-            Assert.False(await SucceededAsync(CallAsync(host, "exposure")));
+            long asked = Stopwatch.GetTimestamp();
+            string ended = await EndAsync(CallAsync(host, "exposure"));
+
+            // It ended by its own timeout, all of it spent in the queue, and not by a refusal: the report still runs.
+            Assert.DoesNotContain("rate-limited", ended, StringComparison.Ordinal);
+            Assert.NotEqual(Succeeded, ended);
+            Assert.InRange(Stopwatch.GetElapsedTime(asked), TimeSpan.FromSeconds(2.9), Patience.Limit);
+            Assert.False(web.IsCompleted);
             gate.Open();
             (await Patience.WaitAsync(web)).Dispose();
             await AnsweredAsync(await UntilAdmittedAsync(host, "exposure"));
@@ -226,22 +237,24 @@ namespace Tellma.Core.Mcp.Tests.Hosting
                 gate.Hold();
                 Task<HttpResponseMessage> running = CallAsync(host, "exposure");
                 await Patience.SignalledAsync(gate.Running, running);
-                Assert.False(await SucceededAsync(running));
+                Assert.NotEqual(Succeeded, await EndAsync(running));
                 gate.StopHolding();
                 await AnsweredAsync(await UntilAdmittedAsync(host, "exposure"));
             }
 
-            // Whether a call was answered with a result: not when it was refused, timed out or cut off.
-            static async Task<bool> SucceededAsync(Task<HttpResponseMessage> call)
+            // How a call ended: with a result, with what it was answered instead, or cut off.
+            static async Task<string> EndAsync(Task<HttpResponseMessage> call)
             {
                 try
                 {
                     using HttpResponseMessage response = await Patience.WaitAsync(call);
-                    return response.StatusCode == HttpStatusCode.OK && (await ResultAsync(response))["isError"]?.GetValue<bool>() != true;
+                    return response.StatusCode == HttpStatusCode.OK && (await ResultAsync(response))["isError"]?.GetValue<bool>() != true
+                        ? Succeeded
+                        : await response.Content.ReadAsStringAsync(Token);
                 }
                 catch (Exception exception) when (exception is HttpRequestException or IOException or OperationCanceledException && !Token.IsCancellationRequested)
                 {
-                    return false;
+                    return exception.Message;
                 }
             }
         }

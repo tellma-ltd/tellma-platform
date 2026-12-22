@@ -22,12 +22,13 @@ namespace Tellma.Core.Mcp.Hosting
     /// <summary>
     ///     Maps the tenant MCP endpoint at <c>/{tenantId}/mcp</c> outside the platform's tenant groups:
     ///     the SDK's stateless Streamable HTTP endpoint, which answers POST alone, under the MCP
-    ///     bearer policy, rate and timeout, as a read of any active member, behind the browser-origin
-    ///     check.
+    ///     bearer policy, rate and timeout, as a read of any active member, behind the tenant's front
+    ///     door and the browser-origin check.
     /// </summary>
     /// <remarks>
-    ///     The endpoint stamps its surface's front door: the tool-call filter runs the tenant access
-    ///     guard for every call, which the endpoint audit requires of an MCP endpoint. GET and DELETE
+    ///     The endpoint stamps its surface's front door, which runs the tenant access guard ahead of
+    ///     everything that answers a request, the origin check and the SDK's own refusals included; the
+    ///     endpoint audit requires one of an MCP endpoint. GET and DELETE
     ///     find no endpoint and are answered 405 by the platform's route-miss classification.
     /// </remarks>
     internal sealed class McpSurfaceSource : ITenantSurfaceSource
@@ -70,13 +71,16 @@ namespace Tellma.Core.Mcp.Hosting
                     new JsonBodySizeMetadata(maxBody))
                 .AllowMember();
 
-            // --- The origin check, outermost on the delegate whatever else built it ---
-            mcp.Finally(WrapOriginCheck);
+            // --- The front door, then the origin check: outermost on the delegate whatever else built it ---
+            mcp.Finally(WrapFrontDoor);
         }
 
-        /// <summary>Wraps an endpoint's request delegate in the browser-origin check.</summary>
+        // Spec 0016 §5.5: nothing is answered about a tenant before the caller is known to be its
+        // member. The SDK refuses a request it cannot read before it asks for the server's identity,
+        // so the door cannot wait for that.
+        /// <summary>Wraps an endpoint's request delegate in the tenant's front door and the browser-origin check.</summary>
         /// <param name="endpoint">The endpoint being built.</param>
-        internal static void WrapOriginCheck(EndpointBuilder endpoint)
+        internal static void WrapFrontDoor(EndpointBuilder endpoint)
         {
             ArgumentNullException.ThrowIfNull(endpoint);
             RequestDelegate? inner = endpoint.RequestDelegate;
@@ -87,8 +91,22 @@ namespace Tellma.Core.Mcp.Hosting
 
             endpoint.RequestDelegate = async context =>
             {
+                // --- The door: a stranger is answered as by a missing tenant; a member's refusal is kept for the server to tell ---
+                McpRequestAccess access = context.RequestServices.GetRequiredService<McpRequestAccess>();
+                _ = await access.EnsureAsync(context.RequestAborted).ConfigureAwait(false);
+
+                // --- A tool call confirms the membership with the batch it runs; nothing else runs one ---
                 McpOptions options = context.RequestServices.GetRequiredService<IOptions<McpOptions>>().Value;
-                if (!McpOrigins.IsAllowed(context.Request, options.AllowedOrigins))
+                bool allowed = McpOrigins.IsAllowed(context.Request, options.AllowedOrigins);
+                if (!allowed || !await McpMessages.IsToolCallAsync(context.Request, context.RequestAborted).ConfigureAwait(false))
+                {
+                    _ = await access.ConfirmAsync(acceptRecent: false, context.RequestAborted).ConfigureAwait(false);
+
+                    // The SDK would start its answer for a request that is over, and leave it unanswered.
+                    context.RequestAborted.ThrowIfCancellationRequested();
+                }
+
+                if (!allowed)
                 {
                     ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(McpLog.Category);
                     McpLog.OriginRefused(logger);

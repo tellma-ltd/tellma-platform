@@ -6,6 +6,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
@@ -253,6 +254,22 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
         }
 
         [Fact]
+        public void The_audit_refuses_a_policy_only_the_tenant_s_guard_enforces_on_a_route_without_a_tenant()
+        {
+            List<CompositionProblem> problems = [];
+
+            // Its partition is the caller, whom a tenantless route knows; its permit is the guard's to take.
+            RatePolicies.Audit(Endpoint("/api/x", TellmaRatePolicies.TestNotifications), "GET x", problems);
+            Assert.Contains("so nothing would ever enforce it", Assert.Single(problems).Problem, StringComparison.Ordinal);
+
+            // --- Served on a tenant's route; and a policy enforced ahead of the tenant is served on either ---
+            problems.Clear();
+            RatePolicies.Audit(Endpoint("/{tenantId}/api/web/x", TellmaRatePolicies.TestNotifications), "GET x", problems);
+            RatePolicies.Audit(Endpoint("/api/x", TellmaRatePolicies.Telemetry), "GET x", problems);
+            Assert.Empty(problems);
+        }
+
+        [Fact]
         public void The_audit_refuses_a_priority_on_a_policy_without_lanes()
         {
             List<CompositionProblem> problems = [];
@@ -490,6 +507,30 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
             running.Dispose();
             using RateLimitLease admitted = await waiting;
             Assert.True(admitted.IsAcquired);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task A_tool_call_that_outlives_its_request_gives_its_permits_back_at_once(bool held)
+        {
+            using RatePolicyRouter router = Router(static api => api.ConcurrentRequestsPerTenant = 1);
+            using ServiceProvider services = new ServiceCollection().AddSingleton(router).BuildServiceProvider();
+            HttpContext call = Context(TellmaRatePolicies.Mcp);
+            call.RequestServices = services;
+
+            // --- The request ends, whether or not it held a permit; its call asks for one only then ---
+            if (held)
+            {
+                await TenantPermits.TakeForToolCallAsync(call, [], TestContext.Current.CancellationToken);
+            }
+
+            TenantPermits.Release(call);
+            _ = await Assert.ThrowsAsync<OperationCanceledException>(() => TenantPermits.TakeForToolCallAsync(call, [], TestContext.Current.CancellationToken));
+
+            // --- The tenant's one permit is free ---
+            using RateLimitLease next = await router.AcquireForToolCallAsync(Context(TellmaRatePolicies.Mcp), [], TestContext.Current.CancellationToken);
+            Assert.True(next.IsAcquired);
         }
 
         [Fact]

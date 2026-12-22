@@ -144,6 +144,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
         {
             const string Read = /*lang=json,strict*/ """{"entity":"gl.Center","select":"Id","top":1}""";
             string token = McpDeployment.UserToken(McpDeployment.Resource(Live), subject: McpDeployment.DeactivationSubject);
+            await deployment.SetActiveAsync(AcmeDevelopmentPrincipals.SalesMember.Email, active: true);
             await using McpClient member = await McpDeployment.ConnectWithAsync(deployment.Host, Live, token);
 
             // --- Active: the member's read runs, and the host now holds the member's connection ---
@@ -151,7 +152,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
             Assert.Contains("returned: 1 rows from skip 0", before, StringComparison.Ordinal);
 
             // --- Deactivated in the tenant's database while the host runs: the same client's next call, same token, is refused ---
-            await deployment.DeactivateAsync(AcmeDevelopmentPrincipals.SalesMember.Email);
+            await deployment.SetActiveAsync(AcmeDevelopmentPrincipals.SalesMember.Email, active: false);
             JsonObject next = await McpCalls.RefusedAsync(member, McpToolNames.Query, Read);
             Assert.Equal(404, next["status"]!.GetValue<int>());
 
@@ -162,6 +163,31 @@ namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
                 McpToolNames.Save,
                 $$"""{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-DEACTIVATED","name":"Never saved","centerType":"Sale","parentId":{{deployment.RootCenter}}}]}"""));
             Assert.Equal(HttpStatusCode.NotFound, save.StatusCode);
+        }
+
+        [Theory]
+        [InlineData(null, null)]
+        [InlineData(McpToolNames.Describe, "{}")]
+        [InlineData(McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.User","entities":[{"id":0,"name":"Never saved"}]}""")]
+        public async Task A_member_deactivated_behind_a_held_connection_learns_nothing_from_an_answer_no_batch_stands_behind(string? tool, string? arguments)
+        {
+            // --- A member whose connection the host holds, as their read proves ---
+            string token = McpDeployment.UserToken(McpDeployment.Resource(Live), subject: McpDeployment.DeactivationSubject);
+            await deployment.SetActiveAsync(AcmeDevelopmentPrincipals.SalesMember.Email, active: true);
+            await using McpClient member = await McpDeployment.ConnectWithAsync(deployment.Host, Live, token);
+            _ = await McpCalls.CallAsync(member, McpToolNames.Query, /*lang=json,strict*/ """{"entity":"gl.Center","select":"Id","top":1}""");
+
+            // --- Deactivated: the very next request, a handshake or a call that runs no batch, is refused ---
+            await deployment.SetActiveAsync(AcmeDevelopmentPrincipals.SalesMember.Email, active: false);
+            if (tool is null)
+            {
+                await AssertNoTenantAsync(Live, token);
+            }
+            else
+            {
+                JsonObject refused = await McpCalls.RefusedAsync(member, tool, arguments!);
+                Assert.Equal("tenant-not-found", McpCalls.Code(refused));
+            }
         }
 
         /// <summary>Asserts a token's initialize is answered as for a tenant that does not exist.</summary>

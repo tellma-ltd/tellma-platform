@@ -21,10 +21,12 @@ namespace Tellma.Core.Mcp.Hosting
     ///     category so a model never mistakes a sandbox for the live tenant.
     /// </summary>
     /// <remarks>
-    ///     The tenant is named only to a caller the tenant's front door admits. A caller who is no
-    ///     active member is answered as if the tenant did not exist, before any identity is set; a
-    ///     member the door refuses for now (a suspended tenant, a spent rate) learns the
-    ///     distribution's name alone.
+    ///     The tenant is named only to a caller the tenant's front door admits and whose membership
+    ///     this request confirmed. A caller who is no active member is answered as if the tenant did
+    ///     not exist, before any identity is set; a member the door refuses for now (a suspended
+    ///     tenant, a spent rate) learns the distribution's name alone. The protocol's newer revisions
+    ///     carry the identity on every result, so a tool call's names the tenant only once the call
+    ///     has confirmed the membership.
     /// </remarks>
     internal static class McpServerIdentity
     {
@@ -45,25 +47,67 @@ namespace Tellma.Core.Mcp.Hosting
             ArgumentNullException.ThrowIfNull(http);
             ArgumentNullException.ThrowIfNull(options);
             IServiceProvider services = http.RequestServices;
-            string displayName = services.GetRequiredService<IOptions<DistributionOptions>>().Value.DisplayName
-                ?? throw new InvalidOperationException($"{DistributionOptions.SectionPath}:{nameof(DistributionOptions.DisplayName)} is not set.");
+            string displayName = DisplayName(services);
             string version = services.GetRequiredService<DeploymentVersions>().DistributionVersion;
 
             // --- The front door's decision, which the tool call of this request reuses ---
-            Exception? refused = await services.GetRequiredService<McpRequestAccess>().EnsureAsync(cancellationToken).ConfigureAwait(false);
-            RequestContext context = services.GetRequiredService<IRequestContextAccessor>().Current;
-            (string Name, TenantCategory Category)? tenant = refused is null && context.Tenant is TenantDescriptor descriptor
-                ? (TenantName(context, descriptor), descriptor.Category)
-                : null;
+            _ = await services.GetRequiredService<McpRequestAccess>().EnsureAsync(cancellationToken).ConfigureAwait(false);
+            (string Name, TenantCategory Category)? tenant = NamedTenant(services);
 
-            // --- The identity and the instructions, the tenant's only when the caller was admitted ---
+            // --- The identity and the instructions, the tenant's only when it may be named ---
             options.ServerInfo = new Implementation
             {
                 Name = ServerName,
-                Title = tenant is (string name, _) ? $"{name} ({displayName})" : displayName,
+                Title = Title(displayName, tenant),
                 Version = version,
             };
             options.ServerInstructions = Instructions(displayName, tenant);
+        }
+
+        /// <summary>
+        ///     Names the tenant in the identity a tool call's result carries, once the call confirmed
+        ///     the caller's membership; it leaves the distribution's name alone until then.
+        /// </summary>
+        /// <param name="services">The request's services.</param>
+        /// <param name="options">The options the request's server runs under.</param>
+        public static void NameTenant(IServiceProvider services, McpServerOptions options)
+        {
+            ArgumentNullException.ThrowIfNull(services);
+            ArgumentNullException.ThrowIfNull(options);
+            if (options.ServerInfo is Implementation identity)
+            {
+                // The server stamps this same object on the result it is about to write.
+                identity.Title = Title(DisplayName(services), NamedTenant(services));
+            }
+        }
+
+        /// <summary>The distribution's display name.</summary>
+        /// <param name="services">The request's services.</param>
+        /// <returns>The name.</returns>
+        private static string DisplayName(IServiceProvider services)
+        {
+            return services.GetRequiredService<IOptions<DistributionOptions>>().Value.DisplayName
+                ?? throw new InvalidOperationException($"{DistributionOptions.SectionPath}:{nameof(DistributionOptions.DisplayName)} is not set.");
+        }
+
+        /// <summary>The request's tenant, when it may be named to the caller.</summary>
+        /// <param name="services">The request's services.</param>
+        /// <returns>Its name and category; null when it may not be named.</returns>
+        private static (string Name, TenantCategory Category)? NamedTenant(IServiceProvider services)
+        {
+            RequestContext context = services.GetRequiredService<IRequestContextAccessor>().Current;
+            return services.GetRequiredService<McpRequestAccess>().MayNameTenant && context.Tenant is TenantDescriptor descriptor
+                ? (TenantName(context, descriptor), descriptor.Category)
+                : null;
+        }
+
+        /// <summary>The server's title.</summary>
+        /// <param name="displayName">The distribution's display name.</param>
+        /// <param name="tenant">The tenant's name and category, when it may be named.</param>
+        /// <returns>The title.</returns>
+        private static string Title(string displayName, (string Name, TenantCategory Category)? tenant)
+        {
+            return tenant is (string name, _) ? $"{name} ({displayName})" : displayName;
         }
 
         /// <summary>The server's instructions.</summary>

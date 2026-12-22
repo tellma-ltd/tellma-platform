@@ -94,7 +94,16 @@ namespace Tellma.Core.Mcp.Tools
             // Ahead of the confirmation, so a call the limits refuse leaves the user's token unspent.
             IReadOnlyList<IRatePolicyMetadata> policies = ActionRatePolicies.Of(
                 action, services.GetRequiredService<StackRegistry>(), services.GetRequiredService<CodedReportRegistry>());
-            await services.GetRequiredService<McpRequestAccess>().TakePermitsAsync(policies, cancellationToken).ConfigureAwait(false);
+            McpRequestAccess access = services.GetRequiredService<McpRequestAccess>();
+            await access.TakePermitsAsync(policies, cancellationToken).ConfigureAwait(false);
+
+            // --- The caller, confirmed before an API action writes ---
+            // It writes through batches of its own, which may verify nobody, and a failure to confirm
+            // the caller after them must not hide what they committed.
+            if (action is ApiActionDescriptor { Mutation: true })
+            {
+                await access.RequireConfirmedAsync(cancellationToken).ConfigureAwait(false);
+            }
 
             // --- A destructive action: confirmed as a delete is, by a preview's token or a form ---
             ConfirmationCheck? check;

@@ -106,5 +106,19 @@ namespace Tellma.Core.Tenancy
         /// <exception cref="DependencyUnavailableException">A permit was refused, and the membership could not be verified.</exception>
         /// <exception cref="InvalidOperationException">The scope is bound to no tenant.</exception>
         Task TakePermitsAsync(Func<CancellationToken, Task> takePermits, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        ///     Confirms against the tenant's own users that the caller is still an active member: for an
+        ///     answer about the tenant that no batch stands behind, since the connection
+        ///     <see cref="EnsureAccessAsync" /> admitted the caller with may be this instance's cached
+        ///     one. Nothing is sent when a round trip of the scope already verified the caller.
+        /// </summary>
+        /// <param name="acceptRecent">Whether a verification a few seconds old suffices.</param>
+        /// <param name="cancellationToken">Cancels the round trip.</param>
+        /// <returns>A task that completes when the membership is confirmed.</returns>
+        /// <exception cref="TenantNotFoundException">The caller is no longer an active member of the tenant.</exception>
+        /// <exception cref="DependencyUnavailableException">The membership could not be verified.</exception>
+        /// <exception cref="InvalidOperationException">The scope is bound to no tenant.</exception>
+        Task ConfirmMembershipAsync(bool acceptRecent, CancellationToken cancellationToken = default);
     }
 }
