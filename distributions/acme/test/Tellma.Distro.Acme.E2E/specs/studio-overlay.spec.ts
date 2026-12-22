@@ -7,6 +7,7 @@ import type { Locator, Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
+import { openStudio } from '../support/reports';
 
 // The studio's preview over the real server (spec 0034 §12.7, §12.8): with
 // Auto-preview on, as it starts, a query edit runs the preview once the
@@ -17,7 +18,9 @@ import { expect, test } from '../support/acme';
 
 /**
  * Adds a field of the studio's fields column to the columns, through its
- * "Add to" menu, and waits for the column to land in the list.
+ * "Add to" menu, and waits for the column to land in the list. A field with
+ * fields under it, such as a name of several languages, is added by Enter,
+ * since a double-click opens it; any other by a double-click.
  *
  * @param page - The studio's page.
  * @param path - The field's path, such as `CreditLimit`.
@@ -25,9 +28,14 @@ import { expect, test } from '../support/acme';
 async function addColumn(page: Page, path: string): Promise<void> {
   const items = page.locator('tm-studio-terms[data-list="columns"] .tm-studio-terms__open');
   const before = await items.count();
-  await page
-    .locator(`tm-path-picker li[role="treeitem"][data-key="${path}"] > .tm-tree__row`)
-    .dblclick();
+  const node = page.locator(`tm-path-picker li[role="treeitem"][data-key="${path}"]`);
+  await expect(node).toBeVisible();
+  if ((await node.getAttribute('aria-expanded')) === null) {
+    await node.locator('> .tm-tree__row').dblclick();
+  } else {
+    await node.locator('> .tm-tree__row').click();
+    await page.keyboard.press('Enter');
+  }
   await page.getByRole('menuitem', { name: 'Columns', exact: true }).click();
   await expect(items).toHaveCount(before + 1);
 }
@@ -58,7 +66,7 @@ test.describe('studio overlay', () => {
         runs.push(request.postData() ?? '');
       }
     });
-    await page.goto('/1/reports/new?root=acme.Customer');
+    await openStudio(page, 'acme.Customer');
     await expect(page.locator('tm-studio-checks')).toBeAttached();
 
     // --- Auto-preview is on: once the typing pauses, the preview runs the two columns ---
@@ -67,6 +75,8 @@ test.describe('studio overlay', () => {
     await addColumn(page, 'CreditLimit');
     // A pause between the two adds may run the first column alone; the second's run is the last.
     await expect(headers(page)).toHaveCount(2);
+    // The name is one column, in the reader's language, not one of its languages' own.
+    await expect(headers(page).first()).toHaveText('Name');
     await expect(page.locator('.tm-studio-preview__stale')).toHaveCount(0);
     const ran = runs.length;
     expect(ran).toBeGreaterThan(0);

@@ -36,7 +36,7 @@ namespace Tellma.Core.IntegrationTests.Excel
         public const int FirstWidget = 9001;
 
         /// <summary>The widgets seeded.</summary>
-        public const int WidgetCount = 14;
+        public const int WidgetCount = 15;
 
         /// <summary>The first seeded node's id.</summary>
         public const int FirstNode = 9001;

@@ -354,3 +354,8 @@ All five are fixed, on the coordinator's rulings.
 | `Tellma.Core.IntegrationTests`: Users, Excel, Gl, Access, settings, save persist and pipeline, `LocalizedNameTests` | 369 passed, 2 failed: PC-ML01's order-dependent test |
 | `Tellma.Core.Queryex.IntegrationTests`, DifferentialTests | 368 passed |
 | `Tellma.Core.Mcp.IntegrationTests`, in full | 34 passed |
+
+**Integration on 4fc1f09cd**, PC-ML01's CI fixes. No conflict, and nothing of this batch had to change. Both failures above are gone.
+The solution builds with 0 warnings, the format of this batch's C# files is clean, and the sweep leaves nothing unreviewed.
+`Tellma.Distro.Acme.Web.Tests` in full: 81 passed, so the OpenAPI snapshot needs nothing from this batch. The Excel integration
+classes, on a container: 77 passed.

@@ -31716,7 +31716,7 @@
           },
           "localized": {
             "type": "boolean",
-            "description": "Whether an expression of the report read a multilingual field in the reader's language,\nsuch as `Name`, so its groups or values depend on that language and a language switch\nruns it again. A path such as `Name` never sets it: its slots all travel in the result."
+            "description": "Whether the result depends on the reader's language, so a language switch runs the report\nagain: an expression read a multilingual field in it, such as `Name`, or the rows of\na list, a summary or a chart are ordered by a name of several languages. A path such as\n`Name` that orders nothing never sets it: its slots all travel in the result."
           },
           "executedAt": {
             "description": "When the run executed: the request's now, which `now()` and `today()` read.",

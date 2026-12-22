@@ -92,9 +92,9 @@ let nextId = 0;
  *
  * @tmA11yNotes The fields and the definition are regions named by their
  *   headings, each collapsible to a rail button that says what it shows.
- *   Every drop has a path that does not drag: Enter or a double-click on a
- *   field opens an "Add to" menu of the report type's targets, and the term
- *   lists reorder by keyboard. The splitter is a focusable separator.
+ *   Every drop has a path that does not drag: Enter on a field, or a
+ *   double-click on one with no fields under it, opens an "Add to" menu of
+ *   the report type's targets, and the term lists reorder by keyboard. The splitter is a focusable separator.
  *   Adding a field is announced politely. A standard report's panel is
  *   inert, with a notice that says why.
  */
@@ -225,7 +225,7 @@ let nextId = 0;
               <tm-option [value]="option.name" [label]="option.label">{{ option.label }}</tm-option>
             }
           </tm-select>
-          <!-- The fields: dragged into a target, or added by Enter or a double-click through the "Add to" menu. -->
+          <!-- The fields: dragged into a target, or added by Enter, or a leaf's double-click, through the "Add to" menu. -->
           @if (state.root(); as root) {
             <tm-path-picker
               #picker

@@ -681,7 +681,7 @@ export class TmField {
       label: cell.label,
       editable: computed(() => this.editing(cell)),
       focus: () => this.#focus(cell),
-      shown: () => ɵtmElementShown(this.#element.querySelector<HTMLElement>(`[data-tm-field="${CSS.escape(cell.key)}"]`)),
+      shown: () => ɵtmElementShown(this.#box(cell)),
     };
     this.#record.registerField(cell.key, ref, destroyRef);
     // An error shows once its field is touched or dirty, and only while the record is edited.
@@ -691,6 +691,17 @@ export class TmField {
       return this.mode() !== 'view' && state !== undefined && state.invalid() && (state.touched() || state.dirty());
     });
     this.#scope?.hold(shows, destroyRef);
+  }
+
+  /**
+   * A cell's element, by the mark the page gives it, which for a group's
+   * first slot is not the key the cell registers under.
+   *
+   * @param cell - The cell.
+   * @returns The element, or `null` while it is not rendered.
+   */
+  #box(cell: ɵTmFieldCell): HTMLElement | null {
+    return this.#element.querySelector<HTMLElement>(`[data-tm-field="${CSS.escape(cell.mark)}"]`);
   }
 
   /**
@@ -704,7 +715,7 @@ export class TmField {
     const attempt = (retry: boolean): void => {
       afterNextRender(
         () => {
-          const box = this.#element.querySelector<HTMLElement>(`[data-tm-field="${CSS.escape(cell.mark)}"]`);
+          const box = this.#box(cell);
           const control = box?.querySelector<HTMLElement>(
             'input:not([type="hidden"]), textarea, select, button:not([disabled]):not(.tm-field__retry), [tabindex]:not([tabindex="-1"])',
           );

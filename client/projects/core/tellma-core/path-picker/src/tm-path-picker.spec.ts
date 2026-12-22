@@ -481,6 +481,18 @@ describe('TmPathPicker', () => {
       expect(fixture.componentInstance.activated).toEqual(['Code', 'Currency']);
     });
 
+    it('activates a group of several languages on Enter, and opens its languages on a double-click, each of which activates on its own', async () => {
+      const { fixture, harness } = await picker(system({ languages: 2 }));
+      await (await harness.getNode('Name')).doubleClick();
+      expect(await (await harness.getNode('Name')).isExpanded()).toBe(true);
+      expect(fixture.componentInstance.activated).toEqual([]);
+
+      await (await harness.getNode('Name2')).doubleClick();
+      await (await harness.getNode('Name')).focus();
+      await (await harness.getNode('Name')).press('Enter');
+      expect(fixture.componentInstance.activated).toEqual(['Name2', 'Name']);
+    });
+
     it('selects many fields, dropping the ones the host refuses', async () => {
       const { fixture, harness } = await picker(system(), (host) => {
         host.selection.set('multiple');
