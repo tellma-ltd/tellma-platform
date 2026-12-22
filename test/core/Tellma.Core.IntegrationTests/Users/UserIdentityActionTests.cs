@@ -335,6 +335,24 @@ namespace Tellma.Core.IntegrationTests.Users
         }
 
         [Fact]
+        public async Task A_caller_deactivated_while_the_identity_server_answers_is_refused_the_write_back()
+        {
+            (int caller, string admin) = await fixture.SeedAdministratorAsync("Ann");
+            int ada = await SeedNewAsync("Ada");
+            _identity.OnInvite = async (invitations, _) =>
+            {
+                await fixture.ExecuteAsync(ConnectDatabase.TenantA, Invariant($"UPDATE [core].[Users] SET [IsActive] = 0 WHERE [Id] = {caller};"));
+                return [new IdentityInvitationResult(invitations[0].Email, ScriptedIdentityClient.SubjectOf(invitations[0].Email), InviteStatus.Invited, null)];
+            };
+
+            // The rounds before the call verified the caller; the write-back verifies them again.
+            _ = await Assert.ThrowsAsync<TenantNotFoundException>(() => InviteAsync(admin, ada));
+
+            Assert.Null((await RowAsync(ada)).Subject);
+            Assert.Empty(_memberships.Records());
+        }
+
+        [Fact]
         public async Task An_invite_refuses_a_service_account_and_a_joined_user_before_calling_the_identity_server()
         {
             (int ann, string admin) = await fixture.SeedAdministratorAsync("Ann");

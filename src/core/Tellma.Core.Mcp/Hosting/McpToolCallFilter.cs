@@ -13,6 +13,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.AspNetCore.Limits;
 using Tellma.Core.AspNetCore.Observability;
@@ -105,7 +106,7 @@ namespace Tellma.Core.Mcp.Hosting
 
                         result = await next(request, cancellationToken).ConfigureAwait(false);
 
-                        // Nothing to do when a batch of the call already verified the caller.
+                        // Nothing to do when a batch of the call already verified the caller, or it committed.
                         await access.RequireConfirmedAsync(cancellationToken).ConfigureAwait(false);
                         outcome = result.IsError == true && state.Outcome is McpToolOutcome.Ok or McpToolOutcome.Truncated ? McpToolOutcome.Error : state.Outcome;
                     }
@@ -153,7 +154,8 @@ namespace Tellma.Core.Mcp.Hosting
         /// <returns>The answer, or what stands in its place.</returns>
         private static async Task<Exception> ConfirmedAsync(McpRequestAccess access, Exception answer, CancellationToken cancellationToken)
         {
-            if (answer is TenantNotFoundException)
+            // A write that committed is told so whatever a check would find: its batch verified the caller.
+            if (answer is TenantNotFoundException or CommittedResultLostException or PartialFailureException)
             {
                 return answer;
             }

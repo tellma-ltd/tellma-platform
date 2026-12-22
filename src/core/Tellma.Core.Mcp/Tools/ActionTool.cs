@@ -145,7 +145,7 @@ namespace Tellma.Core.Mcp.Tools
             }
 
             // --- The action, through the operation its kind and result select ---
-            string text = await WriteFlow.RunAsync(services, binding, check, () => RunAsync(services, stack, action, ids, input, options, cancellationToken)).ConfigureAwait(false);
+            string text = await WriteFlow.RunAsync(services, binding, check, action.Mutation, () => RunAsync(services, stack, action, ids, input, options, cancellationToken)).ConfigureAwait(false);
             return Text(services, text, truncated: false);
         }
 

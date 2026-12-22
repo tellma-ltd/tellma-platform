@@ -59,7 +59,7 @@ namespace Tellma.Core.Mcp.Hosting
         /// <summary>The decision once made: null until then.</summary>
         private Task<Exception?>? _decision;
 
-        /// <summary>Whether this request's own round trip confirmed the membership.</summary>
+        /// <summary>Whether this request's own round trip confirmed the membership, or a write it committed did.</summary>
         private bool _confirmed;
 
         /// <summary>Whether the caller was admitted and their membership confirmed, so the tenant may be named to them.</summary>
@@ -119,6 +119,16 @@ namespace Tellma.Core.Mcp.Hosting
             {
                 ExceptionDispatchInfo.Throw(refusal);
             }
+        }
+
+        /// <summary>
+        ///     Records that a write of this request committed. The committed batch verified the caller,
+        ///     even when its answer was lost with the connection, so no check follows that could take the
+        ///     place of what the write answered.
+        /// </summary>
+        public void ConfirmedByCommit()
+        {
+            _confirmed = true;
         }
 
         /// <summary>Applies the completed context's cultures to the caller's flow, after an admitted decision.</summary>

@@ -132,6 +132,8 @@ timeout, the unspent confirmation) and RatePolicyRouterTests `A_tool_call_waitin
 
 ### Checks run
 
+These are the first round's; the fix round's follow the responses.
+
 | Check | Result |
 |---|---|
 | Tellma.Core.Abstractions.Tests, whole unit filter | 1078 passed. Run on item 1's code; the project was not changed after |
@@ -317,6 +319,9 @@ shares the guard's failure rules and metric. It sends nothing when a batch of th
   put to the user, an unknown tool, and `tellma_describe`, which runs no batch at all.
 - **A distribution's own tool and a mutating API action are confirmed before they run.** They may commit through
   batches that verify nobody, and a check that fails afterwards must not hide a commit.
+- **A commit is never hidden behind a check.** A save, delete or action that committed is answered as it stands, even
+  when the commit was only proven by the probe after a lost connection, and so is a result known to be lost
+  (WriteFlowTests).
 - **The tenant's name.** On the 2026-07-28 revision the SDK writes the server's title, with the tenant's name, into
   every result, a refusal included. A tool call's result now names the tenant only once the call has confirmed the
   membership.
@@ -347,3 +352,26 @@ timeout, and that the web report still held the permit when it ended.
 **New cost.** One round trip for each of these on a warm connection: a handshake, a tools' list, a notification, a
 describe, a refused call, a distribution's tool and a mutating API action. A platform tool that reads or writes rows
 gains none. A call that fails because the database is down tries the membership once more before it answers.
+
+**The merge with PC-FB47.** One conflict, in the Core.AspNetCore README; both texts are kept. The write-back still
+goes through the guarded runner, so its batch verifies the caller again. It passes for an active caller, also once the
+request is cancelled (PC-FB47's own cases), and is refused with nothing written for a caller deactivated while the
+identity server answered (new: UserIdentityActionTests `A_caller_deactivated_while_…`).
+
+**Checks run in the fix round**
+
+| Check | Before the merge of PC-FB47 | On the merged tree |
+|---|---|---|
+| Tellma.Core.IntegrationTests | Whole: 1344 passed, 39 skipped, 1 failed | Users, Access, Tenancy and Outbox: 259 passed, then the new case |
+| Tellma.Core.AspNetCore.IntegrationTests, whole | 51 passed | 51 passed |
+| Tellma.Core.Mcp.IntegrationTests, whole | 33 passed | 33 passed |
+| Acme IntegrationTests, whole | 61 passed | Not run |
+| Tellma.Core.Tests | Whole: 7737 passed, 2 skipped | Users, Access, Tenancy, Crud.Writes, Data, Jobs and Outbox: 2283 passed |
+| Tellma.Core.AspNetCore.Tests, whole | 1201 passed | Not run |
+| Tellma.Core.Mcp.Tests, whole | 159 passed | 161 passed |
+| Tellma.Core.Abstractions.Tests, whole | 1078 passed | 1079 passed |
+| Tellma.slnx build; `dotnet format --verify-no-changes` | Build succeeded, 0 warnings | Build succeeded, 0 warnings; exit 0 |
+
+The one failure is DataQueryTests `Two_pages_of_one_query_share_one_plan`, a known flake: its scan of the server's plan
+cache timed out while three suites ran. It passed alone on the merged tree. **Not run:** e2e, and the client checks (this
+batch changes no client file; PC-FB47 and PC-HT03 bring theirs in with the merge).
