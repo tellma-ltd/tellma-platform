@@ -71,11 +71,13 @@ const PATH_KIND = 'tm.path';
 
 /**
  * Lists a root entity's fields as a tree, navigations as branches, for a
- * column chooser, a filter or a report's fields. In `columns` mode the keys
- * are column keys and each multilingual group branches into its twins; in
- * `fields` mode they are Queryex paths, image and file navigations branch
- * into their blobs, and with `dateParts` each date field branches into its
- * parts in the active calendar. Fields the user cannot read never show.
+ * column chooser, a filter or a report's fields. A multilingual group is one
+ * field that reads in the user's language; when the tenant has several, it
+ * branches into a field for each, such as `Name (E)`. In `columns` mode the
+ * keys are column keys; in `fields` mode they are Queryex paths, image and
+ * file navigations branch into their blobs, and with `dateParts` each date
+ * field branches into its parts in the active calendar. Fields the user
+ * cannot read never show.
  *
  * The search field filters by label and name, three navigation steps deep,
  * showing at most 200 matches inside their muted ancestors. A field drags,

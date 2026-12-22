@@ -32,7 +32,7 @@ import type { TmPathNode } from './tm-path-tree';
 // date-time and a file: the node rules (scalars, one node per multilingual
 // group, navigations as branches, image and file navigations, hidden
 // foreign keys, non-queryable fields and unreachable paths), the order, the
-// twins of the column keys, the date parts in each calendar, the search's
+// slots of a multilingual group, the date parts in each calendar, the search's
 // depth and cap, the glyphs, the drag payload and its path label,
 // activation, multiple selection, and the picker's own strings in Arabic.
 
@@ -226,7 +226,7 @@ describe('TmPathPicker', () => {
   afterEach(() => TestBed.resetTestingModule());
 
   describe('the fields', () => {
-    it('lists scalars, one node per multilingual group, and navigations, and hides foreign keys, non-queryable fields and twins', async () => {
+    it('lists scalars, one node per multilingual group, and navigations, and hides foreign keys, non-queryable fields and closed slots', async () => {
       const { harness } = await picker(system({ languages: 3 }));
       const keys = await harness.getKeys();
       expect(keys).toEqual(expect.arrayContaining(['Code', 'Name', 'CreditLimit', 'DueDate', 'Currency', 'Image', 'Attachment', 'Extra', 'CreatedBy']));
@@ -312,18 +312,45 @@ describe('TmPathPicker', () => {
     });
   });
 
+  describe('multilingual groups', () => {
+    for (const mode of ['columns', 'fields'] as const) {
+      it(`branches a group into every slot of the tenant's languages, the first included, in ${mode} mode`, async () => {
+        const { fixture, harness } = await picker(system({ languages: 2 }), (host) => {
+          host.mode.set(mode);
+          host.draggable.set(true);
+        });
+        await (await harness.getNode('Name')).expand();
+        await (await harness.getNode('CreatedBy')).expand();
+        await (await harness.getNode('CreatedBy.Name')).expand();
+        const keys = await harness.getKeys();
+        const at = keys.indexOf('Name');
+        expect(keys.slice(at, at + 3)).toEqual(['Name', 'Name1', 'Name2']);
+        expect(keys).toEqual(expect.arrayContaining(['CreatedBy.Name1', 'CreatedBy.Name2']));
+        expect(keys).not.toContain('Name3');
+        expect(await Promise.all(['Name', 'Name1', 'Name2'].map((key) => harness.getKind(key)))).toEqual(['text', 'value', 'value']);
+        expect(['Name', 'Name1', 'CreatedBy.Name2'].map((key) => dragText(fixture, key))).toEqual(['Name', 'Name1', 'CreatedBy.Name2']);
+      });
+
+      it(`keeps a group a leaf when the tenant has one language, in ${mode} mode`, async () => {
+        const { harness } = await picker(system({ languages: 1 }), (host) => host.mode.set(mode));
+        expect(await (await harness.getNode('Name')).isExpandable()).toBe(false);
+        expect(await harness.getKeys()).not.toContain('Name1');
+      });
+    }
+
+    it('finds a slot by its language, and its group stays muted above it', async () => {
+      const { harness } = await picker(system({ languages: 2 }));
+      await harness.search('Name2');
+      expect(await harness.getKeys()).toEqual(expect.arrayContaining(['Name', 'Name2']));
+      expect(await (await harness.getNode('Name')).isContext()).toBe(true);
+    });
+  });
+
   describe('column keys', () => {
-    it("branches a multilingual group into its twins, and keeps images and files as leaves", async () => {
+    it('keeps images and files as leaves', async () => {
       const { harness } = await picker(system({ languages: 3 }), (host) => host.mode.set('columns'));
-      await (await harness.getNode('Name')).expand();
-      expect(await harness.getKeys()).toEqual(expect.arrayContaining(['Name', 'Name1', 'Name2', 'Name3']));
       expect(await (await harness.getNode('Image')).isExpandable()).toBe(false);
       expect(await (await harness.getNode('Attachment')).isExpandable()).toBe(false);
-    });
-
-    it('keeps a group a leaf when the tenant has one language', async () => {
-      const { harness } = await picker(system({ languages: 1 }), (host) => host.mode.set('columns'));
-      expect(await (await harness.getNode('Name')).isExpandable()).toBe(false);
     });
   });
 
