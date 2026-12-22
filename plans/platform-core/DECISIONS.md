@@ -386,6 +386,39 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-597 — The naming change's five defaults are approved, and the GL test recording moves to its pack (Ahmad, 2026-12-21)
+
+- **Naming (PC-ML01).** Ahmad: "For the naming change, I agree with your defaults." So:
+  1. Permission criteria may not use the virtual logical field (`Name`), only the numbered slots.
+  2. The tenant's own name is numbered too, in the catalog, the tenant list and `/me`.
+  3. Report and dashboard labels become `label1`, `label2` and `label3`.
+  4. A raw report expression may group by the logical field, and the docs say what that means.
+  5. At a size limit, savings come first; then the agent stops and asks.
+  Stage 2 no longer waits for him, only for stage 1 and PC-FB44 to PC-FB46 to land.
+- **#112, option 2.** The GL recording moves to a new entry point, `@tellma/module-gl/testing`. `tmTestEntities` takes recordings through a generic option, with explicit replacement of conflicting fixtures and clear errors on unexpected duplicates. A pack owns its reusable fixtures, and a testing entry point is optional.
+- **Where it is built.** He asked for it now. It is PC-F302, done by PC-ML01's agent as a separate commit after stage 1, because stage 2 regenerates the same recording. One review and one CI run cover both. #112 stays open until it lands.
+
+## D-596 — Ahmad's answers on the question issues, and a six-hour window for the work they cause (2026-12-21)
+
+- **The rulings.** Ahmad answered every open question on GitHub issues #43, #58, #59, #65, #66 and #68 to #75. A read-only workflow checked each ruling against the code at 0ba9ad66 (156 entries). 29 are built as ruled, 43 need only a spec edit, and 84 need some code. Every spec and ARCHITECTURE.md edit owed is a register row under "From Ahmad's rulings of 2026-12-21".
+- **His instruction, verbatim:** "1. Any small to medium piece of work that can be picked up and completed in the next ~6 hours, pick it up now in batches. We will proceed to PC-HT03 after you finish complete those. 2. There is one foundational change for adopting `Name1, Name2, Name3` (from issue 72), this is a large change, but I still want to get it done now in `platform-core` before we merge to `main`, dedicate a slot for it. 3. Any work that will take longer than that, create a GitHub issue for it (if its current issue doesn't suffice). We will still update the specs, but we will fix the code later." Then: "I meant 6 hours altogether with the 4 agent cap rule."
+- **Picked for the window** (13:45 to 20:00 local, three slots beside the naming slot), by his "merge blocker", "fix before merge" and P0 marks:
+  - PC-FB44 (pc-1): PC-F291 (#72 item 10), PC-F292 (#72 item 7b), PC-F293 (#72 item 9).
+  - PC-FB45 (pc-2): PC-F294 (#71 item 1), PC-F295 (#71 item 18b), PC-F296 (#71 item 6), PC-F297 (#72 item 14).
+  - PC-FB46 (pc-3): PC-F298 (#71 item 8a with #72 item 8), PC-F299 (#71 item 8b), PC-F300 (#71 item 7).
+  - Each batch takes its items in order and drops any it cannot start by 15:50 or finish by 16:45. A dropped item becomes a GitHub issue.
+- **The naming change** is PC-ML01 (PC-F301, pc-4). Its first step is a behaviour-preserving refactor. The switch itself waits for that to land and for Ahmad's answers to the design's five questions; the design's defaults apply if none come.
+- **Later work:** 27 new issues, #116 to #142, plus #58, #59, #65, #66, #68 and #69, which already describe theirs. P0 security rulings left for later: #71 items 3, 9, 16 and 19 (#116, #117, #118, #120).
+- **Process, for this window only.** To fit six hours, no batch gets an impl dispatch, and one nightly dispatch covers the combined head once all three are integrated (instead of D-553's one per batch). Each batch still gets its own Review 1, fix round and green CI.
+- **The budget policy changes** (#70 item 1): D-414's 25% allowance ends, and so do D-031's self-service raises. Any raise needs a measured explanation, a review of savings, a note and Ahmad's explicit decision.
+- **Rulings that rest on something the code contradicts,** for Ahmad:
+  - #72 item 34 assumes bundle headroom; @tellma/core is at 57.48 of 57.5 KB.
+  - #71 item 23's sentence says links are disabled, but ordinary links open a new tab.
+  - #73 item 1 cites 0032 §7.1 (the tenant Settings tabs) and names My settings, whose own rule in §8.1 differs.
+  - #70's closing note puts the /details ceiling at 30 KB; it is 29.5.
+  - #70 item 8 calls the pivot test quarantined; PC-FB40 lifted that.
+  - #71 item 12: warm requests do stamp by reading; the review's probe bypassed the runner.
+
 ## D-595 — Triage of platform-core nightly 50795500573 on the drained head (2026-12-21)
 
 - **Result.** 12 of 13 jobs passed on head 13abb818, with every category-1 batch landed. The one Windows warm median printed was 772.9 ms, against the 1,000 ms bound.
