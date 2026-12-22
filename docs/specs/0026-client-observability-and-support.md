@@ -77,14 +77,24 @@ documentation comments, bodies and cancellation tokens are omitted.
 
 | Where | Holds | Loaded |
 |---|---|---|
-| `@tellma/core` primary, folders `observe/`, `requests/`, `context/`, `support/` | `TmTelemetry`, `TmErrorHandler`, `TmRequestLog`, `TmAppVersion`, `TmPageContexts`, `TmPageActions`, `provideTmPageScope`, `tmSerializePageContext`, `TmSupport`, `TM_HELP_ARTICLES` | eager; this spec's share ≤ 6 KB gzip |
-| `@tellma/core` primary, dynamic chunk | the load-metrics collector (§5.2) | at idle, after first render |
+| `@tellma/core` primary, folders `observe/`, `requests/`, `context/`, `support/` | `TmTelemetry`, `TmErrorHandler`, `TmRequestLog`, `TmAppVersion`, `TmPageContexts`, `TmPageActions`, `provideTmPageScope`, `TmSupport`, `TM_HELP_ARTICLES` | eager; this spec's share 5.25 KB gzip (spec 0024 §12) |
+| `@tellma/core` primary, dynamic chunks | the telemetry pipeline with error capture and redaction (§3, §4); the load-metrics collector (§5.2) | at idle, after first render |
+| `@tellma/core/page-snapshot` | `tmSerializePageContext` (§9.6) | lazy, by its callers |
 | `@tellma/core/support` | `TmSupportDialog`, `TmScreenCapture`, `TM_DISPLAY_MEDIA`, `tmBuildSupportDump`, `TmDiagnosticsPanel` (`tm-diagnostics`), `TmSupportDumpSummary`, `TmSupportRequestDetails` | on demand, worker group `on-demand` (spec 0024 §5.3); ≤ 25 KB gzip |
 | `@tellma/core-testing` | `TmFakeTelemetry` (records items, sends nothing), `tmFakeDisplayMedia()` (a canvas `captureStream`), `TmPageContextHarness` (reads the registry, invokes actions) | tests |
 | `@tellma/core-tools/eslint` | `tm/telemetry-names`: literal event names and action ids match §3.2 and §9.3 | lint |
-| `Tellma.Core.Abstractions.Api` | `ClientTelemetryBatch`, `ClientTelemetryItem`, `ClientTelemetryOptions`, `ClientTelemetryNames`, `SupportOptions`, `SupportTelemetryNames` | — |
-| `Tellma.Core.AspNetCore` | `POST /api/client-telemetry`; the three admin support routes | `MapTellma` (spec 0011 §5.1) |
-| `Tellma.Core` | `SupportRequest`, `SupportRequestService`, `SupportRequestAccessCriteria`, the `support-screenshot` transform, the `core.support.requested` type, resx `SupportRequests.*`, `Notification_core_support_requested`, `NotificationType_core_support_requested` and `NotificationCategory_support` | `CoreFeature` |
+| `Tellma.Core.Abstractions.Api` | `ClientTelemetryBatch`, `ClientTelemetryItem`, `ClientTelemetryOptions`, `ClientTelemetryNames` | — |
+| `Tellma.Core.Abstractions.Support` | `SupportRequest`, its submission and receipt, `SupportOptions`, `SupportTelemetryNames` | — |
+| `Tellma.Core.AspNetCore` | `POST /api/client-telemetry`; the four admin support routes | `MapTellma` (spec 0011 §5.1) |
+| `Tellma.Core` | `SupportRequestService`, `SupportRequestAccessCriteria`, the binding of `SupportOptions`, the `support-screenshot` transform, the `core.support.requested` type, resx `SupportRequests.*`, `Notification_core_support_requested`, `NotificationType_core_support_requested` and `NotificationCategory_support` | `CoreFeature` |
+
+**Before the pipeline loads.** `TmTelemetry` in the primary holds each call, at most 1,000, and
+replays them in order once the pipeline's chunk has loaded. The chunk loads at idle, so three things
+are lost:
+
+- `recent()` is empty until it loads;
+- nothing is sent from a tab hidden before then;
+- a chunk that fails to load drops the tab's calls.
 
 **Vocabulary**
 
@@ -138,10 +148,10 @@ declare class TmTelemetry {                                              // prim
   event(name: string, props?: TmTelemetryProps, options?: TmTelemetryOptions): void;
   timing(name: string, ms: number, props?: TmTelemetryProps, options?: TmTelemetryOptions): void; // ms becomes the property `ms`
   error(error: unknown, context?: Readonly<Record<string, string>>): void; // one error item (§4)
-  flush(): void;                                                         // send now: sign-out, tests
+  flush(): void;                                                         // send now, every tenant's batch: sign-out, tests (§3.3)
   readonly recent: Signal<readonly TmTelemetryItem[]>;                   // the last 100 items, sent or not
 }
-interface TmTelemetryOptions { readonly sampled?: boolean }                     // overrides §3.5's default
+interface TmTelemetryOptions { readonly sampled?: boolean; readonly traceId?: string } // sampled: overrides §3.5's default; traceId: the item's request
 interface TmTelemetryItem { readonly kind: 'event' | 'timing' | 'error'; readonly name: string;
   readonly at: number; readonly traceId?: string; readonly tenantId: number | null;
   readonly props: TmTelemetryProps } // at: epoch ms; tenantId: TmUrls.tenantId() when queued (§3.1)
@@ -192,6 +202,8 @@ interface TmTelemetryItem { readonly kind: 'event' | 'timing' | 'error'; readonl
    alive. Outside `pagehide`, a flush sends one batch, then the next 1 s later while items remain,
    so a regular flush adds at most 16 KB a second to the tab's 64 KiB keepalive budget.
 
+- **An explicit `flush()`** does not wait. It sends every tenant's batch at once, up to five, even
+  within a second of the last one.
 - **On `pagehide`,** a flush sends one batch at most. It shares the 64 KiB keepalive budget with
   spec 0025 §9.4's flush.
 - **Queue cap 200.** Overflow drops the oldest non-error item first. The next batch carries
@@ -236,12 +248,17 @@ interface TmErrorRecord {                            // the primary keeps the la
   readonly source: 'api' | 'render' | 'global';      // §4.1
   readonly errorClass: string; readonly fingerprint: string; // errorClass: 'TypeError', 'ChunkLoadError'; fingerprint: §4.2
   readonly kind?: TmApiErrorKind; readonly code?: string; readonly status?: number; readonly traceId?: string; // from a TmApiError
+  readonly tenantId: number | null;                  // the routed tenant at capture; null outside a tenant
   readonly routeTemplate: string; readonly stack: string; readonly message?: string; // stack and message redacted (§4.3)
   readonly at: number; readonly recentTraceIds: readonly string[]; // at: epoch ms; recentTraceIds: the last three (§3.1)
 }
 ```
 
 ### 4.1 Sources
+
+`source` holds one of this table's three values. A caller of `TmTelemetry.error` that wants to say
+where in its own code the error arose passes `where` in the context, such as
+`{ where: 'tm-session' }`.
 
 | `source` | How it arrives | Reported |
 |---|---|---|
@@ -262,7 +279,8 @@ interface TmErrorRecord {                            // the primary keeps the la
 ### 4.2 Deduplication
 
 - **Fingerprint:** `errorClass`, `@`, then the first same-origin frame as §4.3 reduces it. For
-  example: `TypeError@chunk-K3J7Q2M9.js:1:2345`.
+  example: `TypeError@chunk-K3J7Q2M9.js:1:2345`. A request error's is `TmApiError@<kind>.<code>`,
+  such as `TmApiError@server.internal-error`, since its stack says only where the call was made.
 - **Throttle.** Per tab, each fingerprint is sent at most once per 10 minutes. All error items
   together are capped at 30 per 10 minutes. Suppressed items count as
   `tm.telemetry.dropped { reason: 'throttled' }`.
@@ -324,10 +342,10 @@ or at `visibilitychange` to `hidden`. Launch timings belong to spec 0024.
 
 ### 5.3 Request outcomes
 
-- **`tm.api.requests`** (always sent) summarises each flush window. It emits one event per API
-  route (`centers/query`, `/bff/user`), for the 20 busiest routes. Each event carries counts by
-  outcome, the sum and maximum durations, the counts over 1 s and over 3 s, and the background
-  calls.
+- **`tm.api.requests`** (always sent) summarises each flush window. It emits one event per tenant
+  and API route (`centers/query`, `/bff/user`), since a batch carries one tenant (§3.3), for the 20
+  busiest. Each event carries counts by outcome, the sum and maximum durations, the counts over 1 s
+  and over 3 s, and the background calls.
 - **`tm.api.slow`** (always sent, at most 20 per tab per 10 minutes) is one event per slow request,
   with its `traceId`. A slow request still pending at `pagehide` reports `outcome: 'pending'`.
 - **Blob GETs** through `TM_BLOB_FETCHER` stay out of the summaries and the request log.
@@ -389,6 +407,7 @@ public sealed class ClientTelemetryOptions                         // section Te
 | `Version` | equals the version part of `Tellma-Client` | 400 `bad-request` |
 | `TabId` | matches `^[A-Za-z0-9_-]{8,40}$` | 400 `bad-request` |
 | `TenantId` | null or ≥ 1 | 400 `bad-request` |
+| `SentAt` | present | 400 `bad-request` |
 | `Items` | at most 100 | 400 `bad-request` |
 | `Kind` | `event`, `timing` or `error` | item dropped (`kind`) |
 | `Name` | §3.2's grammar; exactly `tm.error.captured` for errors | item dropped (`name`) |
@@ -455,7 +474,7 @@ declare class TmAppVersion {                       // primary
   readonly ui: string;                             // '1.4.0+3f9c2ab1e5d4…' = metadata.distribution.version
   readonly display: string;                        // '1.4.0': the session menu's About row
   readonly label: string;                          // '1.4.0 (3f9c2ab)' for the About dialog; '1.4.0' without a commit
-  readonly commit: string | null;                  // the 40 hex after '+'
+  readonly commit: string | null;                  // the 7 to 40 hex digits after '+'
   readonly platform: string;                       // metadata.distribution.platformVersion
   readonly features: readonly { readonly key: string; readonly version: string }[]; // metadata.features
   readonly server: Signal<string | null>;          // the last Tellma-Build seen (§8.1)
@@ -505,10 +524,11 @@ type TmRequestStart = Pick<TmRequestRecord, 'traceId' | 'route' | 'tenantId' | '
 interface TmRequestHandle {
   end(result: { outcome: Exclude<TmRequestOutcome, 'pending'>; status?: number; code?: string; serverBuild?: string }): void;
 }
+type TmDiagnosticsTrigger = 'shortcut' | 'button' | 'dialog';   // default 'button'; the copy event's `via` (Appendix A.1)
 declare class TmRequestLog {                                    // primary
   readonly recent: Signal<readonly TmRequestRecord[]>;          // newest first, ring of 100
   diagnosticsText(count?: number): string;                      // §8.3; default 10 requests; synchronous
-  copy(): void;                                                 // clipboard.writeText(diagnosticsText()) inside the gesture
+  copy(trigger?: TmDiagnosticsTrigger): void;                   // clipboard.writeText(diagnosticsText()) inside the gesture
   begin(start: TmRequestStart): TmRequestHandle;                // TmApi only
 }
 ```
@@ -558,7 +578,8 @@ Page /:t/centers/:id (details) · status ready · 1 error on screen
 ### 8.4 The Diagnostics panel (`tm-diagnostics`)
 
 The About dialog's Diagnostics tab (spec 0027 §11.1) renders `tm-diagnostics` from `/support`. It
-is `@defer`red until the tab is selected.
+is imported when the tab is first selected. A load that fails shows the offline line below, and the
+next selection of the tab tries again, as the dialog's other lazy parts do.
 
 - **Header:** the UI version with Copy, the server version, tenant, tab, online, leader and hub
   status, and the worker's version (`TmUpdates.version`, spec 0024 §5.5).
@@ -567,12 +588,14 @@ is `@defer`red until the tab is selected.
 - **Grid behaviour.** The grid is one tab stop with arrow keys. Enter or a click copies the row's
   line (row activation, spec 0010 §C.1). Reference is a `tm-reference` chip (spec 0023 §3.3). A
   pending row's duration ticks each second.
-- **Narrow screens.** Below `md`, Time and Outcome fold into the Duration cell's second line.
-  Below `sm`, the dialog is full screen (spec 0010 §D.2).
+- **Narrow panel.** When the panel is too narrow for all five columns, Time and Outcome fold into the
+  Duration cell's second line. The panel's own width decides, not the viewport's, since the dialog
+  is narrower than the screen. Below `sm`, the dialog is full screen (spec 0010 §D.2).
 - **Buttons:** Copy diagnostics, Download diagnostic file (§10.4) and Report a problem (§12.2).
 - **Offline.** When the `/support` chunk cannot load offline, the tab shows "Diagnostics aren't
   available offline. Press {keys} to copy them." `tm-kbd` renders the keys. This text ships in the
-  primary, since the chunk that holds the panel did not load.
+  support host's own small chunk, which preloads at idle, since the chunk that holds the panel did
+  not load.
 
 ## 9. Page context and page actions — the assistant seam
 
@@ -642,18 +665,26 @@ declare function provideTmPageScope(): Provider[];
 ```
 
 - **Who registers:**
-  - the route host gives every page a scope, and registers a context of the declaration's `kind`,
-    `custom` by default, on `tmPage` routes (spec 0024 §4.4);
+  - the route host gives every page a scope, and registers a default context on every page route, of
+    the declaration's `kind` on a `tmPage` route, `custom` by default (spec 0024 §4.4);
   - framework hosts register their own kind (§9.3);
   - the shared error dialogs register an overlay with their `TmContextError` (spec 0024 §11);
   - a layout never registers.
 - **One routed context per scope.** A second non-overlay `register` in a scope replaces the first.
   It keeps the replaced context's own actions, after its own. So a `page` hatch that publishes its
-  own kind keeps the host's actions (spec 0031 §3.7).
+  own kind keeps the host's actions (spec 0031 §3.7). A host that registers again replaces its own
+  previous context where it stands, so a context registered later in the scope, such as a hatch's,
+  stays current.
 - **Order.** Overlays never replace each other and are ordered by registration. `current` is the
   newest live non-overlay context.
-- **Lifetime.** A destroyed scope or `DestroyRef` removes its context at once. Hosts register in
-  their constructors (see `chromeMs`, §5.1). Signals are read lazily, so registering costs nothing.
+- **Lifetime.** A destroyed scope or `DestroyRef` removes its context at once. A host registers in
+  its constructor or in an effect of its first change detection (see `chromeMs`, §5.1). Signals are
+  read lazily, so registering costs nothing.
+- **A minimal context first.** The details host registers a minimal context (kind, entity, route
+  template, title, status and state) in its first change detection. The full context, with the form,
+  the grid and the error details, replaces it where it stands. Its code loads alongside the first
+  read. When that load is late or fails, the minimal context stands, so the page's identity and its
+  visit telemetry never depend on it.
 
 ### 9.3 What each page kind publishes
 
@@ -690,7 +721,7 @@ interface TmPageAction {
   readonly group: 'primary' | 'menu'; readonly order?: number; // group: toolbar, or the Actions menu and overflow; order: default 100
   readonly enabled: Signal<boolean>; readonly destructive: boolean; // enabled includes permissions (spec 0029 §7)
   readonly disabledReason: Signal<string | null>;   // localized; set while a permission or a record rule disables it
-  readonly confirm?: { readonly titleKey: string; readonly messageKey: string; readonly args?: Signal<TmJsonObject> }; // required when destructive
+  readonly confirm?: { readonly titleKey: string; readonly messageKey: string; readonly args?: Signal<TmJsonObject> | ((args: TmJson) => TmJsonObject) }; // required when destructive; args: a signal, or a function of the invocation's arguments
   readonly shortcut?: TmKeys; readonly params?: TmJsonSchema; // shortcut: live while its context is top; params: the arguments' schema
   invoke(args: TmJson, origin: TmActionOrigin): Promise<TmActionResult>;
 }
@@ -738,10 +769,12 @@ hold in one place. Views call `invoke(action.id, {}, 'user')`, never `action.inv
 2. `enabled()` false → `refused: disabled`, with `disabledReason()` as `message`. Permissions are
    already part of `enabled`. For a `user` or `shortcut` origin, a set reason is also announced
    politely.
-3. Already in `running` → `refused: busy`, so nothing is submitted twice.
+3. Already in `running`, or a destructive confirmation is open → `refused: busy`, so nothing is
+   submitted twice.
 4. `destructive` → spec 0023's `TmConfirm` with the `confirm` keys and a danger choice. This holds
    for every origin, the assistant included. Declined → `cancelled`. A destructive action without
-   `confirm` throws in development.
+   `confirm` throws in development. After the answer, the dispatcher looks the action up again by
+   its id in the context that offered it, and steps 1 and 2 apply to what it finds.
 5. Add the id to `running`, `await action.invoke(args, origin)`, then remove it. A throw becomes
    `failed`; the action still presents its own `TmApiError` through `TmErrorPresenter`. A write
    whose warnings the user declines (spec 0031 §9.3) returns `cancelled`.
@@ -750,10 +783,12 @@ hold in one place. Views call `invoke(action.id, {}, 'user')`, never `action.inv
 ### 9.6 Snapshots
 
 `tmSerializePageContext(context, { includeData })` reads every signal once and returns plain JSON.
-It is the one serialisation that the dump and the future assistant share.
+It is the one serialisation that the dump and the future assistant share. It ships in
+`@tellma/core/page-snapshot`, which its callers load.
 
 ```ts
-declare function tmSerializePageContext(context: TmPageContext, options: { includeData: boolean }): TmPageContextSnapshot;
+declare function tmSerializePageContext(context: TmPageContext,
+  options: { includeData: boolean; injector?: Injector }): TmPageContextSnapshot; // injector: for a call outside an injection context
 interface TmPageContextSnapshot {
   readonly kind: TmPageKind; readonly routeTemplate: string; readonly overlay: boolean; readonly entity?: string;
   readonly title: string; readonly helpKey?: string; readonly status: 'loading' | 'ready' | 'error'; readonly state: TmJson;
@@ -828,6 +863,9 @@ interface TmSupportDump {
 - **Contributed sections.** Other specs add a block through `TmSupport.registerDumpSection(name,
   read, destroyRef?)` (§12.1). Spec 0025 adds its `state` block (spec 0025 §15), and spec 0028 its
   attention block.
+- **One tenant's records.** A dump built on a tenant route keeps only the records of that tenant and
+  those that name no tenant: requests, telemetry, errors, and the draft and page-state keys of the
+  state section, whose reader takes the routed tenant. A dump built on a tenantless page keeps all.
 - **`name`** matches `^[a-z][a-z0-9-]{0,31}$` and is unique; a duplicate throws in development.
 - **`read`** runs synchronously while the dump is built. It returns names, tags, counts and states,
   never page data.
@@ -920,7 +958,9 @@ declare const TM_DISPLAY_MEDIA: InjectionToken<(options: DisplayMediaStreamOptio
    Each hint applies only where the browser recognises it.
 3. **Granted:** a muted, off-screen `<video>` plays the stream. After two video frames
    (`requestVideoFrameCallback`, else two `requestAnimationFrame`s after `loadeddata`), the frame
-   is drawn to a canvas of `videoWidth × videoHeight`. Every track stops, and `toBlob` makes a PNG.
+   is drawn to a canvas of `videoWidth × videoHeight`. A still surface may send only one frame, so
+   the first is taken when no second arrives within 250 ms. Every track stops, and `toBlob` makes a
+   PNG.
 4. The dialog leaves `capturing` and shows the preview.
 
 - **Declined** (`NotAllowedError`): the dialog returns as it was.
@@ -944,7 +984,8 @@ declare const TM_DISPLAY_MEDIA: InjectionToken<(options: DisplayMediaStreamOptio
   with the hint "Use your device's screenshot keys to capture the whole screen."
 - **The preview** adds "Check the screenshot. It may show other windows." when the surface is
   `window` or `monitor`, and offers Download (`<slug>-screenshot-<yyyyMMdd-HHmmss>.<ext>`, `<ext>`
-  being `png`, `jpg` or `webp` by the image's type).
+  being `png`, `jpg` or `webp` by the image's type). A track that reports no `displaySurface` counts
+  as `monitor`, so the note shows.
 
 ## 12. Support requests
 
@@ -1039,8 +1080,9 @@ On a failure, Try again re-sends only the failed step, except that a `submit` re
 `screenshotId` re-uploads the screenshot first. A staged screenshot stays attachable for 24 h
 (`StagingTtl`, spec 0017 §1.3).
 
-**Example —** the submission and its answer. `traceIds` lists the trace ids of the dump's errors
-and slow requests first, then those of the newest requests, at most 20.
+**Example —** the submission and its answer. `traceIds` holds at most 20 ids in this order: the
+reported error's, those of the dump's errors, those of slow and failed requests, then those of the
+newest requests.
 
 ```json
 { "message": "Saving a center hangs for a minute, then fails.", "uiVersion": "1.4.0+3f9c2ab1e5d4…",
@@ -1053,15 +1095,15 @@ and slow requests first, then those of the newest requests, at most 20.
 ### 12.3 Server contract
 
 ```csharp
-// Tellma.Core — table core.SupportRequests; resource core.SupportRequest (spec 0014 §2)
-// [Stack(Operations = Query | Details | Delete | Enlist, DefaultOrderBy = "Id desc")]
+// Tellma.Core.Abstractions.Support — table core.SupportRequests; resource core.SupportRequest (spec 0014 §2)
+// [Stack(Operations = Query | Details | Delete | Enlist, DefaultOrderBy = "CreatedAt desc, Id desc")]; indexed on (CreatedAt, Id)
 [ApiResource(Segment = "support-requests", Mcp = McpExposure.Hidden)]        // dumps and screenshots can hold other users' page data
 [DefaultSelect("Id,Message,UiVersion,ServerVersion,RouteTemplate,ScreenshotId,IncludesPageData,ExpiresAt,CreatedAt,CreatedById")]
 public sealed class SupportRequest : TopLevelEntity                            // Id and the four audit columns
 {
     [MaxLength(2000), Searchable] public string? Message { get; set; }
-    [MaxLength(64)] public string UiVersion { get; set; } = "";
-    [MaxLength(64)] public string ServerVersion { get; set; } = "";           // DistributionVersion at submit
+    [MaxLength(128)] public string UiVersion { get; set; } = "";
+    [MaxLength(128)] public string ServerVersion { get; set; } = "";          // DistributionVersion at submit
     [MaxLength(256)] public string? RouteTemplate { get; set; }
     [MaxLength(2048)] public string? PageUrl { get; set; }                    // the path; its query only when IncludesPageData
     [MaxLength(700)] public string? TraceIds { get; set; }                    // comma-separated, at most 20
@@ -1082,7 +1124,7 @@ public sealed class SupportRequestService : EntityService<SupportRequest>, IEnli
 public sealed class SupportRequestAccessCriteria : IAccessCriteriaProvider; // core.SupportRequest; CreatedById = me() for Read, reason self
 public sealed class SupportOptions { public bool Enabled { get; set; } [Range(1, 365)] public int RetentionDays { get; set; } = 30;
     [Range(1, 1000)] public int MaxRequestsPerUserPerDay { get; set; } = 20; }  // Tellma:Support (spec 0011 §8); Enabled defaults to false
-public static class SupportTelemetryNames                                 // Tellma.Core.Abstractions.Api
+public static class SupportTelemetryNames                                 // Tellma.Core.Abstractions.Support
 {
     public const string MeterName = "Tellma.Core";
     public const string Requests = "tellma.support.requests";             // counter, {request}; screenshot, page_data ∈ true | false
@@ -1106,7 +1148,7 @@ public static class SupportTelemetryNames                                 // Tel
   `IAdministratorDirectory.GetAdministratorIdsAsync()` (spec 0014 §10), drops the sender, and keeps
   the recipients in the service's scoped state; `AdministratorsNotified` is computed from them. The
   service's `ValidateAsync` adds two loads to the enlisted save's validation round (spec 0015 §7.2):
-  `ByIds<User, int>` over the sender (`Id,Name,Name2,Name3`), and the daily limit's `Count` of the
+  `ByIds<User, int>` over the sender (`Id,Name1,Name2,Name3`), and the daily limit's `Count` of the
   caller's requests since midnight in the tenant zone (spec 0016 §6.4). Its `ContributeAsync` hook
   raises `core.support.requested` (below) on the persist context (`context.Notify`, spec 0015
   §13.1), one request addressed to every recipient, so the rows commit with the request and
@@ -1163,14 +1205,19 @@ The notification type, declared by `CoreFeature` (spec 0021 §2.3):
 ### 12.5 The Support requests page (`/{t}/support-requests`)
 
 The page is a stock search and details page on the CRUD frameworks, declared in the implicit
-`core` feature (spec 0024 §2.3):
+`core` feature (spec 0024 §2.3) in two parts (spec 0029 §3). The eager part holds the launcher place
+and the lazy layout; the lazy part loads with the entity metadata:
 
 ```ts
-export const supportRequests = tmEntity('core.SupportRequest', {
+export const tmSupportRequests = tmEntity('core.SupportRequest', {            // eager
   section: 'administration', order: 100, icon: 'life-buoy',
   visibleWhen: ({ distribution }) => distribution.support.enabled,
-  columns: ['Id', 'CreatedAt', 'CreatedBy', 'Message', 'RouteTemplate', 'Screenshot'],
   details: () => import('@tellma/core/support').then(m => m.TmSupportRequestDetails),
+  lazy: () => parts().then(p => p.tmSupportRequestsPart),                     // spec 0032 §3's module of stock parts
+});
+export const tmSupportRequestsPart = tmEntity('core.SupportRequest', {        // lazy
+  columns: ['Id', 'CreatedAt', 'CreatedBy', 'Message', 'RouteTemplate', 'Screenshot'],
+  actions: [{ name: 'submit' }],                                              // the support dialog's own call; no page offers it
 });
 ```
 
@@ -1199,30 +1246,35 @@ export const supportRequests = tmEntity('core.SupportRequest', {
 
 ### 12.7 The admin surface for the provider's support team
 
-Three read routes join spec 0011 §5.9's admin surface:
+Four read routes join spec 0011 §5.9's admin surface:
 
 ```csharp
 // Tellma.Core.AspNetCore — under /api/admin/v1, policy Tellma.ControlPlane, mapped with the admin surface
 //   GET /api/admin/v1/tenants/{id}/support-requests?before={requestId}&take={1..100}  → AdminSupportRequest[], newest first
+//   GET /api/admin/v1/tenants/{id}/support-requests/{requestId}                      → one AdminSupportRequest
 //   GET /api/admin/v1/tenants/{id}/support-requests/{requestId}/dump                 → the dump, as a JSON attachment
 //   GET /api/admin/v1/tenants/{id}/support-requests/{requestId}/screenshot           → the screenshot, as an attachment
-public sealed record AdminSupportRequest(int Id, DateTimeOffset CreatedAt, string CreatedByName, string CreatedByEmail,
+public sealed record AdminSupportRequest(int Id, DateTimeOffset CreatedAt, string CreatedByName, string? CreatedByEmail,
     string? Message, string UiVersion, string ServerVersion, string? RouteTemplate, string? PageUrl,
     IReadOnlyList<string> TraceIds, string? UserAgent, bool IncludesPageData, bool HasScreenshot, long DumpBytes,
     DateTimeOffset ExpiresAt);                    // HasScreenshot: ScreenshotId is set; DumpBytes: DATALENGTH(DumpJson)
 ```
 
 - **Reads** open a tenant scope as the system user with `allowNonActive: true` (spec 0011 §4.4), so
-  a `Frozen` tenant's requests stay readable. The list is one read statement. The dump route uses
+  a `Frozen` tenant's requests stay readable. The list is one read statement, and so is the read of
+  one request by its number. Both answer with `no-store`. The dump route uses
   the details read (spec 0015 §5.3); the screenshot route reads the row's `ScreenshotId` the same
   way and resolves it with spec 0017's `ResolveAsync`, whose `Read` check the system user passes
   unrestricted (`UserAccess.System`, spec 0014 §5.1). A `Suspended` tenant is 403
   `tenant-suspended`. A `Retired` or unknown tenant, an unknown request, or a request without a
   screenshot on the screenshot route is 404 `not-found`.
 - **Audit.** Every call logs `SupportRequestRead(TenantId, RequestIds, ClientId)` at Information.
-- **Paging is by key,** with no paging record: `Id < before` (all when absent), `take` 50 by
-  default. For "request 1042, tenant 17", support reads `?before=1043&take=1`, then the dump and
-  the screenshot.
+- **One request by number.** For "request 1042, tenant 17", support reads
+  `GET /api/admin/v1/tenants/17/support-requests/1042`, then the dump and the screenshot.
+- **Paging is by key,** with no paging record, in the stack's default order: `CreatedAt desc, Id
+  desc`. `before` names a request the tenant holds, the last of the previous page, and the page
+  starts after it; a request the tenant does not hold is 404 `not-found`. `take` is 50 by default.
+  The cursor is for browsing only.
 
 ### 12.8 Retention
 
@@ -1236,14 +1288,14 @@ Every suite runs on each PR, except the manual capture check, which runs per rel
 
 | Suite | Tier | Pins |
 |---|---|---|
-| `TmTelemetry` | unit, PR | the envelope; the guard (development throw, production drop and count); flush triggers on a fake clock; 16 KB and 100-item batches; one batch on `pagehide`; the 200 cap and its overflow order; offline and session holds; sampling at rates 0 and 1 |
+| `TmTelemetry` | unit, PR | the envelope; the guard (development throw, production drop and count); flush triggers on a fake clock; 16 KB and 100-item batches; one batch on `pagehide`; an explicit `flush()` sending every tenant's batch at once; calls held before the pipeline loads replayed in order, and dropped when its chunk fails; the 200 cap and its overflow order; offline and session holds; sampling at rates 0 and 1 |
 | Redaction, `TmErrorHandler` | unit, PR | §4.3's table plus e-mail, URL, Arabic and digit vectors; stack reduction; each source and filter; fingerprint stability; once per fingerprint per 10 minutes; the 30-item ceiling |
 | Measurements, `TmRequestLog`, `TmAppVersion` | unit in browser mode, PR | visit boundaries on navigation and `pagehide`; the `chromeMs` and `ms` stamps; absent metrics stay absent; summaries per window; slow at 3 s while pending; the ring of 100; `diagnosticsText` goldens in `en`, `ar` and tenantless; `compare` vectors (newer, older, pre-release, another commit, the same build) and `serverNewer` |
 | Registry and dispatcher | unit and harness, PR | scope resolution (page, overlay, root); replacement with actions carried over; merged order; dispatcher steps 1–6 for each origin, a refused action carrying its `disabledReason`; shortcuts live only while `top`; snapshots with and without page data, masks included |
-| Dump | unit, PR | §10.1's contents; a section over its cap and a throwing reader; the four truncation steps in order; nothing of the "never" list with seeded storage and cookies; `page.url` per §10.2 |
-| Capture, support dialog | harness, PR | `TM_DISPLAY_MEDIA` fakes (granted, declined, no frame in 3 s, oversize needing two halvings); the dialog hidden during capture; the file fallback and its extension in the upload's file name; every state of §12.2, and a `ReadOnly` tenant opening in Download only with its reason, from the 5xx dialog's Report this problem too; the page-data box ticked on every open; the page-data notice after step 1 and after step 3, then the box unticked and disabled and the unticked warning, and the submitted dump and its `includesPageData` matching it; a send with and without a screenshot; a retry of only the failed step, and a re-upload when `submit` refuses the screenshot; the warning per `providerAccess` and the box; the Sent text per `administratorsNotified` and `providerAccess`; the other-windows note |
+| Dump | unit, PR | §10.1's contents; on a tenant route, that tenant's records alone with those that name none; a section over its cap and a throwing reader; the four truncation steps in order; nothing of the "never" list with seeded storage and cookies; `page.url` per §10.2 |
+| Capture, support dialog | harness, PR | `TM_DISPLAY_MEDIA` fakes (granted, declined, one frame only, no frame in 3 s, no `displaySurface`, oversize needing two halvings); the dialog hidden during capture; the file fallback and its extension in the upload's file name; every state of §12.2, and a `ReadOnly` tenant opening in Download only with its reason, from the 5xx dialog's Report this problem too; the page-data box ticked on every open; the page-data notice after step 1 and after step 3, then the box unticked and disabled and the unticked warning, and the submitted dump and its `includesPageData` matching it; a send with and without a screenshot; a retry of only the failed step, and a re-upload when `submit` refuses the screenshot; the warning per `providerAccess` and the box; the Sent text per `administratorsNotified` and `providerAccess`; the other-windows note |
 | C# relay | integration, PR | §6.2 row by row; 204 with dropped items; 429 from the rate policy; skew correction; no session renewal; an in-memory exporter sees custom events named by `microsoft.custom_event.name`, Warning traces, the item's trace id on the record and no exported span; counter tags only from the closed sets |
-| C# support | integration on real SQL, PR | `submit`'s codes; the dump stored as sent; `UserAgent` and `PageUrl` cut to length; the screenshot attach and a submit without one; the daily limit; 403 `tenant-read-only` for `submit` and the upload on a `ReadOnly` tenant, and 403 `tenant-frozen` on a `Frozen` one; the self-scope; a details `get` carries `DumpJson` and a query cannot select it; `core.support.requested` to every administrator but the sender, one request whose `actorName` is a `LocalizedText`, none when the sender is the only one, and `administratorsNotified` each way; a delete, by an administrator or by retention, withdraws it; `tellma.support.requests` once per committed submit with both tags, and `SupportRequestSubmitted`; a rolled-back submit notifies, counts and logs nothing; all three admin routes on an `Active`, a `ReadOnly` and a `Frozen` tenant, the screenshot route's 404, and `SupportRequestRead`; retention deletes rows and releases screenshots |
+| C# support | integration on real SQL, PR | `submit`'s codes; the dump stored as sent; `UserAgent` and `PageUrl` cut to length; the screenshot attach and a submit without one; the daily limit; 403 `tenant-read-only` for `submit` and the upload on a `ReadOnly` tenant, and 403 `tenant-frozen` on a `Frozen` one; the self-scope; a details `get` carries `DumpJson` and a query cannot select it; `core.support.requested` to every administrator but the sender, one request whose `actorName` is a `LocalizedText`, none when the sender is the only one, and `administratorsNotified` each way; a delete, by an administrator or by retention, withdraws it; `tellma.support.requests` once per committed submit with both tags, and `SupportRequestSubmitted`; a rolled-back submit notifies, counts and logs nothing; all four admin routes on an `Active`, a `ReadOnly` and a `Frozen` tenant, the list's order and its cursor, an unknown request's 404 on each route that names one, the screenshot route's 404, and `SupportRequestRead`; retention deletes rows and releases screenshots |
 | Playwright on Acme | e2e, PR | the shortcut copies diagnostics (clipboard read in Chromium); a 5xx → Report this problem → fake capture → Send → the Support requests page shows the request and its screenshot, and an administrator's bell shows the notification; the `pagehide` flush reaches the relay; offline hold, then flush; telemetry disabled sends nothing; the dialog and panel at 390, 768, 992 and 1440 px in `en` and `ar` |
 | Manual | per release | real capture on Chrome, Edge, Firefox and Safari desktop, recorded |
 
@@ -1339,7 +1391,7 @@ Every item also carries `route` and `pageKind` (§3.1); sampled items carry `sam
 
 | Name | Kind | Sampled | Emitted | Properties |
 |---|---|---|---|---|
-| `tm.error.captured` | error | no | §4 | `source`, `errorClass`, `fingerprint`, `kind`, `code`, `status`, `message`, `stack`, `recentTraceIds`; the item's `traceId` |
+| `tm.error.captured` | error | no | §4 | `source`, `where`, `errorClass`, `fingerprint`, `kind`, `code`, `status`, `message`, `stack`, `recentTraceIds`; the item's `traceId` |
 | `tm.page.visit` | timing | yes | §5.1 | `ms`, `chromeMs`, `visitS`, `entry`, `outcome` |
 | `tm.vitals.load` | event | yes | §5.2 | `ttfbMs`, `fcpMs`, `lcpMs`, `navigationType` (`navigate`, `reload`, `back_forward`, `prerender`), `controlled` |
 | `tm.api.requests` | event | no | §5.3 | `api`, `count`, `ok`, `failed`, `cancelled`, `network`, `sumMs`, `maxMs`, `over1s`, `over3s`, `background` |
