@@ -1370,15 +1370,15 @@ export interface TmSettingFieldHarnessFilters extends BaseHarnessFilters {
 // @public
 export class TmSettingsPageHarness extends ComponentHarness {
     getCardTitles(): Promise<string[]>;
+    getCurrentSection(): Promise<string | null>;
     getDetailsPage(): Promise<TmDetailsPageHarness | null>;
     getField(key: string): Promise<TmSettingFieldHarness | null>;
-    getFirstTabLink(): Promise<TestElement | null>;
-    getSelectedTab(): Promise<string | null>;
-    getTabs(): Promise<string[]>;
+    getFirstSectionLink(): Promise<TestElement | null>;
+    getSections(): Promise<string[]>;
     getUnknownMessage(): Promise<string | null>;
     static hostSelector: string;
     isForbidden(): Promise<boolean>;
-    selectTab(label: string): Promise<void>;
+    openSection(name: string): Promise<void>;
 }
 
 // @public

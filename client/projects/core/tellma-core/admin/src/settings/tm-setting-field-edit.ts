@@ -76,7 +76,7 @@ import { tmSettingLinesText, tmSettingParseJson, tmSettingParseLines } from './t
       }
       @case ('text') {
         @if (node) {
-          <input tmInput [formField]="$any(node)" [attr.aria-label]="label()" />
+          <input tmInput class="tm-input--boxed" [formField]="$any(node)" [attr.aria-label]="label()" />
         }
       }
       @case ('enum') {
@@ -101,7 +101,7 @@ import { tmSettingLinesText, tmSettingParseJson, tmSettingParseLines } from './t
         <!-- A list: one value per line, the text kept as typed while a line does not read. -->
         <textarea
           tmInput
-          class="tm-setting-field-edit__mono"
+          class="tm-input--boxed tm-setting-field-edit__mono"
           rows="6"
           dir="ltr"
           [attr.aria-label]="label()"
@@ -114,7 +114,7 @@ import { tmSettingLinesText, tmSettingParseJson, tmSettingParseLines } from './t
         <!-- JSON: the text kept as typed while it does not parse. -->
         <textarea
           tmInput
-          class="tm-setting-field-edit__mono"
+          class="tm-input--boxed tm-setting-field-edit__mono"
           rows="6"
           dir="ltr"
           [attr.aria-label]="label()"
@@ -141,7 +141,7 @@ import { tmSettingLinesText, tmSettingParseJson, tmSettingParseLines } from './t
               <!-- Not stored, or being replaced: an empty password input. -->
               <input
                 tmInput
-                class="tm-setting-field-edit__secret-input"
+                class="tm-input--boxed tm-setting-field-edit__secret-input"
                 type="password"
                 autocomplete="new-password"
                 [attr.aria-label]="label()"

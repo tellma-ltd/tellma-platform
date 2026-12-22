@@ -49,6 +49,62 @@
   outline: none;
 }
 
+/* An input that draws the field's box itself, for one inside a control that
+   stands for several (a labelled group), whose form field therefore draws no
+   box around it. The sizes are the enclosing field's, when there is one. */
+.tm-input--boxed {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: var(--tm-field-block-size, var(--field-height));
+  padding-block: 0;
+  padding-inline: var(--tm-field-padding-x, var(--field-padding-x));
+  border: var(--border-width) solid var(--field-border);
+  border-radius: var(--field-radius);
+  background: var(--field-bg);
+  line-height: var(--leading-snug);
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+textarea.tm-input--boxed {
+  display: block;
+  block-size: auto;
+  padding-block: var(--field-padding-y);
+}
+
+.tm-input--boxed:hover {
+  border-color: var(--field-border-hover);
+}
+
+.tm-input--boxed[aria-invalid='true'] {
+  border-color: var(--field-border-invalid);
+}
+
+/* The field box's own focus treatment: its border and glow, over a transparent
+   outline that forced colors repaint. */
+.tm-input--boxed:focus {
+  border-color: var(--field-border-focus);
+  outline: var(--focus-ring-width) solid transparent;
+  outline-offset: var(--focus-ring-offset);
+  box-shadow: 0 0 0 var(--focus-ring-halo-width) var(--field-focus-halo);
+}
+
+.tm-input--boxed[aria-invalid='true']:focus {
+  border-color: var(--field-border-invalid);
+  box-shadow: 0 0 0 var(--focus-ring-halo-width) var(--error-bg);
+}
+
+.tm-input--boxed:disabled {
+  background: var(--field-bg-disabled);
+}
+
+.tm-input--boxed:read-only:not(:disabled) {
+  border-color: var(--border-subtle);
+  background: var(--field-bg-filled);
+}
+
 /* Textarea host: height comes from the authored rows and the size-stability
    rule pins it — a user-draggable resize handle would shift the layout
    below. An ordinary class rule, so a consumer stylesheet can re-enable

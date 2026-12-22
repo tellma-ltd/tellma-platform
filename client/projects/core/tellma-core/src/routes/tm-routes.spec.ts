@@ -87,7 +87,7 @@ describe('the route table', () => {
       return counter;
     }
 
-    it('keeps a settings tab change in place, with no check', async () => {
+    it('keeps a settings section change in place, with no check', async () => {
       await rig.router.navigateByUrl('/17/settings/general');
       const checks = refuseLeaving();
       expect(await rig.router.navigateByUrl('/17/settings/invoicing')).toBe(true);

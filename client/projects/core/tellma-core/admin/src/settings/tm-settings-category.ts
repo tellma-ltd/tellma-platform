@@ -10,7 +10,7 @@ import { TmSettingField } from './tm-setting-field';
 import { ɵTmSettingsPageState } from './tm-settings-context';
 import { tmSettingGroups } from './tm-settings-keys';
 
-// A settings tab's generic body (spec 0032 §7.5): one card per group of
+// A settings category's generic body (spec 0032 §7.5): one card per group of
 // the category's keys, the keys without a group in the untitled first one,
 // and a field per key in registry order. A group's title is its string key,
 // else its name's last segment humanized.
@@ -35,7 +35,7 @@ import { tmSettingGroups } from './tm-settings-keys';
     :host {
       display: flex;
       flex-direction: column;
-      gap: var(--space-4);
+      gap: 10px;
     }
   `,
   template: `

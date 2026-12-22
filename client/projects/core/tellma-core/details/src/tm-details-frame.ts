@@ -177,7 +177,8 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
         @defer (on immediate) {
           <tm-details-actions [width]="width()" />
         } @placeholder {
-          @if (mode() === 'view' && !compact()) {
+          <!-- A settings page has record actions only when it registers its own, so no place is held for the menu. -->
+          @if (mode() === 'view' && !compact() && !settings()) {
             @if (lg()) {
               @for (action of promoted(); track action.name) {
                 <button tmButton class="tm-details__promoted" type="button" disabled [attr.aria-label]="action.label()">
@@ -195,7 +196,7 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
         } @error {
           <!-- Their code could not load (offline, or a deploy replaced it): below lg New stays on the toolbar, since
                the menu that holds it there cannot open, and the trigger says why it is disabled. -->
-          @if (mode() === 'view' && !compact()) {
+          @if (mode() === 'view' && !compact() && !settings()) {
             @if (creates() && !lg()) {
               <ng-container [ngTemplateOutlet]="createButton" />
             }
@@ -546,6 +547,9 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       --tm-details-strip-size: 36px;
 
       container: tm-details-band / size;
+      /* The containing block of what the content hides from sight, such as a field's error region: without it those
+         boxes escape the band's scrolling and lengthen the document, which then scrolls to an empty area. */
+      position: relative;
       display: flex;
       flex: 1 1 auto;
       flex-direction: column;
@@ -766,7 +770,7 @@ export class TmDetailsFrame implements OnInit {
    * frame holds until the record's actions load.
    */
   protected readonly promoted = computed(() => {
-    if (this.controller.source().kind !== 'details') {
+    if (this.settings()) {
       return [];
     }
     const { declaration, actions } = this.controller.descriptor();
@@ -824,6 +828,9 @@ export class TmDetailsFrame implements OnInit {
     return { label: this.#entities.label(source.entity, true), url };
   });
 
+  /** Whether the page shows settings rather than a record of a list, such as My settings' Profile. */
+  protected readonly settings = computed(() => this.controller.source().kind === 'settings');
+
   /**
    * The Active or Inactive badge's state, on an activatable entity outside
    * create mode: `loading` holds its box while the record loads. The compact
@@ -832,7 +839,8 @@ export class TmDetailsFrame implements OnInit {
   protected readonly activity = computed<'active' | 'inactive' | 'loading' | null>(() => {
     const descriptor = this.controller.descriptor();
     const record = this.controller.record();
-    if (!descriptor.capabilities.has('activatable') || record?.mode() === 'create' || this.controller.status() === 'error') {
+    // A settings page shows one's own or the tenant's settings, which nobody deactivates there.
+    if (this.settings() || !descriptor.capabilities.has('activatable') || record?.mode() === 'create' || this.controller.status() === 'error') {
       return null;
     }
     const entity = record?.entity();

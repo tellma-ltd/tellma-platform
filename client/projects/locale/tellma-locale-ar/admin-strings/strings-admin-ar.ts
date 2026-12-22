@@ -298,6 +298,7 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
     settingsPage: {
       unknown: 'فئة الإعدادات هذه غير موجودة أو لا يمكنك رؤيتها.',
       firstTab: 'الانتقال إلى {category}',
+      scope: 'تنطبق على جميع المستخدمين في {tenant}.',
       default: 'افتراضي',
       reset: 'إعادة إلى الافتراضي',
       resetLabel: 'إعادة {label} إلى الافتراضي',

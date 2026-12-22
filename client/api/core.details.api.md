@@ -216,6 +216,7 @@ export interface TmDetailsFieldRef {
     readonly labelKey: string;
     message?(code: string): string | null;
     readonly secret?: boolean;
+    shown?(): boolean;
 }
 
 // @public
@@ -319,6 +320,7 @@ export interface TmDetailsSource<T> {
     resume?(draft: T, fresh: T): TmDetailsResumed<T>;
     readonly saveSecurable?: Signal<TmSecurableRef | null>;
     schema?(path: SchemaPathTree<T>): void;
+    readonly title?: Signal<string>;
     readonly titleKey?: string;
     validate?(model: T): Promise<readonly TmValidationProblem[]> | readonly TmValidationProblem[];
     withheld?(model: T, base: T): boolean;

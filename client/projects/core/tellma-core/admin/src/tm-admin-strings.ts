@@ -144,6 +144,8 @@ export const TM_ADMIN_STRINGS_EN = {
     // A category the URL names that the user may not read, or that does not exist.
     unknown: "This settings category doesn't exist or you can't see it.",
     firstTab: 'Go to {category}',
+    // Whom the settings reach, over the first card.
+    scope: 'Applies to everyone in {tenant}.',
     // A key's Default chip and its reset button, whose accessible name names the key.
     default: 'Default',
     reset: 'Reset to default',

@@ -138,7 +138,7 @@ function sectionOf(route: ActivatedRouteSnapshot): string | null {
 /**
  * A page route's leave check: the checks its page registered, unless the
  * navigation stays on the same route, in the same child route, and changes
- * only parameters the page absorbs in place, such as the settings tab. A
+ * only parameters the page absorbs in place, such as the settings section. A
  * move between My settings sections is a leave. A route whose host was
  * never rendered has no checks.
  */
@@ -188,7 +188,7 @@ export function tmBuildRoutes(pages: readonly TmPageDeclaration[]): Routes {
       { matcher: settingsMatcher },
       {
         kind: 'settings',
-        skeleton: 'details',
+        skeleton: 'me',
         titleKey: 'tm.admin.settings.title',
         load: TM_ROUTE_HOSTS.settings,
         ɵinPlace: ['category'],

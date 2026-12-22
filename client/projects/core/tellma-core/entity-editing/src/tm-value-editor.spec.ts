@@ -471,6 +471,33 @@ describe('tm-value-editor', () => {
       expect(group.getAttribute('aria-busy')).toBeNull();
     });
 
+    it("lays an image upload's ring over the image, so the field keeps its size while the upload runs", async () => {
+      const { fixture, rig } = await start((entities) => [
+        { name: 'imageId', property: entities.get('acme.Customer').property('ImageId')!, value: null },
+      ]);
+      let finish!: (blob: TmBlobDescriptor) => void;
+      rig.api.respond('blobs/customer-image', () => new Promise<TmBlobDescriptor>((resolve) => (finish = resolve)));
+      const group = fixture.nativeElement.querySelector('[data-testid="imageId"] [role="group"]') as HTMLElement;
+      // A field no wider than its image, where a ring beside the image would wrap under it.
+      group.style.inlineSize = `${group.querySelector('tm-image')!.getBoundingClientRect().width}px`;
+      // The tokens are not loaded here, so the test sets the one that places the ring.
+      group.style.setProperty('--space-1', '4px');
+      const before = group.getBoundingClientRect().height;
+
+      const image = fixture.debugElement.query(By.directive(TmImage)).componentInstance as TmImage;
+      image.imageChange.emit({ blob: await png(300, 200), fit: { rect: { x: 0, y: 0, width: 2 / 3, height: 1 }, focal: { x: 1 / 3, y: 0.5 } } });
+      await until(() => group.querySelector('tm-progress-ring') !== null);
+      const ring = group.querySelector('tm-progress-ring')!.getBoundingClientRect();
+      const box = group.querySelector('tm-image')!.getBoundingClientRect();
+      expect(group.getBoundingClientRect().height).toBe(before);
+      expect(ring.top >= box.top && ring.bottom <= box.bottom && ring.left >= box.left && ring.right <= box.right).toBe(true);
+
+      finish(BLOB);
+      await settle(fixture);
+      expect(group.querySelector('tm-progress-ring')).toBeNull();
+      expect(group.getBoundingClientRect().height).toBe(before);
+    });
+
     it('refuses a picked image the browser cannot encode, and uploads nothing', async () => {
       const { fixture, rig, loader } = await start((entities) => [
         { name: 'imageId', property: entities.get('acme.Customer').property('ImageId')!, value: null },

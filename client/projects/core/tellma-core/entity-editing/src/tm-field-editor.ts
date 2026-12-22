@@ -131,8 +131,15 @@ export class ɵTmFieldEditGroup {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'tm-field-editor' },
   styles: `
+    /* A number starts at the edge its value starts at in view mode, so Edit does not move it across the field. The
+       page's direction decides the edge, not the number's own, which its dir="auto" resolves left to right. */
     :host {
       display: block;
+      --tm-number-align: left;
+    }
+
+    :host(:dir(rtl)) {
+      --tm-number-align: right;
     }
 
     .tm-field-editor__assisted {

@@ -14,7 +14,7 @@ import { animationsFinished } from '../support/entity';
 // The stock admin pages under axe (spec 0032 §13, §14, WCAG AA), in each
 // project's direction. The pull-request tier scans a subset in the light
 // theme: the sample New user's page with its memberships, the Invoicing
-// settings tab with Acme's own body, in view and edit mode, the access
+// settings with Acme's own body, in view and edit mode, the access
 // page's holders of a permission, My settings' profile, and a center in
 // Acme's own layout. The nightly tier scans the whole battery in the light
 // and the dark theme: that subset, then the users' search page, a role's
@@ -31,7 +31,7 @@ import { animationsFinished } from '../support/entity';
 // the light theme on PR and in the dark one nightly. No flow saves: every
 // edit is cancelled.
 
-/** The Sales tab's setting whose picker popup the battery scans open. */
+/** The Sales settings' key whose picker popup the battery scans open. */
 const PICKER_SETTING = 'acme.sales.defaultCurrencyId';
 
 /**
@@ -64,10 +64,10 @@ async function scanSubset(page: Page, client: string, text: AcmeText): Promise<v
   await expect(page.locator('tm-user-memberships [role="row"]').nth(1)).toBeVisible();
   await scan(page);
 
-  // --- The Invoicing tab, in view mode and then in edit mode, left unsaved ---
+  // --- The Invoicing settings, in view mode and then in edit mode, left unsaved ---
   await page.goto(`/${ACME_TENANTS.sandbox}/settings/invoicing`);
   await expect(page.locator('.acme-invoicing-tab__preview')).toBeVisible();
-  // Edit may still show inactive, with its reason, as the tab loads: the scan reads it once enabled.
+  // Edit may still show inactive, with its reason, as the page loads: the scan reads it once enabled.
   await expect(page.locator(DETAILS.edit)).toBeEnabled();
   await scan(page);
   await page.getByRole('button', { name: text.edit, exact: true }).click();
@@ -156,14 +156,14 @@ async function scanRest(
   await expect(page.locator('tm-schedule-status')).toBeVisible();
   await scan(page);
 
-  // --- The General tab: view mode, then a content language's confirmation and the step-up notice ---
+  // --- The General settings: view mode, then a content language's confirmation and the step-up notice ---
   await page.goto(`/${ACME_TENANTS.sandbox}/settings/general`);
-  // Edit shows disabled while the tab's record loads, then turns enabled with a colour transition: a scan
+  // Edit shows disabled while the page's record loads, then turns enabled with a colour transition: a scan
   // started while it is still disabled finds no transition to wait for and reads it mid-change.
   await expect(page.locator(DETAILS.edit)).toBeEnabled();
   await scan(page);
   await page.locator(DETAILS.edit).click();
-  const panel = page.getByRole('tabpanel');
+  const panel = page.locator('[data-tm-settings-section="general"]');
   // The second group is the secondary language, which holds a value: changing it to another asks first.
   await panel.getByRole('group').nth(1).getByRole('combobox').click();
   await page.getByRole('option', { selected: false }).last().click();

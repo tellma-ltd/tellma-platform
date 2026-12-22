@@ -94,6 +94,18 @@ const TEST_PARAMS = { type: 'object', properties: { channel: { type: 'string' } 
 const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
   typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as Readonly<Record<string, TmJson>>) : {};
 
+/** The section's save status, as the section or its host draws it. */
+export interface TmNotificationSettingsSave {
+  /** What it says: saving, saved or failed; empty before the first change. */
+  readonly text: string;
+  /** Whether the last save failed, so it can be sent again. */
+  readonly failed: boolean;
+  /** The label of the button that sends it again. */
+  readonly retryText: string;
+  /** Sends the failed save again. */
+  readonly retry: () => void;
+}
+
 /**
  * The body of the Notifications section of My settings, which the section's
  * shell creates once its chunk loads. Internal: apps render
@@ -106,25 +118,15 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
   host: { class: 'tm-notification-settings__body' },
   template: `
     @if (model(); as model) {
-      <!-- The save status, in a box of its own so it never shifts the cards; Try again sits outside the live region. -->
-      <div class="tm-notification-settings__header">
-        <p class="tm-notification-settings__status" role="status" [class.tm-notification-settings__status--failed]="model.saveStatus() === 'failed'">
-          @switch (model.saveStatus()) {
-            @case ('saving') {
-              {{ text('settings.saving') }}
-            }
-            @case ('saved') {
-              {{ text('settings.saved') }}
-            }
-            @case ('failed') {
-              {{ text('settings.failed') }}
-            }
+      <!-- The save status, unless the host draws it, in a box of its own so it never shifts the cards; Try again sits outside the live region. -->
+      @if (statusLine()) {
+        <div class="tm-notification-settings__header">
+          <p class="tm-notification-settings__status" role="status" [class.tm-notification-settings__status--failed]="save().failed">{{ save().text }}</p>
+          @if (save().failed) {
+            <button tmButton type="button" variant="ghost" size="sm" (click)="save().retry()">{{ save().retryText }}</button>
           }
-        </p>
-        @if (model.saveStatus() === 'failed') {
-          <button tmButton type="button" variant="ghost" size="sm" (click)="model.retry()">{{ text('settings.retry') }}</button>
-        }
-      </div>
+        </div>
+      }
 
       <!-- The reason every control is disabled, which each one's description reads. -->
       @if (model.lockReason(); as reason) {
@@ -289,10 +291,14 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
     </ng-template>
   `,
   styles: `
+    /* The containing block of the lines hidden from sight, so they scroll with the section: without one they would
+       lie outside every scrolling ancestor and lengthen the document. */
     :host {
+      position: relative;
       display: flex;
       flex-direction: column;
       gap: var(--space-4);
+      font-size: var(--field-label-font-size);
     }
 
     /* The status line keeps its box while empty, so the cards never move. */
@@ -357,7 +363,7 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
     thead .tm-notification-settings__type,
     .tm-notification-settings__channel {
       color: var(--text-secondary);
-      font-size: var(--text-sm);
+      font-size: inherit;
       font-weight: var(--weight-semibold);
     }
 
@@ -518,6 +524,9 @@ export class TmNotificationSettingsBody {
   /** The cards' heading level: 2 on the hub's page, 3 inside a dialog. */
   readonly headingLevel = input<TmCardHeadingLevel>(2);
 
+  /** Whether the section draws its save status over its cards; a host that draws it itself turns it off. */
+  readonly statusLine = input(true);
+
   /** The section's model; `null` before the first render. */
   protected readonly model: Signal<TmNotificationSettingsModel | null> = this.#model.asReadonly();
 
@@ -542,6 +551,17 @@ export class TmNotificationSettingsBody {
     always: (cell: TmNotificationCell): string => `${prefix}-always-${cell.type}`,
     test: (row: TmTestRow): string => `${prefix}-test-${row.channel.key}`,
   }))(`tm-notification-settings-${nextSection++}`);
+
+  /** The save status: what it says, and how to send a failed save again. */
+  protected readonly save: Signal<TmNotificationSettingsSave> = computed(() => {
+    const status = this.#model()?.saveStatus() ?? 'idle';
+    return {
+      text: status === 'idle' ? '' : this.text(`settings.${status}`),
+      failed: status === 'failed',
+      retryText: this.text('settings.retry'),
+      retry: () => untracked(this.#model)?.retry(),
+    };
+  });
 
   /** What is wrong, for the page's context: a failed read, or a save that failed. */
   readonly ɵerrors: Signal<readonly TmContextError[]> = computed(() => {
@@ -622,6 +642,11 @@ export class TmNotificationSettingsBody {
       },
     },
   ];
+
+  /** The save status, for the page that hosts the section, whose header draws it; not for apps. */
+  get ɵsave(): Signal<TmNotificationSettingsSave> {
+    return this.save;
+  }
 
   /** Creates the body, which reads the user's settings and follows the user input. */
   constructor() {

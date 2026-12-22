@@ -456,26 +456,6 @@ describe('the route host', () => {
     expect(title?.textContent).toContain('Centers');
   });
 
-  it('keeps focus where it is on a settings tab change, and moves it on the next path change', async () => {
-    rig = await tmAppRig();
-    await tmNavigate('/17/settings/general');
-    await tmSettle();
-    // A stand-in for the settings tab list's selected tab.
-    const tab = document.body.appendChild(document.createElement('button'));
-    try {
-      tab.focus();
-      await rig.router.navigateByUrl('/17/settings/invoicing');
-      await tmSettle();
-      expect(document.activeElement).toBe(tab);
-
-      await rig.router.navigateByUrl('/17/credit-review');
-      await tmSettle();
-      expect((document.activeElement as HTMLElement | null)?.hasAttribute('tmPageTitle')).toBe(true);
-    } finally {
-      tab.remove();
-    }
-  });
-
   it('moves no focus on a navigation whose page places focus itself, and moves it on the next path change', async () => {
     rig = await tmAppRig();
     await tmNavigate('/17/me/profile');

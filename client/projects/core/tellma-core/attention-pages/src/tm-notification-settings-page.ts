@@ -6,7 +6,7 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, type Signal, viewChild } from '@angular/core';
 import { ɵTM_ROUTE_ERROR_VIEWS, type TmContextError, TmLocalization, TmPageContexts } from '@tellma/core';
 
-import type { TmNotificationSettingsBody } from './tm-notification-settings-body';
+import type { TmNotificationSettingsBody, TmNotificationSettingsSave } from './tm-notification-settings-body';
 import { TmNotificationSettings } from './tm-notification-settings';
 
 // The page of the hub's Notifications section (spec 0028 §10.3), which spec
@@ -36,7 +36,8 @@ import { TmNotificationSettings } from './tm-notification-settings';
   imports: [TmNotificationSettings],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'tm-notification-settings-page' },
-  template: `<tm-notification-settings />`,
+  // The hub's header draws the save status, so no line of the section's own takes room over its cards.
+  template: `<tm-notification-settings [statusLine]="false" />`,
   styles: `
     :host {
       display: block;
@@ -52,6 +53,9 @@ export class TmNotificationSettingsPage {
 
   /** The section's body, once its chunk loads. */
   readonly #body: Signal<TmNotificationSettingsBody | null> = computed(() => this.section()?.ɵbody() ?? null);
+
+  /** The save status, for the hub, whose header draws it; `null` until the body loads. Not for apps. */
+  readonly ɵsave: Signal<TmNotificationSettingsSave | null> = computed(() => this.#body()?.ɵsave() ?? null);
 
   /** Creates the page, which publishes its page context while it stays. */
   constructor() {

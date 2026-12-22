@@ -51,7 +51,7 @@ import Lock from 'lucide/dist/esm/icons/lock.mjs';
 import type { TmDetailsFieldRef } from './tm-details-context';
 import { injectTmDetailsRecord, tmDevMode } from './tm-details-record';
 import { ɵtmDeclaredTones } from './tm-declared-tones';
-import { TM_DETAILS_SCOPE } from './tm-details-scope';
+import { TM_DETAILS_SCOPE, ɵtmElementShown } from './tm-details-scope';
 import type { ɵTmFieldCell, ɵTmFieldEditing } from './tm-field-cell';
 
 // A labelled value of the record (spec 0031 §6.2): the path resolves
@@ -681,6 +681,7 @@ export class TmField {
       label: cell.label,
       editable: computed(() => this.editing(cell)),
       focus: () => this.#focus(cell),
+      shown: () => ɵtmElementShown(this.#element.querySelector<HTMLElement>(`[data-tm-field="${CSS.escape(cell.key)}"]`)),
     };
     this.#record.registerField(cell.key, ref, destroyRef);
     // An error shows once its field is touched or dirty, and only while the record is edited.

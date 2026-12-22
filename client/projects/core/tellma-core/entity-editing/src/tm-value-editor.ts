@@ -149,6 +149,22 @@ function valueOf(property: TmEditedProperty): TmValueDescriptor {
     .tm-value-editor__ring {
       flex: none;
     }
+    /* An image's box, which its upload's ring lies over. */
+    .tm-value-editor__image {
+      position: relative;
+      max-inline-size: 100%;
+    }
+    /* The ring over an image: out of the flow, so nothing under the field moves as an upload starts and ends, in the
+       corner across from the image's own buttons, on a disc that sets it off from any picture. */
+    .tm-value-editor__image > .tm-value-editor__ring {
+      position: absolute;
+      inset-block-start: var(--space-1);
+      inset-inline-start: var(--space-1);
+      padding: var(--space-1);
+      border-radius: var(--radius-full);
+      background: var(--surface-card);
+      pointer-events: none;
+    }
   `,
   template: `
     @let state = fieldState();
@@ -230,20 +246,22 @@ function valueOf(property: TmEditedProperty): TmValueDescriptor {
           [attr.aria-describedby]="control.ownDescribedBy()"
           [attr.aria-busy]="uploading() ? 'true' : null"
         >
-          <tm-image
-            [mode]="writable() ? 'edit' : 'view'"
-            [src]="blobSrc()"
-            alt=""
-            [width]="imageWidth()"
-            [height]="imageHeight()"
-            [srcForSize]="asIs"
-            [maxFileBytes]="pickLimit()"
-            (imageChange)="onImage($event)"
-          />
-          <!-- The upload's progress, beside the image so the field's height never moves -->
-          @if (uploading()) {
-            <tm-progress-ring class="tm-value-editor__ring" [value]="percent()" [diameter]="24" />
-          }
+          <div class="tm-value-editor__image">
+            <tm-image
+              [mode]="writable() ? 'edit' : 'view'"
+              [src]="blobSrc()"
+              alt=""
+              [width]="imageWidth()"
+              [height]="imageHeight()"
+              [srcForSize]="asIs"
+              [maxFileBytes]="pickLimit()"
+              (imageChange)="onImage($event)"
+            />
+            <!-- The upload's progress, over the image so the field's height never moves -->
+            @if (uploading()) {
+              <tm-progress-ring class="tm-value-editor__ring" [value]="percent()" [diameter]="24" />
+            }
+          </div>
           @if (retryable()) {
             <button tmButton type="button" variant="ghost" (click)="retry()">{{ retryLabel() }}</button>
           }

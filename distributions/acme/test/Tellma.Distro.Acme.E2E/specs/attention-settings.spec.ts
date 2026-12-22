@@ -23,6 +23,12 @@ import { ASSIGNMENT_CASTS, ATTENTION_TEXT, openPreferences, userIdOf } from '../
 /** The settings row the flow switches: the email of the notice a user gets when added to a tenant. */
 const SWITCH = 'tr[data-type="core.user.added"] td[data-channel="email"] input[role="switch"]';
 
+/** Where the user's own section says how its save went: the page's header, which the hub draws. */
+const OWN_STATUS = '.tm-me-hub__status';
+
+/** Where another user's section, in a dialog, says it: over its cards. */
+const USERS_STATUS = '.tm-notification-settings__status';
+
 /** The path of the user's own save, which no other user's save shares. */
 const OWN_SAVE = '/1/api/web/notification-preferences/save';
 
@@ -36,9 +42,15 @@ const USERS_SAVE = '/1/api/web/users/notification-preferences/save';
  * @param section - The element that holds the section.
  * @param lang - The project's language.
  * @param path - The path of the save the change sends.
+ * @param status - The selector of the page's element that says how the save went.
  * @returns The switch's state after the change.
  */
-async function flip(section: Locator, lang: AcmeLanguage, path: string): Promise<boolean> {
+async function flip(
+  section: Locator,
+  lang: AcmeLanguage,
+  path: string,
+  status: string,
+): Promise<boolean> {
   const toggle = section.locator(SWITCH);
   await expect(toggle).toBeEnabled();
   const before = await toggle.isChecked();
@@ -51,9 +63,7 @@ async function flip(section: Locator, lang: AcmeLanguage, path: string): Promise
   await toggle.click();
   await expect(toggle).toBeChecked({ checked: !before });
   expect((await written).status()).toBe(200);
-  await expect(section.locator('.tm-notification-settings__status')).toHaveText(
-    ATTENTION_TEXT[lang].saved,
-  );
+  await expect(section.page().locator(status)).toHaveText(ATTENTION_TEXT[lang].saved);
   return !before;
 }
 
@@ -84,14 +94,14 @@ test.describe('the Notifications section', () => {
     // --- A change saves itself, with no Save button, through the user's own action ---
     let section = await openOwn(page);
     const original = await section.locator(SWITCH).isChecked();
-    const changed = await flip(section, lang, OWN_SAVE);
+    const changed = await flip(section, lang, OWN_SAVE, OWN_STATUS);
 
     // --- A reload reads the change from the server ---
     section = await openOwn(page);
     await expect(section.locator(SWITCH)).toBeChecked({ checked: changed });
 
     // --- Back as it was, which saves itself too ---
-    await flip(section, lang, OWN_SAVE);
+    await flip(section, lang, OWN_SAVE, OWN_STATUS);
     section = await openOwn(page);
     await expect(section.locator(SWITCH)).toBeChecked({ checked: original });
   });
@@ -107,14 +117,14 @@ test.describe('the Notifications section', () => {
     // --- A change saves itself, with no Save button ---
     let dialog = await openPreferences(page, userId, lang);
     const original = await dialog.locator(SWITCH).isChecked();
-    const changed = await flip(dialog, lang, USERS_SAVE);
+    const changed = await flip(dialog, lang, USERS_SAVE, USERS_STATUS);
 
     // --- The next opening reads the change from the server ---
     dialog = await openPreferences(page, userId, lang);
     await expect(dialog.locator(SWITCH)).toBeChecked({ checked: changed });
 
     // --- Back as it was, which saves itself too ---
-    await flip(dialog, lang, USERS_SAVE);
+    await flip(dialog, lang, USERS_SAVE, USERS_STATUS);
     dialog = await openPreferences(page, userId, lang);
     await expect(dialog.locator(SWITCH)).toBeChecked({ checked: original });
   });

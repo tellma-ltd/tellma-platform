@@ -58,14 +58,14 @@ test.describe('admin feedback', () => {
     await page.locator(DETAILS.cancel).click();
     await expect(page.locator(DETAILS.edit)).toBeVisible();
 
-    // --- A settings tab, from a click, once an earlier visit loaded its chunk ---
+    // --- A settings section, from a click, once an earlier visit loaded its chunk ---
     await page.goto(`/${ACME_TENANTS.sandbox}/settings/invoicing`);
     await expect(page.locator('.acme-invoicing-tab__preview')).toBeVisible();
-    await page.getByRole('tab').nth(0).click();
+    await page.locator('.tm-section-nav__link').nth(0).click();
     await expect(page.locator('.acme-invoicing-tab__preview')).toBeHidden();
     await watchFrame(page, 'click', '.acme-invoicing-tab__preview');
-    await page.getByRole('tab').nth(1).click();
-    frames['settings tab'] = await shownFrame(page, 'the Invoicing tab');
+    await page.locator('.tm-section-nav__link').nth(1).click();
+    frames['settings section'] = await shownFrame(page, 'the Invoicing section');
 
     test.info().annotations.push({ type: 'feedback frames', description: JSON.stringify(frames) });
     for (const [what, frame] of Object.entries(frames)) {
