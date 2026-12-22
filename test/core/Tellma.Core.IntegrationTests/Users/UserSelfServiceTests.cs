@@ -203,10 +203,12 @@ namespace Tellma.Core.IntegrationTests.Users
         }
 
         [Theory]
-        [InlineData(true, false, null)]
-        [InlineData(true, true, "Ann")]
-        [InlineData(false, true, null)]
-        public async Task A_stale_profile_edit_names_its_modifier_only_to_a_member_who_may_read_users_at_the_assurance_that_read_asks_for(bool readsUsers, bool assured, string? named)
+        [InlineData("every", false, null)]
+        [InlineData("every", true, "Ann")]
+        [InlineData("none", true, null)]
+        [InlineData("Id = me()", true, null)]
+        [InlineData("IsActive = true", true, null)]
+        public async Task A_stale_profile_edit_names_its_modifier_only_to_a_member_who_may_read_every_user_at_the_assurance_that_read_asks_for(string users, bool assured, string? named)
         {
             await using ServiceProvider sensitive = fixture.CreateInstance(configure: services =>
             {
@@ -215,9 +217,9 @@ namespace Tellma.Core.IntegrationTests.Users
             });
             (int ann, _) = await fixture.SeedCallerAsync("Ann");
             (int dee, string member) = await fixture.SeedCallerAsync("Dee");
-            if (readsUsers)
+            if (users != "none")
             {
-                await fixture.SeedMembershipAsync(dee, await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Read, null)));
+                await fixture.SeedMembershipAsync(dee, await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Read, users == "every" ? null : users)));
             }
 
             DateTimeOffset read = (await ProfileAsync(dee)).ModifiedAt;

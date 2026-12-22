@@ -475,7 +475,8 @@ namespace Tellma.Core.Abstractions.Validation
         /// <summary>
         ///     Registers what hears that the action ended without committing, with what ended it: once,
         ///     before the failure is raised, wherever the method waits by then. Never called for a
-        ///     committed action. The last registration stands.
+        ///     committed action, nor for one whose commit nothing could tell, so what it undoes was
+        ///     never committed. The last registration stands.
         /// </summary>
         /// <param name="told">Hears of the failure; it performs no I/O and does not throw.</param>
         internal void OnUncommitted(Action<Exception> told)
@@ -493,8 +494,9 @@ namespace Tellma.Core.Abstractions.Validation
         ///     when the task is collected.
         /// </summary>
         /// <param name="exception">What ended the action.</param>
+        /// <param name="mayHaveCommitted">Whether the failure leaves open that the action committed, so nothing is told that it did not.</param>
         /// <returns>True when this call faulted it; false when it was already completed or faulted.</returns>
-        internal bool FaultPersisted(Exception exception)
+        internal bool FaultPersisted(Exception exception, bool mayHaveCommitted)
         {
             ArgumentNullException.ThrowIfNull(exception);
             if (!PersistedSource.TrySetException(exception))
@@ -504,6 +506,11 @@ namespace Tellma.Core.Abstractions.Validation
 
             // Reading the exception marks the fault observed; a method awaiting the task still sees it.
             _ = PersistedSource.Task.Exception;
+            if (mayHaveCommitted)
+            {
+                return true;
+            }
+
             Action<Exception>? told;
             lock (_gate)
             {

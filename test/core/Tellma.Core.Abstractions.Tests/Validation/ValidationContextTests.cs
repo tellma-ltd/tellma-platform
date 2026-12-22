@@ -230,10 +230,10 @@ namespace Tellma.Core.Abstractions.Tests.Validation
             ActionContext<Widget, int> action = Action();
             InvalidOperationException failure = new("The persist failed.");
 
-            Assert.True(action.FaultPersisted(failure));
+            Assert.True(action.FaultPersisted(failure, mayHaveCommitted: false));
 
             Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => AwaitAsync(action.PersistAsync())));
-            Assert.False(action.FaultPersisted(new InvalidOperationException("A second failure.")));
+            Assert.False(action.FaultPersisted(new InvalidOperationException("A second failure."), mayHaveCommitted: false));
         }
 
         [Fact]
@@ -244,10 +244,25 @@ namespace Tellma.Core.Abstractions.Tests.Validation
             List<Exception> told = [];
             action.OnUncommitted(told.Add);
 
-            Assert.True(action.FaultPersisted(failure));
-            Assert.False(action.FaultPersisted(new InvalidOperationException("A second failure.")));
+            Assert.True(action.FaultPersisted(failure, mayHaveCommitted: false));
+            Assert.False(action.FaultPersisted(new InvalidOperationException("A second failure."), mayHaveCommitted: false));
 
             Assert.Same(failure, Assert.Single(told));
+        }
+
+        [Fact]
+        public async Task An_action_whose_commit_nothing_could_tell_never_tells_that_it_ended_uncommitted_and_still_faults_its_wait()
+        {
+            ActionContext<Widget, int> action = Action();
+            InvalidOperationException failure = new("The connection dropped at the commit.");
+            List<Exception> told = [];
+            action.OnUncommitted(told.Add);
+            PersistAwaitable persisted = action.PersistAsync();
+
+            Assert.True(action.FaultPersisted(failure, mayHaveCommitted: true));
+
+            Assert.Empty(told);
+            Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => AwaitAsync(persisted)));
         }
 
         [Fact]
@@ -258,7 +273,7 @@ namespace Tellma.Core.Abstractions.Tests.Validation
             action.OnUncommitted(told.Add);
 
             Assert.True(action.CompletePersisted());
-            Assert.False(action.FaultPersisted(new InvalidOperationException("The read-back failed.")));
+            Assert.False(action.FaultPersisted(new InvalidOperationException("The read-back failed."), mayHaveCommitted: false));
 
             Assert.Empty(told);
         }
@@ -360,7 +375,7 @@ namespace Tellma.Core.Abstractions.Tests.Validation
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Fault(Exception failure)
         {
-            _ = Action().FaultPersisted(failure);
+            _ = Action().FaultPersisted(failure, mayHaveCommitted: false);
         }
 
         /// <summary>An action context over one id, its rows not yet loaded.</summary>

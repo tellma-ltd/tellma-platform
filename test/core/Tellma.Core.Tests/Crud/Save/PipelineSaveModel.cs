@@ -42,8 +42,11 @@ namespace Tellma.Core.Tests.Crud.Save
         /// <summary>The tags' entity, which no securable guards.</summary>
         public const string Tags = "ps.PsTag";
 
-        /// <summary>The vaults' entity, which no securable guards and no reference declares open.</summary>
+        /// <summary>The vaults' entity, which no securable guards and a line's reference alone declares open.</summary>
         public const string Vaults = "ps.PsVault";
+
+        /// <summary>The bins' entity, which a save guards and no read does.</summary>
+        public const string Bins = "ps.PsBin";
 
         /// <summary>The lines' entity, a child query surface of the documents.</summary>
         public const string Lines = "ps.PsLine";
@@ -69,6 +72,7 @@ namespace Tellma.Core.Tests.Crud.Save
                 .Entity<PsCategory>()
                 .Entity<PsTag>()
                 .Entity<PsVault>()
+                .Entity<PsBin>()
                 .Entity<PsNode>()
                 .Validator<PsDocument, PsDocumentValidator>()
                 .PersistEffect<PsDocument, PsFirstEffect>()
@@ -217,6 +221,11 @@ namespace Tellma.Core.Tests.Crud.Save
         [References(typeof(PsCategory))]
         public int? CategoryId { get; set; }
 
+        /// <summary>The line's vault, which this property alone declares open.</summary>
+        [References(typeof(PsVault))]
+        [OpenLookup]
+        public int? VaultId { get; set; }
+
         /// <summary>The sub-lines, at most four per line.</summary>
         [NotMapped]
         [MaxChildren(4)]
@@ -263,6 +272,17 @@ namespace Tellma.Core.Tests.Crud.Save
     [TableType]
     [Stack(Operations = StackOperations.None)]
     public class PsTag : TopLevelEntity
+    {
+        /// <summary>The name.</summary>
+        [MaxLength(50)]
+        public string Name { get; set; } = null!;
+    }
+
+    /// <summary>A bin, whose stack serves saves alone, so its securables have no read.</summary>
+    [Table("Bins", Schema = "ps")]
+    [TableType]
+    [Stack(Operations = StackOperations.Save)]
+    public class PsBin : TopLevelEntity
     {
         /// <summary>The name.</summary>
         [MaxLength(50)]

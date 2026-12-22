@@ -399,6 +399,12 @@ namespace Tellma.Core.Tests.Sharing
         public int Loads { get; private set; }
 
         /// <inheritdoc />
+        ContextRef<IReadOnlyList<T>> IContextLoader.Visible<T, TReferring>(string reference, FilterTree filter, QueryArguments? arguments, string? select)
+        {
+            throw new NotSupportedException("The sharing rules name no reference in a visible load.");
+        }
+
+        /// <inheritdoc />
         ContextRef<IReadOnlyList<T>> IContextLoader.Visible<T>(FilterTree filter, QueryArguments? arguments, string? select)
         {
             VisibleFilters.Add(filter);

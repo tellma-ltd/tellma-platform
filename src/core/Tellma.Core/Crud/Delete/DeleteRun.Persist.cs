@@ -56,7 +56,7 @@ namespace Tellma.Core.Crud.Delete
             {
                 Ids = _ids,
                 Context = Services.Accessor.Current,
-                Loader = _loader,
+                Loader = LoaderFor(_loader),
                 Errors = _errors,
                 Host = _frame,
                 WithDescendants = _shape == DeleteShape.WithDescendants,
@@ -149,7 +149,7 @@ namespace Tellma.Core.Crud.Delete
             {
                 Ids = _ids,
                 Context = Services.Accessor.Current,
-                Loader = _loader,
+                Loader = LoaderFor(_loader),
                 Errors = errors,
                 Host = host,
                 CancellationToken = _cancellationToken,
@@ -425,7 +425,7 @@ namespace Tellma.Core.Crud.Delete
                 Model = Services.Metadata.All,
                 Drops = [.. Aggregate(_root).Select(entity => new DroppedRows(entity, at))],
                 DeleteCounts = _counts,
-                WithholdsModifierNames = !Services.Reads.MayNameModifiers(),
+                Modifiers = Services.Reads.ModifiersToName(),
             };
         }
 

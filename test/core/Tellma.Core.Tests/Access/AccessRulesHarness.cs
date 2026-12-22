@@ -476,6 +476,12 @@ namespace Tellma.Core.Tests.Access
         }
 
         /// <inheritdoc />
+        public ContextRef<IReadOnlyList<T>> Visible<T, TReferring>(string reference, FilterTree filter, QueryArguments? arguments = null, string? select = null)
+        {
+            throw new NotSupportedException();
+        }
+
+        /// <inheritdoc />
         public ContextRef<QueryRowSet> Rows(QuerySpec spec, QueryArguments? arguments = null)
         {
             throw new NotSupportedException();

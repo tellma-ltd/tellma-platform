@@ -170,7 +170,7 @@ namespace Tellma.Core.Crud.Actions
                 // What ended the action ends a method waiting for its persist; a committed action's
                 // wait already completed, so this changes nothing then. The flows that waited
                 // for it resume with the failure, and the action raises it only once they returned.
-                _ = _context.FaultPersisted(failure);
+                _ = _context.FaultPersisted(failure, DataAccessTranslation.MayHaveCommitted(failure));
                 await SettleReleasedAsync().ConfigureAwait(false);
                 Observe(_methodTask);
                 Enlistments?.Count(failure);
@@ -205,7 +205,7 @@ namespace Tellma.Core.Crud.Actions
                 Ids = _ids,
                 Arguments = _arguments,
                 Context = Services.Accessor.Current,
-                Loader = loader,
+                Loader = LoaderFor(loader),
                 Errors = errors,
                 Batch = batch,
                 Host = host,
@@ -538,7 +538,7 @@ namespace Tellma.Core.Crud.Actions
             {
                 // The re-run's composition is discarded, and its persist never runs.
                 context.Close();
-                _ = context.FaultPersisted(new OperationCanceledException("A re-run of an action's validators persists nothing of its own."));
+                _ = context.FaultPersisted(new OperationCanceledException("A re-run of an action's validators persists nothing of its own."), mayHaveCommitted: false);
             }
 
             // --- What they report, then every first-run enlistment of theirs matched by its task ---

@@ -246,17 +246,19 @@ namespace Tellma.Core.Crud.Save
         // Spec 0015 §8: the modifier's name in the reader's content language, falling back to the
         // primary name when that twin is empty. The early conflict is rare, so its names cost a round
         // trip of their own rather than a join on every update's images. A name is display data the
-        // conflict may leave out, so a caller who holds no read of the users, or is below the assurance
-        // it asks for (spec 0014 §4.3), is answered the conflict without it rather than refused.
+        // conflict may leave out, so a caller who may not read every user, or is below the assurance that
+        // read asks for (spec 0014 §4.3), is told their own name alone rather than refused.
         /// <summary>Loads the names of the users who last modified the conflicting rows.</summary>
         /// <param name="userIds">The users' ids.</param>
         /// <returns>
-        ///     Each user's name in the reader's language; empty when the tenant's schema holds no users,
-        ///     or when the caller may not be told them.
+        ///     The name, in the reader's language, of each user the caller may be told of; empty when the
+        ///     tenant's schema holds no users.
         /// </returns>
         private async Task<IReadOnlyDictionary<int, string?>> ModifierNamesAsync(int[] userIds)
         {
-            if (!_operation.Reads.MayNameModifiers())
+            NamedModifiers named = _operation.Reads.ModifiersToName();
+            int[] told = [.. userIds.Where(id => named.Include(id))];
+            if (told.Length == 0)
             {
                 return new Dictionary<int, string?>();
             }
@@ -273,7 +275,7 @@ namespace Tellma.Core.Crud.Save
                 return new Dictionary<int, string?>();
             }
 
-            // --- One read of the users, unfiltered: a conflict names its modifier whoever reads it ---
+            // --- One read of the users, unfiltered: the caller may be told every name it asks for ---
             BatchResult<RowPage>? page = null;
             QueryRowSet rows = await _operation.Runner.RunAsync(
                 BatchPurpose.Validate,
@@ -286,7 +288,7 @@ namespace Tellma.Core.Crud.Save
                         {
                             Root = users,
                             Select = $"{key},{string.Join(',', columns)}",
-                            Restrictions = [new KeySetRestriction(key, KeyTables.Bind(batch, userIds).Name)],
+                            Restrictions = [new KeySetRestriction(key, KeyTables.Bind(batch, told).Name)],
                         },
                         arguments: null,
                         options: null);

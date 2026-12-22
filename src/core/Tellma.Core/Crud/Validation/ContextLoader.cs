@@ -63,10 +63,10 @@ namespace Tellma.Core.Crud.Validation
 
         /// <summary>
         ///     The caller's read decision on an entity, for <see cref="Visible{T}" />, taken for the
-        ///     connected user the round is being composed for; null when the loader serves no
-        ///     visibility rule.
+        ///     connected user the round is being composed for, given whether the load names a reference
+        ///     that declares an open lookup; null when the loader serves no visibility rule.
         /// </summary>
-        private readonly Func<Type, AccessDecision>? _readDecisions;
+        private readonly Func<Type, bool, AccessDecision>? _readDecisions;
 
         /// <summary>The groups the next round dispatches, by structural key, in request order.</summary>
         private readonly Dictionary<object, LoadGroup> _pending = [];
@@ -90,9 +90,10 @@ namespace Tellma.Core.Crud.Validation
         /// <param name="readDecisions">
         ///     The caller's read decision on an entity class, for <see cref="Visible{T}" />, called
         ///     while a round is composed, so it answers for the connected user the batch is composed
-        ///     for; null when the loader serves no visibility rule, so a visible load is an authoring bug.
+        ///     for, given whether the load names a reference that declares an open lookup; null when the
+        ///     loader serves no visibility rule, so a visible load is an authoring bug.
         /// </param>
-        public ContextLoader(IEntityMetadataProvider metadata, QueryexSchemaMap map, ValidationScheduler scheduler, Func<Type, AccessDecision>? readDecisions = null)
+        public ContextLoader(IEntityMetadataProvider metadata, QueryexSchemaMap map, ValidationScheduler scheduler, Func<Type, bool, AccessDecision>? readDecisions = null)
         {
             ArgumentNullException.ThrowIfNull(metadata);
             ArgumentNullException.ThrowIfNull(map);
@@ -186,11 +187,44 @@ namespace Tellma.Core.Crud.Validation
         {
             ArgumentNullException.ThrowIfNull(filter);
             EntityMetadata metadata = _metadata.Get(typeof(T));
-            return Entities<T>(metadata, filter, arguments, SelectSet.Parse(select), visible: false);
+            return Entities<T>(metadata, filter, arguments, SelectSet.Parse(select), LoadedRows.All);
         }
 
         /// <inheritdoc />
         public ContextRef<IReadOnlyList<T>> Visible<T>(FilterTree filter, QueryArguments? arguments = null, string? select = null)
+        {
+            return VisibleRows<T>(filter, arguments, select, LoadedRows.Visible);
+        }
+
+        /// <inheritdoc />
+        public ContextRef<IReadOnlyList<T>> Visible<T, TReferring>(string reference, FilterTree filter, QueryArguments? arguments = null, string? select = null)
+        {
+            throw new InvalidOperationException(
+                $"A visible load named the reference {typeof(TReferring).Name}.{reference} on the operation's shared loader, which belongs to no stack. Load through the context's loader.");
+        }
+
+        /// <summary>Loads the rows a filter selects that the caller may read, or may name in a reference that declares an open lookup.</summary>
+        /// <typeparam name="T">The rows' entity type.</typeparam>
+        /// <param name="reference">The reference to the entity, once checked to be one of the asking stack's.</param>
+        /// <param name="filter">The filter.</param>
+        /// <param name="arguments">The filter's arguments, or null.</param>
+        /// <param name="select">The projection; null for every mapped property.</param>
+        /// <returns>The rows.</returns>
+        internal ContextRef<IReadOnlyList<T>> VisibleThrough<T>(ReferenceMetadata reference, FilterTree filter, QueryArguments? arguments, string? select)
+        {
+            ArgumentNullException.ThrowIfNull(reference);
+            return VisibleRows<T>(filter, arguments, select, reference.IsOpenLookup ? LoadedRows.OpenLookup : LoadedRows.Visible);
+        }
+
+        /// <summary>Registers a load under the caller's read decision.</summary>
+        /// <typeparam name="T">The rows' entity type.</typeparam>
+        /// <param name="filter">The filter.</param>
+        /// <param name="arguments">The filter's arguments, or null.</param>
+        /// <param name="select">The projection; null for every mapped property.</param>
+        /// <param name="rows">Whether the load names a reference that declares an open lookup.</param>
+        /// <returns>The rows.</returns>
+        /// <exception cref="InvalidOperationException">The loader serves no read decisions.</exception>
+        private ContextRef<IReadOnlyList<T>> VisibleRows<T>(FilterTree filter, QueryArguments? arguments, string? select, LoadedRows rows)
         {
             ArgumentNullException.ThrowIfNull(filter);
             EntityMetadata metadata = _metadata.Get(typeof(T));
@@ -201,7 +235,7 @@ namespace Tellma.Core.Crud.Validation
             }
 
             // The decision is taken when the round is composed, for the user it is composed for.
-            return Entities<T>(metadata, filter, arguments, SelectSet.Parse(select), visible: true);
+            return Entities<T>(metadata, filter, arguments, SelectSet.Parse(select), rows);
         }
 
         /// <inheritdoc />
@@ -342,11 +376,12 @@ namespace Tellma.Core.Crud.Validation
 
         /// <summary>The caller's read decision on an entity, for the user the round is being composed for.</summary>
         /// <param name="metadata">The entity's metadata.</param>
+        /// <param name="open">Whether the load names a reference that declares an open lookup.</param>
         /// <returns>The decision.</returns>
         /// <exception cref="InvalidOperationException">The loader serves no read decisions.</exception>
-        internal AccessDecision ReadDecision(EntityMetadata metadata)
+        internal AccessDecision ReadDecision(EntityMetadata metadata, bool open)
         {
-            return _readDecisions?.Invoke(metadata.ClrType)
+            return _readDecisions?.Invoke(metadata.ClrType, open)
                 ?? throw new InvalidOperationException($"A visible load of {metadata.Name} is composed, but this loader serves no read decisions.");
         }
 
@@ -514,11 +549,11 @@ namespace Tellma.Core.Crud.Validation
         /// <param name="filter">The filter.</param>
         /// <param name="arguments">The filter's arguments, or null.</param>
         /// <param name="select">The select.</param>
-        /// <param name="visible">Whether the caller's read decision is conjoined when the round is composed.</param>
+        /// <param name="rows">Which rows the load may find; it is part of the structural key, so no load answers another's.</param>
         /// <returns>The ref.</returns>
-        private ContextRef<IReadOnlyList<T>> Entities<T>(EntityMetadata metadata, FilterTree filter, QueryArguments? arguments, SelectSet select, bool visible)
+        private ContextRef<IReadOnlyList<T>> Entities<T>(EntityMetadata metadata, FilterTree filter, QueryArguments? arguments, SelectSet select, LoadedRows rows)
         {
-            string key = QueryStatementKey.For(visible ? "visible" : "query").Add(typeof(T).AssemblyQualifiedName).Add(filter).Add(arguments).Build(QueryexLimits.Default).Text;
+            string key = QueryStatementKey.For("query:" + rows).Add(typeof(T).AssemblyQualifiedName).Add(filter).Add(arguments).Build(QueryexLimits.Default).Text;
             lock (_gate)
             {
                 // --- An earlier round served the same query under a covering select ---
@@ -534,7 +569,7 @@ namespace Tellma.Core.Crud.Validation
                     wanted = wanted.Union(served.Select);
                 }
 
-                LoadGroup group = Pending(key, () => Open(typeof(EntitiesGroup<>), [typeof(T)], this, metadata, key, filter, arguments, visible));
+                LoadGroup group = Pending(key, () => Open(typeof(EntitiesGroup<>), [typeof(T)], this, metadata, key, filter, arguments, rows));
                 return ((IEntitiesLoad<T>)group).Add(wanted);
             }
         }

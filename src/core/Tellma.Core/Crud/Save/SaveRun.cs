@@ -283,7 +283,7 @@ namespace Tellma.Core.Crud.Save
                 Entities = _entities,
                 Options = _options,
                 Context = _request,
-                Loader = _loader,
+                Loader = LoaderFor(_loader),
                 Errors = _errors,
                 Host = host,
                 Enlistment = _enlisted?.Site.Pair,

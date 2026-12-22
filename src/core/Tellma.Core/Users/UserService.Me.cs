@@ -104,8 +104,8 @@ namespace Tellma.Core.Users
             if (request.Concurrency != ConcurrencyMode.Override && request.ModifiedAt != stored.ModifiedAt)
             {
                 // The row is the caller's own, but its last modifier may be another user, whose name
-                // only a caller who may read users is told.
-                bool named = _dependencies.Reads.MayNameModifiers();
+                // only a caller who may read every user is told.
+                bool named = _dependencies.Reads.ModifiersToName().Include(stored.ModifiedById);
                 throw Conflict(stored, named ? modifier!.Value : null, _dependencies.Accessor.Current.ContentLanguageIndex);
             }
 

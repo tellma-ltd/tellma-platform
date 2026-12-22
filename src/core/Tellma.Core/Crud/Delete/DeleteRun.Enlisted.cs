@@ -102,7 +102,7 @@ namespace Tellma.Core.Crud.Delete
                 {
                     Ids = _ids,
                     Context = Services.Accessor.Current,
-                    Loader = _loader,
+                    Loader = LoaderFor(_loader),
                     Errors = _errors,
                     Host = Frame,
                     Enlistment = site.Pair,

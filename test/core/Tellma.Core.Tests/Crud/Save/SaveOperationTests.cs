@@ -5,6 +5,8 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using System.Collections;
 using System.Data;
 using System.Data.Common;
@@ -734,25 +736,133 @@ namespace Tellma.Core.Tests.Crud.Save
         }
 
         [Fact]
-        public async Task A_visible_load_of_a_target_nobody_guards_finds_rows_only_where_a_reference_of_the_stacks_rows_declares_an_open_lookup()
+        public async Task A_visible_load_of_a_target_nobody_guards_finds_rows_only_through_a_named_reference_that_declares_an_open_lookup()
         {
             Warm();
-            ContextRef<IReadOnlyList<PsTag>>? tags = null;
-            ContextRef<IReadOnlyList<PsVault>>? vaults = null;
+            var filter = FilterTree.Leaf("Name != 'x'");
+            ContextRef<IReadOnlyList<PsTag>>? plain = null;
+            ContextRef<IReadOnlyList<PsTag>>? through = null;
+            ContextRef<IReadOnlyList<PsTag>>? undeclared = null;
             _validation.Validate = async context =>
             {
-                tags = context.Loader.Visible<PsTag>(FilterTree.Leaf("Name != 'x'"));
-                vaults = context.Loader.Visible<PsVault>(FilterTree.Leaf("Name != 'x'"));
+                plain = context.Loader.Visible<PsTag>(filter);
+                through = context.Loader.Visible<PsTag, PsDocument>(nameof(PsDocument.TagId), filter);
+                undeclared = context.Loader.Visible<PsTag, PsDocument>(nameof(PsDocument.SealedTagId), filter);
                 await context.Loader.LoadAsync();
             };
 
             await ValidatedAsync(New(-1, "A"));
 
-            // --- The declared tag's rows under the rule's own filter; the vault is never read ---
-            Assert.Equal([6], tags!.Value.Select(static tag => tag.Id));
-            Assert.Empty(vaults!.Value);
+            // --- One filter, three answers: only the load that names the declaring property reads anything ---
+            Assert.Empty(plain!.Value);
+            Assert.Equal([6], through!.Value.Select(static tag => tag.Id));
+            Assert.Empty(undeclared!.Value);
             ScriptedStatement read = Assert.Single(Assert.Single(ValidationBatches).Of(ScriptedKind.Query));
             Assert.Equal((typeof(PsTag), "Name != 'x'"), (read.Entity, QueryRig.Render(read.Query<PsTag>().Filter)));
+        }
+
+        [Fact]
+        public async Task A_visible_load_may_name_a_reference_of_a_child_collection_and_it_opens_the_target_to_no_reference_of_the_root()
+        {
+            Warm();
+            var filter = FilterTree.Leaf("Name != 'x'");
+            ContextRef<IReadOnlyList<PsVault>>? line = null;
+            ContextRef<IReadOnlyList<PsVault>>? root = null;
+            _validation.Validate = async context =>
+            {
+                line = context.Loader.Visible<PsVault, PsLine>(nameof(PsLine.VaultId), filter);
+                root = context.Loader.Visible<PsVault, PsDocument>(nameof(PsDocument.VaultId), filter);
+                await context.Loader.LoadAsync();
+            };
+
+            await ValidatedAsync(New(-1, "A"));
+
+            Assert.Equal([8], line!.Value.Select(static vault => vault.Id));
+            Assert.Empty(root!.Value);
+        }
+
+        [Fact]
+        public async Task A_visible_load_through_an_open_lookup_of_a_guarded_target_reads_under_the_guard()
+        {
+            Warm();
+            var filter = FilterTree.Leaf("Name != 'x'");
+            ContextRef<IReadOnlyList<PsCategory>>? categories = null;
+            _validation.Validate = async context =>
+            {
+                categories = context.Loader.Visible<PsCategory, PsDocument>(nameof(PsDocument.FallbackCategoryId), filter);
+                await context.Loader.LoadAsync();
+            };
+
+            // --- The grant's filter holds, and no grant reads nothing ---
+            Grant(categories: "Name != 'hidden'");
+            await ValidatedAsync(New(-1, "A"));
+            string read = QueryRig.Render(Assert.Single(ValidationBatches[^1].Of(ScriptedKind.Query)).Query<PsCategory>().Filter);
+            Assert.Contains("Name != 'hidden'", read, StringComparison.Ordinal);
+            _rig.Grant(WithoutCategories());
+            await ValidatedAsync(New(-1, "A"));
+            Assert.Empty(categories!.Value);
+
+            // --- A grant may admit it, so there is no authoring mistake to warn of ---
+            Assert.DoesNotContain(_rig.Services.GetFakeLogCollector().GetSnapshot(), static record => record.Id.Name is "VisibleLoadUnguarded" or "VisibleLoadUnreadable");
+        }
+
+        [Fact]
+        public async Task A_visible_load_that_names_no_reference_of_the_stacks_rows_to_the_entity_loaded_is_an_authoring_error()
+        {
+            Warm();
+            var filter = FilterTree.Leaf("Name != 'x'");
+            List<string> refused = [];
+            _validation.Validate = context =>
+            {
+                IContextLoader loader = context.Loader;
+                Refuse(() => loader.Visible<PsTag, PsDocument>(nameof(PsDocument.VaultId), filter));
+                Refuse(() => loader.Visible<PsTag, PsDocument>(nameof(PsDocument.Name), filter));
+                Refuse(() => loader.Visible<PsTag, PsDocument>("Nothing", filter));
+                Refuse(() => loader.Visible<PsNode, PsNode>(nameof(PsNode.ParentId), filter));
+                return Task.CompletedTask;
+
+                void Refuse(Action load)
+                {
+                    refused.Add(Assert.Throws<ArgumentException>(load).Message);
+                }
+            };
+
+            await ValidatedAsync(New(-1, "A"));
+
+            // --- Another target, no reference, no property, and an entity the stack does not write ---
+            Assert.Contains("which refers to ps.PsVault", refused[0], StringComparison.Ordinal);
+            Assert.Contains("which is no reference", refused[1], StringComparison.Ordinal);
+            Assert.Contains("which is no reference", refused[2], StringComparison.Ordinal);
+            Assert.Contains("the stack ps.PsDocument does not write ps.PsNode", refused[3], StringComparison.Ordinal);
+            Assert.Empty(ValidationBatches);
+        }
+
+        [Fact]
+        public async Task A_visible_load_nobody_could_ever_be_granted_warns_once_per_entity_whoever_asks()
+        {
+            Warm();
+            _validation.Validate = async context =>
+            {
+                _ = context.Loader.Visible<PsTag>(FilterTree.Leaf("Name != 'x'"));
+                _ = context.Loader.Visible<PsVault>(FilterTree.Leaf("Name != 'x'"));
+                _ = context.Loader.Visible<PsBin>(FilterTree.Leaf("Name != 'x'"));
+                await context.Loader.LoadAsync();
+            };
+
+            await ValidatedAsync(New(-1, "A"));
+            _rig.Kind = PrincipalKind.System;
+            await ValidatedAsync(New(-1, "A"));
+
+            FakeLogRecord[] warnings = [.. _rig.Services.GetFakeLogCollector().GetSnapshot().Where(static record => record.Id.Name == "VisibleLoadUnguarded")];
+            Assert.Equal(2, warnings.Length);
+            Assert.All(warnings, static warning => Assert.Equal(LogLevel.Warning, warning.Level));
+            string tag = Assert.Single(warnings, static warning => warning.Message.Contains(PipelineSaveModel.Tags, StringComparison.Ordinal)).Message;
+            Assert.Contains("Compose a stack that reads it", tag, StringComparison.Ordinal);
+            Assert.Contains("[OpenLookup]", tag, StringComparison.Ordinal);
+
+            // --- Guarded, but by no read ---
+            FakeLogRecord unreadable = Assert.Single(_rig.Services.GetFakeLogCollector().GetSnapshot(), static record => record.Id.Name == "VisibleLoadUnreadable");
+            Assert.Contains($"the securables of {PipelineSaveModel.Bins} guard it without a Read", unreadable.Message, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -1312,7 +1422,7 @@ namespace Tellma.Core.Tests.Crud.Save
             string root = statement.Spec.Root.Name;
             if (root == CoreResources.User)
             {
-                return new RowPage(Names(statement.Spec.Select.Split(',')), null, null, null);
+                return new RowPage(Names(statement.Spec.Select.Split(','), statement.KeySet<IdList>().Select(static row => row.Id)), null, null, null);
             }
 
             if (statement.Batch.Purpose != BatchPurpose.Validate)
@@ -1345,10 +1455,11 @@ namespace Tellma.Core.Tests.Crud.Save
             return new SaveReceipt(Committed, 1, 0, 0);
         }
 
-        /// <summary>The modifier's row: its id, then its name in each name column the read selects, the primary one only filled.</summary>
+        /// <summary>The modifiers' rows: each one's id, then its name in each name column the read selects, the primary one only filled.</summary>
         /// <param name="columns">The columns the read selects, the key first.</param>
+        /// <param name="ids">The users the read asks for.</param>
         /// <returns>The row set.</returns>
-        private static QueryRowSet Names(string[] columns)
+        private static QueryRowSet Names(string[] columns, IEnumerable<int> ids)
         {
             using DataTable table = new();
             _ = table.Columns.Add(columns[0], typeof(int));
@@ -1357,7 +1468,11 @@ namespace Tellma.Core.Tests.Crud.Save
                 _ = table.Columns.Add(column, typeof(string));
             }
 
-            _ = table.Rows.Add([Modifier, "Bea", .. columns[2..].Select(static _ => (object)DBNull.Value)]);
+            foreach (int id in ids)
+            {
+                _ = table.Rows.Add([id, "Bea", .. columns[2..].Select(static _ => (object)DBNull.Value)]);
+            }
+
             using DbDataReader reader = table.CreateDataReader();
             QueryRowSet.Builder builder = new(
                 [.. columns.Select(static (name, index) => new QueryColumn(name, index == 0 ? QueryexType.QxNumeric : QueryexType.QxString, null, null, Nullable: true, [name], GroupingKey: false))],

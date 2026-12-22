@@ -235,6 +235,12 @@ namespace Tellma.Core.Tests.Data.Trees
             }
 
             /// <inheritdoc />
+            public ContextRef<IReadOnlyList<T>> Visible<T, TReferring>(string reference, FilterTree filter, QueryArguments? arguments = null, string? select = null)
+            {
+                throw new NotSupportedException();
+            }
+
+            /// <inheritdoc />
             public ContextRef<bool> Exists(string root, FilterTree filter, QueryArguments? arguments = null)
             {
                 throw new NotSupportedException();

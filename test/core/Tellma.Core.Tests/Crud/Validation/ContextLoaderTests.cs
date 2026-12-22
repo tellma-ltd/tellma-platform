@@ -308,7 +308,7 @@ namespace Tellma.Core.Tests.Crud.Validation
             List<Type> decided = [];
             (ValidationScheduler scheduler, ContextLoader loader) = _rig.Loader(
                 script,
-                readDecisions: entity =>
+                readDecisions: (entity, _) =>
                 {
                     decided.Add(entity);
                     return entity == typeof(VmWidget)
@@ -340,6 +340,9 @@ namespace Tellma.Core.Tests.Crud.Validation
 
             (_, ContextLoader blind) = _rig.Loader(new BatchScript());
             _ = Assert.Throws<InvalidOperationException>(() => blind.Visible<VmWidget>(filter));
+
+            // --- The shared loader belongs to no stack, so it cannot tell whose reference a load names ---
+            _ = Assert.Throws<InvalidOperationException>(() => loader.Visible<VmWidget, VmWidgetLine>(nameof(VmWidgetLine.Units), filter));
         }
 
         /// <summary>
@@ -635,7 +638,7 @@ namespace Tellma.Core.Tests.Crud.Validation
         [Fact]
         public async Task A_rounds_statements_compile_on_a_real_batch()
         {
-            (_, ContextLoader loader) = _rig.Loader(new BatchScript(), readDecisions: static _ => new AccessDecision("vm.VmWidget", "Read", AccessOutcome.Unrestricted, null, [], []));
+            (_, ContextLoader loader) = _rig.Loader(new BatchScript(), readDecisions: static (_, _) => new AccessDecision("vm.VmWidget", "Read", AccessOutcome.Unrestricted, null, [], []));
             string root = _rig.Of<VmWidget>().Name;
             _ = loader.ByIds<VmWidget, int>([1, 2], "Code");
             _ = loader.ByKey<VmWidget, string>("Code", ["A"], select: null);

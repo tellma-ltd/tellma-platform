@@ -88,6 +88,74 @@ namespace Tellma.Core.Mcp.Tools
             return securables.Find(resource, action) is { IsSensitive: true } || securables.Find(resource, AccessActions.Read) is { IsSensitive: true };
         }
 
+        // An import saves the rows it matches as tellma_save would, though it is an API action: what
+        // an action does to the stack's rows is told by the pair it asks for, not by its kind.
+        /// <summary>
+        ///     Whether an action belongs to the web app alone. One that asks for a write of its stack's
+        ///     own rows, as an entity action, a save or a delete does, follows the rule of those writes;
+        ///     any other API action asks for its own securable alone. The action tool refuses such an
+        ///     action, and the describer and the caller's matrix leave it out, by this one rule.
+        /// </summary>
+        /// <param name="securables">The securable registry.</param>
+        /// <param name="resource">The entity the action belongs to.</param>
+        /// <param name="siblings">Every action of that entity.</param>
+        /// <param name="action">The action.</param>
+        /// <returns>True when no agent may run it; false for an action any member may run.</returns>
+        public static bool IsSensitiveAction(ISecurableRegistry securables, string resource, IEnumerable<ActionDescriptor> siblings, ActionDescriptor action)
+        {
+            ArgumentNullException.ThrowIfNull(securables);
+            return SecurableOf(resource, action) is SecurableRef securable
+                && (WritesRows(resource, siblings, securable)
+                    ? IsSensitiveWrite(securables, securable.Resource, securable.Action)
+                    : securables.Find(securable.Resource, securable.Action) is { IsSensitive: true });
+        }
+
+        /// <summary>Refuses an action that belongs to the web app alone, naming the sensitive securable.</summary>
+        /// <param name="services">The request's services.</param>
+        /// <param name="stack">The stack the action belongs to.</param>
+        /// <param name="action">The action.</param>
+        /// <exception cref="McpProblemException">The action's securable is sensitive, or it writes the stack's rows and their read is.</exception>
+        public static void EnsureActionNotSensitive(IServiceProvider services, StackDescriptor stack, ActionDescriptor action)
+        {
+            ArgumentNullException.ThrowIfNull(stack);
+            if (SecurableOf(stack.Resource, action) is not SecurableRef securable)
+            {
+                return;
+            }
+
+            EnsureNotSensitive(services, securable.Resource, securable.Action);
+            if (WritesRows(stack.Resource, stack.Actions, securable))
+            {
+                EnsureNotSensitive(services, securable.Resource, AccessActions.Read);
+            }
+        }
+
+        /// <summary>The securable an action is evaluated under: its entity's resource and the entity action's, or the API action's own.</summary>
+        /// <param name="resource">The entity the action belongs to.</param>
+        /// <param name="action">The action.</param>
+        /// <returns>The securable; null for an API action any member may run.</returns>
+        public static SecurableRef? SecurableOf(string resource, ActionDescriptor action)
+        {
+            return action switch
+            {
+                EntityActionDescriptor entity => new SecurableRef(resource, entity.Action),
+                ApiActionDescriptor api => api.Securable,
+                _ => null,
+            };
+        }
+
+        /// <summary>Whether a securable is a write of an entity's own rows: its save, its delete, or one of its entity actions.</summary>
+        /// <param name="resource">The entity.</param>
+        /// <param name="actions">Every action of the entity.</param>
+        /// <param name="securable">The securable.</param>
+        /// <returns>True when it is.</returns>
+        private static bool WritesRows(string resource, IEnumerable<ActionDescriptor> actions, SecurableRef securable)
+        {
+            return string.Equals(securable.Resource, resource, StringComparison.Ordinal)
+                && (securable.Action is AccessActions.Save or AccessActions.Delete
+                    || actions.Any(action => action is EntityActionDescriptor entity && string.Equals(entity.Action, securable.Action, StringComparison.Ordinal)));
+        }
+
         /// <summary>Refuses a write of an entity's rows that belongs to the web app alone, naming the sensitive securable.</summary>
         /// <param name="services">The request's services.</param>
         /// <param name="resource">The entity.</param>

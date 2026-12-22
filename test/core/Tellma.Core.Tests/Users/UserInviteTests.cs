@@ -299,7 +299,7 @@ namespace Tellma.Core.Tests.Users
 
             Task<IReadOnlyList<InviteResult>> running = _kit.Service.RunInviteAsync(context);
             Assert.False(running.IsCompleted);
-            Assert.True(context.FaultPersisted(ended));
+            Assert.True(context.FaultPersisted(ended, mayHaveCommitted: false));
 
             Assert.Same(ended, await Assert.ThrowsAsync<InvalidOperationException>(() => running));
             Assert.Empty(_kit.Identity.Invites);
@@ -316,7 +316,7 @@ namespace Tellma.Core.Tests.Users
 
             Task<IReadOnlyList<InviteResult>> running = _kit.Service.RunInviteAsync(context);
             Assert.Single(recorder.Statements);
-            Assert.True(context.FaultPersisted(ended));
+            Assert.True(context.FaultPersisted(ended, mayHaveCommitted: false));
 
             Assert.Same(ended, await Assert.ThrowsAsync<TimeoutException>(() => running));
             Assert.Empty(_kit.Memberships.Recorded);
@@ -332,7 +332,7 @@ namespace Tellma.Core.Tests.Users
             TenantNotFoundException stranger = new(UsersKit.TenantId);
 
             Task<IReadOnlyList<InviteResult>> running = _kit.Service.RunInviteAsync(context);
-            Assert.True(context.FaultPersisted(stranger));
+            Assert.True(context.FaultPersisted(stranger, mayHaveCommitted: false));
 
             Assert.Same(stranger, await Assert.ThrowsAsync<TenantNotFoundException>(() => running));
             CapturedLogEntry warning = Assert.Single(_kit.Logs.Entries, static entry => entry.EventId.Name == "UsersInviteNotRecorded");

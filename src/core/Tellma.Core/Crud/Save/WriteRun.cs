@@ -137,19 +137,23 @@ namespace Tellma.Core.Crud.Save
         // is decided as a reference target's read is: a child without a securable of its own under its
         // owner's decision, and a sensitive read asking for the step-up a direct read asks for (spec
         // 0014 §4.3) before its rows reach the validator. A denied read loads nothing and asks nothing.
-        // The load of a target nobody guards is open when a reference of the rows the write carries,
-        // its own stack's or an enlisted group's, declares it so.
+        // The load of a target nobody guards is open only when it names a reference that declares it so;
+        // any other can find no row for anybody, which is an authoring mistake the log tells of.
         /// <summary>The caller's read decision on an entity, for the user the current round is composed for.</summary>
         /// <param name="entityType">The entity's class.</param>
+        /// <param name="open">Whether the load names a reference that declares an open lookup.</param>
         /// <returns>The decision.</returns>
         /// <exception cref="StepUpRequiredException">The entity is read under a sensitive securable, below the step-up bar.</exception>
         /// <exception cref="IndividualRequiredException">The same, for a service account, which cannot step up.</exception>
-        protected AccessDecision ReadDecision(Type entityType)
+        protected AccessDecision ReadDecision(Type entityType, bool open)
         {
             EntityMetadata target = Services.Metadata.Get(entityType);
-            bool open = Services.Reads.IsOpenTo(Resource, target)
-                || (Enlistments is EnlistmentRounds enlistments && enlistments.Groups.Any(group => Services.Reads.IsOpenTo(group.Target.Resource, target)));
             TargetRead read = ReadOf(Composer, target, open);
+            if (read is { IsDenied: true, RestsOnPermission: false })
+            {
+                Services.Services.GetRequiredService<UnreadableTargets>().Report(target, Services.Reads.GuardedBy(target));
+            }
+
             if (read.IsSensitive)
             {
                 EnsureStepUp();
@@ -162,6 +166,14 @@ namespace Tellma.Core.Crud.Save
             }
 
             return read.Decision;
+        }
+
+        /// <summary>The operation's loader as the stack's own validators see it.</summary>
+        /// <param name="loader">The operation's loader, the host's for an enlisted write.</param>
+        /// <returns>The loader the stack's contexts carry.</returns>
+        protected StackLoader LoaderFor(ContextLoader loader)
+        {
+            return new StackLoader(loader, Services.Metadata, Resource);
         }
 
         // Spec 0014 §4.3: a sensitive read asks for a recent, stronger sign-in, and a write meets it

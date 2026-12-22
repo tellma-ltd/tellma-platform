@@ -85,11 +85,21 @@ namespace Tellma.Core.Abstractions.Validation
 
         /// <summary>Loads the rows a filter selects that the caller may read: the caller's read grant is conjoined.</summary>
         /// <remarks>
-        ///     The grant is the one a read of the entity is judged under: a child entity without a query
-        ///     surface of its own is read under its owner's grant, seen through its navigation to the
-        ///     owner's row. A caller with no such grant loads nothing. A read under a sensitive securable
-        ///     asks for the step-up a direct read asks for: below the bar, the round fails the operation
-        ///     with <see cref="Tenancy.StepUpRequiredException" /> before any row reaches the validator.
+        ///     <para>
+        ///         The grant is the one a read of the entity is judged under: a child entity without a query
+        ///         surface of its own is read under its owner's grant, seen through its navigation to the
+        ///         owner's row. A caller with no such grant loads nothing. A read under a sensitive securable
+        ///         asks for the step-up a direct read asks for: below the bar, the round fails the operation
+        ///         with <see cref="Tenancy.StepUpRequiredException" /> before any row reaches the validator.
+        ///     </para>
+        ///     <para>
+        ///         An entity no permission guards, its owners included, loads nothing for any caller, the
+        ///         platform's own work included, and the log warns of it once: no grant could ever admit
+        ///         such a load. When the rule checks a reference that declares
+        ///         <see cref="Entities.OpenLookupAttribute" />, name that reference with
+        ///         <see cref="Visible{T, TReferring}" />; when it needs every row whatever the caller may
+        ///         read, use <see cref="Query{T}" />.
+        ///     </para>
         /// </remarks>
         /// <typeparam name="T">The rows' entity type.</typeparam>
         /// <param name="filter">The filter.</param>
@@ -97,6 +107,39 @@ namespace Tellma.Core.Abstractions.Validation
         /// <param name="select">The projection, as query select text; null for every mapped property.</param>
         /// <returns>The rows.</returns>
         ContextRef<IReadOnlyList<T>> Visible<T>(FilterTree filter, QueryArguments? arguments = null, string? select = null);
+
+        /// <summary>
+        ///     Loads the rows a filter selects that the caller may name in a reference: as
+        ///     <see cref="Visible{T}" />, and every row of an entity no permission guards when the
+        ///     reference declares <see cref="Entities.OpenLookupAttribute" />.
+        /// </summary>
+        /// <remarks>
+        ///     <para>
+        ///         The load is open for the named reference alone. No other reference opens it, whichever
+        ///         stack the operation writes, so a rule answers the same when its stack is enlisted in
+        ///         another's operation. A named reference that declares nothing opens nothing.
+        ///     </para>
+        ///     <para>
+        ///         A guard always wins: an entity that a securable or an owner guards is read under the
+        ///         caller's grant, whatever the reference declares.
+        ///     </para>
+        ///     <code>
+        ///         ContextRef&lt;IReadOnlyList&lt;Tag&gt;&gt; tags =
+        ///             context.Loader.Visible&lt;Tag, Order&gt;(nameof(Order.TagId), FilterTree.Leaf("Kind = 'order'"));
+        ///     </code>
+        /// </remarks>
+        /// <typeparam name="T">The rows' entity type.</typeparam>
+        /// <typeparam name="TReferring">The entity that holds the reference: the stack's root, or a child of it at any depth.</typeparam>
+        /// <param name="reference">The foreign-key property's name.</param>
+        /// <param name="filter">The filter.</param>
+        /// <param name="arguments">The values of the parameters the filter mentions; null for none.</param>
+        /// <param name="select">The projection, as query select text; null for every mapped property.</param>
+        /// <returns>The rows.</returns>
+        /// <exception cref="ArgumentException">
+        ///     The stack does not write <typeparamref name="TReferring" />, or the property is no reference
+        ///     of it to <typeparamref name="T" />.
+        /// </exception>
+        ContextRef<IReadOnlyList<T>> Visible<T, TReferring>(string reference, FilterTree filter, QueryArguments? arguments = null, string? select = null);
 
         /// <summary>Loads flat rows of a query.</summary>
         /// <param name="spec">The query.</param>

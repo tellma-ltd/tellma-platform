@@ -1716,7 +1716,9 @@ pipeline drives them:
   `Exists` (which shares the cap-0 count) and `Sql` merge identical requests; `Visible` conjoins the
   entity's read decision, taken when its round is composed for the connected user, reading nothing
   when it is denied (in a save, the decision a reference target's read is judged under, including
-  its owner's read for a child without a query surface and the step-up of a sensitive read);
+  its owner's read for a child without a query surface and the step-up of a sensitive read), and
+  each writing stack sees the shared loader through a `StackLoader`, which checks the reference a
+  `Visible` load names;
   `Ancestors` reads a tree's ancestor ids. `ByValues` (internal) groups the rows
   holding each of a property's values, unique or not, as the collation meets them: the save's
   uniqueness check reads through it. `Sql` is read-only: a statement declaring a write is refused when it is requested. Its
@@ -1823,14 +1825,19 @@ failure and exhausted retries translate as the query's do.
    permissions tag recomposes the round from the fresh set: its decisions are taken again and a
    deferred reservation is given back and taken afresh. A validator's `Visible` load is decided as
    a reference target's read is, a sensitive one asking for the step-up before any row reaches
-   it; it names no property, so it reads a target no permission guards when any reference of the
-   rows written, the stack's own or an enlisted group's, declares an open lookup of it.
+   it. A target no permission guards gives it no row, unless the load names the property it
+   judges (`Visible<T, TReferring>`), on an entity its own stack writes, and that property declares
+   `[OpenLookup]`: no other stack of the operation, whenever it enlists, changes the answer. A
+   plain load of such a target, or of one whose guard has no `Read`, is an authoring mistake that
+   finds nothing for any caller, logged once per entity (`VisibleLoadUnguarded`,
+   `VisibleLoadUnreadable`).
 5. **The ordered checks**, before any validator resumes: an update root missing or hidden is
    `NotFoundException` naming the ids, one outside the save filter `ForbiddenException`
    (`OutsideFilter`); under `ConcurrencyMode.Check`, an update without a stamp is
    `Concurrency.StampRequired` and one the stored row moved past fails the save at once
-   (`ConcurrencyException`, the modifier's name read in a round trip of its own, and left out for a
-   caller with no `Read` permission on `core.User`, or below the step-up it asks for); the before images
+   (`ConcurrencyException`, the modifier's name read in a round trip of its own, and left out,
+   unless the modifier is the caller, for a caller whose `Read` of `core.User` is not unrestricted
+   or who is below the step-up it asks for); the before images
    are matched to the payload (an omitted collection is untouched, a present one matches its
    children by id and deletes the rest) and primed into the loader; server-owned values are
    restored, a write-once value is kept or refused as `WriteOnce`, and a prefix holding `" - "` is
@@ -1892,9 +1899,9 @@ failure and exhausted retries translate as the query's do.
    `crud.tag`): the runner notes the cause in the scope's `RecomposeLog`, and the operation's frame
    counts it.
 10. **The translation** of the persist's failures (`PersistFailures`): the emitter's conflict rows
-    name each modifier in the content language, falling back to the primary name, or none for a
-    caller with no `Read` permission on `core.User` (the read every member has of their own row is
-    not one) or below the step-up it asks for
+    name each modifier in the content language, falling back to the primary name; a caller whose
+    `Read` of `core.User` is filtered or denied, or who is below the step-up it asks for, is told
+    no name but their own, and the platform's own work is told every one
     (`ConcurrencyException`), unless every row is missing (`NotFoundException`); the post-check is
     `ForbiddenException` (`OutsideFilter`); `50404` is `NotFoundException` with the ids the batch
     found missing; `50422` and a distribution's `50600` to `50699` are `ValidationException` at the
@@ -1972,8 +1979,8 @@ no row and every id is not found.
   an action, each naming at least one id, and every delete by query, ask for that read's step-up
   beside their own grant's check, before any round trip: their refusals tell which rows exist and
   what they hold. Nothing asks again once the write is sent.
-- **A conflict** names its modifier as a save's does, and leaves the name out for a caller with
-  no `Read` permission on `core.User` or below the step-up it asks for; neither pipeline refuses for that.
+- **A conflict** names its modifier as a save's does, and leaves the name out for the same callers;
+  neither pipeline refuses for that.
 - **Activate and deactivate** that nothing validates are one SQL-only round trip: one stamped
   update of `IsActive` under the read filter and the Activate grant, which leaves rows already in the
   state unstamped. Otherwise they take the general path, and answer alike.
@@ -2846,7 +2853,7 @@ Every member reaches their own row without a role grant, through the users' memb
 | Action | Round trips | What it does |
 |---|---|---|
 | `me` | 1 | the caller's profile (from the connected user), preference bag, access summary (every registered securable decided over the set the round trip validated, with its `HasFilter`, problems and next boundary) and the four client tags, the summary under the composite permissions tag |
-| `me/save` | 3 | loads the caller's row with every mapped column and the last modifier's names, refuses a moved stamp as a conflict before anything is enlisted (unless `Override`), the modifier's name left out for a caller with no `Read` permission on `core.User` or below the step-up it asks for, copies the request's eight members onto the stored row with the memberships left out, and enlists it through the action's open frame, its paths without the row index, so the users' rules run and no `Save` grant is asked |
+| `me/save` | 3 | loads the caller's row with every mapped column and the last modifier's names, refuses a moved stamp as a conflict before anything is enlisted (unless `Override`), another modifier's name left out for a caller whose `Read` of `core.User` is not unrestricted or who is below the step-up it asks for, copies the request's eight members onto the stored row with the memberships left out, and enlists it through the action's open frame, its paths without the row index, so the users' rules run and no `Save` grant is asked |
 | `me/locale` | 1 | validates in memory (`Users.LocaleEmpty` at `language`, `Users.LocaleResetConflict` at `reset`, then the save's locale rules, each value stored as its set spells it), then one persist batch: the access guards' lock, the update of the caller's row (each member set, `NULL` for each reset; an unchanged value writes no row), the invariants and the stored values; a read-only tenant admits it |
 | `me/preferences/set`, `me/preferences/delete` | 1 | checks the keys and values in memory (paths `items[i].key`, `keys[i]`), then the bag's statement with the key cap asserted inside it (`Users.TooManyPreferenceKeys` at the request), then the bag; the answer carries the caller's moved preferences tag; a read-only tenant admits them |
 | `me/test-notification` | 0 | refuses the `inbox` (`Users.ChannelNotTestable`) and an unregistered channel (`Notifications.UnknownChannel`), both at `channel`; answers `NotConfigured` for a channel with no sender, else the sender's `SendTestAsync` from the connected user (a due connect prologue runs alone first); each answer and each unavailable transport is counted on `tellma.users.test_notifications` (tags `channel`, `outcome`: `Sent`, `NoContactAddress`, `NotConfigured`, `Unavailable`, and `Rejected` for a message a platform channel's transport refused outright, still answered as the dependency unavailable) |

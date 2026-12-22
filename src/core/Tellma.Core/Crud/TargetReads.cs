@@ -9,7 +9,6 @@ using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
 using Tellma.Core.Queryex;
 using Tellma.Core.Tenancy;
-using Tellma.Core.Users;
 
 namespace Tellma.Core.Crud
 {
@@ -95,27 +94,15 @@ namespace Tellma.Core.Crud
                 Securable: null);
         }
 
-        // Spec 0015 §7.4 scopes a declaration to the referring property. A visible load names no
-        // property, so it is held to the rows its operation writes: the declaration of one of their
-        // references covers it, and the declaration of any other stack does not.
-        /// <summary>
-        ///     Whether a visible load of an entity is an open lookup for the validators of a stack: a
-        ///     reference of the stack's rows, at any depth, declares one to the entity.
-        /// </summary>
-        /// <param name="resource">The stack's resource.</param>
+        /// <summary>The resource whose securables guard an entity, its own or an owner's, a read among them or not.</summary>
         /// <param name="target">The entity.</param>
-        /// <returns>True when one does; false too for a resource that is no entity.</returns>
-        public bool IsOpenTo(string resource, EntityMetadata target)
+        /// <returns>The resource; null when nothing guards the entity.</returns>
+        public string? GuardedBy(EntityMetadata target)
         {
-            ArgumentNullException.ThrowIfNull(resource);
             ArgumentNullException.ThrowIfNull(target);
-            return metadata.All.FirstOrDefault(entity => entity.Name == resource) is EntityMetadata root && Declares(root);
-
-            bool Declares(EntityMetadata entity)
-            {
-                return entity.References.Any(reference => reference.IsOpenLookup && reference.Target.Name == target.Name)
-                    || entity.Children.Any(collection => Declares(collection.Child));
-            }
+            _owners ??= Owners(metadata);
+            _ = GuardOf(securables, _owners, target, out string? guarded);
+            return guarded;
         }
 
         /// <summary>
@@ -170,31 +157,37 @@ namespace Tellma.Core.Crud
         }
 
         // Spec 0015 §8: a name is display data a conflict may leave out, so a caller who may not read
-        // users is answered without it rather than refused or asked to step up; the id stays. Every
-        // member reads their own row with no permission at all (spec 0018 §3.2), which says nothing of
-        // anybody else's name, so that criterion alone does not count. A caller who made the change
-        // themselves is told so by the id.
+        // users is answered without it rather than refused or asked to step up; the id stays. The read
+        // must be unrestricted: whether a filter admits the modifier's own row is a query the conflict
+        // does not make, and every member reads their own row with no permission at all (spec 0018
+        // §3.2), which says nothing of anybody else's name.
         /// <summary>
-        ///     Whether a conflict may tell the caller the name of the user who last modified a row: they
-        ///     hold a read of the users, whatever its filter, beyond the one every member has of their
-        ///     own row, and their session meets the assurance that read asks for. Always so for the
-        ///     platform's own work.
+        ///     The modifiers a conflict may name to the caller: everyone to a caller who may read every
+        ///     user and whose session meets the assurance that read asks for, and to the platform's own
+        ///     work; else the caller alone.
         /// </summary>
-        /// <returns>True when it may; false too for a caller the scope has not connected.</returns>
-        public bool MayNameModifiers()
+        /// <returns>The modifiers; nobody for a caller the scope has not connected.</returns>
+        public NamedModifiers ModifiersToName()
         {
-            // --- The grant, from the set the scope holds: the batch that found the conflict validated it ---
-            DateTimeOffset now = time.GetUtcNow();
-            if (securables.Find(CoreResources.User, AccessActions.Read) is not SecurableDescriptor read
-                || evaluator.HeldAccess() is not UserAccess access
-                || evaluator.DecideFrom(access, read, now).Grants.All(static grant => grant is BespokeAccessGrant { Reason: UserAccessCriteria.SelfReason }))
+            // --- The platform's own work asks no permission ---
+            RequestContext context = accessor.Current;
+            if (context.IsSystem)
             {
-                return false;
+                return NamedModifiers.All;
             }
 
-            // --- The session's assurance ---
-            RequestContext context = accessor.Current;
-            return context.IsSystem || !read.IsSensitive || AssuranceCheck.IsMet(context, stepUp.Requirement, now);
+            // --- The grant, from the set the scope holds: the batch that found the conflict validated it ---
+            if (evaluator.HeldAccess() is not UserAccess access)
+            {
+                return default;
+            }
+
+            DateTimeOffset now = time.GetUtcNow();
+            return securables.Find(CoreResources.User, AccessActions.Read) is SecurableDescriptor read
+                && evaluator.DecideFrom(access, read, now).Outcome == AccessOutcome.Unrestricted
+                && (!read.IsSensitive || AssuranceCheck.IsMet(context, stepUp.Requirement, now))
+                    ? NamedModifiers.All
+                    : NamedModifiers.Only(access.UserId);
         }
 
         /// <summary>Maps every child entity to the entity whose collection holds it.</summary>

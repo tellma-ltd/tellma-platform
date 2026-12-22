@@ -120,7 +120,7 @@ namespace Tellma.Core.Tests.Users
             TimeoutException ended = new("The persist failed.");
 
             Task<CredentialsResult> running = _kit.Service.RunIssueCredentialsAsync(context);
-            Assert.True(context.FaultPersisted(ended));
+            Assert.True(context.FaultPersisted(ended, mayHaveCommitted: false));
 
             Assert.Same(ended, await Assert.ThrowsAsync<TimeoutException>(() => running));
             string created = Assert.Single(_kit.Identity.Created).Account.ClientId;
@@ -137,7 +137,7 @@ namespace Tellma.Core.Tests.Users
             DependencyUnavailableException ended = Unknown(CommitVerdict.Unknown);
 
             Task<CredentialsResult> running = _kit.Service.RunIssueCredentialsAsync(context);
-            Assert.True(context.FaultPersisted(ended));
+            Assert.True(context.FaultPersisted(ended, mayHaveCommitted: false));
 
             Assert.Same(ended, await Assert.ThrowsAnyAsync<Exception>(() => running));
             string created = Assert.Single(_kit.Identity.Created).Account.ClientId;
@@ -159,7 +159,7 @@ namespace Tellma.Core.Tests.Users
             _kit.Runner.Rows = [3];
 
             Task<CredentialsResult> running = _kit.Service.RunIssueCredentialsAsync(context);
-            Assert.True(context.FaultPersisted(ended));
+            Assert.True(context.FaultPersisted(ended, mayHaveCommitted: false));
 
             // The commit happened, but the caller is still answered the failure: the secret reaches nobody.
             Assert.Same(ended, await Assert.ThrowsAnyAsync<Exception>(() => running));
@@ -177,7 +177,7 @@ namespace Tellma.Core.Tests.Users
             _kit.Runner.Failure = new TimeoutException("The database is unreachable.");
 
             Task<CredentialsResult> running = _kit.Service.RunIssueCredentialsAsync(context);
-            Assert.True(context.FaultPersisted(ended));
+            Assert.True(context.FaultPersisted(ended, mayHaveCommitted: false));
 
             Assert.Same(ended, await Assert.ThrowsAnyAsync<Exception>(() => running));
             _ = Assert.Single(_kit.Identity.Created);
@@ -194,7 +194,7 @@ namespace Tellma.Core.Tests.Users
             DependencyUnavailableException ended = Unknown(CommitVerdict.NotCommitted);
 
             Task<CredentialsResult> running = _kit.Service.RunIssueCredentialsAsync(context);
-            Assert.True(context.FaultPersisted(ended));
+            Assert.True(context.FaultPersisted(ended, mayHaveCommitted: false));
 
             Assert.Same(ended, await Assert.ThrowsAnyAsync<Exception>(() => running));
             string created = Assert.Single(_kit.Identity.Created).Account.ClientId;
@@ -211,7 +211,7 @@ namespace Tellma.Core.Tests.Users
             InvalidOperationException ended = new("The action's validation failed.");
 
             Task<CredentialsResult> running = _kit.Service.RunIssueCredentialsAsync(context);
-            Assert.True(context.FaultPersisted(ended));
+            Assert.True(context.FaultPersisted(ended, mayHaveCommitted: false));
 
             Assert.Same(ended, await Assert.ThrowsAsync<InvalidOperationException>(() => running));
             Assert.Empty(_kit.Identity.Created);

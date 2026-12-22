@@ -18,7 +18,7 @@ namespace Tellma.Core.Tests.Crud.Writes
     ///     A delete or an entity action of a stack whose read is sensitive: each asks for the assurance
     ///     a direct read asks for, once and before it sends anything, whichever of its paths it takes;
     ///     one that names no row asks for nothing; and a conflict names its modifier only to a caller
-    ///     who may read users.
+    ///     who may read every user.
     /// </summary>
     public sealed partial class WriteOperationTests
     {
@@ -133,20 +133,25 @@ namespace Tellma.Core.Tests.Crud.Writes
         // --- The modifier's name ---
 
         [Theory]
-        [InlineData(true, false, true, null)]
-        [InlineData(true, true, true, "Bea")]
-        [InlineData(false, false, true, "Bea")]
-        [InlineData(false, true, false, null)]
-        public async Task A_conflict_of_a_delete_or_an_action_names_its_modifier_only_to_a_caller_who_may_read_users(bool sensitive, bool assured, bool granted, string? named)
+        [InlineData(true, false, "every", null)]
+        [InlineData(true, true, "every", "Bea")]
+        [InlineData(false, false, "every", "Bea")]
+        [InlineData(false, true, "none", null)]
+        [InlineData(false, true, "Id = me()", null)]
+        [InlineData(false, true, "IsActive = true", null)]
+        public async Task A_conflict_of_a_delete_or_an_action_names_its_modifier_only_to_a_caller_who_may_read_every_user(bool sensitive, bool assured, string users, string? named)
         {
             if (sensitive)
             {
                 _ = _sensitiveReads.Add(CoreResources.User);
             }
 
-            if (!granted)
+            if (users != "every")
             {
-                _rig.Grant([.. Grants().Where(static grant => grant.Resource != CoreResources.User)]);
+                _rig.Grant([
+                    .. Grants().Where(static grant => grant.Resource != CoreResources.User),
+                    .. users == "none" ? [] : new (string, string, string?)[] { (CoreResources.User, AccessActions.Read, users) },
+                ]);
             }
 
             _rig.Assurance = assured ? _rig.Assurance : null;

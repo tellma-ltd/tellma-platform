@@ -297,6 +297,19 @@ namespace Tellma.Core.Crud.Validation
             }
         }
 
+        /// <summary>Which rows of an entity a load by filter may find.</summary>
+        private enum LoadedRows
+        {
+            /// <summary>Every row, whatever the caller may read.</summary>
+            All,
+
+            /// <summary>The rows the caller's read decision admits.</summary>
+            Visible,
+
+            /// <summary>As visible, and every row of an entity no permission guards: the load names a reference that declares an open lookup.</summary>
+            OpenLookup,
+        }
+
         /// <summary>The query requests of one structural key: one entity query under the union of their selects.</summary>
         /// <typeparam name="T">The entity class.</typeparam>
         /// <param name="loader">The loader, whose cache takes the entities.</param>
@@ -304,12 +317,12 @@ namespace Tellma.Core.Crud.Validation
         /// <param name="key">The structural key.</param>
         /// <param name="filter">The filter.</param>
         /// <param name="arguments">The filter's arguments, or null.</param>
-        /// <param name="visible">
-        ///     Whether the caller's read decision is conjoined, taken when the query is composed: the
-        ///     batch is composed for a connected user that may differ from the one the request was
-        ///     made under.
+        /// <param name="rows">
+        ///     Which rows the load may find. Any but all conjoins the caller's read decision, taken when
+        ///     the query is composed: the batch is composed for a connected user that may differ from the
+        ///     one the request was made under.
         /// </param>
-        private sealed class EntitiesGroup<T>(ContextLoader loader, EntityMetadata metadata, string key, FilterTree filter, QueryArguments? arguments, bool visible)
+        private sealed class EntitiesGroup<T>(ContextLoader loader, EntityMetadata metadata, string key, FilterTree filter, QueryArguments? arguments, LoadedRows rows)
             : LoadGroup, IEntitiesLoad<T>
             where T : class
         {
@@ -336,9 +349,9 @@ namespace Tellma.Core.Crud.Validation
             {
                 // --- The caller's read decision: none reads nothing, a filter is conjoined, unrestricted adds nothing ---
                 FilterTree composed = filter;
-                if (visible)
+                if (rows != LoadedRows.All)
                 {
-                    AccessDecision decision = loader.ReadDecision(metadata);
+                    AccessDecision decision = loader.ReadDecision(metadata, open: rows == LoadedRows.OpenLookup);
                     switch (decision.Outcome)
                     {
                         case AccessOutcome.Denied:

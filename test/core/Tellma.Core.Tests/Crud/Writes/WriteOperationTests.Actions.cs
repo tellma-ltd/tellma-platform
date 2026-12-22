@@ -897,6 +897,53 @@ namespace Tellma.Core.Tests.Crud.Writes
             Assert.Equal(("database", TimeSpan.FromSeconds(1)), (unavailable.Dependency, unavailable.RetryAfter));
         }
 
+        [Theory]
+        [InlineData(CommitVerdict.Unknown, false)]
+        [InlineData(CommitVerdict.NotCommitted, true)]
+        public async Task A_method_is_told_its_action_ended_uncommitted_only_when_the_commit_is_known_to_have_failed(CommitVerdict verdict, bool told)
+        {
+            List<Exception> failures = [];
+            _hooks.Count = async context =>
+            {
+                context.OnUncommitted(failures.Add);
+                _ = context.Batch.Sql($"SELECT {"counted"};", SqlOptions.None);
+                await context.PersistAsync();
+                return 1;
+            };
+            FailPersist(new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), verdict));
+
+            _ = await Assert.ThrowsAsync<DependencyUnavailableException>(
+                () => TicketsAsync(tickets => tickets.ExecuteActionAsync<int>(PipelineWriteModel.Count, [1], null, new ActionOptions(), Token)));
+
+            Assert.Equal(told ? 1 : 0, failures.Count);
+        }
+
+        // --- A visible load of an entity no securable guards ---
+
+        [Fact]
+        public async Task A_delete_or_an_action_finds_rows_of_an_unguarded_entity_only_through_the_reference_it_names()
+        {
+            List<int[]> found = [];
+            _hooks.ValidateDelete = context => LoadAsync(context.Loader);
+            _hooks.ValidateAction = (_, context) => LoadAsync(context.Loader);
+
+            _ = await TicketsAsync(tickets => tickets.DeleteByIdsAsync([1], null, Token));
+            _ = await TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token));
+
+            // --- Each writes no seal and saves no reference, though its stack declares one open ---
+            Assert.Equal([[], [9], [], [9]], found);
+
+            async Task LoadAsync(IContextLoader loader)
+            {
+                var filter = FilterTree.Leaf("Name != 'x'");
+                ContextRef<IReadOnlyList<PwSeal>> plain = loader.Visible<PwSeal>(filter);
+                ContextRef<IReadOnlyList<PwSeal>> through = loader.Visible<PwSeal, PwTicket>(nameof(PwTicket.SealId), filter);
+                await loader.LoadAsync();
+                found.Add([.. plain.Value.Select(static seal => seal.Id)]);
+                found.Add([.. through.Value.Select(static seal => seal.Id)]);
+            }
+        }
+
         // --- A re-entered persist ---
 
         [Theory]

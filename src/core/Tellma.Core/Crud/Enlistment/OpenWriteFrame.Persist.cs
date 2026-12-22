@@ -303,10 +303,11 @@ namespace Tellma.Core.Crud.Enlistment
 
             /// <summary>The caller's read decision on an entity, for the user the current round is composed for.</summary>
             /// <param name="entityType">The entity's class.</param>
+            /// <param name="open">Whether the load names a reference that declares an open lookup.</param>
             /// <returns>The decision.</returns>
-            public AccessDecision ReadDecisionOf(Type entityType)
+            public AccessDecision ReadDecisionOf(Type entityType, bool open)
             {
-                return ReadDecision(entityType);
+                return ReadDecision(entityType, open);
             }
 
             /// <summary>Dispatches the loads of one round on one guarded batch.</summary>

@@ -74,19 +74,7 @@ namespace Tellma.Core.Mcp.Tools
                 .RequireStack(arguments.RequiredString(EntityArgument), EntityArgument, StackOperations.None, McpToolNames.Action);
             ActionDescriptor action = Find(stack, arguments.RequiredString(ActionArgument));
             WriteGates.EnsureAgentsMayWrite(stack, action);
-            if (Securable(stack, action) is SecurableRef securable)
-            {
-                // An entity action reads the rows it targets; an API action asks for its own securable alone.
-                if (action is EntityActionDescriptor)
-                {
-                    WriteGates.EnsureWriteNotSensitive(services, securable.Resource, securable.Action);
-                }
-                else
-                {
-                    WriteGates.EnsureNotSensitive(services, securable.Resource, securable.Action);
-                }
-            }
-
+            WriteGates.EnsureActionNotSensitive(services, stack, action);
             if (action.Mutation)
             {
                 WriteGates.EnsureTenantWritable(services, action.AllowWhenReadOnly);
@@ -171,20 +159,6 @@ namespace Tellma.Core.Mcp.Tools
                     visible.Length == 0
                         ? $"The entity '{stack.Resource}' has no actions."
                         : $"The entity '{stack.Resource}' has no action '{name}'; its actions are: {string.Join(", ", visible.Select(static action => action.Name))}.");
-        }
-
-        /// <summary>The securable an action is evaluated under: the stack's resource and the entity action's, or the API action's own.</summary>
-        /// <param name="stack">The stack.</param>
-        /// <param name="action">The action.</param>
-        /// <returns>The securable, or null for a member-only API action.</returns>
-        private static SecurableRef? Securable(StackDescriptor stack, ActionDescriptor action)
-        {
-            return action switch
-            {
-                EntityActionDescriptor entity => new SecurableRef(stack.Resource, entity.Action),
-                ApiActionDescriptor api => api.Securable,
-                _ => null,
-            };
         }
 
         /// <summary>The target ids an action's kind takes: one id, a list of ids, or none.</summary>
@@ -346,7 +320,7 @@ namespace Tellma.Core.Mcp.Tools
 
             // --- The grant first, as every preview checks it: a caller without it gets no preview,
             // token or form; a member-only API action has no securable to hold ---
-            if (Securable(stack, action) is SecurableRef securable)
+            if (WriteGates.SecurableOf(stack.Resource, action) is SecurableRef securable)
             {
                 _ = await services.GetRequiredService<IAccessEvaluator>().RequireAsync(securable.Resource, securable.Action, cancellationToken).ConfigureAwait(false);
             }

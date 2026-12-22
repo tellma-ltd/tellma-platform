@@ -66,6 +66,7 @@ namespace Tellma.Core.Tests.Crud.Enlistment
                 .Validator<EnOrder, EnOrderRules>()
                 .Entity<EnNote, EnNoteService>()
                 .Entity<EnTag>()
+                .Entity<EnShade>()
                 .Entity<EnOther, EnOtherService>()
                 .JobHandler<EnSweepJob>()
                 .ProvisioningStep<EnSeedStep>()));
@@ -96,10 +97,26 @@ namespace Tellma.Core.Tests.Crud.Enlistment
         [MaxLength(20)]
         public string? Text { get; set; }
 
+        /// <summary>The note's shade, an entity no securable guards, whose rows this property alone may name.</summary>
+        [References(typeof(EnShade))]
+        [OpenLookup]
+        public int? ShadeId { get; set; }
+
         /// <summary>Where the note came from, which the platform alone writes unless a writer supplies it.</summary>
         [ServerOwned]
         [MaxLength(20)]
         public string? Origin { get; set; }
+    }
+
+    /// <summary>The model's shade, whose stack declares no operation, so no securable guards it.</summary>
+    [Table("Shades", Schema = "en")]
+    [TableType]
+    [Stack(Operations = StackOperations.None)]
+    public class EnShade : TopLevelEntity
+    {
+        /// <summary>The name.</summary>
+        [MaxLength(50)]
+        public string Name { get; set; } = null!;
     }
 
     /// <summary>The model's tag, which accepts enlisted writes.</summary>

@@ -23,7 +23,7 @@ namespace Tellma.Core.Mcp.Tests.Hosting
     ///     The web test host with the tenant MCP server composed, over tenant 1 of the in-memory
     ///     catalog and a read-only tenant 2, the scripted user connection and the test issuer, with a distribution tool type
     ///     whose tools fail on purpose, a probe on the public API's surface, a door that is slow for
-    ///     one member, and dashboards whose read alone is sensitive. Started once per class.
+    ///     one member, and dashboards and schedules, which import, whose read alone is sensitive. Started once per class.
     /// </summary>
     public sealed class McpHost : IAsyncLifetime
     {
@@ -116,7 +116,7 @@ namespace Tellma.Core.Mcp.Tests.Hosting
                 {
                     _ = tellma.AddMcp(static mcp => mcp.ToolTypes.Add(typeof(FaultyTools)));
                     _ = tellma.Services.AddScoped<IRequestContextInitializer, ColdDoorInitializer>();
-                    _ = tellma.Services.AddSingleton<ISecurableContributor, SensitiveDashboards>();
+                    _ = tellma.Services.AddSingleton<ISecurableContributor, SensitiveReads>();
                 };
                 options.Map = static (app, endpoints) =>
                 {
@@ -134,14 +134,21 @@ namespace Tellma.Core.Mcp.Tests.Hosting
             }
         }
 
-        /// <summary>Marks the read of the dashboards sensitive, and none of their writes.</summary>
-        private sealed class SensitiveDashboards : ISecurableContributor
+        /// <summary>
+        ///     Marks the read of the dashboards and of the schedules sensitive, and leaves their saves
+        ///     as any entity's: the platform's own mark on the schedules' save is lifted, so what an
+        ///     import of them is refused for is their read.
+        /// </summary>
+        private sealed class SensitiveReads : ISecurableContributor
         {
             /// <inheritdoc />
             public void Contribute(SecurableRegistryBuilder builder)
             {
                 ArgumentNullException.ThrowIfNull(builder);
-                _ = builder.MarkSensitive(CoreResources.Dashboard, AccessActions.Read);
+                _ = builder
+                    .MarkSensitive(CoreResources.Dashboard, AccessActions.Read)
+                    .MarkSensitive(CoreResources.Schedule, AccessActions.Read)
+                    .MarkNotSensitive(CoreResources.Schedule, AccessActions.Save);
             }
         }
 

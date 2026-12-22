@@ -142,7 +142,7 @@ namespace Tellma.Core.IntegrationTests.Settings
         [InlineData(true, false, null)]
         [InlineData(true, true, "Sara")]
         [InlineData(false, true, null)]
-        public async Task A_settings_conflict_names_its_modifier_only_to_a_caller_who_may_read_users_at_the_assurance_that_read_asks_for(bool readsUsers, bool assured, string? named)
+        public async Task A_settings_conflict_names_its_modifier_only_to_a_caller_who_may_read_every_user_at_the_assurance_that_read_asks_for(bool readsUsers, bool assured, string? named)
         {
             await using ServiceProvider sensitive = fixture.CreateInstance(configure: static services => services.AddSingleton<ISecurableContributor>(new SensitiveUsers()));
             string admin = readsUsers ? await AdminAsync() : (await AdminWithIdAsync()).Subject;

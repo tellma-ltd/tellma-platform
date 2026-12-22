@@ -88,6 +88,12 @@ namespace Tellma.Core.Mcp.Tests.Describe
             Assert.Contains("- Operations: none\n", dashboard, StringComparison.Ordinal);
             Assert.DoesNotContain("\n## Actions\n", dashboard, StringComparison.Ordinal);
 
+            // --- So is the schedules': their import saves the rows it matches, though it is an API action ---
+            Assert.Contains(Registry.Find(CoreResources.Schedule)!.Actions, static action => action is ApiActionDescriptor { Name: "import", Mcp: not McpExposure.Hidden });
+            string schedule = Describe(CoreResources.Schedule, MultilingualShape.All);
+            Assert.Contains("- Operations: none\n", schedule, StringComparison.Ordinal);
+            Assert.DoesNotContain("\n## Actions\n", schedule, StringComparison.Ordinal);
+
             // --- A job's confirm is hidden from agents ---
             StackDescriptor job = Registry.Find(CoreResources.Job)!;
             Assert.Contains(job.Actions, static action => action is { Mcp: McpExposure.Hidden, Name: "confirm" });
@@ -125,6 +131,9 @@ namespace Tellma.Core.Mcp.Tests.Describe
                 Decision(CoreResources.Dashboard, AccessActions.Save, AccessOutcome.Unrestricted),
                 Decision(CoreResources.Dashboard, AccessActions.Delete, AccessOutcome.Unrestricted),
                 Decision(CoreResources.Dashboard, AccessActions.Share, AccessOutcome.Unrestricted),
+
+                // --- And of one whose import asks for its save ---
+                Decision(CoreResources.Schedule, AccessActions.Save, AccessOutcome.Unrestricted),
             ];
 
             IReadOnlyList<WhoamiEntityAccess> matrix = WhoamiTool.Matrix(decisions, entities, Services.GetRequiredService<ISecurableRegistry>());
@@ -134,6 +143,29 @@ namespace Tellma.Core.Mcp.Tests.Describe
             Assert.Empty(matrix[0].Filtered);
             Assert.Equal([AccessActions.Read], matrix[1].Operations);
             Assert.Equal([AccessActions.Read], matrix[1].Filtered);
+        }
+
+        [Fact]
+        public void An_api_action_that_asks_for_neither_a_save_a_delete_nor_an_entity_action_of_its_stack_follows_its_own_securable_alone()
+        {
+            ISecurableRegistry securables = Services.GetRequiredService<ISecurableRegistry>();
+            StackDescriptor dashboard = Registry.Find(CoreResources.Dashboard)!;
+
+            // --- The dashboards' read is sensitive: what writes their rows is the web app's, by whatever kind of action ---
+            Assert.True(IsSensitive(new SecurableRef(CoreResources.Dashboard, AccessActions.Save)));
+            Assert.True(IsSensitive(new SecurableRef(CoreResources.Dashboard, AccessActions.Delete)));
+            Assert.True(IsSensitive(new SecurableRef(CoreResources.Dashboard, AccessActions.Share)));
+
+            // --- Another action of theirs, another entity's save, and no securable at all are not ---
+            Assert.False(IsSensitive(new SecurableRef(CoreResources.Dashboard, "Render")));
+            Assert.False(IsSensitive(new SecurableRef(CoreResources.Report, AccessActions.Save)));
+            Assert.False(IsSensitive(null));
+
+            bool IsSensitive(SecurableRef? securable)
+            {
+                ApiActionDescriptor action = Asking(securable);
+                return WriteGates.IsSensitiveAction(securables, dashboard.Resource, [.. dashboard.Actions, action], action);
+            }
         }
 
         /// <summary>The describer the host composed.</summary>
@@ -175,6 +207,27 @@ namespace Tellma.Core.Mcp.Tests.Describe
                 action.SingleTarget,
                 action.IsBuiltIn,
                 action.ArgumentsType);
+        }
+
+        /// <summary>An API action exposed to agents in full, which asks for a securable.</summary>
+        /// <param name="securable">The securable; null for an action any member may run.</param>
+        /// <returns>The action.</returns>
+        private static ApiActionDescriptor Asking(SecurableRef? securable)
+        {
+            return new ApiActionDescriptor(
+                "probe",
+                Description: null,
+                Mutation: true,
+                AllowWhenReadOnly: false,
+                Idempotent: false,
+                Long: false,
+                Destructive: false,
+                McpExposure.Full,
+                ContractRevision: 0,
+                ResultType: typeof(string),
+                securable,
+                RequestType: null,
+                HandlerType: typeof(CatalogueTests));
         }
 
         /// <summary>An evaluator's decision.</summary>

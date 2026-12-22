@@ -92,7 +92,9 @@ The reserved names of `McpToolNames` are not served yet. A distribution's tool m
   action is answered as an unknown one. A sensitive operation (a user's save, invite or credentials, a role's save, the
   general settings, a schedule's save) answers `sensitive-operation`: it is the web app's alone,
   whatever the caller's grants. So does every save, delete and entity action of an entity whose
-  read is sensitive, since each relies on its stored rows. A read-only or frozen tenant refuses every write but an action
+  read is sensitive, since each relies on its stored rows, and every API action that asks for one of
+  those securables of its own stack, as an import asks for the save; `tellma_describe` and
+  `tellma_whoami` leave the same ones out. A read-only or frozen tenant refuses every write but an action
   allowed there, as the web surface does.
 - **Confirmations.** A delete, a destructive action, or a call that raises a warning returns a
   `confirmation` token, valid for `ConfirmationLifetime`, with a preview (the records' names and

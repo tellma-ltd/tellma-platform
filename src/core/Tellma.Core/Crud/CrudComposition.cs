@@ -95,6 +95,7 @@ namespace Tellma.Core.Crud
             // scope's confirmations over the keys the features declared ---
             _ = services.AddMetrics();
             services.TryAddSingleton<CrudMetrics>();
+            services.TryAddSingleton<UnreadableTargets>();
             services.TryAddSingleton<AttributeWalker>();
             services.AddSingleton(new DeclaredConfirmations(record.Confirmations.Select(static confirmation => confirmation.Key)));
             services.TryAddScoped<Confirmations>();

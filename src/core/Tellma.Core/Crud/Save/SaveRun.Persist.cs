@@ -290,7 +290,7 @@ namespace Tellma.Core.Crud.Save
                 Entities = _entities,
                 Options = _options,
                 Context = _operation.Accessor.Current,
-                Loader = _loader,
+                Loader = LoaderFor(_loader),
                 Errors = errors,
                 Host = host,
                 CancellationToken = _cancellationToken,
@@ -468,7 +468,7 @@ namespace Tellma.Core.Crud.Save
             {
                 Model = _operation.Services.GetRequiredService<IEntityMetadataProvider>().All,
                 Drops = [.. _drops],
-                WithholdsModifierNames = !_operation.Reads.MayNameModifiers(),
+                Modifiers = _operation.Reads.ModifiersToName(),
             };
         }
 

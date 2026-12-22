@@ -82,6 +82,7 @@ namespace Tellma.Core.Tests.Crud.Writes
             Grant();
             _ = _rig.Script
                 .OnQuery(statement => (IReadOnlyList<PwTicket>)[.. statement.KeySet<IdList>().Where(row => _stored.Contains(row.Id)).Select(static row => Ticket(row.Id))])
+                .OnQuery<PwSeal>(static _ => [new PwSeal { Id = 9, Name = "S" }])
                 .OnCount(statement => statement.Batch.Purpose == BatchPurpose.Persist ? _matched.Count : _granted ?? throw new InvalidOperationException("The test scripts no grant count."))
                 .OnDelete<PwTicket>(Deleted<PwTicket>)
                 .OnDelete<PwLabel>(Deleted<PwLabel>)

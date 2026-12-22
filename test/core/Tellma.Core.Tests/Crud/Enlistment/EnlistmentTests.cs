@@ -17,6 +17,7 @@ using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud.Save;
 using Tellma.Core.Data;
 using Tellma.Core.Data.Ids;
+using Tellma.Core.Queryex;
 using Tellma.Core.Tests.Crud.Query;
 using Tellma.Core.Tests.Crud.Save;
 using Tellma.Core.Tests.Crud.Scripted;
@@ -103,6 +104,7 @@ namespace Tellma.Core.Tests.Crud.Enlistment
                 .OnQuery(statement => (IReadOnlyList<EnNote>)[.. statement.KeySet<IdList>().Where(row => _storedNotes.Contains(row.Id)).Select(static row => StoredNote(row.Id))])
                 .OnQuery(statement => (IReadOnlyList<EnOrder>)[.. statement.KeySet<IdList>().Where(row => _storedOrders.Contains(row.Id)).Select(static row => StoredOrder(row.Id))])
                 .OnQuery<User>(static _ => [])
+                .OnQuery<EnShade>(static _ => [new EnShade { Id = 6, Name = "S" }])
                 .OnSave<EnOrder>(static _ => new SaveReceipt(Committed, 1, 0, 0))
                 .OnSave<EnNote>(static _ => new SaveReceipt(Committed, 1, 0, 0))
                 .OnSave<EnTag>(static _ => new SaveReceipt(Committed, 1, 0, 0))
@@ -386,6 +388,54 @@ namespace Tellma.Core.Tests.Crud.Enlistment
             ScriptedBatch persist = Assert.Single(Persists);
             Assert.Empty(persist.Of(ScriptedKind.Delete));
             Assert.Equal([typeof(EnOrder), typeof(EnNote)], persist.Of(ScriptedKind.Save).Select(static statement => statement.Entity));
+        }
+
+        // --- Visible loads ---
+
+        [Fact]
+        public async Task A_reference_of_an_enlisted_stack_opens_no_load_of_the_host_whenever_the_stack_enlists()
+        {
+            var filter = FilterTree.Leaf("Name != 'x'");
+            List<int> host = [];
+            List<int> plain = [];
+            List<int> through = [];
+            string? refused = null;
+            _hooks.OrderValidate = async (service, context) =>
+            {
+                // --- Asked before the note enlists, and again after ---
+                ContextRef<IReadOnlyList<EnShade>> before = context.Loader.Visible<EnShade>(filter);
+                await context.Loader.LoadAsync();
+                _ = await service.EnlistSaveAsync(context.Host, [Note("n")]);
+                ContextRef<IReadOnlyList<EnShade>> after = context.Loader.Visible<EnShade>(filter, select: "Name");
+                await context.Loader.LoadAsync();
+                host.AddRange([before.Value.Count, after.Value.Count]);
+
+                // --- The host may not name the note's property either ---
+                refused = Assert.Throws<ArgumentException>(() => context.Loader.Visible<EnShade, EnNote>(nameof(EnNote.ShadeId), filter)).Message;
+            };
+            _hooks.NoteValidate = async (_, context) =>
+            {
+                ContextRef<IReadOnlyList<EnShade>> unnamed = context.Loader.Visible<EnShade>(filter);
+                ContextRef<IReadOnlyList<EnShade>> named = context.Loader.Visible<EnShade, EnNote>(nameof(EnNote.ShadeId), filter);
+                await context.Loader.LoadAsync();
+                plain.Add(unnamed.Value.Count);
+                through.Add(named.Value.Count);
+            };
+
+            _ = await SaveOrdersAsync(Order("A"));
+
+            Assert.Equal([0, 0], host);
+            Assert.Contains($"the stack {EnlistmentModel.Orders} does not write {EnlistmentModel.Notes}", refused, StringComparison.Ordinal);
+
+            // --- The note's own rules answer the same enlisted and alone ---
+            _rig.Grant([.. Grants, (EnlistmentModel.Notes, AccessActions.Save, null), (EnlistmentModel.Notes, AccessActions.Read, null)]);
+            await using (AsyncServiceScope scope = _rig.Scope())
+            {
+                _ = await scope.ServiceProvider.GetRequiredService<EnNoteService>().SaveAsync([Note("alone")], IdsOnly(), Token);
+            }
+
+            Assert.Equal([0, 0], plain);
+            Assert.Equal([1, 1], through);
         }
 
         // --- Attribution and concurrency ---

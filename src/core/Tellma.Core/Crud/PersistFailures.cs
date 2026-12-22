@@ -84,7 +84,7 @@ namespace Tellma.Core.Crud
                     row.Id,
                     row.ModifiedAt?.ToString(StampFormat, CultureInfo.InvariantCulture),
                     row.ModifiedById,
-                    row.IsMissing || context.WithholdsModifierNames ? null : NameOf(row, context.LanguageIndex),
+                    !row.IsMissing && context.Modifiers.Include(row.ModifiedById) ? NameOf(row, context.LanguageIndex) : null,
                     row.IsMissing))]);
         }
 
@@ -393,10 +393,10 @@ namespace Tellma.Core.Crud
         public IReadOnlyList<DroppedRows> Drops { get; init; } = [];
 
         /// <summary>
-        ///     Whether a conflict names no modifier, because the caller has no permission to read
-        ///     users or their session is below the assurance that read asks for; false by default.
+        ///     The modifiers a conflict may name to the caller: everyone by default, and the caller alone
+        ///     when they may not read every user.
         /// </summary>
-        public bool WithholdsModifierNames { get; init; }
+        public NamedModifiers Modifiers { get; init; } = NamedModifiers.All;
 
         /// <summary>The cap, the confirmed count and the actual count of a delete by query; null for any other persist.</summary>
         public QueryDeleteCounts? DeleteCounts { get; init; }

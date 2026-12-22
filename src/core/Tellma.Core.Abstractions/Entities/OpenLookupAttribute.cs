@@ -14,8 +14,10 @@ namespace Tellma.Core.Abstractions.Entities
     ///     <para>
     ///         The declaration holds for the property it is on and opens the target to nothing else: not
     ///         to another reference to the same target, and not to a query. It covers the check of the
-    ///         property's value on a save, the lookup of its column in an Excel import, and the visible
-    ///         loads of the validators of the stack whose rows carry the property.
+    ///         property's value on a save, the lookup of its column in an Excel import, and a visible
+    ///         load that names the property
+    ///         (<see cref="Validation.IContextLoader.Visible{T, TReferring}" />). A visible load that
+    ///         names no property finds no row of the target.
     ///     </para>
     ///     <para>
     ///         It never widens a permission: a target that a securable or an owner guards is read under

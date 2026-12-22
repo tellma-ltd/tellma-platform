@@ -79,6 +79,9 @@ namespace Tellma.Core.Mcp.Tests.Tools
         [InlineData(McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.Dashboard","entities":[{"id":5}]}""")]
         [InlineData(McpToolNames.Delete, /*lang=json,strict*/ """{"entity":"core.Dashboard","ids":[1]}""")]
         [InlineData(McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.Dashboard","action":"share","ids":[1],"input":{}}""")]
+        [InlineData(McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.Schedule","action":"import","input":{}}""")]
+        [InlineData(McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.Schedule","action":"import/start","input":{}}""")]
+        [InlineData(McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.Schedule","action":"inspect-import","input":{}}""")]
         public async Task A_write_of_an_entity_whose_read_alone_is_sensitive_is_refused_as_a_web_app_operation_before_any_service_call(string tool, string arguments)
         {
             string refused = await RefusedAsync(1, tool, arguments);

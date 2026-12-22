@@ -106,16 +106,21 @@ namespace Tellma.Core.Tests.Crud.Save
         // --- The modifier's name ---
 
         [Theory]
-        [InlineData(true, false, true, null)]
-        [InlineData(true, true, true, "Bea")]
-        [InlineData(false, false, true, "Bea")]
-        [InlineData(false, true, false, null)]
-        public async Task A_conflict_names_its_modifier_only_to_a_caller_who_may_read_users_on_either_path(bool sensitive, bool assured, bool granted, string? named)
+        [InlineData(true, false, "every", null)]
+        [InlineData(true, true, "every", "Bea")]
+        [InlineData(false, false, "every", "Bea")]
+        [InlineData(false, true, "none", null)]
+        [InlineData(false, true, "Id = me()", null)]
+        [InlineData(false, true, "IsActive = true", null)]
+        public async Task A_conflict_names_its_modifier_only_to_a_caller_who_may_read_every_user_on_either_path(bool sensitive, bool assured, string users, string? named)
         {
             Store(5);
-            if (!granted)
+            if (users != "every")
             {
-                _rig.Grant([.. Grants(categories: null).Where(static grant => grant.Resource != CoreResources.User)]);
+                _rig.Grant([
+                    .. Grants(categories: null).Where(static grant => grant.Resource != CoreResources.User),
+                    .. users == "none" ? [] : new (string, string, string?)[] { (CoreResources.User, AccessActions.Read, users) },
+                ]);
             }
 
             if (sensitive)
@@ -136,6 +141,38 @@ namespace Tellma.Core.Tests.Crud.Save
             FailPersist(new ConcurrencyConflictException([new ConflictRow(5, false, Stamp, Modifier, "Bea", null, null)], statementOrdinal: 1));
             ConcurrencyException late = await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), Update(5, "A")));
             Assert.Equal(new ConcurrencyConflict(5, "2026-11-16T08:30:00.1230000+03:00", Modifier, named, IsMissing: false), Assert.Single(late.Conflicts));
+        }
+
+        [Fact]
+        public async Task A_conflict_names_the_caller_to_themselves_with_no_permission_to_read_users_and_everyone_to_the_platforms_own_work()
+        {
+            Store(5, configure: static stored => stored.ModifiedById = QueryRig.UserId);
+            _rig.Grant([.. Grants(categories: null).Where(static grant => grant.Resource != CoreResources.User)]);
+            _ = _sensitiveReads.Add(CoreResources.User);
+            _rig.Assurance = null;
+
+            Assert.Equal((QueryRig.UserId, "Bea"), await EarlyAsync());
+            Assert.Equal((QueryRig.UserId, "Bea"), await LateAsync(QueryRig.UserId));
+            Assert.Equal((Modifier, null), await LateAsync(Modifier));
+
+            // --- The platform's own work holds no grant and never steps up ---
+            _rig.Kind = PrincipalKind.System;
+            Assert.Equal((Modifier, "Bea"), await LateAsync(Modifier));
+
+            async Task<(int?, string?)> EarlyAsync()
+            {
+                PsDocument outdated = Update(5, "A");
+                outdated.ModifiedAt = Stamp.AddDays(-1);
+                ConcurrencyConflict conflict = Assert.Single((await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), outdated))).Conflicts);
+                return (conflict.ModifiedById, conflict.ModifiedByName);
+            }
+
+            async Task<(int?, string?)> LateAsync(int modifier)
+            {
+                FailPersist(new ConcurrencyConflictException([new ConflictRow(5, false, Stamp, modifier, "Bea", null, null)], statementOrdinal: 1));
+                ConcurrencyConflict conflict = Assert.Single((await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), Update(5, "A")))).Conflicts);
+                return (conflict.ModifiedById, conflict.ModifiedByName);
+            }
         }
     }
 }

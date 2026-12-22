@@ -54,7 +54,7 @@ namespace Tellma.Core.Settings
         /// <param name="entries">The listed entries' stored rows, by key; a key without a row is absent.</param>
         /// <param name="protector">The tenant's protector of secret values; null in a host without data protection.</param>
         /// <param name="languageIndex">The request's content-language position, which a conflict's modifier is named in.</param>
-        /// <param name="namesModifiers">Whether a conflict names its row's modifier; false when the caller may not read users, or their sign-in is below the assurance that read asks for.</param>
+        /// <param name="modifiers">The modifiers a conflict may name to the caller.</param>
         /// <returns>What the persist writes.</returns>
         /// <exception cref="ArgumentNullException">An argument other than <paramref name="typed" /> or <paramref name="protector" /> is null.</exception>
         /// <exception cref="ValidationException">The patch names something unknown, or a value it sets is refused.</exception>
@@ -70,7 +70,7 @@ namespace Tellma.Core.Settings
             IReadOnlyDictionary<string, StoredEntry> entries,
             IDataProtector? protector,
             int languageIndex,
-            bool namesModifiers)
+            NamedModifiers modifiers)
         {
             ArgumentNullException.ThrowIfNull(patch);
             ArgumentNullException.ThrowIfNull(fields);
@@ -101,7 +101,7 @@ namespace Tellma.Core.Settings
                 }
                 else if (check && patch.ExpectedModifiedAt != stored.Row.ModifiedAt)
                 {
-                    conflicts.Add(Conflict(stored.Row.Id, stored.Row.ModifiedAt, stored.Row.ModifiedById, namesModifiers ? stored.Modifier : null, languageIndex));
+                    conflicts.Add(Conflict(stored.Row.Id, stored.Row.ModifiedAt, stored.Row.ModifiedById, modifiers.Include(stored.Row.ModifiedById) ? stored.Modifier : null, languageIndex));
                 }
 
                 if (merged is not null)
@@ -162,7 +162,7 @@ namespace Tellma.Core.Settings
 
                     if (row is not null && row.ModifiedAt != expected)
                     {
-                        conflicts.Add(Conflict(row.Id, row.ModifiedAt, row.ModifiedById, namesModifiers ? row.Modifier : null, languageIndex));
+                        conflicts.Add(Conflict(row.Id, row.ModifiedAt, row.ModifiedById, modifiers.Include(row.ModifiedById) ? row.Modifier : null, languageIndex));
                         continue;
                     }
                 }

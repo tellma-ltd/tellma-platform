@@ -53,7 +53,7 @@ namespace Tellma.Core.Tests.Crud.Validation
         /// <param name="cancellationToken">The operation's cancellation; the test's when null.</param>
         /// <returns>The scheduler and the loader.</returns>
         public (ValidationScheduler Scheduler, ContextLoader Loader) Loader(
-            BatchScript script, int maxRounds = 5, Func<Type, AccessDecision>? readDecisions = null, CrudMetrics? metrics = null, CancellationToken? cancellationToken = null)
+            BatchScript script, int maxRounds = 5, Func<Type, bool, AccessDecision>? readDecisions = null, CrudMetrics? metrics = null, CancellationToken? cancellationToken = null)
         {
             // The dispatch closes over the loader, created once the scheduler it parks on exists.
             ContextLoader? loader = null;

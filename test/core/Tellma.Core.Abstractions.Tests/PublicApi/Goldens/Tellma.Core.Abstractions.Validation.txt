@@ -53,6 +53,7 @@ public interface IContextLoader
     public ContextRef<IReadOnlyDictionary<TK, T>> ByIds<T, TK>(IReadOnlyList<TK> ids, string? select = null) where TK : notnull
     public ContextRef<IReadOnlyDictionary<TK, T>> ByKey<T, TK>(string key, IReadOnlyList<TK> values, string? select = null) where TK : notnull
     public ContextRef<IReadOnlyList<T>> Query<T>(FilterTree filter, QueryArguments? arguments = null, string? select = null)
+    public ContextRef<IReadOnlyList<T>> Visible<T, TReferring>(string reference, FilterTree filter, QueryArguments? arguments = null, string? select = null)
     public ContextRef<IReadOnlyList<T>> Visible<T>(FilterTree filter, QueryArguments? arguments = null, string? select = null)
     public ContextRef<QueryRowSet> Rows(QuerySpec spec, QueryArguments? arguments = null)
     public ContextRef<RawResult> Sql(FormattableString sql, SqlOptions? options = null)

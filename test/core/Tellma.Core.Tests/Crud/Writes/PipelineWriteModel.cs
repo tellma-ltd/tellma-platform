@@ -56,6 +56,7 @@ namespace Tellma.Core.Tests.Crud.Writes
                 .Entity<PwLabel>()
                 .Entity<PwNode>()
                 .Entity<PwBig>()
+                .Entity<PwSeal>()
                 .Confirmation(Reopen)));
         }
     }
@@ -75,8 +76,24 @@ namespace Tellma.Core.Tests.Crud.Writes
         [References(typeof(PwLabel))]
         public int? LabelId { get; set; }
 
+        /// <summary>The ticket's seal, an entity no securable guards, whose rows this property may name.</summary>
+        [References(typeof(PwSeal))]
+        [OpenLookup]
+        public int? SealId { get; set; }
+
         /// <summary>Whether the ticket is active.</summary>
         public bool IsActive { get; set; } = true;
+    }
+
+    /// <summary>The model's seal, whose stack declares no operation, so no securable guards it.</summary>
+    [Table("Seals", Schema = "pw")]
+    [TableType]
+    [Stack(Operations = StackOperations.None)]
+    public class PwSeal : TopLevelEntity
+    {
+        /// <summary>The name.</summary>
+        [MaxLength(50)]
+        public string Name { get; set; } = null!;
     }
 
     /// <summary>The model's label, activatable, whose service validates nothing and whose delete by query is capped at ten rows.</summary>

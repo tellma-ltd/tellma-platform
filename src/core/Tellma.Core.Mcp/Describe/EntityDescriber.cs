@@ -458,7 +458,7 @@ namespace Tellma.Core.Mcp.Describe
         private void Actions(StringBuilder text, McpEntity entity, ILabelProvider labels)
         {
             IEnumerable<ActionDescriptor> declared = entity.Stack?.Actions ?? (IEnumerable<ActionDescriptor>)entity.Child!.Actions;
-            List<ActionDescriptor> actions = [.. declared.Where(action => action.Mcp != McpExposure.Hidden && !IsSensitive(entity.Name, action))];
+            List<ActionDescriptor> actions = [.. declared.Where(action => action.Mcp != McpExposure.Hidden && !WriteGates.IsSensitiveAction(_securables, entity.Name, declared, action))];
             if (actions.Count == 0)
             {
                 return;
@@ -539,20 +539,6 @@ namespace Tellma.Core.Mcp.Describe
             {
                 root["required"] = new JsonArray(required);
             }
-        }
-
-        /// <summary>Whether an action's securable, or the read of the rows an entity action targets, is sensitive, so no agent may be told of it.</summary>
-        /// <param name="resource">The entity's name.</param>
-        /// <param name="action">The action.</param>
-        /// <returns>True when it is.</returns>
-        private bool IsSensitive(string resource, ActionDescriptor action)
-        {
-            return action switch
-            {
-                EntityActionDescriptor described => WriteGates.IsSensitiveWrite(_securables, resource, described.Action),
-                ApiActionDescriptor { Securable: SecurableRef securable } => _securables.Find(securable.Resource, securable.Action) is { IsSensitive: true },
-                _ => false,
-            };
         }
     }
 }

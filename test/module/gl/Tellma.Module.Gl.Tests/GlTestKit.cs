@@ -150,6 +150,12 @@ namespace Tellma.Module.Gl.Tests
         }
 
         /// <inheritdoc />
+        public ContextRef<IReadOnlyList<T>> Visible<T, TReferring>(string reference, FilterTree filter, QueryArguments? arguments = null, string? select = null)
+        {
+            throw Refused();
+        }
+
+        /// <inheritdoc />
         public ContextRef<QueryRowSet> Rows(QuerySpec spec, QueryArguments? arguments = null)
         {
             throw Refused();

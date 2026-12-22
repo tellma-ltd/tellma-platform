@@ -165,5 +165,31 @@ namespace Tellma.Core.Crud.Validation
             Level = LogLevel.Error,
             Message = "{Operation} on {Resource} called another system and did not commit within {Limit} of its answer, in trace {TraceId}; what the call did is not recorded here.")]
         public static partial void ActionWriteBackExpired(ILogger logger, string resource, string operation, TimeSpan limit, string? traceId, Exception exception);
+
+        /// <summary>
+        ///     A validator's visible load asked for an entity no permission guards, so it finds no row
+        ///     for any caller: an authoring mistake. Logged once per entity.
+        /// </summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="entity">The entity loaded.</param>
+        [LoggerMessage(
+            EventName = "VisibleLoadUnguarded",
+            Level = LogLevel.Warning,
+            Message = "A visible load of {Entity} finds no row for any caller: no securable guards it, and the load names no reference that declares an open lookup of it. Compose a stack that reads it, or declare [OpenLookup] on the reference the rule checks and name that reference in the load.")]
+        public static partial void VisibleLoadUnguarded(ILogger logger, string entity);
+
+        /// <summary>
+        ///     A validator's visible load asked for an entity whose guard has no read, so it finds no row
+        ///     for any caller: an authoring mistake. Logged once per entity.
+        /// </summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="entity">The entity loaded.</param>
+        /// <param name="guarded">The resource whose securables guard the entity.</param>
+        /// <param name="action">The action those securables lack.</param>
+        [LoggerMessage(
+            EventName = "VisibleLoadUnreadable",
+            Level = LogLevel.Warning,
+            Message = "A visible load of {Entity} finds no row for any caller: the securables of {Guarded} guard it without a {Action} among them. Register that securable, which a stack that queries or serves details registers.")]
+        public static partial void VisibleLoadUnreadable(ILogger logger, string entity, string guarded, string action);
     }
 }
