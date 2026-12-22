@@ -386,6 +386,20 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-598 — The six-hour window closed with all three batches landed (2026-12-21)
+
+- **Landed, in this order:** PC-FB45 (456c81c0, 18:45), PC-FB46 (3506f6f2, 19:44) and PC-FB44 (5680bc35, 19:59). All ten items (PC-F291 to PC-F300) are built, none dropped. The merge blocker, #71 item 1, is closed.
+- **The landing order followed readiness,** not the plan: each batch took the CI slot when it was ready first.
+- **Rulings made on the way:**
+  - PC-FB44: `committed-result-lost` is HTTP 500 without `Retry-After`. API actions that return no value also get it. In a job it ends every unmarked item as Failed and wins over a requested cancel (0020 §3.4). A nested action's lost result keeps the code.
+  - PC-FB45: a refresh marks its identity session as seen. That is an Identity endpoint request, so the zero-read ruling holds. A session held only by an old root cookie is not ended by a global sign-out; nothing is deployed.
+  - PC-FB46: validators run again whenever the permission set moved in the first round, even if the caller's own grants did not. Skipping that would have weakened a test of #71 item 8a. A membership window that ends during a save is an accepted limit.
+- **One red CI,** on PC-FB46: id lists were compared by reference, so a validator that ran twice made an ordinary role delete stale. Fixed at the cause (aeca657f) and reviewed (0/0/2).
+- **Nightly:** 50956923339 after PC-FB45 was green on all 13 jobs (warm-launch medians 443 ms against 1,000). One dispatch on the combined head replaces D-553's per-batch ones, as D-596 said.
+- **CI queue:** every push to `platform-core`, a ledger snapshot included, starts the full pull-request run of PR 18 (17 jobs). So snapshots wait while a batch is in CI.
+- **Filed:** #143 (sensitive reads in deletes, actions and MCP), #144 (jobs and partial failures), #145 (global sign-out without the cookie, for Ahmad), #146 (a flaky session test).
+- **Next:** PC-ML01 stages 0 and 1, then its switch. PC-HT03 waits for Ahmad's word.
+
 ## D-597 — The naming change's five defaults are approved, and the GL test recording moves to its pack (Ahmad, 2026-12-21)
 
 - **Naming (PC-ML01).** Ahmad: "For the naming change, I agree with your defaults." So:
