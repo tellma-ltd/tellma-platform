@@ -272,7 +272,8 @@ collapse to a rail. The fields column holds the Root select, the readable stacks
 surfaces by plural label (changing it with terms asks first, and clears the paths and expressions
 while keeping the parameters, Top, a pivot's totals and a chart's type, order and options), over
 a `tm-path-picker` with date parts. A field is dragged into a term list or a filter, or added by
-Enter or a double-click through the "Add to" menu of the report type's targets that take it:
+Enter through the "Add to" menu of the report type's targets that take it; a double-click does the
+same on a field with nothing under it, and opens one that has, such as a name of several languages:
 measure lists never take a date part, and add a number as its sum and anything else as its count;
 the attributes take the single row dimension's own paths. The definition column holds the report
 type, whose switch keeps each type's terms for the session while `definitionJson` holds the active

@@ -30,7 +30,7 @@ import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
-import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { tmSettle, tmSettleUntil, tmSwitchLanguage } from '../../src/routes/tm-app.testing.util';
 import { injectTmReportHost, type TmReportExpansion, type TmReportHostMode, type TmReportRefresh } from './tm-report-context';
 import { TmReportHost } from './tm-report-host';
 
@@ -906,8 +906,7 @@ describe('TmReportHost', () => {
 
     it('runs nothing over a result that answers every language', async () => {
       const { calls } = await mount((page, rig) => rig.api.respond('reports/run', () => Promise.resolve(LIST)), [], languages);
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       expect(calls()).toHaveLength(1);
     });
 
@@ -925,8 +924,7 @@ describe('TmReportHost', () => {
       await tmSettle();
       expect(calls()).toHaveLength(1);
 
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       expect(calls()).toHaveLength(2);
       expect(bodyOf(calls()[1])).toEqual(bodyOf(calls()[0]));
       expect(optionsOf(calls()[1]).background).not.toBe(true);
@@ -945,8 +943,7 @@ describe('TmReportHost', () => {
         [],
         languages,
       );
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       expect(calls()).toHaveLength(1);
       answers[0]!();
       await tmSettle();
@@ -959,8 +956,7 @@ describe('TmReportHost', () => {
       await tmSettle();
       expect(bodyOf(calls()[1])).toEqual(expect.objectContaining({ skip: 200, take: 200 }));
 
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       expect(calls()).toHaveLength(3);
       expect(bodyOf(calls()[2])).toEqual(bodyOf(calls()[0]));
     });
@@ -984,8 +980,7 @@ describe('TmReportHost', () => {
       expect(asked).toEqual({ id: 42, arguments: { From: '2026-01-01' }, take: 200, includeCount: true });
 
       // A switch, and a refresh, ask for the same page of the same arguments.
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       expect(bodyOf(calls()[3])).toEqual(asked);
       page.host().run();
       await tmSettle();
@@ -1017,8 +1012,7 @@ describe('TmReportHost', () => {
       const names = (): unknown => page.host().result()?.table?.rows.rows.map((row) => row[0]);
       expect(names()).toEqual(['Alpha', 'Beta']);
 
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       expect(calls()).toHaveLength(2);
       expect(bodyOf(calls()[1])).toEqual(bodyOf(calls()[0]));
       expect(names()).toEqual(['Beta', 'Alpha']);
@@ -1034,8 +1028,7 @@ describe('TmReportHost', () => {
         languages,
       );
       expect(calls()).toHaveLength(0);
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       expect(calls()).toHaveLength(1);
     });
   });

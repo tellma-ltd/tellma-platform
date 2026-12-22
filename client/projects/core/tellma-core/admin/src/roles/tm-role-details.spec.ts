@@ -9,7 +9,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestKey } from '@angular/cdk/testing';
 import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { type TmJson, type TmJsonObject, TmLocalization, type TmSecurableMetadata } from '@tellma/core';
+import { type TmJson, type TmJsonObject, type TmSecurableMetadata } from '@tellma/core';
 import { ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
 import type { TmQueryexWireDiagnostic } from '@tellma/core/expression-editor';
 import { type TmFakeDetails, TmFakeDiscover, TmFieldHarness, TmPermissionsEditorHarness, TmRoleMembersHarness, tmFakeDetails } from '@tellma/core-testing';
@@ -18,7 +18,7 @@ import { TmTabGroupHarness } from '@tellma/core-ui-testing';
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
-import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
+import { tmSettle, tmSettleUntil, tmSwitchLanguage } from '../../../src/routes/tm-app.testing.util';
 import { TmRoleDetails } from './tm-role-details';
 
 // The role page over the recorded role model, its layout rendered in a fake
@@ -787,11 +787,9 @@ describe('the role page', () => {
       await start({ languages: 2 });
       const rendered = await render();
       expect(rendered.details.refreshes()).toEqual([]);
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       expect(rendered.details.refreshes()).toEqual([{ quiet: true }]);
-      TestBed.inject(TmLocalization).setLanguage('en');
-      await tmSettle();
+      await tmSwitchLanguage('en');
       expect(rendered.details.refreshes()).toEqual([{ quiet: true }, { quiet: true }]);
     });
 
@@ -806,16 +804,14 @@ describe('the role page', () => {
       same.fixture.destroy();
 
       // Back after a switch on another page: they are in the other language's.
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       expect((await render(role(), held)).details.refreshes()).toEqual([{ quiet: true }]);
     });
 
     it('reads nothing again for a role of one member, whose list has one order', async () => {
       await start({ languages: 2 });
       const rendered = await render(role(), { problems: [], members: members([{ id: 81, userId: 7, name: 'Huda' }]) });
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       expect(rendered.details.refreshes()).toEqual([]);
     });
 

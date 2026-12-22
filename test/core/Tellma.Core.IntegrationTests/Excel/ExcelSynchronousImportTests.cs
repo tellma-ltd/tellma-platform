@@ -119,20 +119,20 @@ namespace Tellma.Core.IntegrationTests.Excel
         [InlineData(ImportMode.Upsert)]
         public async Task A_display_export_of_an_arabic_reader_imported_by_code_is_refused_at_its_name_and_changes_none(ImportMode mode)
         {
-            int eighth = ExcelImportDatabase.FirstWidget + 7;
+            int fifteenth = ExcelImportDatabase.FirstWidget + 14;
             (int userId, string subject) = await WidgetCallerAsync();
-            string names = $"SELECT CONCAT([Name1], N'|', [Name2]) FROM [fixture].[Widgets] WHERE [Id] = {eighth};";
+            string names = $"SELECT CONCAT([Name1], N'|', [Name2]) FROM [fixture].[Widgets] WHERE [Id] = {fifteenth};";
             await SetSecondaryLanguageAsync("ar");
             try
             {
-                await fixture.Connect.ExecuteAsync(TenantA, $"UPDATE [fixture].[Widgets] SET [Name2] = N'لوح' WHERE [Id] = {eighth};");
-                byte[] workbook = await DisplayAsync(subject, "ar-SA", "ar", eighth, "Code", "Name");
+                await fixture.Connect.ExecuteAsync(TenantA, $"UPDATE [fixture].[Widgets] SET [Name2] = N'لوح' WHERE [Id] = {fifteenth};");
+                byte[] workbook = await DisplayAsync(subject, "ar-SA", "ar", fifteenth, "Code", "Name");
 
                 // --- The column holds the reader's text, which is no slot's: server-owned, and the import refused at it ---
                 int fileId = await StageAsync(userId, workbook);
                 ImportException refused = await Assert.ThrowsAsync<ImportException>(() => ImportAsync(subject, Widgets, new ImportRequest { FileId = fileId, Mode = mode, RowKey = "Code" }));
                 Assert.Contains(refused.Errors, static error => error.Code == ExcelErrorCodes.ImportServerOwnedColumn && error.Column == "B");
-                Assert.Equal($"Widget {eighth}|لوح", await fixture.Connect.ScalarAsync<string>(TenantA, names));
+                Assert.Equal($"Widget {fifteenth}|لوح", await fixture.Connect.ScalarAsync<string>(TenantA, names));
 
                 // --- Mapped to a slot by the user, it is that slot's ---
                 string sheet = (await InspectAsync(subject, Widgets, fileId)).Sheets[0].Sheet;
@@ -144,11 +144,11 @@ namespace Tellma.Core.IntegrationTests.Excel
                     ColumnMappings = [new(sheet, "B", "Name2")],
                 });
                 Assert.Equal(1, outcome.Updated);
-                Assert.Equal($"Widget {eighth}|لوح", await fixture.Connect.ScalarAsync<string>(TenantA, names));
+                Assert.Equal($"Widget {fifteenth}|لوح", await fixture.Connect.ScalarAsync<string>(TenantA, names));
             }
             finally
             {
-                await fixture.Connect.ExecuteAsync(TenantA, $"UPDATE [fixture].[Widgets] SET [Name2] = NULL WHERE [Id] = {eighth};");
+                await fixture.Connect.ExecuteAsync(TenantA, $"UPDATE [fixture].[Widgets] SET [Name2] = NULL WHERE [Id] = {fifteenth};");
                 await SetSecondaryLanguageAsync(null);
             }
         }

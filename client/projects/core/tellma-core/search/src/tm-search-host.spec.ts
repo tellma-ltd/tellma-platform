@@ -32,7 +32,7 @@ import { TmMenuHarness } from '@tellma/core-ui-testing';
 import { TM_SEARCH_STRINGS_AR } from '@tellma/locale-ar/search-strings';
 
 import { tmEntityDocs, tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
-import { tmSettle, tmSettleUntil, tmWaitUntil } from '../../src/routes/tm-app.testing.util';
+import { tmSettle, tmSettleUntil, tmWaitUntil, tmSwitchLanguage } from '../../src/routes/tm-app.testing.util';
 import { tmUseTokens } from '../../src/routes/tm-axe.testing.util';
 import { tmAnimationsEnded, tmGapOf, tmSpaceBetween } from '../../src/routes/tm-layout.testing.util';
 import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
@@ -1167,8 +1167,7 @@ describe('TmSearchHost', () => {
 
     it('read nothing on a switch under the order of a navigation whose display is a scalar', async () => {
       const { api } = await open('/17/customers?order=Currency', { languages: 2 });
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       await resettle();
       expect(reads(api)).toHaveLength(1);
     });
@@ -1187,8 +1186,7 @@ describe('TmSearchHost', () => {
       api.respond('customers/query', answer(customers(3)));
       localization.setLanguage('en');
       await tmSettleUntil(() => reads(api).length === 3 && settled(), 'the switch back reads again');
-      localization.setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       await resettle();
       expect(reads(api)).toHaveLength(3);
     });
@@ -1201,8 +1199,7 @@ describe('TmSearchHost', () => {
       // The click resolves once the page is stable, which waits for the held answer.
       const refreshed = page.refresh();
       await tmSettleUntil(() => answered !== undefined, 'the refresh reads');
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       expect(reads(api)).toHaveLength(2);
       api.respond('customers/query', localized);
       answered!();
@@ -1233,8 +1230,7 @@ describe('TmSearchHost', () => {
     it('read nothing on a switch on a tenant of one language', async () => {
       // The user's Arabic is not the tenant's, so both languages read its one slot.
       const { api } = await open('/17/customers?order=Name', { language: 'ar' });
-      TestBed.inject(TmLocalization).setLanguage('en');
-      await tmSettle();
+      await tmSwitchLanguage('en');
       await resettle();
       expect(reads(api)).toHaveLength(1);
     });
@@ -1653,8 +1649,7 @@ describe('TmSearchHost', () => {
     it('stays through a language switch that needs no re-read, and restores from memory', async () => {
       const { api, rig } = await open('/17/customers?order=Currency', { languages: 2, respond: searched(customers(3)) });
       await typeC();
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await tmSettle();
+      await tmSwitchLanguage('ar');
       await resettle();
       const before = reads(api).length;
       await backspace();

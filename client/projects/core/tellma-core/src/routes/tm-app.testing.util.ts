@@ -27,6 +27,7 @@ import { tmFeature, type TmFeature } from '../declarations/tm-feature';
 import { tmPage } from '../declarations/tm-page';
 import { tmEntity } from '../entity/tm-entity-declaration';
 import { tmEnglish } from '../l10n/tm-english';
+import { TmLocalization } from '../l10n/tm-localization';
 import type { TmEntitySummary } from '../entity/tm-entity-metadata';
 import type { TmMembership } from '../launch/tm-membership';
 import type { TmClientMetadata } from '../metadata/tm-client-metadata';
@@ -405,6 +406,20 @@ export async function tmSettleUntil(condition: () => boolean, description = Stri
     },
     description,
   );
+}
+
+/**
+ * Switches the app's language and waits until the switch lands: its strings
+ * load first, which no number of turns bounds, so a spec that says what a
+ * switch does, or that it does nothing, waits for the switch itself.
+ *
+ * @param code - The language, such as `ar`.
+ */
+export async function tmSwitchLanguage(code: string): Promise<void> {
+  const l10n = TestBed.inject(TmLocalization);
+  l10n.setLanguage(code);
+  await tmSettleUntil(() => l10n.language() === code, `the language turns to ${code}`);
+  await tmSettle();
 }
 
 /** The browser's own timer, taken before a spec fakes the timers. */

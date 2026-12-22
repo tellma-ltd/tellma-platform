@@ -479,6 +479,18 @@ describe("the details page's layout kit", () => {
       expect(await cells[5]!.getHint()).toBe('Code');
     });
 
+    it('says each cell on screen is shown, a group’s first language included, and focuses it', async () => {
+      const rendered = await render(TmTestKindsLayout);
+      const fields = rendered.record.fields();
+      expect([...fields].map(([path, field]) => [path, field.shown?.()])).toEqual([...fields.keys()].map((path) => [path, true]));
+      expect([...fields.keys()]).toEqual(expect.arrayContaining(['Name1', 'Name2']));
+
+      await edit(rendered);
+      fields.get('Name1')!.focus();
+      await tmSettle();
+      expect(rendered.fixture.nativeElement.querySelector('[data-tm-field="Name"]').contains(document.activeElement)).toBe(true);
+    });
+
     it('draws the label row and the value box at the same place and size in both modes', async () => {
       const rendered = await render(TmTestKindsLayout);
       const view = await Promise.all((await rendered.loader.getAllHarnesses(TmFieldHarness)).map((cell) => cell.getGeometry()));
