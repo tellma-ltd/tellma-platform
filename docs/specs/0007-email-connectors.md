@@ -1798,8 +1798,11 @@ and re-running it costs a day. Three things travel with every failure, from
   fails with `EmailSendResult.Error` — the provider's error code and text — rather than through a
   bare `Assert.Equal` on the outcome, which reports "Expected: Sent, Actual: Rejected" and discards
   the only sentence that says why.
-- **The transport's log lines,** routed into the test's output at `Debug`, which is where both
-  adapters record a refusal's status and error code.
+- **The transport's log lines,** routed into the test's output at `Debug`. The ACS adapter records a
+  refusal's status and error code at that level. The SendGrid adapter records a refusal, its status and
+  the provider's error text and never the key, at `Warning` as §9.2's failure events are, so a refused
+  request shows at the default level too. The SMTP adapter has no log line for a refusal: its result
+  carries the server's answer.
 - **A masked report of the environment the run used** — endpoint, and sender and recipient reduced
   to their domains, a credential to its presence and length. The sending domain is the likeliest
   cause of a live refusal and the mailboxes are the part that must not be published: these suites'
@@ -1993,7 +1996,7 @@ The load-bearing decisions, where not already evident above:
     validates `senderAddress` against the domain's MailFrom address, where the display name
     actually lives; a setting the transport cannot honour fails loudly instead of silently
     (§2.3, §6.2).
-25. **A live suite must explain its own failure** — the transport's log at `Debug`, the
+25. **A live suite must explain its own failure** — the transport's log down to `Debug`, the
     provider's error text on the assertion, and a masked report of the environment the run used;
     a nightly failure is read hours later by someone who cannot reproduce it, and an
     "Expected: Sent, Actual: Rejected" tells them nothing (§12.3).

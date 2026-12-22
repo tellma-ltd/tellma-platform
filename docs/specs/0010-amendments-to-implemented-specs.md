@@ -46,9 +46,9 @@ Other specs that carry parts of this design:
 - spec 0018 §2, §3.3 — the identity client on the `v1` routes; `ExistingOnly` on sandbox tenants.
 - spec 0021 §6.1, §6.5, §6.6 — the hub side of §A.12: the hub claims, the closes and the Azure
   SignalR options; spec 0011 §4.3 adds the claims at the hub's front door.
-- spec 0023 §3, §4 — `tm-icon`, `kbd` and `tm-chip`:
+- spec 0023 §3, §4 — `tm-icon`, `keys` and `tm-chip`:
   - every part's glyphs draw through `tm-icon` (§B.7, §C.13, §D.11, §E.5);
-  - the grid matches keys through `kbd` (§C.10, §C.12);
+  - the grid matches keys through `keys` (§C.10, §C.12);
   - §E.2 builds on `tm-chip` and `tm-chip-set`'s `scroll` mode.
 - spec 0023 §4.2, spec 0034 §7.7 — the avatar tones, chart series and chart ramp that read
   §B.8's `categorical` and `sequential` groups.
@@ -119,8 +119,9 @@ Other specs that carry parts of this design:
   statements, parameter binding, `'uq'` through a month table, `Exists`, `ComparedWith`, measure
   partials with their C# evaluation (§F.8–§F.15), undeclared root columns (§F.16),
   `startOfQuarter` (§F.17), the `QueryexVersion` name (§F.18), the `'et'` calendar (§F.19), a
-  measure's row condition (§F.20), a filter's top-level conjuncts (§F.21), and current zone ids
-  with an alias map (§F.22).
+  measure's row condition (§F.20), a filter's top-level conjuncts (§F.21), current zone ids
+  with an alias map (§F.22), an expression's outermost form (§F.23), and localized fields over
+  numbered language slots (§F.24).
 - **Part G.** A collation on a string column of a class-derived standalone table type, so a
   table-valued parameter can meet a binary-collated column (§G.1).
 
@@ -142,11 +143,10 @@ Other specs that carry parts of this design:
   - tools that create and migrate the shared identity database, and on-prem deployment tooling: a
     later release, reusing the migrator's approach (§A.11).
 - **Parts B–E:**
-  - splitting the grid's readonly and editable code (Part C flag 6);
   - grid footer rows and a row-selectable predicate (Part C decision 9);
   - a second submenu level, and a time-of-day type without an instant;
   - tab prerendering beyond an explicit request (Part D decision 11);
-  - matching named keys (arrows, Enter, Escape, Tab) through `kbd`: they are the same on every
+  - matching named keys (arrows, Enter, Escape, Tab) through `keys`: they are the same on every
     layout (§C.12).
 - **Part F:**
   - a language-level list parameter, and `descendantOf` over a table-valued parameter: key-set
@@ -295,7 +295,7 @@ The two applications:
 | Application | Type | Grants | Redirect URIs | Resources | Scopes | Secret |
 |---|---|---|---|---|---|---|
 | `<slug>` | confidential | `authorization_code`, `refresh_token` | `{Origin}/signin-oidc`, `{Origin}/signout-callback-oidc`; back-channel logout at `BackchannelLogoutUri` | `{Origin}` | `openid profile email offline_access tellma_api` | `ClientSecret` |
-| `<slug>-svc` | confidential | `client_credentials`; no token exchange | — | `{Origin}`, the issuer origin | `tellma_identity`, `tellma_api` | `ServiceClientSecret` |
+| `<slug>-svc` | confidential | `client_credentials`; no token exchange | — | `{Origin}`, `urn:tellma:identity` | `tellma_identity`, `tellma_api` | `ServiceClientSecret` |
 
 - **Idempotent.** Seeding on every start converges. An entry whose values are unchanged is a
   no-op, and a changed secret, origin or redirect list is applied.
@@ -320,7 +320,8 @@ A client granted an origin may also request one fixed path under it per tenant:
 // Tellma.Identity.Services
 public interface IResourceGrantEvaluator
 {
-    bool IsGranted(IReadOnlySet<string> grantedResources, string requestedResource);   // exact, or <origin>/{int}/mcp
+    bool IsGranted(IReadOnlySet<string> grantedResources, string requestedResource);          // exact, or <origin>/{int}/mcp
+    bool IsGrantedExactly(IReadOnlySet<string> grantedResources, string requestedResource);   // exact only (§A.5)
 }
 ```
 
@@ -338,6 +339,15 @@ public interface IResourceGrantEvaluator
 - **Refresh narrows, never widens.** A refresh's `resource` must be a subset of the original
   authorization's resources, with the pattern evaluated against those. A refresh may narrow the
   audience to one tenant's resource. It never widens it to another tenant or to the origin.
+- **A retired origin refuses its grants** (0003 §6.2). A stored grant is evaluated against its own
+  resources, and refused when one of them belongs to a retired origin. Grants for other distributions
+  are unaffected, and an origin that another distribution still uses is not retired. A grant older than
+  the retirement stays refused if the origin is used again later. The check runs at the token endpoint
+  alone, so a distribution's API requests cost nothing more.
+- **A tenant's resource stands alone.** A request that names a per-tenant MCP resource names no other
+  resource. Combining it with the distribution's origin or another tenant's MCP resource is refused with
+  `invalid_target`, at every endpoint and for every grant, refresh and token exchange included. A
+  refresh may still narrow an origin grant to one tenant's MCP resource.
 - **Isolation.** Tenant 18's MCP endpoint refuses a token whose `aud` is `<origin>/17/mcp` by
   audience alone. Membership at the resource server remains the second wall.
 
@@ -358,7 +368,8 @@ ID metadata document specification, which the MCP authorization profile requires
 // Tellma.Identity.Services
 public interface IClientMetadataDocumentResolver
 {
-    Task<ClientMetadataDocument?> ResolveAsync(Uri clientId);   // null: not a document client
+    Task<ClientMetadataDocument?> ResolveAsync(Uri clientId);      // null: not a document client
+    Task<ClientMetadataDocument?> RevalidateAsync(Uri clientId);   // bypasses a fresh cached copy, for a redirect URI it does not list
 }
 
 public sealed record ClientMetadataDocument(
@@ -372,7 +383,8 @@ public sealed class TellmaIdentityClientMetadataOptions      // Tellma.Identity.
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(5);     // per fetch
     public TimeSpan MinCache { get; set; } = TimeSpan.FromMinutes(1);    // MinCache..MaxCache clamps the HTTP cache lifetime
     public TimeSpan MaxCache { get; set; } = TimeSpan.FromHours(24);
-    public int FetchesPerHostPerMinute { get; set; } = 10;               // the per-host rate limit
+    public int FetchesPerHostPerMinute { get; set; } = 10;               // the per-host rate limit, per budget
+    public int MaxConcurrentFetches { get; set; } = 16;                  // at once, over all hosts; refreshes and probes hold separate slots
     public int MaxClients { get; set; } = 10000;                         // document-client rows; at the cap a new one is invalid_client
     public TimeSpan UnusedClientLifetime { get; set; } = TimeSpan.FromHours(1);   // a row with no authorization older than this is pruned
 }
@@ -380,12 +392,22 @@ public sealed class TellmaIdentityClientMetadataOptions      // Tellma.Identity.
 
 The options are the engine's root options' `ClientMetadata` member
 (`TellmaIdentityOptions.ClientMetadata`), beside `Lifetimes`, `Keys` and `Seed`. An in-proc host
-sets them in code where spec 0011 §5.7 configures the engine.
+sets them in code where spec 0011 §5.7 configures the engine. `MaxInFlightPerHost` is a constant, 2 per
+host in each budget.
 
 - **Recognition.** A `client_id` that parses as an absolute `https` URL with a host and no
-  fragment is a document client. It is at most 100 characters, the width of the applications
-  table's `ClientId`; a longer one is `invalid_client`. Anything else is looked up as a registered
+  fragment is a document client. Anything else is looked up as a registered
   client, so registered clients are unaffected.
+  - The id is ASCII and in canonical form (no trailing dot on the host, no needless
+    percent-encoding), and its host is a DNS name.
+  - It is at most 100 characters, the width of the applications table's `ClientId`. A longer one is
+    refused with the audit reason `client_id_length`.
+  - An id that matches an existing row in another letter case is refused, with the audit reason
+    `client_id_collision`.
+  - With `Enabled = false`, an `https` id is refused, with the audit reason `disabled`.
+  - A seed entry whose `ClientId` is an `https` URL fails startup.
+- **Refusals.** Every refusal of a document client is `invalid_client` with one generic
+  `error_description`. The reason is in the audit event alone.
 - **Fetch guards.** A guard failure is `invalid_client` and an audit event.
   - **Address.** `https` only. The host is not an IP literal and does not resolve to a loopback,
     link-local, private or multicast address. The named client's `ConnectCallback` resolves the
@@ -393,16 +415,29 @@ sets them in code where spec 0011 §5.7 configures the engine.
     swap the address. The handler uses no proxy and `AllowAutoRedirect = false`.
   - **Response.** Redirects are not followed. `Content-Type` is `application/json`, and the body
     is at most `MaxBytes`.
-  - **Limits.** The request times out at `Timeout`, and fetches are rate-limited per host.
+  - **Limits.** The request times out at `Timeout`, and fetches are limited per host in rate and in
+    flight. Each host has two budgets, so probes cannot starve clients in use: a **refresh** budget,
+    for clients that hold an authorization, and a **probe** budget, for the rest.
 - **Validation.**
-  - The document's `client_id` equals the URL exactly.
-  - `redirect_uris` is non-empty, and every entry is absolute.
+  - The document holds no duplicate JSON member, and its `client_id` equals the URL exactly.
+  - `client_name` is 1 to 100 characters, with no control or format character.
+  - `redirect_uris` is non-empty, and every entry is absolute and ASCII. An entry is refused when it
+    uses `http` on any host but a loopback one (`localhost` counts), when its scheme is `javascript:`,
+    `data:`, `file:` or `vbscript:`, or when it carries a fragment, userinfo or an `iss` parameter
+    (separated by `&` or `;`).
   - `token_endpoint_auth_method` is `none` or `private_key_jwt`. The latter requires a `jwks_uri`
-    on the document's origin; inline `jwks` is refused.
-  - `grant_types`, when present, contain only `authorization_code` and `refresh_token`.
+    on the document's origin; inline `jwks` is refused, and so is a `jwks_uri` beside `none`. A
+    document that holds any `client_secret*` member is refused.
+  - Every key of the key set is RSA of at least 2048 bits or EC on P-256, P-384 or P-521, and its `use`
+    is absent or `sig`.
+  - `grant_types`, when present, contain `authorization_code`, and nothing beside it but
+    `refresh_token`.
 - **Redirect matching.** Exact, as spec 0003 §5, with one relaxation for native clients (RFC 8252
   §7.3): a documented loopback redirect (`http://127.0.0.1` or `http://[::1]`, any path) matches
-  any port.
+  any port. A request whose redirect URI a fresh cached copy does not list revalidates the document once
+  (`RevalidateAsync`) before it is refused. A native client whose user consents in a browser registers
+  `127.0.0.1` or `localhost`: no Content-Security-Policy `form-action` source covers an IPv6 loopback
+  callback, so the consent form cannot be posted on to `[::1]`.
 - **Caching.** The document is cached per its HTTP caching headers, clamped to `[MinCache,
   MaxCache]`. After a fetch failure, a cached copy is served until it expires; then the client is
   refused.
@@ -413,6 +448,9 @@ sets them in code where spec 0011 §5.7 configures the engine.
     the built-in client validation on the authorization, pushed-authorization, token and
     revocation endpoints. A fetch whose document differs from the row upserts the row. An
     unchanged document writes nothing, as the seeder converges (§A.1).
+  - **Never backwards.** The row carries `tellma:fetched_utc`, the fetch time of the copy it was written
+    from, and an older copy never overwrites a newer row. The convergence then answers `Stale` and writes
+    nothing, and the handler drops its cached copy.
   - **What it holds.** `DisplayName` is `client_name`, else the host. `RedirectUris` come from the
     document. The permissions are the authorization, pushed-authorization, token and revocation
     endpoints, the `authorization_code` and `refresh_token` grants, response type `code`, required
@@ -430,8 +468,9 @@ sets them in code where spec 0011 §5.7 configures the engine.
     fetch fails) is `invalid_client`, whatever the row holds.
   - **Bounded.** At most `MaxClients` document-client rows exist. At the cap, a new document client
     is `invalid_client` with the audit reason `cap`. An hourly Quartz job beside the engine's
-    session prune deletes a document-client row that holds no authorization and was created more
-    than `UnusedClientLifetime` ago (`TellmaClientProperties.CreatedUtc`).
+    session prune takes the rows that were created more than `UnusedClientLifetime` ago
+    (`TellmaClientProperties.CreatedUtc`). It deletes a row's expired tokens first, then the row itself
+    when it has no authorization and no unexpired token.
 - **What a document client gets.**
   - **Tokens.** PKCE S256 is required. Scopes are at most `openid`, `profile`, `email`,
     `offline_access` and `tellma_api`. Refresh tokens rotate, as spec 0003 grants public native
@@ -441,7 +480,10 @@ sets them in code where spec 0011 §5.7 configures the engine.
     else is. Membership at the resource server is the isolation, exactly as for spec 0003 §5's
     seeded native clients.
   - **Consent** is always explicit. It shows the document's `client_name` and the `client_id`
-    host.
+    host. Remembered consent covers the user, the client, the exact resources and the scopes the user
+    approved. A request for another tenant's resource, a sandbox's, the distribution's API or a further
+    scope asks again, and answers `consent_required` under `prompt=none`. A second consent extends the
+    client's one authorization; it does not add another.
 - **Discovery.** The discovery document advertises `client_id_metadata_document_supported: true`
   and includes `none` in `token_endpoint_auth_methods_supported`. Hosted agents select the
   document path only when `none` is advertised.
@@ -451,20 +493,31 @@ sets them in code where spec 0011 §5.7 configures the engine.
 **Target:** 0003 §5. **Requested by:** spec 0016 §11.9. **Why:** coding agents need a client until
 §A.3 has served production traffic.
 
-Until §A.3 has served production traffic for one release, the platform configuration seeds five
-`Native` entries (§A.1's kind). Each is public, uses PKCE and the `tellma_api` scope, and holds the
+Until §A.3 has served production traffic for one release, the platform configuration seeds three
+`Native` entries (§A.1's kind): `claude-code`, `codex` and `cursor`. Each is public, uses PKCE and the
+`tellma_api` scope, and holds the
 distribution-origin list as `Resources`. Each sets `RequireConsent` and `ThirdParty`: the agents are
-third-party software, so the user consents as for a document client (Decision 3), and no
-first-party treatment, such as §A.9's back link, applies.
+third-party software, so the user consents, and the consent is remembered, as for a document client
+(§A.3, Decision 3), and no first-party treatment, such as §A.9's back link, applies.
 
-- **Three for local agents** — `claude-code`, `codex`, `cursor` — with port-less loopback redirect
-  URIs.
-- **Two public web clients for hosted agents** — `claude-web` (hosted Claude) and `codex-web`
-  (hosted Codex). Their redirect URIs are the vendors' published callback URIs, carried by the
-  entry's `RedirectUris`. An organisation enters their client ids in the vendor's connector dialog.
+```csharp
+// Tellma.Identity.Options.TellmaIdentitySeedOptions — new member
+public IDictionary<string, TellmaIdentitySeedClientOptions> InterimClients { get; }   // keyed by client id
 
-**Retirement.** After that release, the five entries leave the platform configuration. An operator
-then deletes the five applications from the identity store, since the seeder never deletes one
+// Tellma.Identity.Options.TellmaIdentitySeedClientOptions — new member
+public bool Enabled { get; set; } = true;
+```
+
+- **Keyed by client id**, so a deployment's configuration overrides one entry without disturbing the
+  others, or turns it off with `Enabled`. A disabled entry whose client exists logs a Warning at
+  startup.
+- **Redirect.** `http://127.0.0.1/callback` on any port, unless the deployment overrides it.
+- **Hosted agents** are not seeded. A hosted agent connects by its client ID metadata document (§A.3).
+  Where its vendor supports none, an operator registers a client with the exact callback URIs verified
+  with that vendor, flagged `ThirdParty` and `RequireConsent`.
+
+**Retirement.** After that release, the three entries leave the platform configuration. An operator
+then deletes the three applications from the identity store, since the seeder never deletes one
 (§A.1). A client that then presents one of the ids receives `invalid_client`.
 
 ### §A.5 Control-plane grants
@@ -474,7 +527,7 @@ distribution must be invalid at another.
 
 The control-plane client stores no resource grant. A `client_credentials` request with scope
 `tellma_control_plane` may name `resource = {origin}` for any origin in the distribution-origin
-list, matched exactly through §A.2's `IResourceGrantEvaluator` at request time, and the token
+list, matched exactly through §A.2's `IsGrantedExactly` at request time, and the token
 carries that origin as `aud`. The per-tenant pattern of §A.2 does not apply to it.
 
 - **The distribution's check.** Its control-plane policy (spec 0011 §5.5) validates the scope and
@@ -484,16 +537,23 @@ carries that origin as `aud`. The per-tenant pattern of §A.2 does not apply to 
 - **An explicit resource is the whole audience.** When a `client_credentials` request names
   `resource`, the token's `aud` is exactly the named resources. The platform audiences of the
   requested scopes are not added, as token exchange already behaves. A request without `resource`
-  still gets those platform audiences.
+  still gets those platform audiences. On the interactive path too, the explicit resources, or the
+  origin derived for a BFF client, are the whole `aud`.
+- **Mixed audiences are refused,** each with `invalid_target`:
+  - a machine token that names a distribution origin together with any other resource;
+  - the scope `tellma_identity` together with a distribution resource;
+  - resources from more than one distribution origin;
+  - a per-tenant MCP resource together with any other resource (§A.2).
 - **Two kinds of control-plane token.** The control plane asks for one token per distribution,
   with `resource = {origin}`, and one without `resource` for the identity server's own APIs.
 - **The identity server checks its own audiences.** The operator API's policy
   (`ApiPolicies.ControlPlaneScope`) also requires `aud` to contain `urn:tellma:control-plane`. The
-  management API's policy (`ApiPolicies.IdentityScope`) also requires `aud` to contain the issuer
-  origin. A `HasAudience` helper beside `HasScope` reads the principal's `aud` claims. A token
+  management API's policy (`ApiPolicies.IdentityScope`) also requires `aud` to contain
+  `urn:tellma:identity`, the management API's audience in every mode. A `HasAudience` helper beside
+  `HasScope` reads the principal's `aud` claims. A token
   minted for a distribution therefore answers `403` at both APIs.
 - **Unaffected caller.** Spec 0018 §2.2's identity client asks for `tellma_identity` without
-  `resource`, so its token keeps the issuer origin.
+  `resource`, so its token carries `urn:tellma:identity`.
 
 ### §A.6 The `tellma_kind` claim
 
@@ -557,7 +617,7 @@ routes are removed. Their only callers, the server's own suites and engineering 
 |---|---|
 | `POST api/identity/v1/invitations` | bulk invite (§A.7) |
 | `POST api/identity/v1/invitations/delivery-status` | bulk delivery status |
-| `POST api/identity/v1/service-accounts`; `GET`, `DELETE api/identity/v1/service-accounts/{clientId}` | service accounts |
+| `POST api/identity/v1/service-accounts`; `GET`, `DELETE api/identity/v1/service-accounts/{clientId}` | service accounts; all three carry the tenant id (0003 §11.4) |
 | `GET api/identity/v1/users/{sub}`; `POST api/identity/v1/users/{sub}/temporary-access-passes` | operator |
 
 The version is the API's own integer, independent of the engine's release.
@@ -654,6 +714,9 @@ the page itself is honoured.
 - **Kept through the interaction.** Links and redirects between the sign-in pages (email code,
   external login, passkey registration, step-up) keep the `ui_locales` query. The return to the
   authorization endpoint re-applies it from the request.
+- **Consent.** The consent page is not a sign-in page. There the language cookie outranks a pushed
+  request's `ui_locales`, and only the page's own language switch rewrites the pending authorization
+  request, so the choice holds when the request resumes.
 - **Fallback.** A missing value, or one with no supported tag, falls back as today.
 
 **Example —** `/bff/login?ui_locales=ar` pushes an authorization request carrying `ui_locales=ar`.
@@ -798,12 +861,16 @@ through the engine's model, as spec 0011 §6.7 allows for test databases.
   `origin/017/mcp`, `origin/17/mcp/`, `origin/17/other`, `origin/17/mcp?x`, `other-origin/17/mcp`
   and `origin/0/mcp`. A granted resource with a path never anchors the pattern. A document
   client's and the control plane's `resource` are evaluated against the distribution-origin list,
-  and an origin outside it is refused; the control plane gets no per-tenant pattern.
-- **Document validation (§A.3).** `client_id` mismatch, missing redirects, `client_secret_basic`,
-  inline `jwks`, off-origin `jwks_uri`, loopback port relaxation.
+  and an origin outside it is refused; the control plane gets no per-tenant pattern
+  (`IsGrantedExactly`). A per-tenant resource beside any other resource is refused.
+- **Document recognition and validation (§A.3).** Every refusal the two bullets list, a vector each:
+  a `client_id` mismatch, a non-canonical id, a letter-case collision, missing redirects, a non-loopback
+  `http` redirect, `client_secret_basic`, inline `jwks`, off-origin `jwks_uri`, a weak key, a duplicate
+  member. Loopback port relaxation. `Enabled = false`.
 - **Fetch guards (§A.3),** against a fake handler and a fake resolver: private address, a
   rebinding host (public on the first lookup, link-local on the second) never connected to the
-  unchecked address, redirect, oversize, wrong content type, timeout. Also cache clamping.
+  unchecked address, redirect, oversize, wrong content type, timeout. Also cache clamping, and a host's
+  exhausted probe budget leaving its refresh budget untouched.
 - **Document-client rows (§A.3).** The descriptor built from a document: public for `none`;
   confidential with the fetched key set and no secret for `private_key_jwt`; native application
   type only with a loopback redirect; `tellma:document_client` set, `FirstParty` never set, no
@@ -813,7 +880,7 @@ through the engine's model, as spec 0011 §6.7 allows for test databases.
   `aud`; one without it gets the requested scopes' platform audiences. The operator and management
   policies refuse a principal whose `aud` lacks their audience.
 - **The `Distribution` seed descriptor (§A.1).** Both applications equal onboarding's descriptors
-  (the issuer origin on `<slug>-svc`, no token exchange), the origin among the `tellma_api` scope's
+  (`urn:tellma:identity` on `<slug>-svc`, no token exchange), the origin among the `tellma_api` scope's
   resources, idempotence, secret rotation, never deleting. A `Native` entry with `RequireConsent`
   and `ThirdParty` gets explicit consent and no `FirstParty` marker (§A.4).
 - **Claims and invites.** `tellma_kind` by grant type (§A.6); `existingOnly` outcomes (§A.7).
@@ -831,9 +898,16 @@ through the engine's model, as spec 0011 §6.7 allows for test databases.
   the redirect URIs. A request refused with `invalid_client` once the document has expired and its
   fetch fails, although the row exists. A `private_key_jwt` client's code exchange with an
   assertion signed by a key from its `jwks_uri`. The prune deleting a never-consented row and
-  keeping a consented one.
+  keeping a consented one, and one with an unexpired token. An older copy never overwriting a newer row.
+  A redirect URI added to the document accepted on the first request that uses it.
+- **Consent.** A second request for the approved resource and scopes asks nothing. One for another
+  tenant's resource or a further scope asks again, and answers `consent_required` under `prompt=none`;
+  approving it leaves one authorization.
 - **Per-tenant audiences.** `resource=origin/17/mcp` through code exchange and refresh, with `aud`
-  asserted. A refresh to `origin/18/mcp` is refused, and so is a refresh to `origin`.
+  asserted. A refresh to `origin/18/mcp` is refused, and so is a refresh to `origin`. `origin/17/mcp`
+  named beside `origin` is refused at every endpoint.
+- **A retired origin.** A distribution moved to a new origin has its older grants refused at the token
+  endpoint, by code and by refresh, while another distribution's grants still redeem.
 - **Seeds and grants.** A control-plane token requested with a distribution's `resource` carries
   only that audience, and the operator API and the management API both answer it `403`. One
   naming an origin outside the list is refused with `invalid_target`. A control-plane token
@@ -842,7 +916,8 @@ through the engine's model, as spec 0011 §6.7 allows for test databases.
 - **Invites.** The bulk invite with mixed `existingOnly` items, asserting no mail queued for them.
 - **Discovery.** `client_id_metadata_document_supported: true`, and `none` among
   `token_endpoint_auth_methods_supported`.
-- **Routes.** Every management route answers under `v1`, and `404` without the segment.
+- **Routes.** Every management route answers under `v1`, and `404` without the segment. The
+  service-account routes answer `404` for another tenant's account.
 - **Account entry.** `/account` with and without the identity cookie, per section, asserting
   `Location`, the carried query and `no-store`. A Manage page's back link with a same-origin and
   an off-origin `return_url`.
@@ -954,7 +1029,7 @@ link returns the browser to `return_url`.
    the document's headers unbounded. Flips with measured fetch volume from hosted agents.
 3. **Refusing inline `jwks` and off-origin `jwks_uri`** (§A.3). Alternative: accept them as the
    draft allows. Flips if a mainstream agent ships only an inline key set.
-4. **The interim client set** (§A.4): three native ids and two hosted web clients, retired one
+4. **The interim client set** (§A.4): three native ids, retired one
    release after §A.3. Flips with the agents that actually appear in customer traffic.
 5. **Control-plane grants per origin** (§A.5). Alternative: an agreed fixed audience accepted by
    every distribution. Flips if maintaining the origin list at onboarding proves error-prone
@@ -966,7 +1041,8 @@ link returns the browser to `return_url`.
 8. **A closed `section` list with `profile` as the fallback** (§A.9). Alternative: accept any
    Manage path. Flips if a distribution needs to deep-link a page outside the five.
 9. **The document-client cap and the prune of never-consented rows** (§A.3): `MaxClients` =
-   10,000, and a row without an authorization is pruned after `UnusedClientLifetime` (1 h).
+   10,000, and a row without an authorization or an unexpired token is pruned after
+   `UnusedClientLifetime` (1 h).
    Alternative: a cap per host, or rows created only at consent. Flips if probe traffic fills the
    cap, which `ClientMetadataRejected` with reason `cap` shows.
 
@@ -976,9 +1052,9 @@ Parts B–E change `@tellma/core-ui` (`client/projects/core/tellma-core-ui/`) an
 testing and Arabic locale packages. File paths in these parts are relative to that folder unless
 stated.
 
-- **Order.** Spec 0023 §3.1 and §3.2 (`icon`, `kbd`) come first, then Part B, then Part D.
-  - **Why `icon` and `kbd` first.** Every part draws its glyphs through `tm-icon`, and Part C
-    matches keys through `kbd`. Neither entry point depends on this spec.
+- **Order.** Spec 0023 §3.1 and §3.2 (`icon`, `keys`, `kbd`) come first, then Part B, then Part D.
+  - **Why `icon` and `keys` first.** Every part draws its glyphs through `tm-icon`, and Part C
+    matches keys through `keys`. Neither entry point depends on this spec.
   - **Parts C and E.** Part C needs spec 0023 §3 and §B.3's live `Directionality` (§C.10's submenu
     side, §C.13's live flip), so it follows Part B. Part E also needs spec 0023 §4 (`tm-chip`,
     `tm-chip-set`).
@@ -989,14 +1065,14 @@ stated.
   - **Nothing moves.** Each glyph keeps its box and its stroke. A geometry e2e per part pins them,
     in LTR and RTL.
   - **The lists.** §B.7, §C.13, §D.11 and §E.5 list each entry point's glyphs.
-- **Keys through `kbd`.** Library code uses spec 0023 §3.2's helpers:
+- **Keys through `keys`.** Library code uses spec 0023 §3.2's helpers, in `@tellma/core-ui/keys`:
   - **Shortcuts** on letters, digits and symbols match with `tmKeysMatch`.
   - **Key hints** are written with `tmFormatKeys` or `tmKeysText`.
   - **The platform** comes from `tmIsApplePlatform`.
   - **Named keys** (arrows, Home, End, Enter, Escape, Tab, F-keys) keep direct `event.key` checks:
     they are the same on every layout.
   - **The ESLint rule `tm/no-platform-sniffing`** refuses `navigator.platform` and
-    `navigator.userAgentData` outside `kbd/`, in `projects/core/**` and `projects/module/**`.
+    `navigator.userAgentData` outside `keys/`, in `projects/core/**` and `projects/module/**`.
     `lint:test` holds its vectors. Part C ships it with the grid's migration (§C.12).
 - **Every changed entry point ships whole.** In the same change it updates:
   - its API golden (`client/api/*.api.md`);
@@ -1009,8 +1085,9 @@ stated.
   identity:copy-assets`; `tokens:check` is the drift gate.
 - **No public text cites a spec.** TSDoc, strings and test names stay self-contained; `docs:build`
   gates it.
-- **Budgets** are gzip self-weights measured by `pnpm run size:check`. Each part lists its new
-  ceilings, and every raise carries a `budgetNotes` entry.
+- **Budgets** are gzip self-weights measured by `pnpm run size:check` on linked production output, as an
+  app's production build emits it, because partial-compilation output counts class metadata twice. Each
+  part lists its new ceilings, and every raise carries a `budgetNotes` entry.
 - **UI rules.** Each part's Definition of done states how it meets instant feedback, non-blocking,
   stable layout, RTL and WCAG AA, with the test that pins each. Instant warm launch is the app's
   concern (spec 0024), not the library's.
@@ -1021,7 +1098,7 @@ Each part's Testing names what it pins in these suites, all run on every pull re
 |---|---|
 | Unit | vitest in browser mode over `core-ui` |
 | Format golden | `l10n/format-golden.json`, which pins the client's formatters only; no C# test reads it (Part D decision 16) |
-| `lint:test` | the stylelint and ESLint rule vectors (`client/tools/`) |
+| `lint:test` | the stylelint and ESLint rule vectors (`client/tools/`, and `@tellma/core-tools` for `tm/allowed-breakpoints`) |
 | Playwright on the showcase | Chromium in full; Firefox and WebKit on `@cross-engine`; touch; at 390, 768, 992 and 1440 px, in LTR and RTL |
 | axe battery | light and dark, LTR and RTL, with popups open |
 | Gates | API goldens, `docs:build`, `size:check`, `tokens:check` |
@@ -1076,7 +1153,7 @@ protected open(): void {
 }
 ```
 
-**The stylelint rule `tm/allowed-breakpoints`** (a new plugin in `client/tools/stylelint/`):
+**The stylelint rule `tm/allowed-breakpoints`** (a new plugin in `@tellma/core-tools`, in TypeScript):
 
 - **Where it applies.** Every `@media` and `@container` prelude in the CSS of
   `projects/core/**`, `projects/module/**` and `projects/locale/**`; the showcase is exempt.
@@ -1216,9 +1293,10 @@ declare class TmOptionGroup {
   readonly label = input.required<string>();     // the visible heading and the group's accessible name
 }
 
+// @tellma/core-ui/multi-select — a new entry point
 @Component({ selector: 'tm-multi-select' })     // implements TmFormFieldControl, FormValueControl<readonly T[]>
 declare class TmMultiSelect<T> {
-  readonly value = model<readonly T[]>([]);      // always in option order, never click order
+  readonly value = model<readonly T[]>([]);      // in option order, never click order; unmatched values last
   readonly valueKey = input<((value: T) => string | number) | undefined>(undefined);
   readonly displayWith = input<((value: T) => string) | undefined>(undefined);
   readonly placeholder = input<string | undefined>(undefined);
@@ -1252,11 +1330,17 @@ declare class TmMultiSelect<T> {
   `check` glyph (§B.7).
 - **Toggle, stay open.** Click, Space and Enter toggle the active option and keep the panel open.
   Escape, Tab and an outside press close it. Home, End and typeahead work on the open panel.
+- **Aria's range keys stay.** Shift+arrow selects a range, and Ctrl/⌘+A toggles every option. Ctrl/⌘+A
+  never clears a value that no option shows.
+- **The keyboard's ring** shows on the active option whether or not it is selected, here and in
+  `tm-select`. Under forced colours, the ring on a selected row is drawn in the row's ink.
+- **Readonly.** A readonly select, single or multiple, never opens.
 - **Trigger.** One line at a fixed height. It shows the selected labels joined with
   `Intl.ListFormat(locale, { type: 'unit', style: 'short' })` ("Service, Operation") and
   ellipsized, or the placeholder when empty. The accessible value is the full list.
-- **Values not in the options** are kept, never pruned. As in `tm-select`, they show through
-  `displayWith`, else `String(value)` with a dev warning.
+- **Values not in the options** are kept, never pruned, and sort after the matched ones in their own
+  order. They show through `displayWith`, else `String(value)` with a dev warning. An unmatched
+  `tm-select` value shows the placeholder (0002 §3.4).
 - **Not a grid editor.** Grid cells hold scalars; `tm-multi-select` implements no `TmCellEditor`.
 
 **`tm-option-group`, in both selects:**
@@ -1266,8 +1350,8 @@ declare class TmMultiSelect<T> {
 - **Navigation** skips headings; typeahead searches options only.
 - **Nesting** is one level; a group inside a group is a dev error.
 - **Definitions.** Groups are content definitions like `tm-option`, because aria's `ngOption`
-  cannot be projected. `tm-select` reads `contentChildren(TmOption, { descendants: true })` for
-  the flat order and `contentChildren(TmOptionGroup)` for the headings.
+  cannot be projected. Both selects read `contentChildren(TmOption, { descendants: true })` for
+  the flat order, and take each heading from the group the option injects.
 
 **Accessibility and RTL:**
 
@@ -1278,8 +1362,10 @@ declare class TmMultiSelect<T> {
 **Compatibility:** `tm-select` without groups renders identically. **Harness:**
 `TmMultiSelectHarness` (`open`, `toggle(label)`, `getValueText`, `isOptionSelected`);
 `TmSelectHarness.getGroups()`. **Tests:** unit — the option-order value, toggle keeps the panel
-open, unmatched values, navigation skips headings. e2e and axe — both selects with groups, LTR and
-RTL, light and dark. **Budget:** `./select` ≈ 8.4 KB.
+open, unmatched values and their place, Ctrl/⌘+A sparing them, a readonly select staying closed,
+navigation skips headings. e2e and axe — both selects with groups, the ring on a selected option, LTR
+and RTL, light and dark, forced colours. **Budget:** `./select` ≤ 6.5 KB, `./multi-select` ≤ 4.5 KB: a
+page that only needs the single select loads no multi-select.
 
 ### §B.5 The `tm/prefix-exports` scope
 
@@ -1330,7 +1416,8 @@ rules shared).
 | Entry point | Glyphs |
 |---|---|
 | `checkbox` | `check`; `minus` for the indeterminate state |
-| `select` | the trigger caret `chevron-down`; the option `check` of `tm-select`; the row checkbox's `check` in `tm-multi-select` (§B.4) |
+| `select` | the trigger caret `chevron-down`; the option `check` of `tm-select` |
+| `multi-select` | the row checkbox's `check` (§B.4) |
 | `form-field` | `circle-alert` beside an error |
 
 - **Sizes stay.** Each host points `--icon-size` at the glyph size token it uses today, so no box
@@ -1339,7 +1426,7 @@ rules shared).
   at the same stroke, so a checkbox cell looks exactly like a `tm-checkbox`.
 - **No RTL change.** None of these glyphs is directional.
 
-**Compatibility:** no public API changes; the three entry points import `@tellma/core-ui/icon`,
+**Compatibility:** no public API changes; the four entry points import `@tellma/core-ui/icon`,
 which `size:check` keeps outside their self-weight. **Tests:** e2e geometry — each glyph's box and
 stroke in LTR and RTL; a `tm-checkbox` and a grid checkbox cell compared pixel for pixel.
 **Budget:** re-measured; `./form-field` sits closest to its 5 KB ceiling.
@@ -1413,7 +1500,7 @@ the 31 names; the schema and missing-ref gates. **Budget:** none in the library'
 | `lint:test` | `tm/allowed-breakpoints` vectors; the `tm/prefix-exports` cases |
 | Playwright | the theme toggle; the live direction flip with a modal open; both selects with groups; touch geometry at 390 px; §B.7's glyph geometry, the checkbox against a grid cell |
 | axe | select groups and multi-select states in both themes and directions |
-| Gates | the primary and `./select` goldens; `tokens:check` over the `categorical` and `sequential` groups; the ceilings below |
+| Gates | the primary, `./select` and `./multi-select` goldens; `tokens:check` over the `categorical` and `sequential` groups; the ceilings below |
 
 ### Part B — Definition of done
 
@@ -1425,7 +1512,7 @@ the 31 names; the schema and missing-ref gates. **Budget:** none in the library'
 - **Selects:** `tm-multi-select`, `tm-option-group` and their harnesses shipped (§B.4).
 - **Lint:** the prefix rule's new scope (§B.5).
 - **Touch:** §B.6 shipped.
-- **Glyphs:** `checkbox`, `select` and `form-field` draw through `tm-icon` (§B.7).
+- **Glyphs:** `checkbox`, `select`, `multi-select` and `form-field` draw through `tm-icon` (§B.7).
 - **Tokens:** the `categorical` and `sequential` groups in the contract, the emitter and the
   default preset (§B.8); the identity server's token CSS refreshed.
 - **UI rules:**
@@ -1436,7 +1523,8 @@ the 31 names; the schema and missing-ref gates. **Budget:** none in the library'
   - **RTL** — the live switch (§B.3 e2e).
   - **WCAG AA** — axe over the new select states in both themes and directions; 46 px touch fields
     (§B.6 e2e); `onTint` on `tint` at 4.5:1 or more (§B.8 unit).
-- **Budgets:** primary `.` 5 → **7** (Part D's primary additions included); `./select` 8 → **9**;
+- **Budgets:** primary `.` 5 → **9.26** (Part D's primary additions and the library's English strings
+  included); `./select` 8 → **6.5**; `./multi-select` **4.5**, new;
   `./checkbox` and `./form-field` re-measured after §B.7; notes recorded.
 
 ### Part B — Decisions record
@@ -1492,13 +1580,13 @@ the 31 names; the schema and missing-ref gates. **Budget:** none in the library'
 ## Part C — Data grid and menu (spec 0004)
 
 Part C gives the grid what list and line-entry pages need, and gives the menu the entry kinds the
-shell and page toolbars need. It also moves the grid's keys onto `kbd` and its glyphs onto
+shell and page toolbars need. It also moves the grid's keys onto `keys` and its glyphs onto
 `tm-icon`. Its consumers are the search page (spec 0030), the details page (spec 0031), the shell
 (spec 0027), the report renderers (spec 0034), the stock pages' editable grids (spec 0032) and
 spec 0023's tiles, which reuse the activation and driver types.
 
-- **Where grid members land.** Every grid input below is on `ɵTmGridBase`
-  (`grid/internal/grid-base.ts`), so `tm-grid` and `tm-tree-grid` share it. Tree-only members are
+- **Where grid members land.** Every grid input below is on the public, `@sealed` `TmGridBase`
+  (`grid/tm-grid-base.ts`), so `tm-grid` and `tm-tree-grid` share it. Tree-only members are
   on `TmTreeGrid`.
 - **The headless `grid-engine` does not change.** The work is in `ɵTmGridCore`
   (`grid/internal/grid-core.ts`) and the view.
@@ -1510,7 +1598,7 @@ spec 0023's tiles, which reuse the activation and driver types.
 while ranges, copy and the browser's link menu keep working.
 
 ```ts
-// ɵTmGridBase — new members
+// TmGridBase — new members
 readonly rowActivation = input<'none' | 'row'>('none');   // 'row' requires a readonly grid (dev error otherwise)
 readonly rowActivate = output<TmGridRowActivation<T>>();
 
@@ -1544,11 +1632,19 @@ Under `rowActivation: 'row'`:
   characters other than Space unhandled and never calls `preventDefault` on them, so a page's
   type-to-search receives them (spec 0030 §6.2). Space keeps its selection and sort meanings (0004
   §8.8, §C.4).
-- **Visual.** The active row carries `tm-grid__row--active`. It paints a row tint
-  (`--grid-active-row-bg`, a new token on `surface.selected`) and a 2 px inline-start accent bar on
-  the first painted cell. The focus ring stays on the active cell. Rows show `cursor: pointer`.
-- **Accessibility.** The scroller gains `aria-describedby` pointing at a visually hidden hint,
-  `tmUi.grid.rowActivationHint`: "Press Enter to open a row. Press F2 to reach a link in a cell."
+- **Visual.** The active row carries `tm-grid__row--active`. It always paints a 2 px inline-start
+  accent bar on the first painted cell. It paints a row tint (`--grid-active-row-bg`, a new token on
+  `surface.selected`) only while the keys can move it: while the grid holds focus, or while its page
+  marks it with the class `tm-grid--keyed` (`tm-tiles--keyed` on tiles) because its keys drive the grid
+  from where focus rests. So a tinted row is the one Enter opens. A hovered row takes the tint without
+  the bar, and rows show `cursor: pointer`. The active cell's ring follows the same rule (0004 §7).
+- **No range look.** A grid whose rows open may hide the cell range with the class
+  `tm-grid--no-range`: no range fill, no active-cell ring, no header hit fill. Copy still copies the
+  range, and forced colours keep it visible.
+- **Accessibility.** A row-activating grid announces `tmUi.grid.rowActivationHint` ("Press Enter to open
+  a row. Press F2 to reach a link in a cell.") politely, once, each time keyboard focus enters the grid
+  from outside, whether it lands on the scroller or directly on the active cell. A move within the grid
+  and a pointer's focus announce nothing. The scroller carries no `aria-describedby` for the hint.
   Roles are unchanged (`grid`, `row`, `gridcell`).
 - **Links stay links.** The search page renders display-name and navigation cells as real
   `<a [routerLink]>` links, so opening in a new tab and copying a link stay native.
@@ -1581,7 +1677,7 @@ The active row becomes a two-way model, `activeRowId`. A new directive, `tmGridD
 text input move and open that row.
 
 ```ts
-// ɵTmGridBase — new members
+// TmGridBase — new members
 readonly activeRowId = model<TmRowId | null>(null);  // two-way: the active cell's row
 moveActiveRow(by: number | 'first' | 'last'): void;  // clamped, never wraps; keeps the active column
 activateRow(rowId?: TmRowId, options?: { newTab?: boolean }): boolean; // emits rowActivate { via: 'keyboard' }; false when absent
@@ -1596,6 +1692,7 @@ interface TmGridDriverTarget {
   readonly activeDescendantId: Signal<string | null>; // the id aria-activedescendant names
   readonly pageStep: Signal<number>;                  // rows (tiles: lattice lines) a PageDown moves
   moveActiveRow(by: number | 'first' | 'last'): void;
+  stepActiveRow?(by: number): boolean;                // optional: one item in reading order, on a target laid out in two dimensions
   activateRow(rowId?: TmRowId, options?: { newTab?: boolean }): boolean;
 }
 @Directive({ selector: 'input[tmGridDriver]' })
@@ -1617,9 +1714,10 @@ declare class TmGridDriver {
   |---|---|
   | ArrowDown / ArrowUp | `moveActiveRow(+1 / −1)`; with no active row, ArrowDown goes to the first row |
   | PageDown / PageUp | `moveActiveRow(±pageStep())` |
+  | ArrowRight / ArrowLeft | while the input is empty and the target has `stepActiveRow`: one step in reading order, mirrored in RTL; otherwise the caret's |
   | Enter | `activateRow()` when a row is active (Mod → `newTab`); otherwise the input's own Enter |
 
-  Every other key (Home, End, Left, Right, Space, characters) stays with the input.
+  Every other key (Home, End, Space, characters) stays with the input.
 - **ARIA.** The driver sets `aria-controls` to the target's `controlsId()` and
   `aria-activedescendant` to its `activeDescendantId()`, and reads nothing from the target beyond
   its members. ARIA 1.2 lets a textbox or searchbox reference an element in the
@@ -1641,7 +1739,7 @@ the data.
 ```ts
 // @tellma/core-ui/grid
 interface TmGridSort { readonly key: string; readonly direction: 'asc' | 'desc' }  // key: the column key
-// ɵTmGridBase
+// TmGridBase
 readonly orderBy = model<TmGridSort | null>(null);
 // TmGridColumn
 readonly sortable = input(false, { transform: booleanAttribute }); // requires `key` (dev error otherwise)
@@ -1653,10 +1751,12 @@ readonly sortable = input(false, { transform: booleanAttribute }); // requires `
   meaning. Non-sortable headers keep press-to-select.
 - **Indicator.** Sortable headers reserve a 14 px slot after the label for `arrow-up` or
   `arrow-down` (a decorative `tm-icon`, §C.13). The slot is always present, so sorting never shifts
-  the label. Hover previews the next direction faintly.
+  the label.
 - **ARIA.** The sorted column's `role="columnheader"` carries `aria-sort="ascending"` or
-  `"descending"`; other headers carry none. A change announces `tmUi.grid.announce.sorted` ("Sorted
-  by {column}, {direction, select, asc {ascending} other {descending}}") or `sortCleared`.
+  `"descending"`; other headers carry none. A change by a grid gesture announces
+  `tmUi.grid.announce.sorted` ("Sorted
+  by {column}, {direction, select, asc {ascending} other {descending}}") or `sortCleared`. A consumer's
+  write to `orderBy`, such as a restored sort, is silent.
 - **Nothing else happens on a change.** No reorder and no selection change; the active cell
   follows its row when the consumer swaps the data (0004 §5.3).
 - **RTL.** The arrows are vertical and never mirror; the slot follows the label in reading order.
@@ -1673,9 +1773,10 @@ declare class TmGridHeaderEndDef {}
 interface TmGridHeaderEndContext { readonly $implicit: string; readonly key: string | undefined; readonly sort: 'asc' | 'desc' | null }
 
 // @tellma/core-ui/grid: the header action button
-@Directive({ selector: 'button[tmGridHeaderAction]' })
+@Component({ selector: 'button[tmGridHeaderAction]' })               // a component, so it can carry its styles
 declare class TmGridHeaderAction {
   readonly active = input(false, { transform: booleanAttribute }); // accent styling and a hidden "Active" description
+  readonly dot = input(false, { transform: booleanAttribute });    // while active, an accent dot on the glyph's corner: a state that persists, such as a filter
 }
 ```
 
@@ -1693,7 +1794,8 @@ declare class TmGridHeaderAction {
 - **Layout.** A header holds, in order, the label (or `*tmGridHeader`), the sort slot and the
   header-end content. The action is a 24 × 24 px target inside the header height. Every column that
   declares `tmGridHeaderEnd` reserves the slot, so toggling `active` moves nothing.
-- **The open indicator** is the action's `active` state; the header draws no underline of its own.
+- **The open indicator** is the action's `active` state; the header draws no underline of its own. A
+  header that holds an active action is described "Active" too, since keyboard focus rests on the header.
 - **Header navigation turns on when any column is `sortable` or declares `tmGridHeaderEnd`, or
   the grid declares a row-end header (§C.14):**
 
@@ -1702,7 +1804,7 @@ declare class TmGridHeaderAction {
   | ArrowUp on the first data row | focus moves to the active column's header cell |
   | ArrowDown | back to the first data row, same column |
   | ArrowLeft / ArrowRight, Home / End | between header cells (direction-mapped) |
-  | Enter or Space | cycles the sort on a sortable column; toggles select-all on its header; on any other header, clicks its first `[tmGridHeaderAction]` |
+  | Enter or Space | cycles the sort on a sortable column, where other interactive header content is then reachable by pointer only; toggles select-all on its header; on any other header, clicks its first `[tmGridHeaderAction]` |
   | Alt+ArrowDown | clicks the header's first `[tmGridHeaderAction]` (opens the filter) |
   | Tab | leaves the grid; the single tab stop stands |
 
@@ -1725,7 +1827,7 @@ declare class TmGridHeaderAction {
 Select-all acts on the current rows and keeps every id selected on other pages.
 
 - **The tri-state** counts only the current `data` rows, as today.
-- **The toggle** is a header click, Space on its header cell, or Ctrl+Shift+Space.
+- **The toggle** is a header click, Enter or Space on its header cell, or Ctrl+Shift+Space.
   - From `all`, it removes the current rows' ids and keeps every other id.
   - From `none` or `mixed`, it adds every current row's id to the existing set.
   - Today's toggle replaces the set with the current rows, or empties it.
@@ -1744,7 +1846,7 @@ Toggling again leaves the 3 from page 1.
 tree ancestors, an emphasised totals row, and lists without row numbers.
 
 ```ts
-// ɵTmGridBase
+// TmGridBase
 readonly rowClass = input<((row: T) => string | readonly string[] | null) | undefined>(undefined);
 readonly rowHeaders = input(true, { transform: booleanAttribute }); // false: no row-number column, no corner
 ```
@@ -1756,8 +1858,9 @@ readonly rowHeaders = input(true, { transform: booleanAttribute }); // false: no
 - **Two shipped modifiers** cover the platform's needs without consumer CSS:
   - `tm-grid__row--muted` — secondary ink, for a tree ancestor shown only because a descendant
     matched;
-  - `tm-grid__row--emphasis` — weight 600 on `surface.subtle`, for a totals row, which is the last
-    data row.
+  - `tm-grid__row--emphasis` — weight 600 on `--grid-emphasis-bg` (a new token), for a totals row, which
+    is the last data row. The token is a subtle tint that stands apart from the zebra stripe in both
+    themes; a dense report may set the row off with a thin top separator.
 - **`rowHeaders: false`** drops the row-number column and the corner. Mod+A and Shift+Space keep
   the selections those headers offered by pointer.
 
@@ -1767,19 +1870,17 @@ readonly rowHeaders = input(true, { transform: booleanAttribute }); // false: no
 ### §C.7 `scrollbar-gutter`
 
 **Target:** 0004 §4. **Requested by:** spec 0030 §3.3. **Why:** arriving rows never re-flow the
-columns.
+columns, and a short list shows no empty strip where a scrollbar would be.
 
-- **`.tm-grid__scroller { scrollbar-gutter: stable; }`.** Rows arriving never re-flow `flex`
-  columns on classic-scrollbar platforms (Windows, Linux). Overlay scrollbars (the macOS default,
-  mobile) reserve nothing and need nothing. The scrollbars keep the platform's width.
-- **The gutter's bands** come from a two-stop background on the scroller: the header band paints
-  the header colour, so the header row reads as continuous, and the body band paints the grid's
-  body background, so the strip a short result leaves reads as margin, not as a track.
-- **Compatibility.** On classic-scrollbar platforms, proportional columns lose one scrollbar width
-  even without overflow; fixed-width columns are untouched.
+- **`.tm-grid__scroller { scrollbar-gutter: auto; }`.** The grid reserves no gutter. On
+  classic-scrollbar platforms (Windows, Linux) the end track absorbs the bar instead: it carries
+  `--tm-grid-gutter-slack`, the bar's width while no bar shows and 0 while one does, so the columns hold
+  still as the bar comes and goes. Overlay scrollbars (the macOS default, mobile) take no room and need
+  no slack. The scrollbars keep the platform's width.
+- **No bands.** The rows, their rules and the header run to the grid's edge until a bar shows.
 - **Test.** Headless Chromium runs without scrollbars, so the pinning e2e launches with
   `ignoreDefaultArgs: ['--hide-scrollbars']` and asserts that a column's width is equal before and
-  after rows load, and that the gutter's body band matches the body background.
+  after rows load, and that a short result's rows reach the grid's inline end.
 
 ### §C.8 `scrollToRow`
 
@@ -1787,7 +1888,7 @@ columns.
 link lands on a row, and the error summary lands on a cell.
 
 ```ts
-// ɵTmGridBase
+// TmGridBase
 scrollToRow(rowId: TmRowId, options?: {
   flash?: boolean;                // default false
   activate?: boolean;             // default true: the active cell moves to the row; DOM focus stays
@@ -1806,8 +1907,10 @@ scrollToRow(rowId: TmRowId, options?: {
   `--grid-flash-duration` (1,200 ms). Under `prefers-reduced-motion` the tint holds still for the
   same time, then clears; under forced colors an outline replaces the tint. The flash is keyed by
   row id, so a recycled row element never carries it to another row.
-- **Timing.** Call it once the row is in `data`; spec 0031 calls it from an effect on its child
-  grid's rows. A row not yet present returns `false`.
+- **Timing.** Call it once the grid's bindings have rendered the row, from an `afterRenderEffect` that
+  reads the rows, as spec 0031 does for its child grid. A plain `effect` in the grid's host runs before
+  the grid's bindings update, so `scrollToRow` would answer `false`, as it does for any row not yet
+  present.
 
 **Example —** the error summary activates a failing cell: `grid.scrollToRow(42, { column:
 'Quantity' }); grid.focus();`. The deep link `?child=Lines:42` calls `grid.scrollToRow(42, {
@@ -1835,7 +1938,8 @@ readonly loadChildren = input<((rows: readonly T[]) => Promise<void>) | undefine
   engine, unpruned. It seeds the engine with `TmGridEngine.restoreExpansion(set)`, which keeps only
   the ids present and expandable, and calls it again after each batch resolves.
   `expandedIdsChange` always emits a copy of the bound set, never the engine's pruned one.
-- **Two-way.** A user expand adds the id at request time (the spinner shows); a collapse removes it.
+- **Two-way.** A user expand adds the id at request time: the row is `aria-expanded="true"` at once and
+  its spinner shows. A collapse removes it.
   Collapsing an ancestor of the active cell removes that ancestor only. A failed load removes its
   batch's ids and announces once.
 - **A consumer write after bind** replaces the bound set and applies like a restore:
@@ -1846,7 +1950,8 @@ readonly loadChildren = input<((rows: readonly T[]) => Promise<void>) | undefine
 - **Batching.** The grid collects every expanded row that is marked `hasChildren` and has no loaded
   children. It calls `loadChildren` once with them, in model order, at three moments:
   1. at content bind, at restore and on a consumer write (this replaces today's collapse of
-     unloaded lazy rows);
+     unloaded lazy rows). A new `contentKey` arrives with its own `rows` array, and its remembered rows
+     load only when that array arrives (0004 §12);
   2. after a batch resolves, for the rows it brought in that the expansion holds (the bound set, or
      in `'store'` mode the store's slice), level by level;
   3. for user expands landing in the same task, coalesced in a microtask.
@@ -1888,6 +1993,7 @@ interface TmMenuItem {                  // id, label, labelKey, disabled and act
   readonly shortcut?: TmKeys;           // old: a pre-formatted string; TmKeys is spec 0023 §3's
   readonly description?: string;        // new: a muted second line
   readonly detail?: string;             // new: a trailing value ('English', 'v2.14.0'); joins the accessible name
+  readonly detailLabel?: string;        // new: what the accessible name says in detail's place, for a value that reads badly aloud
   readonly role?: 'checkbox' | 'radio'; // new: menuitemcheckbox / menuitemradio
   readonly checked?: boolean;           // new: with role
   readonly keepOpen?: boolean;          // new: activation leaves the menu open (checkbox toggles)
@@ -1898,6 +2004,7 @@ interface TmMenuLink {                  // new
   readonly id: string; readonly label?: string; readonly labelKey?: string;
   readonly icon?: TmMenuIcon; readonly shortcut?: TmKeys; readonly detail?: string; readonly disabled?: boolean;
   readonly href: string;
+  readonly current?: boolean;           // the page the user is on: aria-current="page" and a visible mark
   readonly target?: '_blank';           // an external glyph and a hidden "(opens in a new tab)"
   action?(): void;                      // when set, a plain activation runs it (SPA routing) instead of navigating
   readonly disabledReason?: string;     // new: as on TmMenuItem
@@ -1915,6 +2022,9 @@ interface TmMenuGroup {                 // new
 type TmMenuEntry = TmMenuItem | TmMenuLink | TmMenuSubmenu | TmMenuGroup | TmMenuSeparator;
 
 interface TmMenuOpenOptions { readonly restoreFocus?: HTMLElement; readonly initialFocus?: 'first' | 'last' } // initialFocus new
+
+// TmMenu — new input
+readonly panelClass = input<string | undefined>(undefined);   // extra class on the panel, as on TmModal
 
 @Directive({ selector: 'button[tmMenuTriggerFor]' })   // new
 declare class TmMenuTrigger { readonly tmMenuTriggerFor = input.required<TmMenu>() }
@@ -1952,17 +2062,20 @@ readonly items = computed<readonly TmMenuEntry[]>(() => [
     narrow widths.
   - Open: ArrowRight (ArrowLeft in RTL), Enter, Space, hover after aria's 100 ms
     `expansionDelay`, or a tap.
-  - Close: ArrowLeft (ArrowRight in RTL) or Escape, one level per press. Each level pushes its own
-    entry on the shared Escape stack (§D.1).
+  - Close: ArrowLeft (ArrowRight in RTL) or Escape, one level per press. The whole menu holds one entry
+    on the shared Escape stack (§D.1): it collapses an expanded submenu, or else closes the menu.
   - An activation anywhere closes the whole tree. A submenu inside a submenu is a dev error.
-- **Groups** render `role="group"` with `aria-labelledby` on a non-focusable heading, and a divider
-  above every group but the first. Radio items must sit in a group (dev warning).
+- **Groups** render `role="group"` with `aria-labelledby` on a non-focusable heading. A group draws its
+  divider above itself whenever an entry other than a separator precedes it. Radio items must sit in a
+  group (dev warning).
 - **Checkable items** bind `role` and `aria-checked`; aria's `MenuItem` has a `role` input but no
   checked state. A check glyph fills the icon slot.
 - **Links** render `<a ngMenuItem [href] [attr.target] rel="noopener">`.
   - A plain click or Enter runs `action()` with `preventDefault` when `action` is set, else follows
     the link.
   - Ctrl, ⌘, Shift and middle-click stay native.
+  - A link with `current` renders `aria-current="page"` and a visible mark that does not rely on colour
+    alone.
   - The panel's `contextmenu` suppression skips links, so "Copy link address" works.
 - **Icons.** The icon slot sets `--icon-size: var(--menu-icon-size)`. Each `TmMenuIcon` form
   renders its own way:
@@ -1977,8 +2090,10 @@ readonly items = computed<readonly TmMenuEntry[]>(() => [
 - **Header slot.** `ng-template[tmMenuHeader]` renders above the list, outside `role="menu"`. The
   menu's `aria-describedby` references it, so it is read on open. It holds no interactive content
   (dev warning).
-- **Typeahead** reads the label only. `detail` joins the accessible name ("Language, English");
-  `shortcut` stays out of it.
+- **Typeahead** reads the label only. `detail` joins the accessible name ("Language, English"), or
+  `detailLabel` in its place, and so does a link's "(opens in a new tab)": both are the tail of the
+  row's `aria-label`. `shortcut` stays out of it.
+- **Pointer.** Enabled rows show the pointer cursor; disabled rows keep the default one.
 - **Touch rows.** Below `sm`, rows are `--menu-item-height-touch` tall (a new token, 44 px). A
   `(width < 576px)` media query applies it, because the panel lives in the overlay container. Type
   sizes are unchanged, and the grid's context menu follows. Form controls follow §B.6.
@@ -1986,7 +2101,7 @@ readonly items = computed<readonly TmMenuEntry[]>(() => [
 
 **Compatibility:** existing `items` arrays render identically; `TmMenuItem.action` stays required;
 `itemSelected` still emits `TmMenuItem` (links and submenu parents never emit it). The entry point
-gains imports of `@tellma/core-ui/icon` and `@tellma/core-ui/kbd`.
+gains imports of `@tellma/core-ui/icon`, `@tellma/core-ui/keys` and `@tellma/core-ui/kbd`.
 
 ### §C.11 Budgets
 
@@ -1995,16 +2110,22 @@ the ceilings of record become the measured surface after Part C.
 
 | Entry point | Ceiling (KB gzip) |
 |---|---|
-| `./grid` | 38 → **43** (42 for §C.1–§C.14; §C.15's popup editors add 1) |
-| `./grid-engine` | 15, unchanged (§C.9 reuses `restoreExpansion`) |
-| `./tree-grid` | 8, unchanged |
-| `./menu` | 6 → **7** |
+| `./grid` | 38 → **41.9** (§C.1–§C.15, without what the two rows below hold) |
+| `./grid-editing` | **7.91**, new and lazy: the cell editors, the editing key resolver, the status bar and §C.15's popup pane |
+| the `grid-deferred` chunk of `./grid` | **3**, new and lazy: the context menu and the touch selection handles |
+| `./grid-engine` | **15.04** (§C.9 reuses `restoreExpansion`) |
+| `./tree-grid` | **3.04** |
+| `./menu` | 6 → **7.41** |
 
-The search route's budget (spec 0024 §12) carries the grid and its engine at about 57 KB. Loading
-the editable-only machinery on demand would cut that; it is not part of this amendment (Part C
-flag 6).
+**What loads when.** A readonly grid never loads `./grid-editing`, unless it has a popup column (§C.15).
+Once a grid is editable, the entry point preloads at the browser's first idle moment. A press inside the
+grid, or focus arriving in it, starts a preload that is still waiting at once, so a busy page's first key
+does not wait for an idle moment. 0004 §8.4's load window covers a key that comes before the code. The
+`grid-deferred` chunk loads at idle after the first render, or at once when one of its parts is wanted.
 
-### §C.12 The key map, published and matched through `kbd`
+The search route's budget (spec 0024 §12) carries the grid and its engine, and neither lazy part.
+
+### §C.12 The key map, published and matched through `keys`
 
 **Target:** 0004 §8.2 (the keyboard reference), §8.3, §8.7, §13.2 (the tree grid's keys).
 **Requested by:** spec 0027 §4.3, §11.2; spec 0023 §3.2. **Why:** the shortcut registry refuses
@@ -2012,8 +2133,8 @@ grid keys and the Shortcuts dialog lists them, without restating 0004. Mod+Z, Mo
 Mod+F must also work on an Arabic layout, where `event.key` is an Arabic letter.
 
 ```ts
-// @tellma/core-ui/grid
-declare const TM_GRID_KEYS: readonly { readonly keys: TmKeys; readonly labelKey: string }[]; // kbd imported at runtime
+// @tellma/core-ui/contracts, re-exported by ./grid
+declare const TM_GRID_KEYS: readonly { readonly keys: TmKeys; readonly labelKey: string }[]; // keys imported at runtime
 ```
 
 - **Contents.** One entry per key combination of the grid's navigation state, the tree additions
@@ -2021,14 +2142,14 @@ declare const TM_GRID_KEYS: readonly { readonly keys: TmKeys; readonly labelKey:
   `tmUi.grid.keys.*`. Entries that share a `labelKey` render as one help row.
 - **One table.** The keymap's binding table lists each combination with its intent and label key.
   `TM_GRID_KEYS` is derived from that table by dropping the intents, so it cannot miss a binding.
-- **Matched through `kbd`.** Bindings on a letter, digit or symbol match with `tmKeysMatch`, so
+- **Matched through `keys`.** Bindings on a letter, digit or symbol match with `tmKeysMatch`, so
   they work on every layout. Named keys keep the keymap's direct checks (Parts B–E: rules shared).
   - **Letters:** `Mod+A`, `Mod+Z`, `Mod+Y`, `Mod+Shift+Z` (a second redo binding, with `Mod+Y`'s
     intent and label), `Mod+D` and `Mod+F`.
   - **Rows:** `Mod+Alt+Plus` and `Mod+Alt+Minus`. `Mod+Alt+=` is a second binding with
     `Mod+Alt+Plus`'s intent and label.
   - **Cost.** Parsed keys are cached, so a keydown stays cheap.
-- **The platform through `kbd`.** The find bar's `Mod+F` matches with `tmKeysMatch`. The pointer's
+- **The platform through `keys`.** The find bar's `Mod+F` matches with `tmKeysMatch`. The pointer's
   Mod (§C.1's new tab, Mod+drag) reads `tmIsApplePlatform`. The context menu's hints use
   `tmFormatKeys` and `tmKeysText` (§C.10). The grid keeps no platform check of its own, which
   `tm/no-platform-sniffing` enforces.
@@ -2041,7 +2162,7 @@ Ctrl D on Windows and ⌘ D on Apple. On an Arabic layout, Ctrl+D sends `key` `'
 
 **Compatibility:** no public API change. **Tests:** unit — each binding matched by a synthetic
 event, an Arabic `key` with a Latin `code` included. e2e — the grid's Mod+Z, Mod+D, Mod+A and
-Mod+F on an Arabic layout. `lint:test` — `tm/no-platform-sniffing` vectors. **Budget:** `kbd`
+Mod+F on an Arabic layout. `lint:test` — `tm/no-platform-sniffing` vectors. **Budget:** `keys`
 stays outside `./grid`'s self-weight.
 
 ### §C.13 Grid and menu glyphs through `tm-icon`
@@ -2085,7 +2206,7 @@ column editor sits in the grid's own header, stays in view while the grid scroll
 goes when the grid does; the column also holds a per-row menu later.
 
 ```ts
-// ɵTmGridBase: two new content templates
+// TmGridBase: two new content templates
 @Directive({ selector: 'ng-template[tmGridRowEndHeader]' })
 declare class TmGridRowEndHeaderDef {}
 @Directive({ selector: 'ng-template[tmGridRowEnd]' })
@@ -2103,8 +2224,9 @@ interface TmGridRowEndContext<T> { readonly $implicit: T; readonly rowId: TmRowI
 ```
 
 - **Presence.** Declaring either template adds one column after the last data column.
-- **Geometry.** `--grid-row-end-width` wide (36 px: a 24 px action and 6 px each side, a new
-  token), never resized. Its cells are `position: sticky; inset-inline-end: 0`, so the column stays
+- **Geometry.** Its track is `minmax(var(--grid-row-end-width), auto)`, never resized: at least 36 px (a
+  24 px action and 6 px each side, a new token), and wide enough to fill what fixed-width columns leave,
+  with its content kept at the end. Its cells are `position: sticky; inset-inline-end: 0`, so the column stays
   at the inline end while the content scrolls under it, the right in LTR and the left in RTL. They
   paint §C.6's row properties and the zebra, selected, checked and active states, so a row reads
   as one band. A hairline on the column's inline-start edge shows while content scrolls under it.
@@ -2122,7 +2244,8 @@ interface TmGridRowEndContext<T> { readonly $implicit: T; readonly rowId: TmRowI
   loading or empty template (0004 §5.4), so the action stays reachable whatever the body shows.
 
 **Compatibility:** additive; a grid that declares neither template renders as today. **Tests:**
-unit — the column outside selection, copy, find and column select; header navigation reaching the
+unit — the column outside selection, copy, find and column select, and `menuRowId` null for its cell
+(0004 §8.5); header navigation reaching the
 action; an empty body cell activating its row. e2e — the column at the inline end in LTR and RTL
 while the grid scrolls sideways, the row bands continuous under it, the header kept with the empty
 template; axe with the popover open. **Budget:** within §C.11's `./grid` ceiling, re-measured.
@@ -2145,15 +2268,24 @@ interface TmGridEditorPopup {
 ```
 
 - **Where it renders.** The column's `*tmGridEditor` template renders in an anchored pane (§D.1)
-  hosted by the gridcell, `popoverHost: { type: 'parent', element: cell }`, never by the row. The
+  hosted by the in-cell editor box `.tm-grid__editor`, `popoverHost: { type: 'parent', element }`,
+  never by the row. The
   pane is a DOM descendant of the cell, so focus stays inside the grid and commit-on-blur (0004
   §8.4) keeps its meaning, while the top layer escapes the scroller's clipping.
+- **Where it loads from.** The pane and its keys live in `./grid-editing` (§C.11). A readonly grid with a
+  popup column preloads it too, for the read-only pane.
 - **Geometry.** The pane covers the cell's own box and grows toward the block end, so the cell
   appears expanded. Its width is `max(cell width, minWidth)`, aligned to the cell's inline start
   and pushed to stay inside the viewport. It flips to grow upward when the viewport has no room
   below. It takes no layout space: rows keep their height and nothing moves.
 - **Always edit mode.** The editor opens in edit mode even when typing seeds it, and F2 does not
-  toggle the mode, so the arrows move inside the editor and never commit and move.
+  toggle the mode, so the arrows move inside the editor and never commit and move. A key that comes
+  before `./grid-editing` has arrived starts 0004 §8.4's load-window draft, which the editor takes over.
+- **A load that fails.** While an entity draft is pending on that load, the grid retries it by itself: a
+  bounded number of attempts with backoff, one at a time, the typed text kept. When all of them fail, the
+  grid shows an error with **Retry** and **Discard**. It never reloads the page by itself.
+- **Composite editors.** An editor made of several controls provides its own `TM_CELL_EDITOR_HOST`
+  (read `skipSelf`), so its inner controls register with it, not with the grid.
 - **Keys.**
   - Tab and Shift+Tab move among the pane's controls. From the last or the first one they commit
     and move to the next or previous editable cell, as Tab does from a cell editor.
@@ -2165,15 +2297,15 @@ interface TmGridEditorPopup {
   cell commits, as today, and a press outside the grid commits on blur. The pane follows its cell
   when the grid or the page scrolls. While the cell is out of the grid's view the pane hides, its
   state kept, and the next keystroke scrolls the cell back first (0004 §4).
-- **Read-only cells.** In a readonly grid or row, F2 on a popup column's cell opens the pane with
-  the editor's field `readonly`; Escape, Tab or a press outside closes it, and nothing commits.
+- **Read-only cells.** In a readonly grid or row, or on a readonly column's cell, F2 on a popup column
+  opens the pane with the editor's field `readonly`; Escape, Tab or a press outside closes it, and nothing commits.
   Enter keeps its readonly meaning (§C.1).
 - **Errors.** While the pane is open, the cell's error popover (0004 §10) stays closed, because the
   editor shows its own diagnostics.
 - **Undo and clipboard.** A commit is one undo step. While the pane is open, paste and copy go to
   the editor (0004 §8.4).
-- **ARIA.** The pane is labelled by the column header. With more than one control it is
-  `role="group"`.
+- **ARIA.** With more than one control the pane is a `role="group"` labelled by the column header. A
+  single control takes its name from the control itself, and the pane carries none.
 
 **Example —** spec 0032 §5.3's filter column: `<tm-grid-column key="filter" header="Filter"
 [editorPopup]="{ minWidth: 480 }">` whose `*tmGridEditor` holds `<tm-expression-editor
@@ -2184,8 +2316,8 @@ typed seed; Tab inside a two-control pane and out of its last control; Enter con
 committing; Mod+Enter; Escape stages; the read-only open; one undo step. e2e (`@cross-engine`) —
 the pane spilling past the grid's bottom edge; the upward flip at the viewport edge; inline-start
 alignment in RTL; focus inside the gridcell, with axe while open; a press outside committing; the
-pane hidden and restored as its cell scrolls out and back. **Budget:** `./grid` +1 KB (§C.11), with
-one `budgetNotes` entry.
+pane hidden and restored as its cell scrolls out and back; a failed load retried, then Retry and Discard.
+**Budget:** in `./grid-editing` (§C.11), so nothing on `./grid`.
 
 ### Part C — Testing
 
@@ -2200,6 +2332,10 @@ one `budgetNotes` entry.
     column outside the column model (§C.14).
   - Popup editors: edit mode under a seed, Tab, Enter and Escape in the pane, the read-only open
     (§C.15).
+  - Loading: the `./grid-editing` preload at idle, by a press and by focus (§C.11); the bounded retry and
+    its Retry and Discard (§C.15).
+  - Announcements: the row-activation hint once per keyboard entry, silent for a move inside the grid and
+    for pointer focus (§C.1); sort announcements for gestures alone (§C.3).
   - The menu kinds and a row's `lang`; an entry with `disabledReason` focusable, inert on
     activation and described by its reason.
   - Keys: each binding matched through `tmKeysMatch`, an Arabic `key` with a Latin `code`
@@ -2230,12 +2366,12 @@ one `budgetNotes` entry.
 - **Menu:** §C.10, with `TmMenuHarness.openSubmenu(label)`, `getGroups()`, `isChecked(label)`,
   `getLinkHref(label)`, `getDisabledReason(label)` and a new `TmMenuTriggerHarness`; the grid's
   context menu on `TmKeys` and `TmIconSource`.
-- **Keys:** §C.12's one binding table, matched through `kbd`; no platform check outside `kbd`,
+- **Keys:** §C.12's one binding table, matched through `keys`; no platform check outside `keys`,
   enforced by `tm/no-platform-sniffing` in the library's lint config.
 - **Glyphs:** §C.13 on both grids and the menu; `ɵTmGridIcons` removed.
 - **Showcase:** the stories `grid-search-page`, `grid-popup-editor`, `menu-rich` and a
   `tree-grid` expansion-restore variant.
-- **Tokens:** `--grid-active-row-bg`, `--grid-flash-bg`, `--grid-flash-duration`,
+- **Tokens:** `--grid-active-row-bg`, `--grid-emphasis-bg`, `--grid-flash-bg`, `--grid-flash-duration`,
   `--grid-row-end-width` and `--menu-item-height-touch` in the preset; the identity server's token
   CSS refreshed.
 - **UI rules:**
@@ -2287,7 +2423,7 @@ one `budgetNotes` entry.
     (§C.12).
 14. **Ceilings re-baselined to the measured surface** — 0004's 24 KB was never met, and a ceiling
     that is not real guards nothing (§C.11).
-15. **The grid matches letter, digit and symbol shortcuts through `kbd`; named keys keep direct
+15. **The grid matches letter, digit and symbol shortcuts through `keys`; named keys keep direct
     checks** — `event.key` alone fails on an Arabic layout, and named keys are the same on every
     layout; migrating every handler would churn tested code for no user gain (§C.12).
 16. **One binding table drives the matcher and `TM_GRID_KEYS`** — the published list cannot drift
@@ -2323,10 +2459,9 @@ one `budgetNotes` entry.
 5. **`loadChildren` becomes batch-only, a breaking signature** (§C.9). Alternative: an additive
    `loadChildrenBatch`. Flips if an external consumer of the 0.x releases appears before Part C
    ships.
-6. **The grid ceiling re-baselined to 43 KB with no split** (§C.11). Alternative: load the
-   editable-only machinery (editors, the editor session, the paste ladder, fill, the status bar,
-   touch handles) through `import()` on the first `field` bind or paste, about 8–10 KB off the
-   search route. Flips if spec 0024's search-route budget is exceeded.
+6. **The editors load on demand, with a load window** (§C.11, 0004 §8.4). Alternative: one bundle, about
+   8–10 KB more on the search route and no window in which a cell edits in a bare draft. Flips if the
+   window proves noticeable on real connections.
 7. **Submenus one level deep** (§C.10). Flips with a consumer that needs a second level.
 8. **One `tm-icon` per visible tree row and option row** (§C.13, §B.7, §E.5). Alternative: CSS
    masks, as the checkbox cells use. Flips if the scroll probe or a long option list shows a long
@@ -2386,6 +2521,7 @@ interface TmModalConfig {           // existing members unchanged
   placement?: 'center' | 'end';     // new; default 'center'. 'end' is a modal side sheet: the drawer
   role?: 'dialog' | 'alertdialog';  // new; default 'dialog'; passed to CDK DialogConfig.role
   describedBy?: string;             // new: an element id inside the content; passed to DialogConfig.ariaDescribedBy
+  closeOnNavigation?: boolean;      // new; default true: a browser Back or Forward closes the modal
 }
 ```
 
@@ -2403,6 +2539,12 @@ interface TmModalConfig {           // existing members unchanged
 
 **Example —** the tray on a phone (spec 0028 §7.2): `modal.open(TmTrayPanel, { placement: 'end',
 size: 'sm', title })`.
+
+**The body above a footer.** In a modal with a footer, the body's last child gets
+`margin-block-end: var(--space-3)`, so scrolled content never touches the footer.
+
+**`closeOnNavigation: false`** is for a dialog that must survive history navigation, such as the
+session-ended alert (spec 0024 §8.6).
 
 **Roles.** `role: 'alertdialog'` is for a dialog that interrupts with a message the user must
 answer, such as spec 0023's confirm. `describedBy` names the message element, so a screen reader
@@ -2553,8 +2695,8 @@ gives "20/10/2026, 10:42 GMT+3", and `l10n.zoneLabel(at)` gives "GMT+3".
 
 **Compatibility:** additive. **Tests:** the four golden arrays; unit — every threshold boundary,
 truncation, a DST day boundary, malformed input; the three label modes, and `zoneMismatch` after a
-zone change. **Budget:** `./l10n` 7.65 → ≈ 9.3 KB with §D.7 and §D.8; the primary tokens and
-facade within Part B's primary ceiling.
+zone change. **Budget:** within `./l10n`'s 7 KB with §D.7 and §D.8, since parsing sits in
+`./l10n-input` (0005 §2.2); the primary tokens and facade within Part B's primary ceiling.
 
 ### §D.5 `TmClientCache.clearAll` sweeps every store
 
@@ -2669,7 +2811,7 @@ declare function tmFormatWeekdayName(weekday: number, locale: string): string; /
 
 **Compatibility:** additive. **Tests:** golden rows per style and per name over Gregorian, Umm
 al-Qura and Ethiopic, Ethiopic's thirteenth month included; out-of-range numbers. **Budget:**
-within §D.4's `./l10n` estimate.
+within `./l10n`'s ceiling.
 
 ### §D.8 The `weekday` style
 
@@ -2692,7 +2834,7 @@ readonly timeStyle?: TmTimeStyle | 'none';   // old: TmTimeStyle
 
 **Compatibility:** additive. **Tests:** golden rows per calendar for `tmFormatDate` and for
 `tmFormatDateTime` with `timeStyle: 'none'`, across a day boundary in `Asia/Riyadh`. **Budget:**
-within §D.4's estimate.
+within `./l10n`'s ceiling.
 
 ### §D.9 `tm-image` `placeholderOnError`
 
@@ -2837,20 +2979,22 @@ declare const TM_BIDI_CONTROLS: RegExp;                    // global: spec 0024 
 declare function tmStripBidiControls(text: string): string;
 ```
 
-- **The strip.** Every formatter of `@tellma/core-ui/l10n` (`tmFormatNumber`, `tmFormatDate`,
-  `tmDatePlaceholder`, and those of §D.4, §D.7 and §D.8) and every `TmL10n` method removes
+- **The strip.** Every formatter of `@tellma/core-ui/l10n` (`tmFormatNumber`, `tmFormatDate`, and
+  those of §D.4, §D.7 and §D.8), `tmDatePlaceholder` of `@tellma/core-ui/l10n-input`, and every
+  `TmL10n` method removes
   `TM_BIDI_CONTROLS` (spec 0024 §7.9's set) from Intl's output through `tmStripBidiControls`. CLDR's
   Arabic patterns carry U+200F between date parts, and U+200E or U+061C beside a minus or a percent
   sign. The parsers already skip format characters, so round trips hold.
 - **The placeholder** loses its marks with the value. Both then lay out as one left-to-right run
   in an RTL field, so the placeholder's fields still read in the value's order.
 - **Direction is markup.** The grid's `number` cells (0004 §6.1) wrap their text in a `dir="ltr"`
-  span. `tmNumber` gains a `dir="auto"` host attribute, as `tm-input` has, so its digits resolve to
-  LTR. Either way a minus shows at the left, Arabic-Indic digits included (Review flag 7). Dates
+  span. `tmNumber` gains a `dir="auto"` host attribute, so its digits resolve to
+  LTR. Either way a minus shows at the left, Arabic-Indic digits included (Review flag 7). Text
+  fields set no direction: they follow the page's (0005 §4). Dates
   need nothing: a numeric date is one digit run, and a month name orders itself.
-- **Messages.** The default `TM_UI_TRANSLATE` (0002 §7) keeps messageformat's `biDiSupport` off,
-  its default, and removes the set from each resolved message, so neither an ICU `number`
-  argument nor a translator's pasted mark reaches the text.
+- **Messages.** The library's own ICU interpreter (0002 §5) adds no isolating mark around an
+  argument, and the default `TM_UI_TRANSLATE` (0002 §7) removes the set from each resolved message, so
+  neither an ICU `number` argument nor a translator's pasted mark reaches the text.
 - **Copy.** The grid copies these strings (0004 §15), so a copied range carries no mark.
 - **The golden.** `format-golden.json`'s expected strings lose the marks. Server text drops the
   same set (spec 0013 §9.2).
@@ -2863,7 +3007,7 @@ and `tmNumber`'s `dir="auto"` are new. **Tests:** golden rows for `ar`, `ar-SA`,
 and `ar-EG`; a unit that no formatter output holds a character of the set, for every golden
 locale; e2e — a negative number cell in `dir=rtl` shows its minus at the left, and so does an
 `input[tmNumber]` with Latin and with Arabic-Indic digits; a copied Arabic date range pastes as
-plain text. **Budget:** within §D.4's `./l10n` estimate.
+plain text. **Budget:** within `./l10n`'s ceiling.
 
 ### §D.15 Number grouping
 
@@ -2940,9 +3084,9 @@ and still parses "2,026". **Budget:** within the `./l10n` and `./number` ceiling
   - **WCAG AA** — axe on the drawer, the alert dialog, the popover sizes and a button disabled
     with a reason in both themes and directions; the reason reaches the accessible description
     and shows on focus (§D.12).
-- **Budgets:** `./overlay` **2** (new); `./private` 4 → **2**; `./l10n` 8 → **10**; `./modal` 6,
-  `./popover` 4, `./image` 10 and `./button` 2 unchanged; §D.11's entry points re-measured; notes
-  recorded.
+- **Budgets:** `./overlay` **2** (new); `./private` 4 → **2**; `./l10n` 8 → **7** and `./l10n-input`
+  **4.5** (0005 §2.2's split); `./modal` 6, `./popover` 4, `./image` 10 and `./button` 2 unchanged;
+  §D.11's entry points re-measured; notes recorded.
 
 ### Part D — Decisions record
 
@@ -3011,7 +3155,8 @@ and still parses "2,026". **Budget:** within the `./l10n` and `./number` ceiling
 
 Part E extends the entity picker for the client entity model's generic binding (spec 0029 §14)
 and its navigation filters (spec 0029 §13). It also draws the picker's glyphs through `tm-icon`
-(§E.5). Every member is additive: `tm-entity-picker` without the new inputs renders as today.
+(§E.5). Every member is additive. Without the new inputs, `tm-entity-picker` changes in one way only: a
+label renders inside a `<bdi>` (§E.1).
 
 ### §E.1 Two-line options
 
@@ -3035,14 +3180,16 @@ readonly itemLabelParts = input<((item: T) => readonly string[] | null) | undefi
 - **Direction.** Each line renders in a `<bdi>`, so a label in another script than the page keeps
   its order (spec 0024 §7.9). One-line rows do the same. With `itemLabelParts`, the label line
   renders each part in its own `<bdi>`, joined by the plain text " - " (spec 0029 §5.2's fixed
-  separator), so "INV-0011 - نقد" keeps its code first in an RTL page. `null` renders `itemLabel`
-  in one `<bdi>`. The accessible name stays the plain label.
+  separator), so "INV-0011 - نقد" keeps its code first in an RTL page. The parts render only when, joined
+  that way, they give exactly `itemLabel`'s text. Otherwise, and for `null`, `itemLabel` renders in one
+  `<bdi>`. The accessible name stays the plain label.
 - **What the description holds** is the binding's choice (spec 0029 §14.2).
 
 **Example —** `[itemDescription]="c => c.code + ' · ' + parentName(c)"`.
 
-**Compatibility:** unbound, rows render as today. **Tests:** unit — the fixed row height with and
-without descriptions; the accessible name; each label part in its own `<bdi>`.
+**Compatibility:** unbound, rows keep their one line, with the label in one `<bdi>`. **Tests:** unit —
+the fixed row height with and without descriptions; the accessible name; an unbound label in one
+`<bdi>`; each label part in its own, and parts that do not join to the label falling back to it.
 **Budget:** +0.3 KB.
 
 ### §E.2 `tm-entity-multi-picker`
@@ -3133,7 +3280,8 @@ The rules of the composition:
 - **One line, at a fixed height** (the size ladder). Chips sit before the input. The field never
   grows, so nothing below it moves.
 - **Overflow.** The chip set's `scroll` mode (spec 0023 §4.3) holds the chips; wheel, trackpad and
-  keyboard scroll them. A fixed-width count badge at the inline end shows the total.
+  keyboard scroll them. A count badge of fixed width sits at the inline end of the chip row, before the
+  input, and shows the total. It is hidden at 0.
 - **Chip labels** follow the single picker's ladder: `displayWith(id)`, else the pick's label
   memo, else `String(id)` with a dev warning.
 
@@ -3181,7 +3329,7 @@ emitting the difference. e2e — chip keyboard paths in LTR and RTL; the field's
 ```ts
 type TmEntityPickerPage =
   | Type<unknown>
-  | { component: Type<unknown>; size?: 'sm' | 'md' | 'lg'; title?: string; context?: unknown };  // context new
+  | { component: Type<unknown>; size?: 'sm' | 'md' | 'lg'; title?: string; panelClass?: string; context?: unknown };  // context new
 
 interface TmEntityPickerPageData<Id extends TmEntityId = TmEntityId> {
   readonly query: string;          // unchanged
@@ -3218,11 +3366,12 @@ readonly formatParts = input<((value: V, row: T) => readonly string[] | null) | 
 
 - **The cell editor's dropdown** renders two-line rows and label parts as §E.1 does.
 - **The display cell** shows the label only. With `formatParts`, it renders each part in its own
-  `<bdi>`, joined by the plain text " - ", as §E.1's label line; otherwise `format`'s text in one
-  `<bdi>`. A copied cell carries `format`'s plain text (0004 §15).
+  `<bdi>`, joined by the plain text " - ", as §E.1's label line, when they join to exactly `format`'s
+  text; otherwise `format`'s text in one `<bdi>`. A copied cell carries `format`'s plain text (0004 §15).
 
-**Compatibility:** unbound, cells render as today. **Tests:** unit — the cell editor passes the
-function to its picker; e2e — two-line rows in a cell's dropdown at the fixed height.
+**Compatibility:** unbound, a cell shows its label in one `<bdi>`. **Tests:** unit — the cell editor
+passes the function to its picker; an unbound cell's `<bdi>`, and parts that do not join falling back to
+the label; e2e — two-line rows in a cell's dropdown at the fixed height.
 
 ### §E.5 Picker glyphs through `tm-icon`
 
@@ -3271,7 +3420,7 @@ shared).
   - **RTL** — chip navigation keys mirror (e2e).
   - **WCAG AA** — axe with chips and an open panel in both themes and directions; keyboard-only
     e2e for add, toggle-remove, chip removal and Backspace.
-- **Budgets:** `./entity-picker` 12 → **14**; note recorded.
+- **Budgets:** `./entity-picker` 12 → **14.2**; note recorded.
 
 ### Part E — Decisions record
 
@@ -3307,8 +3456,9 @@ read the columns their schema omits (§F.16). The report engine (spec 0033) need
 optional parameters, defaults, drill-through, Hijri grouping, sharing, parameter pickers, and
 pivot and summary rollups (§F.8–§F.15), then a quarter truncation (§F.17), Ethiopic grouping
 (§F.19), measure conditions for drill-through (§F.20) and a filter's conjuncts for the drill list's
-chips (§F.21). Every host needs the stamp's clearer name
-(§F.18) and current zone ids for the `core.TimeZone` value set (§F.22). Every item is additive
+chips (§F.21), and the outermost form of an expression (§F.23). Every host needs the stamp's clearer
+name (§F.18), current zone ids for the `core.TimeZone` value set (§F.22), and a multilingual group's
+logical field (§F.24). Every item is additive
 except §F.18's renames and §F.22's removed zone ids (§F.0).
 
 ### §F.0 Shared rules
@@ -3327,10 +3477,10 @@ item then states only its own change.
   `test/core/Tellma.Core.Queryex.IntegrationTests` and the shared harness
   `test/shared/Tellma.Queryex.Testing`. The inspection tool `eng/queryex-inspection` mirrors the
   new inputs.
-- **Order.** §F.1–§F.4, §F.6–§F.9, §F.11, §F.14–§F.16, §F.18 and §F.22 ship first: specs 0012,
+- **Order.** §F.1–§F.4, §F.6–§F.9, §F.11, §F.14–§F.16, §F.18, §F.22 and §F.24 ship first: specs 0012,
   0013 and 0014 cannot ship without them, and §F.18 names the members the other items add. §F.5
   needs no code. §F.13, §F.17, §F.19 and §F.21 ship before spec 0029, whose discover endpoint and
-  date parts use them. §F.10, §F.12 and §F.20 ship before spec 0033. Part F waits on no other part.
+  date parts use them. §F.10, §F.12, §F.20 and §F.23 ship before spec 0033. Part F waits on no other part.
 - **SQL blocks** show the emitted statement with its layout shortened. The emitter writes one
   clause per line, and the golden snapshots (0008 §18.2) fix the exact bytes.
 - **The running example** is Acme's `acme.SalesInvoiceLine` (spec 0018 §1.4), with:
@@ -3370,16 +3520,18 @@ item then states only its own change.
     host stores Queryex before Part F ships.
 - **Records keep their constructors.** New members on `ParameterUse`, `CompiledQuery` and
   `DiscoveryResult` are `init` properties, never positional parameters.
-- **Two new `FilterTree` node types**, `ViaNode` and `ExistsNode`, are sealed nested types like
-  the existing four. A host that pattern-matches trees adds two cases.
+- **Three new `FilterTree` node types**, `ViaNode`, `ExistsNode` and `LanguageNeutralNode` (§F.24), are
+  sealed nested types like the existing four. A host that pattern-matches trees adds three cases.
 
 **Cache keys.** One rule extends 0008 §16: every new input joins the key of each layer whose output
 it changes. The input is held as text or structure, never hashed.
 
-- **L2** gains a leaf's own Queryex version, and the omitted names a text refers to.
+- **L2** gains a leaf's own Queryex version, the omitted declarations a text refers to, with their
+  types, and the polarity the text folds under (§F.8): where it is asserted, or where it is denied. A
+  localized field stays unresolved there, so L2 holds no language (§F.24).
 - **L3** gains the leaf's version too. It also gains restrictions, the presence of paging (never
-  its values), `Via` and `Exists` nodes, the omitted set, the `Measures` text and the undeclared
-  columns in order.
+  its values), `Via`, `Exists` and `LanguageNeutral` nodes, the omitted set, the `Measures` text, the
+  undeclared columns in order, and the content slot, always (§F.24).
 - **A constant statement** keys on its items, types and options.
 - **Calendar maps** add nothing: they live in the schema, whose identity already keys every layer.
 
@@ -3388,7 +3540,7 @@ it changes. The input is held as text or structure, never hashed.
 | Code | Condition | Arguments | Where |
 |---|---|---|---|
 | QX4009 | Paths are not permitted in this position | `name` (the first path) | §F.9 |
-| QX4010 | This cannot be computed over rolled-up values | `construct`: the operator or function name, or `text comparison` | §F.15 |
+| QX4010 | This cannot be computed over rolled-up values | `construct`: the operator or function name, or `text comparison`, `guid` or `geography` | §F.15 |
 | QX4011 | A measure must aggregate: a path outside an aggregation, or no aggregation at all | — | §F.14 |
 
 - **QX2009 widens** from "A predicate is a single expression; list not permitted" to "A single
@@ -3470,8 +3622,8 @@ depth of a tree node, with no stored `Level` column.
 level(node: HierarchyId) -> Numeric      emits {0}.GetLevel(); nullity Propagate(0); store type smallint
 ```
 
-- **The argument** is the tree-node column (`level(Node)`, `level(Center.Node)`): only a path can
-  supply a `HierarchyId`. Anything else is QX3005.
+- **The argument** is any operand of type `HierarchyId`: a tree-node column (`level(Node)`,
+  `level(Center.Node)`), or what `null`, `coalesce` and `if` give over one. Any other type is QX3005.
 - **No numbering scheme is assumed.** The engine reports `GetLevel()` as is. Under spec 0012
   §10.1's id paths, a top-level row has depth 1.
 - **Names stay free.** A property named `level` still resolves: function names are not reserved
@@ -3480,7 +3632,8 @@ level(node: HierarchyId) -> Numeric      emits {0}.GetLevel(); nullity Propagate
 **Example —** `level(Node) <= 2` → `WHERE [T].[Node].GetLevel() <= @qx0_p0`.
 
 **Compatibility:** a new registry entry; `level(…)` was QX3003. **Tests:** corpus (type, nullity,
-QX3005 on a non-node argument); differential (the interpreter counts the node's path segments).
+an operand built by `coalesce` and by `if`, QX3005 on another type); differential (the interpreter counts
+the node's path segments).
 
 ### §F.3 Prologue and body
 
@@ -3492,8 +3645,9 @@ post-check, a delete by query.
 public sealed record CompiledQuery
 {
     public string Prologue { get; init; } = ""; // new; the hoisted DECLAREs, then one empty line; "" when none
-    public string Body { get; init; } = "";     // new; SELECT … through the last clause and its line feed; no ';'
-}                                               // Sql == Prologue + Body + ";\n", byte-identical to today
+    public string Body { get; init; } = "";     // new; SELECT … through the last clause and its line feed; no ';', no hint
+    public bool Recompile { get; init; }        // new; true: the statement needs OPTION (RECOMPILE) (§F.11)
+}                                               // Sql == Prologue + Body + (Recompile ? "OPTION (RECOMPILE)\n" : "") + ";\n"
 ```
 
 - **The embedding rule.** `Body` is a valid derived table or `INSERT … SELECT` source when it has
@@ -3501,13 +3655,16 @@ public sealed record CompiledQuery
   `OFFSET`. A host that needs a bare count compiles an unordered twin.
 - **Prologue first.** The prologue's `@qx{b}_v{n}` variables precede the body in the same batch. A
   host composing several statements writes each prologue before its body.
+- **The hint is the host's to place.** `Body` never carries it. A host that embeds a body whose
+  `Recompile` is set writes `RECOMPILE` into the one `OPTION` clause of its own statement (spec 0012
+  §5.2).
 
 **Example —** spec 0012 §5.4's key capture writes the keys-only twin's `Prologue`, then `INSERT
 INTO @tb2_keys ([Id])` followed by its `Body`.
 
-**Compatibility:** `Sql` is unchanged. **Tests:** for every golden, `Sql == Prologue + Body +
-";\n"`; an integration test runs `SELECT COUNT(*) FROM (<Body>) AS q` over a paged and an
-unordered query.
+**Compatibility:** `Sql` is unchanged, since only §F.11's variables set `Recompile`. **Tests:** for every
+golden, the identity above, with `Recompile` true exactly where §F.11 says; an integration test runs
+`SELECT COUNT(*) FROM (<Body>) AS q` over a paged and an unordered query.
 
 ### §F.4 Paging slots
 
@@ -3636,10 +3793,20 @@ public sealed record QueryCompilationOptions
      are bare omitted parameters are dropped.
   2. An atom that still mentions an omitted parameter, or whose list is now empty, becomes a
      constant. It is `true` under an even number of negations on its skeleton path, and `false`
-     under an odd number; `FilterTree.Not` nodes count. A `Via` or `Exists` node is one atom.
+     under an odd number; `FilterTree.Not` nodes count.
   3. Absorption follows, on the syntax tree, to a fixed point: `x and true` becomes `x`, `x and
      false` becomes `false`, `x or true` becomes `true`, `x or false` becomes `x`, and `not true`
      and `not false` become `false` and `true`.
+
+  Folding descends into a `Via` or `Exists` node with the polarity at the node, and the three steps
+  apply inside it:
+  - **A constant inner predicate.** The node becomes that constant, so a node whose every restriction was
+    omitted restricts nothing. It does not become "some related row exists".
+  - **Anything left.** The node keeps it, on the same related row.
+  - **Composed empty.** A node whose inner predicate was empty to begin with is unchanged.
+
+  Access restrictions are composed as their own conjuncts and mention no optional parameter, so folding
+  never removes them.
 
   `CompileQuery`, `BindParameters` (§F.10) and `MeasureCondition` (§F.20) apply the same three
   steps. Lowering's nullity folding (0008 §8.4) still runs afterwards.
@@ -3648,6 +3815,11 @@ public sealed record QueryCompilationOptions
   other function arguments.
 - **Folded atoms are not bound,** so their diagnostics are not reported. Save-time validation
   compiles with nothing omitted (spec 0033 §3.4).
+- **Ordering.** A repeated ordering term is dropped only when folding rewrote it or the term it repeats.
+  Two terms written the same stay QX4008, as in 0008.
+- **Size.** An absent value that stands for an omitted parameter counts as one node toward
+  `MaxTypedNodes`, not as the three of `cast(null, …)`, so leaving parameters out never makes a query
+  exceed the ceiling.
 
 The folding rule's cases, with `@Customer` and `@Other` omitted:
 
@@ -3658,6 +3830,11 @@ The folding rule's cases, with `@Customer` and `@Other` omitted:
 | `Region = 'East' or CustomerId = @Customer` | `true`: an omitted parameter lifts a disjunction |
 | `CustomerId in (@Main, @Other)` | `CustomerId in (@Main)` |
 | `sum(Amount, CustomerId = @Customer)` | `sum(Amount, true)`: the rows of `sum(Amount)` |
+| `Exists` over the lines with `ProductId = @Customer and Amount > 1000` | the same `Exists` with `Amount > 1000` |
+| `Exists` over the lines with `ProductId = @Customer` | `true`; under a `Not`, `false`, which the `Not` turns to `true` |
+
+A conjunction under a negation lifts whole: `not (a and b)` with `a` omitted is `true`, and so is a
+negated `Exists` whose inner predicate holds an omitted atom beside others.
 
 **Example —** the first row over `acme.SalesInvoice`, with `@AsOf` declared `Date` and nullable:
 
@@ -3668,8 +3845,11 @@ WHERE @qx0_p0 IS NOT NULL AND [T].[PostingDate] <= @qx0_p0
 **Compatibility:** an empty set compiles as today. **Tests:** a corpus entry per table row;
 absorption through `and`, `or` and `not` to a fixed point; polarity through `FilterTree.Not` and
 nested `not`; list dropping in `in` and `descendantOf`; folding inside `Having` and inside a select
-measure's condition; the typed absent value in a select item; the caller error. Differential: the
-interpreter applies this section's rule with its own code.
+measure's condition; the typed absent value in a select item; a repeated ordering term that folding made,
+and one written twice; the caller error. Inside `Via` and `Exists`: an omitted atom beside a supplied
+sibling, under a negation, in a disjunction, in nested nodes of both orders, and an inner predicate
+composed empty. Differential: the
+interpreter applies this section's rule with its own code, to every one of these cases.
 
 ### §F.9 Constant statements — `EvaluateConstant`
 
@@ -3824,6 +4004,11 @@ public sealed class QueryexSchemaBuilder
   (0008 §12.4), like the hierarchy node lookups: `DECLARE @qx{b}_v{n} <type> = (<scalar form>);`.
   Each distinct call gets one variable per statement, by structural equality (0008 §11.3). Every
   use reads the variable.
+- **The hint.** SQL Server plans blind to a variable's value (0008 §12.4), so a statement whose `WHERE`
+  or `HAVING` reads a hoisted `'uq'` variable that is still in it sets `Recompile` (§F.3) and runs with
+  `OPTION (RECOMPILE)`. Over 10 million lines, the hint takes such a query from 18–26 times the cost of a
+  bound parameter to 1.7–2.0 times. A variable read only in the select list or the ordering adds no hint.
+  The month table in the database stays the one authority on the calendar.
 - **Where an aggregated call sits.** It can only sit in a grouped statement's `SELECT`, `HAVING`
   or `ORDER BY`, where SQL Server allows a subquery: aggregations never nest (QX4003), and a
   grouping key holds none.
@@ -3834,16 +4019,19 @@ public sealed class QueryexSchemaBuilder
   statement, by structural equality (0008 §11.3). The operand is made atomic first, so the seek
   stays sargable: a `Date` column as is; anything else through a value binding (0008 §12.3), a
   `DateTime` as `CAST(<d> AS date)`. The lookup is a one-row backward seek on (`Calendar`,
-  `StartDate`):
+  `StartDate`), and `EndDate` is checked on that one row, outside the seek. A date the table does not
+  cover then costs one row, never a scan back through the months:
 
   ```sql
-  OUTER APPLY (SELECT TOP (1) [M].[Year], [M].[Month], [M].[StartDate], [M].[EndDate] FROM <source> AS [M]
-               WHERE [M].[Calendar] = <slot> AND [M].[StartDate] <= <d> AND <d> < [M].[EndDate]
-               ORDER BY [M].[StartDate] DESC) AS [C{n}]
+  OUTER APPLY (SELECT [M].[Year], [M].[Month], [M].[StartDate], [M].[EndDate]
+               FROM (SELECT TOP (1) [M].[Year], [M].[Month], [M].[StartDate], [M].[EndDate] FROM <source> AS [M]
+                     WHERE [M].[Calendar] = <slot> AND [M].[StartDate] <= <d>
+                     ORDER BY [M].[StartDate] DESC) AS [M]
+               WHERE <d> < [M].[EndDate]) AS [C{n}]
   ```
 
 - **Lateral results** read `[C{n}].[Month]` and the like.
-- **Scalar form.** The same `SELECT TOP (1) [M].[<column>] … ORDER BY [M].[StartDate] DESC` as a
+- **Scalar form.** The same one-row seek with its `EndDate` check outside, selecting one column, as a
   parenthesized subquery. It has three uses:
   - in place for an aggregated call, one per use;
   - in a constant statement (§F.9);
@@ -3867,9 +4055,11 @@ public sealed class QueryexSchemaBuilder
 SELECT [C1].[Month] AS [c0], SUM([T].[Amount]) AS [c1]
 FROM [acme].[SalesInvoiceLines] AS [T]
 INNER JOIN [acme].[SalesInvoices] AS [P1] ON [P1].[Id] = [T].[InvoiceId]
-OUTER APPLY (SELECT TOP (1) [M].[Year], [M].[Month], [M].[StartDate], [M].[EndDate] FROM [core].[CalendarMonths] AS [M]
-             WHERE [M].[Calendar] = @qx0_p0 AND [M].[StartDate] <= [P1].[PostingDate] AND [P1].[PostingDate] < [M].[EndDate]
-             ORDER BY [M].[StartDate] DESC) AS [C1]
+OUTER APPLY (SELECT [M].[Year], [M].[Month], [M].[StartDate], [M].[EndDate]
+             FROM (SELECT TOP (1) [M].[Year], [M].[Month], [M].[StartDate], [M].[EndDate] FROM [core].[CalendarMonths] AS [M]
+                   WHERE [M].[Calendar] = @qx0_p0 AND [M].[StartDate] <= [P1].[PostingDate]
+                   ORDER BY [M].[StartDate] DESC) AS [M]
+             WHERE [P1].[PostingDate] < [M].[EndDate]) AS [C1]
 GROUP BY [C1].[Month];
 ```
 
@@ -3877,9 +4067,11 @@ GROUP BY [C1].[Month];
 sum(Amount, Invoice.PostingDate >= startOfMonth(today(), 'uq'))"`, aggregate:
 
 ```sql
-DECLARE @qx0_v0 date = (SELECT TOP (1) [M].[StartDate] FROM [core].[CalendarMonths] AS [M]
-                        WHERE [M].[Calendar] = @qx0_p1 AND [M].[StartDate] <= @qx0_p0 AND @qx0_p0 < [M].[EndDate]
-                        ORDER BY [M].[StartDate] DESC);
+DECLARE @qx0_v0 date = (SELECT [M].[StartDate]
+                        FROM (SELECT TOP (1) [M].[Year], [M].[Month], [M].[StartDate], [M].[EndDate] FROM [core].[CalendarMonths] AS [M]
+                              WHERE [M].[Calendar] = @qx0_p1 AND [M].[StartDate] <= @qx0_p0
+                              ORDER BY [M].[StartDate] DESC) AS [M]
+                        WHERE @qx0_p0 < [M].[EndDate]);
 
 SELECT [P1].[Id] AS [c0], SUM(CASE WHEN @qx0_v0 IS NOT NULL AND [P2].[PostingDate] >= @qx0_v0 THEN [T].[Amount] END) AS [c1]
 FROM [acme].[SalesInvoiceLines] AS [T]
@@ -3888,7 +4080,9 @@ INNER JOIN [acme].[SalesInvoices] AS [P2] ON [P2].[Id] = [T].[InvoiceId]
 GROUP BY [P1].[Id];
 ```
 
-`@qx0_p0` is the `Today` slot and `@qx0_p1` the calendar code.
+`@qx0_p0` is the `Today` slot and `@qx0_p1` the calendar code. The variable is read in the select list
+alone, so the statement carries no hint. With `Filter = "Invoice.PostingDate >= startOfMonth(today(),
+'uq')"` instead, it would end in `OPTION (RECOMPILE)`.
 
 **Compatibility:** a schema without the map keeps QX3101 for `'uq'`. **Tests:**
 
@@ -3898,7 +4092,8 @@ GROUP BY [P1].[Id];
   a `'uq'` key, and a call that mixes a row-grain and a path-free operand;
 - hoisted goldens for a path-free call in `WHERE`, `HAVING`, an aggregation's condition and a
   grouping key, each also run on SQL Server to show that no position needs a diagnostic; a call
-  used twice declares one variable;
+  used twice declares one variable; `Recompile` set for a read in `WHERE` or `HAVING`, and unset for a
+  read elsewhere and for a call that folding removed;
 - scalar-form goldens for an aggregated operand in `SELECT` and `HAVING`, and for a constant
   statement;
 - QX3101 on a schema without the map.
@@ -4151,11 +4346,13 @@ language.
 | `%` | QX4010: no reporting use, and a type rule of its own |
 | `\|\|` | QX4010: building text belongs in dimensions and attributes |
 | comparisons and `in` over String, Guid or HierarchyId | QX4010 (`text comparison`): text equality depends on the collation, which C# only approximates |
+| a Guid or Geography value | QX4010 (`guid`, `geography`): the evaluator carries neither, so a measure's own result is never one. The exception is the operand of `is null` or `is not null` made only of parameters, the absent value, and `if` or `coalesce` over those |
 | any other `cast` | QX4010: text rendering and parsing rules |
 | every other date function; `'uq'`; `local`; date functions over `DateTime` or `DateTimeOffset` | QX4010: they need the tenant zone, the month table or SQL Server's boundary counting |
 | text functions | QX4010: collation-dependent |
 
-`descendantOf`, `ancestorOf` and `level` need a path, so outside an aggregation they are QX4011.
+`descendantOf`, `ancestorOf` and `level` read a row's position in its tree, so outside an aggregation
+they are QX4011.
 
 **Example —** `diffDays(min(PostingDate), max(PostingDate))` over a `Date` column is supported.
 `diffHours(min(PostedAt), max(PostedAt))` over a `DateTimeOffset` column is QX4010 on `diffHours`;
@@ -4502,8 +4699,10 @@ carry no condition.
 ```csharp
 public sealed class QueryexEngine
 {
-    public QueryexResult<string?> MeasureCondition(string measure, ParameterBindingOptions options); // new; null: every row in scope feeds the measure
+    public QueryexResult<MeasureRows> MeasureCondition(string measure, ParameterBindingOptions options); // new
 }
+
+public sealed record MeasureRows(string? Condition);                                                     // new; Condition null: every row in scope feeds the measure
 ```
 
 - **What it collects:** the condition argument of every aggregation in `measure`, the second
@@ -4511,7 +4710,7 @@ public sealed class QueryexEngine
 - **Binding.** Each condition prints by §F.10's rule under `options`, whose `Mode` is ignored,
   since an aggregation's condition folds in every mode: valued parameters become literals, and
   omitted ones fold (§F.8).
-- **The answer.**
+- **The answer,** in `MeasureRows.Condition`:
   - **null** when an aggregation has no condition, or its condition folds to `true`;
   - otherwise the distinct conditions, compared as canonical text (0008 §12.1), each
     parenthesized and joined with `or` in first-use order;
@@ -4559,15 +4758,21 @@ public enum FilterConjunctOperator { Equal, NotEqual, Less, LessOrEqual, Greater
 
 - **Which atoms.** Each atom reached from a `Filter` leaf through `and` alone, never under `or` or
   `not`, that is one of:
-  - a bare path or a parenthesized expression compared with a literal by `=`, `!=`, `<`, `<=`, `>`
+  - a bare path, or any other expression that is no literal and holds no parameter, compared with a
+    literal by `=`, `!=`, `<`, `<=`, `>`
     or `>=`, in either operand order; a literal on the left mirrors the operator;
   - `is null` and `is not null`, as `Equal` and `NotEqual` with a null `Value`;
-  - `descendantOf(path, literal)`.
-- **Literals** are §F.10's printed forms: numbers (a negated one included), strings, `true` and
-  `false`, and `cast('…', '<type>')` of a string.
+  - `descendantOf(path, literal)` with exactly one key.
+- **Literals** are §F.10's printed forms:
+  - numbers (a negated one included), strings, `true` and `false`;
+  - `cast('…', '<type>')` of a string, for `date`, `datetime`, `datetimeoffset`, `guid` or a string type;
+  - a bare `null` and `cast(null, '<type>')`, whose `Value` is null.
 - **Nothing else yields one.** `true` atoms, `Via` and `Exists` nodes, comparisons with a parameter
-  and atoms that do not bind produce no conjunct; their paths still appear in `Paths`. `Having`
-  yields none.
+  and atoms that do not bind produce no conjunct. The paths inside a `Via` still appear in `Paths`, with
+  the navigation's segments in front (§F.7); those inside an `Exists` do not (§F.12). `Having`
+  yields none, and a discovery with no schema answers an empty list.
+- **Caller errors** are `ArgumentException`s: a name given twice in different letter case, or a CLR value
+  that cannot be written as its declared type.
 - **Order:** by leaf, then by span. `DiscoveryResult` keeps its constructor; the new member is an
   `init` property (§F.0).
 
@@ -4578,7 +4783,8 @@ expression `Amount * 2` `Greater` 100. The disjunction yields none.
 
 **Compatibility:** with `Conjuncts` false, discovery answers as today. **Tests:** discovery corpus
 rows per operator and operand order; each literal form; the skipped atoms (`or`, `not`, `true`,
-`Via`, `Exists`, a parameter); sites across two leaves.
+`Via`, `Exists`, a parameter, a `descendantOf` with two keys); `Paths` with a `Via`'s paths and without an
+`Exists`'s; sites across two leaves; no schema; the caller errors.
 
 ### §F.22 Current and legacy zone ids
 
@@ -4603,7 +4809,8 @@ public static class QueryexTimeZones
 - **Current ids.** An id is current when tzdb's `zone.tab` lists it as a location, or when it is
   `UTC`. `zone.tab` keeps each country's own id, such as `Asia/Kuwait` and `Africa/Addis_Ababa`,
   which tzdb's `backward` file links to a merged zone. Zones keeps today's Windows name for each
-  current id.
+  current id. A location that CLDR maps to no Windows zone cannot compile, so it is not current:
+  `Antarctica/Troll` is the one. The checked-in `zone.tab` is tzdb 2026b's, which leaves 418 current ids.
 - **Aliases.** An alias is an id that a supported browser engine reports in place of a current id.
   CLDR keeps its own id for zones that IANA renamed, and Chromium's
   `Intl.DateTimeFormat().resolvedOptions().timeZone` returns CLDR's. The table is refreshed with
@@ -4646,8 +4853,127 @@ through its current id `Asia/Kolkata`, and `local(PostedAt, 'US/Alaska')` is QX3
 **Compatibility:** an id in neither map is QX3101; no stored text names one (§F.0). **Tests:** unit
 — every Zones key is current against the checked-in ids, and no `Etc/GMT±n` id is one; every
 Aliases value is a Zones key; no id in both maps; each alias resolves to its current id's Windows
-name; `Ids` equals Zones' keys in ordinal order, and `Aliases` the alias map; `US/Alaska` and
-`Etc/GMT-4` are QX3101. Integration — every Windows name exists in `sys.time_zone_info`, as today.
+name; `Ids` equals Zones' keys in ordinal order, and `Aliases` the alias map; `US/Alaska`,
+`Etc/GMT-4` and `Antarctica/Troll` are QX3101. Integration — every Windows name exists in
+`sys.time_zone_info`, as today.
+
+### §F.23 `QueryexEngine.Outermost`
+
+**Target:** 0008 §1.4 (the public API), §20. **Requested by:** spec 0033 §3.1, §3.2. **Why:** a report
+treats a bare path, and a date function over one, differently from any other expression, and only the
+engine has the parser that can tell them apart.
+
+```csharp
+public sealed class QueryexEngine
+{
+    public QueryexOutermost? Outermost(string text);                       // new; under QueryexLimits.Default
+    public QueryexOutermost? Outermost(string text, QueryexLimits limits); // new; the ceilings of the text's own call site
+}
+
+public sealed record QueryexOutermost(                                     // new
+    IReadOnlyList<string>? Path,          // a bare path's segments; null for any other form
+    string? Function,                     // a call's name as written; null for any other form
+    IReadOnlyList<string?> Arguments);    // a call's arguments: a string literal's text, null for any other argument
+```
+
+- **Syntax alone.** Nothing is bound, so the answer is the same under every schema. Parentheses are
+  looked through, around the expression and around an argument.
+- **Neither a path nor a call** answers a record with both null.
+- **null** when the text does not parse under the limits, holds more than one item, or carries a
+  direction.
+
+| Text | `Path` | `Function` | `Arguments` |
+|---|---|---|---|
+| `Invoice.PostingDate` | `Invoice`, `PostingDate` | null | — |
+| `(month(Invoice.PostingDate, 'uq'))` | null | `month` | null, `uq` |
+| `Amount * 2` | null | null | — |
+| `Amount desc`, `Amount, Cost` | no record: the answer is null | | |
+
+**Compatibility:** a new entry point. **Tests:** unit — a vector per table row; a path no schema holds;
+nested parentheses; text past the limits.
+
+### §F.24 Localized fields
+
+**Target:** 0008 §1.4 (`ValidatedExpression`), §2.1 (`QueryCompilationOptions`), §3 (the schema), §16
+(caches). **Requested by:** spec 0012 §2.6, §2.7, §11.1; spec 0014 §3.7; spec 0033 §3.1. **Why:** a
+multilingual group stores one column per language slot (`Name1`, `Name2`, `Name3`). A text that says
+`Name` means the name in the reader's language, and the engine picks the column when it compiles.
+
+```csharp
+public sealed class PropertyDescriptor
+{
+    public IReadOnlyList<string> SlotColumns { get; }              // new; a localized field's columns, slot 1 first; empty for an ordinary property
+}
+
+public sealed record QueryCompilationOptions
+{
+    public int ContentSlot { get; init; } = 1;                     // new; the reader's slot: 1, 2 or 3
+}
+
+public sealed record ValidatedExpression
+{
+    public bool ContainsLocalized { get; init; }                   // new; the expression reads a localized field
+}
+
+public abstract class FilterTree
+{
+    public static FilterTree LanguageNeutral(FilterTree inner);    // new
+    public sealed class LanguageNeutralNode : FilterTree           // new
+    {
+        public FilterTree Inner { get; }
+    }
+}
+```
+
+- **A logical field, never a column.** `P`, the group's name, is a scalar that the schema declares beside
+  `P1`, `P2` and `P3`. The numbered fields are ordinary properties and read their own column, with no
+  fallback. A slot the schema does not declare is an unknown property.
+- **Resolution.** `ContentSlot` is clamped to the slots the field has:
+
+  | Clamped slot | `P` compiles to |
+  |---|---|
+  | 1, or a slot the field does not have | the plain column `P1`, so its indexes serve |
+  | 2 or 3 | `COALESCE(Pn, P1)` |
+
+  The fallback is on null alone, because a blank slot is stored as null (spec 0012 §2.6).
+- **Its facets come from slot 1:** nullity, store type and collation. `P` is never unique, whatever `P1`
+  is.
+- **Allowed wherever a scalar path is:** filters, select items, ordering, grouping keys and aggregation
+  arguments. A grouping key on `P` groups by the resolved text, so two rows that share a name in one
+  language are one group for its readers and may be two for another's. Totals do not change.
+- **Bound once, resolved late.** The parse, bind and discovery layers hold the field unresolved, so they
+  carry no language. The clamped slot is always in the compiled query's key, even for a text that names no
+  localized field: a hit is served before the clauses are read. A constant statement (§F.9) reads no path,
+  so its key does not change.
+- **`ContainsLocalized`** tells a host that a text's answer depends on the language. A host uses it to
+  refuse such a text (spec 0014 §3.7), or to re-run a query when its reader changes language.
+- **`LanguageNeutral`** is true exactly where its inner tree is, and compiles as the inner tree does. It
+  refuses a localized field anywhere inside, so a criterion wrapped in it fails closed and never resolves
+  by language. The rest of the filter it is composed into may still read `P`.
+- **Discovery** reports `P` in `Paths` under its own name. A host that grants paths treats it as reading
+  every slot the field has, whatever the reader's language.
+- **Caller errors:** a `ContentSlot` outside 1 to 3, and at `Build()` a localized field with no column or
+  one that shares its name with another member.
+
+**Example —** `Select = "Id, Customer.Name"` and `OrderBy = "Customer.Name"` from `acme.SalesInvoice`,
+for a reader of slot 2:
+
+```sql
+SELECT [T].[Id] AS [c0], COALESCE([P1].[Name2], [P1].[Name1]) AS [c1]
+FROM [acme].[SalesInvoices] AS [T]
+INNER JOIN [acme].[Customers] AS [P1] ON [P1].[Id] = [T].[CustomerId]
+ORDER BY [c1] ASC, [c0] ASC;
+```
+
+For a reader of slot 1, `[c1]` is `[P1].[Name1]`.
+
+**Compatibility:** a schema that declares no localized field compiles as today. **Tests:** goldens for `P`
+and `Pn` at slots 1 to 3 over fields of one, two and three slots, in a filter, an order, a select item, a
+grouping key and an aggregate, and for a nullable group; a plain column at slot 1. One text compiled at
+slots 1, 2 and 1 gives the right SQL each time, and two slots compiled in parallel never swap.
+`ContainsLocalized` over a nested read; `LanguageNeutral` refusing a localized field at any depth, inside
+`Via` and `Exists` too, beside a caller's filter that reads one; the caller errors. Differential over a
+fixture group with null slots.
 
 ### Part F — Testing
 
@@ -4658,12 +4984,14 @@ Windows and Linux; none is nightly.
   - Every new code and caller error.
   - One golden per new emitted shape: restrictions, `level`, paging names, `Via` guards, folded
     atoms, constant statements, `'uq'` lateral, hoisted and scalar lookups, `'et'` arithmetic,
-    `Exists`, partial columns, undeclared columns.
-  - L3 hits across pages; L3 splits on leaf stamps, omitted sets, measures and undeclared columns.
-  - Measure conditions (§F.20), discovered conjuncts (§F.21) and the two zone maps (§F.22).
+    `Exists`, partial columns, undeclared columns, localized fields.
+  - L3 hits across pages; L3 splits on leaf stamps, omitted sets, measures, undeclared columns and the
+    content slot.
+  - Measure conditions (§F.20), discovered conjuncts (§F.21), the two zone maps (§F.22), outermost forms
+    (§F.23) and localized fields (§F.24).
 - **`Tellma.Core.Queryex.Tests`: property tests and evaluator vectors (unit).**
   - Determinism and no duplication with every new member; grouping keys repeat only in `GROUP BY`.
-  - `Sql == Prologue + Body + ";\n"` (§F.3); bind-then-compile equals compile-with-arguments
+  - `Sql` equals its prologue, body, hint and terminator (§F.3); bind-then-compile equals compile-with-arguments
     (§F.10); the printer round trip.
   - The evaluator's type, rounding, null, accumulation and error vectors (§F.15).
 - **`Tellma.Core.Queryex.IntegrationTests`: differential on SQL Server (integration).**
@@ -4677,12 +5005,12 @@ Windows and Linux; none is nightly.
   - The three measure identities over hand-written and generated measures (§F.15).
 - **Once, before §F.11 is built: the `'uq'` join-shape benchmark.** Lines reach `PostingDate`
   through the invoice header, with a covering and a non-covering header date index. It compares
-  the hoisted variable, a bound parameter and the scalar form at 10M rows. It is a measurement for
-  flag 4, not a suite (0008 §18).
+  the hoisted variable, with and without `OPTION (RECOMPILE)`, a bound parameter and the scalar form at
+  10M rows. It is a measurement for flag 4, not a suite (0008 §18).
 
 ### Part F — Definition of done
 
-- **Engine:** §F.1–§F.4 and §F.6–§F.22 in `src/core/Tellma.Core.Queryex`, with XML docs on every
+- **Engine:** §F.1–§F.4 and §F.6–§F.24 in `src/core/Tellma.Core.Queryex`, with XML docs on every
   new member and the project README's list of amendments updated. Warnings-as-errors green on
   Windows and Linux; no new project or package reference.
 - **Surface:** 0008 §20's public surface plus exactly the members this part's sketches add, with
@@ -4730,7 +5058,8 @@ Windows and Linux; none is nightly.
 9. **`'uq'` reads a host month table by one `TOP (1)` seek, in three forms: lateral for a row-grain
    call, a hoisted variable for a path-free one, scalar for an aggregated one** — the lateral and
    hoisted forms are legal in `GROUP BY` and inside aggregates, so no position refuses a `'uq'`
-   call. The seek stays sargable (§F.11).
+   call. The seek stays sargable, and checking the month's end on the one row found keeps a date outside
+   the table to one row (§F.11).
 10. **`Exists` is a host-built semi-join; the language gains no collection syntax** — sharing needs
     "some child row" without fan-out, and a host-filled key set cannot sit under `Or` (§F.12).
 11. **Measures decompose into `sum`, `count`, `min` and `max` partials, evaluated in C# by the
@@ -4773,7 +5102,17 @@ Windows and Linux; none is nightly.
     differential suite guards divisions with `if` or `coalesce` (§F.15).
 21. **Omitted atoms fold, then absorb through `and`, `or` and `not`, identically in every entry
     point** — a drill's printed condition then matches what the compiler runs; printing `and true`
-    was the alternative (§F.8).
+    was the alternative. Folding goes inside `Via` and `Exists` too: a blank parameter beside others in a
+    condition on related rows then drops alone, where treating the node as one atom would lift the whole
+    condition (§F.8).
+22. **An expression's outermost form is the engine's to read** — only it has the parser, and a second one
+    in a host would drift (§F.23).
+23. **The reader's slot is a compile option, not a schema** — many callers ask for a schema and few
+    compile, so parsing, binding and discovery stay shared across languages. A schema per slot was the
+    alternative (§F.24).
+24. **A localized field falls back on null alone, and never inside an access criterion** — a grant whose
+    rows change with the display language would be a security fault; reading slot 1 there would give one
+    word two meanings (§F.24).
 
 ### Part F — Review flags
 
@@ -4784,11 +5123,11 @@ Windows and Linux; none is nightly.
 3. **Folding before binding, with bare list elements dropped** (§F.8). A drift error inside a
    folded atom goes unreported at run time. Alternatives: bind, then fold; fold whole atoms only.
    Flips if optional atoms break silently in stored reports, or when list parameters ship.
-4. **Path-free `'uq'` calls as hoisted variables** (§F.11). A variable's cardinality estimate is
-   blind (0008 §12.4), and `OPTION (RECOMPILE)` would compile every run. Alternative: the scalar
-   subquery, which SQL Server refuses inside aggregation arguments and grouping keys, so those
-   positions would need a diagnostic. Flips if the join-shape benchmark (Part F — Testing) finds
-   the variable more than 1.5× slower than a bound parameter.
+4. **Path-free `'uq'` calls as hoisted variables, with a selective `OPTION (RECOMPILE)`** (§F.11).
+   Decided on the join-shape benchmark (Part F — Testing): 1.7–2.0 times a bound parameter's cost with
+   the hint, and 18–26 times without it. Alternative: a month parameter that the host evaluates, at about
+   1.0 times, with the calendar's authority moved out of the database. Reconsidered only if production
+   shows material compile CPU or latency.
 5. **The name `EvaluateConstant`** (§F.9). Alternative: `CompileConstants`, since the engine never
    executes. Flips on preference.
 6. **A month table sought by (`Calendar`, `StartDate`)** (§F.11). Alternative: a per-day table with

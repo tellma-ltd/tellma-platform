@@ -848,7 +848,9 @@ appear in it — the binder resolves a path to descriptors, and the emitter read
   tree cannot fan out and aggregates over the root grain never double-count.
 - **Computed properties.** Every property maps to exactly one physical column. A property whose
   value is an expression over other columns is out of scope; a host that needs one exposes it as a
-  column of a view named by `Source`.
+  column of a view named by `Source`. The one exception is a **localized field**, the unnumbered name of
+  a group of numbered language slots (`Name` over `Name1`, `Name2`, `Name3`): it has no column of its
+  own and reads the slot the compilation is asked for, falling back to the first (spec 0010 §F.24).
 - **Unmappable columns.** A column whose store type has no Queryex type (`time`, `varbinary`,
   `json`, `xml`, …) is simply not declared; the property does not exist to the language, and the
   approximate families (`float`, `real`) are excluded the same way (§7.1). Enum properties are
@@ -1400,7 +1402,11 @@ comparison follows the column's backend collation — case and accent sensitivit
 the backend's padding rule: trailing spaces are insignificant to `=` and the ordering comparisons,
 so `'a'` equals `'a '`. The functions of §10.9 do not pad: `contains`, `startsWith`, and
 `endsWith` treat a trailing space as an ordinary character to be matched, and `length` reports the
-backend's own count, which excludes trailing spaces. The engine neither normalises nor overrides;
+backend's own count, which excludes trailing spaces. A column that declares its own collation carries it
+into every expression built from it, and one that declares none carries the database's; comparing or
+combining text of two different collations is refused as QX3203, at that operation, rather than left to
+fail when the statement runs. Literals, parameters and computed text carry no collation. The engine
+neither normalises nor overrides;
 the reference interpreter implements exactly these rules under the fixture's declared collation
 (§18.3).
 
@@ -2271,7 +2277,8 @@ would silently change an answer.
   code, its span, and the arguments its message needs. A code alone says something is wrong
   somewhere; the span and the arguments are what a host builds a usable report from.
 - The code catalogue is internal to the engine, so Appendix A is the contract a host's message
-  catalogue is written against: hosts key on the literal codes.
+  catalogue is written against: hosts key on the literal codes, and compose with the argument names
+  Appendix A lists for each.
 
 ## 15. Limits and safety
 
@@ -2353,7 +2360,7 @@ Three layers inside the engine instance, each keyed on exactly the inputs its st
 |---|---|---|
 | L1 | expression text, limits | `SyntaxTree` |
 | L2 | expression text, schema, root entity, mode, directions, `HasUser`, `HasGroupingKeys` (Group axis), the declarations the text refers to, limits, language version | bound tree + nullity |
-| L3 | schema, every clause's text with the shape of the filter tree it came from, language version, options, declarations | SQL template + slot map |
+| L3 | schema, every clause's text with the shape of the filter tree it came from, language version, options, declarations, the content slot (spec 0010 §F.24) | SQL template + slot map |
 
 With L3 warm, per-request work is reduced to binding parameter values into a cached template.
 Rules:
@@ -2630,6 +2637,7 @@ implementer's, with a README at the folder root and everything working on Window
 | QX3200 | Incompatible operand types |
 | QX3201 | Operand type not valid for this operator or position |
 | QX3202 | Expression has no determinable type; cast the null |
+| QX3203 | Comparing or combining text of different collations (§9.2) |
 | QX3300 | `descendantOf`/`ancestorOf`: first argument must be a path |
 | QX3301 | `descendantOf`/`ancestorOf`: entity is not hierarchical |
 | QX3302 | `descendantOf`/`ancestorOf`: property is not unique |
@@ -2650,6 +2658,26 @@ implementer's, with a README at the folder root and everything working on Window
 | QX4008 | Duplicate ordering term |
 
 **Limits** — QX5001–QX5007 per §15.
+
+**Message arguments.** The named values each code carries. A code not listed carries none.
+
+| Codes | Arguments |
+|---|---|
+| QX2001 | `expected` (the acceptable tokens), `actual` |
+| QX3001, QX3002 | `name`, `entity` |
+| QX3003, QX3006, QX3100, QX3103, QX3300–QX3303 | `function` |
+| QX3004 | `function`, `actual` (the argument count), `expected` (the parameter lists it takes) |
+| QX3005 | `function`, `signatures`: the candidates, separated by `; `, each followed by `@` and the zero-based index of the first argument it refused, as in `addHours(d, n)@0` |
+| QX3007 | `name` |
+| QX3101 | Two shapes: `function`, `name` (the value) and `accepted` (the values allowed) for a literal from a closed set; `name` and `function` alone for a zone id, whose list is too long to carry |
+| QX3102 | `type`, `otherType` |
+| QX3200, QX3201, QX4001 | `type` |
+| QX3400 | `name`, `type` |
+| QX5001–QX5007 | `limit` (the ceiling) |
+
+A `type` or `otherType` value is the engine's own type name, for the host to label. A host's own problem
+details about a count follow the same rule and carry the numbers: `expected` with `actual` for a count
+that does not match, `actual` with `maximum` for a ceiling.
 
 ## Appendix B — Conformance vectors (extract)
 

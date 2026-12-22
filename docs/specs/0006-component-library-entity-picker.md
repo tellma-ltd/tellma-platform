@@ -119,7 +119,8 @@ export interface TmEntityPick<Id extends TmEntityId = TmEntityId, T = unknown> {
 /** A consumer page the picker launches in a tm-modal. */
 export type TmEntityPickerPage =
   | Type<unknown>
-  | { component: Type<unknown>; size?: 'sm' | 'md' | 'lg'; title?: string };
+  | { component: Type<unknown>; size?: 'sm' | 'md' | 'lg'; title?: string;
+      panelClass?: string };  // extra class on the modal's panel, as TmModalConfig.panelClass takes it
 
 /** Injected into the page component via TM_MODAL_DATA. */
 export interface TmEntityPickerPageData<Id extends TmEntityId = TmEntityId> {
@@ -160,7 +161,7 @@ called in a **reactive context**: an implementation that reads signals — the a
 workspace entity cache — re-renders every visible label in place when those signals change. This is
 how "the display updates on the fly with the ambient locale" is delivered without the library
 knowing anything about multilingual entity shapes: a Tellma distribution writes one
-`getMultilingualLabel(entity)` against its own `Name`/`Name2`/`Name3` convention and passes it
+`getMultilingualLabel(entity)` against its own `Name1`/`Name2`/`Name3` convention and passes it
 everywhere. The core stays domain-free, exactly as `tm-select.displayWith` and the grid's column
 `format` already are (Decisions #1).
 
@@ -187,7 +188,7 @@ place of the calendar button.
 
 - The input carries `role="combobox"` semantics via `ngCombobox` (`aria-expanded`,
   `aria-controls`, `aria-activedescendant` into the portaled listbox), `aria-autocomplete="list"`,
-  `dir="auto"` (foundation bidi rule), and `autocomplete="off"`/`spellcheck="false"` so browser
+  `dir="auto"`, and `autocomplete="off"`/`spellcheck="false"` so browser
   autofill and spellcheck never fight the dropdown. `aria-autocomplete` is asserted by the picker
   after render: aria derives it from the LIVE popup, so a closed picker would otherwise announce a
   combobox with no autocomplete — the opposite of what typing here does.
@@ -221,7 +222,8 @@ The proven spec 0002 §3.4 stack, in editable mode: `ngCombobox` on the **input*
 `cdkConnectedOverlay` + `ngComboboxPopup` nested per the official pattern, and inside the popup a
 status area plus an `ngListbox ngComboboxWidget` with `focusMode="activedescendant"` (DOM focus
 never leaves the input) and `selectionMode="explicit"`. Commit is **activation-driven** —
-`(click)`/`(keydown.enter)` on the listbox — never `valueChange` (the auto-prune lesson). The
+`(click)` on the listbox, and Enter in the picker's own capture-phase layer while the popup is open
+(§4.3) — never `valueChange` (the auto-prune lesson). The
 overlay is created lazily on first open through the shared anchored-overlay helper (spec 0005
 §2.1): `disableClose` (the control owns Esc), `matchWidth`, macrotask re-measure. The known
 upstream aria-in-overlay **mouse** bug guard of spec 0002 §3.4 applies verbatim: the suite pins
@@ -244,7 +246,9 @@ The popup contains, in order:
 
 1. **The listbox** — one option per search result, single line, ellipsized; the option whose id
    equals the committed `value` renders `aria-selected` + the check glyph (the listbox mirrors the
-   committed id; aria's unmatched-value prune is harmless under activation-commit).
+   committed id; aria's unmatched-value prune is harmless under activation-commit). The keyboard's ring
+   shows on that option too, beside its selected marker; under forced colours the ring on a selected row
+   is drawn in the row's ink.
 2. **The truncation hint** — when the result set carries `hasMore` (§2), a presentational,
    `aria-hidden` row after the results: localized *"Showing top N matches. Keep typing to
    refine."* It pre-empts the "why isn't X showing up" confusion a silently capped list creates,
@@ -327,16 +331,20 @@ rule.
 
 ### 4.3 Keyboard model
 
-The aria directives own the combobox/listbox keyboard model and the ARIA wiring; the picker adds:
+The aria directives own the combobox/listbox roles and the ARIA wiring. **While the popup is open the
+picker owns Enter and plain ArrowUp/ArrowDown**, in a capture-phase layer over its own option list, so
+no key waits on aria's rendered listbox. The rules:
 
 - **After every fresh result render for a typed (non-pristine) query, the first result is
-  auto-highlighted** (`aria-activedescendant`; the public listbox first-item navigation API) — so
+  auto-highlighted** (`aria-activedescendant`; the highlight and every arrow target apply through the
+  listbox pattern's `listBehavior.goto`) — so
   type-then-Enter is the zero-arrow happy path. A **pristine browse list highlights nothing**:
   clicking a populated field to look at it and tabbing on must never change the selection —
   there, arrows highlight explicitly. Footer rows are never the auto-highlight target; a fresh
   empty result set highlights nothing.
 - **Enter** — with a highlighted option: commits it (§5.1) and closes; on a footer row: opens its
-  modal; with the popup open, Enter is always consumed (never submits the form). With the popup
+  modal; with the popup open, Enter is always consumed (never submits the form), and a held Enter's
+  repeats are consumed and activate nothing. With the popup
   open but results still loading, Enter requests **resolution** of the current text (§5.2) with
   focus retained; on a fresh **empty** set for a typed query, that resolution fails fast to the
   no-match error (§5.2), the popup staying open with its footer rows as the recovery path. With
@@ -357,13 +365,17 @@ The aria directives own the combobox/listbox keyboard model and the ARIA wiring;
   rows; the input's caret is untouched while browsing (APG manual/highlight model — the text never
   mutates during navigation). From no highlight, ArrowUp reaches the LAST option. The list scrolls
   to follow the highlight: DOM focus never leaves the input, so nothing else would, and arrowing
-  past the fold would walk the highlight out of sight.
+  past the fold would walk the highlight out of sight. Arrows pressed before the rows render are kept as
+  a pending highlight and applied when they do. Arrows during an IME composition go to the IME. A reopen
+  first finishes the previous close's reset, so no highlight crosses from one opening to the next.
 - **Home/End** move the caret (editable-combobox APG), not the highlight.
 - Printable typing always returns to filtering — the highlight resets with the next result set.
 
-Three of these override `@angular/aria`'s own bindings, through one capture-phase listener on the
-host, each with a guard test that fails loudly if the upstream behavior moves:
+The picker overrides `@angular/aria`'s own bindings through that one capture-phase listener on the
+host, each override with a guard test that fails loudly if the upstream behavior moves:
 
+- **Enter and plain vertical arrows while the popup is open**, which aria would relay to a listbox that
+  may not have rendered yet.
 - **Home/End**, which aria relays to the listbox — freezing the caret and moving the highlight.
 - **Plain vertical arrows in a grid cell**, where aria expands the collapsed popup unconditionally
   with no opt-out input. The original is stopped and an identical clone is dispatched above the
@@ -455,7 +467,8 @@ empty blur resolves trivially (no-op / `null`) with no request.
 
 **Why this pair of behaviors** (Decisions #3, #4): unique-match auto-resolve on blur is the
 long-standing ERP lookup convention (heads-down entry: type a fragment, Tab, keep typing) and is
-exactly the grid's pasted-label semantics — `TmLabelResolution`'s value/notFound/ambiguous — so
+exactly the grid's pasted-label semantics — `TmLabelResolution`'s
+value/notFound/ambiguous/resolutionFailed — so
 forms and grids agree on what unresolved text means. Keep-text-plus-error (rather than
 silently clearing the field) matches the platform's invalid-input posture everywhere else
 (`tmNumber`, `tm-date-picker`, grid cells keep unparseable text for correction); discarding the
@@ -465,7 +478,9 @@ user's query on a stray click is the classic lookup-field frustration this rule 
 
 All three pages follow one launch contract. The picker opens the consumer's component via the
 `TmModal` service — advanced search defaults to size `lg`, create and edit to `md`; `title` from
-the page config, else the localized defaults — passing `TmEntityPickerPageData` (`query` = the
+the page config, else the localized defaults, and `panelClass` from the page config too
+(`tm-modal-panel--flush` drops the body's padding, for a page that runs to the modal's edges) — passing
+`TmEntityPickerPageData` (`query` = the
 current text, so the page can prefill its own filter or the new entity's name; `id` = the
 committed value, edit launches only). `query` is **pristine-mapped**: a field showing its
 committed label sends `''`, since prefilling a create page's name with the OLD entity's label
@@ -575,6 +590,11 @@ entry and §9.4 messages, so typed and pasted text share one pipeline and one UX
 An empty commit clears the cell; a consumer `parse` that succeeds commits synchronously; then the
 two async rungs below.
 
+Text committed in the grid's load window (spec 0004 §8.4), before the editor's code has arrived, joins
+this chain when it does: the cell stays pending with its text kept, and the editor's own search answers
+it. A label the resolver reports as `resolutionFailed` was not checked, so its cell takes the failure
+message, which invites a retry, and never "no match".
+
 **The editor's own search answers first.** It is the question the user was already asking, it is
 already paid for, and its answer outlives the editor: at commit the grid ADOPTS it — the set
 already settled, the request still in flight, or the query still inside the coalescing window,
@@ -660,7 +680,7 @@ deliberate strengthenings:
 
 - All geometry is logical: the magnifier sits at the inline end, the panel positions flip via
   `Directionality`, option padding/ellipsis are logical, the check glyph mirrors position with
-  the layout. The input is `dir="auto"` (foundation bidi rule); option rows inherit the ambient
+  the layout. The input is `dir="auto"`; option rows inherit the ambient
   direction and rely on the Unicode bidi algorithm for mixed-script labels.
 - New built-in strings, resolved through `TM_UI_TRANSLATE` with English in-package and Arabic in
   `@tellma/locale-ar`: the Create…, Edit…, and Advanced search… captions and default modal
@@ -673,10 +693,10 @@ deliberate strengthenings:
 
 ## 10. Performance budget
 
-- **Budget:** `entity-picker` ships at ~10.5 KB gzipped self-weight against a ratchet of 11 —
-  above the 10 KB this spec aimed for (between `select`'s 8 and `date-picker`'s 14: the same
-  overlay/combobox wiring plus resolution logic and modal glue, minus select's projection
-  machinery). The remaining lever is the `@defer` popup split below, which moves the mounting
+- **Budget:** `entity-picker` ≤ 14.2 KB gzipped self-weight. The single picker is about 11 KB of it
+  (the select's overlay/combobox wiring plus resolution logic and modal glue, minus select's projection
+  machinery), and the multi-picker of spec 0010 §E.2, which shares the entry point, is the rest. The
+  remaining lever is a `@defer` popup split, which moves the mounting
   sequence this control's overlay placement and highlight protocol are demonstrably sensitive to;
   not worth reopening for half a kilobyte. `grid` 35 → 37 (column inputs, editor mount, and the
   §7.4 commit-resolution chain) — and worth recording that the grid ceiling is a ratchet that has
@@ -717,7 +737,8 @@ deliberate strengthenings:
 - **Playwright (showcase stories):** keyboard matrix (type→auto-highlight→Enter; pristine browse
   highlights nothing — open-then-Tab changes nothing; Space types; Enter fails fast on an empty
   typed set; arrows through results and footer rows; Tab-commit; Esc;
-  Enter-never-submits-while-open); **real-mouse specs**
+  Enter-never-submits-while-open; a held Enter activates once; arrows before the rows render; the ring
+  on a selected option); **real-mouse specs**
   (option click commits, outside click closes, magnifier opens the modal) guarding the upstream
   aria-in-overlay mouse bug; blur auto-resolution and error states with live-region assertions;
   modal round-trips (pick and dismiss, focus restore, picker-inside-a-modal stacking); grid story
@@ -735,7 +756,7 @@ deliberate strengthenings:
 ## 12. Definition of done
 
 1. `@tellma/core-ui/entity-picker` builds, lints, and ships under a declared ratchet with its API
-   golden approved — see §10 for the entry point's own overshoot and why it stands; docs pipeline
+   golden approved — see §10 for what the entry point holds; docs pipeline
    and showcase story updated; no `contracts` changes.
 2. Standalone and `tm-form-field`-wrapped rendering per §3: `ownsChrome: false`, label/hint/error
    wiring, magnifier only when configured and never a tab stop, size stability across every state.
@@ -746,8 +767,8 @@ deliberate strengthenings:
    dev-mode warning above 200 results.
 4. Keyboard model per §4.3 green, including non-pristine first-result auto-highlight (pristine
    browse highlights nothing), Space-always-types, Enter/Tab commit, Enter failing fast on an
-   empty typed set, Enter consumed only while open, standalone ArrowDown vs grid branching, Esc
-   ordering.
+   empty typed set, Enter consumed only while open with a held Enter activating once, arrows pressed
+   before the rows render, standalone ArrowDown vs grid branching, Esc ordering.
 5. Resolution per §5 green: unique auto-pick with no error flash, notFound/ambiguous/failed keep
    the text with `null` model and localized kind-`parse` errors, submits blocked while resolving,
    all supersession races pinned.

@@ -181,10 +181,10 @@ connections share one pool key. The compatibility level is pinned so that
 | `EnumStringLengthConvention` | non-unicode, `MaxLength = max(8, longest member name)` unless `[MaxLength]`/`[Unicode]` or fluent facets are present; no `CHECK` |
 | `JsonColumnConvention` | `[JsonColumn]` → `HasColumnType("nvarchar(max)")` |
 | `AuditConvention` | `TopLevelEntity<TKey>`: the four audit FKs to `core.Users` (`NO ACTION`), `datetimeoffset(7)` |
-| `CollationConvention` | `[Collation(name)]` on a property → the column's collation: on an entity, EF's `UseCollation(name)`, which the row image copies (spec 0001 §2); on a standalone class, a `TableTypeBuilder.UseCollation(column, name)` call in the build action that `TableTypeConvention` passes to `HasTableType` (spec 0010 §G.1); inherited by a leaf |
+| `CollationConvention` | `[Collation(name)]` on a property → the column's collation: on an entity, EF's `UseCollation(name)`, which the row image copies (spec 0001 §2); on a standalone class, a `TableTypeBuilder.UseCollation(column, name)` call in the build action that `TableTypeConvention` passes to `HasTableType` (spec 0010 §G.1); inherited by a leaf. The attribute is the only way a tenant column declares its own collation, because Queryex reads it at run time: a fluent `UseCollation` on a tenant column fails model finalization with a message naming the entity, the property and the attribute |
 | `TableTypeConvention` | `[TableType]` on a type → `HasTableType(name?, schema?)` with a build action carrying the class's `[Collation]` columns; `[ExcludeFromTableType]` on a property → the column's exclusion (spec 0001's fluent configuration, so the attributes live in `Tellma.Core.Abstractions` without an EF edge, §2.2); inherited by a leaf |
 | `TemporalConvention` | `[Temporal]` → system-versioning with history `<schema>.<Table>History`, period columns as shadow properties excluded from the table type; children of a temporal root follow it unless `[Temporal(false)]`; a TPT root or leaf is a startup error |
-| `ChildConvention` | `[ParentKey]` → FK `FK_<Table>_<Parent>Id` (`NO ACTION`) + `IX_<Table>_<Parent>Id (…) INCLUDE (Id)` |
+| `ChildConvention` | `[ParentKey]` → FK `FK_<Table>_<Parent>Id` (`NO ACTION`) + `IX_<Table>_<Parent>Id (…) INCLUDE (Id)`; the index is skipped when a configuration declares an unfiltered index that leads with the parent key |
 | `ReferenceConvention` | `[References(typeof(T))]` on an `int` or `long` property → `FK_<Table>_<Column>` → the table of the leaf registered for `T`, `(Id)` (`NO ACTION`), + `IX_<Table>_<Column>`; inherited by a leaf |
 | `SiblingConvention` | `[Sibling(owner, navigation)]` → `FK_<Table>_Id` → the table of the leaf registered for `owner`, `(Id)` `ON DELETE CASCADE`; no sequence (§4.2) |
 | `TableIndexConvention` | `[TableIndex(p1, p2, …)]` on a type → a non-unique `IX_<Table>_<P1>_<P2>…` over those properties' columns, in order; repeatable; inherited by a leaf |
@@ -195,7 +195,7 @@ connections share one pool key. The compatibility level is pinned so that
 | `BlobReferenceConvention` | `[BlobReference]` → `FK_<Table>_<Column> → core.Blobs(Id)` (`NO ACTION`), `UX_<Table>_<Column>` filtered `WHERE <Column> IS NOT NULL` (single-column on a child too: a blob has one owner row) |
 | `SequenceConvention` | every keyed table but a `[Sibling]` one → `HasSequence` `<schema>.sq_<Table>` `AS int` (or `bigint`) `START WITH 1000 INCREMENT BY 1 NO CYCLE` |
 | `PositiveKeyConvention` | every keyed table → `CK_<Table>_Id` `CHECK ([Id] > 0)`: the wire gives `0` (new) and negative ids (temporary) a meaning, so a stored non-positive id would be a row no save can address; sequences start at 1000 and seeded rows use 1–999 (§4.1), so only a hand-written seed, migration or script could produce one |
-| `MultilingualConvention` | `[Multilingual]` groups share `MaxLength` and unicode; `P2`/`P3` nullable |
+| `MultilingualConvention` | the three slots of a `[Multilingual]` group, `P1`, `P2` and `P3` (§2.6), share `MaxLength` and unicode; `P2`/`P3` nullable |
 
 Constraint and index names follow `PK_<Table>`, `FK_<Table>_<Column>`, `UX_<Table>_<Cols>`,
 `IX_<Table>_<Cols>`, `CK_<Table>_<Name>`, `DF_<Table>_<Column>`; the conventions emit them, so a
@@ -209,7 +209,7 @@ Three parameter and table-variable prefixes are reserved and enforced by `TELLMA
   values, `@qx{b}_skip`/`@qx{b}_take`.
 - `@tb{b}_` — this spec's per-statement names: `@tb{b}_t{i}` TVPs, `@tb{b}_p{i}` scalars,
   `@tb{b}_now`, `@tb{b}_keys`, `@tb{b}_ids`, `@tb{b}_new`, `@tb{b}_saved`, `@tb{b}_touched`,
-  `@tb{b}_conflicts`, `@tb{b}_msg`, `@tb{b}_cap{n}`, `@tb{b}_aff`, `@tb{b}_old`, `@tb{b}_paths`,
+  `@tb{b}_conflicts`, `@tb{b}_msg`, `@tb{b}_count`, `@tb{b}_cap{n}`, `@tb{b}_aff`, `@tb{b}_old`, `@tb{b}_paths`,
   `@tb{b}_anc`, `@tb{b}_first`, `@tb{b}_last`, `@tb{b}_blob_<Schema>_<Table>_<Column>`, and the
   names sibling specs' fixed-text statements declare under the same prefix (`@tb{b}_claimed`,
   `@tb{b}_due`, `@tb{b}_fired`, `@tb{b}_jobIds`).
@@ -313,8 +313,11 @@ public sealed class UniqueAttribute : Attribute;                        // on pr
 public sealed class SearchableAttribute(SearchKind Kind = SearchKind.Contains) : Attribute;   // on string property
 public sealed class PreserveWhitespaceAttribute : Attribute;            // on string property: opts out of trim-and-null normalisation
 public sealed class JsonColumnAttribute : Attribute;                    // on string property: nvarchar(max), opaque text
-public sealed class MultilingualAttribute : Attribute;                  // on the primary property of a P/P2/P3 group; twins found by name
-// on type; inherited: the property a row's display name renders, and an optional prefix (§2.5)
+public sealed class MultilingualAttribute : Attribute                   // on slot 1 of a P1/P2/P3 group (§2.6); slots 2 and 3 found by name
+{
+    public const string PrimarySuffix = "1";
+}
+// on type; inherited: the group or property a row's display name renders, and an optional prefix (§2.5)
 public sealed class DisplayNameSourceAttribute(string property) : Attribute { public string? Prefix { get; init; } }
 public sealed class CacheableAttribute(int MaxRows = 0) : Attribute;   // on type; inherited; 0 = spec 0013's EntityMaxRowsDefault
 public sealed class BumpsVersionTagAttribute(string name) : Attribute;  // on type; repeatable; inherited
@@ -347,7 +350,7 @@ The data layer's own reading of each annotation:
 | `[NaturalKey]`, `[Unique]` | the index (§4.4), `EntityMetadata.NaturalKeys`/`UniqueIndexes`, 2601/2627 mapping by index name (§6.4) | the uniqueness validator and field error: spec 0015; the Excel row key: spec 0019 |
 | `[Searchable]`, `[PreserveWhitespace]`, `[ExcludeFromExcel]` | metadata facets only | search disjunction and trim normalisation: spec 0015; Excel shape: spec 0019 |
 | `[JsonColumn]` | `nvarchar(max)`, bound as text, absent from the Queryex schema (§11.1) | serialisation by the owning service |
-| `[Multilingual]` | the group (§2.6); `Name2`/`Name3` gating in the schema by `MultilingualShape` (§11.1) | labels and negotiation: spec 0013 |
+| `[Multilingual]` | the group (§2.6); in the schema, the logical field `Name` and the gating of `Name2`/`Name3` by `MultilingualShape` (§11.1) | labels and negotiation: spec 0013 |
 | `[DisplayNameSource]` | `EntityMetadata.DisplayName` (§3.1); the display-name columns, the related projection's minimum (§2.5) | client rendering: spec 0029 §5 |
 | `[Cacheable]`, `[BumpsVersionTag]`, `[BumpsUserVersionTag]` | metadata flags `IsCacheable`; the tables' tag names reach the epilogue through spec 0013's `IVersionTagRegistry` (§5.3, §5.5 step 7) | spec 0013 |
 | `[BlobReference]` | FK and filtered unique index (§1.3, §4.2); `EntityMetadata.BlobReferences`; the capture tables the emitter fills and the handles list (§8.5) | staging, confirm and release: spec 0017 |
@@ -413,8 +416,8 @@ the target of a navigation. It always includes the entity's display-name columns
   preset is `Avatar`.
 - **Declared.** A `[RelatedSelect]` replaces the default but must contain `Id`, the display-name
   columns and `Code`; startup rejects one that drops them (§3.2).
-- **Core's `User` and `Role`** carry no declaration and are projected by the default (`Id, Name,
-  Name2, Name3, ImageId` and `Id, Name, Name2, Name3, Code`). So `CreatedBy.Email`,
+- **Core's `User` and `Role`** carry no declaration and are projected by the default (`Id, Name1,
+  Name2, Name3, ImageId` and `Id, Name1, Name2, Name3, Code`). So `CreatedBy.Email`,
   `CreatedBy.Subject` and the contact columns travel through a navigation only for a caller whose
   `Read` on `User` is unfiltered.
 - **Traversal.** The materializer records each related set's projection (§11.5). The traversal
@@ -424,24 +427,41 @@ the target of a navigation. It always includes the entity's display-name columns
 **Display names.** A display name renders any row of an entity as one string: a navigation cell,
 an Excel key column, a report member, a notification's actor.
 
-- **Source.** `[DisplayNameSource(property, Prefix = …)]` names the property; without it the
+- **Source.** `[DisplayNameSource(property, Prefix = …)]` names a `[Multilingual]` group (`"Name"`) or
+  an ordinary property; without it the
   source is the `[Multilingual]` group `Name`, else the first natural key (§2.7), else `Id`.
-- **Columns.** The display-name columns are the source scalar, or every twin of the source's
+- **Columns.** The display-name columns are the source scalar, or every slot of the source's
   group that the tenant's shape admits, plus the prefix.
 - **Rendering.** `IDisplayNames` (§3.1) renders a row on the server by spec 0029 §5.2's rule;
   the client renders the same rule from the same columns. A prefix and a name join with the fixed
   separator `DisplayNameMetadata.Separator`, " - ", which search splits on (spec 0015 §5.2.1).
 
-**Example —** `[DisplayNameSource(nameof(Name), Prefix = nameof(Code))]` on an account renders
-the row `{ Id: 7, Code: "1101", Name: "Cash" }` as `1101 - Cash`.
+**Example —** `[DisplayNameSource("Name", Prefix = nameof(Code))]` on an account renders
+the row `{ Id: 7, Code: "1101", Name1: "Cash" }` as `1101 - Cash`.
 
 ### 2.6 Multilingual groups, enums, JSON columns
 
-**Multilingual groups.** `[Multilingual]` on a string property `P` anchors the group `P`; the
-twins `P2` and `P3` are found by name and must exist as nullable strings sharing `P`'s
-`MaxLength` and unicode (startup error otherwise). A twin without an anchor is an ordinary column
-(`Address2` is never mistaken for a translation). The Queryex schema declares `P2`/`P3` only when
-the tenant's `MultilingualShape` admits them (§11.1); the wire omits absent twins.
+**Multilingual groups.** A group `P` has three numbered slots, `P1`, `P2` and `P3`, one column each, for
+the tenant's first, second and third language. `[Multilingual]` sits on `P1`, whose name less its `1`
+names the group; `P2` and `P3` are found by name and must exist as nullable strings sharing `P1`'s
+`MaxLength`, unicode and collation (startup error otherwise). Without the attribute, `Address1`,
+`Address2` and `Address3` are ordinary columns.
+
+- **`P` itself is a logical field**, read-only and without a column: "this text in the reader's
+  language". It resolves to the slot of the reader's content language, and to `P1` when that slot is null.
+  A numbered slot is read verbatim, with no fallback.
+- **The name `P` is reserved.** No property, navigation, child collection or extra of the type may take
+  it (§3.2).
+- **Blank is null.** Every write path stores a blank slot as null, so the fallback tests null alone.
+  `[PreserveWhitespace]` is refused on a slot for that reason.
+- **The wire** carries the slots (`name1`, `name2`, `name3`), omits those the tenant has no language for,
+  and never carries `P`, which a details or save body may not name (spec 0016).
+- **Where `P` may be read** follows from §11.1: the Queryex schema declares it beside the slots the
+  tenant's `MultilingualShape` admits. A permission criterion may not read it (spec 0014), so a change of
+  display language never changes access.
+
+**Example —** for a reader of the tenant's second language, `Name` over `{ Name1: "Cash", Name2: null }`
+is `Cash`, and `Name2` is null.
 
 **Enums.** A distribution writes `CenterType: CenterType` and nothing else: the conventions of
 §1.3 store every enum as `varchar(n)`, `n = max(8, longest member name)`, without an `IN`-list
@@ -464,8 +484,8 @@ by value, so its CLR type decides only which list type a key restriction binds t
 
 - **Inference.** Without a declaration the key is inferred over string properties backed by a
   single-column unique index in the EF model; uniqueness is read from the model, never assumed.
-  The order is: the `[Multilingual]` `Name` group, `Code`, required unique strings in declaration
-  order, nullable unique strings.
+  The order is: slot 1 of the `[Multilingual]` group `Name`, `Code`, required unique strings in
+  declaration order, nullable unique strings.
 - **Order and absence.** `EntityMetadata.NaturalKeys` is the ordered list (declared keys by
   `Order`, then inferred); `NaturalKey` is its first. With none, the surrogate id is the export row
   key, flagged `Surrogate` in spec 0019's manifest and refused across tenants.
@@ -538,7 +558,7 @@ public sealed record ReferenceMetadata(string Navigation, PropertyMetadata Forei
 
 public sealed record NaturalKeyMetadata(PropertyMetadata Property, bool IsDeclared, int Order);
 
-public sealed record MultilingualGroup(
+public sealed record MultilingualGroup(                 // Name: the group's, "Name"; Primary: its slot 1, "Name1"
     string Name, PropertyMetadata Primary, PropertyMetadata? Secondary, PropertyMetadata? Tertiary);
 
 public sealed record UniqueIndexMetadata(string IndexName, IReadOnlyList<PropertyMetadata> Properties);
@@ -575,11 +595,11 @@ public interface IDisplayNames                          // singleton; the server
 |---|---|
 | `Name` | The entity name: `<schema>.<CLR type name of the pack's default leaf>` (`core.User`, `gl.Center`); a distribution leaf (`MyCenter`) keeps the default's name. It is the Queryex entity name, the securable resource, the key of related-entity sets and the suffix of the `entity:<Name>` tag. |
 | `TableTypePhysicalName` | From `model.GetTableTypes()` (spec 0001): `<schema>.<Table>List_<hash8>`; the executor binds TVPs by this name only. |
-| `Properties` | Every mapped scalar CLR property in declaration order (bases first). Shadow columns (`Node`, period columns) are not properties; `Tree.NodeColumn` names the node. |
+| `Properties` | Every mapped scalar CLR property in declaration order (bases first), a group's slots among them. A group's logical field is no property: `MultilingualGroups` names it. Shadow columns (§3.2) are not properties; `Tree.NodeColumn` names the node. |
 | `References` | Every many-to-one foreign key on the entity (`[References]`, `[ParentKey]` and the audit, tree, job and blob conventions, §1.3), named by the CLR navigation when one exists, else by the FK column minus its `Id` suffix (`ParentId` → `Parent`, `CreatedById` → `CreatedBy`); the Queryex navigation names (§11.1). |
 | `DisplayName` | The leaf's display-name rule, with the source resolved per §2.5. `Group` is the source's `[Multilingual]` group when it anchors one; `Prefix` is the declared prefix. |
 | `SchemaFingerprint` | SHA-256 over the ordered tuples `(Name, Column, store type, IsNullable, Ownership)` of every `Editable`/`WriteOnce` property and, recursively, of every child collection's; hex, lower-case. Spec 0019 writes it into the manifest to detect a shape drift between export and import. |
-| `ResetServerOwned` | Restores every `ServerOwned` property to its value on a freshly constructed instance; the pipeline calls it on new rows before the emitter reads them. |
+| `ResetServerOwned` | Restores every `ServerOwned` property but the key to its value on a freshly constructed instance; the pipeline calls it on new rows before the emitter reads them. The key keeps its value, so a temporary id (`Id < 0`) survives until the allocator rewrites it (§7.3). |
 | `ResetDerived` | Restores every `Derived` property to its fresh-instance value; the pipeline calls it on every row, new and existing, before the preprocess hook, so a hook that sets nothing persists the default and never the client's value. |
 | `Get` | Accepts the leaf or any base in its chain (`Get(typeof(User))` returns `MyUser`'s metadata when the distribution registered one); two leaves sharing a base is a startup error. |
 | `StorageFingerprint` | The relational model's fingerprint of §4.3, bound as `@tm_schema` on every batch; identical in the web host and the migrator. |
@@ -613,10 +633,21 @@ start on any error). Rules:
 - **Trees.** A tree table has `UX_<Table>_Node`; `[Tree(MaxDepth)]` is between 2 and 32.
 - **Temporal.** `[Temporal]` is not on a TPT root or leaf; a temporal child belongs to a temporal
   root.
-- **Multilingual.** Twins exist, are nullable, share length and unicode.
-- **Display names.** A `[DisplayNameSource]` property names a `[Multilingual]` group anchor or a
+- **Multilingual.** Names compare ignoring case.
+  - `[Multilingual]` sits on a property whose name ends in `1`. What is left is the group's name, which is
+    neither empty nor ends in a digit: `Line11` would claim `Line12` and reserve `Line1`.
+  - Slots 2 and 3 exist, are nullable, and share slot 1's type, length, unicode and collation.
+  - No property, navigation, child collection or extra of the type takes the group's name.
+  - `[PreserveWhitespace]` is on no slot.
+  - No `[DefaultSelect]`, `[RelatedSelect]` or `[Cacheable]` select names the logical field; each names
+    the slots.
+- **Display names.** A `[DisplayNameSource]` names a `[Multilingual]` group or a
   string, integer or date scalar of the leaf; its `Prefix` names a string or integer scalar of the
   leaf. A `[RelatedSelect]` contains `Id`, the display-name columns and `Code` (§2.5).
+- **Shadow columns.** The model holds no shadow column but the platform's own: the period columns of a
+  temporal table, a tree's `Node`, and five machinery columns, `StateJson`, `LeaseToken` and
+  `ConfirmedKeys` of `core.Jobs` (spec 0020 §2.3) and `StorageKey` and `Sha256` of `core.Blobs` (spec
+  0017 §2.1). Any other fails the startup check `core.entity-metadata`.
 - **Uniqueness.** A declared `[NaturalKey]` or `[Unique]` sits on a mapped scalar that is neither a
   `[JsonColumn]` nor binary and is backed by a unique index; a referenced
   entity without any natural key is a warning.
@@ -654,7 +685,7 @@ public sealed class QueryRowSet
     public sealed class Builder(IReadOnlyList<QueryColumn> columns, IReadOnlyList<Type> fieldTypes, int capacity);   // created from the open reader's metadata before the first Read (§11.3); one AppendRow per row
 }
 
-public sealed record RowPage(QueryRowSet Rows, int? Count, QueryRowSet? Ancestors);   // Count: the capped count when CountCap was given; cap + 1 means more than the cap
+public sealed record RowPage(QueryRowSet Rows, int? Count, QueryRowSet? Ancestors, int? CountCap);   // Count: the capped count when CountCap was given; cap + 1 means more than the cap. CountCap: that cap; null exactly when Count is
 
 public sealed class RelatedEntities                     // typed sets restricted to each entity's related projection
 {
@@ -676,7 +707,7 @@ set's own metadata (§11.3). `Precision` is the decimal's precision for a `decim
 spec 0016's converter does not write it.
 
 `QueryRowSet` is the columnar buffer alone. `RowPage` is what `IDataBatch.Rows` returns (§5.2):
-the page's rows, the capped count when `RowQueryOptions.CountCap` was given, and the ancestor rows
+the page's rows, the capped count and its cap when `RowQueryOptions.CountCap` was given, and the ancestor rows
 when `RowQueryOptions.IncludeAncestors` was set (§11.3); spec 0016 §3.5 serialises the page.
 
 ## 4. Column vocabulary and schema conventions
@@ -725,7 +756,8 @@ START/END` (shadow, excluded from the UDTT), `PERIOD FOR SYSTEM_TIME`, `SYSTEM_V
 `(ValidTo, ValidFrom)` index only; never on TPT.
 
 **Child** (`ChildEntity<TKey>`): `<Parent>Id int NOT NULL`, `FK_<Table>_<Parent>Id →
-<ParentTable>(Id)` NO ACTION, `IX_<Table>_<Parent>Id (<Parent>Id) INCLUDE (Id)`; no audit columns.
+<ParentTable>(Id)` NO ACTION, `IX_<Table>_<Parent>Id (<Parent>Id) INCLUDE (Id)` unless a configuration
+declares an unfiltered index that leads with the parent key; no audit columns.
 
 **Tree** (`TreeEntity<TKey>`): `ParentId int NULL`, `FK_<Table>_ParentId → <Table>(Id)` NO ACTION,
 `IX_<Table>_ParentId`; `Node hierarchyid NOT NULL` shadow, `UX_<Table>_Node`, excluded from the
@@ -746,8 +778,8 @@ NULL`, `UX_<Table>_JobId (JobId) WHERE JobId IS NOT NULL`.
 **Uniqueness** (`[Unique]`, `[NaturalKey]`): one `UX_<Table>_<Col>` per declaration, filtered
 `WHERE <Col> IS NOT NULL` for a nullable column; on a child `UX_<Table>_<Parent>Id_<Col>`.
 
-**Enum**: `varchar(n)`. **Multilingual group `P`**: `P nvarchar(k) NOT NULL` (or `NULL` when the
-anchor is nullable), `P2`/`P3 nvarchar(k) NULL`. **JSON**: `nvarchar(max)`. **Blob reference**:
+**Enum**: `varchar(n)`. **Multilingual group `P`**: `P1 nvarchar(k) NOT NULL` (or `NULL` when the
+property is nullable), `P2`/`P3 nvarchar(k) NULL`; no column `P`. **JSON**: `nvarchar(max)`. **Blob reference**:
 `int NULL`, `FK_<Table>_<Column> → core.Blobs(Id)` NO ACTION, `UX_<Table>_<Column> (<Column>)`
 filtered `WHERE <Column> IS NOT NULL`, single-column on a child too (a blob has one owner row).
 
@@ -822,7 +854,8 @@ by column name like every entity row image. The one catalog type, spec 0011 §3.
 | `IdList` (exists) | `Id int PK` | every id-shaped restriction and capture |
 | `BigIdList`, `GuidList`, `StringList` (exist) | `Id bigint / uniqueidentifier / nvarchar(450) PK` | `KeySetRestriction` by key type; `@tm_tagNames` uses `StringList` |
 | `DateList` | `Id date PK` | `KeySetRestriction` for `DateOnly` keys |
-| `IdStampList` | `Id int PK`, `ModifiedAt datetimeoffset(7)` | `DeleteSpec.ByIds` with `ExpectedStamps` (§9.2) |
+| `IdStampList` | `Id int PK`, `ModifiedAt datetimeoffset(7)` | `DeleteSpec.ByIds` with `ExpectedStamps` on an `int`-keyed entity (§9.2) |
+| `BigIdStampList` | `Id bigint PK`, `ModifiedAt datetimeoffset(7)` | `DeleteSpec.ByIds` with `ExpectedStamps` on a `long`-keyed entity (§9.2) |
 | `VersionTagList` | `Name nvarchar(128) PK`, `Tag uniqueidentifier`, `Bumped bit` | spec 0013's tag guard (§5.5 step 4) |
 | `JobRequestList`, `JobOutcomeList`, `JobProgressList`, `JobLeaseList`, `ScheduleNextList` | per spec 0020 | job statements |
 | `NotificationRowList`, `NotificationSliceList`, `NotificationPreferenceList` | per spec 0021 | notification statements |
@@ -831,8 +864,9 @@ by column name like every entity row image. The one catalog type, spec 0011 §3.
 | `OutgoingEmailOutcomeList`, `EmailDeliveryEventList` | per spec 0022 | outbox settle and delivery update |
 | `TenantMembershipList` | per spec 0011 | catalog only |
 
-Entity UDTTs are derived per spec 0001 (`<schema>.<Table>List_<hash8>`). `DateList` and
-`IdStampList` are defined here; the others are defined by the specs that name them and registered
+Entity UDTTs are derived per spec 0001 (`<schema>.<Table>List_<hash8>`). `DateList`,
+`IdStampList` and `BigIdStampList` are defined here; the others are defined by the specs that name them
+and registered
 by `CoreFeature` through `FeatureContribution.TableType<T>()`.
 
 A string column of a standalone type or a table variable declares the collation of any explicitly
@@ -877,7 +911,14 @@ in the tenant zone, `UserId` (late-bound by the connect step) and `TimeZoneName`
 one for `TenantSettings.Shape`. `TimeZoneName` is `TenantSettings.SqlServerTimeZoneName` (spec
 0013): the Windows id `AT TIME ZONE` accepts, converted once per settings load from the tenant's
 IANA zone. `today()` and the `TimeZone` slot therefore bind the tenant zone; the display zone
-formats and never binds. Request and job scopes resolve the scoped `ITenantDatabase`, whose
+formats and never binds.
+
+A batch also reads the reader's content slot once, beside `Context`: the slot of the ambient
+`LocalizationScope` when one is open, else the request's (spec 0013 §7.5, §10.2), held to the slots the
+tenant's shape has. Every compile of the batch takes it as `QueryCompilationOptions.ContentSlot` (spec
+0010 §F.24), so one batch answers in one language. Work with no reader uses slot 1.
+
+Request and job scopes resolve the scoped `ITenantDatabase`, whose
 connection provider binds the scope's tenant (spec 0011 §3.5); nothing here uses `AsyncLocal`.
 
 - **A factory handle.** `OpenAsync` binds the handle to `tenantId`; its connection comes from
@@ -1020,9 +1061,9 @@ public sealed record RawResult(IReadOnlyList<QueryRowSet> ResultSets);
 | Member | Meaning |
 |---|---|
 | `Purpose` | Set at creation. `Read` and `Validate` batches run untransacted; `Persist` batches carry the transaction frame of §5.5; `Maintenance` batches (jobs, sweeps, the migrator) carry the schema guard and spec 0013's prelude alone — no connect prologue and no `@tm_Guard` wrapper — and use the longer command timeout (§6.1). Contributors consult it. |
-| `TransactionMode` | `Auto` (default): the text is wrapped in an in-text transaction when any statement declares a write. `None`: autocommit — for bookkeeping whose composer tolerates a partial re-run (lease renewal, sweeps, the job poll). `Explicit`: a `SqlTransaction` opened and committed from C# — the escape hatch for a decision that must be taken in C# before commit, costing two more round trips, never retried by the executor (§6.5) and never used by the platform's own paths. |
+| `TransactionMode` | `Auto` (default): the text is wrapped in an in-text transaction when any statement declares a write. `None`: autocommit — for bookkeeping whose composer tolerates a partial re-run (lease renewal, sweeps, the job poll). `Explicit`: a `SqlTransaction` that the executor opens and commits from C#. Its begin and commit are two more round trips, and are counted as such. No C# hook runs before the commit, the executor never retries it (§6.5), and the platform's own paths never use it. |
 | `Limits` | The `QueryexLimits` of every Queryex statement the batch compiles: `Query`, `Rows`, `Count`, `Assert` and the `ByQuery` specs. A caller that compiled a spec itself first sets the profile it used, so the batch's compile admits what its own admitted (§11.3). Spec 0015 sets `PipelineLimits`; spec 0033's run sets `ReportLimits`. |
-| `WrittenTables` | The union of every statement's declared writes: `Save`, `Update`, `Delete` derive theirs from metadata (children included); `Sql` declares through `SqlOptions.Writes`. Spec 0013's epilogue resolves tag bumps from it; the fixture tier audits it against change tracking. |
+| `WrittenTables` | The union of every statement's declared writes: `Save`, `Update`, `Delete` derive theirs from metadata (children included); `Sql` declares through `SqlOptions.Writes`. `Save` and `Delete` also declare every table that the `ON DELETE` action of a referencing key writes, read from the model's foreign keys: a `[Sibling]` table and §4.1's other cascade tables, and a table whose key is set to null (an `IJobEntity`'s `JobId`). Spec 0013's epilogue resolves tag bumps from it; the fixture tier audits it against change tracking. |
 | `CallerAuthority` | The authority of the current appender (spec 0015 §13.3): the stack-owned tables a caller statement may write. The caller and internal channels below the table use it. |
 | `Query` | Compiles the entity query for `TEntity` (every mapped leaf is a root; `TEntity` may be a base, resolved to its leaf through `IEntityMetadataProvider.Get`), appends it with its child and related queries, and materialises entities plus a `RelatedEntities` dictionary after execution (§11.5). |
 | `Rows` | Appends one compiled `QuerySpec`; `Skip`/`Take` are parameter slots; returns a `RowPage`: the columnar `QueryRowSet` with the capped count and the ancestor rows its options ask for (§3.3, §11.3). |
@@ -1032,7 +1073,7 @@ public sealed record RawResult(IReadOnlyList<QueryRowSet> ResultSets);
 | `Update` | One stamped `UPDATE` over the captured keys — `Ids` conjoined with `Filter`, or the query capped and count-verified exactly like delete-by-query (§9.1); assigned properties are editable or server-owned, never write-once or `[BlobReference]` (§9.1); tree tables append the recount. |
 | `Delete` | §9.2: children first, explicit statements, never cascades. Returns a `DeleteHandle`: the receipt, read after execution, `DeletedIds` (`@tb{b}_keys`) and every blob capture of §8.5 in `Captures`. |
 | `Assert` | `IF (SELECT COUNT(*) FROM (<body>) AS q) <> @tb{b}_p0 THROW @errorNumber, N'<code>', 1;` inside the transaction; `errorNumber` must be a platform number or in the distribution band (§6.3). |
-| `Sql` | Raw text; the holes of the `FormattableString` become scalar parameters (`@tb{b}_p{i}`), TVPs (`@tb{b}_t{i}` for a `list<TRow>` of a `[TableType]` row type), or identifiers (`SqlIdentifier`: an object name bracket-quoted, a `Tvp`/`DeclareIdTable` name as is); `TELLMA0003` requires `Writes` on any text containing DML, refuses `EXEC`/`sp_executesql` in distribution text except the allow-listed `sp_sequence_get_range` and `sp_getapplock`, and refuses `SET TRANSACTION ISOLATION LEVEL`; result sets are counted by `ResultSets`. |
+| `Sql` | Raw text; the holes of the `FormattableString` become scalar parameters (`@tb{b}_p{i}`), TVPs (`@tb{b}_t{i}` for a `list<TRow>` of a `[TableType]` row type), or identifiers (`SqlIdentifier`: an object name bracket-quoted, a `Tvp`/`DeclareIdTable` name as is); a column name is written `new SqlIdentifier(nameof(…))`; `TELLMA0003` requires `Writes` on any text that writes a table, refuses `EXEC`/`sp_executesql` in distribution text except the allow-listed `sp_sequence_get_range` and `sp_getapplock`, and leaves transactions and session settings to the executor (§12.3); result sets are counted by `ResultSets`. |
 | `SqlOptions.UserIds` | Names a batch-local table or `IdList` TVP holding the user ids a raw statement affects; required (startup gate and `TELLMA0003`) when `Writes` touches a table that carries a user-level tag rule (spec 0013's `UserVersionTagRule`), because the epilogue cannot derive affected users from raw text. `ForCaller(writes)` is the self-service sugar. |
 | `Tvp` | Binds a standalone or table-derived type through `TableTypeBinder` (§6.2) and returns its parameter name for use in a later `Sql` or as a `KeySetRestriction.TableSource`. |
 | `DeclareIdTable` | Declares `@tb{b}_ids TABLE ([Id] int PRIMARY KEY)` for later statements to fill and read. |
@@ -1055,11 +1096,33 @@ write.
   `IStackRegistry.OwnerOf` maps to a stack outside the set is refused at append. The
   `InvalidOperationException` names the table, its owner and the enlistment remedy. A table no
   stack owns always passes.
+- **What it checks.** The check covers the tables the statement's own text writes. A table that only a
+  key's `ON DELETE` action reaches is declared in `WrittenTables`, but needs no authority.
 - **The internal channel.** The platform's own composers append through an internal channel of
   `Tellma.Core`'s batch implementation that the check does not cover: the emitter, the access
   guards, the blob effect, the assignment statements (spec 0028), the job statements
   (`JobStatements`, spec 0020 §1.4), the tree statements (`TreeStatements`, §10), and the
   notification, progress and outbox statements.
+
+**Internal seams.** Two more things only `Tellma.Core`'s own composers can reach, through internal
+interfaces of the batch; `IDataBatch` has a member for neither.
+
+- **The key table of a read.** The name of the table that a `Query` or `Rows` captured its keys in (§5.4)
+  is asked for by the read's handle (`KeysOf`). Batch-local names are not a public contract; a statement
+  hands out only those of its own handle (`SaveHandle`, `DeleteHandle`).
+- **A commit only the probe proved.** When the commit probe (§6.5) proves a commit whose response was
+  lost, the batch's results never arrive, so its `OnCommitted` callbacks do not run. A composer that can
+  announce something without them registers it with `IBatchProvenCommit.OnCommitProven(callback)`. The
+  callback is composed before execution and reads neither the batch's results nor its outcome.
+  - The executor never runs these callbacks. The batch's owner does, with `RunProvenCommitCallbacks`,
+    after it caught `DataAccessAmbiguousException` with the verdict `Committed`, and outside any
+    transaction.
+  - They run once, in registration order, and a failing one never stops the rest. An unknown verdict runs
+    none.
+
+**The recompile hint.** A compiled query whose `Recompile` is set (spec 0010 §F.3) needs `OPTION
+(RECOMPILE)`. The composer of the statement that embeds its body writes the hint into that statement's one
+`OPTION` clause, merged with any hint of its own.
 
 ### 5.3 Contributors and stages
 
@@ -1112,14 +1175,19 @@ writes or sets `SqlOptions.Idempotent`; every other `Sql` statement is appended 
 effects that append the same counter increment both run. A select that is a subset of another is not
 merged.
 
+Two reads are one only within a **write epoch**. Appending a statement that declares a write ends the
+epoch, so a read after it runs again and sees what it wrote. A statement that names a batch table others
+may fill (`DeclareIdTable`, a capture) never collapses into another.
+
 ### 5.5 The persist frame
 
 For a `Persist` batch on a caller's behalf the executor emits, in this order:
 
-1. `SET NOCOUNT ON;`, the schema guard of §4.3 (`@tm_schema`), and the contributors' prologue
+1. `SET NOCOUNT ON; SET XACT_ABORT ON;`, which open every batch whatever its purpose, then the schema
+   guard of §4.3 (`@tm_schema`), and the contributors' prologue
    statements (spec 0014's connect prologue, `@tm_` names, autocommit).
 2. `IF @tm_Guard = 1 BEGIN`.
-3. `SET XACT_ABORT ON; BEGIN TRAN;`, then spec 0014's application lock when
+3. `BEGIN TRAN;`, then spec 0014's application lock when
    `IAccessGuards.ContributeLock` marked the batch (spec 0014 §8.3), so a security write takes it
    before any tag-row lock.
 4. The version-tag guard of spec 0013 §2.5, emitted by the executor from
@@ -1278,7 +1346,7 @@ public static class TellmaSqlErrors                     // THROW numbers, severi
 | `50413` | delete-by-query and update-by-query above `Cap` (§9.1, §9.2) | `Delete.CapExceeded`, `Update.CapExceeded` | `BatchAssertionFailedException(50413, …)` → `LimitExceededException` |
 | `50422` | invariants: `Tree.Cycle` (§10.2), `Access.*` (spec 0014), `Assignments.AssigneeInvalid` (spec 0028), `Blob.NotAttachable` and `Blob.StagingQuotaExceeded` (spec 0017), `Job.LeaseLost`, `Schedule.TickLeaseLost` (spec 0020), `VersionTag.Missing` (spec 0013) | the validation code | `TreeCycleException` when the code is `Tree.Cycle`; otherwise `BatchAssertionFailedException(50422, code)` → `ValidationException` with the code, except `Blob.StagingQuotaExceeded`, which spec 0017's `BlobService` translates to `BlobRejectedException`, and `VersionTag.Missing`, a deployment defect the executor raises as `InvalidOperationException` (500) |
 | `50428` | delete-by-query and update-by-query count verification (§9.1, §9.2) | `Delete.CountMismatch`, `Update.CountMismatch` | `BatchAssertionFailedException(50428, …)` → `CountMismatchException` |
-| `50501` | the schema guard (§4.3) | `SchemaBehind` | `BatchAssertionFailedException(50501, "SchemaBehind")` → spec 0011's `TenantUnavailableException` (`tenant-schema-behind`, 503, `Retry-After: 30`) |
+| `50501` | the schema guard (§4.3) | `SchemaBehind` | the executor itself throws spec 0011's `TenantUnavailableException` (`tenant-schema-behind`, 503, `Retry-After: 30`) |
 | `50503` | spec 0014's application lock: a timeout (`Access.LockTimeout`) or a deadlock victim (`Access.LockDeadlock`) | the code | a reported transient failure: retried (§6.5), then `DataAccessRetryExhaustedException` → `DependencyUnavailableException` |
 | `50600–50699` | distribution and pack guards through `Assert`/`Sql` | the validation code | `BatchAssertionFailedException(number, code)` → `ValidationException` with the message as the code |
 
@@ -1295,8 +1363,10 @@ executor rejects an unknown `50xxx` as an `InvalidOperationException`.
 | 547 | `ForeignKeyViolationException(ConstraintName)`; the pipeline maps `FK_<Table>_<Column>` to `Fk.NotFound` on save and `Fk.InUse` on delete |
 | 530 | `TreeDepthExceededException(EntityType)` → `ValidationException(Tree.TooDeep)` |
 | 8134 (divide by zero), 8115 (arithmetic overflow) | `ArithmeticFailureException(Reason)`, `Reason` = `divide-by-zero` or `overflow`; final. Spec 0015 §14.2 answers it as `422 Query.ArithmeticFailed` in an operation whose request carries Queryex text; the report engine answers `422 Report.MeasureFailed` or a 500 by who can fix the report (spec 0033 §8.11); every other caller surfaces it as 500 |
-| 1205, 1222, 4060, 10928, 10929, 40197, 40501, 40613, 49918–49920, `THROW 50503` | reported transient (§6.5) |
+| 1205, 1222, 4060, 10928, 10929, 40197, 40501, 40613, 49918–49920, `THROW 50503` | reported transient (§6.5), whatever the severity: these numbers are matched before severity 20 and above is read as a lost connection |
 | 233, 64, −2, 10053, 10054, any failure after the command was sent with no server response | ambiguous (§6.5) |
+| a server error numbered outside both bands of §6.3 in an `Auto` batch that declares a write, such as a `RAISERROR` at severity 11 to 18, which `XACT_ABORT` does not abort on | a defect that may have committed (§6.5) |
+| a failure of the client while it sends, with the connection still open, such as a TVP value that will not convert | unsent: it surfaces, with no probe and no re-run |
 | every other number | final; surfaces as `SqlException` wrapped in `DataAccessException` (internal base) → 500 |
 
 Internal data-layer exceptions (`Tellma.Core.Data`, never mapped by the web layer, translated by
@@ -1304,7 +1374,7 @@ spec 0015's pipeline): `DataAccessException` (base),
 `UniqueConstraintViolationException(IndexName)`, `ForeignKeyViolationException(ConstraintName)`,
 `TreeCycleException(EntityType)`, `TreeDepthExceededException(EntityType)`, `RowSecurityException`,
 `ConcurrencyConflictException(Conflicts)` — one `ConflictRow(Id, IsMissing, ModifiedAt,
-ModifiedById, Name, Name2, Name3)` per row of the guard's result set —
+ModifiedById, Name1, Name2, Name3)` per row of the guard's result set —
 `BatchAssertionFailedException(Number, Code)`, `ArithmeticFailureException(Reason)`,
 `DataAccessRetryExhaustedException(Inner, Attempts)`, `DataAccessAmbiguousException(Inner,
 Verdict)`. Every exception one statement raises — the eight from
@@ -1322,24 +1392,35 @@ Retry is the executor's job: SqlClient's own retry logic is inert inside a trans
   `XACT_ABORT ON` the transaction is rolled back): the whole round trip is re-run, regardless of
   idempotence, up to `RetryAttempts` times with the jittered delays of §6.1; TVPs re-enumerate;
   the prologue re-runs with the same premises. Exhaustion → `DataAccessRetryExhaustedException`.
+- **A read that timed out.** A `Read` or `Validate` batch whose command hit its timeout is re-run once, not
+  `RetryAttempts` times: a query that outran its timeout under load is likely to again, and each try holds
+  the caller for the whole timeout.
 - **Ambiguous failure** (the connection dropped; whether `COMMIT` ran is unknown): re-run only
   when every statement is `Idempotent` (`Query`, `Rows`, `Count`, `FromCache` and `Assert` are
   idempotent by construction; `Save`, `Update`, `Delete` are not; `Sql` declares). Otherwise, for
   a `Persist` batch that inserted rows, the **commit probe**: one autocommit round trip
-  `SELECT COUNT(*) FROM <root table> WITH (READCOMMITTEDLOCK) WHERE [Id] IN (SELECT [Id] FROM
-  @tb0_t0)` over the inserted root ids of the first root table. The hint makes the probe wait for
+  `SELECT COUNT(*) FROM <root table> WITH (READCOMMITTEDLOCK, FORCESEEK) WHERE [Id] IN (SELECT [Id] FROM
+  @tb0_t0)` over the inserted root ids of the first root table. The lock hint makes the probe wait for
   a first attempt the server is still running: its insert holds exclusive locks on those keys
-  until it commits or rolls back, which read-committed snapshot would read past. All present →
+  until it commits or rolls back, which read-committed snapshot would read past. The seek hint keeps it
+  waiting on those keys alone, where a scan would wait on every row another save holds. All present →
   `Verdict = Committed`: the write succeeded and the results are lost, surfaced as
   `DataAccessAmbiguousException(Committed)`, which spec 0015's pipeline answers by re-issuing the
   read-back on a `Read` batch and running its post-commit effects. None present → `NotCommitted`:
   the round trip is re-run (nothing partial exists under one transaction). If that re-run fails
-  with 2627 on `PK_<Table>` of an allocator-served table, the first attempt reached its insert
-  after the probe and committed, so the verdict is `Committed`
-  (`DataAccessAmbiguousException(Committed)`). No inserted rows to probe (an update-only batch) →
+  finally, whatever the error, the batch probes again before the error reaches the caller, because the
+  first attempt may have reached its insert after the probe and committed. The re-run then fails with 2627
+  on `PK_<Table>`, but as well with a stale version tag or a false conflict. A second `Committed` surfaces
+  as `DataAccessAmbiguousException(Committed)`; a second `NotCommitted` lets the error through. No inserted
+  rows to probe (an update-only batch) →
   `Unknown` → `DataAccessAmbiguousException(Unknown)` → spec 0015's
   `DependencyUnavailableException` with a reload instruction. Metered `tellma.data.commit.probes` by
   `outcome`.
+- **The probe's own failures.** The probe re-runs after a reported or a lost-connection failure of its
+  own, within the batch's delays and attempts, and after a timeout of its own at most once.
+- **A defect that may have committed** (§6.4) is never re-run. With inserted rows the probe decides:
+  `Committed` surfaces as `DataAccessAmbiguousException(Committed)`, and `NotCommitted` as the translated
+  error. Without them it is `DataAccessAmbiguousException(Unknown)`.
 - **`TransactionMode.None`** batches follow the reported-transient rule of the first bullet — the
   whole round trip is re-run even though statements that autocommitted before the failure then run
   twice, so a `None` batch's composer must tolerate that (spec 0020 §6.8) — and are re-run after an
@@ -1360,7 +1441,7 @@ Retry is the executor's job: SqlClient's own retry logic is inert inside a trans
 public interface IIdAllocator                           // singleton
 {
     IdReservation Reserve(IDataBatch batch, Type entityType, IReadOnlyList<object> rows);
-    Task<IReadOnlyList<object>> TakeAsync(Type entityType, int count);
+    Task<IReadOnlyList<object>> TakeAsync(ITenantDatabase database, Type entityType, int count);   // database: a singleton has no ambient tenant
 }
 
 public sealed class IdReservation : IDisposable         // disposable hold
@@ -1373,7 +1454,9 @@ public sealed class IdReservation : IDisposable         // disposable hold
 
 ### 7.2 Reservation
 
-The allocator keeps a buffer of contiguous ranges per `(TenantId, sequence)`. `Reserve` computes
+The allocator keeps a buffer of contiguous ranges per sequence of a tenant's database: the key is the
+tenant, the server, the database and the sequence. So after a relocation or a cut-over (spec 0011 §3.4)
+no save takes ids that another database issued. `Reserve` computes
 the exact deficit per table (rows with `Id <= 0`, roots and supplied children, recursively), takes
 what the buffer holds — those ranges leave the buffer at `Reserve` time, so concurrent saves on one
 instance never double-count — and, for every sequence still short, appends one statement to the
@@ -1390,8 +1473,10 @@ SELECT CAST(@tb1_first AS int) AS [First], CAST(@tb1_last AS int) AS [Last],
 
 `sp_sequence_get_range` needs only `UPDATE` on the sequence (granted to `tellma_app` by spec 0011)
 and generates values outside the transaction. Every batch the executor runs may additionally carry a
-refill statement for any sequence whose table is in the batch's `WrittenTables` and whose buffer is
-below `IdBufferLowWater`, so id allocation adds no round trip to a create. The buffer is not capped:
+refill statement for any sequence whose table is in the batch's `WrittenTables` and whose buffer a
+reservation has already used and is
+below `IdBufferLowWater`, so id allocation adds no round trip to a create, and a table this process never
+creates rows in reserves nothing. The buffer is not capped:
 a returned range re-enters in full, because a range that returns was never observed outside the
 process and dropping it would only widen the gap; `IdBufferLowWater` sizes refills and nothing else,
 so the buffer holds at most the largest reservation ever returned.
@@ -1447,8 +1532,9 @@ rows (ids assigned), `@tb{b}_t{i+1}` existing rows — plus, per child collectio
 the parents whose collection was supplied. Scalars: `@tb{b}_p0` override flag (`bit`; 1 for
 `Override`), `@tb{b}_p1` the current user id. Three batch-local id sets per root table, with fixed
 meanings: `@tb{b}_new` (every inserted root id), `@tb{b}_saved` (every root id in the payload, new
-and existing — the set the row-level post-check runs over), `@tb{b}_touched` (parents of
-synchronised children, with the collection and the operation). Exact text for a root with one
+and existing — the set the row-level post-check runs over), `@tb{b}_touched` (the roots of
+every written child or grandchild row, with the root's collection it lies under and the operation).
+Exact text for a root with one
 child collection (`core.Users` with `core.RoleMemberships`), ordinal 3:
 
 ```sql
@@ -1467,7 +1553,7 @@ LEFT JOIN [core].[Users] AS t WITH (UPDLOCK, ROWLOCK) ON t.[Id] = s.[Id]
 WHERE t.[Id] IS NULL OR (@tb3_p0 = 0 AND t.[ModifiedAt] <> s.[ModifiedAt]);
 IF EXISTS (SELECT 1 FROM @tb3_conflicts)
 BEGIN
-    SELECT c.[Id], c.[Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name], u.[Name2], u.[Name3]   -- result set: the conflict rows, read before the THROW surfaces
+    SELECT c.[Id], c.[Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name1], u.[Name2], u.[Name3]   -- result set: the conflict rows, read before the THROW surfaces
     FROM @tb3_conflicts AS c
     LEFT JOIN [core].[Users] AS t ON t.[Id] = c.[Id]
     LEFT JOIN [core].[Users] AS u ON u.[Id] = t.[ModifiedById];
@@ -1479,10 +1565,10 @@ BEGIN
 END;
 
 -- 2. Insert new roots; audit columns stamped here; other server-owned columns come from the reset in-memory row; write-once columns come from the payload; IsActive is written as 1.
-INSERT INTO [core].[Users] ([Id], [Subject], [Email], [Name], [Name2], [Name3], [IsActive],
+INSERT INTO [core].[Users] ([Id], [Subject], [Email], [Name1], [Name2], [Name3], [IsActive],
     [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
 OUTPUT inserted.[Id] INTO @tb3_new ([Id])
-SELECT s.[Id], s.[Subject], s.[Email], s.[Name], s.[Name2], s.[Name3], s.[IsActive],
+SELECT s.[Id], s.[Subject], s.[Email], s.[Name1], s.[Name2], s.[Name3], s.[IsActive],
     @tb3_now, @tb3_p1, @tb3_now, @tb3_p1
 FROM @tb3_t0 AS s;
 
@@ -1495,7 +1581,7 @@ WHERE c.[UserId] IN (SELECT [Id] FROM @tb3_t2)
 UPDATE c SET c.[RoleId] = s.[RoleId], c.[Notes] = s.[Notes]
 OUTPUT inserted.[UserId], 0, 'U' INTO @tb3_touched ([Id], [Collection], [Op])
 FROM [core].[RoleMemberships] AS c JOIN @tb3_t4 AS s ON s.[Id] = c.[Id]
-WHERE c.[UserId] IN (SELECT [Id] FROM @tb3_t2)
+WHERE c.[UserId] IN (SELECT [Id] FROM @tb3_t2) AND c.[UserId] = s.[UserId]      -- never re-parents
   AND EXISTS (SELECT s.[RoleId], s.[Notes] COLLATE Latin1_General_100_BIN2
               EXCEPT SELECT c.[RoleId], c.[Notes] COLLATE Latin1_General_100_BIN2);
 INSERT INTO [core].[RoleMemberships] ([Id], [UserId], [RoleId], [Notes])
@@ -1503,13 +1589,13 @@ OUTPUT inserted.[UserId], 0, 'I' INTO @tb3_touched ([Id], [Collection], [Op])
 SELECT s.[Id], s.[UserId], s.[RoleId], s.[Notes] FROM @tb3_t3 AS s;
 
 -- 4. Update existing roots last: editable and derived columns only; changed or touched rows only; stamp.
-UPDATE t SET t.[Name] = s.[Name], t.[Name2] = s.[Name2], t.[Name3] = s.[Name3],
+UPDATE t SET t.[Name1] = s.[Name1], t.[Name2] = s.[Name2], t.[Name3] = s.[Name3],
     t.[ModifiedAt] = @tb3_now, t.[ModifiedById] = @tb3_p1
 OUTPUT inserted.[Id]                                                          -- result set: stamped ids
 FROM [core].[Users] AS t JOIN @tb3_t1 AS s ON s.[Id] = t.[Id]
-WHERE EXISTS (SELECT s.[Name] COLLATE Latin1_General_100_BIN2, s.[Name2] COLLATE Latin1_General_100_BIN2,
+WHERE EXISTS (SELECT s.[Name1] COLLATE Latin1_General_100_BIN2, s.[Name2] COLLATE Latin1_General_100_BIN2,
                      s.[Name3] COLLATE Latin1_General_100_BIN2
-              EXCEPT SELECT t.[Name] COLLATE Latin1_General_100_BIN2, t.[Name2] COLLATE Latin1_General_100_BIN2,
+              EXCEPT SELECT t.[Name1] COLLATE Latin1_General_100_BIN2, t.[Name2] COLLATE Latin1_General_100_BIN2,
                      t.[Name3] COLLATE Latin1_General_100_BIN2)
    OR t.[Id] IN (SELECT [Id] FROM @tb3_touched);
 
@@ -1554,11 +1640,12 @@ columns, stamped roots receive `ModifiedAt`/`ModifiedById`.
 - **The stamp is server time**, `SYSUTCDATETIME()` once per batch: instances skew, one database
   clock per tenant does not.
 - **Children are scoped to their parents.** A child row whose parent is not in the parents TVP is
-  neither deleted, updated nor re-parented; `[]` deletes every child of the supplied parents; a
+  neither deleted, updated nor re-parented, and a payload row that names another parent than the stored
+  one matches no row; `[]` deletes every child of the supplied parents; a
   `null` collection binds an empty parents TVP and touches nothing.
 - **The conflict rows** are a result set the guard selects before its `THROW`: `Id`, `Reason` (`'C'`
   a stamp mismatch, `'M'` missing), the stored `ModifiedAt` and `ModifiedById`, and the modifier's
-  `Name`, `Name2` and `Name3`; the executor reads it before the exception surfaces and raises
+  `Name1`, `Name2` and `Name3`; the executor reads it before the exception surfaces and raises
   `ConcurrencyConflictException(Conflicts)` over it, so the pipeline needs no second read. The
   `THROW` message is JSON for logs — `count`, then the `conflicts` and `missing` id lists — and fits
   `THROW`'s `nvarchar(2048)` message: the emitter caps each list at
@@ -1581,11 +1668,25 @@ columns, stamped roots receive `ModifiedAt`/`ModifiedById`.
 ### 8.3 Nested children
 
 A grandchild collection repeats step 3 under its parent's synchronise block: its parents TVP is
-the `IdList` of the child rows whose grandchild collection was supplied, its new and existing TVPs
-are the grandchild's UDTT, and its `OUTPUT` marks the *child* touched (which in turn marks the
-root touched through the child's `UPDATE` where a column changed, or directly through the touched
-set). Child collections are processed in metadata order; `[Collection]` is the position of the
-collection in `EntityMetadata.Children` of its owner.
+the `IdList` of the child rows whose grandchild collection was supplied, and its new and existing TVPs
+are the grandchild's UDTT. Child collections are processed in metadata order; `[Collection]` is the
+position in the root's `EntityMetadata.Children` of the collection the row lies under, at any depth.
+
+**A grandchild touches its root.** `@tb{b}_touched` holds root ids only. So a grandchild statement
+outputs into a capture table (§8.4), and the root of each captured row is found through the payload's
+own rows of the levels between, new and existing. The child between them is neither touched nor written.
+The insert of new `fixture.WidgetPartNotes`, ordinal 6 (new parts `@tb6_t3`, existing parts `@tb6_t4`, new
+notes `@tb6_t6`); the `UPDATE` and the `DELETE` of notes follow the same shape:
+
+```sql
+DECLARE @tb6_cap2 TABLE ([Id] int NOT NULL, [ParentId] int NULL, [Op] char(1) NOT NULL);
+INSERT INTO [fixture].[WidgetPartNotes] ([Id], [WidgetPartId], [Text])
+OUTPUT inserted.[Id], inserted.[WidgetPartId], 'I' INTO @tb6_cap2 ([Id], [ParentId], [Op])
+SELECT s.[Id], s.[WidgetPartId], s.[Text] FROM @tb6_t6 AS s;
+INSERT INTO @tb6_touched ([Id], [Collection], [Op])
+SELECT a1.[WidgetId], 0, x.[Op] FROM @tb6_cap2 AS x
+JOIN (SELECT [Id], [WidgetId] FROM @tb6_t3 UNION ALL SELECT [Id], [WidgetId] FROM @tb6_t4) AS a1 ON a1.[Id] = x.[ParentId];
+```
 
 A child row the synchronise `DELETE` removes takes its descendants with it, exactly as the root
 delete of §9.2 takes its children. When the collection's entity owns collections of its own, step 3
@@ -1614,7 +1715,8 @@ FROM [fixture].[WidgetParts] AS c WHERE c.[Id] IN (SELECT [Id] FROM @tb6_gone0);
 
 SQL Server allows one `OUTPUT … INTO` and one plain `OUTPUT` per statement, so every DML statement
 feeds at most one batch-local table directly. A statement that must feed two sets — a
-`[BlobReference]` capture beside `@tb{b}_new` or `@tb{b}_touched` — outputs into a per-statement
+`[BlobReference]` capture beside `@tb{b}_new` or `@tb{b}_touched` — or whose rows must first be mapped to
+their root (§8.3) outputs into a per-statement
 capture table `@tb{b}_cap{n} ([Id] int NOT NULL, [ParentId] int NULL, [Op] char(1) NOT NULL,
 [Old_<Column>] int NULL, [New_<Column>] int NULL, …)` carrying every captured column, and the sets
 are filled from it by `INSERT … SELECT` immediately after the statement.
@@ -1632,6 +1734,10 @@ when the statement feeds nothing else, through `@tb{b}_cap{n}` otherwise:
 | `INSERT` | `inserted.[Id], NULL, inserted.[<Column>]` |
 | `UPDATE` | `inserted.[Id], deleted.[<Column>], inserted.[<Column>]` |
 | `DELETE` (child synchronise, delete by ids, by query, with descendants) | `deleted.[Id], deleted.[<Column>], NULL` |
+
+**A sibling that holds blobs.** A cascade captures nothing. So a delete removes a `[Sibling]` row (§4.2)
+explicitly, before its owner and through the capture table, when the sibling's table has a
+`[BlobReference]` column. Every other sibling leaves by its key's cascade.
 
 The column joins the `UPDATE`'s `EXCEPT` list like any editable column. The handle lists every
 capture in `Captures` (§5.2) as a `ColumnCapture` carrying its table, its column and the declared
@@ -1670,19 +1776,21 @@ the caller's count and the update fails the whole statement. Assigned properties
 or `ServerOwned` — `IsActive` of an `IActivatable` is the server-owned column the
 activate/deactivate actions write, and this statement is the only caller-channel path that writes it
 — and a `WriteOnce` or `[BlobReference]` assignment is a compose-time `ArgumentException`: a blob
-column changes only through the emitter, which captures it (§8.5). Rows whose values are already the
+column changes only through the emitter, which captures it (§8.5). So is an assignment to an audit column
+or to a tree's `ParentId`, `SubtreeCount` or `ActiveSubtreeCount`: re-parenting changes paths, which only
+a save recomputes, and the counts are the data layer's own. Rows whose values are already the
 assigned ones are skipped, so a repeated activate writes no history row and moves no stamp.
 `Stamp = false` omits the two stamp columns and is permitted only for platform bookkeeping: on a
 table without audit columns, or on an audited row as one of §2.1's documented exceptions. The
 receipt's `UpdatedIds` are the `OUTPUT` rows; a requested id absent from them was missing, invisible
 or already in the target state, which the pipeline distinguishes from the keys table when it needs
 to. `AllOrNothing = true` (spec 0015's built-in `activate`/`deactivate`) applies the delete-by-ids
-rule of §9.2 ahead of the `UPDATE`: the ids of `@tb5_t0` with no row readable under `ReadFilter` are
-selected as a result set and `THROW 50404, N'Entity.NotFound', 1` follows when any exist — a hidden
-id counts as missing; then `THROW 50403, N'RowSecurity', 1` follows when the count of `@tb5_keys`
+rule of §9.2 ahead of the `UPDATE`: a statement of its own selects the ids of `@tb5_t0` with no row
+readable under `ReadFilter` as a result set, and `IF @@ROWCOUNT > 0 THROW 50404, N'Entity.NotFound', 1`
+follows — a hidden id counts as missing; then `THROW 50403, N'RowSecurity', 1` follows when the count of `@tb5_keys`
 differs from the count of `@tb5_t0` — every id must be readable and pass `Filter`, and the `UPDATE`
-then covers every id not already in the target state. Tree tables append §10.3's recount over
-`@tb5_keys` after the `UPDATE`.
+then covers every id not already in the target state. An activatable tree appends §10.3's recount over
+`@tb5_keys` after the `UPDATE`, only when `IsActive` is among the assigned properties.
 
 ### 9.2 Delete
 
@@ -1692,19 +1800,20 @@ Ordinal 4, `gl.Centers`:
 
 ```sql
 DECLARE @tb4_keys TABLE ([Id] int PRIMARY KEY);
--- ByIds (@tb4_t0 : IdList, or IdStampList when ExpectedStamps was given): 404 under ReadFilter before 403 under Filter, both in SQL, all-or-nothing; the ids absent or hidden are a declared result set (empty when none) so the 50404 names them.
+-- ByIds (@tb4_t0 : IdList, or IdStampList when ExpectedStamps was given; BigIdList and BigIdStampList for a long key): 404 under ReadFilter before 403 under Filter, both in SQL, all-or-nothing; the ids absent or hidden are a declared result set (empty when none) so the 50404 names them.
 INSERT INTO @tb4_keys ([Id]) SELECT t.[Id] FROM [gl].[Centers] AS t WITH (UPDLOCK, ROWLOCK) JOIN @tb4_t0 AS s ON s.[Id] = t.[Id]
     WHERE t.[Id] IN (SELECT [Id] FROM (<compiled: Root, Select = "Id", Restrictions = [KeySetRestriction("Id", "@tb4_t0")], ReadFilter>) AS q);   -- the WHERE is omitted when ReadFilter is null
 SELECT s.[Id] FROM @tb4_t0 AS s WHERE s.[Id] NOT IN (SELECT [Id] FROM @tb4_keys);   -- result set: the missing ids, absent and hidden alike
-IF (SELECT COUNT(*) FROM @tb4_keys) <> (SELECT COUNT(*) FROM @tb4_t0) THROW 50404, N'Entity.NotFound', 1;
-IF (SELECT COUNT(*) FROM (<compiled: Root, Select = "Id", Restrictions = [KeySetRestriction("Id", "@tb4_keys")], Filter>) AS q) <> (SELECT COUNT(*) FROM @tb4_keys)
-    THROW 50403, N'RowSecurity', 1;
--- ByIds with stamps only (IdStampList carries ModifiedAt; a NULL stamp is Concurrency.StampRequired in C# before the batch):
+IF @@ROWCOUNT > 0 THROW 50404, N'Entity.NotFound', 1;
+DECLARE @tb4_count int;
+SELECT @tb4_count = COUNT(*) FROM (<compiled: Root, Select = "Id", Restrictions = [KeySetRestriction("Id", "@tb4_keys")], Filter>) AS q;
+IF @tb4_count <> (SELECT COUNT(*) FROM @tb4_keys) THROW 50403, N'RowSecurity', 1;
+-- ByIds with stamps only (the stamp list carries ModifiedAt; a NULL stamp is Concurrency.StampRequired in C# before the batch):
 DECLARE @tb4_conflicts TABLE ([Id] int PRIMARY KEY);
 INSERT INTO @tb4_conflicts ([Id]) SELECT t.[Id] FROM [gl].[Centers] AS t JOIN @tb4_t0 AS s ON s.[Id] = t.[Id] WHERE t.[ModifiedAt] <> s.[ModifiedAt];
 IF EXISTS (SELECT 1 FROM @tb4_conflicts)
 BEGIN  -- the conflict result set and @tb4_msg exactly as in §8.1 step 1 (all 'C'; 'M' is impossible after the 50404 check)
-    SELECT c.[Id], 'C' AS [Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name], u.[Name2], u.[Name3]   -- result set: the conflict rows
+    SELECT c.[Id], 'C' AS [Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name1], u.[Name2], u.[Name3]   -- result set: the conflict rows
     FROM @tb4_conflicts AS c JOIN [gl].[Centers] AS t ON t.[Id] = c.[Id] LEFT JOIN [core].[Users] AS u ON u.[Id] = t.[ModifiedById];
     THROW 50409, @tb4_msg, 1;
 END;
@@ -1714,13 +1823,14 @@ IF (SELECT COUNT(*) FROM @tb4_keys) > @tb4_p0 THROW 50413, N'Delete.CapExceeded'
 IF (SELECT COUNT(*) FROM @tb4_keys) <> @tb4_p1 THROW 50428, N'Delete.CountMismatch', 1;
 -- WithDescendants: the ByIds check over @tb4_t0 under ReadFilter (missing-ids result set, then 50404), then the closure by node, asserted visible under Filter:
 SELECT s.[Id] FROM @tb4_t0 AS s WHERE s.[Id] NOT IN (SELECT [Id] FROM (<compiled: Root, Select = "Id", Restrictions = [KeySetRestriction("Id", "@tb4_t0")], ReadFilter>) AS q);   -- result set: the missing ids, absent and hidden alike
-IF EXISTS (SELECT 1 FROM @tb4_t0 AS s WHERE s.[Id] NOT IN (SELECT [Id] FROM (<compiled: Root, Select = "Id", Restrictions = [KeySetRestriction("Id", "@tb4_t0")], ReadFilter>) AS q)) THROW 50404, N'Entity.NotFound', 1;
+IF @@ROWCOUNT > 0 THROW 50404, N'Entity.NotFound', 1;
 INSERT INTO @tb4_keys ([Id])
 SELECT d.[Id] FROM [gl].[Centers] AS d
 WHERE EXISTS (SELECT 1 FROM [gl].[Centers] AS a JOIN @tb4_t0 AS s ON s.[Id] = a.[Id]
               WHERE d.[Node].IsDescendantOf(a.[Node]) = 1);
-IF (SELECT COUNT(*) FROM (<compiled: Root, Select = "Id", Restrictions = [KeySetRestriction("Id", "@tb4_keys")], Filter>) AS q) <> (SELECT COUNT(*) FROM @tb4_keys)
-    THROW 50403, N'RowSecurity', 1;
+DECLARE @tb4_count int;
+SELECT @tb4_count = COUNT(*) FROM (<compiled: Root, Select = "Id", Restrictions = [KeySetRestriction("Id", "@tb4_keys")], Filter>) AS q;
+IF @tb4_count <> (SELECT COUNT(*) FROM @tb4_keys) THROW 50403, N'RowSecurity', 1;
 -- tree tables: old nodes captured before the delete (§10.3)
 DECLARE @tb4_old TABLE ([Node] hierarchyid NOT NULL);
 INSERT INTO @tb4_old ([Node]) SELECT t.[Node] FROM [gl].[Centers] AS t JOIN @tb4_keys AS k ON k.[Id] = t.[Id];
@@ -1728,6 +1838,10 @@ INSERT INTO @tb4_old ([Node]) SELECT t.[Node] FROM [gl].[Centers] AS t JOIN @tb4
 DELETE c FROM [<schema>].[<Child>] AS c WHERE c.[<ParentKey>] IN (SELECT [Id] FROM @tb4_keys);
 DELETE t OUTPUT deleted.[Id] FROM [gl].[Centers] AS t WHERE t.[Id] IN (SELECT [Id] FROM @tb4_keys);
 ```
+
+Each check is a statement of its own, so a compiled body is read once and the hint it may need rides the
+statement that reads it (§5.2). A delete needs write authority (§5.2) over the aggregate's own tables, the
+root's and its collections', and over no table that only a key's `ON DELETE` action reaches.
 
 `ExpectedCount` for `ByQuery` is spec 0015's request member; `Cap` is its `MaxDeleteByQueryRows`.
 The `WithDescendants` closure orders nothing: rows are deleted in one statement, and the
@@ -1783,7 +1897,7 @@ WITH tb3_walk ([Id], [Path]) AS (
     JOIN tb3_walk AS x ON x.[Id] = c.[ParentId]
 )
 INSERT INTO @tb3_paths ([Id], [Path]) SELECT [Id], [Path] FROM tb3_walk
-OPTION (MAXRECURSION 32);                                                      -- [Tree(MaxDepth)]
+OPTION (MAXRECURSION 31);                                                      -- [Tree(MaxDepth)] less one: the anchor is depth 1
 
 -- T3. Cycle fence: an affected row no anchor reached lies on a cycle.
 IF (SELECT COUNT(*) FROM @tb3_paths) <> (SELECT COUNT(*) FROM @tb3_aff)
@@ -1804,7 +1918,7 @@ WITH tb3_anc ([Node]) AS (
     SELECT [Node] FROM @tb3_old
     UNION SELECT t.[Node] FROM [gl].[Centers] AS t JOIN @tb3_aff AS a ON a.[Id] = t.[Id]
     UNION ALL SELECT x.[Node].GetAncestor(1) FROM tb3_anc AS x WHERE x.[Node].GetLevel() > 1)
-INSERT INTO @tb3_anc ([Node]) SELECT DISTINCT [Node] FROM tb3_anc OPTION (MAXRECURSION 32);
+INSERT INTO @tb3_anc ([Node]) SELECT DISTINCT [Node] FROM tb3_anc OPTION (MAXRECURSION 31);
 
 -- T5b. Recount rows in scope whose counts changed (SubtreeCount only on a non-activatable tree).
 UPDATE t SET t.[SubtreeCount] = x.[Cnt], t.[ActiveSubtreeCount] = x.[ActiveCnt]
@@ -1826,8 +1940,8 @@ its root, which the emitter stamped; descendants changed no user-visible value.
 
 ### 10.3 After an update or a delete
 
-After an `Update` action on an activatable tree the affected set is `@tb{b}_keys` and T3b, T5a
-and T5b run alone (nodes are unchanged). After a delete, `@tb{b}_old` is filled from the deleted
+After an `Update` that assigns `IsActive` on an activatable tree the affected set is `@tb{b}_keys` and
+T3b, T5a and T5b run alone (nodes are unchanged). No other update recounts. After a delete, `@tb{b}_old` is filled from the deleted
 rows' nodes before the `DELETE` (§9.2) and T5a–T5b run after it with the affected set empty (the
 scope is the old nodes' ancestor chains). Every tree statement increments
 `tellma.data.tree.recomputes` (tag `entity`).
@@ -1842,8 +1956,8 @@ the row's own id and a depth beyond `MaxDepth` (`Tree.TooDeep`). Under write ske
 catches what the C# check missed; the C# check exists so the common case is a field error with a
 path rather than a transaction abort.
 
-`TreeStatements.Verify(metadata)` is the whole-table form of T5b (every row, no scope), shipped
-here and run by spec 0020's built-in weekly job `core.tree-verify` (§14.5 there) over every tree
+`TreeStatements.Verify(DataBatch batch, EntityMetadata entity)` appends the whole-table form of T5b (every
+row, no scope) and returns `BatchResult<int>`, the count of repaired rows. It is shipped here and run by spec 0020's built-in weekly job `core.tree-verify` (§14.5 there) over every tree
 table in the model; it repairs drift and meters it
 (`tellma.data.tree.repairs`, tag `entity`), and a non-zero repair count logs `TreeVerify.Repaired`
 at Warning because it means a persist-time recount missed a row.
@@ -1864,8 +1978,9 @@ public interface IQueryexSchemaProvider                 // singleton; at most th
 `QueryexSchemaProvider` builds one `QueryexSchema` per `MultilingualShape` value (`Primary |
 PrimaryAndSecondary | All`, spec 0013) through spec 0008's `QueryexSchemaBuilder`, lazily, and
 caches it for the process. The engine's caches are keyed on schema identity, so per-shape schemas
-are the smallest key that neither leaks `Name3` to a monolingual tenant nor rebuilds per request.
-`Fingerprint` is the hex SHA-256 of every entity's `(Name, Source, Key, properties, navigations)`
+are the smallest key that neither leaks `Name3` to a monolingual tenant nor rebuilds per request. The
+reader's language is no part of the schema: it is a compile option (§5.1).
+`Fingerprint` is the hex SHA-256 of every entity's `(Name, Source, Key, properties, logical fields, navigations)`
 in model order and of the calendar maps. It is part of `EntityMetadata`'s startup validation
 output.
 
@@ -1880,8 +1995,11 @@ Schema rules:
   (filtered included) covers it, and the structured `StoreType` from EF's type mapping (enums
   through their converter: `String` with `VarChar(n)`). Absent: `[NotMapped]` members, period
   columns, `[JsonColumn]` strings, `varbinary`, `time`, `float`/`real`, `Blob.StorageKey`,
-  `Blob.Sha256`, `Job.StateJson`, `Job.LeaseToken`. `P2`/`P3` of a `[Multilingual]` group are
-  present per shape.
+  `Blob.Sha256`, `Job.StateJson`, `Job.LeaseToken`, `Job.ConfirmedKeys`. `P2`/`P3` of a `[Multilingual]`
+  group are present per shape, so a slot the tenant has no language for is an unknown property.
+- **Logical fields.** Every `[Multilingual]` group `P` adds one localized field `P` over the slots the
+  shape admits (§2.6, spec 0010 §F.24). It takes its nullity, store type and collation from slot 1, and
+  is never unique.
 - **Navigations.** Every many-to-one foreign key, named by the CLR navigation when one exists and by
   the FK column minus `Id` otherwise (`ParentId` → `Parent`, `CreatedById` → `CreatedBy`, `UserId` →
   `User`, `RoleId` → `Role`, `ImageId` → `Image`); a `[ParentKey]` yields the child's navigation to
@@ -1908,7 +2026,7 @@ Spec 0008 is frozen. The engine changes this spec relies on are spec 0010 Part F
 - key-set restrictions (§F.1), `level()` (§F.2) and the prologue/body split (§F.3);
 - paging slots (§F.4) and versioned leaves (§F.6);
 - `FilterTree.Via` (§F.7);
-- constant statements (§F.9) and the `'uq'` calendar map (§F.11);
+- constant statements (§F.9), the `'uq'` calendar map (§F.11) and localized fields (§F.24);
 - omitted parameters (§F.8) and measures with their partial columns (§F.14), which `Rows` passes
   to the compile (§11.3);
 - undeclared root columns (§F.16).
@@ -1931,7 +2049,7 @@ are used:
 
 `Rows(spec, arguments, options)` compiles the spec with `BatchOrdinal = b`, the Queryex version per
 spec 0010 §F.6, `Parameters = arguments.Declarations`, `OmittedParameters = arguments.Omitted`
-(spec 0010 §F.8) and `Limits = IDataBatch.Limits`, then binds its slots:
+(spec 0010 §F.8), `Limits = IDataBatch.Limits` and the batch's `ContentSlot` (§5.1), then binds its slots:
 
 - **`Literal` slots** from the compiled query. The paging slots `@qx{b}_skip` and `@qx{b}_take`
   are `Literal` slots like any other (spec 0010 §F.4).
@@ -1947,8 +2065,8 @@ criterion, a stack's named filters, spec 0015 §2.2) compiles under `QueryexLang
 stored text carries an older Queryex version, per leaf.
 
 **One compile, one shape.** A caller that compiles the spec itself first, for its diagnostics or
-its `CompiledQuery.Measures` (spec 0033 §8.3), passes the same `QueryArguments` and sets the same
-`IDataBatch.Limits`. The two compiles then produce the same columns and partials, whatever their
+its `CompiledQuery.Measures` (spec 0033 §8.3), passes the same `QueryArguments` and content slot and sets
+the same `IDataBatch.Limits`. The two compiles then produce the same columns and partials, whatever their
 batch ordinals.
 
 `EvaluateConstant(items, queryexVersion)` compiles spec 0010 §F.9's statement under that version
@@ -1997,7 +2115,9 @@ be visible; null conjoins nothing), ordering kept, no paging; the rows land in
 ### 11.4 Entity queries
 
 `Query<TEntity>(EntityQuery)` restricts `Select` to bare paths (a computed item is a compose-time
-`ArgumentException`; user text is validated by spec 0015 before it reaches the batch).
+`ArgumentException`; user text is validated by spec 0015 before it reaches the batch). A path that names a
+group's logical field is refused the same way, and the message names the slots: an entity has a property
+for each slot and none for `P`. A `Rows` select may read `P`, as one column in the reader's language.
 
 The host runs spec 0008's `DiscoverQuery` on the select text (cached by the engine) to learn the
 paths, then appends the root `Id` and, for every navigation prefix used, its key path
@@ -2111,10 +2231,28 @@ observed through it. Tests assert the budgets of §5.6 with
 |---|---|
 | `TELLMA0001` | `SqlDataRecord` constructed, or `SqlDataRecord.Set*`/`GetOrdinal` called, outside a type marked `[TableTypeBinder]` (hard-coded ordinal binding). |
 | `TELLMA0002` | An EF query (`Set<T>()`, a `DbSet<T>`, `Database.SqlQuery`) or `SaveChanges`/`SaveChangesAsync` over `TellmaDbContext` outside `Tellma.Core` and projects whose assembly name ends in `.Migrator`: the context is platform-internal. |
-| `TELLMA0003` | An `IDataBatch.Sql` call whose text (parsed with ScriptDom) contains `INSERT`/`UPDATE`/`DELETE`/`MERGE` without `Writes`; contains `MERGE` anywhere; contains `EXEC`/`EXECUTE`/`sp_executesql` other than `sp_sequence_get_range` or `sp_getapplock`; contains `SET TRANSACTION ISOLATION LEVEL` (the executor alone sets the level, §5.5; a rule needing locking reads takes an application lock or hints, spec 0015 §7.4); declares a name with a reserved prefix (`@qx`, `@tb`, `@tm`) outside `Tellma.Core`; throws a literal number outside 50400–50699; or has a hole that is neither a `SqlIdentifier`, a `nameof`, a `Tvp` result nor a value. A non-constant text (built by concatenation) is refused because it cannot be parsed. |
+| `TELLMA0003` | An `IDataBatch.Sql` call whose text cannot be checked, writes a table it does not declare, or does what the executor or the platform owns; its rules follow this table. |
 | `TELLMA0004` | A call to a method marked `[ApiAction]` or `[EntityAction]` from outside its declaring type and `Tellma.Core`: an action is invoked through spec 0015's invoker and pipeline, which evaluate its securable. |
 | `TELLMA0005` | A call to `SaveAsync`, `DeleteByIdsAsync`, `DeleteByQueryAsync`, `ExecuteActionAsync`, `ActivateAsync`, `DeactivateAsync` or `DeleteWithDescendantsAsync` of any `EntityService<,>` from a pipeline participant — a hook override, an `[EntityAction]` method, any member of an `IEntityValidator<>` or `IPersistEffect<>`: a participant never runs a nested pipeline; a write into another stack is enlisted through `IEnlists<T>` (spec 0015 §13.3). |
 | `TELLMA0006` | An `IDataBatch.Sql` text whose `INSERT`/`UPDATE`/`DELETE` target (parsed with ScriptDom, as `TELLMA0003`) is the `[Table]` of a mapped entity type or of one of its child collections, or a call to `IDataBatch.Save<T>`, `Update<T>` or `Delete<T>`, from a type outside `Tellma.Core` that is not the table's owner — the service, validator, effect or companion closed over the entity whose table it is: a stack-owned table is written by its owner or through an enlisted write (spec 0015 §13.3). A table no stack owns passes with `Writes`. |
+
+**What `TELLMA0003` refuses.** The text of the call is parsed with ScriptDom.
+
+- **Text it cannot parse:** one built by concatenation, or passed through `Sql` taken as a delegate; `GO`.
+- **Holes** that are neither a `SqlIdentifier`, a `Tvp` result nor a value. A bare `nameof` is refused: a
+  column name is `new SqlIdentifier(nameof(…))`. So is a hole inside a literal, a comment or a quoted
+  name, and a value hole that the text assigns to.
+- **Undeclared writes.** `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `SELECT INTO` and `OUTPUT INTO` each
+  write a table, which `Writes` must declare. A set spelled out at the call is checked against the text. A
+  write into a `[BumpsUserVersionTag]` table also needs `UserIds` or `ForCaller`.
+- **Statements that are not allowed:** `MERGE`; `EXEC`/`EXECUTE`/`sp_executesql` other than
+  `sp_sequence_get_range` or `sp_getapplock`; `EXECUTE AS`.
+- **What the executor owns (§5.5):** transaction statements, `SET XACT_ABORT`, `SET
+  IMPLICIT_TRANSACTIONS` and `SET TRANSACTION ISOLATION LEVEL`. A rule needing locking reads takes an
+  application lock or hints (spec 0015 §7.4).
+- **Reserved names** (`@qx`, `@tb`, `@tm`) declared or assigned outside `Tellma.Core`.
+- **Errors out of band:** a `THROW` of a literal number outside 50400–50699, and a `RAISERROR` above
+  severity 10 or at a severity that is not constant.
 
 The analyzers run on the platform's own projects too, except where a condition exempts `Tellma.Core`
 by name.
@@ -2153,7 +2291,7 @@ on every fixture table, so the executor in test mode compares `CHANGETABLE(CHANG
 
 | Table | Shape | Columns beyond the capability sets |
 |---|---|---|
-| `fixture.Widgets` | `TopLevelEntity`, `[Temporal]`, `IActivatable`, `[NaturalKey] Code`, `[Multilingual] Name` | `Code varchar(50) NULL` (`UX_Widgets_Code`); `Kind varchar(8)` (enum `WidgetKind = Plain \| Fancy`); `Name/Name2/Name3 nvarchar(255)`; `Subject nvarchar(64) [WriteOnce] [Unique]`; `Price decimal(19,4) NULL`; `Settings nvarchar(max) [JsonColumn]`; `ImageId int? [BlobReference("fixture-image", Avatar)]`; history `fixture.WidgetsHistory` |
+| `fixture.Widgets` | `TopLevelEntity`, `[Temporal]`, `IActivatable`, `[NaturalKey] Code`, `[Multilingual] Name1` | `Code varchar(50) NULL` (`UX_Widgets_Code`); `Kind varchar(8)` (enum `WidgetKind = Plain \| Fancy`); `Name1/Name2/Name3 nvarchar(255)`; `Subject nvarchar(64) [WriteOnce] [Unique]`; `Price decimal(19,4) NULL`; `Settings nvarchar(max) [JsonColumn]`; `ImageId int? [BlobReference("fixture-image", Avatar)]`; history `fixture.WidgetsHistory` |
 | `fixture.WidgetParts` | `ChildEntity`, temporal with its parent | `WidgetId [ParentKey]`; `Ordinal int`; `Notes nvarchar(1024) NULL`; `Settings nvarchar(max) [JsonColumn]`; `UX_WidgetParts_WidgetId_Ordinal` |
 | `fixture.WidgetPartNotes` | grandchild | `WidgetPartId [ParentKey]`; `Text nvarchar(max)` |
 | `fixture.WidgetExtras` | `Entity<int>`, `[Sibling(typeof(Widget), "Extra")]` | `Note nvarchar(255) NULL` |
@@ -2181,10 +2319,11 @@ Each is a named test; the list is the behavioural contract of this spec:
   refused with `50501` on a read, a validate and a persist batch alike; present as the older of
   two rows it is served; the migrator keeps exactly two rows across three migrations and writes
   none when the history is ahead of it.
-- **Emitter.** Skip-unchanged writes no history row; a case-only edit of `fixture.Widgets.Name`
+- **Emitter.** Skip-unchanged writes no history row; a case-only edit of `fixture.Widgets.Name1`
   (`widget` → `Widget`) is written, stamped and leaves a history row; a parent whose only change is a child is
   stamped; a child of an unsupplied parent is untouched; `[]` deletes all children of the
-  supplied parents; a grandchild change stamps the root; deleted-under-you is `NotFoundException`;
+  supplied parents; a grandchild change stamps the root and leaves the child between them alone; a child
+  payload row that names another parent changes nothing; deleted-under-you is `NotFoundException`;
   a stale stamp is `ConcurrencyException` with `IsMissing` false; `Override` writes and never
   resurrects; two racing saves of one row produce exactly one conflict; a write-once column
   changed on update is not written; a server-owned value sent by the client is overwritten; the
@@ -2197,32 +2336,39 @@ Each is a named test; the list is the behavioural contract of this spec:
   retried, surfaces as `UniqueConstraintViolationException` and empties that sequence's buffer, so
   the next create heals at reservation; a 2627 on another index does not heal; temporary ids are
   rewritten in a self-typed FK, a child parent key and a grandchild parent key; `TakeAsync` pays
-  one round trip when the buffer is empty and none when it is not.
+  one round trip when the buffer is empty and none when it is not; a table the process never reserved for
+  gets no refill; after a tenant's location changes, no id reserved in the old database is handed out.
 - **Trees.** A saved row whose parent is a descendant of another saved row is pathed once;
   id-path nodes survive re-parenting; a cycle written under write skew fails in SQL with
-  `Tree.Cycle`; a chain deeper than `MaxDepth` fails with `Tree.TooDeep`; counts of old and new
+  `Tree.Cycle`; a chain of exactly `MaxDepth` saves, and one level more fails with `Tree.TooDeep`; counts of old and new
   ancestors are correct after a move, an activate, a deactivate and a delete-with-descendants;
   `Verify` finds and repairs an injected drift; `hierarchyid` never crosses the TVP boundary; a
   `hierarchyid` result column reads as its path string; `level(Node)` equals `GetLevel()`.
 - **Deletes and updates.** `ByIds` with a missing id is 404; with an id hidden under `ReadFilter` is
   404, indistinguishable from missing; with a readable id outside `Filter` is 403; with stamps
-  mismatching is 409; `ByQuery` above `Cap` is `50413`, with a wrong `ExpectedCount` is `50428`;
+  mismatching is 409, on an `int` and on a `long` key alike; an update that assigns `ParentId` or a
+  subtree count is refused at compose; a sibling that holds a blob reference is deleted explicitly and its
+  blob captured; `ByQuery` above `Cap` is `50413`, with a wrong `ExpectedCount` is `50428`;
   `WithDescendants` refuses a hidden root with 404 and a closure not wholly visible under `Filter`
   with 403, and deletes the closure in one statement; 547 on a referenced row is `Fk.InUse`; a
   repeated activate writes no history row.
 - **Executor.** A deadlock victim is retried and succeeds; an ambiguous failure on an all-idempotent
-  batch is re-run; on a persist with inserts the probe returns `Committed` after a killed connection
+  batch is re-run; a read that times out is re-run once; on a persist with inserts the probe returns `Committed` after a killed connection
   post-commit and `NotCommitted` pre-commit, and while the first attempt still holds its uncommitted
   insert it waits and returns `Committed` once that attempt commits; a PK 2627 on the re-run after
-  `NotCommitted` surfaces as `DataAccessAmbiguousException(Committed)`; a `THROW 50503` is retried
+  `NotCommitted` surfaces as `DataAccessAmbiguousException(Committed)`, and so does a 50412 or a 50409 when
+  the first attempt committed; a `RAISERROR` at severity 16 in a persist is never re-run and the probe
+  decides it; a commit the probe proves runs the `OnCommitProven` callbacks once, when the owner asks, and
+  no `OnCommitted` callback; a `THROW 50503` is retried
   three times then surfaces; result sets before a `THROW` are read; `TransactionMode.None` leaves
   autocommit; two `Sql` statements with one text and one set of values both run when they declare
-  writes and collapse to one when they declare none; a handle from `ITenantDatabaseFactory` runs a
+  writes and collapse to one when they declare none; two identical reads around a declared write both run;
+  a handle from `ITenantDatabaseFactory` runs a
   `Maintenance` statement and refuses `CreateBatch(Read)`; the persist frame's guard blocks a stale
   `permissions` tag with `50412`; a `THROW` outside the bands is refused; `OUTPUT inserted.[Id]`
   from an `UPDATE` on a system-versioned table works; `INSERT INTO @t … SELECT … OFFSET/FETCH` and a
   derived table with `OFFSET/FETCH` compile; the change-tracking audit matches `WrittenTables` for
-  every statement kind; a `THROW` from the statement at ordinal 3 and a 547 from the one at ordinal
+  every statement kind, the tables an `ON DELETE` action writes included; a `THROW` from the statement at ordinal 3 and a 547 from the one at ordinal
   4 surface with `StatementOrdinal` 3 and 4; a division by zero and a `decimal(38,0)` overflow in a
   `Rows` statement surface as `ArithmeticFailureException` with reasons `divide-by-zero` and
   `overflow`; a computed `decimal` column reports SQL Server's precision and scale.
@@ -2234,7 +2380,10 @@ Each is a named test; the list is the behavioural contract of this spec:
   deletes its `fixture.WidgetExtras` row; a `Rows` over `fixture.Widgets` with `Price >= @Min` and
   `@Min` omitted returns every widget, and with `@Min` bound to `null` returns none; related
   entities dedupe across rows and carry the projection; `Properties<Enum>()` matches nullable enums;
-  the three schemas differ only in `Name2`/`Name3`; a `FilterTree.Via` filter on
+  the three schemas differ only in `Name2`/`Name3` and in the slots of the logical field `Name`; a select,
+  a filter and an order on `Name` read `Name2` with a fallback to `Name1` for a reader of slot 2, and
+  `Name1` alone for a reader of slot 1 or work with no reader; an `EntityQuery` that selects `Name` is
+  refused with a message naming the slots; a `FilterTree.Via` filter on
   `fixture.WidgetPartNotes` through `WidgetPart.Widget` returns exactly the notes of the matching
   widgets; `EvaluateConstant` beside a `Rows` in one batch returns one row whose `today()` equals
   the query's; `fixture.Widgets.Settings`, and `fixture.WidgetParts.Settings` through `Children`,
@@ -2266,8 +2415,9 @@ Each is a named test; the list is the behavioural contract of this spec:
 - **Docs**: ARCHITECTURE.md updated where this spec touches it — the package naming and dependency
   rules (`Tellma.Core.Abstractions` references `Tellma.Core.Queryex`; one runtime `Tellma.Core`
   carrying data access; `Tellma.Core.Analyzers`); the data-layer entity class and hierarchy (Core's
-  default leaves live in Abstractions, `[NotMapped]` child collections exist on the class, two
-  platform shadow properties exist and "no *implicit* shadow properties" is the rule); the
+  default leaves live in Abstractions, `[NotMapped]` child collections exist on the class, the only
+  shadow properties are the platform's own of §3.2 and "no *implicit* shadow properties" is the rule,
+  enforced by the `core.entity-metadata` startup check and not by an analyzer); the
   data-layer ID allocation row (exact-deficit reservation on the batch with a warm buffer, healing
   by consuming the gap, landing here); the UDTT/rowversion row (no `rowversion`; `ModifiedAt
   datetimeoffset(7)` is the concurrency token); the reports row (raw SQL only through
@@ -2304,8 +2454,10 @@ The load-bearing decisions, where not already evident above:
    constraint; the Queryex navigation derives from the column (§2.1).
 7. **Ownership is declared once and enforced by the emitter** — a forgotten validator cannot
    write a server-owned column because the `SET` list never contains it (§2.4, §8.2).
-8. **`[Multilingual]` anchors a group; twins by name** — a pure naming convention mistakes
-   `Address2` for a translation (§2.6).
+8. **`[Multilingual]` on slot 1 declares a group of three numbered slots, and the group's own name is a
+   logical field without a column** — a pure naming convention mistakes `Address2` for a translation; a
+   numbered slot is always the stored text and the bare name always the reader's, so neither has two
+   meanings (§2.6).
 9. **Enums as `varchar(n)` by convention, without an `IN` CHECK** — zero distribution lines; a
    member added is not a migration per table (§2.6).
 10. **`Name` before `Code` in natural-key inference** — the display name is what a sheet author
@@ -2348,7 +2500,8 @@ The load-bearing decisions, where not already evident above:
 23. **Key capture through a keys-only twin compile** — children of filtered pages, ancestors,
     deletes and updates in one round trip (§5.4).
 24. **Schemas per `MultilingualShape`, at most three per process** — the engine caches by schema
-    identity; per tenant would defeat every cache, one schema would leak `Name3` (§11.1).
+    identity; per tenant would defeat every cache, one schema would leak `Name3`. The reader's language is
+    a compile option instead, because many callers ask for a schema with no reader (§11.1).
 25. **Additive engine amendments, Queryex version unchanged** — a list parameter would need a
     version bump; restrictions on paths cover every consumer (spec 0010 Part F).
 26. **`today()` binds the tenant zone** — a client must not be able to move a security predicate
