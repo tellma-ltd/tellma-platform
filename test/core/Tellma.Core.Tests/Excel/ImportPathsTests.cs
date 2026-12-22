@@ -55,6 +55,19 @@ namespace Tellma.Core.Tests.Excel
         }
 
         [Theory]
+        [InlineData("Name", true)]
+        [InlineData("CreatedBy.Name", true)]
+        [InlineData("Name1", false)]
+        [InlineData("CreatedBy.Name2", false)]
+        [InlineData("Code", false)]
+        [InlineData("Nope.Name", false)]
+        [InlineData("CreatedBy.CreatedBy.Name", false)]
+        public void A_path_names_a_group_where_it_ends_at_the_groups_own_name(string path, bool names)
+        {
+            Assert.Equal(names, ImportPaths.NamesGroup(_kit.Entity<Widget>(), path));
+        }
+
+        [Theory]
         [InlineData("Nope")]
         [InlineData("Code.Id")]
         [InlineData("Name.")]

@@ -9,7 +9,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestKey } from '@angular/cdk/testing';
 import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import type { TmJson, TmJsonObject, TmSecurableMetadata } from '@tellma/core';
+import { type TmJson, type TmJsonObject, TmLocalization, type TmSecurableMetadata } from '@tellma/core';
 import { ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
 import type { TmQueryexWireDiagnostic } from '@tellma/core/expression-editor';
 import { type TmFakeDetails, TmFakeDiscover, TmFieldHarness, TmPermissionsEditorHarness, TmRoleMembersHarness, tmFakeDetails } from '@tellma/core-testing';
@@ -781,6 +781,26 @@ describe('the role page', () => {
       await membersTab(rendered);
       const headers = [...(rendered.fixture.nativeElement as HTMLElement).querySelectorAll('tm-role-members [role="columnheader"]')];
       expect(headers.map((header) => header.textContent?.trim()).find((text) => text !== '')).toBe('الاسم');
+    });
+
+    it('reads the members again, quietly, when the names turn to another language, whichever tab shows', async () => {
+      await start({ languages: 2 });
+      const rendered = await render();
+      expect(rendered.details.refreshes()).toEqual([]);
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(rendered.details.refreshes()).toEqual([{ quiet: true }]);
+      TestBed.inject(TmLocalization).setLanguage('en');
+      await tmSettle();
+      expect(rendered.details.refreshes()).toEqual([{ quiet: true }, { quiet: true }]);
+    });
+
+    it('reads nothing again for a role of one member, whose list has one order', async () => {
+      await start({ languages: 2 });
+      const rendered = await render(role(), { problems: [], members: members([{ id: 81, userId: 7, name: 'Huda' }]) });
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(rendered.details.refreshes()).toEqual([]);
     });
 
     it('searches a long list by name, and says when the list is cut at 500', async () => {

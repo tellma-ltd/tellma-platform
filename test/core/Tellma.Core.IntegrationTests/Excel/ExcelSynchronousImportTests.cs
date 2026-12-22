@@ -114,6 +114,45 @@ namespace Tellma.Core.IntegrationTests.Excel
             Assert.Equal(1, await CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] = 'U-1';"));
         }
 
+        [Theory]
+        [InlineData(ImportMode.Update)]
+        [InlineData(ImportMode.Upsert)]
+        public async Task A_display_export_of_an_arabic_reader_imported_by_code_is_refused_at_its_name_and_changes_none(ImportMode mode)
+        {
+            int eighth = ExcelImportDatabase.FirstWidget + 7;
+            (int userId, string subject) = await WidgetCallerAsync();
+            string names = $"SELECT CONCAT([Name1], N'|', [Name2]) FROM [fixture].[Widgets] WHERE [Id] = {eighth};";
+            await SetSecondaryLanguageAsync("ar");
+            try
+            {
+                await fixture.Connect.ExecuteAsync(TenantA, $"UPDATE [fixture].[Widgets] SET [Name2] = N'لوح' WHERE [Id] = {eighth};");
+                byte[] workbook = await DisplayAsync(subject, "ar-SA", "ar", eighth, "Code", "Name");
+
+                // --- The column holds the reader's text, which is no slot's: server-owned, and the import refused at it ---
+                int fileId = await StageAsync(userId, workbook);
+                ImportException refused = await Assert.ThrowsAsync<ImportException>(() => ImportAsync(subject, Widgets, new ImportRequest { FileId = fileId, Mode = mode, RowKey = "Code" }));
+                Assert.Contains(refused.Errors, static error => error.Code == ExcelErrorCodes.ImportServerOwnedColumn && error.Column == "B");
+                Assert.Equal($"Widget {eighth}|لوح", await fixture.Connect.ScalarAsync<string>(TenantA, names));
+
+                // --- Mapped to a slot by the user, it is that slot's ---
+                string sheet = (await InspectAsync(subject, Widgets, fileId)).Sheets[0].Sheet;
+                ImportOutcome outcome = await ImportAsync(subject, Widgets, new ImportRequest
+                {
+                    FileId = fileId,
+                    Mode = ImportMode.Update,
+                    RowKey = "Code",
+                    ColumnMappings = [new(sheet, "B", "Name2")],
+                });
+                Assert.Equal(1, outcome.Updated);
+                Assert.Equal($"Widget {eighth}|لوح", await fixture.Connect.ScalarAsync<string>(TenantA, names));
+            }
+            finally
+            {
+                await fixture.Connect.ExecuteAsync(TenantA, $"UPDATE [fixture].[Widgets] SET [Name2] = NULL WHERE [Id] = {eighth};");
+                await SetSecondaryLanguageAsync(null);
+            }
+        }
+
         [Fact]
         public async Task An_upsert_by_id_matches_a_stored_widgets_parts_by_id_and_inserts_a_new_widget_whose_part_ids_are_new()
         {
@@ -621,6 +660,31 @@ namespace Tellma.Core.IntegrationTests.Excel
             return bytes.ToArray();
         }
 
+        /// <summary>Writes a display export of one widget as a caller of the first tenant who reads a language.</summary>
+        /// <param name="subject">The caller's subject.</param>
+        /// <param name="culture">The caller's culture.</param>
+        /// <param name="language">The caller's language.</param>
+        /// <param name="id">The widget.</param>
+        /// <param name="columns">The columns' expressions.</param>
+        /// <returns>The workbook's bytes.</returns>
+        private async Task<byte[]> DisplayAsync(string subject, string culture, string language, int id, params string[] columns)
+        {
+            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: fixture.Instance);
+            RequestContext request = scope.ServiceProvider.GetRequiredService<IRequestContextAccessor>().Current;
+            LocalizationContext reader = scope.ServiceProvider.GetRequiredService<ExcelContextFactory>().Localize(ExcelJobCulture.Of(request) with { Culture = culture, Language = language });
+            using (LocalizationScope.Enter(reader))
+            {
+                object? result = await scope.ServiceProvider.GetRequiredService<IApiActionInvoker>().InvokeAsync(
+                    StackAction(scope, Widgets, "export"),
+                    new ExportRequest { Columns = [.. columns.Select(static column => new ExportColumn(column, Header: null))], Filters = [string.Create(CultureInfo.InvariantCulture, $"Id = {id}")] },
+                    Token);
+                await using ExportOutcome outcome = Assert.IsType<ExportOutcome>(result);
+                using MemoryStream bytes = new();
+                await outcome.Workbook.CopyToAsync(bytes, Token);
+                return bytes.ToArray();
+            }
+        }
+
         /// <summary>Writes an editable export of rows and inspects it, for edits by each column's path.</summary>
         /// <param name="userId">The caller's id.</param>
         /// <param name="subject">The caller's subject.</param>
@@ -631,10 +695,20 @@ namespace Tellma.Core.IntegrationTests.Excel
         private async Task<(byte[] Workbook, ImportPlan Plan)> ExportPlannedAsync(int userId, string subject, string resource, long[] ids, AuthenticationAssurance? assurance = null)
         {
             byte[] workbook = await ExportAsync(subject, resource, ids, assurance);
-            int fileId = await StageAsync(userId, workbook);
+            return (workbook, await InspectAsync(subject, resource, await StageAsync(userId, workbook), assurance));
+        }
+
+        /// <summary>Inspects an upload through the action invoker.</summary>
+        /// <param name="subject">The caller's subject.</param>
+        /// <param name="resource">The stack's resource.</param>
+        /// <param name="fileId">The upload.</param>
+        /// <param name="assurance">How the caller's session was authenticated, which a sensitive stack's import requires; none when null.</param>
+        /// <returns>The plan.</returns>
+        private async Task<ImportPlan> InspectAsync(string subject, string resource, int fileId, AuthenticationAssurance? assurance = null)
+        {
             await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: fixture.Instance, assurance: assurance);
             object? result = await scope.ServiceProvider.GetRequiredService<IApiActionInvoker>().InvokeAsync(StackAction(scope, resource, "inspect-import"), new InspectImportRequest { FileId = fileId }, Token);
-            return (workbook, Assert.IsType<ImportPlan>(result));
+            return Assert.IsType<ImportPlan>(result);
         }
 
         /// <summary>Writes a stack's template and inspects it.</summary>

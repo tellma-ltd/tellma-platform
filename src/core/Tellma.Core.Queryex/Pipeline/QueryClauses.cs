@@ -173,6 +173,12 @@ namespace Tellma.Core.Queryex.Pipeline
             return true;
         }
 
+        /// <summary>Whether a bound clause reads a localized field.</summary>
+        internal bool ContainsLocalized =>
+            _filter?.ContainsLocalized == true
+            || _having?.ContainsLocalized == true
+            || _select.Items.Concat(_orderBy.Items).Concat(_measures?.Items ?? []).Any(static item => item.Expression.ContainsLocalized);
+
         /// <summary>The measures, compiled; null until the clauses are lowered, and when there are none.</summary>
         internal CompiledMeasures? Measures { get; private set; }
 

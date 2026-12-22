@@ -246,7 +246,11 @@ namespace Tellma.Core.Crud.Query
     /// <param name="SelectSent">Whether the caller sent the select, rather than the surface defaulting it.</param>
     internal sealed record PlannedQuery(QuerySpec Spec, QueryArguments Arguments, RowQueryOptions Options, DiscoveryResult Discovery, CompiledQuery Compiled, bool SelectSent)
     {
-        /// <summary>Whether a clause the caller wrote reads a localized field, so the page depends on the reader's language.</summary>
-        public bool Localized => SchemaLookup.ReadsLocalized(Spec.Root, Discovery.Paths);
+        /// <summary>
+        ///     Whether a clause reads a localized field, so the page depends on the reader's language:
+        ///     the caller's, a named filter's, a custom search's or the default order's. An access
+        ///     filter never reads one.
+        /// </summary>
+        public bool Localized => Compiled.ContainsLocalized;
     }
 }

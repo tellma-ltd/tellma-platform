@@ -185,8 +185,8 @@ background, keeps the output on a failure and marks it stale in the footer, but 
 required parameter with neither a value nor a default waits for it, and a card on a record being
 created shows "Available after saving" for a bound null. Outside a widget the footer is one line
 of a fixed height in every state, so the output's box never changes height. A language switch
-relabels the output without a run; a result the server marked `localized`, because an expression of
-the report reads a name in the reader's language, runs again. Each run records a
+relabels the output without a run; a result the server marked `localized`, because the report reads
+or orders by a name in the reader's language, runs again from its first page. Each run records a
 `tm.report.run` timing, and a list row that opens its record a sampled `tm.report.open-record`
 event. The Arabic of `tm.report` is in `@tellma/locale-ar/reports-strings`.
 

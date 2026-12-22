@@ -1608,7 +1608,8 @@ authoring bug (`InvalidOperationException`).
    sensitive entity a path reads beyond its projection), the select-type rule (a geography column,
    `Query.GeographyNotSelectable` at `Select[i]`), and the one row read with its count capped at
    `CountCap` and its ancestors under the access filter alone. The page is marked `Localized` when a
-   clause the caller sent reads a group's own name, so its rows, order or values follow the reader's
+   clause reads a group's own name (the caller's, a named filter's, a custom search's or the default
+   order's; an access filter never does), so its rows, order or values follow the reader's
    language. A path to such a name beyond the caller's grant needs all its admitted slots in the
    target's related select.
 4. **The re-check**: a path refused by a denial or a filter is re-checked once through
@@ -2183,8 +2184,9 @@ shape, content slot, Queryex version).
   navigation its key and its display-name columns (`max()` of them in a grouping kind, so the key
   alone groups); an image its key and `Variants`; a file its key and `FileName`; an expression as
   written. An expression that names a multilingual group (`Name`) reads the text the reader sees, so
-  a grouping by it groups by that text, and the result is marked `Localized`; a path never marks it,
-  since a text term holds every language. A list opens with the root's key, then a child's top-level owner's key, and for a
+  a grouping by it groups by that text, and the result is marked `Localized`. A path marks it only
+  as the order of a list or a summary, the default one included, when its text or its navigation's
+  name has several languages: a text term holds every language, but a page has one order. A list opens with the root's key, then a child's top-level owner's key, and for a
   grandchild its parent's key too, so each row can link to the record that owns it. A pivot's flat
   row reads each attribute as `max()` beside its key, so an attribute whose values have no order (an
   identifier) is refused there as `Report.AttributeNotOrderable`; a tree row's members carry its

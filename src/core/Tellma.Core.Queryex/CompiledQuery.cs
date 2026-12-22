@@ -102,6 +102,13 @@ namespace Tellma.Core.Queryex
         public bool Recompile { get; init; }
 
         /// <summary>
+        ///     Whether any clause reads a localized field, so another
+        ///     <see cref="QueryCompilationOptions.ContentSlot" /> may answer other rows, values or
+        ///     another order.
+        /// </summary>
+        public bool ContainsLocalized { get; init; }
+
+        /// <summary>
         ///     The parameter slots, in the order they were assigned, with the paging slots last.
         /// </summary>
         public required IReadOnlyList<QueryexParameterSlot> Parameters { get; init; }

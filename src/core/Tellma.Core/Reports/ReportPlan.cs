@@ -68,7 +68,7 @@ namespace Tellma.Core.Reports
             Terms = parts.Terms;
             Identity = parts.Identity;
             Discovery = parts.Discovery;
-            Localized = SchemaLookup.ReadsLocalized(parts.Root, parts.Discovery.Paths);
+            Localized = parts.ReadersOrder || SchemaLookup.ReadsLocalized(parts.Root, parts.Discovery.Paths);
             Complete = parts.Complete;
             ReadInFull = parts.ReadInFull;
             _defaultTake = parts.DefaultTake;
@@ -156,9 +156,10 @@ namespace Tellma.Core.Reports
         public DiscoveryResult Discovery { get; }
 
         /// <summary>
-        ///     Whether an expression of the document reads a localized field, so its groups or values
-        ///     depend on the reader's language. A path that names a multilingual group plans its
-        ///     slots, never the field.
+        ///     Whether the result depends on the reader's language: an expression of the document reads
+        ///     a localized field, or the server orders a list or a summary by a text or a navigation
+        ///     of several languages. A path alone selects and groups by every slot, and a pivot's
+        ///     reader sorts its members, so neither sets it.
         /// </summary>
         public bool Localized { get; }
 
@@ -429,6 +430,7 @@ namespace Tellma.Core.Reports
     /// <param name="Terms">The planned terms, in result order.</param>
     /// <param name="Identity">A list's row identity; null for the other kinds.</param>
     /// <param name="Discovery">What the clauses refer to.</param>
+    /// <param name="ReadersOrder">Whether the server orders a list or a summary by a text or a name in one of several languages.</param>
     /// <param name="DefaultTake">The take of a page that names none.</param>
     /// <param name="ChartProbe">A chart's take without a top.</param>
     /// <param name="PivotProbe">A pivot leaf statement's take.</param>
@@ -454,6 +456,7 @@ namespace Tellma.Core.Reports
         IReadOnlyList<ReportPlannedTerm> Terms,
         ReportPlanIdentity? Identity,
         DiscoveryResult Discovery,
+        bool ReadersOrder,
         int DefaultTake,
         int ChartProbe,
         int PivotProbe,

@@ -372,6 +372,41 @@ namespace Tellma.Core.Tests.Crud.Query
             Assert.Equal(localized, page.Localized);
         }
 
+        [Theory]
+        [InlineData("named", "Code", null, null, true)]
+        [InlineData("priced", "Name", null, null, true)]
+        [InlineData("priced", "Name", null, "Code", false)]
+        [InlineData("priced", "Code", "contains(Name, @search)", null, true)]
+        [InlineData("priced", "Code", "contains(Name2, @search)", null, false)]
+        public async Task A_page_says_so_too_when_a_named_filter_the_default_order_or_a_services_search_reads_it(string named, string defaultOrderBy, string? search, string? orderBy, bool localized)
+        {
+            _rig.Shape = MultilingualShape.All;
+            _rig.Grant((QueryModel.Accounts, AccessActions.Read, null));
+            _ = _rig.Script.OnRows(static _ => QueryRig.Page(1));
+            QuerySurface accounts = Surface(QueryModel.Accounts);
+            QuerySurface surface = new(
+                accounts.Resource,
+                accounts.IsChild,
+                accounts.DefaultSelect,
+                defaultOrderBy,
+                accounts.Searchable,
+                accounts.DisplayName,
+                accounts.KeyType,
+                accounts.IsActivatable,
+                accounts.IsTree,
+                accounts.NamedFilters,
+                accounts.Limits);
+
+            await using AsyncServiceScope scope = _rig.Scope();
+            RowPage page = await Operation(scope).RunAsync(
+                surface,
+                new QueryRequest { Select = "Id", NamedFilters = [named], OrderBy = orderBy, Search = "ab" },
+                search is null ? null : _ => FilterTree.Leaf(search),
+                Token);
+
+            Assert.Equal(localized, page.Localized);
+        }
+
         [Fact]
         public async Task The_rows_of_a_tree_by_parent_say_whether_they_read_a_text_in_the_readers_language()
         {

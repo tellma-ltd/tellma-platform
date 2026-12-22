@@ -894,6 +894,14 @@ describe('TmReportHost', () => {
 
   describe('a language switch', () => {
     const LOCALIZED: TmReportResult = { ...LIST, localized: true };
+    const PAGED: TmReportResult = {
+      ...tmReportResultFixture('List', {
+        columns: [{ path: 'Name', label1: 'Name' }],
+        rows: Array.from({ length: 200 }, (_, index): TmJson[] => [`Row ${index}`]),
+        count: 500,
+      }),
+      localized: true,
+    };
     const languages = { rig: { languages: 2 } } as const;
 
     it('runs nothing over a result that answers every language', async () => {
@@ -943,6 +951,45 @@ describe('TmReportHost', () => {
       answers[0]!();
       await tmSettle();
       expect(calls()).toHaveLength(2);
+    });
+
+    it('starts at the first page, since another language orders the rows its own way', async () => {
+      const { calls, harness: harnessOf } = await mount((_, rig) => rig.api.respond('reports/run', () => Promise.resolve({ ...PAGED })), [], languages);
+      await (await (await harnessOf()).getPager())!.next();
+      await tmSettle();
+      expect(bodyOf(calls()[1])).toEqual(expect.objectContaining({ skip: 200, take: 200 }));
+
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(calls()).toHaveLength(3);
+      expect(bodyOf(calls()[2])).toEqual(bodyOf(calls()[0]));
+    });
+
+    it('never gives a run of new arguments the page of the result it replaces', async () => {
+      const answer = pending();
+      let held = false;
+      const { calls, page, harness: harnessOf } = await mount(
+        (_, rig) => rig.api.respond('reports/run', () => (held ? answer.promise : Promise.resolve({ ...PAGED }))),
+        [],
+        languages,
+      );
+      await (await (await harnessOf()).getPager())!.next();
+      await tmSettle();
+
+      // The new arguments are on their way, from the first page, over the second page's rows.
+      held = true;
+      page.host().setArgs({ From: '2026-01-01' });
+      await tmSettle();
+      const asked = bodyOf(calls()[2]);
+      expect(asked).toEqual({ id: 42, arguments: { From: '2026-01-01' }, take: 200, includeCount: true });
+
+      // A switch, and a refresh, ask for the same page of the same arguments.
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(bodyOf(calls()[3])).toEqual(asked);
+      page.host().run();
+      await tmSettle();
+      expect(bodyOf(calls()[4])).toEqual(asked);
     });
 
     it('takes a result handed to it as one of the language it arrives in', async () => {

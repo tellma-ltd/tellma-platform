@@ -13,6 +13,7 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Excel;
+using Tellma.Core.Queryex;
 using Tellma.Core.Tests.Excel.Corpus;
 using Tellma.Core.Tests.Localization;
 using Tellma.Testing.Entities;
@@ -106,6 +107,41 @@ namespace Tellma.Core.Tests.Excel
             ImportError warning = Assert.Single(plan.Warnings);
             Assert.Equal((ExcelErrorCodes.ImportUnconfiguredLanguageColumn, "Contraptions", 1, "G"), (warning.Code, warning.Sheet, warning.Row, warning.Column));
             Assert.Equal("am", warning.Arguments["language"]);
+        }
+
+        [Theory]
+        [InlineData("ar")]
+        [InlineData("en")]
+        public async Task A_display_exports_name_is_the_text_its_reader_saw_and_writes_no_slot_unless_an_override_names_one(string reader)
+        {
+            using ExportScope scope = new(composition.Services, reader, "en", "ar");
+            byte[] workbook = await _kit.DisplayAsync(scope, Text("Code"), Text("Name"), Text("CreatedBy", "Name"), Text("Name2"));
+
+            // --- The name and the reference's are server-owned under the path the file gives them; a slot maps ---
+            ImportPlan plan = await _kit.InspectAsync<Widget>(workbook, scope.Context);
+            ImportPlanSheet sheet = plan.Sheets[0];
+            Assert.Equal(
+                [("Code", ImportColumnStatus.Mapped), ("Name", ImportColumnStatus.ServerOwned), ("CreatedBy.Name", ImportColumnStatus.ServerOwned), ("Name2", ImportColumnStatus.Mapped)],
+                sheet.Columns.Select(static column => (column.Path!, column.Status)));
+            Assert.Equal([null, null, null, "ar"], sheet.Columns.Select(static column => column.Language));
+
+            // --- The plan sent back changes nothing, and an override that names a slot is the user's choice ---
+            ImportColumnMapping[] echoed = [.. sheet.Columns.Select(column => new ImportColumnMapping(sheet.Sheet, column.Column, column.Path))];
+            ImportPlan again = await _kit.InspectAsync<Widget>(workbook, scope.Context, new InspectImportRequest { FileId = 1, ColumnMappings = echoed });
+            Assert.Equal(sheet.Columns.Select(static column => (column.Path, column.Status)), again.Sheets[0].Columns.Select(static column => (column.Path, column.Status)));
+            ImportPlan chosen = await _kit.InspectAsync<Widget>(workbook, scope.Context, new InspectImportRequest { FileId = 1, ColumnMappings = [new(sheet.Sheet, sheet.Columns[1].Column, "Name1")] });
+            Assert.Equal(("Name1", ImportColumnStatus.Mapped), (chosen.Sheets[0].Columns[1].Path, chosen.Sheets[0].Columns[1].Status));
+        }
+
+        [Fact]
+        public async Task A_hand_made_files_name_is_the_first_slot()
+        {
+            using ExportScope scope = new(composition.Services, "ar", "en", "ar");
+            byte[] workbook = new SyntheticWorkbook(Producer.Excel, RawSheet.OfText("Data", ["Code", "Name"], ["W-1", "One"])).Build();
+
+            ImportPlan plan = await _kit.InspectAsync<Widget>(workbook, scope.Context);
+
+            Assert.Equal(("Name1", "en", ImportColumnStatus.Mapped), (plan.Sheets[0].Columns[1].Path, plan.Sheets[0].Columns[1].Language, plan.Sheets[0].Columns[1].Status));
         }
 
         [Fact]
@@ -470,6 +506,14 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal(LogLevel.Information, record.Level);
             string? bytes = Assert.Single(record.StructuredState!, static pair => pair.Key == "Bytes").Value;
             Assert.True(long.Parse(bytes!, CultureInfo.InvariantCulture) > lowered.MaxInMemorySharedStringBytes);
+        }
+
+        /// <summary>A display export's text column of a path, headed by its path.</summary>
+        /// <param name="path">The path's segments.</param>
+        /// <returns>The column.</returns>
+        private static ExcelColumnSpec Text(params string[] path)
+        {
+            return new ExcelColumnSpec(string.Join('.', path), QueryexType.QxString, Scale: null, path);
         }
 
         /// <inheritdoc />

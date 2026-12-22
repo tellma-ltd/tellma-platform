@@ -406,6 +406,7 @@ namespace Tellma.Core.Excel
 
             // --- Each header cell: the override, the manifest's column table, the header index, else unmapped ---
             Dictionary<string, ImportManifestColumn> recorded = new(StringComparer.Ordinal);
+            bool display = manifest?.Header.GetValueOrDefault(ExcelManifest.ShapeKey) == nameof(ExportKind.Display);
             foreach (ImportManifestColumn column in manifest?.Columns ?? [])
             {
                 if (string.Equals(column.Sheet, sheet.Name, StringComparison.OrdinalIgnoreCase))
@@ -418,7 +419,7 @@ namespace Tellma.Core.Excel
             List<ImportMappedColumn> columns = [];
             foreach ((int column, string header, bool overlong) in headers)
             {
-                columns.Add(MapColumn(sheet, headerRow, sheetEntity, collection, column, header, overlong, byColumn.GetValueOrDefault(column), recorded, index));
+                columns.Add(MapColumn(sheet, headerRow, sheetEntity, collection, column, header, overlong, byColumn.GetValueOrDefault(column), recorded, display, index));
             }
 
             columns = Deduplicate(columns);
@@ -435,6 +436,7 @@ namespace Tellma.Core.Excel
         /// <param name="overlong">Whether the header was cut, so that only an override maps it.</param>
         /// <param name="mapping">The column's override; null for none.</param>
         /// <param name="recorded">The manifest's columns of the sheet, by header.</param>
+        /// <param name="display">Whether the manifest is a display export's.</param>
         /// <param name="index">The header index of the sheet's entity.</param>
         /// <returns>The column.</returns>
         private ImportMappedColumn MapColumn(
@@ -447,10 +449,21 @@ namespace Tellma.Core.Excel
             bool overlong,
             ImportColumnMapping? mapping,
             Dictionary<string, ImportManifestColumn> recorded,
+            bool display,
             HeaderIndex index)
         {
             IReadOnlyList<string> languages = _context.TenantLanguages;
             ImportPathResolution resolution = default;
+            ImportManifestColumn? manifestColumn = recorded.GetValueOrDefault(header);
+
+            // Spec 0019 §5.3: a display export writes a group by its name as the text its reader saw,
+            // the first slot's where the reader's was empty, so the cells belong to no slot. Any other
+            // file's bare name is slot 1 (§8.2). The plan's own path sent back as an override changes
+            // nothing; an override that names a slot is the user's choice of one.
+            bool readersText = display
+                && manifestColumn is { Language: null }
+                && ImportPaths.NamesGroup(sheetEntity, manifestColumn.Path)
+                && (mapping is null || mapping.Path == manifestColumn.Path);
 
             // --- The override: ignored, or a path the entity carries ---
             if (mapping is not null)
@@ -475,7 +488,7 @@ namespace Tellma.Core.Excel
             }
 
             // --- The manifest's column table by exact header, then the header index; a path the entity lacks falls through ---
-            if (resolution.IsUnknown && recorded.TryGetValue(header, out ImportManifestColumn? manifestColumn))
+            if (resolution.IsUnknown && manifestColumn is not null)
             {
                 resolution = ImportPaths.Resolve(sheetEntity, collection, manifestColumn.Path, manifestColumn.Language, languages);
             }
@@ -490,6 +503,12 @@ namespace Tellma.Core.Excel
             {
                 _warnings.Add(Error(sheet.Name, headerRow, ColumnLetters.Of(column), header, ExcelErrorCodes.ImportUnconfiguredLanguageColumn, new() { ["language"] = language }));
                 return new ImportMappedColumn(column, header, Path: null, ImportColumnStatus.Ignored, language, []);
+            }
+
+            // --- The reader's text of a display export: server-owned, by the path the file gives it ---
+            if (readersText && resolution.Path is ImportPath read)
+            {
+                return new ImportMappedColumn(column, header, read with { Text = manifestColumn!.Path, Language = null }, ImportColumnStatus.ServerOwned, Language: null, []);
             }
 
             // --- A resolved path: mapped when the import writes it, else server-owned ---

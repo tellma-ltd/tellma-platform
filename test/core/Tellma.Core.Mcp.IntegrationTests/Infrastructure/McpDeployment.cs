@@ -19,6 +19,7 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.AspNetCore;
 using Tellma.Core.Mcp.Confirmations;
+using Tellma.Core.Queryex;
 using Tellma.Distro.Acme.Development;
 using Tellma.Distro.Acme.TestSupport;
 using Tellma.Module.Gl;
@@ -71,6 +72,18 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
 
         /// <summary>The subject of the suite's member whose preferred language is Arabic: read, save and delete of the centers.</summary>
         public const string ArabicSubject = "mcp-suite-arabic";
+
+        /// <summary>
+        ///     The subject of a member who prefers Arabic and reads the centers through two grants:
+        ///     one over the name in the reader's language, which admits no one, and one over its first slot.
+        /// </summary>
+        public const string NamedSubject = "mcp-suite-named";
+
+        /// <summary>The name the member's grant over the reader's name matches.</summary>
+        public const string GroupGranted = "Granted by the name";
+
+        /// <summary>The name the member's grant over the first slot matches.</summary>
+        public const string SlotGranted = "Granted by the slot";
 
         /// <summary>The permissions of the role held by no one, more than a child window shows by default.</summary>
         public const int WindowPermissions = 60;
@@ -146,8 +159,9 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
             string live = _acme.TenantConnectionString(LiveTenant);
             RootCenter = await SqlServerFixture.ScalarAsync<int?>(live, "SELECT TOP (1) [Id] FROM [gl].[Centers] WHERE [ParentId] IS NULL ORDER BY [Id];")
                 ?? throw new InvalidOperationException("The live tenant has no root center.");
-            await SqlServerFixture.ExecuteAsync(live, MemberSql(EditorSubject, "mcp-editor@localhost", "MCP Editor", null, AccessActions.Read, AccessActions.Save));
-            await SqlServerFixture.ExecuteAsync(live, MemberSql(ArabicSubject, "mcp-arabic@localhost", "MCP Arabic Reader", "ar", AccessActions.Read, AccessActions.Save, AccessActions.Delete));
+            await SqlServerFixture.ExecuteAsync(live, MemberSql(EditorSubject, "mcp-editor@localhost", "MCP Editor", null, (AccessActions.Read, null), (AccessActions.Save, null)));
+            await SqlServerFixture.ExecuteAsync(live, MemberSql(ArabicSubject, "mcp-arabic@localhost", "MCP Arabic Reader", "ar", (AccessActions.Read, null), (AccessActions.Save, null), (AccessActions.Delete, null)));
+            await SqlServerFixture.ExecuteAsync(live, MemberSql(NamedSubject, "mcp-named@localhost", "MCP Named Reader", "ar", (AccessActions.Read, $"Name = '{GroupGranted}'"), (AccessActions.Read, $"Name1 = '{SlotGranted}'")));
             WindowRole = await SqlServerFixture.ScalarAsync<int?>(live, WindowRoleSql())
                 ?? throw new InvalidOperationException("The window role was not inserted.");
 
@@ -286,9 +300,9 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
         /// <param name="email">The email.</param>
         /// <param name="name">The name, which also names the role.</param>
         /// <param name="language">The preferred language; null for the tenant's primary.</param>
-        /// <param name="actions">The actions on the centers the role grants.</param>
+        /// <param name="grants">The actions on the centers the role grants, each with its filter; null for none.</param>
         /// <returns>The statements.</returns>
-        private static string MemberSql(string subject, string email, string name, string? language, params string[] actions)
+        private static string MemberSql(string subject, string email, string name, string? language, params (string Action, string? Filter)[] grants)
         {
             // --- The role, then its grants one insert each, so every row draws its own id ---
             int system = WellKnownIds.SystemUserId;
@@ -296,9 +310,11 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
             _ = sql.AppendLine("SET NOCOUNT ON;")
                 .AppendLine("DECLARE @role int = NEXT VALUE FOR [core].[sq_Roles];")
                 .AppendLine(CultureInfo.InvariantCulture, $"INSERT INTO [core].[Roles] ([Id], [Name1], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (@role, N'{name}', SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});");
-            foreach (string action in actions)
+            foreach ((string action, string? filter) in grants)
             {
-                _ = sql.AppendLine(CultureInfo.InvariantCulture, $"INSERT INTO [core].[Permissions] ([Id], [RoleId], [Resource], [Action]) VALUES (NEXT VALUE FOR [core].[sq_Permissions], @role, '{GlResources.Center}', '{action}');");
+                string text = filter is null ? "NULL" : $"N'{filter.Replace("'", "''", StringComparison.Ordinal)}'";
+                string version = filter is null ? "NULL" : QueryexLanguage.Version.ToString(CultureInfo.InvariantCulture);
+                _ = sql.AppendLine(CultureInfo.InvariantCulture, $"INSERT INTO [core].[Permissions] ([Id], [RoleId], [Resource], [Action], [Filter], [FilterQueryexVersion]) VALUES (NEXT VALUE FOR [core].[sq_Permissions], @role, '{GlResources.Center}', '{action}', {text}, {version});");
             }
 
             // --- The user, joined and bound to the subject, with its stamps row and its one membership ---

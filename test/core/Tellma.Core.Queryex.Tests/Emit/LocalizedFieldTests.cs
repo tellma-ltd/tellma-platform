@@ -120,6 +120,22 @@ namespace Tellma.Core.Queryex.Tests.Emit
             Assert.Equal(localized, result.Value.ContainsLocalized);
         }
 
+        /// <summary>A compiled query says whether any of its clauses reads a localized field.</summary>
+        [Theory]
+        [InlineData("Id", "Name1 = 'x'", "Name2", false)]
+        [InlineData("Id, Name", null, "Id", true)]
+        [InlineData("Id", "contains(Parent.Name, 'y')", "Id", true)]
+        [InlineData("Id", null, "Name desc", true)]
+        public void ACompiledQuery_SaysWhetherAnythingIsLocalized(string select, string? filter, string orderBy, bool localized)
+        {
+            QueryexResult<CompiledQuery> result = Engine.CompileQuery(
+                new QuerySpec { Root = LedgerFixture.Item, Select = select, Filter = filter is null ? null : FilterTree.Leaf(filter), OrderBy = orderBy },
+                new QueryCompilationOptions { Schema = LedgerFixture.Schema, QueryexVersion = QueryexLanguage.Version, ContentSlot = 2 });
+
+            Assert.True(result.Succeeded);
+            Assert.Equal(localized, result.Value.ContainsLocalized);
+        }
+
         /// <summary>A criterion validated for every reader alike is refused at each localized field, and only there.</summary>
         [Fact]
         public void Validation_ForEveryReaderAlike_RefusesEachLocalizedField()

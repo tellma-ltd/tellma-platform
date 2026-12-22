@@ -14,6 +14,9 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Reports;
+using Tellma.Core.Abstractions.Sharing;
+using Tellma.Core.IntegrationTests.Access;
+using Tellma.Core.IntegrationTests.Data;
 using Tellma.Core.IntegrationTests.Reports;
 using Tellma.Testing.Entities;
 
@@ -24,7 +27,7 @@ namespace Tellma.Core.IntegrationTests.Crud
     ///     over a tenant of two languages: what a reader's own filter, order and columns see follows
     ///     the reader's language and says so, a slot is the same for everyone, one text compiled in
     ///     two languages never answers in the other one, and no access decision moves with the
-    ///     language.
+    ///     language, whatever a stored grant reads.
     /// </summary>
     /// <param name="fixture">The seeded tenant.</param>
     [Trait("Category", "Integration")]
@@ -141,6 +144,101 @@ namespace Tellma.Core.IntegrationTests.Crud
             }
         }
 
+        [Fact]
+        public async Task A_stored_grant_that_reads_the_name_adds_no_row_to_any_operation_beside_one_over_a_slot()
+        {
+            // --- The name's grants match rows in both languages: widget 4 has no Arabic name ---
+            const int NamedAlone = 4;
+            string subject = await fixture.SeedCallerAsync(
+                (Widgets, AccessActions.Read, "Name = 'Board 1'"),
+                (Widgets, AccessActions.Read, "Name1 = 'Board 2'"),
+                (Widgets, AccessActions.Delete, "Name in ('Board 1', 'Board 2')"));
+            int[] readable = [.. All.Where(static id => BilingualDatabase.English(id) == "Board 2")];
+            int unnamed = readable.Single(static id => BilingualDatabase.Arabic(id) is null);
+
+            foreach (string language in new[] { "en", "ar" })
+            {
+                // --- The query, the record, the workbook and the report read the slot's rows alone ---
+                Assert.Equal(readable, Ids(await QueryAsync(subject, language, new QueryRequest { Select = "Id", OrderBy = "Id" })));
+                _ = await Assert.ThrowsAsync<NotFoundException>(() => fixture.InAsync(subject, language, scope => Service(scope).GetByIdAsync(NamedAlone, DetailsRequest.None, Token)));
+                Assert.Equal(readable.Select(static id => $"{id}"), (await ExportAsync(subject, language, "Id")).Select(static row => row[0]));
+                ReportResult report = await ReportAsync(subject, language, ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Id" } ] } }""");
+                Assert.Equal(readable.Length, report.Table!.Rows.RowCount);
+
+                // --- The delete, granted by the name alone, is granted over nothing ---
+                _ = await Assert.ThrowsAsync<ForbiddenException>(() => fixture.InAsync(subject, language, scope => Service(scope).DeleteByIdsAsync([unnamed], null, Token)));
+                _ = await Assert.ThrowsAsync<ForbiddenException>(() => fixture.InAsync(subject, language, scope => Service(scope).DeleteByQueryAsync(new DeleteByQueryRequest($"Id = {unnamed}", null, 1), Token)));
+            }
+
+            Assert.Equal(BilingualDatabase.WidgetCount, await fixture.Connect.ScalarAsync<int>(ConnectDatabase.TenantA, "SELECT COUNT(*) FROM [fixture].[Widgets];"));
+        }
+
+        [Fact]
+        public async Task A_report_shared_with_a_reader_is_theirs_in_every_language_and_a_grant_that_reads_the_title_adds_none()
+        {
+            // --- Two reports of one owner, one shared; the reader's own grant reads the title ---
+            string owner = await fixture.SeedCallerAsync();
+            (int reader, string subject) = await fixture.Connect.SeedCallerAsync("Shared with");
+            await fixture.Connect.SeedMembershipAsync(reader, await fixture.Connect.SeedRoleAsync((CoreResources.Report, AccessActions.Read, "Title = 'Boards'")));
+            await fixture.Connect.BumpPermissionsAsync(reader);
+            long[] ids = await fixture.InAsync(owner, "en", async scope =>
+            {
+                Report[] reports = [.. Enumerable.Range(0, 2).Select(static _ => new Report
+                {
+                    Title1 = "Boards",
+                    Root = Widgets,
+                    Kind = ReportKind.List,
+                    DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""",
+                })];
+                EntityService<Report, int> service = scope.ServiceProvider.GetRequiredService<EntityService<Report, int>>();
+                EntitiesResult<Report> saved = await service.SaveAsync(reports, new SaveOptions { ReturnEntities = false }, Token);
+                int shared = checked((int)saved.Ids[0]);
+                _ = await service.ExecuteActionAsync(ShareableNames.ShareAction, [shared], new ShareArguments([new UserGrant(reader, ShareAccess.View)], null), new ActionOptions(), Token);
+                return saved.Ids.ToArray();
+            });
+
+            foreach (string language in new[] { "en", "ar" })
+            {
+                RowPage page = await fixture.InAsync(subject, language, scope =>
+                    scope.ServiceProvider.GetRequiredService<EntityService<Report, int>>().QueryAsync(new QueryRequest { Select = "Id, Title", Filters = ["Title = 'Boards'"] }, Token));
+                Assert.Equal([checked((int)ids[0])], Ids(page));
+            }
+        }
+
+        // --- The one destructive operation whose rows the reader's own filter names ---
+
+        [Theory]
+        [InlineData("en", new[] { 101, 103 })]
+        [InlineData("ar", new[] { 102, 103 })]
+        public async Task A_delete_by_the_name_deletes_the_rows_that_show_it_to_the_reader(string language, int[] deleted)
+        {
+            // --- The name in slot 1, in slot 2, in slot 1 with no Arabic, and in neither ---
+            string subject = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null), (Widgets, AccessActions.Delete, null));
+            await fixture.Connect.ExecuteAsync(ConnectDatabase.TenantA, DataQueryDatabase.Stamped(
+                "[fixture].[Widgets]",
+                "[Id], [Code], [Kind], [Name1], [Name2], [Subject], [Price]",
+                "(101, 'D101', 'Plain', N'Old', N'Kept', N'd101', 1)",
+                "(102, 'D102', 'Plain', N'Kept', N'Old', N'd102', 1)",
+                "(103, 'D103', 'Plain', N'Old', NULL, N'd103', 1)",
+                "(104, 'D104', 'Plain', N'Kept', N'Kept', N'd104', 1)"));
+            try
+            {
+                int[] left = await fixture.InAsync(subject, language, async scope =>
+                {
+                    // --- One more or one fewer than the reader was shown deletes nothing ---
+                    _ = await Assert.ThrowsAnyAsync<TellmaException>(() => Service(scope).DeleteByQueryAsync(new DeleteByQueryRequest("Name = 'Old'", null, deleted.Length + 1), Token));
+                    _ = await Service(scope).DeleteByQueryAsync(new DeleteByQueryRequest("Name = 'Old'", null, deleted.Length), Token);
+                    return Ids(await Service(scope).QueryAsync(new QueryRequest { Select = "Id", Filters = ["Id > 100"], OrderBy = "Id" }, Token));
+                });
+
+                Assert.Equal(Enumerable.Range(101, 4).Except(deleted), left);
+            }
+            finally
+            {
+                await fixture.Connect.ExecuteAsync(ConnectDatabase.TenantA, "DELETE FROM [fixture].[Widgets] WHERE [Id] > 100;");
+            }
+        }
+
         // --- A report's group ---
 
         [Fact]
@@ -154,7 +252,9 @@ namespace Tellma.Core.IntegrationTests.Crud
             ReportResult arabic = await ReportAsync(subject, "ar", ReportKind.Summary, ByField);
             int groups = All.Select(static id => (BilingualDatabase.English(id), BilingualDatabase.Arabic(id))).Distinct().Count();
             Assert.Equal((groups, groups), (english.Table!.Rows.RowCount, arabic.Table!.Rows.RowCount));
-            Assert.False(english.Localized || arabic.Localized);
+
+            // --- Each result is in the order of its reader's names, so it says so ---
+            Assert.True(english.Localized && arabic.Localized);
 
             // --- By the text a reader sees: as many groups as that reader has texts, and the result says so ---
             const string ByText = /*lang=json,strict*/ """{ "formatVersion": 2, "summary": { "columns": [ { "expr": "Name" }, { "expr": "count()" } ] } }""";
@@ -164,6 +264,27 @@ namespace Tellma.Core.IntegrationTests.Crud
                 Assert.Equal(Names(language).Distinct().Count(), texts.Table!.Rows.RowCount);
                 Assert.True(texts.Localized);
             }
+        }
+
+        [Fact]
+        public async Task A_list_ordered_by_the_names_field_is_in_each_readers_order_and_says_so_and_an_unordered_one_does_not()
+        {
+            string subject = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null));
+            const string Ordered = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" }, { "path": "Id" } ], "orderBy": [ { "term": 0 }, { "term": 1 } ] } }""";
+            const string Unordered = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" }, { "path": "Id" } ] } }""";
+
+            Dictionary<string, int[]> orders = [];
+            foreach (string language in new[] { "en", "ar" })
+            {
+                ReportResult result = await ReportAsync(subject, language, ReportKind.List, Ordered);
+                Assert.True(result.Localized);
+                Assert.False((await ReportAsync(subject, language, ReportKind.List, Unordered)).Localized);
+                orders[language] = (int[])result.Table!.Rows.GetBuffer(result.Table.Identity!.IdOrdinal);
+            }
+
+            Assert.Equal(All.OrderBy(BilingualDatabase.English, StringComparer.Ordinal).ThenBy(static id => id), orders["en"]);
+            Assert.Equal(All.Order(), orders["ar"].Order());
+            Assert.NotEqual(orders["en"], orders["ar"]);
         }
 
         // --- Helpers ---

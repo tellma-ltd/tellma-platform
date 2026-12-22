@@ -50,15 +50,15 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
         }
 
         [Fact]
-        public async Task A_report_says_localized_for_an_expression_over_the_name_and_not_for_its_path()
+        public async Task A_report_says_localized_for_an_expression_over_the_name_or_an_order_by_it_and_not_for_its_path()
         {
             using SpaClient admin = await deployment.SignInAsync(deployment.Administrator);
 
             JsonNode expression = await RunAsync(admin, "ar", /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "expr": "Name" }, { "expr": "Name1" } ] } }""");
+            JsonNode ordered = await RunAsync(admin, "ar", /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ], "orderBy": [ { "term": 0 } ] } }""");
             JsonNode path = await RunAsync(admin, "ar", /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""");
 
-            Assert.True(expression["localized"]!.GetValue<bool>());
-            Assert.False(path.AsObject().ContainsKey("localized"));
+            Assert.Equal((true, true, false), (expression["localized"]!.GetValue<bool>(), ordered["localized"]!.GetValue<bool>(), path["localized"]!.GetValue<bool>()));
         }
 
         [Fact]

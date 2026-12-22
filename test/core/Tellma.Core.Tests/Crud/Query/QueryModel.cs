@@ -226,6 +226,9 @@ namespace Tellma.Core.Tests.Crud.Query
         /// <summary>The priced filter's text.</summary>
         public const string Priced = "Price > 0";
 
+        /// <summary>A filter that reads the name in the reader's language.</summary>
+        public const string Named = "Name != ''";
+
         /// <summary>A filter that reads a column of the creator outside the user's related projection.</summary>
         public const string ByCreatorEmail = "CreatedBy.Email != ''";
 
@@ -233,6 +236,7 @@ namespace Tellma.Core.Tests.Crud.Query
         public IReadOnlyDictionary<string, FilterTree> NamedFilters { get; } = new Dictionary<string, FilterTree>
         {
             ["priced"] = FilterTree.Leaf(Priced),
+            ["named"] = FilterTree.Leaf(Named),
             ["by-creator-email"] = FilterTree.Leaf(ByCreatorEmail),
         };
     }

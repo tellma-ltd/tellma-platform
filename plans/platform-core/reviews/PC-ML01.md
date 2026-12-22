@@ -987,3 +987,175 @@ numbered member) were listed again, to find one that is wrong and still passes:
 
 Stage 2 had also dropped three cases of `ReportValidatorTests` that keep a bare `Name` an expression, and changed a fourth to `upper(Name1)`, since `Name` did not
 resolve then. They are back as they were.
+
+## Stages 3 to 5, review 1
+
+Reviewed at `07f94cd43`, from git only: `c64fd45e3`, `5914b59c6`, `c573d1a62`, `63daf0459`, `7d7e5a7e7`, `c50db1972`, `07f94cd43`, and `f57a956f7`
+(the stage 2 fixes). Nothing was built or run, so every failure below is traced by reading, not reproduced.
+
+**0 blocking, 2 major, 4 minor.** All eight stage 2 findings are fixed.
+
+I found no path by which a language switch changes the rows a grant admits, and none by which a header or a profile value reaches SQL text.
+
+### Findings
+
+#### S3-1 (major): a display export's `Name` column imports as slot 1, so one language's text overwrites another's
+
+- `src/core/Tellma.Core/Excel/DisplayColumns.cs`, `AddAnchor`: the column's path is `Name`, with no language, and its cells hold the reader's text.
+- `src/core/Tellma.Core/Excel/ImportMapper.cs:478-486`: the manifest's column is resolved by `ImportPaths.Resolve(..., "Name", language: null, ...)`.
+- `src/core/Tellma.Core/Excel/ImportPaths.cs`, `Named` and `SlotOf`: a group's name with no language is slot 1, which is importable, so the status is `Mapped`.
+- Nothing in the import reads the manifest's `Shape`. It is written (`ExcelManifest.cs:101`) and never used.
+
+**Failure.** Tenant `en, ar`. An Arabic reader exports the grid (`Code`, `Name`), edits the file and imports it by `Code` in Update or Upsert mode. Every
+row's `Name1` (English) is replaced by the Arabic text. The plan shows the column as mapped to `Name1`, with no error or warning. A
+reference column such as `Parent.Name` is likewise looked up in `Name1` with Arabic text. Spec 0019 §5.3 says a display export fed back to the import yields
+`ServerOwnedColumn` errors.
+
+The mapping of a bare group name to slot 1 is older than this stage. The stage defines the column as the reader's text, and no test covers it.
+
+**Fix.** When the manifest's `Shape` is `Display`, resolve a column whose last segment is a group's name, with no language, as `ServerOwned`. The path
+alone is not enough, since §8.2 lets a hand-made file use `Name` for slot 1. Do not write the reader's language beside the
+column instead: the cells hold fallbacks, which would then fill slot 2. Add a test that exports as the Arabic reader and imports the file.
+
+#### S3-2 (major, needs a ruling): a paged list or summary ordered by `path: "Name"` or by a navigation is not read again after a switch
+
+- `src/core/Tellma.Core/Reports/ReportCompiler.Planner.cs:709-768` (`OrderItems`, `NavigationOrder`, `Slot`): these order in SQL by the reader's slot.
+- `src/core/Tellma.Core/Reports/ReportPlan.cs:71`: `Localized` looks only at localized fields in the discovery, so it stays false.
+- `client/projects/core/tellma-core/reports/src/tm-report-table.ts`: the table does not sort. Only the pivot sorts again on a switch.
+
+**Failure.** A list of 500 customers ordered by name, in English, on page 1. The user switches to Arabic: the rows keep the English order under Arabic
+names. "Next" then reads page 2 of the Arabic order, so some customers show twice and others never. With `top: 50` the 50 rows shown are the
+English reader's 50, not the ones a new Arabic run gives. A summary with no `orderBy` has the same problem, since it orders by its first key's displayed value.
+The search page handles the same case by reading again under a text order.
+
+The code follows spec 0033 §9.1 as written ("a `path` such as `Name` ... never sets it"), and
+`ReportCompilerTests.A_plan_says_whether_an_expression_...` pins it. That reasoning holds for values and groups, but not for the order of a page or of a `top`.
+
+**Fix.** Set `Localized` also when a list or a summary orders by a text or navigation term that has more than one admitted slot. To avoid needless runs, limit it to
+results that are not whole (a skip, a capped or larger count, or a `top`) and have the table sort a whole one. Amend 0033 §9.1 and 0034.
+
+#### S3-3 (minor): a role's members keep the old language's order after a switch
+
+`src/core/Tellma.Core/Users/RoleService.cs`, `AddMembers`: the order went from `User.Name1` to `User.Name` (spec 0018 §4.3 asks for it). The details answer carries no
+`localized`, and `client/projects/core/tellma-core/admin/src/roles/tm-role-members.ts` neither sorts nor reads again.
+
+**Failure.** After a switch the names change and the order does not. In a role with more than 500 members, the 500 listed are still the old language's first 500.
+
+**Fix.** Sort the rows by display name on the client, as the cached picker does. For a capped list, read the details again on a switch, or accept it in the spec.
+
+#### S3-4 (minor): a switch during a report's argument run sends the new arguments with the old result's page
+
+`client/projects/core/tellma-core/reports/src/tm-report-host.ts:1547-1561` calls `#again` (`:1647`), which sets the paging to `#shownPage()`, the held result's page.
+
+**Failure.** A localized list is on page 3. The user commits another argument, which resets the paging to the first page, and switches language before the answer
+lands. The held result is still the old one, so `#again` restarts the run with the new arguments and page 3's offset: the wrong page, or an empty
+one. A click on "Next" that is still in flight is undone in the same way. `run()` shares this, but the switch now triggers it without the user asking for a refresh.
+
+**Fix.** In the language effect, when a run is loading, leave the paging alone and only bump the generation. Add a spec for it.
+
+#### S3-5 (minor): a page's `localized` ignores the platform's own clauses, which are allowed to read the name
+
+- `src/core/Tellma.Core/Crud/Query/QueryPlanner.cs`, `PlannedQuery.Localized`: it reads only the discovery of the caller's clauses.
+- `src/core/Tellma.Core/Crud/Checks/StackProjectionsCheck.cs`: it validates `DefaultOrderBy` and named filters with `neutral: false`, so they may read `Name`.
+  A service's custom search may too.
+
+**Failure.** A stack whose default order is `Name`, or whose named filter reads it, answers pages that depend on the language with no flag, so the client keeps the
+old rows after a switch. No shipped stack does this. Reports do count the root's default order, so the two differ.
+
+**Fix.** Include the default order, the named filters used and the custom search in the flag, or refuse a localized field there at startup.
+
+#### S3-6 (minor): the language tests miss some operations, and one proves less than its name says
+
+`test/core/Tellma.Core.IntegrationTests/Crud/LocalizedNameTests.cs`
+
+- `A_caller_reads_exports_reports_and_deletes_the_same_rows_in_every_language` uses grants that name slots only. It would pass with the
+  `LanguageNeutral` wrapper removed. Its deletes are two refusals: no row is deleted.
+- `A_stored_grant_that_reads_the_name_in_the_readers_language_admits_no_reader` does guard the wrapper, but only through the query route.
+- No test runs `DeleteByQueryAsync` with a filter that reads `Name` in two languages. It compiles the filter twice (`DeleteRun.Compile`, then the batch), so the two
+  slots must agree, and it is the one destructive operation whose rows follow the language.
+- Nothing covers a share, the agent tools or a background export in the second language.
+
+**Fix.** Run the stored `Name` grant through get by id, export, report and delete as well. Add a delete by query on `Name` in each language that checks which rows went, and
+a background export started in Arabic.
+
+### The stage 2 findings, checked in `f57a956f7`
+
+| Finding | State | What I checked |
+|---|---|---|
+| S2-1 | Fixed | `Title1`, `Name1`, `title1` and `label1` in the helpers and specs, `Parent.Name1` in `RELATED_SELECT`, and the sweep's rule with its test. A new search of the E2E project found no other request body with a group's name. Not run. |
+| S2-2 | Fixed | The constant, client types, studio, seeds, schema and corpus are at 2. `format-version.json` pins version 1 as `Report.FormatUnsupported`. The spec examples still show 1 (0033 lines 275, 539 and 555, 0034 line 138), as the notes say. |
+| S2-3 | Fixed | The attribute is there, with a test beside `MeSaveRequest`. |
+| S2-4 | Fixed | `reason` and `arguments.title`, with a test on raw JSON. |
+| S2-5 | Fixed | `MemberPath` is used in both tools. Tests cover `entities[1].title` and `input.name`. |
+| S2-6 | Fixed | The slot and its language are written for columns and reference keys. The importer still reads both forms. |
+| S2-7 | Fixed | Both specs and their fake searches. |
+| S2-8 | Fixed | Every place listed, and four more. |
+
+### Checked and found right
+
+**Security**
+- Every filtered access decision is built by `AccessComposition.Admitting`, inside `LanguageNeutral`. Owner filters, share filters and rebased targets sit under it.
+- A role save refuses the field once per field, with `field` and `slots`. A stored grant that reads it admits nobody.
+- The slot is an integer from 1 to 3 that picks a fixed column. The header is only matched against the offered languages.
+- A localized path needs every admitted slot in the target's projection, whatever slot the reader has. A key set over a localized field is refused.
+
+**The field**
+- Slot 1 compiles to the bare column, so its index stays usable. Slots 2 and 3 compile to `COALESCE(Pn, P1)`, and a slot the tenant lacks reads slot 1.
+- The same expression stands in the select, the grouping, the having and the order. Duplicate order terms are dropped by the reader's slot, and tie-breakers stay.
+- Null as the only absence is safe for the writes I traced: the save pipeline stores an empty nullable text as null, `me/save` runs through it, `settings/save` does its own, and
+  `[PreserveWhitespace]` on a slot is refused.
+
+**Caches**
+- The compiled statement's key and the report plan's key carry the slot. The binding and discovery caches hold nothing that depends on the language.
+- A batch, its count and its capture read one slot.
+
+**Client**
+- Search page: an answer that lands after a switch is read again, and a remembered page or a typing anchor restores only under its own slot. A switch with no
+  localized clause and no text order reads nothing. Children of a tree loaded for a replaced result are dropped.
+- Report host: an old run cannot win over the later one, a failed run does not loop, and a result a page or a dashboard tile returns to keeps its slot.
+- The path picker offers the group and every admitted slot in both modes.
+
+**Excel**
+- An editable file writes numbered slots with their languages, and the import puts each into its language's slot.
+- Background exports and imports run in the language of the request that started them. A numbered slot is exported with no fallback.
+
+**AGENTS.md**
+- A search of the added lines in `src`, `client`, `distributions` and `test` found no PC id, no `plans/` or `docs/` path, and spec references only in inline comments.
+
+### Not covered
+
+- No build, test, script or browser run. The generated SQL was read in the goldens, and no execution plan was looked at.
+- The merges between the commits, and `plans/platform-core/tools/numbered-slots` beyond the changed rule.
+- A coded report whose own component fetches its data: the host does not run it again on a switch, and the specs I read do not say what should happen.
+- The regenerated route, contract and API snapshots were not compared line by line, and the Arabic wording of the new messages was not reviewed.
+- Writes outside the save pipeline (provisioning, sample data) were not all traced for a blank slot 2 or 3.
+- The differential interpreter's change for localized fields was only skimmed.
+
+### Responses
+
+All six are fixed, in one commit after the merge of PC-FB48.
+
+- **S3-1.** `ImportMapper` reads the manifest's `Shape`. In a display export, a column whose path ends in a group's own name, on the entity or on a
+  reference (`ImportPaths.NamesGroup`), is `ServerOwned` under the path the file gives it, so the import is refused at that column. The plan sent back
+  as overrides changes nothing; an override that names a slot is the user's choice and maps. A hand-made file's `Name` is still slot 1. Tests: the
+  plan for an Arabic and an English reader, and an import by `Code`, in Update and in Upsert, of an Arabic reader's display export: refused, no name changed.
+- **S3-2.** As ruled: `ReportPlan.Localized` is also true when a list or a summary is ordered on the server by a text or a navigation with more
+  than one admitted slot, a summary's default order included. A pivot never sets it that way. After a switch the host starts at the first page. The test
+  that pinned the old rule states the new one, with the order of a tenant of one language beside it. **Not covered by the ruling:** a chart whose
+  dimension is a `path` to a name is also ordered on the server, and the client does not sort it. It is as it was, a question for the coordinator.
+- **S3-3.** `TmRoleTabs` refreshes the record, quietly, when the content slot changes and the members are more than one. It is there and not in the
+  members list, which loads with its tab: a switch made on the Permissions tab would leave the list in the old order. In edit mode the refresh reads the
+  extras alone.
+- **S3-4.** While a run is in flight, `#again` keeps the paging that run asked for. That holds for a refresh as well as for a switch.
+- **S3-5.** `CompiledQuery.ContainsLocalized`, new, says whether any bound clause reads a localized field, and the page's flag is that. An access filter
+  cannot set it, since it may not read one. Tests: a named filter, a default order and a service's search, each of which sets it, and none that does.
+- **S3-6.** `LocalizedNameTests`: grants over `Name` beside one over `Name1`, through query, get by id, export, report, delete and delete by query, in both
+  languages; a delete by query on `Name` in each language, checking which rows went and that a wrong count deletes none; a shared report whose reader
+  also holds a grant over `Title`. `ExcelBackgroundTests`: an export started in English and one started in Arabic, over the same row, the name in the language of the
+  request. `LanguageTests` of the agent tools: a member who prefers Arabic, with a grant over `Name` and one over `Name1`.
+  **Proved by switching the protection off, locally.** With the `LanguageNeutral` wrapper alone removed, no caller saw another row and neither
+  `LocalizedNameTests` nor `ExcelBackgroundTests` failed, so the finding is wrong that a test guards the wrapper: `PermissionClassifier` validates each stored grant as language neutral first and drops it, so the wrapper is the second lock, for criteria written in
+  C# (`AccessContractTests` pins it). With both removed, five tests fail: the three of `LocalizedNameTests` over a stored grant, the
+  background export and the agent tools'. S3-1's two import tests fail with its rule removed.
+- **`formatVersion`.** Searched the code, the READMEs and the examples: none of mine shows 1 for a report. What is left is the versions of other documents,
+  and tests that expect 1 to be refused.

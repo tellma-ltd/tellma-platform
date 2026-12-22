@@ -28,6 +28,7 @@ using Tellma.Core.IntegrationTests.Crud;
 using Tellma.Core.IntegrationTests.Jobs;
 using Tellma.Core.IntegrationTests.Reports;
 using Tellma.Core.Jobs;
+using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 using Tellma.Core.Tenancy;
 using Tellma.Core.Testing.Blobs;
@@ -63,6 +64,12 @@ namespace Tellma.Core.IntegrationTests.Excel
 
         /// <summary>A member who reads widgets until a test revokes it; no other test runs as them.</summary>
         public const int RevokedId = 331;
+
+        /// <summary>
+        ///     A member who reads the first widget by a grant over the name in the reader's language,
+        ///     which admits no one, and the second by one over its first slot.
+        /// </summary>
+        public const int NamedId = 341;
 
         /// <summary>The parent rows a chunk holds unless a test changes it.</summary>
         public const int ChunkRows = 2;
@@ -133,6 +140,8 @@ namespace Tellma.Core.IntegrationTests.Excel
                     _ = services.Replace(ServiceDescriptor.Singleton<ISecurableRegistry>(
                         provider => new MarkedSecurables(ActivatorUtilities.CreateInstance<SecurableRegistry>(provider), SensitiveReads)));
                     _ = services.Configure<ExcelOptions>(static options => options.ImportChunkRows = ChunkRows);
+                    // Arabic is offered, so a tenant whose secondary language it is exports in it.
+                    _ = services.Replace(ServiceDescriptor.Singleton(new LanguageDeclaration(["en", "ar"], [])));
 
                     // The stacks' tables are theirs again, as in production.
                     _ = services.Replace(ServiceDescriptor.Singleton<IStackTableOwners>(static provider => new StackTableOwners(provider.GetRequiredService<StackRegistry>())));
@@ -163,6 +172,9 @@ namespace Tellma.Core.IntegrationTests.Excel
                 UserInsert(ReaderId),
                 UserInsert(FilteredId),
                 UserInsert(RevokedId),
+                UserInsert(NamedId),
+                RoleInsert("Name readers", [NamedId], "fixture.Widget", [AccessActions.Read], filter: "Name = 'Widget 9001'"),
+                RoleInsert("Slot readers", [NamedId], "fixture.Widget", [AccessActions.Read], filter: "Name1 = 'Widget 9002'"),
                 RoleInsert("Widget importers", [ImporterId], "fixture.Widget", [AccessActions.Read, AccessActions.Save], filter: null),
                 RoleInsert("Node importers", [ImporterId], "fixture.Node", [AccessActions.Read, AccessActions.Save], filter: null),
                 RoleInsert("Role importers", [ImporterId], CoreResources.Role, [AccessActions.Read, AccessActions.Save], filter: null),
@@ -197,8 +209,9 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <summary>A scope bound as a member's request: the tenant, the member's subject and a fresh step-up, then the request's initializers.</summary>
         /// <param name="userId">The member.</param>
         /// <param name="state">The tenant's state the request sees; the tenant's own when null.</param>
+        /// <param name="language">The language the request accepts; none when null.</param>
         /// <returns>The scope, which the caller disposes.</returns>
-        public async Task<AsyncServiceScope> UserScopeAsync(int userId, TenantState? state = null)
+        public async Task<AsyncServiceScope> UserScopeAsync(int userId, TenantState? state = null, string? language = null)
         {
             AsyncServiceScope scope = Tenant.Services.CreateAsyncScope();
             try
@@ -219,7 +232,7 @@ namespace Tellma.Core.IntegrationTests.Excel
                     holder,
                     scope.ServiceProvider.GetServices<IRequestContextInitializer>(),
                     context,
-                    new RequestContextInputs(null, null, null, null, null, null, SuppressActivityStamp: true),
+                    new RequestContextInputs(language, null, null, null, null, null, SuppressActivityStamp: true),
                     TestContext.Current.CancellationToken);
                 return scope;
             }

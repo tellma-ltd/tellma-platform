@@ -12,6 +12,7 @@ using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Blobs;
+using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
@@ -115,6 +116,37 @@ namespace Tellma.Core.IntegrationTests.Excel
             Assert.Equal((byte?)100, (await fixture.JobAsync(accepted.JobId)).ProgressPercent);
             CollectedMeasurement<long> rows = Assert.Single(exported.GetMeasurementSnapshot());
             Assert.Equal((3L, true), (rows.Value, (bool)rows.Tags[ExcelTelemetryNames.BackgroundTag]!));
+        }
+
+        [Fact]
+        public async Task An_export_is_written_in_the_language_of_the_request_that_started_it_over_the_same_rows_in_each()
+        {
+            // --- Two languages; the first widget has no Arabic name, so a grant over the name would match it in both ---
+            await SeedWidgetsAsync(3);
+            const string Settings = $"UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'{VersionTagNames.Settings}';";
+            await SqlServerFixture.ExecuteAsync(
+                fixture.ConnectionString,
+                Invariant($"UPDATE [fixture].[Widgets] SET [Name2] = N'لوح' WHERE [Id] > {FirstWidget};"),
+                $"UPDATE [core].[Settings] SET [SecondaryLanguage] = 'ar'; {Settings}");
+            try
+            {
+                foreach ((string language, string name) in new[] { ("en", Invariant($"Widget {FirstWidget + 1}")), ("ar", "لوح") })
+                {
+                    ExportRequest request = new() { Columns = [new ExportColumn("Code", Header: null), new ExportColumn("Name", Header: null)], OrderBy = "Code" };
+                    JobAccepted accepted = Assert.IsType<JobAccepted>(await InvokeAsync(NamedId, Widgets, "export/start", request, language: language));
+                    Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Succeeded);
+
+                    // --- The one row the slot's grant admits, its name in the request's language ---
+                    Dictionary<string, object?> row = await fixture.RowAsync("[core].[Exports]", Invariant($"[JobId] = {accepted.JobId}"));
+                    using MemoryStream workbook = new(await fixture.BlobBytesAsync((int)row["FileId"]!), writable: false);
+                    Dictionary<string, string> exported = Assert.Single(ExcelExportTests.Sheet(workbook, 0).Skip(1));
+                    Assert.Equal((CodeOf(FirstWidget + 1), name), (exported["A"], exported["B"]));
+                }
+            }
+            finally
+            {
+                await SqlServerFixture.ExecuteAsync(fixture.ConnectionString, $"UPDATE [core].[Settings] SET [SecondaryLanguage] = NULL; {Settings}");
+            }
         }
 
         [Fact]
@@ -995,10 +1027,11 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <param name="name">The action's name.</param>
         /// <param name="body">The body.</param>
         /// <param name="state">The tenant's state the request sees; its own when null.</param>
+        /// <param name="language">The language the request accepts; none when null.</param>
         /// <returns>The action's result.</returns>
-        private async Task<object?> InvokeAsync(int user, string resource, string name, object body, TenantState? state = null)
+        private async Task<object?> InvokeAsync(int user, string resource, string name, object body, TenantState? state = null, string? language = null)
         {
-            await using AsyncServiceScope scope = await fixture.UserScopeAsync(user, state);
+            await using AsyncServiceScope scope = await fixture.UserScopeAsync(user, state, language);
 
             // A stack's action, else a child query surface's.
             IStackRegistry registry = scope.ServiceProvider.GetRequiredService<IStackRegistry>();

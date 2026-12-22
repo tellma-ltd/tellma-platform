@@ -12,8 +12,9 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
 {
     /// <summary>
     ///     The languages a member whose preferred language is Arabic reads: the validation messages
-    ///     of a refused save in English, for the model to correct itself by, and a delete preview's
-    ///     display names in the member's content language, for the person it speaks to.
+    ///     of a refused save in English, for the model to correct itself by, and the names of a query
+    ///     and of a delete's preview in the member's content language, for the person it speaks to,
+    ///     over rows no grant admits by that language.
     /// </summary>
     /// <param name="deployment">The deployment.</param>
     [Collection(McpSuite.Name)]
@@ -73,6 +74,47 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             // --- The probe deleted with the preview's own token ---
             string token = preview["confirmation"]!.GetValue<string>();
             _ = await McpCalls.CallAsync(client, McpToolNames.Delete, $$"""{"entity":"gl.Center","ids":[{{id}}],"confirmation":"{{token}}"}""");
+        }
+
+        [Fact]
+        public async Task A_member_who_prefers_arabic_reads_names_in_arabic_and_no_row_through_a_grant_over_the_readers_name()
+        {
+            // --- One center for each of the member's two grants; the first has no Arabic name, so it reads the same in both languages ---
+            string code = "MCP-GRANT-" + Guid.NewGuid().ToString("N")[..8];
+            await using McpClient admin = await deployment.ConnectAsync();
+            List<long> ids = [];
+            foreach ((string suffix, string name, string? arabic) in new[] { ("N", McpDeployment.GroupGranted, null), ("S", McpDeployment.SlotGranted, ArabicName) })
+            {
+                JsonObject saved = McpCalls.Json(await McpCalls.CallAsync(admin, McpToolNames.Save, Save(new JsonObject
+                {
+                    ["id"] = 0,
+                    ["code"] = $"{code}-{suffix}",
+                    ["name1"] = name,
+                    ["name2"] = arabic,
+                    ["centerType"] = "Sale",
+                    ["parentId"] = deployment.RootCenter,
+                })));
+                ids.Add(McpCalls.Id(saved["saved"]![0]!["id"]));
+            }
+
+            await using McpClient member = await deployment.ConnectAsync(subject: McpDeployment.NamedSubject);
+
+            // --- Every row of the run: the slot's alone, its name in Arabic, which the member's own filter finds too ---
+            foreach (string filter in new[] { $"startsWith(Code, '{code}')", $"startsWith(Code, '{code}') and Name = '{ArabicName}'" })
+            {
+                string rows = await McpCalls.CallAsync(member, McpToolNames.Query, new JsonObject { ["entity"] = "gl.Center", ["select"] = "Code, Name", ["filter"] = filter }.ToJsonString());
+                Assert.Contains("returned: 1 rows from skip 0", rows, StringComparison.Ordinal);
+                Assert.Contains($"{code}-S", rows, StringComparison.Ordinal);
+                Assert.Contains(ArabicName, rows, StringComparison.Ordinal);
+            }
+
+            string hidden = await McpCalls.CallAsync(member, McpToolNames.Get, $$"""{"entity":"gl.Center","ids":[{{ids[0]}}]}""");
+            Assert.Contains($"absent: {ids[0]} ", hidden, StringComparison.Ordinal);
+
+            // --- The centers deleted with the preview's own token ---
+            string list = string.Join(',', ids);
+            string token = McpCalls.Json(await McpCalls.CallAsync(admin, McpToolNames.Delete, $$"""{"entity":"gl.Center","ids":[{{list}}]}"""))["confirmation"]!.GetValue<string>();
+            _ = await McpCalls.CallAsync(admin, McpToolNames.Delete, $$"""{"entity":"gl.Center","ids":[{{list}}],"confirmation":"{{token}}"}""");
         }
 
         /// <summary>The save tool's arguments for one center.</summary>

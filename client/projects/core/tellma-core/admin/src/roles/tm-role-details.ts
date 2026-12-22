@@ -3,7 +3,15 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  untracked,
+} from '@angular/core';
 import { type TmEntityType, TmLocalization } from '@tellma/core';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
@@ -147,9 +155,25 @@ export class ɵTmRoleMembersSlot {}
   `,
 })
 export class TmRoleTabs {
-  /** Registers the strings, which the tabs' labels read. */
+  /** Registers the strings, which the tabs' labels read, and keeps the members in the order of the names shown. */
   constructor() {
-    tmRegisterAdminStrings(inject(TmLocalization));
+    const l10n = inject(TmLocalization);
+    tmRegisterAdminStrings(l10n);
+
+    // The server orders the members by their names in the reader's language and cuts a long list by that
+    // order, so another language reads them again, whichever tab shows; in edit mode, the extras alone.
+    const details = injectTmDetails<TmEntityType<'core.Role'>>();
+    let readIn: number | undefined;
+    effect(() => {
+      const slot = l10n.contentSlot();
+      const members = untracked(details.extras)['members'] as
+        | { readonly rows?: readonly unknown[] }
+        | undefined;
+      if (readIn !== undefined && readIn !== slot && (members?.rows?.length ?? 0) > 1) {
+        details.refresh({ quiet: true });
+      }
+      readIn = slot;
+    });
   }
 }
 

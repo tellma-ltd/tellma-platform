@@ -192,6 +192,27 @@ namespace Tellma.Core.Excel
             return null;
         }
 
+        /// <summary>
+        ///     Whether a path ends at a multilingual group's own name, on the sheet's entity or on a
+        ///     reference's target, rather than at one of its slots.
+        /// </summary>
+        /// <param name="entity">The sheet's entity.</param>
+        /// <param name="path">The path.</param>
+        /// <returns>True when it does.</returns>
+        public static bool NamesGroup(EntityMetadata entity, string path)
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+            ArgumentNullException.ThrowIfNull(path);
+            string[] segments = path.Split('.');
+            EntityMetadata? owner = segments.Length switch
+            {
+                1 => entity,
+                2 => entity.References.FirstOrDefault(reference => reference.Navigation == segments[0])?.Target,
+                _ => null,
+            };
+            return owner?.MultilingualGroups.Any(group => group.Name == segments[^1]) == true;
+        }
+
         /// <summary>The property a segment names: the first slot of the multilingual group of that name, else the property itself.</summary>
         /// <param name="entity">The entity the segment is read against.</param>
         /// <param name="name">The segment.</param>

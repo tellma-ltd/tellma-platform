@@ -1556,7 +1556,7 @@ export class TmReportHost {
         // A result a host handed over that no host of this tab ran: it answers the language it arrives in.
         READ_IN.set(result, slot);
       } else if (readIn !== slot) {
-        untracked(() => this.#again({ quiet: false, background: false, name: 'language' }));
+        untracked(() => this.#again({ quiet: false, background: false, name: 'language' }, { first: true }));
       }
     });
 
@@ -1634,24 +1634,29 @@ export class TmReportHost {
         background: silent ? options.background !== false : options.background === true,
         name: silent ? 'silent' : 'refresh',
       },
-      options.clear,
+      options,
     );
   }
 
   /**
-   * Runs the report again, as a new generation, over the page on screen.
+   * Runs the report again, as a new generation, over the page on screen, or
+   * over the page a run in flight asked for.
    *
    * @param trigger - How the run looks and travels.
-   * @param clear - Whether to drop the held result first.
+   * @param options - `clear` drops the held result first; `first` starts at the first page.
    */
-  #again(trigger: TmTrigger, clear?: boolean): void {
+  #again(trigger: TmTrigger, options: { readonly clear?: boolean; readonly first?: boolean }): void {
     // A refresh asks for the page on screen, so a first run's page size holds
-    // until an argument changes.
-    const page = this.#shownPage();
+    // until an argument changes. The page of a run in flight may be another's,
+    // of new arguments or a page turn, so it stays.
+    const page = this.#run.isLoading() ? undefined : this.#shownPage();
     if (page !== undefined) {
       this.#paging.set(page);
     }
-    if (clear === true) {
+    if (options.first === true) {
+      this.#paging.update((paging) => ({ ...paging, skip: 0 }));
+    }
+    if (options.clear === true) {
       this.#held.set(undefined);
       this.#stale.set(false);
     }

@@ -128,19 +128,36 @@ namespace Tellma.Core.Tests.Reports
         // --- A text in the reader's language ---
 
         [Theory]
-        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" } ], "orderBy": [ { "term": 0 } ] } """, false)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" } ] } """, false)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Name" }, { "path": "Code" } ], "orderBy": [ { "term": 1 } ] } """, false)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Name" } ], "orderBy": [ { "term": 0 } ] } """, true)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Code" }, { "path": "CreatedBy" } ], "orderBy": [ { "term": 0 }, { "term": 1 } ] } """, true)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "expr": "Name2" } ], "orderBy": [ { "term": 0 } ] } """, false)]
         [InlineData(ReportKind.List, """ "list": { "columns": [ { "expr": "Name1" }, { "expr": "Name2" } ] } """, false)]
         [InlineData(ReportKind.List, """ "list": { "columns": [ { "expr": "Name" } ] } """, true)]
         [InlineData(ReportKind.List, """ "filter": "startsWith(CreatedBy.Name, 'a')", "list": { "columns": [ { "path": "Code" } ] } """, true)]
         [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "expr": "Name" } ] } """, true)]
-        [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "path": "Name" }, { "expr": "count()" } ] } """, false)]
+        [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "path": "Name" }, { "expr": "count()" } ] } """, true)]
+        [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "path": "CreatedBy" }, { "expr": "count()" } ] } """, true)]
+        [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "path": "Name" }, { "expr": "count()" } ], "orderBy": [ { "term": 1 } ] } """, false)]
         [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "expr": "Name" }, { "expr": "count()" } ] } """, true)]
         [InlineData(ReportKind.Pivot, """ "pivot": { "rows": [ { "path": "Kind" } ], "columns": [ { "expr": "Name" } ], "measures": [ { "expr": "count()" } ] } """, true)]
-        public void A_plan_says_whether_an_expression_reads_a_text_in_the_readers_language_and_a_path_never_does(ReportKind kind, string members, bool localized)
+        [InlineData(ReportKind.Pivot, """ "pivot": { "rows": [ { "path": "Name" } ], "columns": [ { "path": "CreatedBy" } ], "measures": [ { "expr": "count()" } ] } """, false)]
+        public void A_plan_says_whether_an_expression_or_the_order_of_a_list_or_a_summary_reads_the_readers_language(ReportKind kind, string members, bool localized)
         {
             string json = $$"""{ "formatVersion": 2, {{members}} }""";
 
             Assert.Equal(localized, fixture.Plan("fixture.Widget", kind, json, MultilingualShape.All, 2).Localized);
+        }
+
+        [Theory]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" } ], "orderBy": [ { "term": 0 }, { "term": 1 } ] } """)]
+        [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "path": "Name" }, { "expr": "count()" } ] } """)]
+        public void The_order_of_a_tenant_of_one_language_is_every_readers(ReportKind kind, string members)
+        {
+            string json = $$"""{ "formatVersion": 2, {{members}} }""";
+
+            Assert.False(fixture.Plan("fixture.Widget", kind, json, MultilingualShape.Primary, 1).Localized);
         }
 
         [Theory]
