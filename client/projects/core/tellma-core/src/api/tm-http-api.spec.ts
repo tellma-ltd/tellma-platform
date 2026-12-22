@@ -214,6 +214,8 @@ describe('TmHttpApi', () => {
         { provide: TmTelemetry, useFactory: () => (inject(TmApi), new TmRecordingApiTelemetry()) },
       ],
     });
+    // The least jitter, so the retry comes just when its Retry-After allows it.
+    rig.host.byte = 0;
     const read = track(rig.api.read('centers/query', {}, signal()));
     await flush();
     expect(rig.host.last().header('Accept-Language')).toBe('ar-SA');
@@ -767,30 +769,55 @@ describe('TmHttpApi', () => {
       expect(read.error).toMatchObject({ kind: 'offline', code: 'network' });
     });
 
-    it('retries a 429 after Retry-After, capped at 10 s, twice', async () => {
+    it.each([
+      // Without a valid Retry-After: 1 s, ±25 %.
+      ['no Retry-After, the least jitter', {}, 0, 750],
+      ['no Retry-After, the most jitter', {}, 255, 1_250],
+      ['an invalid Retry-After, the least jitter', { 'Retry-After': 'soon' }, 0, 750],
+      ['an invalid Retry-After, the most jitter', { 'Retry-After': '-3' }, 255, 1_250],
+      // Up to 10 s: what the server asked for, plus up to 25 %, never more than 10 s in all.
+      ['1 s, the least jitter', { 'Retry-After': '1' }, 0, 1_000],
+      ['1 s, the most jitter', { 'Retry-After': '1' }, 255, 1_250],
+      ['8 s, the most jitter', { 'Retry-After': '8' }, 255, 10_000],
+      ['9 s, whose jitter the cap cuts', { 'Retry-After': '9' }, 255, 10_000],
+      ['10 s, the least jitter', { 'Retry-After': '10' }, 0, 10_000],
+      ['10 s, the most jitter', { 'Retry-After': '10' }, 255, 10_000],
+    ])('retries a 429 twice, with %s, after the wait its Retry-After sets', async (_name, headers, byte, waitMs) => {
       const rig = await setUp();
+      rig.host.byte = byte;
       const read = track(rig.api.read('centers/query', {}, signal()));
-      for (let i = 0; i < 3; i++) {
+      for (let sent = 1; sent <= 2; sent++) {
         await flush();
-        rig.host.last().answer(tmProblemAnswer(429, 'rate-limited', { 'Retry-After': '20' }));
-        await vi.advanceTimersByTimeAsync(9_999);
-        expect(rig.host.requests).toHaveLength(i + 1);
+        rig.host.last().answer(tmProblemAnswer(429, 'rate-limited', headers));
+        await vi.advanceTimersByTimeAsync(waitMs - 1);
+        expect(rig.host.requests).toHaveLength(sent);
         await vi.advanceTimersByTimeAsync(1);
+        expect(rig.host.requests).toHaveLength(sent + 1);
       }
+      // The third refusal is the read's.
+      await flush();
+      rig.host.last().answer(tmProblemAnswer(429, 'rate-limited', headers));
+      await vi.advanceTimersByTimeAsync(20_000);
       expect(rig.host.requests).toHaveLength(3);
-      expect(read.error).toMatchObject({ kind: 'unavailable', code: 'rate-limited', retryAfterMs: 20_000 });
+      expect(read.error).toMatchObject({ kind: 'unavailable', code: 'rate-limited' });
       expect(retries(rig)).toEqual(['429', '429']);
     });
 
-    it('retries a 429 without Retry-After after 1 s', async () => {
-      const rig = await setUp();
-      track(rig.api.read('centers/query', {}, signal()));
-      await flush();
-      rig.host.last().answer(tmProblemAnswer(429, 'rate-limited'));
-      await vi.advanceTimersByTimeAsync(999);
-      expect(rig.host.requests).toHaveLength(1);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(rig.host.requests).toHaveLength(2);
+    it('does not retry a 429 that asks for more than 10 s, and says how long it asked for', async () => {
+      for (const [header, retryAfterMs] of [
+        ['11', 11_000],
+        ['20', 20_000],
+      ] as const) {
+        const rig = await setUp();
+        const read = track(rig.api.read('centers/query', {}, signal()));
+        await flush();
+        rig.host.last().answer(tmProblemAnswer(429, 'rate-limited', { 'Retry-After': header }));
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(rig.host.requests).toHaveLength(1);
+        expect(read.error).toMatchObject({ kind: 'unavailable', code: 'rate-limited', retryAfterMs });
+        expect(retries(rig)).toEqual([]);
+        TestBed.resetTestingModule();
+      }
     });
 
     it('retries a 503 with Retry-After, as an HTTP date too, capped at 30 s', async () => {
@@ -833,9 +860,11 @@ describe('TmHttpApi', () => {
       controller.abort();
       await flush();
       expect(read.error).toMatchObject({ kind: 'cancelled' });
+      // Well past the wait and its jitter, nothing more is sent.
       await vi.advanceTimersByTimeAsync(10_000);
       expect(rig.host.requests).toHaveLength(1);
       expect(rig.log.entries[0].end).toMatchObject({ outcome: 'cancelled' });
+      expect(retries(rig)).toEqual(['429']);
     });
 
     it('checks the user again before a retry is sent', async () => {
@@ -856,6 +885,7 @@ describe('TmHttpApi', () => {
 
     it('runs the expiry path instead of a retry when the session ends during the wait', async () => {
       const rig = await setUp();
+      rig.host.byte = 0;
       const read = track(rig.api.read('centers/query', {}, signal()));
       await flush();
       rig.host.last().answer(tmProblemAnswer(429, 'rate-limited', { 'Retry-After': '2' }));
