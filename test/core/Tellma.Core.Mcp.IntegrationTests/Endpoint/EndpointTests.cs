@@ -4,7 +4,6 @@
 // LICENSE file in the root directory of this source tree.
 
 using ModelContextProtocol.Client;
-using ModelContextProtocol.Protocol;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -20,7 +19,8 @@ namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
     ///     The endpoint's bearer rules and the request filter over Acme's composed host: a token for
     ///     another audience or another tenant, one naming a second audience, an expired one, one
     ///     without the API scope, an unlisted browser origin and a GET are refused; a valid token of a
-    ///     service account or a non-member learns no tenant and has every call refused; and a member
+    ///     non-member, a person or a service account, is answered as for a missing tenant; a service
+    ///     account that is a member learns no tenant's name and has every call refused; and a member
     ///     deactivated while connected is refused by the next call, the write tools' included, while
     ///     the token is still valid.
     /// </summary>
@@ -34,6 +34,9 @@ namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
 
         /// <summary>Another tenant of the deployment.</summary>
         private const int Other = McpDeployment.ReadOnlyTenant;
+
+        /// <summary>A tenant the deployment does not have.</summary>
+        private const int Missing = 9999;
 
         /// <summary>The test's cancellation.</summary>
         private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -113,20 +116,27 @@ namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
         }
 
         [Fact]
-        public async Task A_service_account_s_valid_token_learns_no_tenant_and_every_call_is_refused_as_individual_required()
+        public async Task A_member_service_account_s_valid_token_learns_no_tenant_s_name_and_every_call_is_refused_as_individual_required()
         {
-            string token = McpDeployment.UserToken(McpDeployment.Resource(Live), subject: "acme-agent", service: true);
+            string token = McpDeployment.UserToken(McpDeployment.Resource(Live), subject: McpDeployment.EditorSubject, service: true);
             await using McpClient client = await McpDeployment.ConnectWithAsync(deployment.Host, Live, token);
 
-            await AssertRefusedAsync(client, "individual-required");
+            // The title is the distribution's display name alone, and the instructions name no tenant.
+            Assert.DoesNotContain(" (", client.ServerInfo.Title, StringComparison.Ordinal);
+            Assert.DoesNotContain("a live tenant", client.ServerInstructions, StringComparison.Ordinal);
+            Assert.Equal("individual-required", McpCalls.Code(await McpCalls.RefusedAsync(client, McpToolNames.Describe)));
         }
 
-        [Fact]
-        public async Task A_non_member_s_valid_token_learns_no_tenant_and_every_call_is_refused()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task A_non_member_s_valid_token_is_answered_by_a_tenant_as_by_one_that_does_not_exist(bool service)
         {
-            await using McpClient client = await deployment.ConnectAsync(subject: Guid.NewGuid().ToString());
+            string subject = service ? "acme-agent" : Guid.NewGuid().ToString();
 
-            await AssertRefusedAsync(client, expectedCode: null);
+            await AssertNoTenantAsync(Missing, McpDeployment.UserToken(McpDeployment.Resource(Missing), subject: subject, service: service));
+            await AssertNoTenantAsync(Live, McpDeployment.UserToken(McpDeployment.Resource(Live), subject: subject, service: service));
+            await AssertNoTenantAsync(Other, McpDeployment.UserToken(McpDeployment.Resource(Other), subject: subject, service: service));
         }
 
         [Fact]
@@ -145,36 +155,25 @@ namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
             JsonObject next = await McpCalls.RefusedAsync(member, McpToolNames.Query, Read);
             Assert.Equal(404, next["status"]!.GetValue<int>());
 
-            // --- A fresh connection with the same token learns no tenant, and is refused every read and write ---
-            await using McpClient again = await McpDeployment.ConnectWithAsync(deployment.Host, Live, token);
-            await AssertRefusedAsync(again, expectedCode: null);
-            JsonObject save = await McpCalls.RefusedAsync(
-                again,
+            // --- From then on the same token finds no tenant, for a read, a write or a fresh connection ---
+            await AssertNoTenantAsync(Live, token);
+            HttpRequestException save = await Assert.ThrowsAsync<HttpRequestException>(() => McpCalls.RawAsync(
+                member,
                 McpToolNames.Save,
-                $$"""{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-DEACTIVATED","name":"Never saved","centerType":"Sale","parentId":{{deployment.RootCenter}}}]}""");
-            Assert.Equal(404, save["status"]!.GetValue<int>());
+                $$"""{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-DEACTIVATED","name":"Never saved","centerType":"Sale","parentId":{{deployment.RootCenter}}}]}"""));
+            Assert.Equal(HttpStatusCode.NotFound, save.StatusCode);
         }
 
-        /// <summary>Asserts a connected caller learns no tenant and has a call refused.</summary>
-        /// <param name="client">The client.</param>
-        /// <param name="expectedCode">The refusal's code; null for a 404 that names nothing.</param>
+        /// <summary>Asserts a token's initialize is answered as for a tenant that does not exist.</summary>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="token">The bearer token.</param>
         /// <returns>A task that completes when the assertions have run.</returns>
-        private static async Task AssertRefusedAsync(McpClient client, string? expectedCode)
+        private async Task AssertNoTenantAsync(int tenantId, string token)
         {
-            // The title is the distribution's display name alone, and the instructions name no tenant.
-            Assert.DoesNotContain(" (", client.ServerInfo.Title, StringComparison.Ordinal);
-            Assert.DoesNotContain("a live tenant", client.ServerInstructions, StringComparison.Ordinal);
-            CallToolResult refused = await client.CallToolAsync(McpToolNames.Describe, cancellationToken: Token);
-            Assert.True(refused.IsError);
-            JsonObject problem = McpCalls.Json(McpCalls.Text(refused));
-            if (expectedCode is null)
-            {
-                Assert.Equal(404, problem["status"]!.GetValue<int>());
-            }
-            else
-            {
-                Assert.Equal(expectedCode, McpCalls.Code(problem));
-            }
+            using HttpClient client = deployment.Host.Server.CreateClient();
+            using HttpResponseMessage response = await PostAsync(client, tenantId, token);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Contains("\"code\":\"tenant-not-found\"", await response.Content.ReadAsStringAsync(Token), StringComparison.Ordinal);
         }
 
         /// <summary>Posts an initialize request to a tenant's endpoint.</summary>

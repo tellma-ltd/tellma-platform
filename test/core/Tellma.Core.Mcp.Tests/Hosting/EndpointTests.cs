@@ -6,8 +6,8 @@
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using System.Net;
-using System.Text.Json;
 using System.Text;
+using System.Text.Json;
 using Tellma.Testing.WebHost;
 
 namespace Tellma.Core.Mcp.Tests.Hosting

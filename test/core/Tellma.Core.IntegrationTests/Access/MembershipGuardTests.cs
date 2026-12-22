@@ -176,21 +176,25 @@ namespace Tellma.Core.IntegrationTests.Access
         [Fact]
         public async Task A_database_out_of_reach_is_told_only_to_a_caller_whose_own_list_shows_the_tenant()
         {
-            (_, string listed) = await fixture.SeedCallerAsync("Listed");
-            (_, string unlisted) = await fixture.SeedCallerAsync("Unlisted");
+            // --- Two members of the tenant, so a check that ran after all would admit them both ---
+            (int listedId, string listed) = await fixture.SeedCallerAsync("Listed");
+            (int unlistedId, string unlisted) = await fixture.SeedCallerAsync("Unlisted");
+            await fixture.SeedUserAsync(ConnectDatabase.TenantB, listedId, listed, "Listed");
+            await fixture.SeedUserAsync(ConnectDatabase.TenantB, unlistedId, unlisted, "Unlisted");
             await using ServiceProvider instance = fixture.CreateInstance(services =>
             {
                 _ = services.Replace(ServiceDescriptor.Singleton<ITenantMembershipDirectory>(new Hints(listed)));
                 _ = services.Configure<AccessOptions>(static access => access.MembershipCheckTimeout = TimeSpan.FromMilliseconds(500));
             });
 
-            // --- Another session holds the schema's table, which every batch reads first, so the check outlasts its time ---
+            // --- Another session is altering the schema's table, which every batch reads first, so the check
+            // outlasts its time. Only a schema lock blocks a reader under read-committed snapshot ---
             await using SqlConnection holder = new(fixture.ConnectionString(ConnectDatabase.TenantB));
             await holder.OpenAsync(Token);
             await using SqlTransaction held = holder.BeginTransaction();
-            await using (SqlCommand hold = new("SELECT COUNT(*) FROM [dbo].[__TellmaSchema] WITH (TABLOCKX, HOLDLOCK);", holder, held))
+            await using (SqlCommand hold = new("ALTER TABLE [dbo].[__TellmaSchema] ADD [Held] int NULL;", holder, held))
             {
-                _ = await hold.ExecuteScalarAsync(Token);
+                _ = await hold.ExecuteNonQueryAsync(Token);
             }
 
             DependencyUnavailableException told = await Assert.ThrowsAsync<DependencyUnavailableException>(

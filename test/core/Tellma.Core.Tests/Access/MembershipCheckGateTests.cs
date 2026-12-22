@@ -51,19 +51,28 @@ namespace Tellma.Core.Tests.Access
         public async Task A_check_that_outlasts_its_time_and_one_still_waiting_end_as_an_unavailable_database()
         {
             MembershipCheckGate gate = Gate(concurrent: 1);
-            Task<int> running = gate.RunAsync(1, ForeverAsync, Token);
+            TaskCompletionSource<int> held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken given = default;
+            Task<int> running = gate.RunAsync(
+                1,
+                token =>
+                {
+                    given = token;
+                    return held.Task;
+                },
+                Token);
             Task<int> waiting = gate.RunAsync(1, static _ => Task.FromResult(2), Token);
 
+            // --- The running check keeps its place past its time, so the other times out still waiting ---
             _time.Advance(TimeSpan.FromSeconds(10));
+            await AssertUnavailableAsync(waiting);
+            Assert.True(given.IsCancellationRequested);
+            Assert.False(running.IsCompleted);
 
-            foreach (Task<int> check in new[] { running, waiting })
-            {
-                DependencyUnavailableException refused = await Assert.ThrowsAsync<DependencyUnavailableException>(() => check);
-                Assert.Equal("database", refused.Dependency);
-                _ = Assert.IsType<TimeoutException>(refused.InnerException);
-            }
+            held.SetException(new OperationCanceledException(given));
+            await AssertUnavailableAsync(running);
 
-            // Both places came back.
+            // The place came back.
             Assert.Equal(4, await gate.RunAsync(1, static _ => Task.FromResult(4), Token));
         }
 
@@ -91,6 +100,16 @@ namespace Tellma.Core.Tests.Access
             check.SetException(new TenantNotFoundException(1));
 
             _ = await Assert.ThrowsAsync<TenantNotFoundException>(() => running);
+        }
+
+        /// <summary>Asserts a check ended as a database that did not answer in time.</summary>
+        /// <param name="check">The check.</param>
+        /// <returns>A task that completes when the assertions have run.</returns>
+        private static async Task AssertUnavailableAsync(Task<int> check)
+        {
+            DependencyUnavailableException refused = await Assert.ThrowsAsync<DependencyUnavailableException>(() => check);
+            Assert.Equal("database", refused.Dependency);
+            _ = Assert.IsType<TimeoutException>(refused.InnerException);
         }
 
         /// <summary>A check that ends only when it is cancelled.</summary>

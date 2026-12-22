@@ -1,0 +1,158 @@
+# PC-FB48: Membership before tenant state, blob leases and MCP route limits
+
+## Implementer notes
+
+PC-FB48 is a fix batch of three items, done in this order: **PC-F307** (#116, #71 item 3), **PC-F308**
+(#117, #71 item 5) and **PC-F309** (#117, #71 item 19). Base b8fbb6fba. No item was dropped. No client
+file, migration or `docs/` file changed. ARCHITECTURE.md says nothing on these points and needed no
+change.
+
+### PC-F307: membership comes first
+
+**The defect.** The rate limiter ran ahead of the tenant, and the guard gave the state's verdict before
+it connected. A stranger could therefore read a tenant's state, load and schema, and take its permits.
+
+**The order now.** Authenticate; the limits that need no tenant; timeout; CSRF; contract; bind the tenant;
+then `TenantAccessGuard`: (1) the initializers, whose connect refuses a non-member, (2) the state's
+verdict, (3) the permits partitioned by the tenant (`Limits/TenantPermits.cs`), (4) the assurance bar.
+The web and API surfaces, blobs, the hub's negotiate and MCP all take this one path.
+
+- **Two limiter stages.** `RatePolicyDefinition.Stage` says which. Only `tellma-user-across-tenants`,
+  `tellma-anonymous`, `tellma-login` and `tellma-telemetry` run ahead of the tenant. The account's cap
+  is now implied on every tenant endpoint, blobs, the hub and MCP included.
+- **A cached connection does not vouch for a refusal.** A served request's first batch verifies the
+  membership. A refused request sends no batch, so the guard asks `IMembershipVerifier` first. A state's
+  verdict always costs one round trip. A refused permit or a missed bar accepts a verification at most
+  `FastDenyWindow` (5 s) old. **A warm, served request pays nothing** (`MembershipGuardTests`, `A_warm_request_…`).
+- **The connect only verifies.** It stamps no activity and flips no invitation; the first business batch
+  does (0014 §7.8). So a refused request leaves no trace on the user's row, and neither does an endpoint that
+  sends only raw `ITenantDatabase` batches. A search of `src/` for `CreateBatch` found system, job and
+  provisioning work, cache loads and side writes, no user read. Acme's read probe was one, so
+  TenantStateTests `A_read_on_a_read_only_tenant_stamps_…` failed; the probe now reads through
+  `IGuardedBatchRunner`, as a service does, and the assertion is unchanged.
+- **MCP integration tests changed with the rule.** Two EndpointTests cases expected a non-member's
+  `initialize` to succeed with no tenant named. They now expect the 404 of a missing tenant, and the
+  service-account case uses a member. The deactivation case expects the same 404 after the first refusal.
+- **`tenant-schema-behind`** is told to active members only. The executor refuses a database of an unknown
+  schema before the prologue runs, so the guard then reads `core.Users` alone, on two columns every version has.
+- **A membership nobody could verify** (timeout, pool, retries spent) is a 503 only for a caller who
+  already knows the tenant: a cached connection, or an active row in their own tenant list. Anyone else
+  gets the 404, and it is logged.
+- **The checks have a bound of their own** (`MembershipCheckGate`), since no tenant permit holds them back.
+- **A queue wait stops the request's timeout** (`RequestClock`). The permits are now taken inside the
+  timeout, so a queued report or image would otherwise lose its time to the wait.
+
+**What an outsider could learn or exhaust**
+
+| Attempt by a stranger | Before | Now | Test |
+|---|---|---|---|
+| Ask a suspended, read-only or frozen tenant | 403 naming the state | The 404 of a missing tenant | TenantVerdictTests `A_stranger_and_a_member_since_deactivated_…`; MembershipGuardTests `A_stranger_and_a_deactivated_user_…` (real SQL) |
+| Ask a tenant at its cap | 429 | 404 | RateLimitingTests `A_tenant_at_its_cap_…` |
+| Hold the tenant's permits, or fill its blob queue | Yes | None taken | The same test |
+| Ask a tenant whose schema is behind | 503 `tenant-schema-behind` | 404 | `A_schema_behind_the_application_…` (unit and real SQL) |
+| Ask a tenant whose database is slow or down | 500 or 503 | 404 | MembershipGuardTests `A_database_out_of_reach_…` |
+| Send MCP `initialize` or `tools/list` | 200, so the tenant exists | HTTP 404 | Mcp EndpointTests `A_stranger_is_answered_for_every_request_…` |
+| Cause writes | None for a stranger; a refused member was stamped | None for either | UserConnectionTests `A_connect_alone_stamps_nothing_…` |
+| Flood connects | No bound per tenant beyond the shared pool | 16 checks per tenant at once, 10 s each, and 1,200 requests a minute across tenants | MembershipCheckGateTests |
+
+A user deactivated behind a warm cache entry is a stranger in each of these rows.
+
+### PC-F308: a user's own share of the blob reads
+
+`tellma-blobs` now brings an implied `tellma-blobs-user`, partitioned by tenant and user and taken first
+(`ConcurrentBlobReadsPerUser` 8, `BlobReadQueuePerUser` 256). Both permits are held until the bytes are
+sent or the transfer's deadline ends. A read that waits its user's turn holds no place of the tenant's, so
+one user's stalled downloads hold at most 8 of the 32. Startup refuses a user cap above the tenant's.
+Tests: RatePolicyRouterTests (the four `…blob…` cases) and BlobEndpointTests (a page of 100 images, and a
+stalled reader).
+
+### PC-F309: a tool call takes the limits of its work
+
+- `Limits/ActionRatePolicies.cs` now says which policies an action is under. The web projection and
+  `tellma_action` both read it, a coded report and its custom export included.
+- `RatePolicyRouter.AcquireForToolCallAsync` runs the action's policy, then `tellma-user`, then
+  `tellma-tenant`, over the partitions the web requests use. The lane is always the interactive one.
+- `McpToolCallFilter` takes the user's and the tenant's permits for every tool but `tellma_action`, a
+  distribution's included. `ActionTool` takes the whole chain itself, once it knows the action.
+- `ActionTool` takes them **before** it checks a confirmation, so a refused call leaves the user's token
+  unspent.
+- A refusal goes through the guard (`ITenantAccessGuard.TakePermitsAsync`), so it too is told to a verified
+  member only. It reaches the agent as `isError` `rate-limited` with `retryAfterSeconds`, counted and logged
+  as an HTTP refusal is.
+- The leases are released when the request ends. One granted after that is released at once.
+- `tellma-mcp` is still charged once, at the door.
+
+Tests: ToolLimitTests (export, import and a coded report shared with HTTP in both directions, the tenant's
+cap under mixed traffic, each rate charged once, release on failure, on a client that left and on the
+timeout, the unspent confirmation) and RatePolicyRouterTests `A_tool_call_waiting_…`.
+
+### Deviations
+
+1. **`BlobReadQueuePerUser` is 256.** 0016 §1.3 and §8.2 name the option and give no default. It must hold a
+   whole cold grid, about a hundred images, and need not pass the tenant's own queue.
+2. **Two new options**, `Tellma:Access:MembershipCheckTimeout` (10 s) and
+   `ConcurrentMembershipChecksPerTenant` (16). No spec names them. 0011 §4.3 or 0014's options should.
+3. **A queue wait stops the timeout** on the web surfaces. 0016 §8.3 does not say whether it counts.
+4. **A tool call's queue wait counts towards its 60 s**, unlike a web request's. 0016 §11.4 says "60 s per call".
+5. **An unverifiable membership answers 404** to a caller nothing says knows the tenant. The specs give the
+   503 without saying to whom.
+
+### Spec sentences to change
+
+- **0011 §3.3:** "One verdict is not a state: `503 tenant-schema-behind`, raised by spec 0012's executor at
+  the head of every round trip against a database whose recorded schema fingerprints do not include the
+  running model's (spec 0012 §4.3), so a database the migrator has not yet reached — or one two migrations
+  ahead — is refused before any statement runs, whatever the snapshot says." Add: the guard tells it to an
+  active member only, whom it finds by reading `core.Users` alone; anyone else gets `404 tenant-not-found`.
+- **0012 §4.3:** "A database the migrator has not yet brought to this model refuses every request with
+  `503 tenant-schema-behind` (spec 0011's `TenantUnavailableException`, `Retry-After: 30`) rather than serving
+  a reader that may select a missing column". Change "refuses every request with" to "refuses every batch
+  with", and add that a request by a caller who is no active member answers 404 (0016 §5.5). The one
+  exception to the guard on every round trip is that membership read.
+- **0011 §4.6:** "With code `tenant-schema-behind` (`State = null`, `RetryAfter` 30 s) it is raised by spec
+  0012's executor when the tenant database's recorded schema fingerprints do not include the running
+  model's (spec 0012 §4.3)." Add the same rule.
+
+### Open risks
+
+- **A whole SQL outage.** A member whose connect is not cached, while the catalog is also down, gets 404
+  and not 503. The client clears its local copy of a tenant that answers 404 (0024 §11). This is the price
+  of telling a stranger nothing. For the orchestrator or Ahmad to accept or change.
+- **Response times still differ.** A tenant that exists costs a round trip and a missing one does not. The
+  answers are the same; the ruling asks for that, and I added no padding.
+- **A user deactivated on another instance**, with a warm entry here, takes permits on their first request
+  until its prologue refuses it.
+- **A locked tenant** costs one round trip per refused request, bounded by the account's cap and the gate.
+- **A cold request whose only batch is a due prologue** now costs one more round trip. The warm path is unchanged.
+- **A rate-refused MCP `initialize` or `tools/list`** is still answered, without the tenant's name. Only a
+  tool call can carry the refusal.
+- **`RequestTimeout` set below `MembershipCheckTimeout`** answers 504 before the gate gives up.
+
+### Checks run
+
+| Check | Result |
+|---|---|
+| Tellma.Core.Abstractions.Tests, whole unit filter | 1078 passed. Run on item 1's code; the project was not changed after |
+| Tellma.Core.Tests, whole unit filter | 7735 passed, 2 skipped, 1 failed: MembershipCheckGateTests `A_check_that_outlasts_…`, a race in the test. Fixed; that class then passed three times. The whole project was not run again |
+| Tellma.Core.AspNetCore.Tests, whole unit filter | 1193 passed |
+| Tellma.Core.Mcp.Tests, whole unit filter | 114 passed |
+| Tellma.Defaults.Azure.Tests, unit | 23 passed |
+| Tellma.Core.IntegrationTests, MembershipGuardTests and UserConnectionTests | 37 passed, three times |
+| Tellma.Core.AspNetCore.IntegrationTests, TenantStateTests, AccessTests, ActivityTests, RoundTripBudgetTests, DrainTests | 13 passed |
+| Tellma.Core.Mcp.IntegrationTests, EndpointTests, Safety, ToolTests | 29 passed |
+| Acme IntegrationTests, TenantStateTests, RealtimeHubTests, LimitsTests | 14 passed |
+| Tellma.slnx build; `dotnet format --verify-no-changes` | Build succeeded, 0 warnings; no change needed, after two import orderings in test files were fixed |
+
+**Two of this batch's own tests were wrong and are fixed.** The gate test let one check's timeout free the
+place the other then took. MembershipGuardTests `A_database_out_of_reach_…` held a data lock, which blocks no
+reader under read-committed snapshot, so it had passed only because the first call was slow. It now holds a
+schema lock, and both callers are members, so an unblocked check would fail it.
+
+**Not run:** the full integration suites, e2e, and the client checks (no client file changed).
+
+### What reviewers should examine hardest
+
+1. `TenantAccessGuard.EnsureMayLearnAsync` and every path that throws before it: does any other answer reach a stranger?
+2. `RequestClock` and `TimeoutAbortMiddleware`: the restarted timer, the replaced aborted token, and `DataCancellation`.
+3. `TenantPermits`: a lease taken while its request ends.
+4. That no warm, served request gained a round trip.
