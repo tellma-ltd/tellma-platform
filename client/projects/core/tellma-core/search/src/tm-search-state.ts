@@ -225,7 +225,7 @@ export class TmSearchState {
   readonly #errorViewsMissing = signal(false);
   /** What the error views' load rejected with, which decides what the line's Try again does. */
   #missing: unknown = null;
-  /** The picker, when the page is a picker's, whose Try again never loads the document again; `null` otherwise. */
+  /** The picker, when the page is a picker's, which stays open over the page beneath it; `null` otherwise. */
   readonly #picker = inject(ɵTM_SEARCH_PICKER, { optional: true });
 
   /** The state. */
@@ -287,15 +287,14 @@ export class TmSearchState {
   /**
    * The line's Try again, while the error views cannot load: after their
    * module failed to load, loads the document again, or keeps the line and
-   * says the app is offline while the browser is; after any other failure,
-   * asks the page to read again. A picker's page never loads the document
-   * again, since the page beneath the picker may hold a draft: it asks the
-   * page to read again whatever failed, which leaves the line in place while
-   * the read still fails and shows the rows once it does not.
+   * says why it does not; after any other failure, asks the page to read
+   * again. A picker's page reads again whatever failed: the page beneath the
+   * picker often holds changes that keep the document, and the rows show
+   * once a read succeeds, with no need of the error views.
    */
   protected retryMissing(): void {
     // The picker, an object, stands for true.
-    if (this.#picker || ɵtmRetryInPlace(this.#injector, this.#missing)) {
+    if (ɵtmRetryInPlace(this.#injector, this.#missing) || this.#picker) {
       this.retry.emit();
     }
   }
@@ -320,7 +319,7 @@ export class TmSearchState {
       load().then(
         ({ TmErrorPresenter, TmErrorState }) => {
           if (live) {
-            const view = slot.injector.get(TmErrorPresenter).describe(shown.error, { kind: 'read', entity: shown.entity });
+            const view = slot.injector.get(TmErrorPresenter).describe(shown.error, { kind: 'read', entity: shown.entity, rereads: true });
             const state = slot.createComponent(TmErrorState);
             state.setInput('view', view);
             state.setInput('size', 'panel');

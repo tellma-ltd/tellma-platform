@@ -3,18 +3,16 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { inject, Injectable, type Injector, untracked } from '@angular/core';
+import { inject, Injectable, Injector } from '@angular/core';
 
-import { TmApi } from '../api/tm-api';
 import { TmApiOnline } from '../api/tm-api-online';
 import { TM_API_UPDATES, TM_UPDATES_LOAD } from '../api/tm-api-seams';
 import { tmReadRecoveryMark, tmRecoveryAllowed, TM_RECOVERY_KEY, type TmLostScript, type TmRecoveryMark } from '../boot/tm-script-recovery';
-import { TmPageContexts } from '../context/tm-page-contexts';
 import { TmTelemetry } from '../observe/tm-telemetry';
 import type { TmRouteErrorKind } from '../routes/tm-route-error';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { tmWriteItem } from '../state/tm-storage-json';
-import { tmIsChunkError } from './tm-chunk-error';
+import { tmIsChunkError, tmReloadSafety } from './tm-chunk-error';
 
 // The app's side of the recovery reload, a temporary workaround for a
 // Chromium bug: what it is, its guards and when to remove it are explained
@@ -40,8 +38,7 @@ const NEVER = new Promise<never>(() => undefined);
 export class TmChunkRecovery {
   readonly #host = inject(TM_SESSION_HOST);
   readonly #telemetry = inject(TmTelemetry);
-  readonly #contexts = inject(TmPageContexts);
-  readonly #api = inject(TmApi);
+  readonly #injector = inject(Injector);
 
   /** Whether this document has reported the tab's last recovery reload, or found none to report. */
   #reported = false;
@@ -59,9 +56,8 @@ export class TmChunkRecovery {
 
   /**
    * Loads the document again after a chunk failed to load, when the guards
-   * allow: the failure is a module's, no write is in flight, neither the page
-   * nor a dialog over it holds unsaved changes, and no recovery reload ran in
-   * this tab within the window. The caller passes a kind only when a worker
+   * allow: the failure is a module's, the app can tell that nothing would be
+   * lost, and no recovery reload ran in this tab within the window. The caller passes a kind only when a worker
    * controls the page and the server is in reach: the worker has just
    * reached it, or, when the update check lost its own code, a probe past
    * the worker did. Either way, a
@@ -76,22 +72,11 @@ export class TmChunkRecovery {
   reload(error: unknown, kind: TmLostScript | false): boolean {
     // A failure before this document showed its page means the reload that started it did not land.
     this.#report(() => false);
-    if (!kind || !tmIsChunkError(error) || this.#unsaved() || !tmRecoveryAllowed(this.#host.sessionStorage, kind, Date.now())) {
+    if (!kind || !tmIsChunkError(error) || tmReloadSafety(this.#injector) !== 'safe' || !tmRecoveryAllowed(this.#host.sessionStorage, kind, Date.now())) {
       return false;
     }
     this.#host.location.reload();
     return true;
-  }
-
-  /** Whether a reload would lose something: a write in flight, or unsaved changes on the page or a dialog over it. */
-  #unsaved(): boolean {
-    return untracked(
-      () =>
-        this.#api.writesInFlight() > 0 ||
-        [this.#contexts.current(), ...this.#contexts.overlays()].some(
-          (context) => !!context && ((context.state() as { dirty?: unknown } | null)?.dirty === true || !!context.form?.dirty()),
-        ),
-    );
   }
 
   /**

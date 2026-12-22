@@ -32,6 +32,7 @@ import {
 import type { TmPageContextSnapshot } from '@tellma/core/page-snapshot';
 import { TmErrorDialogHarness, TmModalHarness } from '@tellma/core-ui-testing';
 import { TM_MODAL_DATA, TmModal } from '@tellma/core-ui/modal';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 import { tmArabic } from '@tellma/locale-ar';
 import { page } from 'vitest/browser';
 
@@ -734,6 +735,21 @@ describe('TmSupportDialog', () => {
       expect(await dialog.getFailure()).toEqual(unconfirmed);
       expect(await dialog.getFooterButtons()).toEqual(['Download instead', 'Cancel', 'Try again']);
       expect(events(rig, 'tm.support.send-failed')).toEqual([{ screenshot: false, pageData: true, stage: 'submit', kind: 'offline' }]);
+    });
+
+    it('says it holds input while a message is typed and not sent', async () => {
+      const rig = await setUp();
+      const dialog = await openDialog(rig);
+      expect(ɵtmModalsUnsaved()).toEqual([false]);
+      const message = document.querySelector<HTMLTextAreaElement>('tm-support-dialog textarea')!;
+      message.value = 'The totals are wrong';
+      message.dispatchEvent(new Event('input', { bubbles: true }));
+      await tmSettle();
+      expect(ɵtmModalsUnsaved()).toEqual([true]);
+      rig.api.respond('support-requests/submit', { id: 1050, administratorsNotified: true });
+      await (await dialog.getButton('Send')).click();
+      await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="sent"]') !== null, 'the request is sent');
+      expect(ɵtmModalsUnsaved()).toEqual([false]);
     });
 
     it("never says a request was not sent when the server could not tell, and words it by the server's detail", async () => {

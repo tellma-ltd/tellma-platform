@@ -177,6 +177,15 @@ describe('TmErrorPresenter', () => {
       expect(frozen.title()).toBe('Acme is under maintenance');
     });
 
+    it('promises to keep trying only where the host reads again by itself, and asks for Try again anywhere else', async () => {
+      const { presenter } = await setUp();
+      const offline = new TmApiError({ kind: 'offline', code: 'network' });
+      const message = (context: Parameters<typeof presenter.describe>[1]): string => presenter.describe(offline, context).message();
+      expect(message({ kind: 'read', rereads: true })).toBe("Check your connection. We'll keep trying.");
+      expect([message({ kind: 'read' }), message({ kind: 'save' }), message({ kind: 'action' })]).toEqual(Array(3).fill('Check your connection, then try again.'));
+      expect(presenter.describe(offline, { kind: 'read', rereads: true }).actions()).toEqual(['retry']);
+    });
+
     it('says a save that may have gone through is unconfirmed, points to the record or, for a create, the list, and offers Close alone', async () => {
       const { presenter } = await setUp();
       const unknown = [
@@ -232,7 +241,7 @@ describe('TmErrorPresenter', () => {
       };
       expect(text(new TmApiError({ kind: 'offline', code: 'network' }))).toEqual([
         "You're offline",
-        "Check your connection. We'll keep trying.",
+        'Check your connection, then try again.',
         ['retry'],
       ]);
       expect(text(new TmApiError({ kind: 'offline', code: 'layout-not-loaded' }))).toEqual([

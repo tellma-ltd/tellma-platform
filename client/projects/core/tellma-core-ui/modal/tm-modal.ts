@@ -110,6 +110,12 @@ export interface TmModalConfig {
    */
   canDismiss?: () => boolean | Promise<boolean>;
   /**
+   * Says whether the modal holds input that a reload of the page would
+   * lose. Pass `() => false` for a modal that takes no input. Unset, the
+   * modal doesn't say, unless its content sets {@link TmModalRef.unsaved}.
+   */
+  unsaved?: () => boolean;
+  /**
    * The element that takes focus back when the modal closes. Default: the
    * element that had focus when it opened. Pass the control that opened a
    * drawer, such as a toolbar button reached by a keyboard shortcut from a
@@ -213,6 +219,7 @@ export class TmModal {
       },
       title,
     );
+    ref.unsaved = config.unsaved;
     const payload: ɵTmModalShellPayload = {
       component: content instanceof TemplateRef ? null : content,
       template: content instanceof TemplateRef ? content : null,
@@ -272,7 +279,7 @@ export class TmModal {
     // The page-wide layers hear of the modal in this task, before its
     // content takes focus: a busy overlay blocking the page stands aside
     // for a modal opened during its run, so the modal can be answered.
-    const modalClosed = ɵtmModalOpened(overlayRef.hostElement);
+    const modalClosed = ɵtmModalOpened(overlayRef.hostElement, () => ref.unsaved?.());
     dialogRef.closed.subscribe(() => {
       directionChange.unsubscribe();
       modalClosed();

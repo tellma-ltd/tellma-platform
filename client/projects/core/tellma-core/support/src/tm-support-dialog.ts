@@ -704,6 +704,9 @@ export class TmSupportDialog {
       });
     });
 
+    // --- What a reload would lose: a message or a screenshot not sent yet ---
+    this.#ref.unsaved = () => untracked(this.#phase) !== 'sent' && (untracked(this.messageText) !== '' || untracked(this.shot) !== null);
+
     // --- Escape and the X abort an upload in flight; a submit sent is awaited ---
     this.#ref.ɵsetCanDismiss(() => {
       if (untracked(this.submitting)) {

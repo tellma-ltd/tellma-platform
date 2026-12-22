@@ -11,6 +11,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { provideTellmaUi } from '@tellma/core-ui';
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 import { TmErrorDialogHarness } from '@tellma/core-ui-testing';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 
 import { TmErrorDialog, type TmErrorDialogResult } from './tm-error-dialog';
 
@@ -79,6 +80,8 @@ describe('TmErrorDialog', () => {
     });
     await fixture.whenStable();
     const harness = await loader.getHarness(TmErrorDialogHarness);
+    // It takes no input, so a reload of the page would lose none.
+    expect(ɵtmModalsUnsaved()).toEqual([false]);
     expect(await harness.getTitle()).toBe('Could not save');
     expect(await harness.getMessage()).toBe('Some lines are invalid.');
     expect(await harness.getItems()).toEqual(items.slice(0, 10));

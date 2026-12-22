@@ -1081,6 +1081,8 @@ describe('TmSearchHost', () => {
       expect(rowTexts()).toEqual([]);
       await errorViews();
       expect(await page.getStateHeading()).not.toBeNull();
+      // The page reads again by itself once back online, so its view may promise it.
+      expect(document.querySelector('tm-search-state')!.textContent).toContain("Check your connection. We'll keep trying.");
       expect(await page.hasColumnsButton()).toBe(true);
     });
 

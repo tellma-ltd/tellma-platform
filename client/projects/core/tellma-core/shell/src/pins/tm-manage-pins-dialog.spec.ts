@@ -10,6 +10,7 @@ import { TestBed } from '@angular/core/testing';
 import { type TmLaunchDocs, TmPreferences, tmPinsKey, type TmPinsDoc } from '@tellma/core';
 import { TmPinnedBarHarness } from '@tellma/core-testing';
 import { TmButtonHarness, TmMenuHarness, type TmModalHarness, TmReorderListHarness, TmSwitchHarness } from '@tellma/core-ui-testing';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 import { page } from 'vitest/browser';
 
 import { type TmAppRig, tmAppRig, tmNavigate, tmSettle, tmSettleUntil, TM_T17_DOCS } from '../../../src/routes/tm-app.testing.util';
@@ -207,8 +208,10 @@ describe('the Manage pins dialog', () => {
 
   it('discards the copy on Escape', async () => {
     await open();
+    expect(ɵtmModalsUnsaved()).toEqual([false]);
     rowButton('a0000001', 'Remove Receivables').click();
     await tmSettle();
+    expect(ɵtmModalsUnsaved()).toEqual([true]);
     expect(rowIds()).not.toContain('a0000001');
     dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
     await tmSettle();
@@ -258,8 +261,10 @@ describe('the Manage pins dialog', () => {
     const field = dialog().querySelector<HTMLInputElement>('input')!;
     field.value = 'Something else';
     field.dispatchEvent(new Event('input'));
+    expect(ɵtmModalsUnsaved()).toEqual([true]);
     field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
     await tmSettle();
+    expect(ɵtmModalsUnsaved()).toEqual([false]);
     expect(document.querySelector('tm-manage-pins-dialog')).not.toBeNull();
     expect(rowText('a0000001')).toBe('Receivables');
   });

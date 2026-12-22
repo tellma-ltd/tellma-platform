@@ -3,14 +3,15 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { NgComponentOutlet } from '@angular/common';
 import {
   ApplicationRef,
   ChangeDetectionStrategy,
   Component,
   type ComponentRef,
+  computed,
   createComponent,
+  DestroyRef,
   EnvironmentInjector,
   getDebugNode,
   signal,
@@ -20,13 +21,15 @@ import {
 import { type HarnessLoader, HarnessPredicate, TestKey } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
-import { TmApiError, ɵTM_API_UPDATES, ɵTmChunkRecovery, type TmId, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
+import { TmApiError, TmPageContexts, ɵTM_API_UPDATES, ɵTmChunkRecovery, type TmId, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
 import { TmEntityFieldHarness, TmEntityMultiFieldHarness, TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmModalHarness } from '@tellma/core-ui-testing';
 import type { TmEntityPick, TmEntityPickerPageData } from '@tellma/core-ui/entity-picker';
 import { TmModal, type TmModalConfig, type TmModalRef } from '@tellma/core-ui/modal';
 import type { TmEntityPickerContext } from '@tellma/core/entity';
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
+import { ɵtmModalOpened, ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
+import { TmToasts } from '@tellma/core-ui/toast';
 import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
@@ -43,9 +46,9 @@ import { ɵTM_SEARCH_ERROR_VIEWS } from './tm-search-state';
 // the tiles of a single picker, and none of the page's own actions, row
 // links, related rows' links or tree toggle; a filtered tree's context rows,
 // never picked; the focused field with the page's tabs before it; and a
-// chunk that did not load, whose Try again never loads the document again
-// beneath the picker: after its own chunk's failure it keeps the view and
-// says so, and after the error views' it reads again. The
+// chunk that did not load, whose Try again loads the document again only
+// when nothing beneath the picker or in a dialog would be lost, and which
+// reads again after the error views' failure whatever would be. The
 // entity fields and the picker page load through
 // import(), so the suite loads them so too.
 
@@ -670,9 +673,11 @@ describe('the search picker page', () => {
     expect(tile(0).classList).toContain('tm-tiles__item--selected');
     expect(tile(1).querySelector('[data-tm-check]')).not.toBeNull();
 
-    // An activation toggles its tile in, and the page stays open.
+    // An activation toggles its tile in, and the page stays open; a changed selection is input a reload would lose.
+    expect(ɵtmModalsUnsaved()).toEqual([false]);
     tile(2).click();
     await tmSettle();
+    expect(ɵtmModalsUnsaved()).toEqual([true]);
     expect(selected()).toEqual(['true', 'false', 'true']);
     expect(done()).toBe('Done (2)');
     // A tile's check toggles it too.
@@ -778,7 +783,7 @@ describe('the search picker page', () => {
     expect([document.activeElement, input.value, input.selectionStart, input.selectionEnd]).toEqual([input, 'Customer 1', 0, 10]);
   });
 
-  it('shows offline when its results component does not load, whose Try again keeps the view and says so rather than loading the document again', async () => {
+  it('shows offline when its results component does not load, whose Try again loads the document again only when the page beneath would lose nothing, else says why', async () => {
     const browser = new TmFakeSessionHost();
     // The routed page's component loads; the picker's, after a deploy removed its chunk, does not.
     let loads = 0;
@@ -789,22 +794,43 @@ describe('the search picker page', () => {
       // The worker has an update, which would make a routed page's view client-outdated, with its Reload.
       providers: [{ provide: ɵTM_API_UPDATES, useValue: { check: () => Promise.resolve('ready') } }, tmFakeSessionHostProvider(browser)],
     });
-    const said = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
-    onTestFinished(() => said.mockRestore());
+    const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
+    onTestFinished(() => show.mockRestore());
     await (await (await singleField()).getPicker()).clickMagnifier();
     await tmSettleUntil(() => pickerHost()?.querySelector('.tm-search-host__region tm-route-error') != null, 'the error view shows');
     const view = pickerHost()!.querySelector('.tm-search-host__region tm-route-error')!;
     expect(view.textContent).toContain("You're offline");
     expect(view.textContent).not.toContain('was updated');
 
+    // --- The page beneath holds changes: the view stays, and a toast says why ---
+    const dirty = signal(true);
+    TestBed.inject(TmPageContexts).register(
+      {
+        kind: 'custom',
+        routeTemplate: '/:t/credit-review',
+        title: signal('Credit review'),
+        status: signal('ready' as const),
+        state: computed(() => ({ dirty: dirty() })),
+        errors: signal([]),
+        actions: signal([]),
+      },
+      TestBed.inject(DestroyRef),
+    );
     view.querySelector<HTMLButtonElement>('button')!.click();
-    await tmSettleUntil(() => said.mock.calls.some(([message]) => message === "You're offline"), 'Try again says so');
+    await tmSettle();
+    expect(show).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining('This needs a reload, which could lose unsaved work.') as string }));
     expect(browser.reloads).toBe(0);
     expect(modalOpen()).toBe(true);
     expect(pickerHost()!.querySelector('.tm-search-host__region tm-route-error')).not.toBeNull();
+
+    // --- Once nothing would be lost, the document loads again ---
+    dirty.set(false);
+    view.querySelector<HTMLButtonElement>('button')!.click();
+    await tmSettle();
+    expect(browser.reloads).toBe(1);
   });
 
-  it("reads again on its line's Try again once the error views' module failed to load, never loading the document again, nor asking the recovery reload", async () => {
+  it("reads again on its line's Try again once the error views' module failed to load, whatever the page beneath holds, and never asks the recovery reload", async () => {
     const browser = new TmFakeSessionHost();
     const failed = new TypeError('Failed to fetch dynamically imported module: /chunk-errors.js');
     // A recovery that would decline, recording whether it was asked.
@@ -823,8 +849,10 @@ describe('the search picker page', () => {
     await (await (await singleField()).getPicker()).clickMagnifier();
     await tmSettleUntil(() => pickerHost()?.querySelector('.tm-search-state__failed') != null, 'the fallback line shows');
     await tmSettle();
-    // The page beneath the picker may hold unsaved changes: a lost chunk in the picker never reloads it.
+    // Unasked, a lost chunk in the picker never reloads the page beneath it.
     expect(reload).not.toHaveBeenCalled();
+    // A dialog that doesn't say whether it holds input keeps the document on Try again.
+    onTestFinished(ɵtmModalOpened(document.createElement('div')));
     const before = reads().length;
 
     // --- While the read still fails, the line stays ---

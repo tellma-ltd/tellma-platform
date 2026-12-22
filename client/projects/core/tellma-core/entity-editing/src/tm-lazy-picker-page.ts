@@ -129,7 +129,7 @@ export function ɵtmRegisterPickerStrings(localization: TmLocalization): void {
       }
       <!-- The page's code failed to load: a retry -->
       @case ('failed') {
-        <tm-empty-state size="panel" tone="error" live="polite" [heading]="failedText()" />
+        <tm-empty-state size="panel" tone="error" live="polite" [heading]="failedText()">{{ blocked() }}</tm-empty-state>
         <div tmModalFooter>
           <button tmButton type="button" variant="ghost" (click)="close()">{{ closeText() }}</button>
           <button tmButton type="button" variant="primary" (click)="retry()">{{ retryText() }}</button>
@@ -164,6 +164,9 @@ export class TmLazyPickerPage {
   /** The load-failure message. */
   protected readonly failedText: ReturnType<TmLocalization['ɵtext']>;
 
+  /** Why the last Try again could not load the page; empty before one, or once it loads again. */
+  protected readonly blocked = signal('');
+
   /** The retry button's label. */
   protected readonly retryText: ReturnType<TmLocalization['ɵtext']>;
 
@@ -186,6 +189,9 @@ export class TmLazyPickerPage {
       openPages.delete(this);
     });
 
+    // --- The shim holds no input; the page it loads answers for itself ---
+    this.#ref.unsaved = () => false;
+
     // --- Each shown page is reported once, with how its modal closed ---
     void this.#ref.closed.then((result) => {
       if (!this.#shown) {
@@ -201,6 +207,7 @@ export class TmLazyPickerPage {
   /** Loads the page the context names and shows it, or offers a retry when it fails to load. */
   async #load(): Promise<void> {
     this.state.set('loading');
+    this.blocked.set('');
     // Advanced search is the search family's; Create and Edit the details family's: the last provider's, else the built-in one.
     const family = this.#context.kind === 'search' ? 'search' : 'details';
     const loader = this.#pages.reduce<() => Promise<Type<unknown>>>((found, pages) => pages[family] ?? found, BUILT_IN[family]);
@@ -218,20 +225,27 @@ export class TmLazyPickerPage {
       return;
     }
     this.#shown = true;
+    this.#ref.unsaved = undefined;
     this.page.set(page);
     this.state.set('ready');
   }
 
   /**
    * Try again: the page again in place, unless a module failed to load,
-   * when the failure stays, announced again, as the document is not the
-   * modal's to reload.
+   * when the document loads again if that loses nothing, on the page beneath
+   * or in any open dialog; otherwise the failure stays and says why, and
+   * Close returns the user to their work.
    */
   protected retry(): void {
-    if (ɵtmRetryInPlace(this.#injector, this.#error, false)) {
+    const say = (reason: string): void => {
+      // The live region says a new reason; one it already shows is announced again, so no press is silent.
+      if (this.blocked() === reason) {
+        void this.#injector.get(LiveAnnouncer).announce(reason);
+      }
+      this.blocked.set(reason);
+    };
+    if (ɵtmRetryInPlace(this.#injector, this.#error, say)) {
       void this.#load();
-    } else {
-      void this.#injector.get(LiveAnnouncer).announce(this.failedText(), 'polite');
     }
   }
 

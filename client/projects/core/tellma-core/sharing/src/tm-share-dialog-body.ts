@@ -654,7 +654,7 @@ export class ɵTmShareDialogBody {
       registry.register(Object.fromEntries(icons));
     }
     // --- Escape, the close button and the backdrop ask before staged changes are lost, and announce a save ---
-    this.dialog.guard(() => (this.dirty() ? this.#discard().then((closing) => this.#closing(closing)) : this.#closing(true)));
+    this.dialog.guard(() => (this.dirty() ? this.#discard().then((closing) => this.#closing(closing)) : this.#closing(true)), this.dirty);
     // --- The reads in flight stop with the dialog ---
     inject(DestroyRef).onDestroy(() => this.#abort.abort());
     void this.load();

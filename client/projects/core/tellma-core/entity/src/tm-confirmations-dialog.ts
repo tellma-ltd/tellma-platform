@@ -281,6 +281,7 @@ async function ask(
     role: 'alertdialog',
     describedBy: listId,
     title: title(),
+    unsaved: () => false,
     data: {
       warnings: views,
       skip: skip > 0 ? localization.ɵtext('tm.confirmations.skip', { n: skip }) : null,

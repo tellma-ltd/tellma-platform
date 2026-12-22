@@ -164,7 +164,9 @@ export class TmDetailsPickerPage {
     });
 
     // --- Escape, the close button and the backdrop ask first while there are changes ---
-    ref.ɵsetCanDismiss(() => (untracked(controller.record)?.dirty() === true ? this.#dialogs.leave().then((choice) => choice === 'discard') : true));
+    const dirty = (): boolean => untracked(controller.record)?.dirty() === true;
+    ref.unsaved = dirty;
+    ref.ɵsetCanDismiss(() => (dirty() ? this.#dialogs.leave().then((choice) => choice === 'discard') : true));
 
     // --- The modal's title reads as the page's crumb and title: "Customers › New", or the display name once known ---
     const plural = entities.label(context.entity, true);

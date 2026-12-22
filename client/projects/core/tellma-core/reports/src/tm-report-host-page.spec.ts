@@ -26,6 +26,7 @@ import {
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 import { tmReportResultFixture, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBreakpoints } from '@tellma/core-ui';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
@@ -432,6 +433,8 @@ describe('TmReportHost in page mode', () => {
       }
       await tmSettle();
       expect(calls(on).length).toBe(runs);
+      // The held changes are nowhere but in the drawer.
+      expect(ɵtmModalsUnsaved()).toEqual([true]);
 
       [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent!.trim() === 'Apply')!.click();
       await tmSettle();

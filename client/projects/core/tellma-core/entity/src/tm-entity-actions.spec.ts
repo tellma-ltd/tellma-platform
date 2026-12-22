@@ -20,6 +20,7 @@ import {
 } from '@tellma/core';
 import { TmPageContextHarness, tmTestEntities, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
@@ -956,6 +957,33 @@ describe('TmEntityActions', () => {
       invite!.guard(null);
       await escape();
       expect(await dropped).toBeNull();
+    });
+
+    it('says whether its generated form holds input a reload would lose, and leaves a declared dialog to say so with its guard', async () => {
+      const { actions } = await start();
+      // The opener's own arguments are not the user's input.
+      void actions.dialog('acme.Customer', 'set-credit-limit', [1], { arguments: { limit: '5' } });
+      await tmSettleUntil(() => modals().length === 1 && top().querySelector('input') !== null, 'the form shows');
+      expect(ɵtmModalsUnsaved()).toEqual([false]);
+      await type('1500');
+      expect(ɵtmModalsUnsaved()).toEqual([true]);
+      await click('Cancel');
+      expect(ɵtmModalsUnsaved()).toEqual([]);
+
+      void actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      expect(ɵtmModalsUnsaved()).toEqual([undefined]);
+      let typed = false;
+      invite!.guard(
+        () => true,
+        () => typed,
+      );
+      expect(ɵtmModalsUnsaved()).toEqual([false]);
+      typed = true;
+      expect(ɵtmModalsUnsaved()).toEqual([true]);
+      invite!.guard(null);
+      expect(ɵtmModalsUnsaved()).toEqual([undefined]);
+      invite!.close();
     });
 
     it("reports report's outcome in place of the run's, whether the run or the user closes the dialog, the run resolving to the full one", async () => {

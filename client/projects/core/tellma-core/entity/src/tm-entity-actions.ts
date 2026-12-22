@@ -158,8 +158,11 @@ export interface TmActionDialogContext<A = TmJsonObject> {
    * it answers `true`. `close()` is never guarded.
    *
    * @param check - The guard, or `null` to drop it.
+   * @param unsaved - Says whether the dialog holds input that a reload of
+   *   the page would lose. Without it the dialog doesn't say, and the app
+   *   doesn't reload the page to recover from a failure while it is open.
    */
-  guard(check: (() => boolean | Promise<boolean>) | null): void;
+  guard(check: (() => boolean | Promise<boolean>) | null, unsaved?: () => boolean): void;
 }
 
 /** Which of an entity's actions {@link TmEntityActions.offered} lists. */

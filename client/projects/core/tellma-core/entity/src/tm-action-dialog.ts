@@ -16,6 +16,7 @@ import {
   signal,
   type Signal,
   type Type,
+  untracked,
 } from '@angular/core';
 import {
   form,
@@ -132,8 +133,6 @@ interface TmActionDialogData {
   readonly field: Type<unknown> | null;
   /** The outcome of the last run the server kept, a success or a partial failure's results, which a dismissal still reports; and the error of one that committed and lost its result. */
   readonly ran: { outcome: TmEntityActionOutcome | null; lost?: TmApiError };
-  /** The declared dialog's guard on the user's ways of closing it; `null` for none. */
-  readonly guard: { check: (() => boolean | Promise<boolean>) | null };
 }
 
 /** One argument of the generated dialog. */
@@ -216,15 +215,12 @@ export async function ɵtmOpenActionDialog(
       ? (await (editing ?? ɵtmLoad(() => import('@tellma/core/entity-editing' as string) as Promise<ɵTmEntityEditingModule>))).ɵTmValueFormField
       : null;
   const ran: TmActionDialogData['ran'] = { outcome: null };
-  const guard: TmActionDialogData['guard'] = { check: null };
   // A declared dialog may name its own size with a static `ɵtmModalSize`, such as a one-field dialog's `sm`.
   const size = (component as { readonly ɵtmModalSize?: TmModalSize } | null)?.ɵtmModalSize ?? 'md';
   const ref = injector.get(TmModal).open<TmEntityActionOutcome | null>(ɵTmActionDialog, {
     size,
     title: action.label(),
-    data: { entity, action, ids, options, component, field, ran, guard } satisfies TmActionDialogData,
-    // The declared dialog's guard, read at each dismissal, so it may set or drop it at any time.
-    canDismiss: () => guard.check?.() ?? true,
+    data: { entity, action, ids, options, component, field, ran } satisfies TmActionDialogData,
     // The dialog answers a history move itself, once the page has moved.
     closeOnNavigation: false,
   });
@@ -340,13 +336,16 @@ export class ɵTmActionDialog {
     running: this.#running.asReadonly(),
     run: (args, options) => this.#run(args, options ?? {}),
     close: (outcome) => this.#ref.close(outcome ?? null),
-    guard: (check) => (this.data.guard.check = check),
+    guard: (check, unsaved) => {
+      this.#ref.ɵsetCanDismiss(check ?? undefined);
+      this.#ref.unsaved = unsaved;
+    },
   };
 
   /** The declared dialog's injector, which provides the context. */
   protected readonly outlet = Injector.create({ providers: [{ provide: ɵTM_ACTION_DIALOG, useValue: this.context }], parent: this.#injector });
 
-  /** Registers the dialog's overlay page context, and closes the dialog on a history move. */
+  /** Registers the dialog's overlay page context, says whether its form holds input, and closes the dialog on a history move. */
   constructor() {
     // --- A history move (Back, Forward) that the page let through closes the dialog, as the user's own dismissal ---
     // Through the guard, so a shown secret is not lost, and never while a run is in flight, whose answer the opener
@@ -358,6 +357,11 @@ export class ɵTmActionDialog {
       }
     });
     inject(DestroyRef).onDestroy(() => moves.unsubscribe());
+
+    // --- The generated form's changes are input that a reload would lose; a declared dialog says so with its guard ---
+    if (this.data.component === null) {
+      this.#ref.unsaved = () => untracked(this.#form().dirty);
+    }
 
     // --- The dialog's overlay context (spec 0031 §16): the action, its rows and its last failure, above the page ---
     const { entity, action, ids } = this.data;

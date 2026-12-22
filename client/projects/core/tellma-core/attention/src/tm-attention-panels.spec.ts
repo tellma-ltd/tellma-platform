@@ -15,6 +15,7 @@ import {
   TmTrayPanelHarness,
 } from '@tellma/core-testing';
 import { TmConfirmHarness, TmModalHarness } from '@tellma/core-ui-testing';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 import { page } from 'vitest/browser';
 
 import { TmAttention } from './tm-attention';
@@ -214,6 +215,7 @@ describe("the bell's and the tray's panels", () => {
       const tray = await openTray(rig);
       const drawer = await TestbedHarnessEnvironment.documentRootLoader(rig.fixture).getHarness(TmModalHarness);
       expect(await drawer.getPlacement()).toBe('end');
+      expect(ɵtmModalsUnsaved()).toEqual([false]);
       expect(await drawer.getTitle()).toBe('My assignments');
       expect(await tray.getHeading()).toBeNull();
 

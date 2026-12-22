@@ -79,6 +79,21 @@ export class TmModalRef<R = void> {
    */
   readonly ɵtitle: Signal<string | undefined>;
 
+  /**
+   * Says whether the modal holds input that a reload of the page would
+   * lose, such as a form with changes. An app asks it of every open modal
+   * before it reloads the page to recover from a failure. While it is
+   * undefined the modal doesn't say, and the app must take it that input
+   * could be lost. The opener's {@link TmModalConfig.unsaved} at first;
+   * content that knows better sets its own.
+   *
+   * @example
+   * ```ts
+   * inject(TmModalRef).unsaved = () => this.form().dirty();
+   * ```
+   */
+  unsaved: (() => boolean) | undefined;
+
   /** The writable side of {@link TmModalRef.ɵtitle}. */
   private readonly titleState: WritableSignal<string | undefined>;
 

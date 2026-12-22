@@ -1207,7 +1207,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    */
   refresh(options?: TmDetailsRefreshOptions): void {
     if (this.#layoutFailure() !== null) {
-      if (!ɵtmRetryInPlace(this.#injector, this.#layoutFailure(), !options)) {
+      if (!ɵtmRetryInPlace(this.#injector, this.#layoutFailure(), options && false)) {
         return;
       }
       this.#layoutFailure.set(null);

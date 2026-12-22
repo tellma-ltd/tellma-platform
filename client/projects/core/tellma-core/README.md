@@ -653,6 +653,11 @@ production both reject `server` unsent.
   names the cause and whose `traceId` is the reference support quotes. A `412 client-outdated` or a
   `404 route-not-found` is judged by comparing the server's `Tellma-Build` with the UI version by
   SemVer precedence; when the builds do not say, the worker's update check decides, capped at 3 s.
+- **A read refused with a `429`** is retried at most twice, spread out so that callers refused
+  together do not return together: after 1 s ± 25 % without a valid `Retry-After`, or after the
+  wait it names plus up to 25 %, 10 s at most, so never earlier than the server asked. A
+  `Retry-After` over 10 s is not retried: the read rejects with the refusal. No write is ever
+  retried.
 - **`online`** is false while the browser is offline or after a network failure; a visible tab then
   probes `GET /health/live` every 5 s, backing off to 30 s, until any answer.
 
@@ -772,9 +777,14 @@ once and renders its `tm-error-state` in its place, whose Reload gets the update
 entry point cannot load, Reload reloads plainly, which no worker is in the way of. The `offline`
 view's Try again loads the document again after a module that failed to load, since the module
 stays failed for the life of its document, and loads again in place after any other failure; while
-the browser is offline it keeps the view and announces that the app is offline. Each lazy load
-that shows the `offline` view follows the same rule, except the entity picker's modal, which keeps
-its failure and announces it again, since a document reload would drop what lies under it.
+the browser is offline it keeps the view and announces that the app is offline.
+
+No reload that follows a module's failure, the user's Try again or the one at startup, may lose
+work. One check decides for all of them: a reload is unsafe while a write is in flight, or a page
+or an open dialog has unsaved changes, and unknown while an open dialog does not say whether it
+holds input (`TmModalRef.unsaved`, or the second argument of an action dialog's `guard`). Unless
+it is safe the view stays and a toast says why; the entity picker's modal says it in place, beside
+its Close.
 Each page gets its own page scope and leave checks, which a
 navigation away runs, a move between My settings sections or into another tenant included; a
 settings section change keeps the page and runs none. On every page route, the host registers a
@@ -1758,8 +1768,10 @@ const outcome = await inject(TmEntityActions).dialog('acme.Customer', 'set-credi
   declined warning keeps the dialog open. `run`'s `failed` is told each failure the dialog shows,
   such as for the dialog's telemetry, and its `report` gives the outcome the dialog reports in place
   of the run's, whether the run closes it or a later close does, so a dialog that shows a secret
-  keeps it to itself. `guard(check)` asks `check` before the user's ways of closing the dialog (its
-  close button, Escape, the backdrop); `close()` is never guarded.
+  keeps it to itself. `guard(check, unsaved)` asks `check` before the user's ways of closing the dialog
+  (its close button, Escape, the backdrop); `close()` is never guarded. `unsaved` says whether the
+  dialog holds input, so that a page whose code fails to load may reload when it holds none; a
+  dialog that passes none keeps the page from reloading. The generated form says it by itself.
 - **Which actions appear.** `offered(entity, { record, bulk })` lists the entity's own actions,
   not built in, that take no arguments, declare a dialog, or list fields that each take a control,
   that the declaration's `visible` admits for the record, those the declaration lists first, in its
@@ -1807,7 +1819,8 @@ export default class CustomerDetails {
 - **The read.** One read per record key and refresh, `{segment}/get` with `include` naming every
   extra the entity declares. While a read is out and a record is already held (a refresh, a step
   to another record, a return to a stale one), the held record stays on screen under a progress
-  bar, the band is `aria-busy` and Edit is disabled; `refresh({ quiet: true })` reads with neither.
+  bar, the band is `aria-busy` and Edit is disabled; `refresh({ quiet: true })` reads with none of
+  these, and an Edit pressed meanwhile starts from the record that read brings.
   With nothing held the layout renders over an empty record, busy. A read that fails replaces the
   body with `tm-error-state`, whose way out to the entity's search page is named by its plural.
 - **The record.** One Signal Forms form over the working copy, per record. Edit sends nothing: it

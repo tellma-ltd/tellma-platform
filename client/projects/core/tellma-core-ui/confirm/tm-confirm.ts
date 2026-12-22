@@ -123,6 +123,7 @@ export class TmConfirm {
       describedBy: messageId,
       title: options.title,
       data,
+      unsaved: () => false,
     });
     const result = await ref.closed;
     return result.via === 'api' ? (result.value ?? null) : null;

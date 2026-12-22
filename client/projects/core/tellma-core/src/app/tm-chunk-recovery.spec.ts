@@ -6,6 +6,7 @@
 import { createEnvironmentInjector, DestroyRef, EnvironmentInjector, Injector, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideTellmaTesting, TmFakeApi, TmFakeTelemetry } from '@tellma/core-testing';
+import { ɵtmModalOpened } from '@tellma/core-ui/overlay';
 
 import { TM_API_HOST } from '../api/tm-api-host';
 import { TM_API_UPDATES, TM_UPDATES_LOAD, type TmApiUpdateCheck, type TmUpdatesModule } from '../api/tm-api-seams';
@@ -233,6 +234,23 @@ describe('the recovery reload of a chunk that failed to load', () => {
     // Once nothing is at stake, the same failure reloads.
     void tmChunkFailure(injector(), LOST, 'lazy');
     await settles(Promise.resolve());
+    expect(host.reloads).toBe(1);
+  });
+
+  it('keeps the view, with no reload, while an open dialog holds input or does not say whether it does', async () => {
+    const host = rig('none');
+    for (const unsaved of [() => true, undefined]) {
+      const close = ɵtmModalOpened(document.createElement('div'), unsaved);
+      expect(await tmChunkFailure(injector(), LOST, 'lazy')).toBe('offline');
+      close();
+    }
+    expect(host.reloads).toBe(0);
+
+    // A dialog that holds none does not keep the document.
+    const close = ɵtmModalOpened(document.createElement('div'), () => false);
+    void tmChunkFailure(injector(), LOST, 'lazy');
+    await settles(Promise.resolve());
+    close();
     expect(host.reloads).toBe(1);
   });
 

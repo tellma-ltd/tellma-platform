@@ -14,6 +14,7 @@ import { TmEntityFieldHarness, type TmFakeApiCall, TmPageContextHarness, tmTestE
 import { TmConfirmHarness, type TmEntityPickerHarness, TmModalHarness } from '@tellma/core-ui-testing';
 
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
@@ -408,8 +409,11 @@ describe('the details picker page', () => {
   it('asks before the close button dismisses changes, and Cancel closes once they are discarded, saving nothing', async () => {
     await openCustomer();
     await create('Zed');
+    // The picker's typed text opens the new record's name, and is no change yet.
+    expect(ɵtmModalsUnsaved()).toEqual([false]);
     picked()!.details.update((model) => ({ ...model, name1: 'Zed Trading' }));
     await tmSettle();
+    expect(ɵtmModalsUnsaved()).toEqual([true]);
 
     await (await root().getHarness(TmModalHarness)).close();
     await leave('Stay');

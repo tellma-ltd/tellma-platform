@@ -559,6 +559,9 @@ export class TmManagePinsDialog {
   /** Creates the dialog, which registers its strings and the icon names its rows draw. */
   constructor() {
     this.#l10n.ɵregisterStrings(SCOPE, TM_MANAGE_PINS_STRINGS_EN);
+    // Any change to the copy, or a rename under way, is input that a reload would lose.
+    const opened = untracked(this.doc);
+    this.ref.unsaved = () => untracked(() => this.doc() !== opened || this.renaming() !== null);
     const registry = inject(TmIconRegistry);
     void import('../launcher/tm-launcher-icons').then((chunk) => chunk.tmRegisterLauncherIcons(registry));
     inject(DestroyRef).onDestroy(() => this.#releaseEscape?.());

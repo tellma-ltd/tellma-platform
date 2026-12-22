@@ -43,6 +43,7 @@ export const TM_STRINGS_AR: TmStringTree = {
     },
     reload: 'إعادة التحميل',
     retry: `${imperative('حاول', 'حاولي')} مرة أخرى`,
+    reloadBlocked: `يتطلب ذلك إعادة التحميل، وقد يضيع بها عمل غير محفوظ. ${imperative('احفظ', 'احفظي')} تغييراتك ${imperative('وأغلق', 'وأغلقي')} النوافذ المفتوحة، ثم ${imperative('حاول', 'حاولي')} مرة أخرى.`,
     updating: 'جارٍ تنزيل التحديث…',
     updateFailed: `تعذّر تنزيل التحديث. ${imperative('تحقق', 'تحققي')} من اتصالك ${imperative('وحاول', 'وحاولي')} مرة أخرى.`,
     reloadAnyway: 'إعادة التحميل على أي حال',

@@ -50,6 +50,7 @@ export {
   ɵtmIsBusy,
   ɵtmKeepAboveModals,
   ɵtmModalOpened,
+  ɵtmModalsUnsaved,
   ɵtmOpenModals,
   ɵtmRaiseTopLayer,
   ɵtmRegisterBusy,
