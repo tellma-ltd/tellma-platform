@@ -6,6 +6,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using System.Runtime.ExceptionServices;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.AspNetCore.Limits;
@@ -67,6 +68,22 @@ namespace Tellma.Core.Mcp.Hosting
         public void ApplyCultures()
         {
             accessor.Current.ApplyCultures();
+        }
+
+        /// <summary>
+        ///     Takes the permits an admitted tool call owes for its work, those the same work takes
+        ///     over the web surface: the action's own policies, the user's and the tenant's. Called
+        ///     once per call; the endpoint's own rate was charged at the door.
+        /// </summary>
+        /// <param name="action">The policies the action the tool runs declares; empty for a tool that runs none.</param>
+        /// <param name="cancellationToken">Cancels a wait in a policy's queue.</param>
+        /// <returns>A task that completes when the permits are held, until the call's answer is written.</returns>
+        /// <exception cref="RateLimitedException">A policy refused the call.</exception>
+        /// <exception cref="TenantNotFoundException">A policy refused the call, and the caller is no longer an active member.</exception>
+        public Task TakePermitsAsync(IReadOnlyList<IRatePolicyMetadata> action, CancellationToken cancellationToken)
+        {
+            HttpContext request = http.HttpContext ?? throw new InvalidOperationException("A tool call runs inside its HTTP request.");
+            return guard.TakePermitsAsync(token => TenantPermits.TakeForToolCallAsync(request, action, token), cancellationToken);
         }
 
         /// <summary>The door's decision.</summary>

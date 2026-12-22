@@ -23,7 +23,8 @@ namespace Tellma.Core.Mcp.Hosting
 {
     /// <summary>
     ///     The request filters of the tenant MCP server. Every tool call, the platform's and a
-    ///     distribution's alike, passes the tenant's front door first; it then runs in the request's
+    ///     distribution's alike, passes the tenant's front door first, then takes the user's and the
+    ///     tenant's permits, as a web request does; it then runs in the request's
     ///     cultures, and whatever it lets escape is mapped exactly as the web surface maps it and
     ///     answered as an <c>isError</c> result the model reads to correct itself, except a request
     ///     for the client's input, which is the protocol's own answer. Each call is counted, timed
@@ -63,7 +64,8 @@ namespace Tellma.Core.Mcp.Hosting
                 McpCallState state = services.GetRequiredService<McpCallState>();
                 McpRequestAccess access = services.GetRequiredService<McpRequestAccess>();
 
-                // --- The front door, decided once per request; then the tool, in the request's cultures ---
+                // --- The front door, decided once per request; then the tool, in the request's cultures,
+                // under the limits its work has over the web surface (spec 0016 §8.2) ---
                 CallToolResult result;
                 McpToolOutcome outcome;
                 Exception? refused = await access.EnsureAsync(cancellationToken).ConfigureAwait(false);
@@ -76,6 +78,12 @@ namespace Tellma.Core.Mcp.Hosting
                     access.ApplyCultures();
                     try
                     {
+                        // The action tool takes its own, once it knows the action.
+                        if (request.MatchedPrimitive is not McpTool { TakesOwnPermits: true })
+                        {
+                            await access.TakePermitsAsync([], cancellationToken).ConfigureAwait(false);
+                        }
+
                         result = await next(request, cancellationToken).ConfigureAwait(false);
                         outcome = result.IsError == true && state.Outcome is McpToolOutcome.Ok or McpToolOutcome.Truncated ? McpToolOutcome.Error : state.Outcome;
                     }

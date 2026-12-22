@@ -20,6 +20,7 @@ using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
 using Tellma.Core.Api;
+using Tellma.Core.AspNetCore.Limits;
 using Tellma.Core.AspNetCore.Routing;
 using Tellma.Core.Composition;
 using Tellma.Core.Crud;
@@ -233,22 +234,12 @@ namespace Tellma.Core.AspNetCore.Api
                 _ = endpoint.WithRequestTimeout(TellmaRequestTimeouts.Long);
             }
 
-            // --- A rate policy the action's method declares chains ahead of the group's own ---
-            // Read from the method's attributes, so a later surface's attribute that names a policy
-            // (an export's, a report's) reaches its endpoint with no change here.
-            if (route.Action is ActionDescriptor declared && owners.DeclaredMethod(declared) is MethodInfo method)
+            // --- A rate policy the action declares chains ahead of the group's own ---
+            if (route.Action is ActionDescriptor declared)
             {
-                IRatePolicyMetadata[] policies = [.. method.GetCustomAttributes(inherit: true).OfType<IRatePolicyMetadata>()];
-                foreach (IRatePolicyMetadata policy in policies)
+                foreach (IRatePolicyMetadata policy in owners.RatePoliciesOf(declared, coded))
                 {
                     _ = endpoint.WithMetadata(policy);
-                }
-
-                // A coded report's custom export runs the report, so it shares the reports' policy
-                // (spec 0033 §12.1) unless its method names one of its own.
-                if (policies.Length == 0 && declared is ApiActionDescriptor api && coded?.ExportOf(api) is not null)
-                {
-                    _ = endpoint.WithMetadata(new RatePolicyAttribute(TellmaRatePolicies.Reports));
                 }
             }
         }
@@ -327,6 +318,15 @@ namespace Tellma.Core.AspNetCore.Api
             public MethodInfo? DeclaredMethod(ActionDescriptor action)
             {
                 return _registry.MethodOf(action)?.Method;
+            }
+
+            /// <summary>The rate policies an action declares.</summary>
+            /// <param name="action">The action, as the registry described it.</param>
+            /// <param name="coded">The coded reports; null when they did not compose.</param>
+            /// <returns>The policies; empty for none.</returns>
+            public IReadOnlyList<IRatePolicyMetadata> RatePoliciesOf(ActionDescriptor action, CodedReportRegistry? coded)
+            {
+                return ActionRatePolicies.Of(action, _registry, coded);
             }
 
             /// <summary>The assembly that declares an action's method; null for a built-in action.</summary>

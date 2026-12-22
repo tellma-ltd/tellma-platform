@@ -35,13 +35,21 @@ announces it as the `mcp` surface.
    active member is answered the 404 of an unknown tenant for every request, the tools' list
    included. A member the door refuses (the state, the rate, a service account) is told so by an
    `isError` tool result, while the handshake and the list answer without the tenant's name.
-5. **The tool call.** The tool runs in the request's cultures. Messages reach the model in `Tellma:Mcp:MessageLanguage`
+5. **The limits.** A tool call then takes the permits its work takes over the web surface, from the
+   same partitions: the action's own policy when `tellma_action` runs one that declares it (an
+   export, an import, a coded report, always in the interactive lane), then `tellma-user`, then
+   `tellma-tenant`. They are held until the answer is written. A refusal is an `isError` result with
+   the code `rate-limited` and `retryAfterSeconds`, and leaves a confirmation the call carried
+   unspent. A call that waits in a report's queue holds no tenant permit, and its wait counts
+   towards `ToolTimeout`.
+6. **The tool call.** The tool runs in the request's cultures. Messages reach the model in `Tellma:Mcp:MessageLanguage`
    (English by default) with Gregorian dates; display names stay in the user's content language.
    Whatever a tool lets escape is mapped exactly as the web surface maps it and answered as an
    `isError` result carrying the same `code`, `detail`, `errors` and `errorDetails`.
 
 The rate limit (`ToolCallsPerMinutePerUser` per tenant and subject) and the per-call timeout
-(`ToolTimeout`) are the host's own `mcp` policies, fed from these options.
+(`ToolTimeout`) are the host's own `mcp` policies, fed from these options. The rate is charged once
+per request, at the front door, beside the limits of step 5.
 
 ## The tools
 

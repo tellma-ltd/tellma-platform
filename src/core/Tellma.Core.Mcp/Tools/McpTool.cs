@@ -71,6 +71,12 @@ namespace Tellma.Core.Mcp.Tools
             };
         }
 
+        /// <summary>
+        ///     Whether the tool takes its call's permits itself, once it knows the action it runs and
+        ///     so the policies that action is under. The request filter takes them for every other tool.
+        /// </summary>
+        public virtual bool TakesOwnPermits => false;
+
         /// <inheritdoc />
         public sealed override Tool ProtocolTool { get; }
 

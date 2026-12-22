@@ -84,16 +84,7 @@ namespace Tellma.Core.Tenancy
             // --- Step 3: the permits the tenant's members share ---
             if (takePermits is not null)
             {
-                try
-                {
-                    await takePermits(cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception) when (!cancellationToken.IsCancellationRequested)
-                {
-                    // A refusal says how busy the tenant is.
-                    await ConfirmAsync(tenant, acceptRecent: true, cancellationToken).ConfigureAwait(false);
-                    throw;
-                }
+                await TakeAsync(tenant, takePermits, cancellationToken).ConfigureAwait(false);
             }
 
             // --- Step 4: the assurance bar, a verdict on the session and not on the tenant, which the
@@ -113,6 +104,34 @@ namespace Tellma.Core.Tenancy
             }
 
             metrics.RecordResolution(TenantResolutionOutcome.Served);
+        }
+
+        /// <inheritdoc />
+        public Task TakePermitsAsync(Func<CancellationToken, Task> takePermits, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(takePermits);
+            TenantDescriptor tenant = holder.Current.Tenant ?? throw new InvalidOperationException(
+                "The access guard was asked for permits in a scope that is not bound to a tenant.");
+            return TakeAsync(tenant, takePermits, cancellationToken);
+        }
+
+        /// <summary>Takes permits, and tells a refusal to a verified member alone.</summary>
+        /// <param name="tenant">The bound tenant.</param>
+        /// <param name="takePermits">Takes the permits.</param>
+        /// <param name="cancellationToken">Cancels the wait.</param>
+        /// <returns>A task that completes when the permits are held.</returns>
+        private async Task TakeAsync(TenantDescriptor tenant, Func<CancellationToken, Task> takePermits, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await takePermits(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // A refusal says how busy the tenant is.
+                await ConfirmAsync(tenant, acceptRecent: true, cancellationToken).ConfigureAwait(false);
+                throw;
+            }
         }
 
         /// <summary>The refusal the tenant's state gives a request, when it gives one (spec 0011 §3.3).</summary>

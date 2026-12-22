@@ -15,8 +15,8 @@ namespace Tellma.Core.AspNetCore.Limits
 {
     // Spec 0016 §8.2. The router is the rate-limiting middleware's global limiter, which runs an
     // endpoint's chain ahead of the tenant, and it runs the endpoint's other chain for the access
-    // guard, over the same partitions. Every partition lives
-    // in this instance's memory alone, and the partitioned limiters' own timer replenishes windows and
+    // guard and an agent's tool call's for the MCP server, over the same partitions. Every partition
+    // lives in this instance's memory alone, and the partitioned limiters' own timer replenishes windows and
     // disposes partitions that have gone idle, which bounds memory for per-user keys.
 
     /// <summary>
@@ -76,6 +76,23 @@ namespace Tellma.Core.AspNetCore.Limits
         {
             ArgumentNullException.ThrowIfNull(context);
             return ChainsOf(context)?.InTenant is PartitionedRateLimiter<HttpContext> chain
+                ? chain.AcquireAsync(context, permitCount: 1, cancellationToken)
+                : ValueTask.FromResult(Leases.Granted);
+        }
+
+        /// <summary>
+        ///     Takes the permits an agent's tool call owes for its work, in the chain's order and over
+        ///     the partitions the web surface's requests use. A policy that refuses releases the ones
+        ///     already taken.
+        /// </summary>
+        /// <param name="context">The request the call came in, whose caller the access guard found to be a member.</param>
+        /// <param name="action">The policies the action the tool runs declares; empty for a tool that runs none.</param>
+        /// <param name="cancellationToken">Cancels a wait in a policy's queue.</param>
+        /// <returns>The lease over every permit, or the refusal.</returns>
+        public ValueTask<RateLimitLease> AcquireForToolCallAsync(HttpContext context, IReadOnlyList<IRatePolicyMetadata> action, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            return Build(RatePolicies.ForToolCall(action)) is PartitionedRateLimiter<HttpContext> chain
                 ? chain.AcquireAsync(context, permitCount: 1, cancellationToken)
                 : ValueTask.FromResult(Leases.Granted);
         }

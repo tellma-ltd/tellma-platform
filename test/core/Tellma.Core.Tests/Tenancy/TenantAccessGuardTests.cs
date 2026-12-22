@@ -177,6 +177,28 @@ namespace Tellma.Core.Tests.Tenancy
             }
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task A_permit_refused_after_the_admission_is_told_to_a_member_alone(bool deactivated)
+        {
+            await using TenantContextHarness harness = await TenantContextHarness.CreateAsync(configure: static services => services.AddConnectingInitializer());
+            await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
+            await Guard(scope).EnsureAccessAsync(new TenantAccessRequirement(false, null), Inputs, null, Token);
+            harness.Membership.Confirm = deactivated ? new TenantNotFoundException(17) : null;
+            TimeoutException busy = new("Busy.");
+
+            // --- Permits held cost no verification ---
+            await Guard(scope).TakePermitsAsync(static _ => Task.CompletedTask, Token);
+            Assert.Empty(harness.Membership.Calls);
+
+            // --- A refusal does, and a caller deactivated since hears nothing of the tenant's load ---
+            Exception refused = await Assert.ThrowsAnyAsync<Exception>(() => Guard(scope).TakePermitsAsync(_ => Task.FromException(busy), Token));
+            Assert.Equal(["confirm-recent"], harness.Membership.Calls);
+            Assert.Equal(deactivated, refused is TenantNotFoundException);
+            Assert.Equal(!deactivated, ReferenceEquals(busy, refused));
+        }
+
         [Fact]
         public async Task A_served_request_asks_for_no_verification_of_its_own()
         {

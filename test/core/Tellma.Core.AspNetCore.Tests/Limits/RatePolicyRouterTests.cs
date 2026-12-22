@@ -462,6 +462,46 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
         }
 
         [Fact]
+        public async Task A_tool_call_waiting_in_the_reports_queue_holds_no_tenant_permit()
+        {
+            using RatePolicyRouter router = Router(static api =>
+            {
+                api.ConcurrentReportsPerUser = 1;
+                api.ReportQueuePerUser = 1;
+                api.ConcurrentRequestsPerTenant = 2;
+            });
+            IRatePolicyMetadata[] report = [new RatePolicyAttribute(TellmaRatePolicies.Reports) { HonorsPriority = true }];
+
+            // --- A web request runs a report; an agent's report waits behind it, in the interactive lane whatever its headers ---
+            RateLimitLease running = await AcquireAsync(router, Context(TellmaRatePolicies.User, TellmaRatePolicies.Tenant, TellmaRatePolicies.Reports));
+            HttpContext call = Context(TellmaRatePolicies.Mcp);
+            call.Request.Headers[TellmaHeaders.Priority] = "low";
+            Task<RateLimitLease> waiting = router.AcquireForToolCallAsync(call, report, TestContext.Current.CancellationToken).AsTask();
+            Assert.False(waiting.IsCompleted);
+
+            // --- The tenant's second permit is still free, for another call; then the tenant is full ---
+            using (RateLimitLease other = await router.AcquireForToolCallAsync(Context(TellmaRatePolicies.Mcp), [], TestContext.Current.CancellationToken))
+            {
+                Assert.True(other.IsAcquired);
+                using RateLimitLease full = await router.AcquireForToolCallAsync(Context(TellmaRatePolicies.Mcp), [], TestContext.Current.CancellationToken);
+                Assert.Equal(TellmaRatePolicies.Tenant, Assert.IsType<RefusedLease>(full).Policy);
+            }
+
+            running.Dispose();
+            using RateLimitLease admitted = await waiting;
+            Assert.True(admitted.IsAcquired);
+        }
+
+        [Fact]
+        public void A_tool_call_takes_its_actions_policy_and_then_the_users_and_the_tenants()
+        {
+            Assert.Equal([TellmaRatePolicies.User, TellmaRatePolicies.Tenant], RatePolicies.ForToolCall([]).Policies.Select(static policy => policy.Name));
+            RateChainSpec report = RatePolicies.ForToolCall([new RatePolicyAttribute(TellmaRatePolicies.Reports) { HonorsPriority = true }]);
+            Assert.Equal([TellmaRatePolicies.Reports, TellmaRatePolicies.User, TellmaRatePolicies.Tenant], report.Policies.Select(static policy => policy.Name));
+            Assert.False(report.HonorsPriority);
+        }
+
+        [Fact]
         public async Task A_queued_report_is_admitted_when_the_permit_ahead_of_it_is_released()
         {
             using RatePolicyRouter router = Router(static api =>

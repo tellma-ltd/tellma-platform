@@ -91,5 +91,20 @@ namespace Tellma.Core.Tenancy
             RequestContextInputs inputs,
             Func<CancellationToken, Task>? takePermits,
             CancellationToken cancellationToken = default);
+
+        /// <summary>
+        ///     Takes more of the permits the tenant's members share, once <see cref="EnsureAccessAsync" />
+        ///     admitted the caller: those a front door knows only later, such as the ones of the work a
+        ///     tool call names. A refusal is told under the same rule, to a caller whose membership
+        ///     holds.
+        /// </summary>
+        /// <param name="takePermits">Takes the permits, and throws when one is refused.</param>
+        /// <param name="cancellationToken">Cancels the wait for them.</param>
+        /// <returns>A task that completes when the permits are held.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="takePermits" /> is null.</exception>
+        /// <exception cref="TenantNotFoundException">A permit was refused, and the caller is no longer an active member of the tenant.</exception>
+        /// <exception cref="DependencyUnavailableException">A permit was refused, and the membership could not be verified.</exception>
+        /// <exception cref="InvalidOperationException">The scope is bound to no tenant.</exception>
+        Task TakePermitsAsync(Func<CancellationToken, Task> takePermits, CancellationToken cancellationToken = default);
     }
 }

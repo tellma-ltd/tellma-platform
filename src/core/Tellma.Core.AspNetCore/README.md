@@ -291,7 +291,10 @@ others once the caller is known to be a member of a tenant whose state serves th
 (`TenantPermits`): the route's own policy first, then `tellma-user`, then `tellma-tenant`, so a
 request queued on its route policy holds no tenant permit, and a later refusal releases the permits
 taken before it. The hub's requests take the first stage alone. `tellma-blobs`, `tellma-telemetry`, `tellma-anonymous`, `tellma-login` and `tellma-mcp` stand alone:
-an endpoint under one runs under neither `tellma-user` nor `tellma-tenant`. A blob read takes two
+an endpoint under one runs under neither `tellma-user` nor `tellma-tenant`. An agent's tool call then
+takes the web surface's chain for the work it does, beside the `tellma-mcp` its endpoint charged:
+the policy the action it runs declares (`ActionRatePolicies`, which the projection reads too), then
+`tellma-user`, then `tellma-tenant`, from the partitions the web requests use. A blob read takes two
 permits, both held until its bytes are sent or its transfer's deadline ends it: first one of the
 caller's own (`tellma-blobs-user`, which no endpoint names), then one of the tenant's. A read that
 waits its caller's turn holds no place of the tenant's, so one user's slow downloads, or a page of

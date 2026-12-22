@@ -5,11 +5,13 @@
 
 using Microsoft.AspNetCore.Http;
 using System.Text.Json;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.AspNetCore.Api;
+using Tellma.Core.AspNetCore.Limits;
 using Tellma.Core.AspNetCore.Problems;
 
 namespace Tellma.Core.AspNetCore.Tests.Problems
@@ -100,6 +102,18 @@ namespace Tellma.Core.AspNetCore.Tests.Problems
             Assert.Equal(ProblemMapper.DependencyUnavailableCode, problem.Code);
             Assert.Equal(ProblemMapper.ImagingDependency, problem.Arguments!["dependency"]);
             Assert.Equal(TimeSpan.FromSeconds(4), problem.RetryAfter);
+        }
+
+        [Fact]
+        public void A_refusal_of_a_rate_policy_is_429_with_its_wait_and_never_names_the_policy()
+        {
+            ProblemDescription problem = Map(new RateLimitedException(TellmaRatePolicies.Reports, "interactive", TimeSpan.FromSeconds(6)));
+
+            Assert.Equal(StatusCodes.Status429TooManyRequests, problem.Status);
+            Assert.Equal(ProblemMapper.RateLimitedCode, problem.Code);
+            Assert.Equal(TimeSpan.FromSeconds(6), problem.RetryAfter);
+            Assert.False(problem.IsUnhandled);
+            Assert.Null(problem.Arguments);
         }
 
         [Fact]
