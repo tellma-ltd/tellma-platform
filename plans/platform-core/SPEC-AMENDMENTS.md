@@ -376,6 +376,34 @@ are made in the spec round.
 | ARCHITECTURE.md, UDTT generation (canonical bulk shapes) | Add `[BigIdStampList]` (`bigint` plus a `datetimeoffset(7)` stamp) after `[IdStampList]`. | #72 item 4 | #124 (code later) |
 | ARCHITECTURE.md, CI/CD & Quality Gates (line 1229) | Replace "it is also the first command of the human-testing guide" with "it is also the first command of the human-testing section of the reference distribution's README (distributions/acme/README.md)", as a link. | #43 | #43 (at the plans/ move) |
 
+## From the build after the spec round (D-600, D-602)
+
+To edit in docs/specs/ once the code named here has landed. Each is open until then.
+
+From PC-ML01 (stages 2 and 3):
+
+- [ ] 0010 F.24: a localized field inside `LanguageNeutral` is `QX3008`, argument `name` (the dotted path); the builder method is `EntityBuilder.Localized(name, slots...)`; `ValidationOptions.LanguageNeutral` refuses such a text at save time, with the span; a key-set restriction over a localized field is a caller error.
+- [ ] 0014 §3.7 rule 6: `slots` is one text separated by commas, and its paths are qualified (`Manager.Name1, Manager.Name2`).
+- [ ] 0016 §3.1: the 400 for a group's name in a body carries `reason = "localized-member"` and `path`.
+- [ ] 0016 §7.2, the example: the `property` argument is `Name`, not `Name1` (ruling R1-C1).
+- [ ] 0012 §3.2: `[DisplayNameSource]` naming one slot is refused at startup.
+- [ ] 0033 §3.1: the example shows `formatVersion: 1` beside `label1`; the document is version 2 (S2-2).
+
+From PC-FB47 (#69, #122):
+
+- [ ] 0018 §3.8: `issue-credentials` does not call `context.BeginExternalOperation()`: after a cancelled request, finishing would leave a new secret nobody received.
+- [ ] 0018 §3.3: in `[Taken]`, after the second `OR EXISTS` and before `THEN 1 ELSE 0 END AS [Taken]`, add `OR (o.[Subject] IS NOT NULL AND u.[Id] IS NOT NULL AND u.[Subject] IS NULL)`.
+- [ ] 0012 §6.5: the probe of a batch that may leave rows out. Any row found means committed. No row found means not committed if a declared row references nothing or a row that still exists, and unknown otherwise. The reference check is a separate statement after the count, with no locking hint. After "not committed", a re-run that writes none of the probed rows rolls back and is probed again.
+- [ ] 0015 §11.2: name the limit, `Tellma:Data:WriteBackTimeout` (30 s, at most 1 hour); the clock starts at the next round or at the end of the rounds, since the pipeline cannot see the answer; a persist already sent is never cancelled, so the longest finish is the limit plus one `CommandTimeout`. 0012's `DataOptions` listing takes the option.
+- [ ] 0022 §3: what happens to an email whose recipient is gone when it is written; only the welcome email is left out, through an internal opt-in.
+
+From PC-FB48 (#116, #117); its review file has the exact sentences for the first two:
+
+- [ ] 0011 §3.3 and §4.6, 0012 §4.3: `tenant-schema-behind` is told to active members only, found by reading `core.Users` alone; anyone else gets 404 `tenant-not-found`.
+- [ ] 0014's or 0011 §4.3's options: `Tellma:Access:MembershipCheckTimeout` (10 s) and `ConcurrentMembershipChecksPerTenant` (16); 0016 §1.3 and §8.2: `BlobReadQueuePerUser` is 256 by default.
+- [ ] 0016 §8.3 and §11.4: a wait for a permit does not count towards a web request's timeout; it does count towards a tool call's 60 s.
+- [ ] 0016 §5.5: a membership nobody can verify is 503 only for a caller with a cached connection or an active row in their own tenant list; anyone else gets the 404, and it is logged.
+
 ## Swept from decisions before 2026-12-17 (D-551)
 
 | Spec § | Amendment | Source | Built by |

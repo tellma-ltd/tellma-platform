@@ -191,3 +191,71 @@ elsewhere: the sign-out reaches every tab").
 - Some flows stalled before the step they test, while a new service worker's page waited for its chunks (the ledger's
   local cold-start watch): `support-axe`, `support`, `keyboard-support`, `search-page`, `path-picker-rtl` and
   `studio-overlay`. Each test that stalled also passed in another run, but `studio-overlay` only once in eleven.
+
+### After the fixes
+
+What changed after Review 1, by reading ef18bbf57 only; nothing was built or run. Blocking: 0. Major: 0. Minor: 3.
+R1-1 to R1-9 hold in the code, with the two small gaps R1-11 and R1-12. **Safe to land.**
+
+**R1-10, minor. The late expiry can still delete a new session's cookie, the same user's or another's (PC-F321).**
+`T/src/session/tm-session-flows.ts:378-392`.
+- Cause: the guard asks whether the tab heard that it must leave. The new cookie arrives before that: the sign-in's
+  response sets it, and `session.started` goes out only once the new page has started the app. For the same user the
+  tab never leaves at all: `received` calls `location.reload()`, and the late part can run before the page unloads.
+- Failure: tabs A and B, the session over. B is reloaded and signs in through the identity server with no prompt.
+  Meanwhile A comes into view, finds no cookie and starts its clean-up. B's new cookie lands inside it. A then deletes
+  the cookie, and posts `session.expired`, which shows the session-ended dialog in B when it is the same user.
+- In practice: reachable but rare. The sign-in has to land inside one clean-up, whose sweep is held to a second and
+  whose `clearAll` follows with no limit. Drafts are kept and signing in again mends it. This is no reason to hold the
+  landing.
+- Smallest right fix: judge by the cookie, not by the message. At the start of `expired()`, keep the handle the cookie
+  names, `const sh = tmParseProfileCookie(this.#host.cookies())?.sh`. In the late part, after the `#leaving` check, read
+  the cookie again. When it names a session and its `sh` is not the kept one, skip the delete and the broadcast; still
+  keep the expiry for the next start to report. Take the handle from the cookie, not from the tab's profile, which can
+  be behind after a step-up in another tab. `#newer(sh)` alone is not enough: it answers `null` when there was no cookie
+  at the start, which is the case above.
+- `#signedOut` deletes the cookie after its own clean-up in the same way, and can take the same check.
+- Tests to add: hold the clean-up, put a new cookie in the jar with no message sent, and expect no cookie write and no
+  `session.expired`; once for the same user and once for another.
+
+**R1-11, minor. The active cell can change row when the columns and the rows change in one render (from the R1-1 fix).**
+`tellma-core-ui/grid-engine/tm-grid-engine.ts` `followCells`, called by `reconcileColumns`; the effect order in
+`grid/internal/grid-core.ts` `setupEffects`.
+- Cause: the column effect runs before the rows' one. Its `setActive` and `reclamp` clamp both axes, and the row count
+  is already the new one. The row reconcile then reads the clamped row against the old order.
+- Failure: a role's active cell is on row 5 of 6. A refresh brings rows 3 to 5 only, and the status column goes because
+  a dropped row held the last mark. The column step clamps the active row from 5 to 2, and the row step follows old row
+  2, which is gone, to its nearest survivor. The cell lands on old row 3, while the selection follows old row 5. F2
+  and the arrows then start from a row that is not the selected one.
+- Fix: in the column step change the column only, and leave the row's clamp to the row reconcile. Add an engine test
+  that changes both before reconciling.
+
+**R1-12, minor. A blocking overlay can leave the band or the main region as a tab stop (from the R1-6 fix).**
+`T/src/app/tm-scroll-reach.ts:45`.
+- Cause: `control.closest('[inert]')` also finds an ancestor of the region. `TmBusyOverlay` makes the body's children
+  inert while it blocks. A change of content in that time counts no control and sets `tabindex="0"`. The overlay's end
+  changes nothing inside the region, so nothing reads it again.
+- Failure: an upload's ring leaves the band while Save waits under the overlay, and the write then fails. The band stays
+  a tab stop, and takes focus on a click, until its content or size next changes. A save that succeeds redraws the band
+  and so corrects it.
+- Fix: count an inert ancestor only inside the region, such as
+  `!region.contains(control.closest('[inert]'))`. Add a test with the region in an inert parent.
+
+**Checked, with no finding**
+- `#leaving` is set in three places. `changedUser` and `#signedOut` set it before they first wait, so the late part
+  cannot fall between. `#leave` sets it too, and deletes the stale cookie itself when the server answers 401. If its
+  write fails for another reason it clears the flag, and an expiry that ended in between is then neither kept nor
+  told; the session-ended dialog is open and its Sign in works.
+- Sign in waits on the same promise, which still settles, so the button works. Pressed during the clean-up, it can
+  still navigate after the tab has left. That is as before, and the boot script tells another
+  user's session from the mark the sign-in left.
+- Both new tests hold the expiry's own `clearAll`, wait until it is reached, deliver the message, wait for the tab to
+  leave, and only then release. That is the order they claim, and each would fail without the fix. They cover the
+  message only, not a cookie that arrives before it (R1-10).
+- R1-1: the cells, an open editor and the read-only popup are held by column id, and an unkeyed column's id does not
+  depend on its place. The role page has a test per direction. R1-2: the crop and the preview are shares of the drawn
+  box, and a drag uses its drawn width. R1-3 to R1-5 and R1-7 are as described.
+- R1-8: no text input in the platform or Acme sets its own direction any more, apart from numbers, times and the
+  always left-to-right fields. R1-9: the tab is picked by its name.
+- The merge 8cdb989e9: each of its five conflicts takes platform-core's slot names and drops the direction. No use of
+  the removed `suffix` or `dir` is left in the report studio.

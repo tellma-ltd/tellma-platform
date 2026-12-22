@@ -386,6 +386,27 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-602 — platform-core red on the sign-out race; order of work until the usage reset (2026-12-22)
+
+- **Red CI on platform-core** (heads fabe4b37 and b8fbb6fb, acme-client ubuntu shard 3, `session-sign-out.spec.ts:488`). The
+  landings changed no session code; the race was there before. `expired()` finishes its clean-up asynchronously and can overwrite
+  the sign-out the tab heard meanwhile. PC-F321, fixed in PC-HT03, because that branch integrates next and would hit it. The
+  test stays as strict as it is. PC-HT03's reviewer reads the fix, since it came after Review 1.
+- **Five agents ran at once** from about 00:43: the PC-ML01 agent started a helper. It was told to let that one finish and to start
+  no more; the cap stays at four.
+- **Scheduled nightly 51019117820** (platform-core b8fbb6fb) was green except two jobs. acme-e2e-windows shard 3: report-rtl-widths.spec:86
+  at 1440 px, flaky, the studio's slow first open (GitHub #30, sighting added). acme-e2e-quarantine: no test ran, because a slow apt mirror had
+  the browser installer cut off mid-unpack and its retry cannot repair that (GitHub #147). The Firefox freeze of #27 did not recur, and the
+  sign-out race did not show either. This run counts as the window's nightly unless later landings need another.
+- **PC-FB48's deviations accepted.** The one with a cost: when both the tenant's database and the catalog are out of reach, a member
+  with no cached connection gets 404, not 503. A 503 would tell a stranger that the tenant exists, against the ruling on #116. The
+  client then goes to the picker and drops its cached data of that tenant; drafts live elsewhere and survive.
+- **PC-ML01 stage 2, Review 1** (fabe4b37..f3956a72): 1/1/6, all sent back. The report document goes to format version 2, as D-601 rules.
+  Dashboard parameters changed shape too but carry no version, and get none: nothing outside development stores the old shape, and the
+  strict record refuses it.
+- **Usage** is at 94% at 01:21 and resets at 12:00 local. At about 1.15 points an hour the plan could run out before the reset, so
+  no new batch starts until then unless the rate falls. Order: PC-HT03, then PC-ML01, then finishing PC-FB47 and PC-FB48.
+
 ## D-601 — The spec round is done; what it left open (2026-12-21)
 
 - **Done:** docs/specs/0002 to 0035 and ARCHITECTURE.md carry the register (all sections), the 74 round 3 rulings and the numbered names of PC-ML01. Every row is accounted for. The review checked every D-596 row and every older row: about 35 were wrong or incomplete and are fixed, and five requirements lost by accident are restored. New register rows from here on are applied by the batch's landing or by a short follow-up before the merge to `main`.
