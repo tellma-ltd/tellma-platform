@@ -1041,6 +1041,10 @@ export class TmSupportDialog {
     const words = this.#serverText.problem(problem);
     const title = computed(() => words().title);
     const detail = computed(() => words().detail);
+    // A commit the server could not tell: the request may have gone through, so its heading never says it was not sent.
+    if (problem.code === 'commit-unknown') {
+      return { heading: this.text.dialog.unconfirmed.title, lines: [detail], list: false, traceId };
+    }
     return { heading: this.text.dialog.failed, lines: untracked(detail) === '' ? [title] : [title, detail], list: false, traceId };
   }
 }

@@ -199,8 +199,10 @@ namespace Tellma.Core.AspNetCore.Problems
                 },
                 DependencyUnavailableException dependency => new(StatusCodes.Status503ServiceUnavailable, dependency.Code)
                 {
+                    // A write that may have committed names no wait: only its caller can tell, by looking,
+                    // whether to send it again.
                     Arguments = Present(dependency.Arguments),
-                    RetryAfter = dependency.RetryAfter ?? DefaultRetryAfter,
+                    RetryAfter = dependency.IsCommitUnknown ? null : dependency.RetryAfter ?? DefaultRetryAfter,
                 },
                 ImageProcessingBusyException busy => new(StatusCodes.Status503ServiceUnavailable, DependencyUnavailableCode)
                 {

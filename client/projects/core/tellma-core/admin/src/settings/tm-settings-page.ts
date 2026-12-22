@@ -227,7 +227,7 @@ export class TmSettingsPage {
     } catch (error) {
       if (error instanceof TmApiError) {
         const { TmErrorPresenter } = await import('@tellma/core/errors');
-        await this.#injector.get(TmErrorPresenter).present(error, { kind: 'save' });
+        await this.#injector.get(TmErrorPresenter).present(error, { kind: 'action' });
       }
       return { outcome: 'failed', error };
     }

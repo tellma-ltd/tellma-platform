@@ -127,7 +127,7 @@ namespace Tellma.Core.IntegrationTests.Users
             DependencyUnavailableException unknown = await Assert.ThrowsAsync<DependencyUnavailableException>(
                 () => InviteAsRequestAsync(admin, instance, Token, gone, refused));
 
-            Assert.Equal("database", unknown.Dependency);
+            Assert.Equal(("database", true), (unknown.Dependency, unknown.IsCommitUnknown));
             Assert.Equal(1, fault.Attempts);
             Assert.Equal([DataMetrics.ProbeUnknown], Outcomes(probes));
             Assert.Equal(committed ? Refusal : null, (await RowAsync(refused)).LastInviteError);
@@ -159,7 +159,7 @@ namespace Tellma.Core.IntegrationTests.Users
             DependencyUnavailableException unknown = await Assert.ThrowsAsync<DependencyUnavailableException>(
                 () => InviteAsRequestAsync(admin, instance, Token, gone, refused));
 
-            Assert.Equal("database", unknown.Dependency);
+            Assert.Equal(("database", true), (unknown.Dependency, unknown.IsCommitUnknown));
             Assert.Equal([DataMetrics.ProbeNotCommitted, DataMetrics.ProbeUnknown], Outcomes(probes));
             Assert.Equal("first attempt", (await RowAsync(refused)).LastInviteError);
         }

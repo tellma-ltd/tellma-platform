@@ -429,7 +429,10 @@ describe('the details restore', () => {
     expect(await (await page()).getNotice()).toBe('Your unsaved changes were restored.');
   });
 
-  it('marks the draft while a write is in flight, keeps the mark when no answer came, and says after a reload that the last save may have finished', async () => {
+  it.each([
+    ['no answer came', new TmApiError({ kind: 'offline', code: 'outcome-unknown' })],
+    ['the server could not tell', new TmApiError({ kind: 'unavailable', status: 503, code: 'commit-unknown' })],
+  ])('marks the draft while a write is in flight, keeps the mark when %s, and says after a reload that the last save may have finished', async (_name, unknown) => {
     await start();
     const key = await editCustomer();
     let answer: (error: TmApiError) => void = () => undefined;
@@ -443,8 +446,8 @@ describe('the details restore', () => {
     // The mark is on disk before the write leaves: a reload now finds it.
     const draft = TestBed.inject(TmDrafts).load(key) as Readonly<Record<string, unknown>>;
     expect(typeof draft['savingAt']).toBe('number');
-    // The connection dropped: the write may have gone through, so the mark stays for a reload to find.
-    answer(new TmApiError({ kind: 'offline', code: 'outcome-unknown' }));
+    // The write may have gone through, so the mark stays for a reload to find.
+    answer(unknown);
     await tmSettleUntil(() => layout().details.busy() === false, 'the save ends');
     await tmSettle();
     const unanswered = stored();
@@ -457,7 +460,7 @@ describe('the details restore', () => {
     expect(telemetry('tm.details.draft-restored')).toEqual([{ mode: 'edit', stale: false, saving: true, reconciled: false }]);
   });
 
-  it("clears the draft's mark once a failed write is answered", async () => {
+  it("clears the draft's mark once a failed write's answer proves nothing committed", async () => {
     await start();
     await editCustomer();
     let answer: (error: TmApiError) => void = () => undefined;
@@ -469,7 +472,7 @@ describe('the details restore', () => {
     await manualChangeDetection(() => harness.click('save'));
     await tmSettleUntil(() => writes().length === 1, 'the write leaves');
     expect(typeof stored()?.['savingAt']).toBe('number');
-    answer(new TmApiError({ kind: 'server', status: 500, code: 'server' }));
+    answer(new TmApiError({ kind: 'unavailable', status: 503, code: 'dependency-unavailable' }));
     await tmSettleUntil(() => stored()?.['savingAt'] === undefined, 'the answer clears the mark');
   });
 

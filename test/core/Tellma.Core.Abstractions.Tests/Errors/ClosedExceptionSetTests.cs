@@ -202,6 +202,21 @@ namespace Tellma.Core.Abstractions.Tests.Errors
         }
 
         [Fact]
+        public void A_write_that_may_have_committed_is_the_dependency_s_outcome_under_a_code_of_its_own_with_no_wait()
+        {
+            InvalidOperationException cause = new("connection lost");
+            var unknown = DependencyUnavailableException.CommitUnknown("database", cause);
+
+            Assert.Equal(("commit-unknown", "database"), (unknown.Code, unknown.Dependency));
+            Assert.Equal("database", unknown.Arguments["dependency"]);
+            Assert.True(unknown.IsCommitUnknown);
+            Assert.Null(unknown.RetryAfter);
+            Assert.Same(cause, unknown.InnerException);
+            Assert.False(new DependencyUnavailableException("database", null, null).IsCommitUnknown);
+            _ = Assert.Throws<ArgumentException>(() => DependencyUnavailableException.CommitUnknown(" ", null));
+        }
+
+        [Fact]
         public void A_lost_result_of_a_commit_carries_its_code_and_what_lost_it()
         {
             InvalidOperationException cause = new("the read after the commit failed");

@@ -354,7 +354,8 @@ answers it, keyed in `errors` by its clause) and a malformed JSON body
 their ceiling 413; validation and imports 422; refused uploads by their blob code; an action known
 to have committed whose result was lost `500 committed-result-lost`, without `Retry-After` (no answer when the request's own cancellation
 lost it); partial failures 502; stale contexts, unavailable dependencies (a busy image processor as `imaging`) and a
-tenant catalog or schema that is not ready 503 with `Retry-After`. Validation paths are camelCase
+tenant catalog or schema that is not ready 503 with `Retry-After`; and a write whose commit can be neither
+proven nor ruled out `503 commit-unknown`, without `Retry-After`, since nothing may send it again. Validation paths are camelCase
 (`entities[3].roleMemberships[1].roleId`, `ids[2]`, `id`, `arguments.postingDate`, `body`).
 
 Anything else answers `500 internal` with the trace id alone; in Development `arguments.exception`

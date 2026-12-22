@@ -736,6 +736,20 @@ describe('TmSupportDialog', () => {
       expect(events(rig, 'tm.support.send-failed')).toEqual([{ screenshot: false, pageData: true, stage: 'submit', kind: 'offline' }]);
     });
 
+    it("never says a request was not sent when the server could not tell, and words it by the server's detail", async () => {
+      const rig = await setUp();
+      const dialog = await openDialog(rig);
+      const detail = 'Your change may have been saved. Check the records before you try again.';
+      rig.api.respond('support-requests/submit', () => {
+        const problem = { code: 'commit-unknown', status: 503, instance: FAILED, title: 'Unconfirmed', detail };
+        throw new TmApiError({ kind: 'unavailable', status: 503, code: 'commit-unknown', traceId: FAILED, problem });
+      });
+      await (await dialog.getButton('Send')).click();
+      await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="failed"]') !== null, 'the send fails');
+      await tmSettle();
+      expect(await dialog.getFailure()).toEqual({ heading: "We couldn't confirm the request was sent", text: detail, reference: FAILED });
+    });
+
     for (const code of ['outcome-unknown', 'network'] as const) {
       it(`says the connection dropped before the request was sent when the upload drops (${code})`, async () => {
         const rig = await setUp();

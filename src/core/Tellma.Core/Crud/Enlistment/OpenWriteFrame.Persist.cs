@@ -163,7 +163,7 @@ namespace Tellma.Core.Crud.Enlistment
             catch (DataAccessAmbiguousException ambiguous)
             {
                 // A batch that cannot be probed: the caller reloads to learn whether it committed.
-                throw DataAccessTranslation.Unavailable(ambiguous);
+                throw DataAccessTranslation.Unproven(ambiguous);
             }
             catch (DataAccessException failure)
             {

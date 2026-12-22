@@ -51,6 +51,8 @@ export const TM_STRINGS_AR: TmStringTree = {
     outcomeUnknown: {
       title: 'تعذّر علينا التأكد من ذلك',
       message: `انقطع الاتصال قبل أن يستجيب {displayName}. ${imperative('تحقق', 'تحققي')} مما إذا تمت العملية قبل أن ${imperative('تحاول', 'تحاولي')} مرة أخرى.`,
+      save: `لم نتمكن من التأكد من حفظ تغييراتك. ${imperative('تحقق', 'تحققي')} من السجل قبل أن ${imperative('تحاول', 'تحاولي')} الحفظ مرة أخرى.`,
+      create: `لم نتمكن من التأكد من حفظ تغييراتك. ${imperative('تحقق', 'تحققي')} من قائمة {entities} قبل أن ${imperative('تحاول', 'تحاولي')} الحفظ مرة أخرى.`,
     },
     outsideFilter: {
       title: 'صلاحياتك لا تشمل هذا السجل',

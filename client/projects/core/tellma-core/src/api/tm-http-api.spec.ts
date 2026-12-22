@@ -591,6 +591,7 @@ describe('TmHttpApi', () => {
       [413, 'blob-rejected', 'validation'],
       [429, 'rate-limited', 'unavailable'],
       [503, 'maintenance', 'unavailable'],
+      [503, 'commit-unknown', 'unavailable'],
       [504, 'timeout', 'unavailable'],
       [502, 'partial-failure', 'partial-failure'],
       [403, 'csrf-rejected', 'server'],

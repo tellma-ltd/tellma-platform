@@ -1174,6 +1174,12 @@
   <data name="Problem_dependency_unavailable_Detail" xml:space="preserve">
     <value>حاول مرة أخرى بعد قليل.</value>
   </data>
+  <data name="Problem_commit_unknown" xml:space="preserve">
+    <value>تعذّر علينا التأكد من إتمام ذلك</value>
+  </data>
+  <data name="Problem_commit_unknown_Detail" xml:space="preserve">
+    <value>ربما حُفظ التغيير. راجع السجلات قبل أن تحاول مرة أخرى.</value>
+  </data>
   <data name="Problem_csrf_rejected" xml:space="preserve">
     <value>حُظر الطلب</value>
   </data>

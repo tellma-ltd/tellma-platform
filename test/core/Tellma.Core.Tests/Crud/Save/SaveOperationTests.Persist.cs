@@ -560,7 +560,7 @@ namespace Tellma.Core.Tests.Crud.Save
             Store(5);
             FailPersist(new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), CommitVerdict.Unknown));
             DependencyUnavailableException unavailable = await Assert.ThrowsAsync<DependencyUnavailableException>(() => SaveAsync(IdsOnly(), Update(5, "B")));
-            Assert.Equal(("database", TimeSpan.FromSeconds(1)), (unavailable.Dependency, unavailable.RetryAfter));
+            Assert.Equal(("database", "commit-unknown", null), (unavailable.Dependency, unavailable.Code, unavailable.RetryAfter));
             _ = Assert.IsType<DataAccessAmbiguousException>(unavailable.InnerException);
         }
 

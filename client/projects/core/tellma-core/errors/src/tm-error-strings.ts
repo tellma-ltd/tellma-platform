@@ -20,6 +20,8 @@ export const TM_ERROR_STRINGS_EN = {
   outcomeUnknown: {
     title: "We couldn't confirm this",
     message: 'The connection dropped before {displayName} answered. Check whether it went through before you try again.',
+    save: "We couldn't confirm whether your changes were saved. Check the record before trying to save again.",
+    create: "We couldn't confirm whether your changes were saved. Check the {entities} list before trying to save again.",
   },
   outsideFilter: {
     title: "Your access doesn't cover this record",

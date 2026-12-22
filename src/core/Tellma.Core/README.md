@@ -1938,8 +1938,9 @@ failure and exhausted retries translate as the query's do.
     might retry: it is logged (`ProvenCommitReadFailed`) and the save answers its ids alone. The
     post-commit phase runs either way; the lost batch's commit callbacks do not run, and a
     participant's recorded result there stays unanswered. Any other ambiguous end, an update-only
-    save's, which no inserted row can prove, is `DependencyUnavailableException` (`database`, one
-    second): the caller reloads to learn whether it committed.
+    save's, which no inserted row can prove, is `DependencyUnavailableException.CommitUnknown`
+    (`database`, under the code `commit-unknown`, naming no wait): nothing retries it, and the caller
+    reloads to learn whether it committed.
 11. **The post-commit phase**, after the commit and outside any transaction, before the response
     is assembled (whose extras run contributor code that may fail): the saved rows are recorded
     (`tellma.crud.save.entities`, at every depth) and a committed override counted when an updated
@@ -2059,7 +2060,7 @@ no row and every id is not found.
   reading a result the lost batch never answered is treated as any failure after a commit; neither
   answers the committed write with an error a caller might retry: a method answering a value of its
   own has none to give, so its caller gets a `CommittedResultLostException`. Any other ambiguous end
-  is `DependencyUnavailableException` (`database`, one second).
+  is `DependencyUnavailableException.CommitUnknown` (`database`), which nothing retries.
 
 ### Write frames and enlisted writes
 

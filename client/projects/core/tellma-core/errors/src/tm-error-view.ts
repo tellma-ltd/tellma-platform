@@ -43,6 +43,8 @@ export interface TmErrorContext {
   readonly kind: 'read' | 'save' | 'action';
   /** The entity the call concerned, such as `gl.Center`: the root of a refused path, and the not-found view's noun. */
   readonly entity?: string;
+  /** For a save, whether it created the record: an unknown outcome then points to the entity's list. */
+  readonly create?: boolean;
   /** The tenant the call went to; the routed tenant when omitted. */
   readonly tenantId?: number;
 }

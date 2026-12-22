@@ -42,6 +42,7 @@ import {
   TmUrls,
   ɵTmClientMetadataStore,
 } from '@tellma/core';
+import { ɵtmSaveMayHaveCommitted } from '@tellma/core/error-paths';
 import CircleAlert from 'lucide/dist/esm/icons/circle-alert.mjs';
 import Clipboard from 'lucide/dist/esm/icons/clipboard.mjs';
 import Clock from 'lucide/dist/esm/icons/clock.mjs';
@@ -95,6 +96,9 @@ const ICONS = {
 
 /** The kinds whose write or action shows the 5xx dialog; the rest show the 400 dialog. */
 const FIVE_XX: ReadonlySet<string> = new Set(['offline', 'unavailable', 'client-outdated', 'server']);
+
+/** The code of an action that committed and only lost its result. */
+const LOST = 'committed-result-lost';
 
 // Spec 0026 §4.1.
 /** The kinds the presenter reports to telemetry when it shows them. */
@@ -237,6 +241,10 @@ export class TmErrorPresenter {
   #row(error: TmApiError, context: TmErrorContext): TmErrorRow {
     const args = argumentsOf(error);
     const tenant = (): string => this.#tenantName(context.tenantId ?? this.#urls.tenantId());
+    // A committed result that was lost is its own case below: the commit is proven.
+    if (context.kind === 'save' && error.code !== LOST && ɵtmSaveMayHaveCommitted(error)) {
+      return this.#unknownSave(error, context);
+    }
     switch (error.kind) {
       case 'offline':
         if (error.code === 'not-sent') {
@@ -261,6 +269,10 @@ export class TmErrorPresenter {
       case 'tenant-unavailable':
         return this.#entry('warning', 'lock', 'suspended.title', 'suspended.message', ['switch-tenant'], () => ({ tenant: tenant() }));
       case 'unavailable':
+        // Another write that may have committed: the server's detail says to check first, and nothing offers to run it again.
+        if (error.code === 'commit-unknown') {
+          return { ...this.#refused(error), tone: 'warning', title: this.#l10n.ɵtext('tm.errors.outcomeUnknown.title') };
+        }
         return this.#entry('warning', 'clock', 'unavailable.title', 'unavailable.message', ['retry']);
       case 'client-outdated':
         return error.code === 'server-outdated'
@@ -273,12 +285,29 @@ export class TmErrorPresenter {
       case 'server':
       case 'cancelled':
         // An action that committed and only lost its result: the server's words say so, and nothing offers to run it again.
-        return error.code === 'committed-result-lost'
+        return error.code === LOST
           ? { ...this.#refused(error), tone: 'warning' }
           : this.#entry('error', 'circle-alert', 'server.title', 'server.message', ['retry']);
       default:
         return this.#refused(error);
     }
+  }
+
+  /**
+   * A save that may have gone through: Close alone, since saving again
+   * could write it twice, and where to look first. A create points to its
+   * entity's list, as its record has no page the user knows of.
+   */
+  #unknownSave(error: TmApiError, context: TmErrorContext): TmErrorRow {
+    const list = context.create === true && context.entity !== undefined ? this.#injector.get(TmEntities).label(context.entity, true) : null;
+    return this.#entry(
+      'warning',
+      error.kind === 'offline' ? 'wifi-off' : 'circle-alert',
+      'outcomeUnknown.title',
+      list === null ? 'outcomeUnknown.save' : 'outcomeUnknown.create',
+      ['close'],
+      () => ({ entities: list?.() }),
+    );
   }
 
   /**

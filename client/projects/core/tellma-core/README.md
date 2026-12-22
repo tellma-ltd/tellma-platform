@@ -36,7 +36,7 @@ own.
 | `@tellma/core/errors` | Error presentation: `TmErrorPresenter`, whose one table turns a `TmApiError` into an error view, and which shows a write's or an action's error in the shared 5xx or 400 dialog, asks before a step-up, and handles a tenant that is gone or suspended; `tm-error-state` (`TmErrorState`), the inline state a page renders for a failed read | lazy, through `import()` with the first error presented |
 | `@tellma/core/support` | The support tools: the Diagnostics panel (`tm-diagnostics`, `TmDiagnosticsPanel`: the builds, the tenant, the tab and its connection, the recent requests with their references, Copy diagnostics, the diagnostic file and Report a problem), the support dialog (`TmSupportDialog`: Compose with the message, the diagnostic information and the screenshot, the page-data box and the warning; Download only; Sending; Sent; Failed with Try again), the screenshot (`TmScreenCapture`: one frame of the shared screen, or an attached image, each within 8 MiB, behind the `TM_DISPLAY_MEDIA` seam) the support dump (`tmBuildSupportDump`, `tmDownloadSupportDump`, `tmSupportDumpFileName`), which `TmSupport` loads on first use, and the Support requests details layout (`TmSupportRequestDetails`, with `tm-support-dump-summary`) | lazy, through `import()` by `TmSupport` and the Support requests declaration |
 | `@tellma/core/config-check` | `tmCheckAppConfig`, the check of an app's configuration against the client metadata, which the build runs in Node and a development app at startup, and `tmCheckEntityDeclaration`, the check of one entity declaration against the Entities chunk | lazy |
-| `@tellma/core/error-paths` | `tmSplitErrorPath` and `tmWalkErrorPath`, the server's error paths onto a Signal Forms tree, which an entity action's dialog and the details page's save land their errors by | with the code that imports it |
+| `@tellma/core/error-paths` | `tmSplitErrorPath` and `tmWalkErrorPath`, the server's error paths onto a Signal Forms tree, which an entity action's dialog and the details page's save land their errors by; and, internal, whether a failed save may have gone through, which the save and the error presenter ask | with the code that imports it |
 | `@tellma/core/search-normalize` | `tmSearchNormalize`, the one text folding the launcher, the shortcuts filter, the field tree and the reports list match with | with the code that imports it |
 | `@tellma/core/private` | Wiring shared by the platform's own entry points and packages, such as the page action id and label key of an entity's own action, which the details page and the search page's selection bar share, and the names of a multilingual group's slots, which the report studio, the reports and the dashboards share; no API goldens, no stability guarantee, never imported by app code | with the code that imports it |
 | `@tellma/core/page-names` | The names pins and recently visited pages show in place of the titles they stored, so they follow the active language (`ɵtmPageNames`), which the shell and recents share; no API goldens, no stability guarantee, never imported by app code | with the code that imports it |
@@ -694,7 +694,11 @@ update first and offers Reload anyway from the second failed download; with no w
 it reloads at once, without loading the update service) or the 400 dialog, and
 registers the open dialog as an overlay page context. An action known to have committed whose result
 was lost (`committed-result-lost`) shows the server's words, that an action succeeded and to refresh, with
-Close alone: no context's `retry` runs it again. A step-up asks before it signs in again. On
+Close alone: no context's `retry` runs it again. A save that may have gone through reads as
+unconfirmed, with Close alone too: the server could not tell (`commit-unknown`), the answer never
+came or could not be read, or a 5xx does not prove that nothing committed. It says to check the
+record or, for a create (`create` in the context), the entity's list. Another write's
+`commit-unknown` shows the server's words with Close alone. A step-up asks before it signs in again. On
 any call, a tenant that is gone sweeps its data and goes to the picker, and a suspended tenant
 replaces the shell's main area with the tenant-state page. A cancelled call and an ended session
 show nothing.
@@ -1864,7 +1868,7 @@ export default class CustomerDetails {
   Overwrite, which sends the same record again with `Override` and the warnings' keys confirmed
   so far); a 404 on an update asks through `deleted()`, whose Discard changes goes to the search
   page; every other failure goes to `TmErrorPresenter` with the edit kept, Try again saving again
-  where the write may have committed. Cancel clears the server errors and the summary.
+  only where the server proved that nothing committed. Cancel clears the server errors and the summary.
 - **The record's actions.** Every action the metadata offers on the record is a page action, so
   the toolbar, the Actions menu, the shortcuts and the assistant are views of the same ones:
   Clone; Activate or Deactivate by the record's state on an activatable entity; Delete, and Delete

@@ -1768,7 +1768,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       focusEdit: () => this.#afterRender(() => this.ɵfocusEdit()),
       clearDraft: (record) => this.#clearDraft(record),
       remember: (entity, record) => this.#remember(entity, record),
-      present: (error, retry) => void this.#present(error, 'save', retry),
+      present: (error, more) => void this.#present(error, 'save', more),
       navigate: (url, extras) => this.#navigate(url, extras),
       leaveClean: (record) => this.#leaveClean(record),
       save: () => this.save(),
@@ -1961,15 +1961,15 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    *
    * @param error - The error.
    * @param kind - What failed.
-   * @param retry - What Try again runs, when the dialog offers it.
+   * @param more - Whether a create failed, and what Try again runs, when the dialog offers it.
    */
-  async #present(error: TmApiError, kind: 'read' | 'save', retry?: () => void): Promise<void> {
+  async #present(error: TmApiError, kind: 'read' | 'save', more?: { readonly create?: boolean; readonly retry?: () => void }): Promise<void> {
     if (kind === 'save') {
       // Spec 0031 §16: the page context lists the last write's failure, with its trace id.
       this.ɵwrote(error);
     }
     const { TmErrorPresenter } = await import('@tellma/core/errors');
-    await this.#environment.get(TmErrorPresenter).present(error, { kind, entity: untracked(this.source).entity, ...(retry && { retry }) });
+    await this.#environment.get(TmErrorPresenter).present(error, { kind, entity: untracked(this.source).entity, ...more });
   }
 
   /**

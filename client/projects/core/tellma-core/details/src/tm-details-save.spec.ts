@@ -1123,7 +1123,7 @@ describe('the details save flow', () => {
 
   // --- The error presenter ---
 
-  describe('hands other failures to the error presenter, keeping the edit; Try again re-runs Save after a server error alone', () => {
+  describe('hands other failures to the error presenter, keeping the edit; Try again re-runs Save only when nothing can have committed', () => {
     const cases: readonly (readonly [string, TmApiError, boolean])[] = [
       ['bad-request', new TmApiError({ kind: 'bad-request', status: 400, code: 'bad-request' }), false],
       ['limit', new TmApiError({ kind: 'limit', status: 413, code: 'too-many' }), false],
@@ -1133,8 +1133,15 @@ describe('the details save flow', () => {
       ['client-outdated', new TmApiError({ kind: 'client-outdated', status: 426, code: 'client-outdated' }), false],
       ['offline, not sent', new TmApiError({ kind: 'offline', code: 'not-sent' }), false],
       ['offline, outcome unknown', new TmApiError({ kind: 'offline', code: 'outcome-unknown' }), false],
-      ['unavailable', new TmApiError({ kind: 'unavailable', status: 503, code: 'unavailable' }), true],
-      ['server', new TmApiError({ kind: 'server', status: 500, code: 'internal-error' }), true],
+      ['a busy database', new TmApiError({ kind: 'unavailable', status: 503, code: 'dependency-unavailable' }), true],
+      ['a rate limit', new TmApiError({ kind: 'unavailable', status: 429, code: 'rate-limited' }), true],
+      ['a server timeout before the write', new TmApiError({ kind: 'unavailable', status: 504, code: 'timeout' }), true],
+      ['a refusal of the request', new TmApiError({ kind: 'server', status: 403, code: 'csrf-rejected' }), true],
+      ['a commit the server could not tell', new TmApiError({ kind: 'unavailable', status: 503, code: 'commit-unknown' }), false],
+      ['an unreadable success', new TmApiError({ kind: 'server', status: 200, code: 'unexpected-response' }), false],
+      ["a gateway's page", new TmApiError({ kind: 'server', status: 502, code: 'unexpected-response' }), false],
+      ['a bare 503', new TmApiError({ kind: 'unavailable', status: 503, code: 'unavailable' }), false],
+      ['an internal error', new TmApiError({ kind: 'server', status: 500, code: 'internal' }), false],
     ];
 
     it.each(cases)('%s', async (_name, error, retried) => {
@@ -1156,7 +1163,7 @@ describe('the details save flow', () => {
 
       const [shown, context] = present.mock.calls[0]!;
       expect(shown).toBe(error);
-      expect(context).toEqual(expect.objectContaining({ kind: 'save', entity: 'acme.Customer' }));
+      expect(context).toEqual(expect.objectContaining({ kind: 'save', entity: 'acme.Customer', create: false }));
       expect(typeof context.retry).toBe(retried ? 'function' : 'undefined');
       expect(layout().details.mode()).toBe('edit');
       if (retried) {
@@ -1167,24 +1174,49 @@ describe('the details save flow', () => {
     });
   });
 
-  it("offers Close alone, never Try again, where the write may have committed but its answer was lost", async () => {
+  it.each([
+    ['its answer was lost', new TmApiError({ kind: 'offline', code: 'outcome-unknown' })],
+    ['the server could not tell', new TmApiError({ kind: 'unavailable', status: 503, code: 'commit-unknown' })],
+  ])('offers Close alone, never Try again, where the write may have committed: %s', async (_name, error) => {
     await start();
     const harness = await editCustomer();
     form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => {
-      throw new TmApiError({ kind: 'offline', code: 'outcome-unknown' });
+      throw error;
     });
 
     // The real presenter shows its dialog.
     await harness.click('save');
     await tmSettleUntil(() => modals().length === 1, 'the error dialog opens');
     expect(top().textContent).toContain("We couldn't confirm this");
+    expect(top().textContent).toContain("We couldn't confirm whether your changes were saved. Check the record before trying to save again.");
     expect(choices()).toContain('Close');
     expect(choices()).not.toContain('Try again');
 
     await choose('Close');
     await tmSettleUntil(() => modals().length === 0, 'the error dialog closes');
     expect([writes().length, layout().details.mode(), layout().details.model()['name1']]).toEqual([1, 'edit', 'Renamed']);
+  });
+
+  it('points a create whose outcome is unknown to the list, keeping the new record on the page', async () => {
+    await start();
+    await router.navigateByUrl('/17/customers/new');
+    await tmSettleUntil(() => document.querySelector('[data-tm-field="Code"] tm-form-field') !== null, 'the controls load');
+    for (const [name, value] of Object.entries({ code: 'C-009', name1: 'Newcomer', customerType: 'Retail', creditLimit: '0' })) {
+      form()[name]!().value.set(value);
+    }
+    rig.api.respond('customers/save', () => {
+      throw new TmApiError({ kind: 'unavailable', status: 503, code: 'commit-unknown' });
+    });
+
+    await (await page()).click('save');
+    await tmSettleUntil(() => modals().length === 1, 'the error dialog opens');
+    expect(top().textContent).toContain("We couldn't confirm whether your changes were saved. Check the Customers list before trying to save again.");
+    expect(choices()).not.toContain('Try again');
+
+    await choose('Close');
+    await tmSettleUntil(() => modals().length === 0, 'the error dialog closes');
+    expect([writes().length, layout().details.mode(), layout().details.model()['name1']]).toEqual([1, 'create', 'Newcomer']);
   });
 
   // --- Code that cannot load ---

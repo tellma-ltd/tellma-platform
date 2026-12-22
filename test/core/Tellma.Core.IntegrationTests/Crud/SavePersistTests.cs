@@ -534,6 +534,7 @@ namespace Tellma.Core.IntegrationTests.Crud
 
                 DependencyUnavailableException unavailable = await Assert.ThrowsAsync<DependencyUnavailableException>(() => ParcelService(scope).SaveAsync([moving], options, Token));
 
+                Assert.True(unavailable.IsCommitUnknown);
                 Assert.Equal(CommitVerdict.Unknown, Assert.IsType<DataAccessAmbiguousException>(unavailable.InnerException).Verdict);
             }
 

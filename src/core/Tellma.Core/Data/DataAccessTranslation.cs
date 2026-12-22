@@ -7,8 +7,9 @@ using Tellma.Core.Abstractions.Errors;
 
 namespace Tellma.Core.Data
 {
-    // Spec 0015 §14.2: an exhausted retry and an ambiguous commit nothing could probe become
-    // DependencyUnavailableException("database", 1 s), which the edge answers as a retryable 503.
+    // Spec 0015 §14.2: an exhausted retry becomes DependencyUnavailableException("database", 1 s),
+    // which the edge answers as a retryable 503. An ambiguous commit nothing could probe is the same
+    // exception under the code commit-unknown, with no wait, which nothing retries.
     // The stack operations translate inside the pipeline; every other door through which round
     // trips are sent (the access guard's connect, the API action invoker, the blob services)
     // translates here too, so no data-layer failure reaches the edge as an unhandled error.
@@ -21,12 +22,32 @@ namespace Tellma.Core.Data
         /// <summary>The wait a caller is told before trying again.</summary>
         public static readonly TimeSpan DatabaseRetryAfter = TimeSpan.FromSeconds(1);
 
-        /// <summary>The database as an unavailable dependency, worth a retry after a second.</summary>
+        /// <summary>
+        ///     The database as an unavailable dependency, worth a retry after a second: for an operation
+        ///     that committed nothing, or whose repeat is harmless.
+        /// </summary>
         /// <param name="inner">The data-layer failure.</param>
         /// <returns>The exception to throw.</returns>
         public static DependencyUnavailableException Unavailable(Exception inner)
         {
             return new DependencyUnavailableException(DatabaseDependency, DatabaseRetryAfter, inner);
+        }
+
+        /// <summary>
+        ///     A write whose commit nothing proved: one that may have gone through, which nothing sends
+        ///     again, or, when the probe ruled the commit out, an unavailable database worth a retry.
+        /// </summary>
+        /// <param name="ambiguous">The write's failure.</param>
+        /// <returns>The exception to throw.</returns>
+        /// <exception cref="ArgumentException">The probe proved the commit, which only the code that composed the batch can answer for.</exception>
+        public static DependencyUnavailableException Unproven(DataAccessAmbiguousException ambiguous)
+        {
+            ArgumentNullException.ThrowIfNull(ambiguous);
+            return ambiguous.Verdict == CommitVerdict.Committed
+                ? throw new ArgumentException("A commit the probe proved is answered by the code that composed the batch.", nameof(ambiguous))
+                : ambiguous.Verdict == CommitVerdict.NotCommitted
+                    ? Unavailable(ambiguous)
+                    : DependencyUnavailableException.CommitUnknown(DatabaseDependency, ambiguous);
         }
 
         /// <summary>
@@ -44,7 +65,7 @@ namespace Tellma.Core.Data
                 DataAccessRetryExhaustedException => Unavailable(failure),
 
                 // A batch that cannot be probed: the caller reloads to learn whether it committed.
-                DataAccessAmbiguousException { Verdict: not CommitVerdict.Committed } => Unavailable(failure),
+                DataAccessAmbiguousException { Verdict: not CommitVerdict.Committed } ambiguous => Unproven(ambiguous),
                 _ => null,
             };
         }
