@@ -176,3 +176,18 @@ elsewhere: the sign-out reaches every tab").
   failed first, the former with the end CI showed.
 - Not changed: a tab that hears the same user's new sign-in during the clean-up reloads without leaving, so the late
   part could still delete the new cookie. The clean-up's sweep is held to a second, so a sign-in inside it is unlikely.
+
+**Checks on the merged tree** (platform-core b8fbb6fb, with every fix above).
+- Client build, lint, typecheck, `size:check`, `api:check`, the Acme client's lint and its Release budget build: green.
+  searchRoute 121.67 of 122 KB, detailsRoute 93.90 of 94.5, corePrimaryFirstFrame 56.18 of 56.5. No ceiling moved, and
+  no stored document's shape changed.
+- Unit tests, before PC-F321's fix: core-ui 2900, locale-ar 13 and the tools' 624 passed. In core 7 of 5059, and in
+  module-gl 1 of 12, timed out while other builds held the processor; their files passed when run again (179 and 12).
+  With the fix, the session's 106 passed.
+- Component kit in chromium, before the merge: 457 passed.
+- Acme flows in chromium and chromium-ar, on a SQL Server container: `signature-geometry` (1280, 390 and 320 px) and
+  `language-errors` passed. The signed-out-elsewhere flow passed 14 of 16 repeats; the last two never started, as the
+  identity server's hourly limit of sign-in codes was used up.
+- Some flows stalled before the step they test, while a new service worker's page waited for its chunks (the ledger's
+  local cold-start watch): `support-axe`, `support`, `keyboard-support`, `search-page`, `path-picker-rtl` and
+  `studio-overlay`. Each test that stalled also passed in another run, but `studio-overlay` only once in eleven.
