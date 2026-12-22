@@ -184,7 +184,9 @@ background, keeps the output on a failure and marks it stale in the footer, but 
 `forbidden` or `not-found`; the stale marker's tooltip quotes the failed refresh's trace id. A
 required parameter with neither a value nor a default waits for it, and a card on a record being
 created shows "Available after saving" for a bound null. Outside a widget the footer is one line
-of a fixed height in every state, so the output's box never changes height. Each run records a
+of a fixed height in every state, so the output's box never changes height. A language switch
+relabels the output without a run; a result the server marked `localized`, because an expression of
+the report reads a name in the reader's language, runs again. Each run records a
 `tm.report.run` timing, and a list row that opens its record a sampled `tm.report.open-record`
 event. The Arabic of `tm.report` is in `@tellma/locale-ar/reports-strings`.
 
@@ -1671,7 +1673,7 @@ column's.
   controls, trimmed and capped at the entity's longest search, the declared picker filter and the
   field's as separate leaves, ordered by the declared order or the display name. A cacheable
   entity with no filter searches its cached list instead, at once and offline: its active rows
-  whose display name, natural keys or searchable columns hold the folded text (a column the
+  whose display name or searchable columns hold the folded text (a column the
   server searches from its start, from its start; any other anywhere), or that the findable rule
   finds (`1101 - Cash`, an integer source or prefix in any digits, `#7`, or the id),
   by display name. While the list is absent, the server answers.

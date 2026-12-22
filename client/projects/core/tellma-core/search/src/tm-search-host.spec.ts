@@ -1173,6 +1173,43 @@ describe('TmSearchHost', () => {
       expect(reads(api)).toHaveLength(1);
     });
 
+    it('read once on each switch of slot under rows the server marked localized, whatever the order', async () => {
+      const { api } = await open('/17/customers?order=Currency', { languages: 2, respond: answer(customers(3), { localized: true }) });
+      const localization = TestBed.inject(TmLocalization);
+      localization.setLanguage('ar');
+      await tmSettleUntil(() => reads(api).length === 2 && settled(), 'the switch reads again');
+      await tmSettle();
+      expect(reads(api)).toHaveLength(2);
+      // The same body: the language travels in the request's header.
+      expect(reads(api)[1]).toEqual(reads(api)[0]);
+
+      // The way back reads too, and its answer is not localized: the next switch reads nothing.
+      api.respond('customers/query', answer(customers(3)));
+      localization.setLanguage('en');
+      await tmSettleUntil(() => reads(api).length === 3 && settled(), 'the switch back reads again');
+      localization.setLanguage('ar');
+      await tmSettle();
+      await resettle();
+      expect(reads(api)).toHaveLength(3);
+    });
+
+    it('read again when the language moved while a localized answer was on its way', async () => {
+      let answered: (() => void) | undefined;
+      const { api, page } = await open('/17/customers?order=Currency', { languages: 2 });
+      const localized = answer(customers(3), { localized: true });
+      api.respond('customers/query', (call: TmFakeApiCall) => new Promise<TmJsonObject>((resolve) => (answered = () => resolve(localized(call)))));
+      // The click resolves once the page is stable, which waits for the held answer.
+      const refreshed = page.refresh();
+      await tmSettleUntil(() => answered !== undefined, 'the refresh reads');
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(reads(api)).toHaveLength(2);
+      api.respond('customers/query', localized);
+      answered!();
+      await tmSettleUntil(() => reads(api).length === 3 && settled(), 'the late answer is read again in Arabic');
+      await refreshed;
+    });
+
     it('read once when a permissions move re-grants a column, and nothing when a move changes no request', async () => {
       const reader = { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] };
       // A currency's creation time is outside what a customer's read projects of its currency.
@@ -1625,6 +1662,18 @@ describe('TmSearchHost', () => {
       expect(reads(api)).toHaveLength(before);
       expect(lastSource(rig)).toBe('anchor');
       expect(rowTexts()).toHaveLength(3);
+    });
+
+    it('restores with a read when its rows answer the language left alone', async () => {
+      const localized = (call: TmFakeApiCall): TmJsonObject => ({ ...searched(customers(3))(call), localized: true });
+      const { api } = await open('/17/customers?order=Currency', { languages: 2, respond: localized });
+      await typeC();
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettleUntil(() => reads(api).length === 3 && settled(), 'the switch reads again');
+      await backspace();
+      expect(address()).toBe('/17/customers?order=Currency');
+      expect(reads(api)).toHaveLength(4);
+      expect(reads(api).at(-1)!['search'] ?? null).toBeNull();
     });
 
     it('restores with a read when the switch rebuilt a request its rows cannot answer', async () => {

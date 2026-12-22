@@ -53,7 +53,7 @@ function request(body: TmJsonObject = {}, tree: TmSearchRequest['tree'] = null):
  * @returns The result.
  */
 function result(under: TmSearchRequest, set: TmQueryRowSet = read('Id', 'Code', 'Name')): TmSearchResult {
-  return { ok: true, key: { canonical: CANONICAL, cols: 'null', request: under, generation: 0, source: 'load' }, set, ancestors: null, total: 0, capped: false };
+  return { ok: true, key: { canonical: CANONICAL, cols: 'null', request: under, generation: 0, slot: 1, source: 'load' }, set, ancestors: null, total: 0, capped: false, localized: false };
 }
 
 /**
@@ -123,7 +123,7 @@ describe('ɵtmSearchRemembered', () => {
    * @returns What the page asks of its snapshot.
    */
   function now(query: TmSearchQuery, under: TmSearchRequest = request()): Parameters<typeof ɵtmSearchRemembered>[1] {
-    return { canonical: CANONICAL, query, list: null, request: under };
+    return { canonical: CANONICAL, query, list: null, request: under, slot: 1 };
   }
 
   it('restores the rows for a column removed, which the rows still cover', () => {
@@ -192,17 +192,27 @@ describe('ɵtmSearchRestore', () => {
     const reported: unknown[] = [];
     const telemetry = { event: (name: string, props: unknown) => reported.push([name, props]) } as unknown as TmTelemetry;
     const snapshot = ɵtmSearchSnapshot(page());
-    const restored = ɵtmSearchRestore(snapshot, { canonical: CANONICAL, query: { q: 'jed' }, list: null, request: request(), identity: 'rows', generation: 3, stale: true }, telemetry);
+    const restored = ɵtmSearchRestore(snapshot, { canonical: CANONICAL, query: { q: 'jed' }, list: null, request: request(), slot: 2, identity: 'rows', generation: 3, stale: true }, telemetry);
     expect(restored?.stale).toBe(true);
-    expect(restored?.result.key).toEqual(expect.objectContaining({ canonical: 'rows', generation: 3, source: 'restore' }));
+    expect(restored?.result.key).toEqual(expect.objectContaining({ canonical: 'rows', generation: 3, slot: 2, source: 'restore' }));
     expect(reported).toEqual([['tm.search.restored', { stale: true, rows: 0 }]]);
+  });
+
+  it('restores rows that answer one language under that language alone, and keeps knowing they do', () => {
+    const telemetry = { event: () => undefined } as unknown as TmTelemetry;
+    const read = result(request());
+    const localized = ɵtmSearchSnapshot(page({ result: { ...read, localized: true }, key: read.key }));
+    const now = { canonical: CANONICAL, query: { q: 'jed' }, list: null, request: request(), identity: 'rows', generation: 0, stale: false };
+    expect(ɵtmSearchRestore(localized, { ...now, slot: 1 }, telemetry)?.result.localized).toBe(true);
+    expect(ɵtmSearchRestore(localized, { ...now, slot: 2 }, telemetry)).toBeNull();
+    expect(ɵtmSearchRestore(ɵtmSearchSnapshot(page()), { ...now, slot: 2 }, telemetry)?.result.localized).toBe(false);
   });
 
   it('restores nothing, and reports nothing, for rows that do not answer', () => {
     const reported: unknown[] = [];
     const telemetry = { event: (name: string, props: unknown) => reported.push([name, props]) } as unknown as TmTelemetry;
     const snapshot = ɵtmSearchSnapshot(page());
-    const now = { canonical: CANONICAL, query: { q: 'jed', order: 'Name' }, list: null, request: request({ orderBy: 'Name' }), identity: 'rows', generation: 0, stale: false };
+    const now = { canonical: CANONICAL, query: { q: 'jed', order: 'Name' }, list: null, request: request({ orderBy: 'Name' }), slot: 1, identity: 'rows', generation: 0, stale: false };
     expect(ɵtmSearchRestore(snapshot, now, telemetry)).toBeNull();
     expect(reported).toEqual([]);
   });

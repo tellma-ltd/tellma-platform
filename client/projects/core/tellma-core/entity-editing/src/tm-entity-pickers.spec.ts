@@ -5,8 +5,8 @@
 
 import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { TmApiError, TmEntities, type TmDataType, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
-import type { TmFakeApiCall } from '@tellma/core-testing';
+import { TmApiError, TmEntities, type TmDataType, type TmEntitiesChunk, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
+import { tmTestEntities, type TmFakeApiCall } from '@tellma/core-testing';
 import type { TmEntityPickerPage } from '@tellma/core-ui/entity-picker';
 import { TmModal, type TmModalRef } from '@tellma/core-ui/modal';
 import type { TmEntityPickerContext } from '@tellma/core/entity';
@@ -363,6 +363,33 @@ describe('TmEntityPickers', () => {
       expect(TestBed.inject(TmEntities).get('acme.Currency').prefixSearchable).toEqual(['Code']);
       expect(codes('sd')).toEqual([]);
       expect(codes('riyal')).toEqual(['SAR']);
+    });
+
+    it('matches a natural key as its search is declared, and one declared unsearchable not at all', async () => {
+      /** The currencies' code and name as natural keys, with the searchable columns given. */
+      const chunk = (searchable: readonly string[], prefixSearchable: readonly string[]): TmEntitiesChunk => {
+        const recorded = tmTestEntities().chunk;
+        return {
+          ...recorded,
+          entities: recorded.entities.map((entity) =>
+            entity.name === 'acme.Currency' ? { ...entity, naturalKeys: ['Code', 'Name'], searchable, prefixSearchable } : entity,
+          ),
+        };
+      };
+      const codes = (text: string): readonly TmJson[] =>
+        (pickers().binding('acme.Currency').search(text, new AbortController().signal) as TmSearchPage).items.map((item) => (item as TmJsonObject)['code']!);
+
+      // Searched anywhere: being a natural key does not hold a column to its start.
+      await cacheCurrencies(await tmEntityRig({ ...SYSTEM, chunk: chunk(['Code', 'Name'], []) }));
+      expect(codes('sd')).toEqual(['USD']);
+      expect(codes('riyal')).toEqual(['SAR']);
+
+      // Not searchable: being a natural key does not make it so.
+      TestBed.resetTestingModule();
+      await cacheCurrencies(await tmEntityRig({ ...SYSTEM, chunk: chunk(['Code'], ['Code']) }));
+      expect(codes('us')).toEqual(['USD']);
+      expect(codes('sd')).toEqual([]);
+      expect(codes('riyal')).toEqual([]);
     });
 
     it('queries the server while the list is absent, and for a field with a filter', async () => {

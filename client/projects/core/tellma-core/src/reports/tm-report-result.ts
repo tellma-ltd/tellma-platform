@@ -244,6 +244,8 @@ export interface TmReportResult {
   readonly chart?: TmReportChartLayout;
   /** What a drill-through needs: summary, pivot and chart. */
   readonly drill?: TmReportDrill;
+  /** Whether an expression of the report read a name in the reader's language, so another language may group or filter other rows; absent when none did. */
+  readonly localized?: boolean;
   /** When the server ran the report, an instant. */
   readonly executedAt: string;
 }

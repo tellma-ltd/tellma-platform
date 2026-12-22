@@ -1267,6 +1267,9 @@ export class TmSearchHost implements OnInit {
   /** The anchor or the return a restore applied: its key, which reads nothing, and the result that answers it. */
   readonly #prefilled = signal<TmSearchPrefilled | null>(null);
 
+  /** The key of the last read whose rows answer one language alone; `null` for none. */
+  readonly #localized = signal<TmSearchReadKey | null>(null);
+
   /** What started the next read, for its timing. */
   #source: TmSearchReadSource = 'load';
 
@@ -1277,12 +1280,19 @@ export class TmSearchHost implements OnInit {
    * The read's key: a new one for a new identity (another page, or a query
    * that picks other rows) or a new generation, and for a rebuilt request
    * the held one cannot answer (a column whose terms the select gains, a
-   * language switch under a text order, a moved permission); otherwise the
-   * held key, so a column removal, a view toggle or a scalar order reads
+   * language switch under a text order or under rows that answer the language
+   * they were read in alone, a moved permission); otherwise the held key, so a column removal, a view toggle or a scalar order reads
    * nothing.
    */
   private readonly key = linkedSignal<
-    { readonly identity: string; readonly cols: string; readonly request: TmSearchRequest | null; readonly generation: number },
+    {
+      readonly identity: string;
+      readonly cols: string;
+      readonly request: TmSearchRequest | null;
+      readonly generation: number;
+      readonly slot: number;
+      readonly localized: TmSearchReadKey | null;
+    },
     TmSearchReadKey | null
   >({
     source: () => ({
@@ -1290,6 +1300,8 @@ export class TmSearchHost implements OnInit {
       cols: JSON.stringify(this.state().query.cols ?? null),
       request: this.request(),
       generation: this.generation(),
+      slot: this.#l10n.contentSlot(),
+      localized: this.#localized(),
     }),
     computation: (next, previous) => {
       if (next.request === null) {
@@ -1297,9 +1309,10 @@ export class TmSearchHost implements OnInit {
       }
       // An anchor restore reads its own key again, which the loader answers with the anchor's result and no
       // request, unless the rebuilt request is one the anchor's result cannot answer (spec 0030 §5.2, §5.4).
-      const prefilled = untracked(this.#prefilled)?.key;
+      const { key: prefilled, result } = untracked(this.#prefilled) ?? {};
       if (
         prefilled !== undefined &&
+        !(result!.localized && prefilled.slot !== next.slot) &&
         next.identity === prefilled.canonical &&
         next.cols === prefilled.cols &&
         next.generation === prefilled.generation &&
@@ -1309,13 +1322,17 @@ export class TmSearchHost implements OnInit {
       }
       const held = previous?.value ?? null;
       const fresh =
-        held === null || next.generation !== previous!.source.generation || next.identity !== held.canonical || tmSearchRereads(held.request, next.request);
+        held === null ||
+        next.generation !== previous!.source.generation ||
+        next.identity !== held.canonical ||
+        (next.localized === held && next.slot !== held.slot) ||
+        tmSearchRereads(held.request, next.request);
       if (!fresh) {
         return held;
       }
       // A rebuilt request over the same query re-reads as a refresh does.
       const source = held !== null && next.identity === held.canonical && next.generation === previous!.source.generation ? 'refresh' : this.#source;
-      return { canonical: next.identity, cols: next.cols, request: next.request, generation: next.generation, source };
+      return { canonical: next.identity, cols: next.cols, request: next.request, generation: next.generation, slot: next.slot, source };
     },
   });
 
@@ -3534,6 +3551,7 @@ export class TmSearchHost implements OnInit {
     const prefilled = untracked(this.#prefilled);
     if (prefilled !== null && prefilled.key === key) {
       this.#time({ ...key, source: prefilled.source }, started, prefilled.result.set.rows.length === 0 ? 'empty' : 'ok');
+      this.#localized.set(prefilled.result.localized ? key : null);
       return prefilled.result;
     }
     const descriptor = untracked(this.descriptor);
@@ -3554,7 +3572,9 @@ export class TmSearchHost implements OnInit {
       this.#names.remember(descriptor.name, wire.rows);
       this.#time(key, started, wire.rows.rows.length === 0 ? 'empty' : 'ok');
       untracked(this.#tree)?.timeRead(key.request, performance.now() - started);
-      const result: TmSearchResult = { ok: true, key, set: wire.rows, ancestors: wire.ancestors ?? null, total, capped };
+      const localized = wire.localized === true;
+      const result: TmSearchResult = { ok: true, key, set: wire.rows, ancestors: wire.ancestors ?? null, total, capped, localized };
+      this.#localized.set(localized ? key : null);
       this.fetched.add(result);
       return result;
     } catch (caught) {

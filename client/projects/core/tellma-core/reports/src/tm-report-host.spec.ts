@@ -12,6 +12,7 @@ import {
   tmCodedReport,
   tmFeature,
   tmInlineReport,
+  TmLocalization,
   type TmCodedReportRun,
   type TmInlineReport,
   type TmJson,
@@ -888,6 +889,75 @@ describe('TmReportHost', () => {
       await tmSettle();
       expect(page.host().result()).toBeUndefined();
       expect(await harness.getView()).toBe('error');
+    });
+  });
+
+  describe('a language switch', () => {
+    const LOCALIZED: TmReportResult = { ...LIST, localized: true };
+    const languages = { rig: { languages: 2 } } as const;
+
+    it('runs nothing over a result that answers every language', async () => {
+      const { calls } = await mount((page, rig) => rig.api.respond('reports/run', () => Promise.resolve(LIST)), [], languages);
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(calls()).toHaveLength(1);
+    });
+
+    it('runs again in the foreground, over the same arguments and page, for a result that answers its own language', async () => {
+      const answers: (() => void)[] = [];
+      const { calls, page, peek, rig } = await mount(
+        (page, rig) => {
+          rig.api.respond('reports/run', () => new Promise<TmReportResult>((resolve) => answers.push(() => resolve({ ...LOCALIZED }))));
+          page.refresh.set('silent');
+        },
+        [],
+        languages,
+      );
+      answers[0]!();
+      await tmSettle();
+      expect(calls()).toHaveLength(1);
+
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(calls()).toHaveLength(2);
+      expect(bodyOf(calls()[1])).toEqual(bodyOf(calls()[0]));
+      expect(optionsOf(calls()[1]).background).not.toBe(true);
+      expect(peek().reloading).toBe(true);
+      answers[1]!();
+      await tmSettle();
+      expect(calls()).toHaveLength(2);
+      expect(page.host().status()).toBe('ready');
+      expect(runTimings(rig).map((timing) => timing['trigger'])).toEqual(['open', 'language']);
+    });
+
+    it('runs again when the language moved while the run was on its way', async () => {
+      const answers: (() => void)[] = [];
+      const { calls } = await mount(
+        (_, rig) => rig.api.respond('reports/run', () => new Promise<TmReportResult>((resolve) => answers.push(() => resolve({ ...LOCALIZED })))),
+        [],
+        languages,
+      );
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(calls()).toHaveLength(1);
+      answers[0]!();
+      await tmSettle();
+      expect(calls()).toHaveLength(2);
+    });
+
+    it('takes a result handed to it as one of the language it arrives in', async () => {
+      const { calls } = await mount(
+        (page, rig) => {
+          rig.api.respond('reports/run', () => Promise.resolve({ ...LOCALIZED }));
+          page.held.set({ ...LOCALIZED });
+        },
+        [],
+        languages,
+      );
+      expect(calls()).toHaveLength(0);
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(calls()).toHaveLength(1);
     });
   });
 
