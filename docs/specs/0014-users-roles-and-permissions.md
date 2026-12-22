@@ -1308,7 +1308,7 @@ public interface IGuardedBatchRunner       // scoped; the only way a service exe
 | `ConnectPremises` | What one prologue assumes; the case selects the variant of §7.3: `ForSubject` resolves the caller by subject and may stamp and flip, `ForUser` resolves a user by id and never stamps or flips, `ForSystem` looks no user up. |
 | `ConnectExpectations` | The cached tags the prologue compares (§7.2); a `null` tag is not cached, and that part reads stale. |
 | `ConnectPremises.Cold` | A `ForSubject` with every nullable tag of `Expected` `null`, `ExpectedUserId` `null`, `Expected.SettingsTag` by §7.2's rule: the prologue returns rows and profile unconditionally, and the settings when the tag differs. |
-| `ConnectPremises.For` | A `ForSubject` with the expectations of §7.2; the caller passes the settings tag of §7.2's rule, and `reloadPermissions = true` when the set is older than `PermissionsMaxAge`. `StampActivity` and `AllowStateFlip` are `false` on a `Frozen` tenant. |
+| `ConnectPremises.For` | A `ForSubject` with the expectations of §7.2; the caller passes the settings tag of §7.2's rule, and `reloadPermissions = true` when the set is older than `PermissionsMaxAge`. `StampActivity` and `AllowStateFlip` are `false` on a `Frozen` tenant, and in every state on the connect that only checks membership (§7.8). |
 | `Connect` | The cache keyed `(TenantId, Subject)`, or a cold prologue-only round trip (`BatchPurpose.Read`, no body), single-flighted per key. Throws `TenantNotFoundException` for an unknown subject or a deactivated user. |
 | `ConnectAsUser` | Job scopes (spec 0020): a `ConnectPremises.ForUser`; no stamp, no flip. |
 | `ConnectAsSystem` | A `ConnectPremises.ForSystem`; tags, and the settings on a miss; `UserAccess.System`. Throws `InvalidOperationException` unless `RequestContext.Kind = System` (the migrator, provisioning steps, system job scopes) — never reachable from a request scope. |
@@ -1326,8 +1326,8 @@ engine and `@tb` for per-statement platform names. Distribution SQL uses none of
 |---|---|---|
 | `@tm_Subject` | `varchar(255)` | `ForSubject.Subject`: the caller's `sub`; a service account's client id when `Kind = Service` |
 | `@tm_UserId` | `int` | `ForUser.UserId`, in that variant only: bound as a parameter instead of declared; the resolve reads `WHERE U.[Id] = @tm_UserId` |
-| `@tm_StampActivity` | `bit` | `ForSubject.StampActivity`: 0 under `NoActivityStampMetadata`, for a background request (§7.8), within the throttle memo and on `Frozen` tenants; 0 in the `ForUser`/`ForSystem` variants |
-| `@tm_AllowFlip` | `bit` | `ForSubject.AllowStateFlip`: 0 on `Frozen` tenants; 0 in the `ForUser`/`ForSystem` variants |
+| `@tm_StampActivity` | `bit` | `ForSubject.StampActivity`: 0 under `NoActivityStampMetadata`, for a background request (§7.8), within the throttle memo, on `Frozen` tenants and on the connect that only checks membership (§7.8); 0 in the `ForUser`/`ForSystem` variants |
+| `@tm_AllowFlip` | `bit` | `ForSubject.AllowStateFlip`: 0 on `Frozen` tenants and on the connect that only checks membership (§7.8); 0 in the `ForUser`/`ForSystem` variants |
 | `@tm_ExpectedUserId` | `int` | `ForSubject.ExpectedUserId`: the cached user id, `NULL` on the cold path; `ForUser.UserId` in that variant |
 | `@tm_ExpectedPermissionsTag` | `uniqueidentifier` | `Expected.PermissionsTag`: the cached set's tenant tag; `NULL` when not cached |
 | `@tm_ExpectedUserPermissionsTag` | `uniqueidentifier` | `Expected.UserPermissionsTag`: the cached set's user tag; `NULL` when not cached |
@@ -1528,7 +1528,7 @@ persist). Each dependent validation round adds one (spec 0015's `MaxValidationRo
 | Persist re-check `50412` | the runner re-connects cold — one prologue-only round trip returning the fresh rows, profile, settings and tags — and recomposes the persist once (spec 0015 §5.1: the validators re-run in memory and the recorded composition is replayed, so no participant runs twice); a second `50412` in the same call raises `StaleContextException` |
 | Persist re-check `50401` | `TenantNotFoundException` |
 | Background scope with no user | `Denied` for everything; `ConnectAsUser` on a deactivated or unknown user throws `TenantNotFoundException` before the handler runs |
-| `Frozen` tenant | premises carry `StampActivity = false`, `AllowStateFlip = false`; the prologue writes nothing and reads succeed against a `READ_ONLY` database; mutations are refused by spec 0011's state verdict before any batch |
+| `Frozen` tenant | premises carry `StampActivity = false`, `AllowStateFlip = false`; the prologue writes nothing and reads succeed against a `READ_ONLY` database; mutations are refused by spec 0011's state verdict before any business batch |
 | `ReadOnly` tenant | premises as on `Active`: the stamp and the flip are bookkeeping, which a soft lock allows (spec 0011 §3.3) |
 
 ### 7.7 Service accounts

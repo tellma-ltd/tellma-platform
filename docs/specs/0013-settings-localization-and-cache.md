@@ -97,8 +97,8 @@ spec 0014 as well — this spec supplies the cache primitive and the tags they v
 ### 1.1 Projects, namespaces, edges
 
 Contract blocks are C# sketches: names and shapes are normative; `using` directives, XML
-documentation, cancellation-token parameters, method bodies and accessibility details are omitted,
-so a block is never pasted into code. SQL statements are the exact shape to emit.
+documentation, cancellation-token parameters (but for §3.1's cache loads), method bodies and
+accessibility details are omitted, so a block is never pasted into code. SQL statements are the exact shape to emit.
 
 | Project | What this spec adds | Dependency edges |
 |---|---|---|
@@ -399,9 +399,10 @@ expectation has a null `Tag`: the guard locks its row and compares nothing.
   transaction instead of committing under it, a wait bounded by one round trip and paid by the writers
   of those rows and by any persist whose guard arrives while such a bump is queued behind them. A row
   the batch will bump is read under `XLOCK`, so the bump converts no lock: two writers of one row — two
-  role saves, two settings saves, two saves of a cacheable entity — serialise in the guard, and the
-  second fails the comparison and recomposes. An ordinary save takes no exclusive lock, so no row
-  serialises a tenant's saves.
+  role saves, two settings saves, two saves of a cacheable entity — serialise in the guard. The
+  second then fails the comparison and recomposes when it expects a tag there: always for a role or
+  settings save, and for a cacheable entity when its validators read its own list. An ordinary save
+  takes no exclusive lock, so no row serialises a tenant's saves.
 - **One order.** The names are taken in binary order (`Latin1_General_100_BIN2`), and every tag row
   before any stamp row, so two batches meet first at the same row.
 - **The caller's `UserStamps` row comes last.** It is read under `UPDLOCK` instead when the batch's plan
@@ -639,7 +640,7 @@ public enum CacheOutcome { Hit, Miss, Stale, Oversized, Uncached }
 
 public sealed record CacheResult<TValue>(TValue? Value, VersionTag Tag, CacheOutcome Outcome);   // Value null only when Outcome = Oversized (§4.4)
 
-public sealed class CacheOptions                        // Tellma:Cache; ValidateOnStart
+public sealed class CacheOptions                        // Tellma:Cache; validated by core.options (spec 0011 §2.3)
 {
     public int SettingsEntries { get; set; } = 10000;
     public int PreferencesEntries { get; set; } = 50000;
@@ -2088,7 +2089,7 @@ Warning once; `MessageFormatMalformed(baseName, key)` Warning once;
 `TenantDatabaseMismatch(expected, actual)` Critical. No event carries a setting value. Alert queries
 live under `infra/monitoring/` and are cross-checked by the existing name test.
 
-**Configuration.** `Tellma:Cache` → `CacheOptions` (§3.1), `ValidateOnStart`: every limit
+**Configuration.** `Tellma:Cache` → `CacheOptions` (§3.1), validated by `core.options`: every limit
 ≥ 1, `EntityMaxRowsDefault ≤ EntityMaxRowsCeiling`. Nothing else is configurable: the language
 list, its regions and the calendars are code because they are facts about what the distribution
 ships, not about where it runs.

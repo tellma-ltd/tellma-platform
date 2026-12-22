@@ -1055,7 +1055,7 @@ public sealed record RequestContext                         // immutable; one pe
     public int? UserId { get; init; }                       // late-bound by the connect initializer
     public string Language { get; init; } = "en";           // messages; BCP 47, no extensions
     public string Culture { get; init; } = "en";            // formatting; language and region ("ar-SA"), no extensions
-    public CultureInfo CultureInfo { get; init; }           // Gregorian-forced clone of Culture + "-u-nu-latn": always Latin digits
+    public CultureInfo CultureInfo { get; init; }           // Culture with the pinned Gregorian formats of spec 0013 §9.2: always Latin digits
     public string Calendar { get; init; } = "gc";           // gc | uq | et
     public ICalendarSystem CalendarSystem { get; init; }
     public int ContentLanguageIndex { get; init; } = 1;     // 1..3; the tenant content language matching Culture, else 1
@@ -1389,8 +1389,8 @@ public sealed record AcceptsBinaryMetadata(long MaxBytes);
   8. `UseTellmaIdentity` (in-proc only).
   9. `UseAuthentication`, then `UseAuthorization`.
   10. The rate limiter (spec 0016 §8.2) for the caller's limits that need no tenant:
-      `tellma-anonymous`, `tellma-telemetry` and `tellma-user-across-tenants`. It comes after
-      authentication, so the partition key is the principal.
+      `tellma-anonymous`, `tellma-login`, `tellma-telemetry` and `tellma-user-across-tenants`. It comes
+      after authentication, so a policy may partition by the principal.
   11. Request timeouts (spec 0016 §8.3).
   12. Output caching (spec 0016 §8.5).
   13. `TellmaCsrfMiddleware`.
@@ -1579,9 +1579,9 @@ public sealed record LogoutResult(string RedirectUrl);     // POST /bff/logout: 
     already moved (another instance refreshed), it adopts the newer ticket. Otherwise it redeems
     the refresh token at the authority and writes the new ticket with the compare-and-set of §7.5,
     stamping the incremented `TokensVersion` into its properties; a lost CAS re-reads and adopts.
-  - **Timings.** One redemption has 5 seconds, and is retried twice, 1 second apart. A failure that never
-    reached the authority then backs off for 20 seconds, during which the session is served without
-    another attempt.
+  - **Timings.** One redemption has 5 seconds, and is retried at most twice, 1 second apart. A failure
+    that never reached the authority backs off for 20 seconds instead, during which the session is served
+    without another attempt.
   - **One refresh per session.** Concurrent requests on one session refresh once: an in-process
     single flight per key, and the authority's 30 s reuse leeway covers the cross-instance race the
     CAS does not.

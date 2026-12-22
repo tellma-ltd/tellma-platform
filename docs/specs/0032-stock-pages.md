@@ -84,15 +84,16 @@ documentation comments, bodies and cancellation tokens are omitted.
 |---|---|---|---|
 | the six declarations' eager parts, `tmAccessPage`, `TmSettingsTabDeclaration`, the settings metadata types | `@tellma/core` | `core/tellma-core/src/admin/` | eager, 0.40 KB gzip of the primary |
 | the six declarations' lazy parts (§3) | `@tellma/core` | `core/tellma-core/src/admin/` | lazy, with the entity metadata |
-| layouts, field groups, the Settings page, the My settings hub, the access page, editors, cells, dialogs | `@tellma/core/admin` | `core/tellma-core/admin/` | lazy, 32.5 KB gzip self-weight, its heavier parts in chunks of their own |
+| layouts, field groups, the Settings page, the My settings hub, the access page, editors, cells, dialogs | `@tellma/core/admin` | `core/tellma-core/admin/` | lazy, 32.5 KB gzip self-weight, its heavier parts in chunks of their own, the settings layout's (§7.5) 3.5 KB |
 | `tmGlFeature()`, the `gl.Center` declaration's eager part; its lazy part in a chunk of its own | `@tellma/module-gl` | `module/tellma-module-gl/src/` | eager, < 1 KB |
 | `TmGlCenterDetails`, `TmGlCenterFields` | `@tellma/module-gl/centers` | `module/tellma-module-gl/centers/` | lazy |
 
 - **What `/admin` imports.** Statically: the primary, `/entity`, `/import-result` (spec 0030 §13.3),
-  `/details` and `/attention` (for job labels), and `/entity-editing` inside a `@defer` block only.
-  It reaches `/attention-pages` only through `import()`: for the hub's Notifications section (spec
-  0028 §10.3), and for `tm-notification-settings` in `TmUserPreferencesDialog` (§4.8). That chunk
-  counts toward neither `/admin`'s budget nor the dialog's.
+  `/details` and `/attention-rows` (for job labels and following an import's job, spec 0028 §1), and
+  `/entity-editing` inside a `@defer` block only. It reaches `/attention-pages` only through
+  `import()`: for the hub's Notifications section (spec 0028 §10.3), and for
+  `tm-notification-settings` in `TmUserPreferencesDialog` (§4.8). That chunk counts toward neither
+  `/admin`'s budget nor the dialog's.
 - **Internal layouts.** The schedule, outgoing email, export and import layouts and the schedules'
   Job cell are not exported. Each is a chunk of its own, which the declarations reach through
   `/admin`'s internal `ɵTM_ADMIN_LAYOUTS`, as they reach the three dialogs through
@@ -245,7 +246,6 @@ export const tmImportsPart = tmEntity('core.Import', {
   order is newest first.
 - **`volatile`** (spec 0029 §3) marks the three entities whose rows a job moves on, so a return to a
   list or a record reads it again.
-
 - **`visible`** (spec 0029 §3) hides a promoted button or menu item for one record, built-in
   actions included. It never replaces the server's check. Search-page bulk actions ignore it, and
   the server refuses row by row instead (spec 0030 §12.2).
@@ -724,8 +724,9 @@ spills below it (spec 0010 §C.15), and checks the filter as the user types.
   current version on the server. On failure the diagnostics show and nothing changes.
 - **Save errors** at `entities[0].permissions[j]…` (spec 0016 §7.3, codes per spec 0014 §3.7) land
   on row `j`, and each counts in the row's marker:
-  - `FilterInvalid` and `FilterVersionUnsupported` land on its Filter cell. Their summary item
-    selects the row and opens the cell's popup, `FilterVersionUnsupported`'s with the text above.
+  - `FilterInvalid`, `FilterLocalized` and `FilterVersionUnsupported` land on its Filter cell. Their
+    summary item selects the row and opens the cell's popup, `FilterVersionUnsupported`'s with the
+    text above.
   - `EscalationBeyondSelf` and `UnknownSecurable` land on its Resource or Action cell, whichever the
     error names.
   - `AdministratorImmutable` lands on the row itself.
@@ -1593,9 +1594,8 @@ Five suites pin this design, and all of them run on PR.
     Period popup, its commit undone in one step restoring both bounds, and its three errors
     landing; invite outcomes (all sent, mixed, 422, a 502 read through `rethrow` with retry, a 500
     in the alert); credentials shown once and the close guard; access chunks of 200; access labels
-    equal to
-    `TmPermissions.label`, and a search by label or raw pair; the preferences dialog saving each
-    change with the target id (two grid changes within 600 ms sending one write), a failed write's
+    equal to `TmPermissions.label`, and a search by label or raw pair; the preferences dialog saving
+    each change with the target id (two grid changes within 600 ms sending one write), a failed write's
     status and Try again, Close only, with no test delivery; its button hidden for a service
     account, and disabled with its reason without the grant and on a `Frozen` tenant.
   - Access page: holders for a pair, the Everyone banner, the capped and hidden counts, problems;

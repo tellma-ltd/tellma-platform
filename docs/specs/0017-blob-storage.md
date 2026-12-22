@@ -629,9 +629,10 @@ shares a process with another tenant's.
   side.
 - **Confinement.** A worker reads only the runtime and libraries it runs on, never the host's
   configuration, environment or temporary files. It writes no file, opens no socket, starts no process,
-  and can neither signal nor trace another. On Linux that is Landlock and a seccomp filter, in a session of
-  its own, non-dumpable and without capabilities. On Windows it is an AppContainer and a job object; the
-  host adds an access entry for the workers' capability to its own files that a worker must read.
+  can neither signal nor trace another, and cannot push input into the host's terminal. On Linux that is
+  Landlock and a seccomp filter, in a session of its own, non-dumpable and without capabilities. On
+  Windows it is an AppContainer and a job object; the host adds an access entry for the workers'
+  capability to its own files that a worker must read.
 - **The host closes itself.** Before its first worker, a Linux host makes itself non-dumpable and removes
   its runtime's debugger pipes, since a worker runs under its account. A crash dump of such a host needs
   `CAP_SYS_PTRACE`.

@@ -95,9 +95,10 @@ Other specs that carry parts of this design:
   glyphs through `tm-icon`, and categorical and sequential colour groups for avatars and charts.
 - **Part C.** The grid features a list page needs, a richer data-driven menu, and glyphs through
   `tm-icon`. The grid features are row activation, the browser's menu on cell links, an external
-  active row, sort state, header actions, select-all across pages, row classes, a stable gutter,
-  scroll-to-row, remembered tree expansion, a published key map that works on every keyboard
-  layout, a sticky row-end column, and popup editors that spill past their cell.
+  active row, sort state, header actions, select-all across pages, row classes, columns that
+  hold still as a scrollbar comes and goes, scroll-to-row, remembered tree expansion, a published
+  key map that works on every keyboard layout, a sticky row-end column, and popup editors that
+  spill past their cell.
 - **Part D.**
   - a public overlay entry point;
   - the drawer, alert-dialog roles and live direction on modals;
@@ -420,7 +421,7 @@ host in each budget.
     for clients that hold an authorization, and a **probe** budget, for the rest.
 - **Validation.**
   - The document holds no duplicate JSON member, and its `client_id` equals the URL exactly.
-  - `client_name` is 1 to 100 characters, with no control or format character.
+  - `client_name`, when present, is 1 to 100 characters, with no control or format character.
   - `redirect_uris` is non-empty, and every entry is absolute and ASCII. An entry is refused when it
     uses `http` on any host but a loopback one (`localhost` counts), when its scheme is `javascript:`,
     `data:`, `file:` or `vbscript:`, or when it carries a fragment, userinfo or an `iss` parameter
@@ -1637,7 +1638,7 @@ Under `rowActivation: 'row'`:
   `surface.selected`) only while the keys can move it: while the grid holds focus, or while its page
   marks it with the class `tm-grid--keyed` (`tm-tiles--keyed` on tiles) because its keys drive the grid
   from where focus rests. So a tinted row is the one Enter opens. A hovered row takes the tint without
-  the bar, and rows show `cursor: pointer`. The active cell's ring follows the same rule (0004 §7).
+  the bar, and rows show `cursor: pointer`. The active cell's ring follows the same rule (0004 §8.1).
 - **No range look.** A grid whose rows open may hide the cell range with the class
   `tm-grid--no-range`: no range fill, no active-cell ring, no header hit fill. Copy still copies the
   range, and forced colours keep it visible.
@@ -1854,7 +1855,7 @@ readonly rowHeaders = input(true, { transform: booleanAttribute }); // false: no
 - **`rowClass`** runs per rendered row (the window only) and must be pure. Classes land on the
   `role="row"` element. Cells paint row backgrounds, so a class styles a row through inherited
   custom properties the cells read: `--tm-grid-row-bg`, `--tm-grid-row-ink`,
-  `--tm-grid-row-weight`. Selection, checked and active states paint over them.
+  `--tm-grid-row-weight`. Selection, checked, active and focus states paint over them.
 - **Two shipped modifiers** cover the platform's needs without consumer CSS:
   - `tm-grid__row--muted` — secondary ink, for a tree ancestor shown only because a descendant
     matched;
@@ -3821,7 +3822,7 @@ public sealed record QueryCompilationOptions
   `MaxTypedNodes`, not as the three of `cast(null, …)`, so leaving parameters out never makes a query
   exceed the ceiling.
 
-The folding rule's cases, with `@Customer` and `@Other` omitted:
+The folding rule's cases, with `@Customer`, `@Other` and `@Product` omitted:
 
 | Clause | Becomes |
 |---|---|
@@ -3830,8 +3831,8 @@ The folding rule's cases, with `@Customer` and `@Other` omitted:
 | `Region = 'East' or CustomerId = @Customer` | `true`: an omitted parameter lifts a disjunction |
 | `CustomerId in (@Main, @Other)` | `CustomerId in (@Main)` |
 | `sum(Amount, CustomerId = @Customer)` | `sum(Amount, true)`: the rows of `sum(Amount)` |
-| `Exists` over the lines with `ProductId = @Customer and Amount > 1000` | the same `Exists` with `Amount > 1000` |
-| `Exists` over the lines with `ProductId = @Customer` | `true`; under a `Not`, `false`, which the `Not` turns to `true` |
+| `Exists` over the lines with `ProductId = @Product and Amount > 1000` | the same `Exists` with `Amount > 1000` |
+| `Exists` over the lines with `ProductId = @Product` | `true`; under a `Not`, `false`, which the `Not` turns to `true` |
 
 A conjunction under a negation lifts whole: `not (a and b)` with `a` omitted is `true`, and so is a
 negated `Exists` whose inner predicate holds an omitted atom beside others.
@@ -4137,6 +4138,9 @@ public abstract class FilterTree
 - **Nullity.** `NotNull`; `not` gives `NOT EXISTS`, two-valued. Nothing fans out, so aggregation
   stays sound. The subquery's source and joins count toward `MaxJoins`.
 - **Nesting.** `Exists` and `Via` nest in either order.
+- **Omitted parameters** fold inside `inner` (§F.8): a restriction left out drops alone, and an `Exists`
+  whose every restriction was omitted restricts nothing. Access restrictions are composed as their own
+  conjuncts and mention no optional parameter, so folding never removes them.
 - **Discovery.** `DiscoverQuery` binds `inner` for diagnostics and parameters but reports no
   `PathUse` from it: its paths are not root-relative.
 - **Caller errors:** an unknown entity; a navigation that is missing or targets an entity other

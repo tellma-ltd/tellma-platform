@@ -592,9 +592,9 @@ Items run from inline start to end. Icon buttons are 30 × 30 px. Gaps are 8 px,
 - **Keyboard rings** follow `--focus-ring` (spec 0023 §2.1): a 2 px teal ring with a 2 px gap in the
   surface's colour. On the ink bars the gap is ink and the ring teal-400, through
   `--tm-app-bar-focus-ring` and `--tm-pinned-bar-focus-color`. Items that fill their row or are
-  clipped draw the ring inside their edge: the wordmark, the session button, the pinned chips, menu
-  rows and the Manage pins disclosure. Every ring keeps a transparent real outline for forced
-  colours.
+  clipped draw the ring inside their edge: the wordmark, the session button, the pinned chips, the
+  home page's rows, menu rows and the Manage pins disclosure. Every ring keeps a transparent real
+  outline for forced colours.
 - **Wordmark and mark** are spec 0024 §7.6's brand files, in a link named "{displayName} home".
   The wordmark never mirrors.
 - **Media queries** use spec 0010 §B.1's values.

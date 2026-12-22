@@ -479,10 +479,11 @@ The summary reads `AssignmentsSeenAt` in its first statement (§4.3). Under read
 (spec 0011 §6.7), a summary whose `SeenAt` is at or after a `seen` result's was read after that
 `seen` committed, which §5.3 relies on.
 
-**A known limit.** `AssignedAt` is stamped before its save commits. When the assignee's `seen`
-commits between that stamp and the save's commit, the row never counts as new. It is still listed
-under Open and counted in `open`, which is authoritative. A database-wide `rowversion` watermark
-would close the gap, but no platform table carries a `rowversion`.
+**A known limit,** accepted for this release. `AssignedAt` is stamped before its save commits. When
+the assignee's `seen` commits between that stamp and the save's commit, the row never counts as new.
+It is still listed under Open and counted in `open`, which is authoritative. A database-wide
+`rowversion` watermark would close the gap, but no platform table carries a `rowversion`. This is
+to be revisited if assignments and notifications need stronger unread guarantees.
 
 ### 4.3 The summary
 

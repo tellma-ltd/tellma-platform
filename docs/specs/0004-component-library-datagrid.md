@@ -894,7 +894,7 @@ to have different lifetimes. One root-provided store keeps them, keyed by two co
 
 | State | Key | Lifetime / reset |
 |---|---|---|
-| Column widths | `gridId` | Survives navigation and `contentKey` changes (user expectation 2). `grid.resetColumnWidths()` clears every saved width of the grid; a double-click on any column divider calls it |
+| Column widths | `gridId` | Survives navigation and `contentKey` changes (user expectation 2). `grid.resetColumnWidths()` clears every saved width of the grid; a double-click on any column divider calls it, and so does the column editor's "Reset to default" (spec 0030 §11) |
 | Scroll x/y | `gridId + contentKey` | Restored on remount for the same content; a different `contentKey` starts at 0,0 (expectation 1) |
 | Active cell + selection | `gridId + contentKey` | Same as scroll (restores the working position on tab-return) |
 | Undo/redo stack | `gridId + contentKey` | Survives remounts while editing the same record; cleared on `contentKey` change or explicit `grid.clearHistory()` — the consumer calls it on save/cancel (expectation 3) |

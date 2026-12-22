@@ -179,7 +179,7 @@ public sealed class ApiOptions
     public int LoginRequestsPerMinutePerIp { get; set; } = 300;                // GET /bff/login: an office behind one address
     public int ConcurrentExportsPerUser { get; set; } = 2;
     public int ConcurrentImportsPerUser { get; set; } = 1;
-    public int ConcurrentBlobReadsPerUser { get; set; } = 8;                   // at most ConcurrentBlobReadsPerTenant
+    public int ConcurrentBlobReadsPerUser { get; set; } = 8;                   // a caller's own allowance of the tenant's (§8.2)
     public int BlobReadQueuePerUser { get; set; }                              // a caller's own queue (§8.2)
     public int ConcurrentBlobReadsPerTenant { get; set; } = 32;
     public int BlobReadQueuePerTenant { get; set; } = 256;
@@ -639,7 +639,7 @@ public sealed record AccessSummary(
 
 public sealed record SecurableSummary(
     string Resource, string Action, bool HasFilter,
-    bool HasDirectGrant);                                   // one of the caller's own grants names the pair, no owner's grant standing in (spec 0014 §10)
+    bool HasDirectGrant);                                   // one of the caller's own grants names the resource itself or *, no owner's grant standing in (spec 0014 §10)
 
 public sealed record QueryDiagnostic(
     string Clause, string Code, int Start, int Length, string? Location,
@@ -1132,7 +1132,7 @@ Every projected endpoint carries:
 - **`RequireAssuranceMetadata(Acr, MaxAge)`** from `Tellma:Session:StepUp` when the securable is
   `IsSensitive`; spec 0011's guard raises `StepUpRequiredException`. A read that only accompanies another
   operation has no endpoint of its own to carry it, so the pipeline checks that assurance itself (spec
-  0015 §5.1).
+  0015 §9.1).
 - **The API-endpoint marker**, which makes the cookie handler answer 401/403 instead of
   redirecting.
 - **`ProducesProblem` metadata** for 400, 401, 403, 404, 409, 412, 413, 422, 503, and **the
@@ -1958,7 +1958,7 @@ refusal is an `isError` result with the code `rate-limited` and the wait `Retry-
 | `tellma_query` | `entity`, `select?`, `filter?`, `orderBy?`, `skip?`, `top` (default `DefaultTop`, max `MaxTop`), `arguments?`, `includeCount?`, `includeInactive?` (default false), `format` ∈ `table` (default) \| `objects` | `readOnlyHint` | one text block: a Markdown table (columns from `QueryColumn.Name`, cells in §3.2's invariant encoding) or a JSON array of objects keyed by column name; `count`/`countCapped` from the `RowPage`'s `Count` when requested; `truncated: true` with guidance ("narrow the select or filter, or page with skip") when the character cap is hit; no `outputSchema`. The description tells the model never to compute totals from its rows and to call `tellma_aggregate` |
 | `tellma_aggregate` | `entity`, `select` (grouping keys and aggregations, spec 0008's aggregate mode), `filter?`, `having?`, `orderBy?`, `skip?`, `top` (default `DefaultTop`, max `MaxTop`), `arguments?`, `includeInactive?` (default false), `format` ∈ `table` (default) \| `objects` | `readOnlyHint`, `idempotentHint` | one text block rendered from the `RowPage`'s `Rows` as `tellma_query` renders, truncation with guidance included; no `count`; no `outputSchema` |
 | `tellma_get` | `entity`, `ids` (1..`MaxIdsPerCall`), `include?`, `collection?`, `skip?`, `top?` (max `MaxChildTop`) | `readOnlyHint` | `EntitiesResult` in JSON: `entities` with `modifiedAt`, each entity's header first, then each child collection up to `DefaultChildTop` rows with the collection's total count and `truncated: true` when rows were left out; `related` projections, `extras`; with `collection` (a child collection's JSON name; `ids` then holds exactly one id), one window of that collection by `skip` and `top`; the tool slices the loaded entity, and the per-parent `[MaxChildren]` cap bounds what the server loads; absent ids reported in a trailing line; no `outputSchema` |
-| `tellma_save` | `entity`, `entities` (1..`MaxIdsPerCall`), `confirmation?` | `idempotentHint = false`; `destructiveHint` at the protocol default `true`, since a save overwrites columns and deletes children missing from a sent collection | **no override argument**; `concurrency` is always `Check`; success returns ids and display names in concise form; a conflict returns `isError` with the stored `modifiedAt`, `modifiedByName` and the instruction "re-get the record, re-apply your change, and save again with the current modifiedAt"; a warning returns `isError` with its text and a `confirmation` token (§11.6) |
+| `tellma_save` | `entity`, `entities` (1..`MaxIdsPerCall`), `confirmation?` | `idempotentHint = false`; `destructiveHint` at the protocol default `true`, since a save overwrites columns and deletes children missing from a sent collection | **no override argument**; `concurrency` is always `Check`; success returns ids and display names, in the caller's content language, in concise form; a conflict returns `isError` with the stored `modifiedAt`, `modifiedByName` and the instruction "re-get the record, re-apply your change, and save again with the current modifiedAt"; a warning returns `isError` with its text and a `confirmation` token (§11.6) |
 | `tellma_delete` | `entity`, `ids` (1..`MaxIdsPerCall`), `withDescendants?`, `confirmation?` | `destructiveHint` | without `confirmation`: a preview (count, display names, descendant count when `withDescendants`) and a `confirmation` token; with it: the delete and `AffectedResult`. When the client declares `elicitation.form`, a form-mode elicitation ("Delete N record(s) of `<entity>`?") replaces the two calls |
 | `tellma_action` | `entity`, `action` (`activate`, `deactivate`, or an action's `Name`, `/` included), `ids?`, `id?`, `input?`, `confirmation?` | static: `readOnlyHint = false`, `destructiveHint = true`, `idempotentHint = false`; each action's flags are in `tellma_describe` | the action's result in concise form; a `SingleTarget` action takes `id` and refuses `ids`, every other action takes `ids` and refuses `id`; `Destructive` actions use the confirmation of `tellma_delete`; `input` is the action's arguments or body |
 
@@ -2146,10 +2146,10 @@ the caller's permissions as the web route does, and take the user and tenant lim
 `tellma-reports` on the same counters as HTTP, each exactly once.
 
 Tool and argument names are a compatibility surface with an additive rule: saved prompts, skills and
-workflows name them and do not ship with the server, so adding tools, optional arguments and description text is safe (clients re-list
-tools per `ttlMs`), and renaming or removing a tool or a required argument is a break. Under ten tools
-stays far below the 30–50 tool degradation threshold; entity discovery inside `tellma_describe` is the
-progressive-disclosure shape agents handle best.
+workflows name them and do not ship with the server, so adding tools, optional arguments and
+description text is safe (clients re-list tools per `ttlMs`), and renaming or removing a tool or a
+required argument is a break. Under ten tools stays far below the 30–50 tool degradation threshold;
+entity discovery inside `tellma_describe` is the progressive-disclosure shape agents handle best.
 
 ### 11.9 Distribution-authored tools and the identity-server amendment
 

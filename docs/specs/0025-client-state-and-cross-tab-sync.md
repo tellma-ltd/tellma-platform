@@ -249,12 +249,13 @@ A document can be on disk and still count as absent. An absent document reads as
 cold path runs for it.
 
 - **Format.** `TM_DOC_FORMATS` gives each fixed document name and each name prefix (`entity:`,
-  `tree:`) a client format, all `1` today. A leader document's format comes only from its
-  `TM_LEADER_DOCUMENTS` entry's `formatVersion` (§8.6). A format is bumped whenever the stored
-  shape changes, a server `FormatVersion` bump included. The store keeps the document under the
-  stored name `<name>@<format>` (§2.2), so each build reads and writes only its own copies. A new
-  bundle therefore finds its documents absent on its first launch, and another build's copies are
-  never read; the partition's next sweep deletes them (§2.6).
+  `tree:`) a client format. `me`'s is `2`, since its server `FormatVersion` is (spec 0016 §3.4). A
+  leader document's format comes only from its `TM_LEADER_DOCUMENTS` entry's `formatVersion`
+  (§8.6). A format is bumped whenever the stored shape changes, a server `FormatVersion` bump
+  included. The store keeps the document under the stored name `<name>@<format>` (§2.2), so each
+  build reads and writes only its own copies. A new bundle therefore finds its documents absent on
+  its first launch, and another build's copies are never read; the partition's next sweep deletes
+  them (§2.6).
 - **Example —** after a deployment bumps `settings` to format 2, Farah's old tab keeps reading and
   writing `settings@1` while a new tab cold-syncs and writes `settings@2`. Neither write blanks the
   other tab's chrome, and both copies go at her next sign-out.
@@ -439,8 +440,8 @@ reports, in response headers and hub events. A mismatch is the only trigger of a
 | `entities` | `{CachedEntitySet.FormatVersion}.{entities:N}` | `sync.entityTags`: some cacheable list changed |
 | `entity:<Name>` | `{CachedEntitySet.FormatVersion}.{entity:<Name>:N}` | one cacheable list |
 
-**Example —** `permissions=1.3f2a9c1d0e7b4a5f8c6d2e1f0a9b8c7dd41e7a0b3c9f4e2d8a6b5c1f0e3d7a92` is
-the format version `1.`, then the tenant tag `3f2a…8c7d`, then Farah's user tag `d41e…7a92`. A role
+**Example —** `permissions=2.3f2a9c1d0e7b4a5f8c6d2e1f0a9b8c7dd41e7a0b3c9f4e2d8a6b5c1f0e3d7a92` is
+the format version `2.`, then the tenant tag `3f2a…8c7d`, then Farah's user tag `d41e…7a92`. A role
 edit changes the first half for everyone. A change to Farah's memberships changes the second half,
 for Farah only.
 
@@ -547,14 +548,14 @@ public sealed record TenantFacts(
 
 ```json
 // POST /17/api/web/client/sync — a warm tab after a header showed a new preferences tag
-{ "held": { "settings": "1.9f04c2…", "preferences": "1.a1b7e3…", "permissions": "1.3f2a…d41e…",
+{ "held": { "settings": "1.9f04c2…", "preferences": "2.a1b7e3…", "permissions": "2.3f2a…d41e…",
             "entities": "1.77c0d9…", "entity:acme.Currency": "1.5e12aa…" } }
 
 // 200 — only Me changed (nulls omitted, spec 0016 §3.1)
 { "tenant": { "id": 17, "category": "Live", "state": "Active", "realtime": true },
-  "tags": { "settings": "1.9f04c2…", "permissions": "1.3f2a…d41e…", "preferences": "1.c9d0f1…", "entities": "1.77c0d9…" },
-  "me": { "user": { "id": 42, "name": "Farah Nasser", … }, "preferencesTag": "1.c9d0f1…",
-          "preferences": { "nav.pinned": "{\"v\":1,\"items\":[…]}" }, "access": { "tag": "1.3f2a…d41e…", … }, "tags": { … } },
+  "tags": { "settings": "1.9f04c2…", "permissions": "2.3f2a…d41e…", "preferences": "2.c9d0f1…", "entities": "1.77c0d9…" },
+  "me": { "user": { "id": 42, "name1": "Farah Nasser", … }, "preferencesTag": "2.c9d0f1…",
+          "preferences": { "nav.pinned": "{\"v\":1,\"items\":[…]}" }, "access": { "tag": "2.3f2a…d41e…", … }, "tags": { … } },
   "staleEntities": [] }
 ```
 
@@ -651,10 +652,10 @@ under the sync lock, one `patch` transaction writes the result and posts `store.
 
 **Example —** Farah has three tabs on tenant 17. An administrator changes her pins:
 
-1. The leader receives `cache.changed { tag: 'preferences', value: '1.c9d0…' }` and calls
+1. The leader receives `cache.changed { tag: 'preferences', value: '2.c9d0…' }` and calls
    `observe`. Tab B's `centers/query` header carries the same value 400 ms later.
 2. The leader takes the lock and syncs. The result carries only `Me`, and the store writes `me`.
-3. Tab B's refresh queued behind the lock. Inside it, B finds `1.c9d0…` held and returns.
+3. Tab B's refresh queued behind the lock. Inside it, B finds `2.c9d0…` held and returns.
 4. All three pinned bars re-render from `store.changed`. Total: one `client/sync`.
 
 ## 6. The tab bus

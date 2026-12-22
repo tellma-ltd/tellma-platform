@@ -570,7 +570,7 @@ public sealed record TreeMetadata(
 public sealed record BlobReferenceMetadata(PropertyMetadata Property, string Kind, BlobKindPolicy Policy);
 
 public sealed record DisplayNameMetadata(
-    PropertyMetadata Source, MultilingualGroup? Group, PropertyMetadata? Prefix)    // Group: set when Source anchors a group
+    PropertyMetadata Source, MultilingualGroup? Group, PropertyMetadata? Prefix)    // Group: set when the source is a group; Source is then its slot 1
 {
     public const string Separator = " - ";                                          // never localized; never inside a string prefix value
 }
@@ -597,7 +597,7 @@ public interface IDisplayNames                          // singleton; the server
 | `TableTypePhysicalName` | From `model.GetTableTypes()` (spec 0001): `<schema>.<Table>List_<hash8>`; the executor binds TVPs by this name only. |
 | `Properties` | Every mapped scalar CLR property in declaration order (bases first), a group's slots among them. A group's logical field is no property: `MultilingualGroups` names it. Shadow columns (§3.2) are not properties; `Tree.NodeColumn` names the node. |
 | `References` | Every many-to-one foreign key on the entity (`[References]`, `[ParentKey]` and the audit, tree, job and blob conventions, §1.3), named by the CLR navigation when one exists, else by the FK column minus its `Id` suffix (`ParentId` → `Parent`, `CreatedById` → `CreatedBy`); the Queryex navigation names (§11.1). |
-| `DisplayName` | The leaf's display-name rule, with the source resolved per §2.5. `Group` is the source's `[Multilingual]` group when it anchors one; `Prefix` is the declared prefix. |
+| `DisplayName` | The leaf's display-name rule, with the source resolved per §2.5. When the source is a `[Multilingual]` group, `Group` is that group and `Source` its slot 1; `Prefix` is the declared prefix. |
 | `SchemaFingerprint` | SHA-256 over the ordered tuples `(Name, Column, store type, IsNullable, Ownership)` of every `Editable`/`WriteOnce` property and, recursively, of every child collection's; hex, lower-case. Spec 0019 writes it into the manifest to detect a shape drift between export and import. |
 | `ResetServerOwned` | Restores every `ServerOwned` property but the key to its value on a freshly constructed instance; the pipeline calls it on new rows before the emitter reads them. The key keeps its value, so a temporary id (`Id < 0`) survives until the allocator rewrites it (§7.3). |
 | `ResetDerived` | Restores every `Derived` property to its fresh-instance value; the pipeline calls it on every row, new and existing, before the preprocess hook, so a hook that sets nothing persists the default and never the client's value. |
@@ -1063,7 +1063,7 @@ public sealed record RawResult(IReadOnlyList<QueryRowSet> ResultSets);
 | `Purpose` | Set at creation. `Read` and `Validate` batches run untransacted; `Persist` batches carry the transaction frame of §5.5; `Maintenance` batches (jobs, sweeps, the migrator) carry the schema guard and spec 0013's prelude alone — no connect prologue and no `@tm_Guard` wrapper — and use the longer command timeout (§6.1). Contributors consult it. |
 | `TransactionMode` | `Auto` (default): the text is wrapped in an in-text transaction when any statement declares a write. `None`: autocommit — for bookkeeping whose composer tolerates a partial re-run (lease renewal, sweeps, the job poll). `Explicit`: a `SqlTransaction` that the executor opens and commits from C#. Its begin and commit are two more round trips, and are counted as such. No C# hook runs before the commit, the executor never retries it (§6.5), and the platform's own paths never use it. |
 | `Limits` | The `QueryexLimits` of every Queryex statement the batch compiles: `Query`, `Rows`, `Count`, `Assert` and the `ByQuery` specs. A caller that compiled a spec itself first sets the profile it used, so the batch's compile admits what its own admitted (§11.3). Spec 0015 sets `PipelineLimits`; spec 0033's run sets `ReportLimits`. |
-| `WrittenTables` | The union of every statement's declared writes: `Save`, `Update`, `Delete` derive theirs from metadata (children included); `Sql` declares through `SqlOptions.Writes`. `Save` and `Delete` also declare every table that the `ON DELETE` action of a referencing key writes, read from the model's foreign keys: a `[Sibling]` table and §4.1's other cascade tables, and a table whose key is set to null (an `IJobEntity`'s `JobId`). Spec 0013's epilogue resolves tag bumps from it; the fixture tier audits it against change tracking. |
+| `WrittenTables` | The union of every statement's declared writes: `Save`, `Update`, `Delete` derive theirs from metadata (children included); `Sql` declares through `SqlOptions.Writes`. `Save` and `Delete` also declare every table that the `ON DELETE` action of a referencing key writes, read from the model's foreign keys: a `[Sibling]` table and §4.1's other cascade tables, and a table whose key is set to null (an `IJobEntity`'s `JobId`, `core.Jobs.ScheduleId`). Spec 0013's epilogue resolves tag bumps from it; the fixture tier audits it against change tracking. |
 | `CallerAuthority` | The authority of the current appender (spec 0015 §13.3): the stack-owned tables a caller statement may write. The caller and internal channels below the table use it. |
 | `Query` | Compiles the entity query for `TEntity` (every mapped leaf is a root; `TEntity` may be a base, resolved to its leaf through `IEntityMetadataProvider.Get`), appends it with its child and related queries, and materialises entities plus a `RelatedEntities` dictionary after execution (§11.5). |
 | `Rows` | Appends one compiled `QuerySpec`; `Skip`/`Take` are parameter slots; returns a `RowPage`: the columnar `QueryRowSet` with the capped count and the ancestor rows its options ask for (§3.3, §11.3). |
@@ -1284,7 +1284,7 @@ public sealed class DataOptions
 }
 ```
 
-`DataOptions` is validated at startup (`ValidateOnStart`): `IdBufferLowWater` positive;
+The `core.options` startup check (spec 0011 §2.3) validates `DataOptions`: `IdBufferLowWater` positive;
 `RetryAttempts` ≥ 0; `RetryBaseDelay`, both timeouts, `SlowRoundTripThreshold`,
 `LargeBatchThreshold` and `ConflictIdsInMessage` positive.
 
@@ -2469,7 +2469,7 @@ The load-bearing decisions, where not already evident above:
 12. **The prologue rides every caller batch, `Persist` included, and the guard wraps the body**
     — a body never runs under stale premises; the transaction opens inside the guarded block
     (§5.3, §5.5).
-13. **Shared locks on the tag rows a persist reads, an update lock on the rows it bumps** — a
+13. **Shared locks on the tag rows a persist reads, an exclusive lock on the rows it bumps** — a
     concurrent bump waits one round trip instead of committing under the persist, and two writers
     of one row never deadlock (§5.5).
 14. **Retry classes are reported versus ambiguous, and the flag is `Idempotent`** — a reported

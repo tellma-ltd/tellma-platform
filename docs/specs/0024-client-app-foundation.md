@@ -890,8 +890,9 @@ telemetry shows the reload firing for a negligible share of sessions.
   or a page's chunk, the update check runs first, and only two of its answers may reload:
   - `none`: the worker reached the server and found no newer version;
   - `unreachable`, when the check's own chunk was lost and one `/health/live` probe, sent past the
-    worker, answers 2xx with no redirect. This path does not prove the worker healthy, so a
-    degraded worker before an answering server may cost one needless reload.
+    worker, answers 2xx with no redirect. This path proves neither that the worker is healthy nor
+    that the Chromium bug lost the chunk, so a degraded worker before an answering server, or
+    another browser, may cost one needless reload.
 - **Guards.** At most one automatic reload per tab within 30 s, kept in session storage, so it never
   loops. In the running app, none happens while the check above finds a write in flight, unsaved
   changes or an unknown dialog.
@@ -1198,7 +1199,8 @@ member set to `null` goes in `reset`.
   - At startup load the shared tables (the component library, the platform and the shell) and those
     of the initial page, a direct link's included.
   - Each feature's tables load in parallel with its code, and its text renders only when they are
-    ready. A loaded table is reused.
+    ready. A loaded table is reused. The service worker may still prefetch the tables in the
+    background, under §5.3's caching policy.
   - A language switch first loads the shared tables and those of every visible feature, open
     dialogs and overlays included, then switches everything in one pass. So no raw key and no
     interim English shows.
@@ -2118,8 +2120,9 @@ string, so nothing is lost.
 | uploads | the field's | removing the file, navigation | never |
 | writes, persist round trips, `send` | none | never | never |
 
-Only reads retry, on the failures below. An abort ends any wait at once, the page stays in its
-loading state meanwhile, and each retry emits
+Only reads retry, on the failures below. `committed-result-lost` and `commit-unknown` are never
+retried, on any route. An abort ends any wait at once, the page stays in its loading state
+meanwhile, and each retry emits
 `tm.api.retry { reason: network | 429 | 503 | server-outdated }`.
 
 | Read failure | Wait before each retry | Retries |
@@ -2158,7 +2161,8 @@ loading state meanwhile, and each retry emits
 | 409 `concurrency-conflict`, `count-mismatch` | `conflict` | 0031 §9's dialog, else 400 dialog |
 | 409 `confirmation-required` | `confirmation`, with `errorDetails.confirmations` (spec 0016 §7.4) | `TmConfirmations` (0031 §9.3), else 400 dialog |
 | 422 `validation`; `blob-rejected` at any status | `validation` | 0031 §8.5's fields or the uploading field, else 400 dialog |
-| 429 `rate-limited`; 503 (any code); 504 `timeout` | `unavailable` (that code) | a read: inline; a write: 5xx dialog |
+| 429 `rate-limited`; 503 (any other code); 504 `timeout` | `unavailable` (that code) | a read: inline; a write: 5xx dialog |
+| 503 `commit-unknown`: the server could not tell whether the write committed | `unavailable` (that code) | 5xx dialog, worded by the code (§11) |
 | 502 `partial-failure` | `partial-failure` | the caller, else 400 dialog |
 | 500 `committed-result-lost`: the action committed, but its result could not be built | `server` (that code) | 5xx dialog, worded by the code (§11) |
 | 403 `csrf-rejected`, `individual-required`; 405; 415; 500; anything else | `server` | 5xx dialog |
@@ -2208,6 +2212,7 @@ declare class TmErrorPresenter {
 | `not-found` | "This {entity} doesn't exist or you can't see it" | — | — |
 | `read-only` (`tenant-read-only`) | "{tenant} is read-only" | "You can view data but not change it. Contact your administrator." | — |
 | `read-only` (`tenant-frozen`) | "{tenant} is under maintenance" | "You can view data but not change it until it ends." | — |
+| `unavailable` (`commit-unknown`) | "We couldn't confirm this" | on a save, the `outcome-unknown` row's message for a save; on any other write, the problem's own detail, which says the change may have been saved and to check the records first | close |
 | `unavailable` | "{displayName} is busy" | "Try again in a moment." | retry |
 | `client-outdated` (`client-outdated`) | "{displayName} was updated" | "Reload to continue. Your unsaved changes come back after the reload." | reload |
 | `client-outdated` (`server-outdated`) | "{displayName} is being updated" | "Try again in a minute." | retry |
@@ -2229,8 +2234,10 @@ declare class TmErrorPresenter {
   - Roles, filters and other users never appear. `access/check` (spec 0014 §10) answers those.
 - **Retry never reloads** for an ordinary request: it runs the request again in place. Only a module
   that failed to load needs a new document (§4.4).
-- **`outcome-unknown` never offers a retry**, since the first try may have gone through. Nor does
-  `committed-result-lost`: the action did go through, and only its result is missing.
+- **`outcome-unknown` and `commit-unknown` never offer a retry**, since the first try may have gone
+  through. Nor does `committed-result-lost`: the action did go through, and only its result is
+  missing. On a save, `unavailable` and `server` offer one only when the server proves that nothing
+  committed (0031 §8.6).
 - **`read-only` names the tenant** as the shell shows it (spec 0027 §7.4). Pages disable such
   writes ahead with the same words (spec 0029 §7), so the dialog meets only a state that changed
   under an open page.
@@ -2328,7 +2335,7 @@ warns at 244 KB on `initialJs` and raises `searchRoute` to 122 KB, `detailsRoute
 - **Primary shares.** The shares below are planning estimates, which sum to 57.50 KB, within the
   cap. They come from source maps and marginal compressed contributions. Modules share compression
   context, so weight may move between shares within the cap. Raising the cap takes a separate,
-  explicit decision by the product owner.
+  explicit decision by the platform owner.
 
   | Share | KB | Share | KB |
   |---|---|---|---|
@@ -2338,9 +2345,10 @@ warns at 244 KB on `initialJs` and raises `searchRoute` to 122 KB, `detailsRoute
   | spec 0026 | 5.25 | spec 0034 | 0.25 |
   | spec 0027 | 4.90 | spec 0035 | 0.25 |
 - **Deferred chunks.** Every chunk loaded by `import()` or `@defer` has a hard ceiling on its own
-  code in its package's `lazyChunkBudgetsInKb`, and `size:check` fails for one without. The app build
-  reports each one's full static closure beyond the initial set with no level, because shared code
-  can move between chunks.
+  code in its package's `lazyChunkBudgetsInKb`, such as 0.5 KB for the back-navigation chunk of
+  `@tellma/core/details`. `size:check` fails for a chunk loaded by `import()` that has none. The app
+  build reports each one's full static closure beyond the initial set with no level, because shared
+  code can move between chunks.
 - **Interactions.** Hard limits on the incremental download apply to four interactions, each
   measured from a stated starting state with the files already loaded left out. Their levels come
   from measured application builds and follow the raise rule below.
@@ -2386,10 +2394,10 @@ The client job runs on Ubuntu and Windows. The nightly launch measurements run i
 | `tmCheckAppConfig`; the Node step; the build checks | unit; integration, PR | every config code of Appendix A, merge order, arrays replaced, each `hide` kind, `tmOverride`; two features' `lazy` parts of one entity folded in order; a `lazy` part that fails to load, and `skipLazyParts` loading none; two features patching one coded report, and an unpatched key in `TM_APP_DECLARATIONS.reports`; Acme's `app.config.ts` loads through `tsx` from the built packages, with `@angular/compiler` imported first and no browser; each source and output check code on an injected problem, with exit 3; a source problem stops the build before `ng build`; a built `index.html` with an `onload` attribute fails `index-html-invalid`; the output holds `ngsw-worker.js` and `safety-worker.js`, and `ngsw.json`'s hashes match the files |
 | Route assembly, launch redirect, `TmUrls`, `TmSearchQuery` | unit, PR | §9.2's table; `/17/currencies/5` matching no details route and `target('acme.Currency', 5)` null, since Acme declares no `details` member for it; §9.3's conditions; `tmSingleLiveTenant` over `launch-landing-vectors.json`, which spec 0011's BFF tests share; `TmLaunch`: each way the mark ends; `forTenant`, the routed default and the no-tenant rule; `/017`, `/17/`, `/17/Centers`; §9.5's tables; `search(parseSearch(x))` is canonical `x`, and `list` over `parseList` likewise, a malformed `d` parsing to a null payload; a `#d=` payload with Arabic text and `&` survives `navigateByUrl` and parses from the raw hash; a malformed `d` dropped on a search page; `describe` telling two lists apart by `d`; a `q` holding §7.9's characters parses and builds without them, ZWNJ kept; `preload` of an entity route loads its layout and hatch chunks once and runs no guard |
 | Plain JSON, `TmDecimals` | unit, PR | §10.4's table through `JSON.parse` and `JSON.stringify` (`"9007199254740993"` stays exact); `parse` of `1e3`, `-0.0` and 30 digits; `add`, `subtract` and `compare` at 28 digits; `toNumber`; `fromNumber`; `tm/no-decimal-operators` refuses each of its operators on a `TmDecimal` and passes them on numbers and plain strings |
-| `TmApi` | unit, PR | headers, `priority` and `confirmations` included; the user check at both ends; §10.6 row by row (fake `fetch`); retries, the three `429` rows, the one 30 s retry on `server-outdated`, and an aborted wait (fake clock); `ngsw-bypass` on every call but a keepalive `send`; a path off this origin; the watchdog, and 6 min for a long route without the option; `read` on a non-idempotent route (development throw, production without retry); a tenant route with no tenant; an offline write; `send`'s cap; `upload` progress and abort (fake XHR); `begin`/`end`; `settle` on the first 2xx; `observe` one task after the body |
+| `TmApi` | unit, PR | headers, `priority` and `confirmations` included; the user check at both ends; §10.6 row by row (fake `fetch`); retries, the three `429` rows, the one 30 s retry on `server-outdated`, and an aborted wait (fake clock); no retry on `committed-result-lost` or `commit-unknown`; `ngsw-bypass` on every call but a keepalive `send`; a path off this origin; the watchdog, and 6 min for a long route without the option; `read` on a non-idempotent route (development throw, production without retry); a tenant route with no tenant; an offline write; `send`'s cap; `upload` progress and abort (fake XHR); `begin`/`end`; `settle` on the first 2xx; `observe` one task after the body |
 | `TmLocalization`, `TmUpdates` | unit, PR | §7.1's table; §7.7's resolution and locale strings, and the browser check's fallback, which leaves `Accept-Language` unchanged; switch atomicity; the locale write's coalescing (two changes within 600 ms send one write, a reset member goes in `reset`), adoption and retry; a language definition with a loader per feature, whose switch shows no raw key and no English; `check()` per result and `update()` with a fake `SwUpdate`; §5.6's precedence cases, the unordered case with its 3 s cap, and the rollback tie-break under the same cap |
 | `TmDeviceZone`, the zone dialog | unit; harness, PR | each step of §7.8's check with a fake clock, locks and store, a `Frozen` and a `ReadOnly` tenant among them: two tabs and one dialog, Keep with the box ticked, each failure; the dialog in `en` and `ar`, both themes, 390 and 1440 px, focus, Escape and axe |
-| `TmErrorPresenter` | unit, PR | each `forbidden` reason with its labels and raw pair; `tenant-read-only` and `tenant-frozen` with the tenant's name; both `offline` messages; `outcome-unknown` on a save, a create and another write; `committed-result-lost` with Close alone; no reference on a `validation` refusal; Reload's busy state, the download failure and "Reload anyway", as the dialog's `primary` and `secondary` (0023 §5.6); `tenant-not-found` on an automatic entry and on a chosen one |
+| `TmErrorPresenter` | unit, PR | each `forbidden` reason with its labels and raw pair; `tenant-read-only` and `tenant-frozen` with the tenant's name; both `offline` messages; `outcome-unknown` on a save, a create and another write; `commit-unknown` on a save and another write, and `committed-result-lost`, each with Close alone; no reference on a `validation` refusal; Reload's busy state, the download failure and "Reload anyway", as the dialog's `primary` and `secondary` (0023 §5.6); `tenant-not-found` on an automatic entry and on a chosen one |
 | Offered pairs | unit, `@cross-engine`, PR | every offered (language, region) pair resolves exactly in each engine, apart from the known gap list (`om`, `ti` and `so` on Chromium) |
 | C# emit and hosting | unit; integration, PR | deterministic bytes and names with no database; `Tellma-Build` equals `distribution.version`; headers per response class; metadata chunks anonymous and `public`; the fallback matrix (navigate or fetch, reserved words, `/17/api/x` → `route-not-found`) |
 | Playwright, Acme host | e2e, PR | the flows listed below |

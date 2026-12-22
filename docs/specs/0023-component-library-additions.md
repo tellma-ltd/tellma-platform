@@ -9,7 +9,7 @@ code or its dependencies evolve.
 
 ## Context
 
-The front-end specs need some thirty generic components that `@tellma/core-ui` does not have:
+The front-end specs need about thirty generic components that `@tellma/core-ui` does not have:
 icons, badges, avatars, toasts, dialogs, a tree, tiles, a pager and more. This spec adds them as new
 entry points of `@tellma/core-ui`, one per component family. Each comes with its harness, budget,
 tokens, and English and Arabic strings. No feature spec defines its own generic primitive; each
@@ -835,7 +835,8 @@ declare class TmSwitch {                              // tm-switch: FormCheckbox
   `--color-primary` when on. The whole label row is the target.
 - **A switch disabled with a reason** the user can act on sets `disabledReason`. It stays a tab stop,
   with `aria-disabled="true"`, and never toggles. A hidden span with the reason describes it, and a
-  tooltip shows the reason on hover, on keyboard focus and on tap.
+  tooltip shows the reason on hover, on keyboard focus and on tap. The entry point's ceiling (§1)
+  pays for this and for the shared control states.
 
 **Example —** the search page's view toggle (spec 0030 §3.4) is `<tm-segmented [(value)]="view"
 labels="xl">`, holding `<tm-segment value="grid" icon="table-2" [label]="t('Grid')" />` and its
@@ -1302,8 +1303,9 @@ declare class TmTilesTree<T> {                        // tm-tiles[parentId], in 
   a 10 px gap: 1,000 px gives 4. Below 576 px, and always in tree mode, tiles form one column with
   `--divider` lines. The count changes only on resize. The scroller is `scrollbar-gutter: stable`,
   because its width sets the columns; in tree mode it is `auto`, so rows run to the edge.
-- **Ground.** Flat tiles sit on the page's grey, inset from the scroller's edges by
-  `--tm-tiles-inset`, which the page sets.
+- **Ground.** All tiles sit on the page's grey. Flat ones are inset from the scroller's edges by
+  `--tm-tiles-inset`, which the page sets. A tree's run edge to edge, under a `--border-default`
+  line like a grid's top edge.
 - **Corners.** The title is 13 px 500, ellipsized. Top-end is tabular when `numeric` and stays at
   the physical right in RTL, as grid numbers do. Bottom-start is 12 px secondary; bottom-end is a
   `tm-badge` when `badge` is set. The image and the corners are `@for` views over the layout's

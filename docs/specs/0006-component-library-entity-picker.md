@@ -247,8 +247,8 @@ The popup contains, in order:
 1. **The listbox** — one option per search result, single line, ellipsized; the option whose id
    equals the committed `value` renders `aria-selected` + the check glyph (the listbox mirrors the
    committed id; aria's unmatched-value prune is harmless under activation-commit). The keyboard's ring
-   shows on that option too, beside its selected marker; under forced colours the ring on a selected row
-   is drawn in the row's ink.
+   shows on that option too, in place of the selection's marker at its start edge; under forced colours the
+   ring on a selected row is drawn in the row's ink.
 2. **The truncation hint** — when the result set carries `hasMore` (§2), a presentational,
    `aria-hidden` row after the results: localized *"Showing top N matches. Keep typing to
    refine."* It pre-empts the "why isn't X showing up" confusion a silently capped list creates,

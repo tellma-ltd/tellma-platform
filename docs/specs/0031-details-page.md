@@ -405,7 +405,7 @@ interface TmDetailsContext<T> {
   edit(options?: { readonly quiet?: boolean }): void;          // quiet: the page's own entry; no announcement, focus stays
   cancel(): Promise<boolean>;                                  // false: the user kept editing
   save(): Promise<boolean>;                                    // true: saved, back in view mode
-  refresh(options?: { readonly quiet?: boolean; readonly background?: boolean }): void; // view: re-read; edit: related and extras only
+  refresh(options?: { readonly quiet?: boolean; readonly background?: boolean }): void; // view: re-read; edit: related and extras only; quiet: §3.3
   update(recipe: (model: T) => T, options?: { readonly seed?: boolean }): void; // a programmatic write; edit and create only
   registerField(path: string, field: TmDetailsFieldRef, destroyRef?: DestroyRef): void;
   registerCollection(name: string, collection: TmDetailsCollectionRef, destroyRef?: DestroyRef): void;
@@ -1582,10 +1582,10 @@ Every suite runs on PR.
 
 - **Unit (vitest):** the path splitter and `FieldTree` walk (children, unknown segments, the root,
   `arguments`); the clone strip; create defaults; dirty by reference; §11.2's table, a source's
-  `draftOf` and `resume`, and a withheld secret; paging
-  arithmetic and edge reads; snapshot rules; §10.4's body selection; exact totals with
-  `TmDecimals`; draft reconcile vectors (a renamed member, a kind change, a removed enum value, a
-  renamed child collection, a same-shape contract change) and the notice order.
+  `draftOf` and `resume`, and a withheld secret; paging arithmetic and edge reads; snapshot rules;
+  §10.4's body selection; exact totals with `TmDecimals`; draft reconcile vectors (a renamed member,
+  a kind change, a removed enum value, a renamed child collection, a same-shape contract change) and
+  the notice order.
 - **Harness** (`TmDetailsPageHarness`, fake `TmApi`, fake clock):
   - load; Edit focusing the first editable field on screen, else the title; Cancel with and without
     changes; Save 200, where create replaces the URL; a create landing on `createdUrl` with its

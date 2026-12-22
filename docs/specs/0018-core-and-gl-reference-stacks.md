@@ -595,8 +595,8 @@ FROM @tb{b}_t0 AS o LEFT JOIN [core].[Users] AS u ON u.[Id] = o.[UserId];
        `InviteResult(Id, null, "Unique")`, an error about `Subject`. None of those rows is linked, and
        each is untouched.
    - A `2627` on `UX_Users_Subject` remains only for a concurrent write between the check and the
-     index. It is spec 0012's unique mapping → `ValidationException` with `Unique`, and it fails the
-     batch.
+     index. It is spec 0012's unique mapping → `ValidationException` with `Unique` at `Subject`, and it
+     fails the batch.
    - `ModifiedAt` is stamped: an admin's stale details page gets a concurrency error on its next
      save, which is the right signal; the statement ignores the stamp it finds (an invite outcome
      never conflicts semantically with a rename).
@@ -1504,8 +1504,8 @@ Testcontainers unless noted:
   parity) — implemented and pinned by the suites of §9, green in CI. §1.4's members whose
   contracts belong to a later spec ship with that spec: `ApiService<AcmeReports>()`,
   `ReportSeed(AcmeReportSeeds.SalesByCenter)` and the `Sales` grant with spec 0033; `[Assignable]`,
-  `assign`, `post`, `acme.invoice.assigned`, `acme.invoices.assigned` and the demo assignments with spec 0028; the welcome
-  email's outbox path with spec 0022. This spec's done covers the rest.
+  `assign`, `post`, `acme.invoice.assigned`, `acme.invoices.assigned` and the demo assignments with
+  spec 0028; the welcome email's outbox path with spec 0022. This spec's done covers the rest.
 - **Observability**: every instrument and log event of §8.2 emitted and asserted; every §8.1
   budget asserted.
 - **CI**: unit and `Category=Integration` on PR (Windows LocalDB, Linux Testcontainers), the

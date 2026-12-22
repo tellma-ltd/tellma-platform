@@ -935,6 +935,8 @@ no I/O of its own.
      request those rounds did not run, or a cache read that misses under the fresh snapshot, raises
      `StaleContextException` instead of a round trip. A new error is `ValidationException`, a new
      unconfirmed warning `ConfirmationRequiredException`, and nothing is written.
+     - **Its other writes are ignored.** What a re-run validator writes through its context never reaches
+       the batch, which carries the first run's writes.
      - **Its enlistments are answered from the first run's groups,** with the first run's ids. Each is
        matched by the task that made it and its step within that task. A different target, kind, count or
        id, an extra step, or a first-run step the re-run never takes raises `StaleContextException`.
@@ -944,8 +946,9 @@ no I/O of its own.
        tell a narrower grant from a wider one. A create that relied on none is recomposed.
      - **An enlisted group's validators never run again.** When the permission set changed, a group its
        target validated raises `StaleContextException` before commit. A group with no validator replays as
-       it is, and so does one whose only validators judge nothing a permission set decides
-       (`IPayloadScopedValidator`, an internal marker of the platform's own).
+       it is, and so does one whose only validators declare that they judge nothing over its rows
+       (`IPayloadScopedValidator`, internal, and open only to a validator whose verdict reads nothing a
+       permission set decides). No round trip is added for a group, and no validator of one is replayed.
   2. **Re-composes its own statements** under the fresh grants: the emitter, the pre-checks and
      update specs with the fresh `Read` and grant filters, the access guards, the post-check and
      the read-back.
@@ -1500,7 +1503,9 @@ outlives the writes. `EntitiesResult.Ids` is in input order with final ids (temp
   `Read` (spec 0014 §5.2), so a caller who may save a row may read it back.
 - **Its assurance.** When `Read` is sensitive, its step-up is required before the save starts (§9.1),
   never after the commit.
-- **A read that fails after a proven commit** (§8) leaves the save answered with its ids alone:
+- **No `Save`-only exception.** The pipeline has no path for a caller who may save and not read, and no
+  answer of ids alone in place of a missing `Read`.
+- **A read that fails after a proven commit** (§8) alone leaves the save answered with its ids:
   `Entities` is empty even under `ReturnEntities`, and the failure is logged as `ProvenCommitReadFailed`.
 
 ## 7. Validation: contexts, the loader, errors

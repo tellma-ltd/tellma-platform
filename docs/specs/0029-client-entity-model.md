@@ -231,7 +231,7 @@ interface TmActionField {                            // one argument, as the gen
   readonly name: string; readonly labelKey: string; readonly labelFallback?: string; // name: the wire member, 'creditLimit'
   readonly required: boolean;                        // non-nullable, or [Required]
   readonly value: TmValueDescriptor;                 // §12.1; `target` from [EntityRef] (spec 0015 §11.2)
-  readonly multilingual?: { readonly group: string; readonly slot: 1 | 2 | 3 }; // as a property's: name2: { group: 'name', slot: 2 }
+  readonly multilingual?: { readonly group: string; readonly slot: 1 | 2 | 3 }; // as a property's: name2: { group: 'Name', slot: 2 }
 }
 ```
 
@@ -918,8 +918,8 @@ public sealed record QueryexSite(string Clause, string? Location, int Start, int
   stamps activity.
 - **Messages.** Diagnostics carry codes and arguments. The client renders the `Queryex_<code>` and
   `Query_*` keys (spec 0013 §10.1) through `TmServerText.message` (spec 0024 §7.5). The `Permission`
-  profile also answers `Permissions.FilterTooLong` and `Permissions.FilterInvalid`, whose keys are
-  `Permissions_*`.
+  profile also answers `Permissions.FilterTooLong`, `Permissions.FilterInvalid` and
+  `Permissions.FilterLocalized` (spec 0014 §3.7), whose keys are `Permissions_*`.
 
 **Example —** the studio's filter with one typo, `Accnt`:
 
@@ -1467,8 +1467,8 @@ declare function tmCheckBlobFile(policy: TmBlobKindPolicy, file: File): 'ok' | '
 - **Before upload**, `tm-value-editor` sets `accept` and the size cap, and crops `cover-square`
   images on the client. The server never re-crops, and it stays the authority on type.
 - **Variants.** A grid or a tile requests a thumbnail only when the row's `Variants` lists `thumb`
-  (§6.1); a details view requests the image itself (§12.2). URLs
-  come from `TmUrls.blob(kind, id, { variant, download })` (spec 0024 §9.4).
+  (§6.1); a details view requests the image itself (§12.2). URLs come from
+  `TmUrls.blob(kind, id, { variant, download })` (spec 0024 §9.4).
 
 ## 17. Testing
 
@@ -1540,10 +1540,10 @@ its Firefox and WebKit runs are nightly.
 9. **`queryex/discover` compiles exactly as the pipeline does** — so it reports every error `query`
    would, refusals included. Rejected: `Discover` alone (misses binding errors) and per-clause
    `Validate` (misses cross-clause checks). The `Permission` profile spares a second endpoint (§9).
-10. **A native `textarea` over a highlighted mirror, with native text drop** — IME, undo and screen
-    readers work for free. Rejected: `contenteditable` (caret and undo bugs), a code editor (budget
-    and RTL cost), and a custom drop, since pointer-based caret placement is unspecified for text
-    controls (§10).
+10. **A native `textarea` over a highlighted mirror, with dropped text placed at the browser's own
+    caret** — IME, undo and screen readers work for free. Rejected: `contenteditable` (caret and
+    undo bugs), a code editor (budget and RTL cost), and a caret computed from the pointer, which is
+    unspecified for text controls (§10).
 11. **One generic picker binding** — the same binding serves fields, cells and filters, with tweaks
     in `picker`. Rejected: a component per entity, or a picker configured per call site; both drift (§14).
 12. **Typing comes from the entity-name literal** — an explicit `tmEntity<AcmeCustomer>(…)` type

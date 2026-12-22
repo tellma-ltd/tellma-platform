@@ -478,8 +478,8 @@ drives.
   - an `order` or `f.` value on a column declared `queryable: false` (§2.1);
   - an `f.` value its control rejects (`tmFilterLeaf` returns null).
 
-  An unresolved key and a rejected value emit `tm.entity.column-dropped { source: 'url' }`, a
-  rejected `f.` value with `reason: 'invalid-value'`.
+  The last three emit `tm.entity.column-dropped { source: 'url' }`, the last two with
+  `reason: 'invalid-value'`.
 
 ### 4.2 Precedence when the page opens
 
@@ -960,7 +960,7 @@ filters and every applied column filter. Its edits are staged and apply together
   5. **Advanced,** a folded section holding the filter expression: `<tm-expression-editor
      clause="filter" [root]="entity" [rows]="3">` (spec 0029 §10), labelled "Filter expression",
      with no placeholder. It opens by itself when the query holds an expression, or when Edit filter
-     asks (§10.2). Mod+Enter applies, matched through `kbd` (spec 0029 §10.5). Absent in list mode
+     asks (§10.2). Mod+Enter applies, matched through `keys` (spec 0029 §10.5). Absent in list mode
      (§17).
 - **Footer.** "Clear all" (ghost) and "Apply" (primary). Clear all stages an empty filter
   expression, no column or custom filter, Active only on and, below `sm`, the first tab.
@@ -1458,18 +1458,17 @@ drill-through list, `/{t}/list/{segment}` (`list` mode). The table lists what di
 Six suites pin the design, and all of them run on every PR.
 
 - **Unit** (vitest): §4.2's vectors, `supersedes`, a `#d=`-only URL and values at their code default
-  included; two list-mode URLs
-  differing only by `d` keyed apart; the canonical URL (`cols` with expression columns, `view` by
-  width, drops, an explicit `order` on the default's column kept); history per change (§4.4); leaf
-  order and diagnostic mapping; the type-to-search predicate over key, modifier and target vectors,
-  per mode with a stacked overlay; stale results, the bar's `active` rule and the pending open;
-  §5.4's re-read rule (a scalar-display navigation order sends nothing, a text order on `en` + `ar`
-  one read, a result marked localized one read, a single-language tenant none, a dropped filter or a
-  re-granted column one); the view
-  halves (a toggle to the class default deletes its half, a desktop peek leaves the narrow half);
-  headers with and without the zone suffix, and export headers without it; tree pruning, inactive
-  context rows with `hasChildren` over them, and collapse through `replace`; page-size arithmetic; a
-  sort or filter dropped on a `queryable: false` column.
+  included; two list-mode URLs differing only by `d` keyed apart; the canonical URL (`cols` with
+  expression columns, `view` by width, drops, an explicit `order` on the default's column kept);
+  history per change (§4.4); leaf order and diagnostic mapping; the type-to-search predicate over
+  key, modifier and target vectors, per mode with a stacked overlay; stale results, the bar's
+  `active` rule and the pending open; §5.4's re-read rule (a scalar-display navigation order sends
+  nothing, a text order on `en` + `ar` one read, a result marked localized one read, a
+  single-language tenant none, a dropped filter or a re-granted column one); the view halves (a
+  toggle to the class default deletes its half, a desktop peek leaves the narrow half); headers with
+  and without the zone suffix, and export headers without it; tree pruning, inactive context rows
+  with `hasChildren` over them, and collapse through `replace`; page-size arithmetic; a sort or
+  filter dropped on a `queryable: false` column.
 - **Harness** (`TmSearchPageHarness`, a fake `TmApi`, a fake clock):
   - five keys 30 ms apart → two reads: the first key's read starts at once and is aborted, and the
     burst's read settles;
