@@ -53,8 +53,10 @@ that no golden or fixture changed.
 and the select plan's column key.
 
 **Tests.** Each side has a model whose first slot is numbered too, so no property has the group's
-name: `Excel/NumberedSlotsTests.cs`, and `tmNumberedSlots()` in `tm-entity.testing.util.ts`. These
-tests fail on the old code. The existing suites cannot, because the two names are equal there.
+name: `Excel/NumberedSlotsTests.cs`, and `tmNumberedSlots()` in `tm-entity.testing.util.ts`. Run
+against the old sources, 13 of the 16 server cases and all 4 client tests fail. The 3 server cases
+that pass there are ones the old code already got right. The existing suites cannot fail, because the
+two names are equal there.
 
 ### Where the design was wrong
 
@@ -105,8 +107,55 @@ tests fail on the old code. The existing suites cannot, because the two names ar
 - `ExportPlanner`'s requested reference key: the group's name resolves to the first slot.
 - The conflict rules in `tm-test-entities.ts`.
 
+### Tests that fail here under load, on the base code too
+
+The machine ran three other slots throughout, and the full `ng test core` never came out clean. No
+failing spec is one this change edits.
+
+- Four full runs failed 17, 27, 2 and 8 of 4,999 tests, almost all at a 4 s or 15 s limit. The last
+  two were on the final code.
+- In the third run 4,997 passed. The files of the other two, `tm-report-studio.spec.ts` and
+  `tm-user-details.spec.ts`, then passed by themselves, 106 of 106. So every test has passed on the
+  final code, but never all in one run. CI has to show that.
+- The 14 files that failed in the second run were run again by themselves, on this code and on
+  0ba9ad665: 11 failures here, 13 on the base. Ten of the 11 also fail on the base.
+- The eleventh is `tm-session-flows.spec.ts`, "answers with the drafts service once it exists". It
+  expects `busy: false`. Alone it passes on both trees, three times out of three. If the
+  `@tellma/core/drafts` import is slowed by 2.5 s, it fails on the base code with the same
+  `busy: true`. The likely source is the recents' preference write, which starts after a 2 s dwell.
+  The test is not changed here.
+
+### Local checks, on the final code
+
+| Check | Result |
+|---|---|
+| `dotnet build Tellma.slnx --no-incremental` | 0 warnings, 0 errors |
+| `dotnet format --verify-no-changes` | 0 of 4,061 files |
+| `Tellma.Core.Tests` | 7,593 passed, 2 skipped |
+| `Tellma.Core.Abstractions.Tests`, `Tellma.Core.Mcp.Tests` | 1,068 and 103 passed |
+| `lint`, `typecheck`, `typecheck:emitted`, `build`, `size:check`, `api:check` | pass |
+| `lint:test`, `ng test module-gl`, `ng test core-testing` | 619, 12 and 95 passed |
+| Acme client units | 42 passed |
+| Acme Release budget build | pass: initialJs 243.96, searchRoute 120.88, detailsRoute 92.71, corePrimaryFirstFrame 55.94; no file holds the recording |
+| `ng test core` | see above |
+
 ### Open risks
 
 - The client side of `rename.mjs`, and `regenerate.mjs`, have not run for real.
 - `LabelProvider` gives the group's own name a label with no language suffix once the names differ.
   Today it adds the first language's. `DisplayColumns` strips a suffix if there is one, so both work.
+
+### New estimate for stages 2 to 6
+
+Agent hours, as the design counts them: touched-area builds and tests included, reviews and CI not.
+Only the server rename is measured (about 25 minutes); the rest is judgement.
+
+| Stage | Design | Now | Why |
+|---|---|---|---|
+| 2 | 6 | 6.5 | The server rename is mechanical, but about 40 `nameof` sites and 2,650 swept lines are reviewed by hand, and the client side has not run |
+| 3 | 3.5 | 3.5 | Nothing learnt |
+| 4 | 2.5 | 2 | The select plan's key is done |
+| 5 | 1.5 | 1 | `ImportPaths`, `ExportPlanner` and the headers already tell the group from the slot |
+| 6 | 1.5 | 2 | Four vector files are maintained by hand |
+| Labels (`label1` to `label3`) | 1.5, not in the total | 1.5 | Approved since |
+| Total | 15, or 16.5 with labels | 16.5 | |
