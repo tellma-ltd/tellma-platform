@@ -16,7 +16,6 @@ import {
   signal,
   type Signal,
   type Type,
-  untracked,
 } from '@angular/core';
 import {
   form,
@@ -360,7 +359,7 @@ export class ɵTmActionDialog {
 
     // --- The generated form's changes are input that a reload would lose; a declared dialog says so with its guard ---
     if (this.data.component === null) {
-      this.#ref.unsaved = () => untracked(this.#form().dirty);
+      this.#ref.unsaved = this.#form().dirty;
     }
 
     // --- The dialog's overlay context (spec 0031 §16): the action, its rows and its last failure, above the page ---

@@ -3,13 +3,25 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { TmApiError, type TmApiErrorKind } from '@tellma/core';
+import type { TmApiError, TmApiErrorKind } from '@tellma/core';
 
 import { ɵtmSaveMayHaveCommitted } from './tm-save-outcome';
 
 // Which failures of a save leave open that it went through: a lost or
 // unreadable answer, a gateway's page and a 5xx whose code proves nothing;
 // and which prove that nothing committed.
+
+/**
+ * A save's failure, by what the verdict reads of it.
+ *
+ * @param kind - The error's kind.
+ * @param status - The answer's status, 0 for none.
+ * @param code - The problem's code.
+ * @returns The failure.
+ */
+function failure(kind: TmApiErrorKind, status: number, code: string): TmApiError {
+  return { kind, status, code } as TmApiError;
+}
 
 describe('ɵtmSaveMayHaveCommitted', () => {
   it.each<[TmApiErrorKind, number, string]>([
@@ -25,7 +37,7 @@ describe('ɵtmSaveMayHaveCommitted', () => {
     ['unavailable', 503, 'unavailable'],
     ['unavailable', 503, 'maintenance'],
   ])('is open after %s %i %s', (kind, status, code) => {
-    expect(ɵtmSaveMayHaveCommitted(new TmApiError({ kind, status, code }))).toBe(true);
+    expect(ɵtmSaveMayHaveCommitted(failure(kind, status, code))).toBe(true);
   });
 
   it.each<[TmApiErrorKind, number, string]>([
@@ -42,6 +54,6 @@ describe('ɵtmSaveMayHaveCommitted', () => {
     ['conflict', 409, 'concurrency-conflict'],
     ['client-outdated', 412, 'client-outdated'],
   ])('is ruled out by %s %i %s', (kind, status, code) => {
-    expect(ɵtmSaveMayHaveCommitted(new TmApiError({ kind, status, code }))).toBe(false);
+    expect(ɵtmSaveMayHaveCommitted(failure(kind, status, code))).toBe(false);
   });
 });
