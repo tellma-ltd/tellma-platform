@@ -325,7 +325,8 @@ exactly when the content itself is inert.
 
 ### Responses
 
-All six are fixed, in one commit. I saw each named test fail without its fix. R1-6 changes a test alone.
+All six are fixed, in one commit. I saw each named test fail without its fix, with the one
+exception R1-5 names. R1-6 changes a test alone, and I did not reproduce its red run.
 
 - **R1-1, fixed.** A logout answered 401 now waits for a newer cookie, as the expiry does, before it counts as signed
   out. A user who signs out of a session that had really ended sees the overlay for up to 5 s longer. Test: `fails a
@@ -347,16 +348,38 @@ All six are fixed, in one commit. I saw each named test fail without its fix. R1
   Up to 32 the whole close waits one 2 s bound, and up to 64 two, still inside the client's 5 s. Beyond 64, with every
   send stalling, a refused tab can still give up first. No tell faults, so one tenant's failure stops no other. Tests:
   `An_ended_session_s_tenants_are_told_side_by_side`, `An_ended_session_tells_no_more_tenants_at_once_than_its_limit_and_misses_none`,
-  and `A_send_that_fails_in_one_tenant_leaves_the_session_s_other_tenants_told`. The last also passes on the old loop,
-  which had this right; it fails when a failed send is let through.
+  and `A_send_that_fails_in_one_tenant_leaves_the_session_s_other_tenants_told`. The last guards what the old
+  loop had right already, so I saw it fail only with a failed send let through.
 - **R1-6, fixed** (PC-F332), in the test alone, as proposed: the logout is held until both other tabs have shown the
-  overlay, for 10 s at most. @@R16@@
+  overlay, for 10 s at most. Repeated 12 times in each language on one worker, it passed every time. A first
+  try with 10 repeats on two workers failed 10 of 20. Seven had passed the identity engine's limit of 5 sign-in codes
+  per user and hour. In the other three, two repeats could run at once as the same user on the same customer; one had a
+  save answered 409. I did not trace those three further, since none failed on one worker.
 
 **Sizes after the fixes.** No limit was raised. To make room, the flows share one cookie reader with the profile cookie
 (`tmReadCookie` in `tm-profile.ts`), and one cookie delete.
 
-@@SIZES@@
+| Budget (gzip KB) | Before | After | Limit |
+|---|---|---|---|
+| `tm-session-flows` chunk | 3.99 | 3.99 | 4 |
+| `@tellma/core/leader` | 4.10 | 4.10 | 4.1 |
+| `@tellma/core` | 57.82 | 57.84 | 58 |
+| initialJs | 243.82 | 243.85 | warns at 244 |
+| corePrimaryFirstFrame | 56.26 | 56.32 | 56.5 |
+| searchRoute | 121.79 | 121.79 | 122 |
+| detailsRoute | 93.96 | 93.95 | 94.5 |
 
 **Checks after the fixes.** `TELLMA_TEST_SQL` unset, the browser tests on a SQL Server container.
 
-@@CHECKS@@
+| Check | Result |
+|---|---|
+| `Tellma.Core.AspNetCore.Tests`, in full, the 28 tracker tests among them | 1,211 passed |
+| Format of the changed C# files; the E2E suite's format and typecheck | clean |
+| Client build, lint, typecheck, `typecheck:emitted`, `size:check`, `api:check` | clean; no golden changed |
+| `ng test core`, in full | 5,125 of 5,128. The three others, in the dashboards and the report studio, ran out of their 4 s waits beside the browser suite; alone their files pass (128 of 128) |
+| Acme Release publish, with its budgets | 0 errors, 0 warnings |
+| Acme E2E, en and ar: session-sign-out, session, multi-tab, hub-hang, hung-leader | 55 passed |
+| Acme E2E: the three-tab sign-out, repeated on one worker | 12 in en and 12 in ar passed, in three runs |
+
+**Not run again:** the integration classes, since only the tracker's loop changed on the server, and what the first list
+names.
