@@ -245,9 +245,17 @@ namespace Tellma.Core.Api
             }
             else if (!verdict.Valid)
             {
-                diagnostics.AddRange(verdict.Diagnostics.Select(diagnostic => QueryWireDiagnostics.ToWire(
-                    diagnostic with { Span = new QueryexSpan(diagnostic.Span.Start + leading, diagnostic.Span.Length) },
-                    map)));
+                foreach (QueryexDiagnostic diagnostic in verdict.Diagnostics)
+                {
+                    // A localized field is refused under the save's own code, at each place the text reads it.
+                    QueryDiagnostic located = QueryWireDiagnostics.ToWire(
+                        diagnostic with { Span = new QueryexSpan(diagnostic.Span.Start + leading, diagnostic.Span.Length) },
+                        map);
+                    diagnostics.Add(PermissionFilterRules.Localized(diagnostic, root) is Dictionary<string, object?> field
+                        ? located with { Code = AccessCodes.FilterLocalized, Arguments = field }
+                        : located);
+                }
+
                 if (diagnostics.Count == 0)
                 {
                     // Refused with no diagnostic to show, as the role save refuses it.

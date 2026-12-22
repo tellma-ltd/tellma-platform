@@ -246,11 +246,16 @@ namespace Tellma.Core.Tests.Access
             QueryexSchemaBuilder builder = new();
             _ = builder.Entity(Kind, "[fx].[Kinds]")
                 .Key("Id", QueryexType.QxNumeric, "Id")
-                .Property("Name", QueryexType.QxString, "Name", isNotNull: true);
+                .Property("Name", QueryexType.QxString, "Name", isNotNull: true)
+                .Property("Label1", QueryexType.QxString, "Label1", isNotNull: true)
+                .Localized("Label", "Label1");
             _ = builder.Entity(Widget, "[fx].[Widgets]")
                 .Key("Id", QueryexType.QxNumeric, "Id")
                 .Property("Name", QueryexType.QxString, "Name", isNotNull: true)
                 .Property("Amount", QueryexType.QxNumeric, "Amount", isNotNull: true)
+                .Property("Title1", QueryexType.QxString, "Title1", isNotNull: true)
+                .Property("Title2", QueryexType.QxString, "Title2")
+                .Localized("Title", "Title1", "Title2")
                 .Property("KindId", QueryexType.QxNumeric, "KindId", isNotNull: true)
                 .Navigation("Kind", Kind, "KindId");
             return builder.Build();

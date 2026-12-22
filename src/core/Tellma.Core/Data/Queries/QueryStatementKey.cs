@@ -107,6 +107,7 @@ namespace Tellma.Core.Data.Queries
                     FilterTree.AndNode conjunction => Children("and", conjunction.Children),
                     FilterTree.OrNode disjunction => Children("or", disjunction.Children),
                     FilterTree.ViaNode via => Add("via").Add(via.Navigation).Add(via.Inner),
+                    FilterTree.LanguageNeutralNode neutral => Add("neutral").Add(neutral.Inner),
                     FilterTree.ExistsNode exists => Add("exists").Add(exists.Entity).Add(exists.Navigation).Add(exists.Inner),
                     _ => throw new ArgumentException($"The filter node {tree.GetType().Name} is not one the key knows.", nameof(tree)),
                 };

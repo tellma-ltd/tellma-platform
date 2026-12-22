@@ -189,6 +189,26 @@ namespace Tellma.Core.Tests.Access
         }
 
         [Theory]
+        [InlineData("Title = 'x' or Title = 'y'", "Title", "Title1, Title2")]
+        [InlineData("Amount > 5 and not (startsWith(kind.label, 'x'))", "Kind.Label", "Kind.Label1")]
+        public async Task A_filter_that_follows_each_users_language_is_refused_once_per_field_with_the_slots_to_name(string filter, string field, string slots)
+        {
+            Permission permission = Permission(Widget, AccessActions.Read, filter);
+
+            ValidationError error = Assert.Single(await SaveErrorsAsync(Admin(), (Private(5, permission), null)));
+
+            Assert.Equal(("[0].Permissions[0].Filter", AccessCodes.FilterLocalized), (error.Path.ToString(), error.Code));
+            Assert.Equal([("field", field), ("slots", slots)], error.Arguments.Select(static argument => (argument.Key, (string?)argument.Value)));
+            Assert.Null(permission.FilterQueryexVersion);
+        }
+
+        [Fact]
+        public async Task A_filter_that_names_the_slots_is_accepted()
+        {
+            Assert.Empty(await SaveAsync(Admin(), (Private(5, Permission(Widget, AccessActions.Read, "Title1 = 'x' or Title2 = 'x' or Kind.Label1 = 'y'")), null)));
+        }
+
+        [Theory]
         [InlineData("")]
         [InlineData("   ")]
         [InlineData("Amount +")]

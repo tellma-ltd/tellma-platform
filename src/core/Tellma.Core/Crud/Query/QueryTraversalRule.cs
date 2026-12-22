@@ -6,6 +6,7 @@
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
 using Tellma.Core.Queryex;
@@ -225,10 +226,20 @@ namespace Tellma.Core.Crud.Query
         /// <returns>Whether the projection holds the segment.</returns>
         private bool Projects(EntityDescriptor entity, string segment, NavigationDescriptor? navigation)
         {
-            // A navigation in the projection is admitted by its own name or by its foreign key's.
             IReadOnlySet<string>? projection = surfaces.Facts(entity.Name)?.RelatedSelect;
-            return projection is not null
-                && (projection.Contains(segment) || (navigation is not null && projection.Contains(navigation.ForeignKey.Name)));
+            if (projection is null)
+            {
+                return false;
+            }
+
+            // --- A localized field reads any slot it has, by the reader: the projection must hold them all ---
+            if (navigation is null && SchemaLookup.Property(entity, segment) is { SlotColumns.Count: > 0 } localized)
+            {
+                return Enumerable.Range(1, localized.SlotColumns.Count).All(slot => projection.Contains(MultilingualSlots.NameOf(localized.Name, slot)));
+            }
+
+            // A navigation in the projection is admitted by its own name or by its foreign key's.
+            return projection.Contains(segment) || (navigation is not null && projection.Contains(navigation.ForeignKey.Name));
         }
 
         /// <summary>

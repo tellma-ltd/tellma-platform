@@ -232,7 +232,7 @@ namespace Tellma.Core.Abstractions.Tests.Access
         {
             UserAccess access = Set(Grant(Widget, "Read", "Amount > 10"));
 
-            FilterTree.LeafNode leaf = Assert.IsType<FilterTree.LeafNode>(Assert.Single(Assert.IsType<FilterTree.OrNode>(access.Decide(WidgetSecurable("Read"), [], null, Now).Filter).Children));
+            FilterTree.LeafNode leaf = Assert.IsType<FilterTree.LeafNode>(Assert.Single(Admitted(access.Decide(WidgetSecurable("Read"), [], null, Now).Filter).Children));
 
             Assert.Equal(access.Grants[0].FilterQueryexVersion, leaf.QueryexVersion);
         }
@@ -304,6 +304,27 @@ namespace Tellma.Core.Abstractions.Tests.Access
             Assert.Contains(decision.Grants, static grant => grant is RoleAccessGrant { IsPublic: true, RoleId: 20 });
         }
 
+        // --- The reader's language ---
+
+        [Fact]
+        public void A_criterion_that_follows_the_readers_language_never_compiles_while_the_callers_own_filter_may()
+        {
+            AccessDecision stored = Set(Grant(Widget, "Read", "Title = 'x'")).Decide(WidgetSecurable("Read"), [], null, Now);
+            AccessDecision bespoke = Set(Grant(Widget, "Read", "Title1 = 'x'")).Decide(WidgetSecurable("Read"), [Criterion("Read", "Title = 'x'")], null, Now);
+            AccessDecision slots = Set(Grant(Widget, "Read", "Title1 = 'x' or Title2 = 'x'")).Decide(WidgetSecurable("Read"), [], null, Now);
+
+            Assert.Equal(["QX3008"], Refusals(stored.Filter!));
+            Assert.Equal(["QX3008"], Refusals(bespoke.Filter!));
+            Assert.Equal([], Refusals(FilterTree.And([slots.Filter!, FilterTree.Leaf("Title != 'y'")])));
+
+            static IEnumerable<string> Refusals(FilterTree filter)
+            {
+                return new QueryexEngine().CompileQuery(
+                    new QuerySpec { Root = Schema.FindEntity(Widget)!, Select = "Id", Filter = filter },
+                    new QueryCompilationOptions { Schema = Schema, QueryexVersion = QueryexLanguage.Version }).Diagnostics.Select(static diagnostic => diagnostic.Code);
+            }
+        }
+
         // --- Bespoke criteria ---
 
         [Fact]
@@ -314,7 +335,7 @@ namespace Tellma.Core.Abstractions.Tests.Access
             AccessDecision decision = Set().Decide(WidgetSecurable("Read"), [self], null, Now);
 
             Assert.Equal(AccessOutcome.Filtered, decision.Outcome);
-            Assert.Same(self.Filter, Assert.Single(Assert.IsType<FilterTree.OrNode>(decision.Filter).Children));
+            Assert.Same(self.Filter, Assert.Single(Admitted(decision.Filter).Children));
             Assert.Equal([new BespokeAccessGrant(Widget, "Read", "OwnerId = me()", "self")], decision.Grants);
         }
 
@@ -341,14 +362,14 @@ namespace Tellma.Core.Abstractions.Tests.Access
 
             AccessDecision alone = Set().Decide(WidgetSecurable("read"), [save], null, Now);
             Assert.Equal(AccessOutcome.Filtered, alone.Outcome);
-            Assert.Same(save.Filter, Assert.Single(Assert.IsType<FilterTree.OrNode>(alone.Filter).Children));
+            Assert.Same(save.Filter, Assert.Single(Admitted(alone.Filter).Children));
             Assert.Equal([new BespokeAccessGrant(Widget, "Save", "Amount > 10", "bespoke")], alone.Grants);
 
             // --- It unions with every other grant that reads, stored or bespoke ---
             AccessDecision union = Set(Grant(Widget, "Read", "Name = 'a'")).Decide(WidgetSecurable("Read"), [Criterion("Read", "OwnerId = me()"), save], null, Now);
             Assert.Equal(
                 ["Name = 'a'", "OwnerId = me()", "Amount > 10"],
-                Assert.IsType<FilterTree.OrNode>(union.Filter).Children.Select(static child => Assert.IsType<FilterTree.LeafNode>(child).Text));
+                Admitted(union.Filter).Children.Select(static child => Assert.IsType<FilterTree.LeafNode>(child).Text));
         }
 
         [Fact]
@@ -358,7 +379,7 @@ namespace Tellma.Core.Abstractions.Tests.Access
 
             AccessDecision decision = Set().Decide(WidgetSecurable("Read"), owned, null, Now);
 
-            Assert.Same(owned[0].Filter, Assert.Single(Assert.IsType<FilterTree.OrNode>(decision.Filter).Children));
+            Assert.Same(owned[0].Filter, Assert.Single(Admitted(decision.Filter).Children));
             Assert.Equal(["Read", "Save", "Delete"], decision.Grants.Select(static grant => grant.Action));
         }
 
@@ -368,7 +389,7 @@ namespace Tellma.Core.Abstractions.Tests.Access
             AccessCriterion self = Criterion("Read", "OwnerId = me()");
 
             AccessDecision filtered = Set(Grant(Widget, "Read", "Amount > 10")).Decide(WidgetSecurable("Read"), [self], null, Now);
-            FilterTree.OrNode or = Assert.IsType<FilterTree.OrNode>(filtered.Filter);
+            FilterTree.OrNode or = Admitted(filtered.Filter);
             Assert.Equal("Amount > 10", Assert.IsType<FilterTree.LeafNode>(or.Children[0]).Text);
             Assert.Same(self.Filter, or.Children[1]);
             Assert.Equal(2, filtered.Grants.Count);

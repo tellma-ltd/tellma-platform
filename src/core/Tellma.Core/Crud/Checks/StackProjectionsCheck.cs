@@ -55,11 +55,11 @@ namespace Tellma.Core.Crud.Checks
                 }
 
                 string named = $"of the stack of {stack.Resource}";
-                validator.Value(stack.DefaultSelect, root, $"The default select {named}", directions: false);
-                validator.Value(string.Join(", ", stack.RelatedSelect), root, $"The related select {named}", directions: false);
+                validator.Value(stack.DefaultSelect, root, $"The default select {named}", directions: false, neutral: true);
+                validator.Value(string.Join(", ", stack.RelatedSelect), root, $"The related select {named}", directions: false, neutral: true);
                 if (stack.DefaultOrderBy is string orderBy)
                 {
-                    validator.Value(orderBy, root, $"The default ordering {named}", directions: true);
+                    validator.Value(orderBy, root, $"The default ordering {named}", directions: true, neutral: false);
                 }
 
                 CheckExpand(stack, metadata.Get(stack.EntityType), problems);
@@ -78,9 +78,9 @@ namespace Tellma.Core.Crud.Checks
                 }
 
                 string named = $"of the child query surface of {child.Resource}";
-                validator.Value(child.DefaultSelect, root, $"The default select {named}", directions: false);
-                validator.Value(string.Join(", ", child.RelatedSelect), root, $"The related select {named}", directions: false);
-                validator.Value(child.DefaultOrderBy, root, $"The default ordering {named}", directions: true);
+                validator.Value(child.DefaultSelect, root, $"The default select {named}", directions: false, neutral: true);
+                validator.Value(string.Join(", ", child.RelatedSelect), root, $"The related select {named}", directions: false, neutral: true);
+                validator.Value(child.DefaultOrderBy, root, $"The default ordering {named}", directions: true, neutral: false);
             }
 
             return Task.FromResult<IReadOnlyList<CompositionProblem>>(problems);
@@ -144,9 +144,10 @@ namespace Tellma.Core.Crud.Checks
             /// <param name="root">The entity its paths resolve from.</param>
             /// <param name="subject">What is validated, for the problem.</param>
             /// <param name="directions">Whether it is an ordering.</param>
-            public void Value(string text, EntityDescriptor root, string subject, bool directions)
+            /// <param name="neutral">Whether it has to read the same in every language, so it names slots rather than a localized field.</param>
+            public void Value(string text, EntityDescriptor root, string subject, bool directions, bool neutral)
             {
-                Validate(text, root, QueryexMode.Value, QueryexLanguage.Version, directions, subject);
+                Validate(text, root, QueryexMode.Value, QueryexLanguage.Version, directions, neutral, subject);
             }
 
             /// <summary>
@@ -162,7 +163,7 @@ namespace Tellma.Core.Crud.Checks
                 switch (tree)
                 {
                     case FilterTree.LeafNode leaf:
-                        Validate(leaf.Text, root, QueryexMode.Filter, leaf.QueryexVersion ?? QueryexLanguage.Version, directions: false, subject);
+                        Validate(leaf.Text, root, QueryexMode.Filter, leaf.QueryexVersion ?? QueryexLanguage.Version, directions: false, neutral: false, subject);
                         break;
                     case FilterTree.AndNode and:
                         foreach (FilterTree child in and.Children)
@@ -180,6 +181,9 @@ namespace Tellma.Core.Crud.Checks
                         break;
                     case FilterTree.NotNode not:
                         Filter(not.Operand, root, subject);
+                        break;
+                    case FilterTree.LanguageNeutralNode neutral:
+                        Filter(neutral.Inner, root, subject);
                         break;
                     case FilterTree.ViaNode via:
                         EntityDescriptor? at = root;
@@ -224,8 +228,9 @@ namespace Tellma.Core.Crud.Checks
             /// <param name="mode">The position it is validated for.</param>
             /// <param name="version">The Queryex version it is written in.</param>
             /// <param name="directions">Whether direction suffixes are accepted.</param>
+            /// <param name="neutral">Whether a localized field is refused.</param>
             /// <param name="subject">What is validated, for the problem.</param>
-            private void Validate(string text, EntityDescriptor root, QueryexMode mode, int version, bool directions, string subject)
+            private void Validate(string text, EntityDescriptor root, QueryexMode mode, int version, bool directions, bool neutral, string subject)
             {
                 QueryexResult<ValidatedExpression> result = engine.Validate(text, new ValidationOptions
                 {
@@ -234,6 +239,7 @@ namespace Tellma.Core.Crud.Checks
                     Mode = mode,
                     QueryexVersion = version,
                     Directions = directions,
+                    LanguageNeutral = neutral,
                 });
                 if (result.Succeeded)
                 {

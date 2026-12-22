@@ -762,7 +762,7 @@ namespace Tellma.Core.Sharing
                                 {
                                     Root = read.First.Map.Descriptor(pending.Group.Shape.Entity),
                                     Select = nameof(Entity<>.Id),
-                                    Filter = FilterTree.Leaf(pending.Filter, pending.Version),
+                                    Filter = FilterTree.LanguageNeutral(FilterTree.Leaf(pending.Filter, pending.Version)),
                                     Restrictions = [new KeySetRestriction(nameof(Entity<>.Id), table.Name)],
                                 },
                                 null,

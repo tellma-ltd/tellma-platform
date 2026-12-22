@@ -138,6 +138,7 @@ namespace Tellma.Core.Tests.Crud
                 FilterTree.AndNode and => $"and[{string.Join(", ", and.Children.Select(Tree))}]",
                 FilterTree.OrNode or => $"or[{string.Join(", ", or.Children.Select(Tree))}]",
                 FilterTree.NotNode not => $"not{Tree(not.Operand)}",
+                FilterTree.LanguageNeutralNode neutral => $"neutral{Tree(neutral.Inner)}",
                 FilterTree.ViaNode via => $"via {via.Navigation} {Tree(via.Inner)}",
                 FilterTree.ExistsNode exists => $"exists {exists.Entity}.{exists.Navigation} {Tree(exists.Inner)}",
                 _ => throw new InvalidOperationException("Unknown filter node."),

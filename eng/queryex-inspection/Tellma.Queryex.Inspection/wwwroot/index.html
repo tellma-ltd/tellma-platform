@@ -48,6 +48,7 @@
   <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="execute"> run it</label>
   <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="conjuncts"> conjuncts</label>
   <label style="display:flex;gap:6px;align-items:center">root <select id="root"></select></label>
+  <label style="display:flex;gap:6px;align-items:center">reader's slot <select id="contentSlot"><option>1</option><option>2</option><option>3</option></select></label>
   <span id="status"></span>
 </div>
 
@@ -101,7 +102,8 @@ async function inspect() {
     omitted: el('omitted').value,
     constants: el('constants').value,
     conjuncts: el('conjuncts').checked,
-    measure: el('measure').value
+    measure: el('measure').value,
+    contentSlot: Number(el('contentSlot').value)
   };
 
   el('status').textContent = 'compiling…';
@@ -161,7 +163,7 @@ async function start() {
   el('root').value = 'Invoice';
 
   for (const id of fields) { el(id).addEventListener('input', schedule); }
-  for (const id of ['aggregate', 'execute', 'conjuncts', 'root']) { el(id).addEventListener('change', inspect); }
+  for (const id of ['aggregate', 'execute', 'conjuncts', 'root', 'contentSlot']) { el(id).addEventListener('change', inspect); }
   await inspect();
 }
 

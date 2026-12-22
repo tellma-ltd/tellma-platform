@@ -248,6 +248,9 @@ namespace Tellma.Core.Tests.Crud.Query
                     case FilterTree.NotNode not:
                         List(text, "not", [not.Operand]);
                         break;
+                    case FilterTree.LanguageNeutralNode neutral:
+                        List(text, "neutral", [neutral.Inner]);
+                        break;
                     case FilterTree.ViaNode via:
                         List(text, "via " + via.Navigation, [via.Inner]);
                         break;

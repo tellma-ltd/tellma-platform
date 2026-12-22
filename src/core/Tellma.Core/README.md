@@ -2133,7 +2133,8 @@ and hands back the confirmed set the paths are decided from.
   save runs (the length, then the validation of a predicate over the root with a user and no
   parameters under the stored filter's ceilings) over the text trimmed as the save stores it, with
   every span moved back into the text as sent: `Permissions.FilterTooLong` at the part past the
-  maximum, else the engine's diagnostics at `filters[0]`, QX3007 kept. A stored filter is the
+  maximum, else the engine's diagnostics at `filters[0]`, QX3007 kept and a localized field, such as
+  `Name`, as the save's `Permissions.FilterLocalized`. A stored filter is the
   platform's text when a query runs, so every path is reachable.
 - **The answer.** Each parameter with its sites, its confirmed type, else the type its uses agree
   on (null when nothing constrains it or they conflict), its conflicting types, the path it is
@@ -2491,7 +2492,7 @@ classified by `PermissionClassifier`, in the drift table's order, the first fail
 | `UnknownAction` | names an action the resource does not register; with the resource `*`, an action no resource registers |
 | `FilterUnsupported` | carries a filter where none binds: the securable has no filter root, the resource is `*`, or the resource's securables that take a filter do not share one root (a filter on any action also reaches `Read`, so it must bind against the same entity there) |
 | `VersionUnsupported` | carries a filter without a Queryex version, or with one this engine does not compile |
-| `FilterInvalid` | carries a filter the engine does not validate against the tenant's schema, as a predicate over the root with a user, no parameters and the `QueryexProfiles.AccessLimits` |
+| `FilterInvalid` | carries a filter the engine does not validate against the tenant's schema, as a predicate over the root with a user, no parameters and the `QueryexProfiles.AccessLimits`, or one that reads a localized field, whose text follows the reader's language |
 
 A grant carries its pair as registered, its filter text and role name interned across sets, and its
 window; a public role's grant has none, and a membership that has ended by the build grants nothing.
@@ -2688,6 +2689,7 @@ built-in actions as well as saves.
 | `Permissions.FilterNotSupported` | a filter on `*` or on a securable without a filter root |
 | `Permissions.FilterTooLong` | a filter beyond `MaxFilterLength` (`maxLength`) |
 | `Permissions.FilterVersionUnsupported` | an unchanged filter whose stored stamp this engine does not compile (`version`, `minimum`) |
+| `Permissions.FilterLocalized` | a filter that reads a localized field, such as `Name`, in any tenant: what the role grants would follow each user's language (`field`, and `slots`, the numbered fields to name instead) |
 | `Permissions.FilterInvalid` | a blank filter, or one the engine does not validate against the tenant's current schema as a predicate over the root: one error per diagnostic, each with its `code` and arguments |
 | `Permissions.WildcardResourceOnPublicRole` | a permission on `*` of a public role |
 | `Roles.PublicRoleHasMembers` | a role saved as public that has members |

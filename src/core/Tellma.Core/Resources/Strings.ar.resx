@@ -1377,6 +1377,9 @@
   <data name="Permissions_FilterInvalid" xml:space="preserve">
     <value>عامل التصفية هذا غير صالح.</value>
   </data>
+  <data name="Permissions_FilterLocalized" xml:space="preserve">
+    <value>يتبع «{field}» لغة كل مستخدم، فيتغيّر معها ما تسمح به هذه الصلاحية. استخدم بدلاً منه: {slots}.</value>
+  </data>
   <data name="Permissions_FilterTooLong" xml:space="preserve">
     <value>أدخل {maxLength, plural, zero {# حرفًا} one {حرفًا واحدًا} two {حرفين} few {# أحرف} many {# حرفًا} other {# حرف}} على الأكثر.</value>
   </data>
@@ -2707,6 +2710,9 @@
   </data>
   <data name="Queryex_QX3007" xml:space="preserve">
     <value>معامل غير معرّف @{name}.</value>
+  </data>
+  <data name="Queryex_QX3008" xml:space="preserve">
+    <value>يتبع «{name}» لغة كل قارئ، فلا يمكن استخدامه هنا. استخدم أحد حقوله المرقّمة، مثل {name}1.</value>
   </data>
   <data name="Queryex_QX3100" xml:space="preserve">
     <value>يجب أن يكون هذا الوسيط للدالة {function} قيمة حرفية.</value>
