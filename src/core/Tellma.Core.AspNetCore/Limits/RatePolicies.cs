@@ -62,7 +62,7 @@ namespace Tellma.Core.AspNetCore.Limits
             : RateStage.InTenant;
 
         /// <summary>Whether it is a route's own policy rather than one the tenant groups stamp on every endpoint.</summary>
-        public bool IsRoutePolicy => Name is not (TellmaRatePolicies.User or TellmaRatePolicies.Tenant or RatePolicies.UserAcrossTenants);
+        public bool IsRoutePolicy => Name is not (TellmaRatePolicies.User or TellmaRatePolicies.Tenant or RatePolicies.UserAcrossTenants or RatePolicies.BlobsPerUser);
     }
 
     /// <summary>The policies one endpoint chains in one stage, in order, and whether its report lane follows the priority.</summary>
@@ -89,6 +89,15 @@ namespace Tellma.Core.AspNetCore.Limits
         /// <summary>The implied cap across tenants, ahead of the tenant so a refusal there asks nothing of one and creates no per-tenant partition.</summary>
         public static readonly RatePolicyDefinition AcrossTenants = new(UserAcrossTenants, 9, RatePartitionKind.Subject, HasLanes: false, ReplacesUserAndTenant: false);
 
+        /// <summary>
+        ///     The name of the implied cap on one user's blob reads in a tenant, which runs wherever
+        ///     <see cref="TellmaRatePolicies.Blobs" /> does and which no endpoint names.
+        /// </summary>
+        public const string BlobsPerUser = "tellma-blobs-user";
+
+        /// <summary>The implied cap on a user's blob reads, ahead of the tenant's so a read waiting its user's turn holds no place of the tenant's.</summary>
+        public static readonly RatePolicyDefinition UsersBlobs = new(BlobsPerUser, 3, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: true);
+
         /// <summary>Every policy, by name.</summary>
         public static readonly IReadOnlyDictionary<string, RatePolicyDefinition> All = new RatePolicyDefinition[]
         {
@@ -97,24 +106,25 @@ namespace Tellma.Core.AspNetCore.Limits
             new(TellmaRatePolicies.Login, 0, RatePartitionKind.ClientAddress, HasLanes: false, ReplacesUserAndTenant: true),
             new(TellmaRatePolicies.Telemetry, 1, RatePartitionKind.Subject, HasLanes: false, ReplacesUserAndTenant: true),
             new(TellmaRatePolicies.Mcp, 2, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: true),
-            new(TellmaRatePolicies.Blobs, 3, RatePartitionKind.Tenant, HasLanes: false, ReplacesUserAndTenant: true),
-            new(TellmaRatePolicies.Export, 4, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: false),
-            new(TellmaRatePolicies.Import, 5, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: false),
-            new(TellmaRatePolicies.Reports, 6, RatePartitionKind.TenantSubject, HasLanes: true, ReplacesUserAndTenant: false),
-            new(TellmaRatePolicies.TestNotifications, 7, RatePartitionKind.Subject, HasLanes: false, ReplacesUserAndTenant: false),
+            new(TellmaRatePolicies.Blobs, 4, RatePartitionKind.Tenant, HasLanes: false, ReplacesUserAndTenant: true),
+            new(TellmaRatePolicies.Export, 5, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: false),
+            new(TellmaRatePolicies.Import, 6, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: false),
+            new(TellmaRatePolicies.Reports, 7, RatePartitionKind.TenantSubject, HasLanes: true, ReplacesUserAndTenant: false),
+            new(TellmaRatePolicies.TestNotifications, 8, RatePartitionKind.Subject, HasLanes: false, ReplacesUserAndTenant: false),
 
             // --- Then the user's rate and the tenant's concurrency, the last permit taken ---
             new(TellmaRatePolicies.User, 10, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: false),
             new(TellmaRatePolicies.Tenant, 11, RatePartitionKind.Tenant, HasLanes: false, ReplacesUserAndTenant: false),
         }.ToDictionary(static policy => policy.Name, StringComparer.Ordinal);
 
-        /// <summary>Every policy the limiter runs: those an endpoint names, and the implied cap across tenants.</summary>
-        public static IEnumerable<RatePolicyDefinition> Running => All.Values.Append(AcrossTenants);
+        /// <summary>Every policy the limiter runs: those an endpoint names, and the two implied caps.</summary>
+        public static IEnumerable<RatePolicyDefinition> Running => [.. All.Values, AcrossTenants, UsersBlobs];
 
         /// <summary>
         ///     The chain an endpoint's metadata selects in one stage: each policy it names once, the
-        ///     per-user and per-tenant ones dropped under a route policy that replaces them, the cap
-        ///     across tenants added on every tenant endpoint, in chain order.
+        ///     per-user and per-tenant ones dropped under a route policy that replaces them, the user's
+        ///     own cap added under the blobs' policy and the cap across tenants on every tenant
+        ///     endpoint, in chain order.
         /// </summary>
         /// <param name="metadata">The endpoint's metadata.</param>
         /// <param name="stage">The stage.</param>
@@ -140,6 +150,12 @@ namespace Tellma.Core.AspNetCore.Limits
             {
                 _ = policies.Remove(TellmaRatePolicies.User);
                 _ = policies.Remove(TellmaRatePolicies.Tenant);
+            }
+
+            // --- The blobs' policy brings the caller's own allowance of the tenant's reads ---
+            if (policies.ContainsKey(TellmaRatePolicies.Blobs))
+            {
+                policies[BlobsPerUser] = UsersBlobs;
             }
 
             // --- Every endpoint of a tenant brings the account's cap across tenants, whatever it names ---

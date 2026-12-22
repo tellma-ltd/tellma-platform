@@ -72,6 +72,18 @@ namespace Tellma.Core.AspNetCore.Hosting
         /// <summary>The imports one user runs at once in one tenant, on each instance; 1 by default.</summary>
         public int ConcurrentImportsPerUser { get; set; } = 1;
 
+        /// <summary>
+        ///     The blob reads one user runs at once in one tenant, on each instance; 8 by default, and
+        ///     at most the tenant's own, so that no one user can hold them all.
+        /// </summary>
+        public int ConcurrentBlobReadsPerUser { get; set; } = 8;
+
+        /// <summary>
+        ///     The blob reads of one user in one tenant that wait for a running one of theirs to finish,
+        ///     holding none of the tenant's; 256 by default, more than a page of thumbnails asks for.
+        /// </summary>
+        public int BlobReadQueuePerUser { get; set; } = 256;
+
         /// <summary>The blob reads one tenant runs at once on each instance; 32 by default.</summary>
         public int ConcurrentBlobReadsPerTenant { get; set; } = 32;
 
@@ -198,6 +210,14 @@ namespace Tellma.Core.AspNetCore.Hosting
                     [nameof(LongRequestTimeout)]);
             }
 
+            // --- One user's blob reads within their tenant's: above them, the user's own cap would cap nothing ---
+            if (ConcurrentBlobReadsPerUser > ConcurrentBlobReadsPerTenant)
+            {
+                yield return new ValidationResult(
+                    $"{SectionPath}:{nameof(ConcurrentBlobReadsPerUser)} is {ConcurrentBlobReadsPerUser}; it must be at most {nameof(ConcurrentBlobReadsPerTenant)}, {ConcurrentBlobReadsPerTenant}.",
+                    [nameof(ConcurrentBlobReadsPerUser)]);
+            }
+
             // --- The problem type base: an absolute URI every code is appended to ---
             if (string.IsNullOrWhiteSpace(ProblemTypeBase) || !ProblemTypeBase.EndsWith('/')
                 || !Uri.TryCreate(ProblemTypeBase, UriKind.Absolute, out _))
@@ -221,6 +241,7 @@ namespace Tellma.Core.AspNetCore.Hosting
                 (nameof(LoginRequestsPerMinutePerIp), LoginRequestsPerMinutePerIp),
                 (nameof(ConcurrentExportsPerUser), ConcurrentExportsPerUser),
                 (nameof(ConcurrentImportsPerUser), ConcurrentImportsPerUser),
+                (nameof(ConcurrentBlobReadsPerUser), ConcurrentBlobReadsPerUser),
                 (nameof(ConcurrentBlobReadsPerTenant), ConcurrentBlobReadsPerTenant),
                 (nameof(ConcurrentReportsPerUser), ConcurrentReportsPerUser),
                 (nameof(ConcurrentBatchReportsPerUser), ConcurrentBatchReportsPerUser),
@@ -235,6 +256,7 @@ namespace Tellma.Core.AspNetCore.Hosting
         {
             return
             [
+                (nameof(BlobReadQueuePerUser), BlobReadQueuePerUser),
                 (nameof(BlobReadQueuePerTenant), BlobReadQueuePerTenant),
                 (nameof(ReportQueuePerUser), ReportQueuePerUser),
                 (nameof(BatchReportQueuePerUser), BatchReportQueuePerUser),

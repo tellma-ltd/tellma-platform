@@ -189,6 +189,7 @@ namespace Tellma.Core.AspNetCore.Limits
                     Window = TestNotificationsWindow,
                     QueueLimit = 0,
                 }),
+                RatePolicies.BlobsPerUser => Concurrency(partition, api.ConcurrentBlobReadsPerUser, api.BlobReadQueuePerUser),
                 TellmaRatePolicies.Blobs => Concurrency(partition, api.ConcurrentBlobReadsPerTenant, api.BlobReadQueuePerTenant),
                 TellmaRatePolicies.Mcp => Sliding(partition, mcp.ToolCallsPerMinutePerUser),
                 _ => throw new InvalidOperationException($"The rate policy '{policy}' has no limits."),

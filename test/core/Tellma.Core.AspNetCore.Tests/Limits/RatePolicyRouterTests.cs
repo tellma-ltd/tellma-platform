@@ -194,7 +194,7 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
 
             Assert.Equal(
                 [policy],
-                Names(metadata, RateStage.BeforeTenant).Concat(Names(metadata, RateStage.InTenant)).Where(static name => name != RatePolicies.UserAcrossTenants));
+                Names(metadata, RateStage.BeforeTenant).Concat(Names(metadata, RateStage.InTenant)).Where(static name => name is not (RatePolicies.UserAcrossTenants or RatePolicies.BlobsPerUser)));
         }
 
         [Fact]
@@ -381,6 +381,84 @@ namespace Tellma.Core.AspNetCore.Tests.Limits
             Assert.True(tile.IsAcquired);
             Assert.Equal("interactive", Assert.IsType<RefusedLease>(secondLook).Lane);
             Assert.Equal("batch", Assert.IsType<RefusedLease>(secondTile).Lane);
+        }
+
+        [Fact]
+        public void A_blob_read_takes_its_callers_own_permit_and_then_the_tenants()
+        {
+            Assert.Equal([RatePolicies.BlobsPerUser, TellmaRatePolicies.Blobs], Names(Metadata(TellmaRatePolicies.User, TellmaRatePolicies.Tenant, TellmaRatePolicies.Blobs), RateStage.InTenant));
+            Assert.DoesNotContain(RatePolicies.BlobsPerUser, RatePolicies.All.Keys);
+        }
+
+        [Fact]
+        public async Task A_blob_read_waiting_its_callers_turn_holds_no_place_of_the_tenants()
+        {
+            using RatePolicyRouter router = Router(static api =>
+            {
+                api.ConcurrentBlobReadsPerUser = 1;
+                api.BlobReadQueuePerUser = 1;
+                api.ConcurrentBlobReadsPerTenant = 2;
+                api.BlobReadQueuePerTenant = 0;
+            });
+            RateLimitLease reading = await AcquireAsync(router, Context(TellmaRatePolicies.Blobs));
+            Task<RateLimitLease> waiting = AcquireAsync(router, Context(TellmaRatePolicies.Blobs));
+
+            // --- One user at their cap: a third read of theirs is refused by their own queue ---
+            using RateLimitLease refused = await AcquireAsync(router, Context(TellmaRatePolicies.Blobs));
+            Assert.False(waiting.IsCompleted);
+            Assert.Equal(RatePolicies.BlobsPerUser, Assert.IsType<RefusedLease>(refused).Policy);
+
+            // --- The tenant's other permit is free for another user, and then the tenant is full ---
+            using RateLimitLease other = await AcquireAsync(router, ContextOf("1", "sub-2", TellmaRatePolicies.Blobs));
+            using RateLimitLease full = await AcquireAsync(router, ContextOf("1", "sub-3", TellmaRatePolicies.Blobs));
+            Assert.True(other.IsAcquired);
+            Assert.Equal(TellmaRatePolicies.Blobs, Assert.IsType<RefusedLease>(full).Policy);
+
+            // --- The finished read frees both of its permits, which the waiting one takes ---
+            reading.Dispose();
+            using RateLimitLease admitted = await waiting;
+            Assert.True(admitted.IsAcquired);
+        }
+
+        [Fact]
+        public async Task A_blob_read_cancelled_in_the_tenants_queue_gives_back_its_callers_permit_and_its_place()
+        {
+            using RatePolicyRouter router = Router(static api =>
+            {
+                api.ConcurrentBlobReadsPerUser = 1;
+                api.BlobReadQueuePerUser = 0;
+                api.ConcurrentBlobReadsPerTenant = 1;
+                api.BlobReadQueuePerTenant = 1;
+            });
+            RateLimitLease reading = await AcquireAsync(router, ContextOf("1", "sub-2", TellmaRatePolicies.Blobs));
+            using CancellationTokenSource client = new();
+            Task<RateLimitLease> left = router.AcquireInTenantAsync(Context(TellmaRatePolicies.Blobs), client.Token).AsTask();
+            Assert.False(left.IsCompleted);
+
+            await client.CancelAsync();
+            _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => left);
+
+            // --- The same user waits again, in the one place the cancelled read left ---
+            Task<RateLimitLease> again = AcquireAsync(router, Context(TellmaRatePolicies.Blobs));
+            Assert.False(again.IsCompleted);
+            reading.Dispose();
+            using RateLimitLease admitted = await again;
+            Assert.True(admitted.IsAcquired);
+        }
+
+        [Fact]
+        public void A_users_blob_reads_above_the_tenants_or_a_negative_queue_are_refused_by_the_options()
+        {
+            ApiOptions above = new() { ConcurrentBlobReadsPerUser = 5, ConcurrentBlobReadsPerTenant = 4 };
+            ApiOptions none = new() { ConcurrentBlobReadsPerUser = 0 };
+            ApiOptions negative = new() { BlobReadQueuePerUser = -1 };
+
+            Assert.Equal(
+                "Tellma:Api:ConcurrentBlobReadsPerUser is 5; it must be at most ConcurrentBlobReadsPerTenant, 4.",
+                Assert.Single(above.Validate(new ValidationContext(above))).ErrorMessage);
+            Assert.Contains("Tellma:Api:ConcurrentBlobReadsPerUser", Assert.Single(none.Validate(new ValidationContext(none))).ErrorMessage, StringComparison.Ordinal);
+            Assert.Contains("Tellma:Api:BlobReadQueuePerUser", Assert.Single(negative.Validate(new ValidationContext(negative))).ErrorMessage, StringComparison.Ordinal);
+            Assert.Empty(new ApiOptions { ConcurrentBlobReadsPerUser = 32, BlobReadQueuePerUser = 0 }.Validate(new ValidationContext(new ApiOptions())));
         }
 
         [Fact]
