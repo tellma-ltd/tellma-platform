@@ -1159,3 +1159,35 @@ All six are fixed, in one commit after the merge of PC-FB48.
   background export and the agent tools'. S3-1's two import tests fail with its rule removed.
 - **`formatVersion`.** Searched the code, the READMEs and the examples: none of mine shows 1 for a report. What is left is the versions of other documents,
   and tests that expect 1 to be refused.
+
+## Stage 6: implementer notes
+
+Commits: `edb69097b` (review 1 of stages 3 to 5), `5e5fd3936`, `a59b744a1` (merge of PC-F326) and the one that holds these notes.
+
+- **Sweep.** Run again after the merge: nothing unreviewed, nothing to change.
+- **Browser flows**, on a SQL Server container, in English and in Arabic, over the production build of the app. Two things came out of them:
+  - *The language switch over customers ordered by name.* The flow, written in this stage, expected the answer to be marked `localized`. The app orders by the
+    active slot, `coalesce(Name2, Name1)`, so it is the request that changes. The product was right and the flow wrong; it now checks the order sent and the
+    one read. No browser flow makes the server mark a search page `localized`: `ReaderLanguageTests` covers that answer over HTTP and the host's own
+    specs cover the read that follows.
+  - *The centers tree* timed out in 4 of 8 runs, always on the first wait of a cold load. The watch shows the route's chunks still unanswered behind the
+    service worker's install, and one failure's page shows the tree moments later. The flow waited 5 s with nothing else; it now uses `settleSearch`, as the other
+    search flows do, and checks the same things. Not compared with the base code.
+- **READMEs.** The client's says which pages a switch reads again, Abstractions' what a row page's flag means, and the two integration suites' what they now cover.
+
+### Local checks
+
+| Check | Result |
+|---|---|
+| Solution build, format proof (at `edb69097b`; no C# changed since) | 0 errors; 0 of 4,115 files |
+| Core.Tests: Excel, Reports, Crud, Access, Sharing, Data | 3,242, 0 failed, 1 skipped |
+| Queryex.Tests, Abstractions.Tests | 1,794 and 1,086, 0 failed |
+| Core.IntegrationTests: Crud, Excel, Reports, Sharing (container) | 471, 39 skipped; the two nightly report budgets missed them beside other work (2,223 ms of 2,000; 602 MB of 512) and pass alone |
+| Mcp.IntegrationTests; AspNetCore: reader language and reports (container) | 36, 2 skipped; 8; 0 failed |
+| Client: touched specs after the merge | 180 passed |
+| Client build, sizes (again after the merge); API, lint (before it) | pass |
+| Acme production build, after the merge | initialJs 243.72 (warns at 244), searchRoute 121.76 of 122, detailsRoute 93.97 of 94.5 |
+| Browser, run 1: search page, details save and reload, report journeys, import confirmation, search transfer, centers, language switch | 61 passed, 1 skipped, 4 failed: the two flows above, in each language |
+| Browser, run 2: centers and the language switch, three times each | language switch 36 of 36; centers 16 of 18, before its wait was changed |
+| Browser, run 3, after the merge: centers, type to search, tenant languages, dashboard journeys, entity access and picker, home transfer, report keyboard, cold deep link, role editor and roles, path picker, chart and pivot | 88 passed |
+| Not run here: the accessibility flows and the rest of the browser suite | left to CI |
