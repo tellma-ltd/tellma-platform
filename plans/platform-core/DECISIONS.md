@@ -425,6 +425,15 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
   the sensitive rule of the save over MCP. `OnUncommitted` is silent when the outcome is unknown. An unguarded `Visible` load warns once.
 - **D-444 broken once, without effect:** the PC-FB49 agent ran a read-only `git stash list` inside a longer command and reported it itself. Nothing
   was created, changed or dropped.
+- **PC-ML01 and PC-FB49 have landed** (cbf118c5, 32323006). One batch starts before the reset after all, since two agents fewer leave room under
+  98%: PC-FB54 holds PC-F327, PC-F323 and PC-F324 only. #140, #141 and #129 move to a batch of their own, PC-FB56. A nightly on 32323006 was
+  started at 08:55, to see the naming switch through the wide suites early; the last one still follows the last landing.
+- **platform-core's CI on cbf118c5** (51112243698) is red by one flaky test, #110's fault: Edit on My settings' Profile did nothing. The same code
+  was green on its branch. Not re-run; the head has moved to 32323006, whose CI runs. It is the CI sighting #110 waited for, so it becomes
+  PC-F328 in PC-FB52.
+- **Nightly 51115058570 on 32323006** (naming switch and PC-FB49 in): 11 of 13 green, .NET, Windows and Acme on all browsers among them. The two red jobs,
+  client-e2e and acme-e2e-quarantine, ran no test: the browser installer again (#147), now three jobs in two days. Fixed as PC-F329 by the
+  orchestrator, since it is a script of a few lines. Their suites get their run from the last nightly.
 - **Usage** is at 94% at 01:21 and resets at 12:00 local. At about 1.15 points an hour the plan could run out before the reset, so
   no new batch starts until then unless the rate falls. Order: PC-HT03, then PC-ML01, then finishing PC-FB47 and PC-FB48.
 
