@@ -237,6 +237,33 @@ namespace Tellma.Core.Abstractions.Tests.Validation
         }
 
         [Fact]
+        public void An_action_that_ended_without_committing_tells_what_registered_once_though_no_flow_awaits_it()
+        {
+            ActionContext<Widget, int> action = Action();
+            InvalidOperationException failure = new("A round refused the action.");
+            List<Exception> told = [];
+            action.OnUncommitted(told.Add);
+
+            Assert.True(action.FaultPersisted(failure));
+            Assert.False(action.FaultPersisted(new InvalidOperationException("A second failure.")));
+
+            Assert.Same(failure, Assert.Single(told));
+        }
+
+        [Fact]
+        public void A_committed_action_never_tells_that_it_ended_uncommitted()
+        {
+            ActionContext<Widget, int> action = Action();
+            List<Exception> told = [];
+            action.OnUncommitted(told.Add);
+
+            Assert.True(action.CompletePersisted());
+            Assert.False(action.FaultPersisted(new InvalidOperationException("The read-back failed.")));
+
+            Assert.Empty(told);
+        }
+
+        [Fact]
         public void A_failure_no_method_awaited_raises_no_unobserved_task_exception()
         {
             InvalidOperationException failure = new("The persist failed, and the method never awaited it.");

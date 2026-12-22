@@ -101,6 +101,20 @@ namespace Tellma.Core.Users
 
             // --- Phase 3 (round trip 2): the write-back of what was answered, its tag bumps riding the epilogue ---
             UserInvitationOutcome[] outcomes = [.. answered.Select((result, index) => Outcome(targets[index].Id, result, existingOnly))];
+            if (outcomes.Length > 0)
+            {
+                // Every round trip from here verifies the caller again (spec 0014 §7.3 and §7.4), so one
+                // deactivated while the identity server answered records nothing, though the messages may
+                // be sent: only the log can tell.
+                context.OnUncommitted(failure =>
+                {
+                    if (failure is TenantNotFoundException)
+                    {
+                        UsersLog.UsersInviteNotRecorded(_dependencies.Logger, outcomes.Length);
+                    }
+                });
+            }
+
             BatchResult<RawResult>? written = outcomes.Length > 0 ? ComposeWriteBack(context.Batch, outcomes) : null;
 
             // --- The notices and the welcome emails of the users the invite added, committed with the write-back ---

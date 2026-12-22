@@ -14,6 +14,7 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Identity;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.TableTypes;
+using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Data.Batches;
 using Tellma.Core.Tests.Data.Batches;
@@ -320,6 +321,23 @@ namespace Tellma.Core.Tests.Users
             Assert.Same(ended, await Assert.ThrowsAsync<TimeoutException>(() => running));
             Assert.Empty(_kit.Memberships.Recorded);
             Assert.Empty(_kit.Invites.GetMeasurementSnapshot());
+            Assert.DoesNotContain(_kit.Logs.Entries, static entry => entry.EventId.Name == "UsersInviteNotRecorded");
+        }
+
+        [Fact]
+        public async Task An_invite_refused_its_write_back_because_the_caller_was_deactivated_warns_with_the_users_answered()
+        {
+            (IDataBatch batch, _) = RecordingBatchProxy.Create();
+            ActionContext<User, int> context = UsersKit.Action(batch, sandbox: false, [3, 4], UsersKit.Individual(3, "Ada"), UsersKit.Individual(4, "Bob"));
+            TenantNotFoundException stranger = new(UsersKit.TenantId);
+
+            Task<IReadOnlyList<InviteResult>> running = _kit.Service.RunInviteAsync(context);
+            Assert.True(context.FaultPersisted(stranger));
+
+            Assert.Same(stranger, await Assert.ThrowsAsync<TenantNotFoundException>(() => running));
+            CapturedLogEntry warning = Assert.Single(_kit.Logs.Entries, static entry => entry.EventId.Name == "UsersInviteNotRecorded");
+            Assert.Equal(LogLevel.Warning, warning.Level);
+            Assert.Contains("2 user(s)", warning.Message, StringComparison.Ordinal);
         }
 
         [Fact]

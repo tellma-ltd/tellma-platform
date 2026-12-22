@@ -335,21 +335,30 @@ namespace Tellma.Core.IntegrationTests.Users
         }
 
         [Fact]
-        public async Task A_caller_deactivated_while_the_identity_server_answers_is_refused_the_write_back()
+        public async Task A_caller_deactivated_while_the_identity_server_answers_is_refused_the_write_back_and_the_log_tells_how_many_were_answered()
         {
             (int caller, string admin) = await fixture.SeedAdministratorAsync("Ann");
             int ada = await SeedNewAsync("Ada");
+            int bob = await SeedNewAsync("Bob");
+            StateCapturingLoggerProvider logs = new();
+            await using ServiceProvider instance = fixture.CreateInstance(configure: services => Scripted(services.AddSingleton<ILoggerProvider>(logs)));
             _identity.OnInvite = async (invitations, _) =>
             {
                 await fixture.ExecuteAsync(ConnectDatabase.TenantA, Invariant($"UPDATE [core].[Users] SET [IsActive] = 0 WHERE [Id] = {caller};"));
-                return [new IdentityInvitationResult(invitations[0].Email, ScriptedIdentityClient.SubjectOf(invitations[0].Email), InviteStatus.Invited, null)];
+                return [.. invitations.Select(static invitation => new IdentityInvitationResult(invitation.Email, ScriptedIdentityClient.SubjectOf(invitation.Email), InviteStatus.Invited, null))];
             };
 
             // The rounds before the call verified the caller; the write-back verifies them again.
-            _ = await Assert.ThrowsAsync<TenantNotFoundException>(() => InviteAsync(admin, ada));
+            _ = await Assert.ThrowsAsync<TenantNotFoundException>(() => InviteAsRequestAsync(admin, instance, Token, ada, bob));
 
             Assert.Null((await RowAsync(ada)).Subject);
+            Assert.Null((await RowAsync(bob)).Subject);
             Assert.Empty(_memberships.Records());
+
+            // --- Both may have been sent an invitation that no row records, so support is told ---
+            CapturedLogEntry warning = Assert.Single(logs.Entries, static entry => entry.EventId.Name == "UsersInviteNotRecorded");
+            Assert.Equal(LogLevel.Warning, warning.Level);
+            Assert.Contains("2 user(s)", warning.Message, StringComparison.Ordinal);
         }
 
         [Fact]

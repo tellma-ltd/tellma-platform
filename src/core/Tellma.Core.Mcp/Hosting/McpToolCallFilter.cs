@@ -19,6 +19,7 @@ using Tellma.Core.AspNetCore.Limits;
 using Tellma.Core.AspNetCore.Observability;
 using Tellma.Core.AspNetCore.Problems;
 using Tellma.Core.Crud.Actions;
+using Tellma.Core.Data;
 using Tellma.Core.Mcp.Observability;
 using Tellma.Core.Mcp.Tools;
 
@@ -146,16 +147,23 @@ namespace Tellma.Core.Mcp.Hosting
         /// <summary>
         ///     What a caller is told in place of a call's answer: the answer itself, once their
         ///     membership is confirmed, and otherwise that they are no member or that it could not be
-        ///     confirmed.
+        ///     confirmed. The answer of a write that committed, or may have, always stands.
         /// </summary>
         /// <param name="access">The request's front door.</param>
         /// <param name="answer">The refusal or the form the call ended with.</param>
         /// <param name="cancellationToken">Cancels the round trip.</param>
         /// <returns>The answer, or what stands in its place.</returns>
-        private static async Task<Exception> ConfirmedAsync(McpRequestAccess access, Exception answer, CancellationToken cancellationToken)
+        internal static async Task<Exception> ConfirmedAsync(McpRequestAccess access, Exception answer, CancellationToken cancellationToken)
         {
-            // A write that committed is told so whatever a check would find: its batch verified the caller.
-            if (answer is TenantNotFoundException or CommittedResultLostException or PartialFailureException)
+            ArgumentNullException.ThrowIfNull(access);
+            ArgumentNullException.ThrowIfNull(answer);
+
+            // A write that committed is told so whatever a check would find: its batch verified the
+            // caller. So is one whose commit nothing could tell: answered as a missing tenant, it would
+            // read as refused, and nobody would look at the record. Only a write a tool has sent fails
+            // so, and it was sent for a caller the door had admitted, so a stranger learns nothing.
+            if (answer is TenantNotFoundException or CommittedResultLostException or PartialFailureException
+                || DataAccessTranslation.MayHaveCommitted(answer))
             {
                 return answer;
             }

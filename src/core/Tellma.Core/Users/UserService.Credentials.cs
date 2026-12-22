@@ -143,7 +143,7 @@ namespace Tellma.Core.Users
         /// <returns>A task that completes when the client was settled or the failure logged.</returns>
         private async Task SettleNewClientAsync(Exception failure, int userId, string? previous, string clientId, int tenantId)
         {
-            bool? linked = CommitUnknown(failure) ? await LinkedAsync(userId, clientId).ConfigureAwait(false) : false;
+            bool? linked = DataAccessTranslation.MayHaveCommitted(failure) ? await LinkedAsync(userId, clientId).ConfigureAwait(false) : false;
             switch (linked)
             {
                 case true:
@@ -197,26 +197,6 @@ namespace Tellma.Core.Users
             {
                 await DeleteServiceAccountQuietlyAsync(previous, userId).ConfigureAwait(false);
             }
-        }
-
-        /// <summary>
-        ///     Whether a persist failure leaves its commit unknown: a round trip that may have committed
-        ///     with nothing to tell, anywhere in the failure's chain of causes.
-        /// </summary>
-        /// <param name="failure">The persist's failure.</param>
-        /// <returns>True when the persist may have committed.</returns>
-        internal static bool CommitUnknown(Exception failure)
-        {
-            ArgumentNullException.ThrowIfNull(failure);
-            for (Exception? cause = failure; cause is not null; cause = cause.InnerException)
-            {
-                if (cause is DataAccessAmbiguousException { Verdict: not CommitVerdict.NotCommitted })
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
     }
 }

@@ -293,6 +293,9 @@ namespace Tellma.Core.Abstractions.Validation
         /// <summary>The source the pipeline completes or faults the waits of <see cref="PersistAsync" /> through: once the persist committed, or with what ended the action.</summary>
         private TaskCompletionSource PersistedSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        /// <summary>What hears that the action ended without committing; null when nothing asked. Guarded by the gate.</summary>
+        private Action<Exception>? _uncommitted;
+
         /// <summary>The rows <see cref="Save" /> marked, in marking order.</summary>
         internal IReadOnlyList<TEntity> SavedRows
         {
@@ -466,6 +469,24 @@ namespace Tellma.Core.Abstractions.Validation
             return PersistedSource.TrySetResult();
         }
 
+        // A catch around PersistAsync misses an action that a validation round ends: the method is then
+        // parked at a load no round will ever answer, so its flow never resumes. A round follows the
+        // method's own when it enlists rows whose ids are reserved in one.
+        /// <summary>
+        ///     Registers what hears that the action ended without committing, with what ended it: once,
+        ///     before the failure is raised, wherever the method waits by then. Never called for a
+        ///     committed action. The last registration stands.
+        /// </summary>
+        /// <param name="told">Hears of the failure; it performs no I/O and does not throw.</param>
+        internal void OnUncommitted(Action<Exception> told)
+        {
+            ArgumentNullException.ThrowIfNull(told);
+            lock (_gate)
+            {
+                _uncommitted = told;
+            }
+        }
+
         /// <summary>
         ///     Faults the waits of <see cref="PersistAsync" /> with what ended the action, and observes
         ///     the fault: a method that never awaited one leaves no unobserved task exception to surface
@@ -483,6 +504,13 @@ namespace Tellma.Core.Abstractions.Validation
 
             // Reading the exception marks the fault observed; a method awaiting the task still sees it.
             _ = PersistedSource.Task.Exception;
+            Action<Exception>? told;
+            lock (_gate)
+            {
+                told = _uncommitted;
+            }
+
+            told?.Invoke(exception);
             return true;
         }
 

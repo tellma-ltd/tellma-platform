@@ -2797,8 +2797,9 @@ one-time secret would reach nobody, and deletes the client it created:
   `partial-failure` with the ids never attempted; so is the prefix of a call the request's
   cancellation cut short. A call cancelled before it answered, or a write-back that fails, records
   nothing though the identity server may have sent its message already, so inviting the user again
-  can send it twice. A recompose of the persist replays the write-back and never calls the identity
-  server again, the welcome emails it enlisted included: their rows reference no blob, so the
+  can send it twice. The write-back is refused to a caller deactivated while the identity server
+  answered, and `UsersInviteNotRecorded` then warns with the number of users it answered. A
+  recompose of the persist replays the write-back and never calls the identity server again, the welcome emails it enlisted included: their rows reference no blob, so the
   outbox's one validator judged nothing a moved permission set could change. Every answered user
   with a status whose loaded row holds no account or the one answered, and whose account no other
   user of the invite was answered, is sent a welcome email through the outbox with the action's

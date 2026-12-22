@@ -49,6 +49,26 @@ namespace Tellma.Core.Data
             };
         }
 
+        /// <summary>
+        ///     Whether a write's failure leaves open that it committed: a round trip whose commit was
+        ///     not ruled out, anywhere in the failure's chain of causes, translated or not.
+        /// </summary>
+        /// <param name="failure">The write's failure.</param>
+        /// <returns>True when the write may have committed.</returns>
+        public static bool MayHaveCommitted(Exception failure)
+        {
+            ArgumentNullException.ThrowIfNull(failure);
+            for (Exception? cause = failure; cause is not null; cause = cause.InnerException)
+            {
+                if (cause is DataAccessAmbiguousException { Verdict: not CommitVerdict.NotCommitted })
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>Runs steps with their availability failures translated.</summary>
         /// <typeparam name="TResult">What the steps return.</typeparam>
         /// <param name="steps">The steps.</param>

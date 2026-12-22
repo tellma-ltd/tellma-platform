@@ -39,7 +39,8 @@ announces it as the `mcp` surface.
    against the tenant's users before it is answered, in one round trip unless the connect just made
    it. A tool call is confirmed by the first batch it runs; one that runs none (a refusal by a write
    gate, a description) sends the round trip before it answers, and a caller deactivated meanwhile
-   gets an `isError` result with status 404 and no tenant's name. A distribution's own tool and a
+   gets an `isError` result with status 404 and no tenant's name, unless the write they sent committed
+   or may have: that answer stands, so nobody takes it for a refusal. A distribution's own tool and a
    mutating API action are confirmed before they run, since they may write through batches that
    verify nobody.
 4. **The origin.** A request without `Origin` (a native client) passes; a browser origin must be in

@@ -6,8 +6,10 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Calendars;
+using Tellma.Core.Data;
 using Tellma.Core.Mcp.Confirmations;
 using Tellma.Core.Mcp.Hosting;
 using Tellma.Core.Mcp.Tools;
@@ -15,7 +17,7 @@ using Tellma.Core.Tenancy;
 
 namespace Tellma.Core.Mcp.Tests.Tools
 {
-    /// <summary>A write's answer against the check of the caller's membership: a commit is never hidden behind one.</summary>
+    /// <summary>A write's answer against the check of the caller's membership: a commit, proven or possible, is never hidden behind one.</summary>
     public sealed class WriteFlowTests
     {
         /// <summary>The call the writes run for.</summary>
@@ -46,6 +48,36 @@ namespace Tellma.Core.Mcp.Tests.Tools
             _ = await Assert.ThrowsAsync<TenantNotFoundException>(
                 () => services.GetRequiredService<McpRequestAccess>().RequireConfirmedAsync(TestContext.Current.CancellationToken));
             Assert.Equal(1, guard.Checks);
+        }
+
+        [Theory]
+        [InlineData(CommitVerdict.Unknown, true)]
+        [InlineData(CommitVerdict.Committed, true)]
+        [InlineData(CommitVerdict.NotCommitted, false)]
+        [InlineData(null, false)]
+        public async Task A_failed_write_that_may_have_committed_is_told_so_and_any_other_failure_waits_for_the_membership(CommitVerdict? verdict, bool told)
+        {
+            // The caller is deactivated while the connection is lost, so every check finds them gone.
+            GoneGuard guard = new();
+            using ServiceProvider services = Services(guard);
+            Exception cause = verdict is CommitVerdict found
+                ? new DataAccessAmbiguousException(new IOException("The connection was lost."), found)
+                : new DataAccessRetryExhaustedException(new TimeoutException(), attempts: 3);
+            DependencyUnavailableException failure = await Assert.ThrowsAsync<DependencyUnavailableException>(
+                () => WriteFlow.RunAsync(services, Binding, check: null, commits: true, () => Task.FromException<string>(new DependencyUnavailableException("database", TimeSpan.FromSeconds(1), cause))));
+
+            Exception answer = await McpToolCallFilter.ConfirmedAsync(services.GetRequiredService<McpRequestAccess>(), failure, TestContext.Current.CancellationToken);
+
+            if (told)
+            {
+                Assert.Same(failure, answer);
+                Assert.Equal(0, guard.Checks);
+            }
+            else
+            {
+                _ = Assert.IsType<TenantNotFoundException>(answer);
+                Assert.Equal(1, guard.Checks);
+            }
         }
 
         /// <summary>The services of one request behind a guard.</summary>

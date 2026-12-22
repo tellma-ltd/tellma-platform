@@ -44,6 +44,19 @@ namespace Tellma.Core.Users
         public static partial void UsersInvitePartial(ILogger logger, int processed, int remaining);
 
         /// <summary>
+        ///     The caller was deactivated while the identity server answered their invite, so the
+        ///     write-back was refused: the server may have sent the invitations, and no user's row
+        ///     records it. Another administrator can invite the same users again.
+        /// </summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="answered">The users the identity server answered.</param>
+        [LoggerMessage(
+            EventName = "UsersInviteNotRecorded",
+            Level = LogLevel.Warning,
+            Message = "The identity server answered for {Answered} user(s) of an invite whose caller was deactivated meanwhile, so nothing was recorded. The invitations may have been sent; inviting the users again records them.")]
+        public static partial void UsersInviteNotRecorded(ILogger logger, int answered);
+
+        /// <summary>
         ///     An invited user receives no welcome email: they have no email address, or none the
         ///     outbox can store. The invite itself stands.
         /// </summary>
