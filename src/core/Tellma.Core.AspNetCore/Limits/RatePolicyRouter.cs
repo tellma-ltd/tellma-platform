@@ -133,7 +133,7 @@ namespace Tellma.Core.AspNetCore.Limits
         /// <returns>The wait, or null.</returns>
         internal static TimeSpan? RetryAfterOf(string policy)
         {
-            return policy is TellmaRatePolicies.User or RatePolicies.UserAcrossTenants or TellmaRatePolicies.Telemetry or TellmaRatePolicies.Mcp
+            return policy is TellmaRatePolicies.User or RatePolicies.UserAcrossTenants or TellmaRatePolicies.Login or TellmaRatePolicies.Telemetry or TellmaRatePolicies.Mcp
                 ? Window / SlidingSegments
                 : null;
         }
@@ -157,6 +157,7 @@ namespace Tellma.Core.AspNetCore.Limits
                     Window = Window,
                     QueueLimit = 0,
                 }),
+                TellmaRatePolicies.Login => Sliding(partition, api.LoginRequestsPerMinutePerIp),
                 TellmaRatePolicies.Export => Concurrency(partition, api.ConcurrentExportsPerUser, queue: 0),
                 TellmaRatePolicies.Import => Concurrency(partition, api.ConcurrentImportsPerUser, queue: 0),
                 TellmaRatePolicies.Reports => partition.Lane == RateLane.Batch

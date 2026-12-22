@@ -22,11 +22,15 @@ namespace Tellma.Identity.Services.Sessions
     ///         rows once they are past their retention window.
     ///     </para>
     ///     <para>
-    ///         An expiry deliberately sends no back-channel logout. The sessions it retires last
-    ///         presented their cookie a full cookie lifetime ago, which is longer than any
-    ///         refresh token issued under them can survive, so there is nothing left at a client
-    ///         to revoke — and a sweep that notified would storm every registered client with
-    ///         messages about sessions that ended weeks earlier.
+    ///         An expiry deliberately sends no back-channel logout. The sessions it retires were
+    ///         last seen a full cookie lifetime ago: since then no request presented the cookie,
+    ///         no client signed in under them and none renewed its tokens. A refresh token lasts
+    ///         <see cref="TellmaIdentityLifetimeOptions.RefreshTokenIdle" /> from its last use, by
+    ///         default half the cookie's lifetime, so there is nothing left at a client to revoke —
+    ///         and a sweep that notified would storm every registered client with messages about
+    ///         sessions that ended weeks earlier. A deployment that sets that lifetime beyond the
+    ///         cookie's gives this up: a client idle for longer than the cookie's lifetime could
+    ///         then still renew under a session the sweep has ended.
     ///     </para>
     /// </summary>
     /// <param name="sessionRegistry">The session store.</param>
@@ -53,8 +57,9 @@ namespace Tellma.Identity.Services.Sessions
             DateTimeOffset now = timeProvider.GetUtcNow();
 
             // The idle window is the SSO cookie's own lifetime, read from the cookie rather than
-            // configured a second time: a session whose cookie can no longer be presented is over
-            // by definition, and two settings that had to agree would eventually not.
+            // configured a second time: two settings that had to agree would eventually not. A
+            // session unseen for that long has no cookie left to present, and no client has renewed
+            // its tokens under it either, since a renewal marks the session as seen.
             TimeSpan idleWindow = cookieOptions.Get(IdentityConstants.ApplicationScheme).ExpireTimeSpan;
 
             SessionPruneResult result = await sessionRegistry.PruneAsync(

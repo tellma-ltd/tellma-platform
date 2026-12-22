@@ -109,9 +109,20 @@ namespace Tellma.Identity.IntegrationTests.Flows
             await registry.UpsertSessionAsync("gone", user.Id, "agent", "203.0.113.7", TestContext.Current.CancellationToken);
             await registry.TerminateAsync("gone", TestContext.Current.CancellationToken);
 
+            // Long enough ago for the mark to be due, so only the session's end can stop it.
+            DateTimeOffset lastSeen = DateTimeOffset.UtcNow.AddHours(-1);
+            await SetLastSeenAsync(factory, "gone", lastSeen);
+
             // A request still holding the signed-out cookie must not put the session back.
             await registry.TouchAsync("gone", TestContext.Current.CancellationToken);
 
+            using IServiceScope reader = factory.Services.CreateScope();
+            Assert.Equal(
+                lastSeen,
+                await reader.ServiceProvider.GetRequiredService<TellmaIdentityDbContext>().Set<IdentitySession>()
+                    .Where(static session => session.Sid == "gone")
+                    .Select(static session => session.LastSeenUtc)
+                    .SingleAsync(TestContext.Current.CancellationToken));
             Assert.Empty(await registry.GetActiveSessionsAsync(user.Id, TestContext.Current.CancellationToken));
         }
 

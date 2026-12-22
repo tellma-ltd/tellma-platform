@@ -79,6 +79,7 @@ namespace Tellma.Core.AspNetCore.Limits
         {
             // --- The route policies, each ahead of the per-user and per-tenant ones ---
             new(TellmaRatePolicies.Anonymous, 0, RatePartitionKind.ClientAddress, HasLanes: false, ReplacesUserAndTenant: true),
+            new(TellmaRatePolicies.Login, 0, RatePartitionKind.ClientAddress, HasLanes: false, ReplacesUserAndTenant: true),
             new(TellmaRatePolicies.Telemetry, 1, RatePartitionKind.Subject, HasLanes: false, ReplacesUserAndTenant: true),
             new(TellmaRatePolicies.Mcp, 2, RatePartitionKind.TenantSubject, HasLanes: false, ReplacesUserAndTenant: true),
             new(TellmaRatePolicies.Blobs, 3, RatePartitionKind.Tenant, HasLanes: false, ReplacesUserAndTenant: true),

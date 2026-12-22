@@ -22,8 +22,9 @@ namespace Tellma.Identity.IntegrationTests.Flows
     ///     Per-tenant resources under a granted origin, end to end: a client granted a
     ///     distribution's origin obtains a token whose audience is one tenant's resource, through
     ///     the code exchange, the refresh and the device grant; a refresh may narrow its grant but
-    ///     never widen it; and every refusal is <c>invalid_target</c> with an audit row. No
-    ///     interactive grant may carry the management scope.
+    ///     never widen it; a tenant's resource beside any other is refused at every endpoint and for
+    ///     every grant; and every refusal is <c>invalid_target</c> with an audit row. No interactive
+    ///     grant may carry the management scope.
     /// </summary>
     [Collection(SqlServerCollectionDefinition.Name)]
     [Trait("Category", "Integration")]
@@ -272,6 +273,58 @@ namespace Tellma.Identity.IntegrationTests.Flows
             Assert.Equal(["https://globex.app.tellma.com"], await RefusedResourcesAsync(factory));
         }
 
+        [Theory]
+        [InlineData(Origin, Tenant17)]
+        [InlineData(Tenant17, Origin)]
+        [InlineData(Tenant17, Tenant18)]
+        public async Task An_authorization_naming_a_tenant_s_resource_and_another_is_refused_with_invalid_target(string first, string second)
+        {
+            using StandaloneFactory factory = await CreateFactoryAsync("idtenantpair");
+            using OidcFlowClient flow = factory.CreateFlowClient();
+            (_, string challenge) = OidcFlowClient.CreatePkcePair();
+
+            using HttpResponseMessage response = await flow.Browser.GetAsync(
+                new Uri(AuthorizeUrl(challenge, first) + "&resource=" + Uri.EscapeDataString(second), UriKind.Relative),
+                TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Null(response.Headers.Location);
+            Assert.Contains("invalid_target", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+            Assert.Equal([second], await RefusedResourcesAsync(factory));
+        }
+
+        [Fact]
+        public async Task A_code_and_its_refresh_token_never_redeem_an_origin_grant_for_a_tenant_and_another_resource()
+        {
+            using StandaloneFactory factory = await CreateFactoryAsync("idtenantpairs");
+            using OidcFlowClient flow = factory.CreateFlowClient();
+            (string code, string verifier) = await AuthorizeAsync(factory, flow, "paris@example.com", Origin);
+            List<KeyValuePair<string, string>> exchange =
+            [
+                new("grant_type", "authorization_code"),
+                new("client_id", ClientId),
+                new("code", code),
+                new("redirect_uri", RedirectUri),
+                new("code_verifier", verifier),
+            ];
+
+            // --- The grant covers the origin and each tenant under it, but one token only ever one of them ---
+            Assert.Equal((HttpStatusCode.BadRequest, "invalid_target"), await PostTokenAsync(factory, [.. exchange, new("resource", Origin), new("resource", Tenant17)]));
+            Assert.Equal((HttpStatusCode.BadRequest, "invalid_target"), await PostTokenAsync(factory, [.. exchange, new("resource", Tenant17), new("resource", Tenant18)]));
+            Assert.Equal([Tenant17, Tenant18], await RefusedResourcesAsync(factory));
+
+            // --- The refusals redeemed nothing: the code still narrows to one tenant ---
+            using JsonDocument tokens = await flow.ExchangeAsync(new Dictionary<string, string>([.. exchange, new("resource", Tenant17)]));
+            Assert.Equal([Tenant17], Audiences(tokens));
+
+            // --- The refresh token keeps the origin's grant, and is held to the same rule ---
+            List<KeyValuePair<string, string>> refresh = [.. Refresh(RefreshToken(tokens))];
+            Assert.Equal((HttpStatusCode.BadRequest, "invalid_target"), await PostTokenAsync(factory, [.. refresh, new("resource", Tenant18), new("resource", Origin)]));
+            Assert.Equal((HttpStatusCode.BadRequest, "invalid_target"), await PostTokenAsync(factory, [.. refresh, new("resource", Tenant17), new("resource", Tenant18)]));
+            using JsonDocument narrowed = await flow.ExchangeAsync(Refresh(RefreshToken(tokens), Tenant18));
+            Assert.Equal([Tenant18], Audiences(narrowed));
+        }
+
         [Fact]
         public async Task A_code_presented_without_its_verifier_is_refused_before_its_resources_are_read()
         {
@@ -319,6 +372,13 @@ namespace Tellma.Identity.IntegrationTests.Flows
             using var document = JsonDocument.Parse(await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
             Assert.Equal("invalid_target", document.RootElement.GetProperty("error").GetString());
             Assert.False(document.RootElement.TryGetProperty("request_uri", out _));
+
+            // ...nor does a tenant's resource pushed beside the origin the client holds.
+            using HttpResponseMessage pair = await PushAsync(factory, distribution, challenge, Origin, Tenant17);
+            Assert.Equal(HttpStatusCode.BadRequest, pair.StatusCode);
+            using var refusal = JsonDocument.Parse(await pair.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            Assert.Equal("invalid_target", refusal.RootElement.GetProperty("error").GetString());
+            Assert.False(refusal.RootElement.TryGetProperty("request_uri", out _));
         }
 
         [Fact]
@@ -372,6 +432,50 @@ namespace Tellma.Identity.IntegrationTests.Flows
             Assert.Equal([Origin + "/017/mcp"], await RefusedResourcesAsync(factory));
         }
 
+        [Fact]
+        public async Task A_device_grant_never_names_a_tenant_s_resource_and_another()
+        {
+            using StandaloneFactory factory = await CreateFactoryAsync("idtenantdevpair");
+            await TestData.CreateActiveUserAsync(factory, "dana@example.com");
+            using OidcFlowClient flow = factory.CreateFlowClient();
+
+            // --- Asked for at the start: no device code ---
+            using (JsonDocument pair = await PostDeviceAuthorizationAsync(factory, Tenant17, others: Tenant18))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, (HttpStatusCode)pair.RootElement.GetProperty("status").GetInt32());
+                Assert.Equal("invalid_target", pair.RootElement.GetProperty("body").GetProperty("error").GetString());
+                Assert.False(pair.RootElement.GetProperty("body").TryGetProperty("device_code", out _));
+            }
+
+            // --- Asked for at the redemption of an origin's grant: no token, and the code stands ---
+            using JsonDocument device = await PostDeviceAuthorizationAsync(factory, Origin);
+            JsonElement body = device.RootElement.GetProperty("body");
+            await DeviceFlowTests.ApproveUserCodeAsync(flow, body.GetProperty("user_code").GetString()!, "dana@example.com");
+            List<KeyValuePair<string, string>> redemption =
+            [
+                new("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                new("client_id", ClientId),
+                new("device_code", body.GetProperty("device_code").GetString()!),
+            ];
+            Assert.Equal((HttpStatusCode.BadRequest, "invalid_target"), await PostTokenAsync(factory, [.. redemption, new("resource", Tenant17), new("resource", Origin)]));
+            using JsonDocument tokens = await flow.ExchangeAsync(new Dictionary<string, string>([.. redemption, new("resource", Tenant17)]));
+            Assert.Equal([Tenant17], Audiences(tokens));
+        }
+
+        /// <summary>Posts a token request whose parameters may repeat, and returns the answer's status and error.</summary>
+        /// <param name="factory">The host.</param>
+        /// <param name="parameters">The parameters.</param>
+        /// <returns>The status, and the protocol error or null.</returns>
+        private static async Task<(HttpStatusCode Status, string? Error)> PostTokenAsync(
+            StandaloneFactory factory, IEnumerable<KeyValuePair<string, string>> parameters)
+        {
+            using HttpClient client = factory.CreateClient();
+            using HttpResponseMessage response = await client.PostAsync(
+                new Uri("/connect/token", UriKind.Relative), new FormUrlEncodedContent(parameters), TestContext.Current.CancellationToken);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            return (response.StatusCode, document.RootElement.TryGetProperty("error", out JsonElement error) ? error.GetString() : null);
+        }
+
         /// <summary>Boots a host with the CLI seeded and one distribution onboarded, which grants the CLI its origin.</summary>
         private async Task<StandaloneFactory> CreateFactoryAsync(string databasePrefix)
         {
@@ -380,24 +484,24 @@ namespace Tellma.Identity.IntegrationTests.Flows
             return factory;
         }
 
-        /// <summary>Pushes the BFF client's authorization request naming one resource.</summary>
+        /// <summary>Pushes the BFF client's authorization request naming one resource or more.</summary>
         private static async Task<HttpResponseMessage> PushAsync(
-            StandaloneFactory factory, DistributionClientCredentials distribution, string challenge, string resource)
+            StandaloneFactory factory, DistributionClientCredentials distribution, string challenge, params string[] resources)
         {
             using HttpClient client = factory.CreateClient();
             return await client.PostAsync(
                 new Uri("/connect/par", UriKind.Relative),
-                new FormUrlEncodedContent(new Dictionary<string, string>
-                {
-                    ["client_id"] = "acme",
-                    ["client_secret"] = distribution.BffClientSecret,
-                    ["redirect_uri"] = "https://acme.app.tellma.com/signin-oidc",
-                    ["response_type"] = "code",
-                    ["scope"] = "openid tellma_api",
-                    ["code_challenge"] = challenge,
-                    ["code_challenge_method"] = "S256",
-                    ["resource"] = resource,
-                }),
+                new FormUrlEncodedContent(
+                [
+                    new("client_id", "acme"),
+                    new("client_secret", distribution.BffClientSecret),
+                    new("redirect_uri", "https://acme.app.tellma.com/signin-oidc"),
+                    new("response_type", "code"),
+                    new("scope", "openid tellma_api"),
+                    new("code_challenge", challenge),
+                    new("code_challenge_method", "S256"),
+                    .. resources.Select(static resource => KeyValuePair.Create("resource", resource)),
+                ]),
                 TestContext.Current.CancellationToken);
         }
 
@@ -480,21 +584,19 @@ namespace Tellma.Identity.IntegrationTests.Flows
         }
 
         /// <summary>
-        ///     Posts a device authorization request for the CLI naming at most one resource, and
+        ///     Posts a device authorization request for the CLI, naming the given resources if any, and
         ///     returns the status and body as one document: <c>{ "status": …, "body": … }</c>.
         /// </summary>
         private static async Task<JsonDocument> PostDeviceAuthorizationAsync(
-            StandaloneFactory factory, string? resource, string scope = "openid offline_access tellma_api")
+            StandaloneFactory factory, string? resource, string scope = "openid offline_access tellma_api", params string[] others)
         {
-            Dictionary<string, string> parameters = new()
-            {
-                ["client_id"] = ClientId,
-                ["scope"] = scope,
-            };
+            List<KeyValuePair<string, string>> parameters = [new("client_id", ClientId), new("scope", scope)];
             if (resource is not null)
             {
-                parameters["resource"] = resource;
+                parameters.Add(new("resource", resource));
             }
+
+            parameters.AddRange(others.Select(static other => KeyValuePair.Create("resource", other)));
 
             using HttpClient client = factory.CreateClient();
             using HttpResponseMessage response = await client.PostAsync(

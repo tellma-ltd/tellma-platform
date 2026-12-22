@@ -21,11 +21,16 @@ namespace Tellma.Core.AspNetCore.Authentication
 {
     /// <summary>
     ///     Registers the host's authentication schemes and authorization policies: the session cookie
-    ///     and the sign-in that starts it, and the bearer scheme. No scheme is the default: every policy
-    ///     names its scheme, so a cookie never authenticates a bearer surface and a bearer never
+    ///     and the sign-in that starts it, and the bearer scheme. None of them is the default: every
+    ///     policy names its scheme, so a cookie never authenticates a bearer surface and a bearer never
     ///     authenticates the web surface, and an endpoint with no policy of its own falls to the
     ///     session-cookie fallback.
     /// </summary>
+    /// <remarks>
+    ///     An in-proc identity engine makes its own sign-in cookie the default scheme, so the pipeline
+    ///     authenticates it on every request. The engine reads that cookie under its path base alone,
+    ///     so elsewhere the scheme finds nothing and reads no store.
+    /// </remarks>
     internal static class TellmaAuthenticationComposition
     {
         /// <summary>The page a sign-out ends on.</summary>

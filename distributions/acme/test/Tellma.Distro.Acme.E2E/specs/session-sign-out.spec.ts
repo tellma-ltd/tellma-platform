@@ -82,7 +82,7 @@ const SAVE_ROUTE = '**/1/api/web/customers/save';
 const APP_SESSION_COOKIES: readonly string[] = ['__Host-tellma.session', 'tellma.profile'];
 
 /** The identity engine's sign-in cookie, the one the kept-cookie flow is about. */
-const IDENTITY_SSO_COOKIE = 'tellma.identity.sso';
+const IDENTITY_SSO_COOKIE = 'tellma.identity.sso.inproc';
 
 /** The identity engine's sign-in page. */
 const IDENTITY_SIGN_IN = /\/id\/Identity\/Account\/Login(?:$|[?#])/;
