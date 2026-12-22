@@ -642,6 +642,17 @@ test.describe('session sign-out and step-up', () => {
         order.push(path === '/bff/logout' ? 'logout' : 'telemetry');
       }
     });
+    // --- The logout held: the other tabs' overlay is drawn in a frame that their departure, a moment
+    // after an answered logout, can come before ---
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.context().route(
+      (url) => url.pathname === '/bff/logout',
+      async (route) => {
+        await released;
+        await route.fallback();
+      },
+    );
     await editIn(a, id);
     const held = await holdSave(a);
     await a.locator(DETAILS.save).click();
@@ -652,14 +663,20 @@ test.describe('session sign-out and step-up', () => {
     await signOut(c, lang);
     await expect(c.locator('tm-busy-overlay')).toContainText(SIGN_OUT_TEXT[lang].waiting);
 
-    // --- The save lands: every tab signs out, with no question ---
+    // --- The save lands: every other tab shows the sign-out's overlay, well before it would lift it ---
     await save.continue();
+    await expect
+      .poll(() => [overlays.has(a), overlays.has(b)], {
+        message: 'tabs A and B show the overlay',
+        timeout: 10_000,
+      })
+      .toEqual([true, true]);
+
+    // --- The logout goes through: every tab signs out, with no question ---
+    release();
     await allSignedOut(tabs, text);
 
-    // --- Every other tab showed the sign-out's overlay before it left; a telemetry batch left after
-    // the click and before the logout ---
-    expect(overlays.has(a), 'tab A showed the overlay').toBe(true);
-    expect(overlays.has(b), 'tab B showed the overlay').toBe(true);
+    // --- A telemetry batch left after the click and before the logout ---
     expect(order).toContain('logout');
     expect(
       order.indexOf('telemetry'),

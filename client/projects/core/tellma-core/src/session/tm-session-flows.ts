@@ -41,10 +41,11 @@ import { TM_STORE_DATABASE } from '../state/store/tm-store-layout';
 import { TM_BOOT_RECORD_KEY } from '../state/tm-boot-record';
 import { TM_STATE_PARTS } from '../state/tm-state-parts';
 import { TmUrls } from '../urls/tm-urls';
+import { tmReadCookie } from './tm-profile';
 import { TmSession } from './tm-session';
 import { TM_SESSION_END_KEY, type TmSessionEnd, tmWriteSessionEnd } from './tm-session-end';
 import { TM_SESSION_HOST } from './tm-session-host';
-import { TM_PROFILE_COOKIE_DELETE, TmSessionPaths } from './tm-session-paths';
+import { TmSessionPaths } from './tm-session-paths';
 
 // The session's flows across tabs (spec 0024 §8.4-§8.8, spec 0025 §2.6,
 // §6.2), in a chunk the primary loads after the first render:
@@ -114,23 +115,6 @@ export const TM_SIGN_IN_ERROR_COOKIE = 'tellma.signin-error';
 
 /** The assignment that deletes the sign-in error cookie, with the attributes the server sets it with. */
 const TM_SIGN_IN_ERROR_COOKIE_DELETE = `${TM_SIGN_IN_ERROR_COOKIE}=; Max-Age=0; Path=/; Secure`;
-
-/**
- * Reads one cookie's value out of a `document.cookie` string.
- *
- * @param cookies - The cookie string.
- * @param name - The cookie's name.
- * @returns The first value of that name, or `null` when there is none.
- */
-function tmReadCookie(cookies: string, name: string): string | null {
-  for (const pair of cookies.split(';')) {
-    const at = pair.indexOf('=');
-    if (at >= 0 && pair.slice(0, at).trim() === name) {
-      return pair.slice(at + 1).trim();
-    }
-  }
-  return null;
-}
 
 /** The sign-out write's route. */
 const LOGOUT_ROUTE = '/bff/logout';
@@ -379,17 +363,18 @@ export class TmSessionFlows {
    * @param source - What found the expiry: the cookie check, or a `401` from the server.
    * @param sh - The handle the cookie named when the expiry was found; empty when it named none.
    */
-  expired(source: 'cookie' | '401', sh = ''): void {
+  expired(source: 'cookie' | '401', sh: string): void {
     // The tab may have started to leave while this chunk loaded.
     if (this.#leaving) {
       return;
     }
     const done = this.#expire(source, sh);
     // Sign in goes on at once: the user is not made to wait for another tab's sign-in.
-    // A tab that left meanwhile, or follows a new session, has nothing to sign in to.
+    // A tab that left meanwhile has nothing to sign in to, and one with a new session
+    // goes on under it, also when the user declined the reload the browser asked about.
     const signIn = (): void => {
       this.#signingIn = true;
-      void done.then(() => this.#leaving || this.#session().signIn());
+      void done.then(() => this.#leaving || this.#follow(sh) || this.#session().signIn());
     };
     // The boot's loop guard (spec 0024 §4.2 step 3b) only sees a sign-in that
     // comes back without a cookie; this one catches a sign-in that comes back
@@ -416,7 +401,7 @@ export class TmSessionFlows {
     // The server ends the session a sign-in replaces before its answer sets
     // the new cookie. Nothing expired then, so nothing is cleaned up or told.
     if (source === '401') {
-      await this.#paths.ɵrenewed(sh, () => this.#signingIn || this.#leaving);
+      await this.#renewed(sh, () => this.#signingIn || this.#leaving);
     }
     if (this.#leaving || this.#follow(sh)) {
       return;
@@ -439,10 +424,34 @@ export class TmSessionFlows {
     }
     // After a 401 the cookie may still be present; deleting it keeps the
     // returning boot from running the app again into the same 401.
-    this.#host.writeCookie(TM_PROFILE_COOKIE_DELETE);
+    this.#paths.ɵdropCookie(sh);
     if (sub !== null) {
       this.#bus.post({ type: 'session.expired', sub });
     }
+  }
+
+  /**
+   * Waits for the cookie of a sign-in that may be under way in another tab,
+   * once the server refused this tab's session. A page closed during the
+   * wait leaves its clean-up to the next launch: with the ended session's
+   * cookie deleted, the boot script takes its expiry branch, which deletes
+   * the user's stored data. A page kept in the back-forward cache comes
+   * back to its wait, so it deletes nothing.
+   *
+   * @param sh - The handle of the session refused.
+   * @param cancelled - Ends the wait early once it answers true.
+   * @returns A promise that settles once the wait is over.
+   */
+  async #renewed(sh: string | undefined, cancelled?: () => boolean): Promise<void> {
+    const view = this.#document.defaultView!;
+    const closed = (event: PageTransitionEvent): void => {
+      if (!event.persisted) {
+        this.#paths.ɵdropCookie(sh);
+      }
+    };
+    view.addEventListener('pagehide', closed);
+    await this.#paths.ɵrenewed(sh, cancelled);
+    view.removeEventListener('pagehide', closed);
   }
 
   /**
@@ -476,7 +485,7 @@ export class TmSessionFlows {
    *
    * @param sh - The handle of the session that ended; without one, as from an older server, the cookie's now.
    */
-  signedOutElsewhere(sh = this.#handle()): void {
+  signedOutElsewhere(sh = this.#paths.ɵnewer('')?.sh): void {
     const sub = this.#sub();
     if (sub !== null && untracked(this.#paths.state) !== 'signing-out') {
       // The other tabs check the session that ended against theirs.
@@ -624,7 +633,7 @@ export class TmSessionFlows {
     // From here the tab is leaving: the server's session-ended push and the
     // other tabs' signed-out messages are the echo of this sign-out.
     this.#leaving = true;
-    const sh = this.#handle();
+    const sh = this.#paths.ɵnewer('')?.sh;
     this.#telemetry.event('tm.session.signed-out', { origin: 'self' });
     this.#telemetry.flush();
     this.#paths.state.set('signing-out');
@@ -639,8 +648,13 @@ export class TmSessionFlows {
       // user gets the sign-out they asked for rather than a toast whose
       // advice cannot work (spec 0024 §8.6, which §8.4's failure rule
       // otherwise covers). When a sign-in in another tab replaced the session
-      // meanwhile, the user is still signed in, so the sign-out failed.
-      if (!(error instanceof TmApiError && error.kind === 'unauthenticated') || this.#paths.ɵnewer(sh) !== null) {
+      // meanwhile, the user is still signed in, so the sign-out failed; the
+      // server refuses the old session before that sign-in's cookie arrives.
+      const ended = error instanceof TmApiError && error.kind === 'unauthenticated';
+      if (ended) {
+        await this.#renewed(sh);
+      }
+      if (!ended || this.#paths.ɵnewer(sh) !== null) {
         // Spec 0028 §8.1: a failure is a sticky toast; the other tabs lift their overlay after 15 s.
         this.#leaving = false;
         this.#paths.state.set('active');
@@ -648,7 +662,7 @@ export class TmSessionFlows {
         throw error;
       }
       // The server cleared no cookie, so the stale profile cookie goes here.
-      this.#host.writeCookie(TM_PROFILE_COOKIE_DELETE);
+      this.#paths.ɵdropCookie(sh);
     }
     await this.#cleanUp(sub, true);
     this.#bus.post({ type: 'session.signed-out', sub, sh });
@@ -719,7 +733,7 @@ export class TmSessionFlows {
       this.#bus.post({ type: 'session.signed-out', sub, sh });
     }
     this.#keepEnd({ event: 'signed-out', origin });
-    this.#host.writeCookie(TM_PROFILE_COOKIE_DELETE);
+    this.#paths.ɵdropCookie(sh);
     this.#depart(this.#injector.get(TmUrls).signedOut());
   }
 
@@ -727,7 +741,9 @@ export class TmSessionFlows {
    * Goes on under the session that took the ended one's place, when the
    * cookie names one: the tab reloads into its own user's, restoring its
    * drafts, and takes the changed-user path into another's, also when it was
-   * about to leave for the signed-out page.
+   * about to leave for the signed-out page. A tab that reloads is not taken
+   * for leaving: while a save runs the browser asks first, and a user who
+   * stays must still be able to go on, sign out or change user here.
    *
    * @param sh - The handle of the session that ended, when known; empty when there was none.
    * @returns Whether there is such a session, so the caller does no more.
@@ -737,19 +753,14 @@ export class TmSessionFlows {
     if (newer === null) {
       return false;
     }
-    clearTimeout(this.#lift);
-    this.#leaving = newer.sub === this.#sub();
-    if (this.#leaving) {
+    this.#leaving = false;
+    if (newer.sub === this.#sub()) {
       this.#host.location.reload();
     } else {
+      clearTimeout(this.#lift);
       this.changedUser();
     }
     return true;
-  }
-
-  /** The handle of the session the cookie names now, or `undefined` when it names none. */
-  #handle(): string | undefined {
-    return this.#paths.ɵnewer('')?.sh;
   }
 
   /**

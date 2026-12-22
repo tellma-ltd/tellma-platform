@@ -538,7 +538,8 @@ instance, so in a mode that reaches every instance they also go to their group (
 instance's own), in every tenant the subject belongs to; a tenant's state change runs on every
 instance, so each tells its own connections alone. The sends run side by side and each stands
 alone, waiting at most two seconds: one that fails or stalls leaves the others told and delays no
-abort past that bound. A close is remembered, so a connection whose front door passed before it is
+abort past that bound. An ended session's tenants are told side by side too, 32 at a time, so a
+sign-in that replaces a session waits for one bound, not one per tenant. A close is remembered, so a connection whose front door passed before it is
 told `session.ended` with the close's reason and refused at its connect: for five minutes on Azure
 SignalR Service, the life of a negotiate's service token, and for ten seconds self-hosted, where
 the connect passes the front door itself, so a user reactivated at once is admitted again within

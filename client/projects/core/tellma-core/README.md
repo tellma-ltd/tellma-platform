@@ -120,8 +120,9 @@ holds the session's state (`active`, `expired` or `signing-out`), the expiry's f
 state turns `expired` at once, after the expiry is reported and flushed) and the routing of the
 other tabs' session messages; the flows themselves are a chunk of their own, which loads after the
 first render. A chunk that cannot load falls back to what the boot script does: an expiry or a
-session signed out elsewhere deletes the stale cookie and reloads into the boot's expiry branch,
-and a changed user restarts the app at `/`.
+session signed out elsewhere deletes the stale cookie and reloads into the boot's expiry branch
+(or, with a newer session's cookie there, keeps it and reloads under it), and a changed user
+restarts the app at `/`.
 
 - **Sign-out** (`TmSession.signOut()`) shows the busy overlay in the click's frame, asks every
   tab of the user for its unsaved drafts and running saves (`drafts.query`, 300 ms to answer),
@@ -132,22 +133,25 @@ and a changed user restarts the app at `/`.
   boot record, the boot record's user and last tenant, and the user's drafts), tells the other
   tabs, which follow to `/signed-out`, and follows the identity server's sign-out. A failed
   sign-out restores the session and says so in a sticky toast; the other tabs lift their overlay
-  after 15 s.
+  after 15 s. A logout the server refuses because the session had ended waits as the expiry below
+  does: it counts as signed out when no newer session came, and as failed when one did.
 - **The expiry path** runs the same clean-up but keeps the drafts and the boot record's user and
   last tenant, deletes the stale cookie, tells the other tabs, and shows the session-ended alert
   dialog in every tab, whose only way on is Sign in. When the server refused a session the cookie
   still names, the dialog shows at once and the rest waits up to 5 s for the cookie of a sign-in
   under way in another tab, which ends the old session before its answer arrives; pressing Sign in
-  ends the wait. An expiry within a minute of coming back from
-  a sign-in shows the sign-in-failed boot page instead, so a server that keeps refusing fresh
-  sessions cannot loop the tab through sign-ins. A clean-up sweep cut short (1 s), failed or
+  ends the wait. A page closed during the wait deletes the stale cookie, so the next launch does the
+  clean-up; one kept in the back-forward cache deletes nothing. An expiry within a minute of coming
+  back from a sign-in shows the sign-in-failed boot page instead, so a server that keeps refusing
+  fresh sessions cannot loop the tab through sign-ins. A clean-up sweep cut short (1 s), failed or
   unable to reach the disk clears the boot record's user, so the next launch sweeps again.
 - **A changed user** drops the previous user's drafts, tells the other tabs and restarts at `/`.
 - **Signed out elsewhere**, which the leader tab hears from the hub, cleans up for every tab and
   sends them all to `/signed-out`.
 - **A newer session wins.** Each path names the session it ends. Once the cookie names another, the
   path deletes nothing more and tells no tab: the same user's tab reloads under the new session with
-  its drafts, and another user's sign-in takes the changed-user path.
+  its drafts, and another user's sign-in takes the changed-user path. When a running save makes the
+  browser ask about the reload and the user stays, the tab still follows later session messages.
 - **Re-checks** run the cookie check when the tab comes into view and when it returns from the
   back-forward cache.
 

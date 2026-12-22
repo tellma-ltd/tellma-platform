@@ -375,4 +375,19 @@ describe('TmSessionPaths', () => {
     expect(host.replaced).toEqual(['/']);
     await expect(paths.ɵsignOut()).rejects.toThrow('The chunk did not load.');
   });
+
+  it("keeps a new session's cookie in the fallback of an ended one, and reloads under it", async () => {
+    for (const end of [
+      (paths: TmSessionPaths): void => paths.expired('401'),
+      (paths: TmSessionPaths): void => paths.ɵsignedOutElsewhere(`sh-${FARAH}`),
+    ]) {
+      const { paths, host } = setUpPaths(true);
+      end(paths);
+      // The sign-in's answer lands while the chunk loads.
+      host.cookieJar = tmProfileCookies(FARAH, 'en', 'sh-of-the-new-session');
+      await tmSettleUntil(() => host.reloads > 0, 'the fallback reloaded the page');
+      expect(host.cookieWrites).toEqual([]);
+      TestBed.resetTestingModule();
+    }
+  });
 });

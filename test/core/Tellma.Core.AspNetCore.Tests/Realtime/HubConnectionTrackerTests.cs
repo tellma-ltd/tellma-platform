@@ -334,6 +334,72 @@ namespace Tellma.Core.AspNetCore.Tests.Realtime
         }
 
         [Fact]
+        public async Task An_ended_session_s_tenants_are_told_side_by_side()
+        {
+            RecordingLifetimeManager? manager = null;
+            await using TellmaTestHost host = await RealtimeTestHost.StartAsync(options => manager = RecordingLifetimeManager.Compose(options));
+            TestSession session = host.Session("ann");
+            await using HubClient active = await RealtimeTestHost.ConnectAsync(host, RealtimeTestHost.Active, session.Cookie);
+            await using HubClient other = await RealtimeTestHost.ConnectAsync(host, RealtimeTestHost.Other, session.Cookie);
+            manager!.StalledConnections[active.Connection.ConnectionId!] = true;
+            manager.StalledConnections[other.Connection.ConnectionId!] = true;
+
+            // The second tenant's send starts while the first one's still waits on its bound, so a
+            // sign-in that replaces the session waits for one bound, not one per tenant.
+            await Patience.WaitAsync(host.Services.GetRequiredService<HubConnectionTracker>().SessionsReplacedAsync("ann", [session.Handle]));
+            RecordingLifetimeManager.StalledSend[] stalled = [.. manager.StalledSends];
+            Assert.Equal(2, stalled.Length);
+            Assert.True(stalled[1].EarlierStillWaiting, "The second tenant was told only after the first tenant's send had reached its bound.");
+            _ = await active.ClosedAsync();
+            _ = await other.ClosedAsync();
+        }
+
+        [Fact]
+        public async Task An_ended_session_tells_no_more_tenants_at_once_than_its_limit_and_misses_none()
+        {
+            RecordingLifetimeManager? manager = null;
+            await using TellmaTestHost host = await RealtimeTestHost.StartAsync(options => manager = RecordingLifetimeManager.Compose(options));
+            TenantDescriptor tenant = host.Services.GetRequiredService<ITenantRegistry>().Find(RealtimeTestHost.Active)!.Descriptor;
+            int[] tenants = [.. Enumerable.Range(1, HubConnectionTracker.GroupsAtOnce + 3)];
+            host.Memberships.Memberships["ann"] = [.. tenants.Select(id => new TenantMembership(tenant with { Id = id }, IsActive: true, DateTimeOffset.UtcNow))];
+            manager!.StallGroupSends = true;
+
+            // --- Every send stalls until its bound, so the sends that run together show together ---
+            await Patience.WaitAsync(host.Services.GetRequiredService<HubConnectionTracker>().SessionsTerminatedAsync("ann", ["handle-1"]));
+
+            Assert.InRange(manager.StalledGroupSendsAtOnce, 2, HubConnectionTracker.GroupsAtOnce);
+            Assert.Equal(
+                tenants.Select(static id => HubGroups.Session(id, "handle-1")).Order(StringComparer.Ordinal),
+                manager.GroupSends.Order(StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public async Task A_send_that_fails_in_one_tenant_leaves_the_session_s_other_tenants_told()
+        {
+            RecordingLifetimeManager? manager = null;
+            await using TellmaTestHost host = await RealtimeTestHost.StartAsync(options => manager = RecordingLifetimeManager.Compose(options));
+            TestSession session = host.Session("ann");
+            ITenantRegistry registry = host.Services.GetRequiredService<ITenantRegistry>();
+            host.Memberships.Memberships["ann"] =
+            [
+                .. new[] { RealtimeTestHost.Active, RealtimeTestHost.Other }
+                    .Select(id => new TenantMembership(registry.Find(id)!.Descriptor, IsActive: true, DateTimeOffset.UtcNow)),
+            ];
+            await using HubClient client = await RealtimeTestHost.ConnectAsync(host, RealtimeTestHost.Other, session.Cookie);
+
+            // Forget the connection, as if another instance hosted it: only its tenant's group reaches it.
+            HubConnectionTracker tracker = host.Services.GetRequiredService<HubConnectionTracker>();
+            await HubConnectTests.WaitUntilAsync(() => tracker.Count == 1);
+            _ = tracker.Remove(Assert.Single(tracker.ConnectionIds));
+            manager!.FailingGroup = HubGroups.Session(RealtimeTestHost.Active, session.Handle);
+
+            await tracker.SessionsReplacedAsync("ann", [session.Handle]);
+
+            Assert.Contains(manager.FailingGroup, manager.GroupSends);
+            Assert.Equal("session-replaced", Envelope.Payload(await client.NextAsync(), "reason"));
+        }
+
+        [Fact]
         public async Task A_failed_group_send_leaves_this_instance_s_connections_told()
         {
             CapturingLoggerProvider logs = new();

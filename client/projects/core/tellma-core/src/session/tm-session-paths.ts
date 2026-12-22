@@ -44,7 +44,7 @@ export class TmSessionPaths {
    * How long, in milliseconds, a tab whose session the server refused, or
    * replaced, waits for the cookie of a sign-in under way in another tab.
    * The server ends the old session and tells its realtime connections, for
-   * up to two seconds when one of them stalls, before it answers the
+   * up to two seconds in all when some of them stall, before it answers the
    * sign-in. Internal: a spec sets a shorter wait.
    */
   ɵrenewalWaitMs = 5_000;
@@ -96,13 +96,16 @@ export class TmSessionPaths {
     if (this.ɵnewer(sh) !== null) {
       return;
     }
-    const current = tmParseProfileCookie(this.#host.cookies())?.sh;
+    const current = this.ɵnewer('')?.sh ?? '';
     // The state turns first, so the event waits in the telemetry queue
     // rather than leaving under the session that ended: the flows write it
     // for the next sign-in to report (spec 0026 §3.4).
     this.state.set('expired');
     this.#telemetry.event('tm.session.expired', { source });
-    this.#run((flows) => flows.expired(source, current), this.#reboot);
+    this.#run(
+      (flows) => flows.expired(source, current),
+      () => this.#reboot(current),
+    );
   }
 
   /**
@@ -126,7 +129,10 @@ export class TmSessionPaths {
    * @param sh - The handle of the session that ended, when the server named it.
    */
   ɵsignedOutElsewhere(sh?: string): void {
-    this.#run((flows) => flows.signedOutElsewhere(sh), this.#reboot);
+    this.#run(
+      (flows) => flows.signedOutElsewhere(sh),
+      () => this.#reboot(sh),
+    );
   }
 
   /**
@@ -142,10 +148,23 @@ export class TmSessionPaths {
   }
 
   /**
+   * Deletes the profile cookie an ended session left behind. A newer
+   * session's cookie stays: deleting it would sign the user out of a
+   * session that runs. Internal.
+   *
+   * @param sh - The handle of the session that ended, when known; empty when there was none.
+   */
+  ɵdropCookie(sh: string | undefined): void {
+    if (this.ɵnewer(sh) === null) {
+      this.#host.writeCookie(TM_PROFILE_COOKIE_DELETE);
+    }
+  }
+
+  /**
    * Waits until the cookie names a newer session than the one given, for
    * {@link ɵrenewalWaitMs} at most. Internal: a refused tab calls it before
-   * it takes the refusal for an expiry, and the leader tab before it
-   * connects again.
+   * it takes the refusal for an expiry or for a sign-out already done, and
+   * the leader tab before it connects again.
    *
    * @param sh - The handle of the session that was replaced; with none there is nothing to wait for.
    * @param cancelled - Ends the wait early once it answers true.
@@ -195,10 +214,13 @@ export class TmSessionPaths {
   /**
    * The fallback of an ended session: with the stale cookie deleted, a
    * reload reaches the boot script's expiry branch, which deletes the
-   * user's stored data and signs in again.
+   * user's stored data and signs in again. A newer session's cookie stays,
+   * and the reload goes on under it.
+   *
+   * @param sh - The handle of the session that ended, when known; empty when there was none.
    */
-  readonly #reboot = (): void => {
-    this.#host.writeCookie(TM_PROFILE_COOKIE_DELETE);
+  #reboot(sh: string | undefined): void {
+    this.ɵdropCookie(sh);
     this.#host.location.reload();
-  };
+  }
 }

@@ -56,7 +56,9 @@ namespace Tellma.Core.AspNetCore.Realtime
     ///         one its abort's close follows, so the event cannot be overtaken by the close; and a
     ///         connection admitted but still joining its groups is told all the same. The sends run
     ///         side by side, each bounded by <see cref="SendBound" />, so a client that stopped
-    ///         reading delays no other connection's close. Each close is counted as told or untold.
+    ///         reading delays no other connection's close, and an ended session's tenants are told
+    ///         side by side too, <see cref="GroupsAtOnce" /> at a time. Each close is counted as told
+    ///         or untold.
     ///     </para>
     /// </remarks>
     internal sealed class HubConnectionTracker : ISessionTerminationListener, ITenantStateListener
@@ -80,6 +82,15 @@ namespace Tellma.Core.AspNetCore.Realtime
         ///     as untold, and its connection is aborted with the rest.
         /// </summary>
         public static readonly TimeSpan SendBound = TimeSpan.FromSeconds(2);
+
+        /// <summary>
+        ///     How many session groups, one per tenant and session, a session's close tells at once.
+        ///     Within it the whole close waits one <see cref="SendBound" /> at most, however many of
+        ///     the sends stall: a sign-in that replaces a session answers only after the close, and
+        ///     the browser's other tabs wait a few seconds for that answer. Past it, each further
+        ///     round of as many groups can add one more bound.
+        /// </summary>
+        public const int GroupsAtOnce = 32;
 
         /// <summary>The <c>cache.changed</c> tag of the tenant's own state.</summary>
         public const string TenantCacheTag = "tenant";
@@ -230,16 +241,19 @@ namespace Tellma.Core.AspNetCore.Realtime
                 }
             }
 
-            // --- Told first, in every tenant; then closed here, group by group ---
-            HashSet<string> untold = new(StringComparer.Ordinal);
-            foreach (int tenantId in tenants)
-            {
-                foreach (string handle in handles.Order(StringComparer.Ordinal))
+            // --- Told first, in every tenant, side by side; then closed here, group by group ---
+            // A tell never faults, so one tenant's failed or stalled send stops no other's.
+            ConcurrentBag<IReadOnlySet<string>> missed = [];
+            await Parallel.ForEachAsync(
+                tenants.SelectMany(_ => handles, static (tenantId, handle) => (TenantId: tenantId, Handle: handle)),
+                new ParallelOptions { MaxDegreeOfParallelism = GroupsAtOnce },
+                async (session, _) =>
                 {
+                    (int tenantId, string handle) = session;
                     List<TrackedConnection> told = [.. local.Where(c => c.Claims.TenantId == tenantId && c.Claims.SessionHandle == handle)];
-                    untold.UnionWith(await TellAsync(HubGroups.Session(tenantId, handle), tenantId, told, new SessionEndedPayload(reason, handle), throughGroup: true).ConfigureAwait(false));
-                }
-            }
+                    missed.Add(await TellAsync(HubGroups.Session(tenantId, handle), tenantId, told, new SessionEndedPayload(reason, handle), throughGroup: true).ConfigureAwait(false));
+                }).ConfigureAwait(false);
+            HashSet<string> untold = new(missed.SelectMany(static ids => ids), StringComparer.Ordinal);
 
             foreach (IGrouping<string, TrackedConnection> group in local.GroupBy(static c => HubGroups.Session(c.Claims.TenantId, c.Claims.SessionHandle)))
             {

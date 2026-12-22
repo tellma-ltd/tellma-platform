@@ -76,6 +76,25 @@ export function tmDecodeProfile(value: string): TmProfile | null {
 }
 
 /**
+ * Reads one cookie's value out of a `document.cookie` string.
+ *
+ * @param cookies - The cookie string.
+ * @param name - The cookie's name.
+ * @returns The first value of that name, or `null` when there is none.
+ */
+export function tmReadCookie(cookies: string, name: string): string | null {
+  // The first cookie of that name wins: the browser lists the most specific
+  // path first.
+  for (const pair of cookies.split(';')) {
+    const at = pair.indexOf('=');
+    if (at >= 0 && pair.slice(0, at).trim() === name) {
+      return pair.slice(at + 1).trim();
+    }
+  }
+  return null;
+}
+
+/**
  * Reads the profile cookie out of a `document.cookie` string. The cookie
  * counts as absent when it is missing, fails to decode, is not version 2, or
  * has an empty subject or session handle.
@@ -92,13 +111,6 @@ export function tmDecodeProfile(value: string): TmProfile | null {
  * ```
  */
 export function tmParseProfileCookie(cookies: string): TmProfile | null {
-  // The first cookie of that name wins: the browser lists the most specific
-  // path first, and the server writes the cookie on `/` only.
-  for (const pair of cookies.split(';')) {
-    const at = pair.indexOf('=');
-    if (at >= 0 && pair.slice(0, at).trim() === TM_PROFILE_COOKIE) {
-      return tmDecodeProfile(pair.slice(at + 1).trim());
-    }
-  }
-  return null;
+  const value = tmReadCookie(cookies, TM_PROFILE_COOKIE);
+  return value === null ? null : tmDecodeProfile(value);
 }

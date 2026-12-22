@@ -241,6 +241,11 @@ const SIGNED_OUT_STORES: Record<TmClientCacheArea, readonly string[]> = {
   'session-storage': [],
 };
 
+/** Plays the page's end: closed for good, or kept in the back-forward cache. */
+function hidePage(persisted: boolean): void {
+  window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted }));
+}
+
 /** The open session-ended dialog, or `null`. */
 function endedDialog(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[role="alertdialog"]');
@@ -530,6 +535,46 @@ describe('TmSessionFlows', () => {
       endedDialog()!.querySelector<HTMLButtonElement>('button')!.click();
       await tmSettleUntil(() => TestBed.inject(TmFakeSession).signIns().length > 0, 'a sign-in started');
       expect(rig.host.cookieWrites).toEqual([TM_PROFILE_COOKIE_DELETE]);
+    });
+
+    it("stays usable when the user declines the reload into the new session: Sign in goes on under it, and a later sign-out is followed", async () => {
+      const rig = await setUp({ newSessionWaitMs: 60_000 });
+      rig.paths.expired('401', SH);
+      await tmSettleUntil(() => endedDialog() !== null, 'the session-ended dialog opened');
+      rig.host.cookieJar = tmProfileCookies(TM_TEST_SUB, 'en', NEW_SH);
+      await tmSettleUntil(() => rig.host.reloads > 0, 'the tab asked to reload');
+      // The faked page stays, as it does when the user answers the browser's question so.
+      endedDialog()!.querySelector<HTMLButtonElement>('button')!.click();
+      await tmSettleUntil(() => rig.host.reloads > 1, 'Sign in asked to reload again');
+      expect([TestBed.inject(TmFakeSession).signIns(), rig.host.cookieWrites]).toEqual([[], []]);
+      rig.bus.receive({ type: 'session.signed-out', sub: TM_TEST_SUB, sh: NEW_SH });
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
+      expect(rig.host.replaced).toEqual(['/signed-out']);
+    });
+
+    it('leaves the clean-up to the next launch, by the cookie, when the page closes while it waits for a new one', async () => {
+      const rig = await setUp({ newSessionWaitMs: 60_000 });
+      rig.paths.expired('401', SH);
+      await tmSettleUntil(() => endedDialog() !== null, 'the session-ended dialog opened');
+      // A page the browser keeps comes back to its wait.
+      hidePage(true);
+      expect(rig.host.cookieWrites).toEqual([]);
+      hidePage(false);
+      expect(rig.host.cookieWrites).toEqual([TM_PROFILE_COOKIE_DELETE]);
+    });
+
+    it("leaves a new session's cookie alone when the page closes, during the wait and after it", async () => {
+      const rig = await setUp({ newSessionWaitMs: 60_000 });
+      rig.paths.expired('401', SH);
+      await tmSettleUntil(() => endedDialog() !== null, 'the session-ended dialog opened');
+      // The wait has not looked at the cookie again yet.
+      rig.host.cookieJar = tmProfileCookies(TM_TEST_SUB, 'en', NEW_SH);
+      hidePage(false);
+      await tmSettleUntil(() => rig.host.reloads > 0, 'the tab reloaded');
+      // The old session's cookie would be deleted only by a wait that still listened.
+      rig.host.cookieJar = tmProfileCookies(TM_TEST_SUB, 'en');
+      hidePage(false);
+      expect(rig.host.cookieWrites).toEqual([]);
     });
 
     it('stops waiting for a new cookie when a sign-out reaches the tab', async () => {
@@ -994,6 +1039,32 @@ describe('TmSessionFlows', () => {
       expect(toast).toHaveBeenCalledOnce();
       expect(rig.paths.state()).toBe('active');
       expect([rig.host.cookieWrites, rig.host.replaced]).toEqual([[], []]);
+    });
+
+    it('fails a sign-out the server refuses while a sign-in in another tab is under way, whose cookie comes after the refusal', async () => {
+      const rig = await setUp({ newSessionWaitMs: 60_000 });
+      seedStores(rig);
+      rig.api.respond('/bff/logout', () => Promise.reject(new TmApiError({ kind: 'unauthenticated', status: 401, code: 'unauthenticated' })));
+      const signedOut = rig.paths.ɵsignOut();
+      const outcome = expect(signedOut).rejects.toThrow();
+      await tmSettleUntil(() => rig.api.calls().some((call) => call.route === '/bff/logout'), 'the logout was sent');
+      // Nothing is taken or told while the new cookie may still come.
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      rig.host.cookieJar = tmProfileCookies(TM_TEST_SUB, 'en', NEW_SH);
+      await outcome;
+      expect(rig.paths.state()).toBe('active');
+      expect([rig.cache.sweeps(), rig.host.cookieWrites, rig.host.replaced]).toEqual([[], [], []]);
+      expect(rig.bus.types()).not.toContain('session.signed-out');
+    });
+
+    it('leaves the clean-up of a sign-out the server refused to the next launch when the page closes while it waits', async () => {
+      const rig = await setUp({ newSessionWaitMs: 60_000 });
+      rig.api.respond('/bff/logout', () => Promise.reject(new TmApiError({ kind: 'unauthenticated', status: 401, code: 'unauthenticated' })));
+      void rig.paths.ɵsignOut();
+      await tmSettleUntil(() => rig.api.calls().some((call) => call.route === '/bff/logout'), 'the logout was sent');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      hidePage(false);
+      expect(rig.host.cookieWrites).toEqual([TM_PROFILE_COOKIE_DELETE]);
     });
 
     it.each([0, 1])('gives way to an expiry found while it waits for a save, with %i tabs holding unsaved changes', async (dirty) => {
