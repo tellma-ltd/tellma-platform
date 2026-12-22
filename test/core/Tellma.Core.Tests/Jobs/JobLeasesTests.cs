@@ -6,7 +6,10 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Tellma.Core.Abstractions.Jobs;
+using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Data.Batches;
 using Tellma.Core.Jobs;
+using Tellma.Core.Tenancy;
 using Tellma.Core.Tests.Data.Batches;
 
 namespace Tellma.Core.Tests.Jobs
@@ -15,7 +18,7 @@ namespace Tellma.Core.Tests.Jobs
     ///     The leases an instance holds, with no database: the tokens of a claim (item, batch and
     ///     scope) and the reasons each cancellation gives, the stop of a lost lease and of the host,
     ///     the rows leaving their lease, the progress buffer a renewal carries, the verdicts a renewal
-    ///     reaches on the leases it carried, and the partitions of a claim by run-as user and consent.
+    ///     reaches on the leases it carried, the leases a stale registry still renews, and the partitions of a claim by run-as user and consent.
     /// </summary>
     public sealed class JobLeasesTests : IDisposable
     {
@@ -319,7 +322,7 @@ namespace Tellma.Core.Tests.Jobs
         public void A_lost_lease_is_reported_once_and_the_instance_lists_its_leases_by_tenant()
         {
             using JobLease mine = Track([Row(1)], Token);
-            using JobLease other = _leases.Track(TenantId + 1, Handler, Guid.NewGuid(), [Row(2)], Token);
+            using JobLease other = _leases.Track(TenantId + 1, location: null, Handler, Guid.NewGuid(), [Row(2)], Token);
 
             Assert.True(mine.TryReportLoss());
             Assert.False(mine.TryReportLoss());
@@ -471,13 +474,45 @@ namespace Tellma.Core.Tests.Jobs
             return new ClaimedJob(new Job { Id = id, HandlerKey = "acme.recompute-balances", RunAsUserId = runAs, Attempts = 1 }, null, confirmed, Guid.Empty);
         }
 
+        // --- The renewals while the tenant registry is stale ---
+
+        [Fact]
+        public void Only_the_leases_claimed_where_the_last_known_entry_still_is_renew_while_the_registry_is_stale()
+        {
+            TenantLocation home = new("db.example.com", "acme", "default");
+            using JobLease here = _leases.Track(TenantId, home, Handler, Guid.NewGuid(), [Row(1)], Token);
+            using JobLease moved = _leases.Track(TenantId, home with { Database = "acme-old" }, Handler, Guid.NewGuid(), [Row(2)], Token);
+            using JobLease unknown = _leases.Track(TenantId, location: null, Handler, Guid.NewGuid(), [Row(3)], Token);
+            using JobLease alsoHere = _leases.Track(TenantId, home with { }, Handler, Guid.NewGuid(), [Row(4)], Token);
+            TenantInfo entry = new(new TenantDescriptor(TenantId, "Acme", null, null, ["en"], TenantCategory.Live, TenantState.Active, null), home, "the entry's string", null, Guid.Empty);
+            StaleLeaseRenewal stale = new(new LastKnown(entry), _harness.Services.GetRequiredService<DataExecutor>(), _harness.Services.GetRequiredService<IServiceScopeFactory>());
+
+            (TenantInfo tenant, IReadOnlyList<JobLease> renewable) = Assert.NotNull(stale.Renewable(TenantId, [moved, unknown, here, alsoHere]));
+
+            Assert.Same(entry, tenant);
+            Assert.Equal([here, alsoHere], renewable);
+            Assert.Null(stale.Renewable(TenantId, [moved, unknown]));
+            Assert.Null(stale.Renewable(TenantId, []));
+        }
+
+        /// <summary>A stale registry that still answers lease renewals with one entry.</summary>
+        /// <param name="entry">The entry.</param>
+        private sealed class LastKnown(TenantInfo entry) : ILeaseRenewalTenants
+        {
+            /// <inheritdoc />
+            public TenantInfo? FindForLeaseRenewal(int tenantId, TenantLocation claimedIn)
+            {
+                return tenantId == entry.Id && ILeaseRenewalTenants.Admits(entry, claimedIn) ? entry : null;
+            }
+        }
+
         /// <summary>Tracks a claim of rows under a fresh token.</summary>
         /// <param name="rows">The rows.</param>
         /// <param name="host">The host's token.</param>
         /// <returns>The lease.</returns>
         private JobLease Track(IReadOnlyList<ClaimedJob> rows, CancellationToken host)
         {
-            return _leases.Track(TenantId, Handler, Guid.NewGuid(), rows, host);
+            return _leases.Track(TenantId, location: null, Handler, Guid.NewGuid(), rows, host);
         }
 
         /// <summary>The rows a renewal returned for a lease, under its token and with no cancel requested.</summary>

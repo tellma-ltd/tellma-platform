@@ -170,6 +170,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
                 JobRenewal failing = new(
                     new UnavailableScopes(),
                     context.Services.GetRequiredService<JobLeases>(),
+                    context.Services.GetRequiredService<StaleLeaseRenewal>(),
                     context.Services.GetRequiredService<JobsMetrics>(),
                     context.Services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
                 _ = await Assert.ThrowsAsync<InvalidOperationException>(() => failing.RenewFinalAsync(FixtureTenantId, leaseSeconds: 5, Token));
@@ -189,6 +190,97 @@ namespace Tellma.Core.IntegrationTests.Jobs
             // failed renewal meant to set, from its own clock, rather than keeping the claim's end ---
             Assert.InRange(Assert.NotNull(flushed.ExpiresAt) - flushed.Now, TimeSpan.FromTicks(1), TimeSpan.FromSeconds(5));
             Assert.Equal(JobStatus.Succeeded, polled.Status);
+        }
+
+        [Fact]
+        public async Task While_the_catalog_is_unavailable_a_running_jobs_lease_is_still_renewed_and_nothing_else_reaches_the_tenant()
+        {
+            int id = await fixture.InsertJobAsync(JobRunKeys.Probe);
+            ITenantScopeFactory scopes = fixture.Tenant.Services.GetRequiredService<ITenantScopeFactory>();
+            (DateTimeOffset? ExpiresAt, DateTimeOffset Now) renewed = default;
+            (DateTimeOffset? ExpiresAt, DateTimeOffset Now) final = default;
+            JobRow? flushed = null;
+            IReadOnlyList<PolledJob>? elsewhere = null;
+            fixture.Script.Probe = async (batch, context) =>
+            {
+                // --- The lease is about to lapse when the catalog's outage outlasts the staleness bound ---
+                await fixture.SetJobAsync(id, "[LeaseExpiresAt] = DATEADD(second, 2, SYSUTCDATETIME())");
+                fixture.Tenant.CatalogUnavailable = true;
+
+                // --- No scope opens, so nothing is polled, claimed or completed for the tenant ---
+                TenantUnavailableException refused = await Assert.ThrowsAsync<TenantUnavailableException>(() => scopes.CreateScopeAsync(JobScopes.System(FixtureTenantId), cancellationToken: Token));
+                Assert.Equal(TenantProblemCodes.CatalogUnavailable, refused.Code);
+                Assert.Equal(refused.Code, (await Assert.ThrowsAsync<TenantUnavailableException>(() => PollAsync(JobRunKeys.Probe))).Code);
+
+                // --- The renewal goes through, with the handler's progress ---
+                batch.Single.Progress.Report(50, null, new Checkpoint(4));
+                await batch.Single.Progress.FlushAsync(Token);
+                renewed = await fixture.LeaseAsync(id);
+                flushed = await fixture.JobAsync(id);
+
+                // --- An instance whose catalog answers finds no lapsed lease once the old end has passed ---
+                await fixture.UntilTheClockPassesAsync(renewed.Now.AddSeconds(3));
+                fixture.Tenant.CatalogUnavailable = false;
+                elsewhere = await PollAsync(JobRunKeys.Probe);
+
+                // --- The final renewal of a host that stops during the outage goes through too ---
+                fixture.Tenant.CatalogUnavailable = true;
+                _ = await context.Services.GetRequiredService<IJobRenewal>().RenewFinalAsync(FixtureTenantId, leaseSeconds: 30, Token);
+                final = await fixture.LeaseAsync(id);
+                fixture.Tenant.CatalogUnavailable = false;
+            };
+
+            PolledJob polled = Assert.Single(await PollAsync(JobRunKeys.Probe));
+
+            Assert.True(Assert.NotNull(renewed.ExpiresAt) - renewed.Now > TimeSpan.FromSeconds(60), "The renewal extended the lease by the handler's own length.");
+            Assert.Equal(((byte?)50, /*lang=json,strict*/ """{"page":4}"""), (flushed?.ProgressPercent, flushed?.StateJson));
+            Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<PolledJob>>(elsewhere));
+            Assert.InRange(Assert.NotNull(final.ExpiresAt) - final.Now, TimeSpan.FromTicks(1), TimeSpan.FromSeconds(30));
+
+            // --- The flush, the final renewal, and the early renewal the report itself arms when it runs in time ---
+            Assert.InRange(fixture.Log.GetSnapshot().Count(static record => record.Id.Name == "JobLeasesRenewedOnStaleCatalog"), 2, 3);
+
+            // --- The run kept its lease throughout, so it completes once ---
+            Assert.Equal((id, PolledJobEnd.Completed, JobStatus.Succeeded), (polled.JobId, polled.End, polled.Status));
+            Assert.Equal(1, (await fixture.JobAsync(id)).Attempts);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task A_suspension_or_a_relocation_the_registry_learned_of_wins_over_the_renewal_of_a_held_lease(bool suspended)
+        {
+            int id = await fixture.InsertJobAsync(JobRunKeys.Probe);
+            (DateTimeOffset? ExpiresAt, DateTimeOffset Now) before = default;
+            (DateTimeOffset? ExpiresAt, DateTimeOffset Now) after = default;
+            TenantUnavailableException? refused = null;
+            fixture.Script.Probe = async (batch, _) =>
+            {
+                before = await fixture.LeaseAsync(id);
+                if (suspended)
+                {
+                    fixture.Tenant.State = TenantState.Suspended;
+                }
+                else
+                {
+                    fixture.Tenant.Relocate("elsewhere");
+                }
+
+                // --- Then the catalog goes out of reach: the entry known last refuses the renewal ---
+                fixture.Tenant.CatalogUnavailable = true;
+                await fixture.UntilTheClockPassesAsync(before.Now);
+                batch.Single.Progress.Report(50, null, null);
+                refused = await Assert.ThrowsAsync<TenantUnavailableException>(() => batch.Single.Progress.FlushAsync(Token));
+                after = await fixture.LeaseAsync(id);
+                fixture.Tenant.CatalogUnavailable = false;
+                fixture.Tenant.State = TenantState.Active;
+            };
+
+            _ = Assert.Single(await PollAsync(JobRunKeys.Probe));
+
+            Assert.Equal(TenantProblemCodes.CatalogUnavailable, Assert.IsType<TenantUnavailableException>(refused).Code);
+            Assert.Equal(Assert.NotNull(before.ExpiresAt), after.ExpiresAt);
+            Assert.DoesNotContain(fixture.Log.GetSnapshot(), static record => record.Id.Name == "JobLeasesRenewedOnStaleCatalog");
         }
 
         [Fact]

@@ -105,7 +105,7 @@ namespace Tellma.Core.Tests.Jobs
             foreach (JobPollClaimRequest request in plan.Claims)
             {
                 ClaimedJob[] leased = [.. Enumerable.Range(1, rows(request.Handler)).Select(id => new ClaimedJob(new Job { Id = id, HandlerKey = request.Handler.Key, RunAsUserId = 7, Attempts = 1 }, null, null, Guid.Empty))];
-                JobClaim claim = new(plan.TenantId, request.Handler, Guid.NewGuid(), new BatchResult<IReadOnlyList<ClaimedJob>>(leased), null);
+                JobClaim claim = new(plan.TenantId, Location: null, request.Handler, Guid.NewGuid(), new BatchResult<IReadOnlyList<ClaimedJob>>(leased), null);
                 claims.Add(new JobPolledClaim(claim, request.Reservation));
             }
 
@@ -224,7 +224,7 @@ namespace Tellma.Core.Tests.Jobs
         public async Task<IReadOnlyList<JobSettled>> RunAsync(JobClaim claim, CancellationToken hostToken)
         {
             HostTokens.Enqueue(hostToken);
-            JobLease lease = leases.Track(claim.TenantId, claim.Handler, claim.Token, claim.Rows.Value, hostToken);
+            JobLease lease = leases.Track(claim.TenantId, claim.Location, claim.Handler, claim.Token, claim.Rows.Value, hostToken);
             try
             {
                 await Run(lease, hostToken).ConfigureAwait(false);

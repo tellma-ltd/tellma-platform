@@ -50,6 +50,7 @@ namespace Tellma.Core.Tenancy
             services.TryAddSingleton<ICatalogReader, SqlCatalogReader>();
             _ = services.AddSingleton<TenantRegistry>();
             _ = services.AddSingleton<ITenantRegistry>(static provider => provider.GetRequiredService<TenantRegistry>());
+            _ = services.AddSingleton<ILeaseRenewalTenants>(static provider => provider.GetRequiredService<TenantRegistry>());
             _ = services.AddHostedService<TenantRegistryRefreshService>();
 
             // --- Connections, the write side and the membership hints ---

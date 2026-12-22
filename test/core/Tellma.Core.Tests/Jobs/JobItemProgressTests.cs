@@ -53,7 +53,7 @@ namespace Tellma.Core.Tests.Jobs
                 ? handler
                 : throw new InvalidOperationException("The worker test model registers the handler.");
             ClaimedJob row = new(new Job { Id = 1, HandlerKey = WorkerTestModel.AuditKey, RunAsUserId = 7, Attempts = 1 }, null, null, Guid.Empty);
-            _lease = new JobLeases(_time).Track(TenantId, audit, Guid.NewGuid(), [row], TestContext.Current.CancellationToken);
+            _lease = new JobLeases(_time).Track(TenantId, location: null, audit, Guid.NewGuid(), [row], TestContext.Current.CancellationToken);
             _progress = new JobItemProgress(
                 _lease,
                 _lease.Slot(1)!,

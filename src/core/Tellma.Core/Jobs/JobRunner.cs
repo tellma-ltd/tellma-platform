@@ -174,7 +174,7 @@ namespace Tellma.Core.Jobs
             IJobEntityLoad? entities = handler.EntityType is Type leaf
                 ? (IJobEntityLoad)Activator.CreateInstance(typeof(JobEntityLoad<>).MakeGenericType(leaf), batch, claim.ClaimedTable)!
                 : null;
-            return new JobClaim(batch.Connection.TenantId, handler, token, claim.Rows, entities);
+            return new JobClaim(batch.Connection.TenantId, batch.Connection.Location, handler, token, claim.Rows, entities);
         }
 
         /// <summary>
@@ -324,7 +324,7 @@ namespace Tellma.Core.Jobs
             }
 
             // --- §3.5: the rows the handler runs, tracked under the claim's lease and run one partition after another ---
-            using JobLease lease = _leases.Track(tenantId, handler, claim.Token, invoked, hostToken);
+            using JobLease lease = _leases.Track(tenantId, claim.Location, handler, claim.Token, invoked, hostToken);
             foreach (int jobId in preCancelled)
             {
                 lease.Slot(jobId)?.Cancel(JobCancellationReason.CancelRequested);

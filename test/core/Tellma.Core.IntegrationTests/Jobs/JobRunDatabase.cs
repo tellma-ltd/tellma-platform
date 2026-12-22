@@ -213,7 +213,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
         }
 
         /// <summary>
-        ///     Deletes every row a test may have written, reactivates the user a test deactivates, has
+        ///     Has the registry serve the tenant as composed, deletes every row a test may have written, reactivates the user a test deactivates, has
         ///     the host hold the restored settings, resumes the audit, and clears the script, the
         ///     notices, the events, the wakes and the log.
         /// </summary>
@@ -222,6 +222,9 @@ namespace Tellma.Core.IntegrationTests.Jobs
         {
             Audit.Suspended = false;
             Audit.Reset();
+            Tenant.CatalogUnavailable = false;
+            Tenant.State = TenantState.Active;
+            Tenant.Relocate(new SqlConnectionStringBuilder(ConnectionString).InitialCatalog);
             await SqlServerFixture.ExecuteAsync(
                 ConnectionString,
                 ResetText,

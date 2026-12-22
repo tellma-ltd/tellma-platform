@@ -32,7 +32,7 @@ namespace Tellma.Core.Tenancy
     ///         tells no one.
     ///     </para>
     /// </remarks>
-    internal sealed class TenantRegistry : ITenantRegistry, IDisposable
+    internal sealed class TenantRegistry : ITenantRegistry, ILeaseRenewalTenants, IDisposable
     {
         private const string StartupSource = "core.catalog";
 
@@ -138,6 +138,21 @@ namespace Tellma.Core.Tenancy
         public TenantInfo Get(int tenantId)
         {
             return Available(tenantId).Find(tenantId) ?? throw new TenantNotFoundException(tenantId);
+        }
+
+        // Explicit, so no holder of the registry reaches it by accident: spec 0011 §3.4 gives it to the
+        // renewal of a held lease alone, for a bounded period past the staleness bound.
+        /// <inheritdoc />
+        TenantInfo? ILeaseRenewalTenants.FindForLeaseRenewal(int tenantId, TenantLocation claimedIn)
+        {
+            Published? published = _published;
+            TellmaCatalogOptions options = _catalogOptions.Value;
+            return published is not null
+                && _time.GetUtcNow() - published.ConfirmedAt <= options.MaxStaleness + options.LeaseRenewalGrace
+                && published.Snapshot.Find(tenantId) is TenantInfo tenant
+                && ILeaseRenewalTenants.Admits(tenant, claimedIn)
+                    ? tenant
+                    : null;
         }
 
         /// <inheritdoc />

@@ -54,6 +54,7 @@ namespace Tellma.Core.Jobs
             services.TryAddSingleton(TimeProvider.System);
             _ = services.AddSingleton<JobsMetrics>();
             _ = services.AddSingleton<JobLeases>();
+            _ = services.AddSingleton<StaleLeaseRenewal>();
             _ = services.AddSingleton<JobRenewal>();
             _ = services.AddSingleton<IJobRenewal>(static provider => provider.GetRequiredService<JobRenewal>());
             _ = services.AddSingleton<JobLogText>();

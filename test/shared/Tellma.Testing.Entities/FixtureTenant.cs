@@ -70,6 +70,28 @@ namespace Tellma.Testing.Entities
         }
 
         /// <summary>
+        ///     Whether the tenant catalog has been out of reach for longer than the registry's staleness
+        ///     bound; false when the host is composed. While it is, the registry refuses every lookup, so
+        ///     no tenant scope opens, and answers the renewal of held job leases alone, as within the
+        ///     lease-renewal grace. The state and the location stay as last known.
+        /// </summary>
+        public bool CatalogUnavailable
+        {
+            get => _registry.IsStale;
+            set => _registry.IsStale = value;
+        }
+
+        /// <summary>
+        ///     Moves the tenant's location in the registry alone, as a relocation the registry learned
+        ///     of; the connections still reach the fixture database.
+        /// </summary>
+        /// <param name="database">The database the registry names from now on.</param>
+        public void Relocate(string database)
+        {
+            _registry.Current = _registry.Current with { Location = _registry.Current.Location with { Database = database } };
+        }
+
+        /// <summary>
         ///     Composes a fixture host and creates its database: migrated, change-tracked, and listing
         ///     the host's fingerprint.
         /// </summary>
@@ -116,6 +138,7 @@ namespace Tellma.Testing.Entities
             // background scopes the job machinery runs in without a catalog.
             FixtureTenantRegistry registry = new(info);
             _ = services.Replace(ServiceDescriptor.Singleton<ITenantRegistry>(registry));
+            _ = services.Replace(ServiceDescriptor.Singleton<ILeaseRenewalTenants>(registry));
 
             // The data layer's suites append every statement the way a stack's own pipeline does, so
             // no stack owns a table here; the refusal of a write to a stack's table from outside it
@@ -200,9 +223,9 @@ namespace Tellma.Testing.Entities
             }
         }
 
-        /// <summary>A tenant registry that holds the fixture tenant alone, loaded once and never stale.</summary>
+        /// <summary>A tenant registry that holds the fixture tenant alone, loaded once, and stale only while a suite says so.</summary>
         /// <param name="info">The tenant as composed.</param>
-        private sealed class FixtureTenantRegistry(TenantInfo info) : ITenantRegistry
+        private sealed class FixtureTenantRegistry(TenantInfo info) : ITenantRegistry, ILeaseRenewalTenants
         {
             /// <summary>When the snapshot was loaded: when the host was composed.</summary>
             private readonly DateTimeOffset _loadedAt = DateTimeOffset.UtcNow;
@@ -210,11 +233,21 @@ namespace Tellma.Testing.Entities
             /// <summary>The tenant the registry holds, replaced whole when a suite moves its state.</summary>
             private volatile TenantInfo _current = info;
 
+            /// <summary>Whether the snapshot is stale beyond its bound.</summary>
+            private volatile bool _stale;
+
             /// <summary>The tenant the registry holds now.</summary>
             public TenantInfo Current
             {
                 get => _current;
                 set => _current = value;
+            }
+
+            /// <summary>Whether the snapshot is stale beyond its bound, so every lookup is refused.</summary>
+            public bool IsStale
+            {
+                get => _stale;
+                set => _stale = value;
             }
 
             /// <inheritdoc />
@@ -227,13 +260,25 @@ namespace Tellma.Testing.Entities
             public DateTimeOffset? SnapshotLoadedAt => _loadedAt;
 
             /// <inheritdoc />
-            public bool IsAvailable => true;
+            public bool IsAvailable => !_stale;
 
             /// <inheritdoc />
             public TenantInfo? Find(int tenantId)
             {
+                if (_stale)
+                {
+                    throw new TenantUnavailableException(tenantId, state: null, TenantProblemCodes.CatalogUnavailable, TimeSpan.FromSeconds(15));
+                }
+
                 TenantInfo current = _current;
                 return tenantId == current.Id ? current : null;
+            }
+
+            /// <inheritdoc />
+            public TenantInfo? FindForLeaseRenewal(int tenantId, TenantLocation claimedIn)
+            {
+                TenantInfo current = _current;
+                return tenantId == current.Id && ILeaseRenewalTenants.Admits(current, claimedIn) ? current : null;
             }
 
             /// <inheritdoc />

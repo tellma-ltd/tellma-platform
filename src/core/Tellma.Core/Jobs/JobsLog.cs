@@ -198,6 +198,15 @@ namespace Tellma.Core.Jobs
             Message = "Renewing the tenant's job leases failed; they wait for the next renewal.")]
         public static partial void JobRenewalFailed(ILogger logger, Exception exception);
 
+        /// <summary>The tenant's job leases were renewed from the registry's last-known entry, the catalog being out of reach for longer than its staleness bound.</summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="leases">How many leases the renewal carried.</param>
+        [LoggerMessage(
+            EventName = "JobLeasesRenewedOnStaleCatalog",
+            Level = LogLevel.Warning,
+            Message = "The tenant catalog is unavailable; {Leases} job lease(s) this instance holds were renewed from the tenant's last-known entry, and no other work reaches the tenant.")]
+        public static partial void JobLeasesRenewedOnStaleCatalog(ILogger logger, int leases);
+
         /// <summary>A poll stamped the tenant's heartbeat, at most once a minute; the log-based staleness alert reads it.</summary>
         /// <param name="logger">The logger.</param>
         /// <param name="stampedAt">The stamp, the database's clock.</param>
