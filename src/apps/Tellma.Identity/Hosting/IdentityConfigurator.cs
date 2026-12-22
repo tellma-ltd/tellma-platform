@@ -82,7 +82,7 @@ namespace Tellma.Identity.Hosting
             await httpContext.SignOutAsync(validation.Scheme.Name);
             httpContext.Items[EndedSessionRefusedKey] = true;
             ILogger logger = httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(IdentityConfigurator));
-            SessionActivityLog.EndedSessionRefused(logger, sid ?? "(none)");
+            SessionCookieLog.EndedSessionRefused(logger, sid ?? "(none)");
             return false;
         }
 
@@ -99,7 +99,7 @@ namespace Tellma.Identity.Hosting
         ///     idleness against the same activity the cookie's sliding expiry does.
         ///     <para>
         ///         Without this the registry only learns of a session at sign-in and when a client
-        ///         obtains tokens under it. A user who visits nothing but the account pages for a
+        ///         obtains or renews tokens under it. A user who visits nothing but the account pages for a
         ///         whole cookie lifetime would look idle, and the sweep would retire a session
         ///         they are still signed into — quietly removing it from their devices list and
         ///         from the reach of "sign out everywhere".
@@ -122,21 +122,11 @@ namespace Tellma.Identity.Hosting
             }
 
             HttpContext httpContext = validation.HttpContext;
-            try
-            {
-                ISessionRegistry registry = httpContext.RequestServices.GetRequiredService<ISessionRegistry>();
-                await registry.TouchAsync(sid, httpContext.RequestAborted);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                // Bookkeeping, on the authentication path: a store that cannot take the write must
-                // not cost the user their request. The cost of losing one is that the session
-                // looks slightly staler than it is, bounded by the next successful touch.
-                SessionActivityLog.TouchFailed(
-                    httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(IdentityConfigurator)),
-                    exception,
-                    sid);
-            }
+            await SessionActivity.MarkSeenAsync(
+                httpContext.RequestServices.GetRequiredService<ISessionRegistry>(),
+                httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(IdentityConfigurator)),
+                sid,
+                httpContext.RequestAborted);
         }
 
         /// <summary>Registers Identity and its cookie/passkey configuration.</summary>
@@ -318,16 +308,9 @@ namespace Tellma.Identity.Hosting
         }
     }
 
-    /// <summary>Source-generated log messages for the SSO cookie's session bookkeeping.</summary>
-    internal static partial class SessionActivityLog
+    /// <summary>Source-generated log messages for the SSO cookie's session check.</summary>
+    internal static partial class SessionCookieLog
     {
-        /// <summary>Recording a session as seen failed, and was swallowed.</summary>
-        /// <param name="logger">The logger.</param>
-        /// <param name="exception">The store failure.</param>
-        /// <param name="sid">The session that could not be marked.</param>
-        [LoggerMessage(Level = LogLevel.Warning, Message = "Could not record activity for session {Sid}.")]
-        public static partial void TouchFailed(ILogger logger, Exception exception, string sid);
-
         /// <summary>A sign-in cookie named a session that has ended or is gone, or named none, and was refused.</summary>
         /// <param name="logger">The logger.</param>
         /// <param name="sid">The session the cookie named, or "(none)".</param>

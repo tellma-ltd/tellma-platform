@@ -255,6 +255,21 @@ refused the same way. A static asset is served without the check, since it reads
 user; every other request that authenticates the cookie costs one read of the session store: in
 the standalone host, every request that carries it; in-proc, only requests under the path base.
 
+A session is marked as seen when the user signs in, when a client is authorized under it, when a
+request presents its cookie, and when a client redeems a refresh token under it, the last two at most
+once a minute. The mark updates an active session only, so it never brings an ended one back, and one
+that fails is logged and costs the request nothing. `SessionPruneJob` ends, without notifying anyone,
+the sessions not seen for the cookie's lifetime (14 days). So a session whose clients keep renewing
+stays on the user's sessions page, and within the reach of "sign out everywhere", after the browser's
+cookie has lapsed.
+
+A global sign-out finds its session by the cookie alone, in both hosting modes. A browser that no
+longer holds the cookie names no session: it lapsed after 14 days without a visit to the authority,
+it went when the browser closed (a sign-in without "remember me"), or it is an earlier in-proc
+engine's (below). The user then sees the signed-out page, but the session goes on, and so do the
+other clients signed in under it, until they lapse or the user ends the session from the account
+pages.
+
 The cookie's reach follows the hosting shape. A standalone authority issues `tellma.identity.sso`
 for its whole origin. An in-proc one shares the distribution's origin, and its sign-in is the
 host's default scheme, so it issues `tellma.identity.sso.inproc` for the path base (`/id`) alone and
@@ -264,10 +279,8 @@ because earlier in-proc engines issued `tellma.identity.sso` for the whole origi
 both sends both to the engine, and of two cookies of one name the framework reads one. The old
 cookie is never read in-proc, and the engine's next answer deletes it
 (`RootSsoCookieCleanupMiddleware`), so a user who held one signs in once more. Deleting the cookie
-does not end the session behind it: a global sign-out by a browser that holds the old cookie alone
-names no session, so that session, and the clients signed in under it, last until they lapse or the
-user ends the session from the account pages. Cookies ignore ports, so on `localhost` an in-proc
-host also deletes the cookie of a standalone authority run beside it.
+does not end the session behind it, as said above. Cookies ignore ports, so on `localhost` an
+in-proc host also deletes the cookie of a standalone authority run beside it.
 
 Before the engine applies its migrations (`Seed:ApplyMigrations`), and before the migrator's
 entry does, a store whose migration history has diverged from the engine's (it records a migration

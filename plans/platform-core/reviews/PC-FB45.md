@@ -102,17 +102,24 @@ their behaviour: they confirm nothing, the call runs, and a warning names the re
    `tellma-anonymous`. The option's name is mine.
 4. **0016 §11.6, §13.3** (PC-F297): a token for other input is refused with `confirmation-invalid`,
    not with a fresh warning. This replaces D-427's deviation 4.
-5. **0011 §5.5** (PC-F294, accepted limit, ruled in review 1): a global sign-out by a browser that
-   holds only an old `/` cookie deletes that cookie but does not end the session behind it or revoke
-   the clients signed in under it. They last until they lapse, or until the user ends the session
-   from the account pages. Nothing is deployed, so no real user holds such a session.
+5. **0011 §5.5** (PC-F294, accepted limit, ruled in reviews 1 and 2): a global sign-out finds its
+   session by the engine's cookie alone, in both hosting modes. Whenever the browser no longer holds
+   that cookie, the sign-out ends nothing at the engine: the session goes on, and so do the other
+   clients signed in under it, until they lapse or the user ends the session from the account pages.
+   The cookie is gone after 14 days without a visit to the engine, after the browser closes when the
+   user did not choose "remember me", and when all the browser holds is an old `/` cookie. Before this
+   batch, every in-proc API request renewed the cookie, so in-proc met the first case only after 14
+   days without any use; it now behaves as a standalone authority always has. Ending the session from
+   the `id_token_hint` would close the gap; the orchestrator has put that to the owner.
 
 ARCHITECTURE.md's Identity section now states items 1 and 2; the READMEs state all four.
 
 ### Open risks
 
-- A user who holds an old in-proc cookie signs in once more, and the old session is not ended
+- A global sign-out from a browser that no longer holds the engine's cookie leaves the session, and
+  its other clients, signed in. This applies in both hosting modes and not only to old cookies
   (deviation 5).
+- A user who holds an old in-proc cookie signs in once more.
 - Cookies ignore ports: on `localhost`, an in-proc host deletes the cookie of a standalone authority
   run beside it.
 - A client that holds a refresh token stored with a pair must name one of the two resources, or
@@ -321,3 +328,178 @@ second as one more case in `A_token_never_saves_changed_records_that_would_raise
     `A_token_of_another_tool_or_another_user_saves_nothing` (a delete preview's token, and the editor's
     token presented by the administrator for the very same save). Each asserts that nothing was written.
     They are tests of their own rather than cases of the one named, which stays readable.
+
+## Review 2
+
+Commits 1050449e and 1d761650 together. Read only: no build or test was run (D-424). Both CI runs on
+`pc/PC-FB45` (50922893466, 50943309858) skipped every job, so the results in Checks are the
+implementer's own and no CI evidence exists yet.
+
+### Findings
+
+#### Blocking
+
+None.
+
+#### Major
+
+**R2-1 (PC-F294). In-proc, a user who works every day but does not visit `/id` for 14 days loses the
+engine's sign-in and the registry's record of the session, so a global sign-out ends nothing at the
+engine. No document says so.** `src/apps/Tellma.Identity/Hosting/IdentityConfigurator.cs:180-189`,
+with `:92-140` (`TouchSessionAsync`), `Services/Sessions/SessionPruneJob.cs:25-31,58-63`,
+`Controllers/TokenController.cs:125-179`, `Controllers/EndSessionController.cs:65-73,117-137`
+
+- What changed: until this batch, each in-proc API request authenticated the root cookie. That slid its
+  14 days, and marked the session seen at most every 5 minutes. Both now happen under `/id` alone. The
+  ruling asks for that; the effect on session life is not mentioned.
+- Nothing replaces the mark. `LastSeenUtc` is written at sign-in, at an authorization
+  (`RegisterClientAsync`, called only from `TellmaPrincipalFactory`) and by `TouchAsync`. A refresh at
+  `connect/token` does not write it. The BFF session lasts 90 days with a 7-day idle window
+  (`TellmaSessionOptions.cs:20,23`), refreshing from the server without the cookie.
+- Scenario: a user signs in with "remember me", connects an MCP client the same day, and uses both
+  daily. On day 14 the cookie expires and the hourly prune marks the live session ended, revoking and
+  notifying nothing. After that:
+  - `POST /bff/logout` with its default `global` scope reaches `connect/endsession` with no cookie, so
+    `sid` is null and `CompleteAsync` skips `TerminateSessionAsync`. The MCP client's authorization
+    stays valid and its refresh token keeps renewing. The user sees the signed-out page.
+  - The Sessions page does not list the session the user is working in.
+  - "Sign out everywhere" sends that session no logout token, because `TerminateAllAsync` skips ended
+    rows. The security stamp still stops its renewals, so it ends within one access token (10 minutes)
+    instead of at once.
+- `SessionPruneJob`'s remarks justify the silent prune by saying no refresh token issued under the
+  session can outlive the cookie. In-proc that no longer holds: refresh tokens slide.
+- This is R1-2's harm by another route. R1-2 was accepted because only a pre-upgrade cookie could cause
+  it and nothing is deployed. This one is permanent, so that reason does not cover it, and deviation 5,
+  Open risks and the README name the old cookie as the only case.
+- In mitigation: a standalone authority already behaves this way, since a browser sends it the cookie
+  only on a visit, and without "remember me" the cookie already went when the browser closed. So the
+  batch brings in-proc down to standalone's behaviour; it does not invent a new one.
+- Fix:
+  1. Mark the session seen when a refresh token is redeemed: `TouchAsync` for the stored principal's
+     `sid`, with failures swallowed and logged as `TouchSessionAsync` does. That is one write per
+     session per access-token lifetime, on an engine request that already reads the store, and it
+     repairs the Sessions page and the fan-out in both modes. An API request can trigger that refresh,
+     so the orchestrator should confirm it fits the zero-read ruling.
+  2. The global sign-out with a lapsed cookie needs the `id_token_hint`'s `sid`, which R1-2's ruling
+     left to the owner. Widen deviation 5, Open risks and the README to this case, and put it to the
+     owner as a standing limit of both modes.
+  3. Correct the remarks of `SessionPruneJob`.
+  4. Test: a session whose client keeps refreshing past the cookie's lifetime is still active after a
+     prune, and "sign out everywhere" notifies its client.
+- I traced this by reading. Step 4's test would settle it.
+
+#### Minor
+
+**R2-2 (PC-F294). A public XML comment still describes the retired ticket store as an option.**
+`src/apps/Tellma.Identity/Data/Entities/SsoTicket.cs:8-13`
+
+"Used when the optional ticket store is enabled" describes a setting that does not exist, and the
+ruling retires the proposal behind it. Leaving the table for a later migration is fine; the comment
+should say that nothing reads or writes it and that the session registry does its job. No migration is
+needed for that.
+
+**R2-3 (all items). The client gates listed for the touched package are incomplete.** Checks, "After
+review 1's fixes"; `client/projects/core/tellma-core-testing/e2e/tm-sign-in.ts`
+
+PLAN.md §7.1 item 4 also asks for `lint:test`, `tokens:check`, `docs:build` and `size:check`. They are
+neither listed nor excused. The risk is low, since the change is one constant and one call in a test
+harness. The second commit's message does not list its tests either, as the same item asks. Fix: run
+the four or say why they do not apply, and list the tests in the next commit's message.
+
+### Review 1's findings, checked
+
+- **R1-1: settled.** The harness reads the cookies of the origin and of `/id/`, so the `/id` cookie is
+  returned and kept, and the BFF callback's leftovers are not. The kept files in this worktree hold
+  `tellma.identity.sso.inproc`, and they are git-ignored.
+- **R1-2: accepted, and stated truthfully for the old cookie.** The statement is too narrow for the
+  whole change: see R2-1.
+- **R1-3: settled** on the implementer's run.
+- **R1-4: settled.** `McpConfirmations.Check` judges the binding before the lifetime and before use,
+  and the new unit test fails if either order is swapped. The two new end-to-end tests count the saved
+  records.
+
+### What was checked and holds
+
+- **PC-F294.**
+  - Outside `/id` the default scheme gets no cookie, so it runs neither the stamp check nor the
+    registry check. `/bff/user`, the hub, blobs, probes and bearer requests are tested with both
+    cookies, issued long enough ago for the stamp check to run if the cookie were read.
+  - Under `/id`, one check per request, a refused session deletes the cookie with `path=/id`, and a
+    store fault answers 500 and leaves the cookie. Tests cover each.
+  - The path base cannot be empty in-proc, and is normalised to one leading slash and no trailing one,
+    so the cookie's path and the read's prefix always agree. Standalone forbids a path base.
+  - Deleting the old cookie cannot touch the new one: names are compared with their `=`. An answer
+    without `Secure` still deletes a `Secure` cookie, because the browser's own connection is TLS.
+- **PC-F295.**
+  - `FindRefusedBesideTenantResource` runs for every grant type after the grant check, and on a stored
+    grant that names nothing. The token's audience comes only from the validated `resource` values, so
+    neither a scope nor the token-exchange `audience` parameter adds one.
+  - An origin grant still narrows to one tenant on code, device and refresh, with a test for each. The
+    rotated refresh token keeps the original grant and is held to the same rule.
+- **PC-F296.**
+  - The bucket is the only thing the endpoint left. The limiter keys on the connection's address after
+    the forwarded-headers step, and trusts configured proxies alone. Behind a proxy nobody configured,
+    all clients share one bucket of 300, as they shared one of 60; none can choose its own.
+  - Zero and negative limits are refused at startup. The office test needs more than 60 sign-ins and
+    fails under the old policy.
+- **PC-F297.**
+  - `tellma_save` and the action tool's one non-destructive branch, which serves entity and API actions
+    alike, refuse before `RunAsync`. Deletes and destructive actions refuse with `mismatch` and a fresh
+    preview, as before. Those three are the only write tools.
+  - The hash covers every argument that decides the write. Member order, spacing and the order of ids do
+    not matter; a number written differently, or a default sent on one call and left out of the other,
+    is refused, which is the safe side.
+  - Another user's token answers the same `mismatch` as any other, naming neither its owner nor its call.
+- **Attacker cases with no test:** a pushed request followed by an extra `resource` in the authorize
+  query (the check runs on the restored request); an in-proc cookie refused by the security stamp; and
+  R2-1's lapsed sign-in.
+- **AGENTS.md.** New members have XML docs or TSDoc. I found no PC id, issue number, `plans/` or
+  `docs/` reference in XML docs, messages or test names, and nothing that differs between Windows and
+  Linux.
+
+### Responses
+
+- **R2-1: fixed in this commit, as ruled.**
+  1. Redeeming a refresh token marks the session as seen (`TokenController`, once the renewal has
+     passed its checks). No other path gained a call. The cookie and the renewal share
+     `SessionActivity.MarkSeenAsync`, which logs a failed mark and goes on.
+     - The throttle is in `TouchAsync`'s own statement: a row seen within the last minute is left
+       alone, whichever client or instance asks. It therefore also covers the cookie's mark.
+     - The statement updates only a row with no end, so it never revives a session. The existing test
+       of that touched the row right after sign-in, which the throttle alone would now pass, so it
+       sets the last activity back an hour first and compares it afterwards.
+     - A renewal for an ended session is refused as before, by its revoked grant, before the mark.
+  2. Deviation 5, Open risks and the engine's README now state the sign-out limit for every case where
+     the browser no longer holds the cookie, in both hosting modes. Not fixed here.
+  3. `SessionPruneJob`'s remarks, and its comment on the idle window, are corrected. They now also say
+     what their reasoning rests on: `RefreshTokenIdle` (7 days by default) being shorter than the
+     cookie's lifetime. Nothing validates that, so a deployment that raises it past 14 days could have
+     a client renew under a session the sweep has ended.
+  4. `SessionRenewalTests` (new), on a `FakeTimeProvider`:
+     - a session renewed every five days for twenty days, with the browser's cookie refused by then,
+       survives the real `SessionPruneJob`, which ends an idle session of the same user in the same
+       run; "sign out everywhere" then sends its client a logout token with its `sid`;
+     - a renewal after a sign-out is refused and leaves the row as it was;
+     - a renewal let through between a sign-out's two writes leaves the session ended;
+     - the mark is written at most once a minute;
+     - a store that cannot take the mark is logged, and the client still gets its tokens.
+
+     They run on the standalone host. The controller and registry are the same in-proc, and the renewals
+     are sent without cookies, so the hosting mode does not change what they cover.
+     Both halves were checked by removing them. Without the mark, the twenty-day test fails with no
+     active session left, which confirms the finding, and the failed-mark test fails too. Without the
+     ended-session condition, the renewal between the two writes and the registry's own test fail.
+- **R2-2: fixed in this commit.** The comment says that nothing reads or writes the table and that the
+  session registry does its work. No migration.
+- **R2-3: done.** `tokens:check`, `docs:build`, `size:check` and `lint:test` were run; all four apply to
+  the package. They are listed below, and the commit message lists the tests.
+
+| Check after review 2's fixes | Result |
+|---|---|
+| Whole-solution build | succeeded, 0 warnings, 0 errors |
+| `dotnet format --verify-no-changes` on Tellma.Identity and its integration tests, output read | no findings |
+| Tellma.Identity.Tests, unit filter, in full | 1399 of 1399 |
+| Tellma.Identity.IntegrationTests: SessionRenewalTests, SessionPruneTests, RefreshTokenTests, EndedSessionCookieTests, SecurityStampRefreshTests, BackchannelLogoutTests, EndSessionTests, ConcurrentGrantTests, RevocationTests | 47 of 47 |
+| Tellma.Core.AspNetCore.Tests: InProcIdentityTests | 30 of 30 |
+| Client: `tokens:check`, `docs:build`, `size:check` | passed |
+| Client: `lint:test` | 618 of 618 |

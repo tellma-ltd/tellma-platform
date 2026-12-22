@@ -7,6 +7,7 @@ using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
@@ -14,6 +15,7 @@ using System.Security.Claims;
 using Tellma.Identity.Data;
 using Tellma.Identity.Services;
 using Tellma.Identity.Services.AuthenticationPolicy;
+using Tellma.Identity.Services.Sessions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Tellma.Identity.Controllers
@@ -28,13 +30,17 @@ namespace Tellma.Identity.Controllers
     /// <param name="scopeManager">The OpenIddict scope manager.</param>
     /// <param name="userManager">The Identity user manager.</param>
     /// <param name="policyService">The authentication-policy engine (refresh-time re-checks).</param>
+    /// <param name="sessionRegistry">The session store, which a refresh marks its session as seen in.</param>
     /// <param name="timeProvider">The clock (freshness re-checks).</param>
+    /// <param name="logger">Diagnostics.</param>
     public sealed class TokenController(
         IOpenIddictApplicationManager applicationManager,
         IOpenIddictScopeManager scopeManager,
         UserManager<TellmaIdentityUser> userManager,
         IAuthenticationPolicyService policyService,
-        TimeProvider timeProvider) : Controller
+        ISessionRegistry sessionRegistry,
+        TimeProvider timeProvider,
+        ILogger<TokenController> logger) : Controller
     {
         /// <summary>Handles every grant the token endpoint accepts.</summary>
         /// <returns>The protocol response.</returns>
@@ -141,6 +147,16 @@ namespace Tellma.Identity.Controllers
                 if (rejection is not null)
                 {
                     return rejection;
+                }
+
+                // A client that keeps renewing is the session in use, whether or not the browser
+                // visits the authority: unmarked, the sweep would end the session under it, hiding
+                // it from the devices page and from "sign out everywhere". An ended session is not
+                // revived by the mark, and no other grant needs it: an authorization marks the
+                // session when it registers the client.
+                if (stored.GetClaim(TellmaClaims.Sid) is { Length: > 0 } sid)
+                {
+                    await SessionActivity.MarkSeenAsync(sessionRegistry, logger, sid, HttpContext.RequestAborted);
                 }
             }
 
