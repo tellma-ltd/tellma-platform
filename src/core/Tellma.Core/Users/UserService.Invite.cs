@@ -24,7 +24,7 @@ namespace Tellma.Core.Users
     // waits for every validator's verdict (ActionContext.ValidatedAsync), calls the identity server
     // once per chunk, composes the write-back onto the deferred persist batch, and reads what the
     // statement found of each user once the action committed: a row deleted meanwhile, a row linked to
-    // another account, and whether the user is active now. A recompose of round trip 2 replays the
+    // another account, an account another user holds, and whether the user is active now. A recompose of round trip 2 replays the
     // composed write-back and never invokes the method, so the identity server is called once.
     // The core.user.added notices of §3.3 step 3 are appended to the same batch, and the welcome
     // emails enlisted with the action's frame, after the write-back is composed, so all three commit
@@ -51,7 +51,7 @@ namespace Tellma.Core.Users
         ///     email, sent an invitation link when it needs one, and linked to the account it resolved
         ///     to. One invalid target refuses the whole action before anyone is invited; a user the
         ///     identity server refuses is a result of its own, and so is one whose row was deleted or
-        ///     linked to another account while it answered.
+        ///     linked to another account while it answered, or whose account another user holds.
         /// </summary>
         /// <param name="context">The action's context.</param>
         /// <returns>One result per target, in request order.</returns>
@@ -216,9 +216,11 @@ namespace Tellma.Core.Users
         /// <summary>
         ///     Appends the write-back statement: each answered user's account linked unless it holds
         ///     another, its invitation stamped on success, its status kept when refused, its last error
-        ///     replaced, its row stamped; then, for every answered user, whether the row still exists,
-        ///     whether it is active and whether its stored account differs from the one answered. Every
-        ///     answered user's preferences tag is bumped in the epilogue.
+        ///     replaced, its row stamped. A row whose answered account another user holds, or another
+        ///     row of <paramref name="outcomes" /> answers too, is left as it was. Then, for every
+        ///     answered user, whether the row still exists, whether it is active, whether its stored
+        ///     account differs from the one answered and whether that one is taken. Every answered
+        ///     user's preferences tag is bumped in the epilogue.
         /// </summary>
         /// <param name="batch">The action's batch.</param>
         /// <param name="outcomes">The answered users' rows.</param>
@@ -231,7 +233,10 @@ namespace Tellma.Core.Users
             SqlIdentifier ids = batch.Tvp([.. outcomes.Select(static outcome => new IdList { Id = outcome.UserId })]);
 
             // The statement's clock is one variable of its own, so the invitation and the row's stamp
-            // agree; an action composes one write-back, so its batch declares the variable once.
+            // agree; an action composes one write-back, so its batch declares the variable once. The
+            // unique index on the subject still decides between this statement and a concurrent write.
+            // The update links no subject the set repeats, so the reads after it still find each
+            // subject that was taken before it.
             return batch.Sql(
                 $"""
                 DECLARE @inviteNow datetimeoffset(7) = SYSUTCDATETIME();
@@ -244,9 +249,14 @@ namespace Tellma.Core.Users
                     u.[ModifiedById]    = @tm_UserId
                 FROM [core].[Users] AS u
                 JOIN {rows} AS o ON o.[UserId] = u.[Id]
-                WHERE u.[Subject] IS NULL OR o.[Subject] IS NULL OR u.[Subject] = o.[Subject];
+                WHERE (u.[Subject] IS NULL OR o.[Subject] IS NULL OR u.[Subject] = o.[Subject])
+                  AND NOT EXISTS (SELECT 1 FROM [core].[Users] AS x WHERE x.[Subject] = o.[Subject] AND x.[Id] <> o.[UserId])
+                  AND NOT EXISTS (SELECT 1 FROM {rows} AS x WHERE x.[Subject] = o.[Subject] AND x.[UserId] <> o.[UserId]);
                 SELECT o.[UserId], u.[IsActive],
-                    CASE WHEN u.[Subject] <> o.[Subject] THEN 1 ELSE 0 END AS [Differs]
+                    CASE WHEN u.[Subject] <> o.[Subject] THEN 1 ELSE 0 END AS [Differs],
+                    CASE WHEN EXISTS (SELECT 1 FROM [core].[Users] AS x WHERE x.[Subject] = o.[Subject] AND x.[Id] <> o.[UserId])
+                           OR EXISTS (SELECT 1 FROM {rows} AS x WHERE x.[Subject] = o.[Subject] AND x.[UserId] <> o.[UserId])
+                         THEN 1 ELSE 0 END AS [Taken]
                 FROM {rows} AS o LEFT JOIN [core].[Users] AS u ON u.[Id] = o.[UserId];
                 """,
                 new SqlOptions(writes: new HashSet<TableName> { PersistChecks.Users }, resultSets: 1, userIds: ids));
@@ -261,11 +271,12 @@ namespace Tellma.Core.Users
             int[] ids = (int[])set.GetBuffer(0);
             bool[] active = (bool[])set.GetBuffer(1);
             int[] differs = (int[])set.GetBuffer(2);
+            int[] taken = (int[])set.GetBuffer(3);
             Dictionary<int, WrittenUser> found = new(set.RowCount);
             for (int row = 0; row < set.RowCount; row++)
             {
                 // A null flag is the outer join's: the user has no row any more.
-                found[ids[row]] = new WrittenUser(set.IsNull(1, row) ? null : active[row], differs[row] != 0);
+                found[ids[row]] = new WrittenUser(set.IsNull(1, row) ? null : active[row], differs[row] != 0, taken[row] != 0);
             }
 
             return found;
@@ -297,11 +308,13 @@ namespace Tellma.Core.Users
         /// <summary>What the write-back found of one answered user once it had written.</summary>
         /// <param name="IsActive">Whether the user is active now; null when the row was deleted while the identity server answered.</param>
         /// <param name="Differs">Whether the row names another account than the one answered, so it was left as it was.</param>
-        internal readonly record struct WrittenUser(bool? IsActive, bool Differs)
+        /// <param name="Taken">Whether another user holds the account answered, or was answered it too, so the row was left as it was.</param>
+        internal readonly record struct WrittenUser(bool? IsActive, bool Differs, bool Taken)
         {
             /// <summary>Why the row was not written, the first reason that holds; null when it was.</summary>
             public string? Error => IsActive is null ? ValidationCodes.EntityNotFound
                 : Differs ? AccessCodes.SubjectMismatch
+                : Taken ? ValidationCodes.Unique
                 : null;
         }
 
@@ -310,7 +323,7 @@ namespace Tellma.Core.Users
         /// <param name="Reinvited">The credential-less accounts sent an invitation again.</param>
         /// <param name="Active">The accounts that already held a credential.</param>
         /// <param name="Mismatched">The users whose email belongs to another account.</param>
-        /// <param name="Errors">The users refused, and those whose row was gone.</param>
+        /// <param name="Errors">The users refused, those whose row was gone and those whose account was taken.</param>
         private readonly record struct InviteTally(int Invited, int Reinvited, int Active, int Mismatched, int Errors)
         {
             /// <summary>Counts results by outcome.</summary>

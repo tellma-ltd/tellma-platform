@@ -2748,18 +2748,22 @@ never called for an action that will not persist):
   then appends one write-back statement to the persist batch: each answered user's account linked
   unless it holds another, `InvitedAt` and `InviteStatus` written on success, `LastInviteError`
   replaced, the row stamped, and every answered user's preferences tag moved. The statement then
-  answers, for every one of them, whether the row still exists, whether it is active and whether it
-  names another account, and the first of these that stopped the write is the user's own error, the
-  others' writes standing: a row deleted meanwhile is `Entity.NotFound`, with no membership hint, no
-  notice and no welcome email, and one whose stored account differs from the one answered is
-  `Users.SubjectMismatch`, untouched. A sandbox's
+  answers, for every one of them, whether the row still exists, whether it is active, whether it
+  names another account and whether the account answered is taken, and the first of these that stopped
+  the write is the user's own error, the others' writes standing: a row deleted meanwhile is
+  `Entity.NotFound`, with no membership hint, no notice and no welcome email; one whose stored account
+  differs from the one answered is `Users.SubjectMismatch`, untouched; and one whose account another
+  user holds, or another user of the invite was answered too, is `Unique`, untouched. Only a write
+  another request commits between that check and the unique index still fails the whole action, as
+  `Unique`. A sandbox's
   unknown address or credential-less account is `Users.SandboxRequiresExistingIdentity`. Once the
   action committed, the users who gained an account are recorded in the membership directory, each
   active or not as the write-back found the row, not as it was loaded. A
   prefix the identity server answered is recorded and raised as `partial-failure` with the ids never
   attempted. A recompose of the persist replays the write-back and never calls the identity server
   again, the welcome emails it enlisted included: their rows reference no blob, so the outbox's one
-  validator judged nothing a moved permission set could change. Every answered user with a status whose loaded row holds no account or the one answered is
+  validator judged nothing a moved permission set could change. Every answered user with a status whose loaded row holds no account or the one answered,
+  and whose account no other user of the invite was answered, is
   sent a welcome email through the outbox with the action's frame, so it commits with the write-back:
   to their contact address, else their sign-in address, in their own negotiated language and content
   slot (`Email_UserAdded_Subject`, `_Text` and `_Html` in Core's server resources, naming the tenant,

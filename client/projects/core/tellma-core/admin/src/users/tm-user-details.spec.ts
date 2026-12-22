@@ -794,6 +794,18 @@ describe('the user page', () => {
       expect(await closed).toMatchObject({ kind: 'own' });
     });
 
+    it("shows a failed row's server code as its message, a code without a dot included", async () => {
+      await start({ labels: { en: { Unique: 'This value is already used by another record.', Users_SubjectMismatch: 'This email belongs to another account.' } } });
+      rig.api.respond('users/invite', [
+        { id: 7, status: null, error: 'Unique' },
+        { id: 8, status: null, error: 'Users.SubjectMismatch' },
+      ]);
+      await openInvite([7, 8]);
+      await choose(inviteLabel());
+      expect(dialogText()).toContain('Huda: This value is already used by another record.');
+      expect(dialogText()).toContain('Omar: This email belongs to another account.');
+    });
+
     it("shows a 422's errors in the alert, the dialog staying open", async () => {
       await start();
       rig.api.respond('users/invite', () => {

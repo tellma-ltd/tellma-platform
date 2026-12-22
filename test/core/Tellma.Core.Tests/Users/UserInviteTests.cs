@@ -103,12 +103,17 @@ namespace Tellma.Core.Tests.Users
             UserInvitationOutcome refused = UserService<User>.Outcome(4, new IdentityInvitationResult("b@example.com", null, null, "nope"), existingOnly: false);
 
             // A row that is gone wins over what the answer says, a refusal included.
-            Assert.Equal(new InviteResult(3, InviteStatus.Invited, null), UserService<User>.Result(outcome, answer, new(IsActive: true, Differs: false)));
-            Assert.Equal(new InviteResult(3, InviteStatus.Invited, null), UserService<User>.Result(outcome, answer, new(IsActive: false, Differs: false)));
-            Assert.Equal(new InviteResult(3, null, AccessCodes.SubjectMismatch), UserService<User>.Result(outcome, answer, new(IsActive: true, Differs: true)));
-            Assert.Equal(new InviteResult(3, null, ValidationCodes.EntityNotFound), UserService<User>.Result(outcome, answer, new(IsActive: null, Differs: false)));
-            Assert.Equal(new InviteResult(4, null, "nope"), UserService<User>.Result(refused, answer, new(IsActive: true, Differs: false)));
-            Assert.Equal(new InviteResult(4, null, ValidationCodes.EntityNotFound), UserService<User>.Result(refused, answer, new(IsActive: null, Differs: false)));
+            Assert.Equal(new InviteResult(3, InviteStatus.Invited, null), UserService<User>.Result(outcome, answer, new(IsActive: true, Differs: false, Taken: false)));
+            Assert.Equal(new InviteResult(3, InviteStatus.Invited, null), UserService<User>.Result(outcome, answer, new(IsActive: false, Differs: false, Taken: false)));
+            Assert.Equal(new InviteResult(3, null, AccessCodes.SubjectMismatch), UserService<User>.Result(outcome, answer, new(IsActive: true, Differs: true, Taken: false)));
+            Assert.Equal(new InviteResult(3, null, ValidationCodes.EntityNotFound), UserService<User>.Result(outcome, answer, new(IsActive: null, Differs: false, Taken: false)));
+            Assert.Equal(new InviteResult(4, null, "nope"), UserService<User>.Result(refused, answer, new(IsActive: true, Differs: false, Taken: false)));
+            Assert.Equal(new InviteResult(4, null, ValidationCodes.EntityNotFound), UserService<User>.Result(refused, answer, new(IsActive: null, Differs: false, Taken: false)));
+            Assert.Equal(new InviteResult(3, null, ValidationCodes.Unique), UserService<User>.Result(outcome, answer, new(IsActive: true, Differs: false, Taken: true)));
+
+            // The first reason wins: gone, then linked elsewhere, then taken.
+            Assert.Equal(new InviteResult(3, null, ValidationCodes.EntityNotFound), UserService<User>.Result(outcome, answer, new(IsActive: null, Differs: false, Taken: true)));
+            Assert.Equal(new InviteResult(3, null, AccessCodes.SubjectMismatch), UserService<User>.Result(outcome, answer, new(IsActive: true, Differs: true, Taken: true)));
         }
 
         [Fact]
@@ -191,6 +196,29 @@ namespace Tellma.Core.Tests.Users
             Assert.Equal([(UsersKit.TenantId, "sub-user4@example.com", false), (UsersKit.TenantId, "sub-user5@example.com", true)], _kit.Memberships.Hints());
             Assert.Equal(
                 [("Active", 0L), ("Error", 1L), ("Invited", 2L), ("NotAttempted", 0L), ("Reinvited", 0L), ("SubjectMismatch", 0L)],
+                Counts(_kit.Invites));
+        }
+
+        [Fact]
+        public async Task Users_answered_one_account_are_each_an_error_with_no_hint_notice_or_email_beside_the_others()
+        {
+            User ada = UsersKit.Individual(3, "Ada");
+            User bob = UsersKit.Individual(4, "Bob");
+            User cy = UsersKit.Individual(5, "Cy");
+            _kit.Identity.OnInvite = static (invitations, _) => Task.FromResult<IReadOnlyList<IdentityInvitationResult>>(
+                [.. invitations.Select(static (invitation, index) => new IdentityInvitationResult(invitation.Email, index == 2 ? "sub-cy" : "sub-shared", InviteStatus.Invited, null))]);
+            (IDataBatch batch, RecordingBatchProxy recorder) = RecordingBatchProxy.Create();
+
+            IReadOnlyList<InviteResult> results = await RunAsync(
+                UsersKit.Action(batch, sandbox: false, [3, 4, 5], ada, bob, cy), recorder, taken: [3, 4]);
+
+            Assert.Equal(
+                [new InviteResult(3, null, ValidationCodes.Unique), new InviteResult(4, null, ValidationCodes.Unique), new InviteResult(5, InviteStatus.Invited, null)],
+                results);
+            Assert.Equal([(UsersKit.TenantId, "sub-cy", true)], _kit.Memberships.Hints());
+            Assert.Equal([5], _kit.Outbox.Calls.SelectMany(static call => call.Requests).Select(static request => request.RecipientUserId!.Value));
+            Assert.Equal(
+                [("Active", 0L), ("Error", 2L), ("Invited", 1L), ("NotAttempted", 0L), ("Reinvited", 0L), ("SubjectMismatch", 0L)],
                 Counts(_kit.Invites));
         }
 
@@ -465,16 +493,17 @@ namespace Tellma.Core.Tests.Users
         /// <param name="gone">The ids the write-back found no row for.</param>
         /// <param name="inactive">The ids it found deactivated.</param>
         /// <param name="differs">The ids it found linked to another account.</param>
+        /// <param name="taken">The ids whose answered account another user holds.</param>
         /// <returns>The results.</returns>
         private async Task<IReadOnlyList<InviteResult>> RunAsync(
-            ActionContext<User, int> context, RecordingBatchProxy recorder, int[]? gone = null, int[]? inactive = null, int[]? differs = null)
+            ActionContext<User, int> context, RecordingBatchProxy recorder, int[]? gone = null, int[]? inactive = null, int[]? differs = null, int[]? taken = null)
         {
             // Every collaborator answers at once, so the method has composed and waits for the persist.
             Task<IReadOnlyList<InviteResult>> running = _kit.Service.RunInviteAsync(context);
             Assert.False(running.IsCompleted);
             if (recorder.Statements.Count > 0)
             {
-                recorder.CompleteWriteBack(gone, inactive, differs);
+                recorder.CompleteWriteBack(gone, inactive, differs, taken);
             }
 
             Assert.True(context.CompletePersisted());
