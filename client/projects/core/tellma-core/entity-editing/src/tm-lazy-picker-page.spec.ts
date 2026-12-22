@@ -8,7 +8,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, type Provider, 
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { type HarnessLoader, HarnessPredicate } from '@angular/cdk/testing';
-import { TmLocalization, TmPageContexts, type TmId, type TmStringTree } from '@tellma/core';
+import { TmPageContexts, type TmId, type TmStringTree } from '@tellma/core';
 import { TmEntityFieldHarness } from '@tellma/core-testing';
 import type { TmEntityPickerPageData } from '@tellma/core-ui/entity-picker';
 import { TM_MODAL_DATA, TmModalRef } from '@tellma/core-ui/modal';
@@ -18,7 +18,7 @@ import { TM_STRINGS_AR } from '@tellma/locale-ar/platform-strings';
 import { ɵTM_PICKER_DEPTH, ɵTM_PICKER_PAGES, type TmEntityPickerContext, type ɵTmPickerPages } from '@tellma/core/entity';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
-import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { tmSettle, tmSettleUntil, tmSwitchLanguage } from '../../src/routes/tm-app.testing.util';
 import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import { TmEntityField } from './tm-entity-field';
 
@@ -351,16 +351,14 @@ describe('TmLazyPickerPage', () => {
       await (await button(root, 'Try again')).click();
       expect(announce).toHaveBeenCalledWith(BLOCKED.en);
 
-      TestBed.inject(TmLocalization).setLanguage('ar');
-      await settle(fixture);
-      // The language's strings load on first use.
-      await tmSettleUntil(() => shown().includes('حاول مرة أخرى'), 'the page shows in Arabic');
+      // The reason follows a switch of language as it stands.
+      await tmSwitchLanguage('ar');
+      expect(shown()).toContain(BLOCKED.ar);
       await (await button(root, 'حاول مرة أخرى')).click();
       await settle(fixture);
       expect(shown()).toContain(BLOCKED.ar);
       expect(browser.reloads).toBe(0);
-      TestBed.inject(TmLocalization).setLanguage('en');
-      await settle(fixture);
+      await tmSwitchLanguage('en');
 
       await (await button(root, 'Close')).click();
       await settle(fixture);

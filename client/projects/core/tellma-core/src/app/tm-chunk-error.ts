@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { LiveAnnouncer } from '@angular/cdk/a11y';
-import { type Injector, untracked } from '@angular/core';
+import { type Injector, type Signal, untracked } from '@angular/core';
 import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 import { TmToasts } from '@tellma/core-ui/toast';
 
@@ -76,19 +76,20 @@ export function tmReloadSafety(injector: Injector): 'safe' | 'unsafe' | 'unknown
  * @param injector - An injector of the app, whose document and address bar it reads.
  * @param error - What the failed load rejected with.
  * @param say - Shows why the document does not load again, in place of the
- *   toast, and is told of the browser being offline too; `false` for a
+ *   toast, and is told of the browser being offline too; it is given the
+ *   text as a signal, which follows the language. `false` for a
  *   retry the user did not ask for, such as a background refresh, which
  *   never loads the document again and says nothing.
  * @returns True when the caller should load again in place; false when the
  *   document is reloading or the view stays.
  */
-export function tmRetryInPlace(injector: Injector, error: unknown, say?: ((reason: string) => void) | false): boolean {
+export function tmRetryInPlace(injector: Injector, error: unknown, say?: ((reason: Signal<string>) => void) | false): boolean {
   const chunk = tmIsChunkError(error);
   if (chunk && say !== false) {
-    const text = (key: string): string => injector.get(TmLocalization).ɵtext(`tm.errors.${key}`)();
+    const text = (key: string): Signal<string> => injector.get(TmLocalization).ɵtext(`tm.errors.${key}`);
     if (!navigator.onLine) {
       // Polite, the announcer's default.
-      void injector.get(LiveAnnouncer).announce(text('offline.title'));
+      void injector.get(LiveAnnouncer).announce(text('offline.title')());
       say?.(text('offline.retry'));
     } else if (tmReloadSafety(injector) === 'safe') {
       injector.get(TM_SESSION_HOST).location.reload();
@@ -96,7 +97,7 @@ export function tmRetryInPlace(injector: Injector, error: unknown, say?: ((reaso
       say(text('reloadBlocked'));
     } else {
       // Sticky, as it asks for something; a second press replaces the first one's.
-      injector.get(TmToasts).show({ tone: 'warning', title: text('reloadBlocked'), duration: 'sticky', key: 'reload' });
+      injector.get(TmToasts).show({ tone: 'warning', title: text('reloadBlocked')(), duration: 'sticky', key: 'reload' });
     }
   }
   return !chunk;

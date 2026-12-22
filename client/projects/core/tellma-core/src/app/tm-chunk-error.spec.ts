@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { LiveAnnouncer } from '@angular/cdk/a11y';
-import { createEnvironmentInjector, DestroyRef, EnvironmentInjector, Injector, signal } from '@angular/core';
+import { createEnvironmentInjector, DestroyRef, EnvironmentInjector, Injector, signal, type Signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { TmFakeApi } from '@tellma/core-testing';
 import { ɵtmModalOpened } from '@tellma/core-ui/overlay';
@@ -111,19 +111,21 @@ describe('a failed load', () => {
 
   it('hands the reason to a caller that shows it itself, with no toast', () => {
     const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
-    const say = vi.fn();
+    const said: string[] = [];
+    const say = (reason: Signal<string>): void => void said.push(reason());
     modal();
     expect(tmRetryInPlace(injector(), LOST, say)).toBe(false);
-    expect(say.mock.calls).toEqual([[BLOCKED]]);
+    expect(said).toEqual([BLOCKED]);
     expect(show).not.toHaveBeenCalled();
   });
 
   it('while offline, never reloads, announces it and tells the caller to check the connection', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
-    const say = vi.fn();
+    const said: string[] = [];
+    const say = (reason: Signal<string>): void => void said.push(reason());
     expect(tmRetryInPlace(injector(), LOST, say)).toBe(false);
-    expect([browser.reloads, announce.mock.calls, say.mock.calls]).toEqual([0, [["You're offline"]], [['Check your connection, then try again.']]]);
+    expect([browser.reloads, announce.mock.calls, said]).toEqual([0, [["You're offline"]], ['Check your connection, then try again.']]);
   });
 
   it('never reloads and says nothing for a retry the user did not ask for', () => {

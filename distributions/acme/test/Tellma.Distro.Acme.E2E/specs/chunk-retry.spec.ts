@@ -6,7 +6,8 @@
 import type { Page, Route } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { type AcmeLanguage, expect, test } from '../support/acme';
+import { DETAILS, enterEdit, field, firstRow, landed, openTenant } from '../support/details';
 import { settleRead } from '../support/search';
 
 // A page chunk that fails to load (spec 0024 §4.4, §11): with no newer
@@ -18,7 +19,9 @@ import { settleRead } from '../support/search';
 // panels, in its rows' place, and keeps the view while the browser is
 // offline. A page's action bar whose deferred buttons fail to load keeps
 // its primary actions usable as plain buttons, with one More trigger that
-// says why it is disabled. Each flow has spent the tab's one recovery
+// says why it is disabled. Over an edit with unsaved changes, Try again in
+// the entity picker's page keeps the document and says why, so the edit is
+// never lost to the reload. Each flow has spent the tab's one recovery
 // reload first, so the failure shows its view: the reload itself has a flow
 // of its own (recovery-reload.spec.ts).
 
@@ -45,6 +48,12 @@ async function spendRecovery(page: Page): Promise<void> {
     ),
   );
 }
+
+/** How the refusal to reload over unsaved work begins, in each language. */
+const BLOCKED: Readonly<Record<AcmeLanguage, string>> = {
+  en: 'This needs a reload, which could lose unsaved work.',
+  ar: 'يتطلب ذلك إعادة التحميل، وقد يضيع بها عمل غير محفوظ.',
+};
 
 /** The compiled definition of the action bar's deferred view, which marks the chunk that holds it. */
 const BAR_VIEW = 'selectors:[["tm-page-action-bar-view"]]';
@@ -131,6 +140,51 @@ test.describe('a chunk that fails to load', () => {
     expect(
       await page.evaluate(() => (window as AcmeRetryWindow).__acmeBeforeRetry),
     ).toBeUndefined();
+  });
+
+  test("never loads the page again over an edit with unsaved changes when the picker's page does not load", async ({
+    page,
+    cast,
+    lang,
+    text,
+  }) => {
+    const client = await openTenant(page, cast.admin);
+    const [retail] = await firstRow(page, client, 'centers', 'Id', "Code = 'BU-RTL'");
+    await page.goto(`/1/centers/${String(retail)}`);
+    await landed(page);
+    await enterEdit(page);
+
+    // --- An unsaved change ---
+    const code = field(page, 'Code').locator('input');
+    await code.fill('UNSAVED');
+    await spendRecovery(page);
+    await page.evaluate(() => ((window as AcmeRetryWindow).__acmeBeforeRetry = true));
+
+    // --- Every chunk fails as Advanced search opens, whose page its first press loads ---
+    await page.route(CHUNK, (route) => route.abort('internetdisconnected'));
+    await field(page, 'ParentId').locator('input[role="combobox"]').click();
+    await page.locator('.tm-entity-picker__action').first().click();
+    const modal = page.getByRole('dialog').filter({ has: page.locator('tm-lazy-picker-page') });
+    const failed = modal.locator('tm-empty-state');
+    await expect(failed).toBeVisible();
+
+    // --- Try again says why it does not reload, and closing returns to the edit as it was ---
+    const buttons = modal.locator('.tm-button');
+    await expect(failed).not.toContainText(BLOCKED[lang]);
+    await buttons.last().click();
+    await expect(failed).toContainText(BLOCKED[lang]);
+    expect(await page.evaluate(() => (window as AcmeRetryWindow).__acmeBeforeRetry)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
+    await expect(code).toHaveValue('UNSAVED');
+
+    // --- The edit is cancelled: the center keeps its code ---
+    await page.locator(DETAILS.cancel).click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: text.discard, exact: true })
+      .click();
+    await expect(page.locator(DETAILS.edit)).toBeVisible();
   });
 
   test("keeps a page's action bar usable when its buttons' code fails to load", async ({
