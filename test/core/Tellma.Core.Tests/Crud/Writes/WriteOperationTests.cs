@@ -66,6 +66,9 @@ namespace Tellma.Core.Tests.Crud.Writes
         /// <summary>The count the operation grant's filter admits on round trip 1; none scripted when null.</summary>
         private int? _granted;
 
+        /// <summary>The runs of the validator <see cref="LoadByIdList" /> sets.</summary>
+        private int _validated;
+
         /// <summary>Composes the model, grants every operation, and scripts every statement the operations append.</summary>
         public WriteOperationTests()
         {
@@ -426,7 +429,51 @@ namespace Tellma.Core.Tests.Crud.Writes
             _ = Assert.Single(_hooks.Outcomes);
         }
 
+        [Fact]
+        public async Task A_hooked_delete_whose_first_round_finds_another_role_changed_re_runs_its_validator_over_the_id_list_already_loaded_and_commits()
+        {
+            LoadByIdList();
+
+            // --- The tag moves with a role that is not the caller's: a fresh set, the same grants ---
+            _rig.GrantOnRecompose(Grants());
+            AffectedResult deleted = await TicketsAsync(tickets => tickets.DeleteByIdsAsync([2, 1], null, Token));
+
+            // --- The validator runs again in memory, its new list answered from the round already run ---
+            Assert.Equal(2, deleted.Count);
+            Assert.Equal(2, _validated);
+            Assert.Equal([BatchPurpose.Validate, BatchPurpose.Validate, BatchPurpose.Persist], _rig.Script.Batches.Select(static batch => batch.Purpose));
+        }
+
+        [Fact]
+        public async Task A_hooked_delete_whose_first_round_finds_the_callers_own_grants_changed_re_runs_its_validator_over_the_id_list_already_loaded_and_commits()
+        {
+            LoadByIdList();
+            _granted = 2;
+
+            // --- The caller's own delete grant narrows, and still admits both rows ---
+            _rig.GrantOnRecompose(Grants(write: "Name != 'locked'"));
+            AffectedResult deleted = await TicketsAsync(tickets => tickets.DeleteByIdsAsync([2, 1], null, Token));
+
+            // --- The second run names its ids in a list of its own, answered without another round ---
+            Assert.Equal(2, deleted.Count);
+            Assert.Equal(2, _validated);
+            Assert.Equal([BatchPurpose.Validate, BatchPurpose.Validate, BatchPurpose.Persist], _rig.Script.Batches.Select(static batch => batch.Purpose));
+            Assert.Contains("locked", QueryRig.Render(Assert.IsType<DeleteSpec<PwTicket>.ByIds>(Assert.Single(_rig.Script.Batches[^1].Of(ScriptedKind.Delete)).Statement).Filter), StringComparison.Ordinal);
+        }
+
         // --- Helpers ---
+
+        /// <summary>Makes the delete validator count its runs, and load by a list of the ids it builds on every run.</summary>
+        private void LoadByIdList()
+        {
+            _hooks.ValidateDelete = async context =>
+            {
+                _validated++;
+                List<IdList> ids = [.. context.Ids.Select(static id => new IdList { Id = id })];
+                _ = context.Loader.Sql($"SELECT [t].[Id] FROM {ids} AS [t];", SqlOptions.None);
+                await context.Loader.LoadAsync();
+            };
+        }
 
         /// <summary>A participant's body that does something the first time it is called, and nothing after.</summary>
         /// <param name="act">What it does.</param>

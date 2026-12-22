@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using System.Runtime.CompilerServices;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
@@ -266,13 +267,26 @@ namespace Tellma.Core.Crud.Validation
                     nameof(options));
             }
 
+            // --- The rows of its lists as they are now: what the load is known by, and what is sent ---
+            object?[] known = [.. sql.GetArguments()];
+            object?[] sent = [.. known];
+            for (int index = 0; index < known.Length; index++)
+            {
+                if (CapturedRows.Of(known[index]) is CapturedRows captured)
+                {
+                    (known[index], sent[index]) = (captured, captured.Rows);
+                }
+            }
+
             SqlOptions read = options;
-            SqlStatementKey key = new(sql.Format, sql.GetArguments(), read);
+            FormattableString statement = FormattableStringFactory.Create(sql.Format, sent);
+            SqlStatementKey key = new(sql.Format, known, read);
             return Value<RawResult, RawResult>(key, batch =>
             {
-                // The text was checked where IContextLoader.Sql was called, and reaches the batch unchanged.
+                // The text was checked where IContextLoader.Sql was called, and reaches the batch
+                // unchanged; only its lists are replaced, by the rows captured from them.
 #pragma warning disable TELLMA0003
-                BatchResult<RawResult> result = batch.Sql(sql, read);
+                BatchResult<RawResult> result = batch.Sql(statement, read);
 #pragma warning restore TELLMA0003
                 return () => result.Value;
             }, static result => result);

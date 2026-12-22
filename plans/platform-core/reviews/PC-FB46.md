@@ -353,3 +353,74 @@ refusal is not new with this batch.
 
 The registry decorator that marks a read sensitive moved out of `SaveOperationTests` into
 `Access/MarkedSecurables.cs`, which the delete, action and import tests share.
+
+## Integrate (CI fixes 1)
+
+CI run 50943237081 on 039c452d0 failed in one job, `integration (the-rest)`, on one test:
+`RoleOperationTests.A_role_saved_with_a_permission_is_read_every_way_edited_deactivated_reactivated_and_deleted`.
+`roles/delete` right after `roles/activate` answered 503 `stale-context` with no dependencies.
+
+### Cause
+
+This batch introduced it. The activation moved the tenant's permissions tag, so the delete's first round
+was recomposed for a fresh set. The new rule then ran the delete's validators again in memory, although
+the caller's grants had not changed. `RoleAccessRules` asks for the roles' members by a list of ids it
+builds on each run. The loader knew a raw read's list by reference, so the second run's read matched
+nothing, and a loader that only answers refuses what no round served. In a tenant where roles had just
+changed, the first delete of a role, or save of a stored public role, was refused the same way.
+
+### Fix
+
+1. **A raw read's list of rows is known by its rows in order, copied when the read is requested**
+   (`CapturedRows`). The round sends the copy, so a list changed afterwards neither matches wrongly nor
+   changes what is sent. This covers lists of a `[TableType]` class whose properties are all plain
+   values; any other list is known by reference, as before. `DataBatch` itself still compares lists by
+   reference.
+2. **`UserAccessRules` names the request's instant** (`context.Context.Now`) in its standing-memberships
+   read, where it named the clock's, which differs on a second run. Grants are still judged at the
+   clock's time.
+
+The rule for a second run is unchanged: the validators run again whenever the set moved since they
+started, even when only the tag did. I first proposed to skip the run when the caller's own grants are
+equal. That contradicts
+`SaveOperationTests.A_validator_whose_verdict_changes_with_the_set_that_moved_on_its_first_round_refuses_the_save`.
+The orchestrator ruled that the stricter rule stays; the run costs no round trip. No PC-F298 test changed.
+
+### Remaining risk, for rule authors
+
+A validator whose load differs between two runs is refused as stale, so rules must load by stable inputs:
+the request's instant and not the clock's, and no value made anew on each run. A raw read's list of
+another kind than those above is one such value. The remarks of `IContextLoader` now say so. The check
+below found no such rule left in core.
+
+### Other rules checked for a value that differs between two runs
+
+| Rule | Reads during validation | Result |
+|---|---|---|
+| `RoleAccessRules` (saves of stored public roles, deletes) | members by an id list | fixed by 1; its clock value is in no read |
+| `UserAccessRules` | standing pairs by an id list and an instant | fixed by both |
+| `ImportService` (delete) | live jobs by an id list | fixed by 1 |
+| `OutgoingEmailService` (retry, delete) | job statuses by an id list | fixed by 1 |
+| `ScheduleRules` | inactive owners and running jobs by id lists | fixed by 1; its instant is in no read |
+| `JobService` | none in a validator; its raw read is in the actions' methods, which never run again | not exposed |
+| `SupportRequestService` | a count since the start of the day, computed once per submit | nothing differs |
+
+### Tests added
+
+| Test | Covers |
+|---|---|
+| `WriteOperationTests.A_hooked_delete_whose_first_round_finds_another_role_changed_…`, `A_hooked_delete_whose_first_round_finds_the_callers_own_grants_changed_…` | fix 1, through a delete |
+| `ContextLoaderTests.A_raw_read_by_an_equal_list_…`, `A_list_changed_after_the_request_…` | fix 1 |
+| `UserAccessRulesTests.A_changed_email_s_load_names_the_request_s_instant_…` | fix 2 |
+
+### Checks run
+
+| Check | Result |
+|---|---|
+| `dotnet build Tellma.slnx` | Build succeeded, 0 warnings |
+| `dotnet format --verify-no-changes` on Tellma.Core, Tellma.Core.Abstractions and Tellma.Core.Tests | exit 0 each |
+| Tellma.Core.Tests, PR-tier filter: the save, delete, action and enlistment pipelines, the validation stage, the batches and the access rules | 527 passed |
+| Tellma.Core.IntegrationTests (container), 14 touched areas, before the skip was taken out | 238 passed |
+
+RoleOperationTests passes with these two fixes alone. The full Tellma.Core.Tests, and the AspNetCore and
+Mcp integration projects, run on the tree merged with PC-FB45.

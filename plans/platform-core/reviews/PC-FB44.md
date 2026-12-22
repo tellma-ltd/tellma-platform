@@ -395,3 +395,35 @@ The lines both batches edited, read again after the merge:
 | Integration: enlistment pipeline, delete and action pipeline, save persist, job run | 42 passed |
 
 The client files are this batch's alone, so its earlier client checks stand and CI runs them again.
+
+## Integration, CI fixes 1
+
+CI run 50947327136 on 2fc115eda failed on `RoleOperationTests` alone, which is PC-FB46's defect: a
+re-run of the validators named its id list anew, and the loader took that for another load. Merged
+origin/platform-core (e3d58b06c, with PC-FB45) and origin/pc/PC-FB46 (b135cebc6, with the fix). One
+conflict, the `Crud/Validation/` and `Crud/Writes/` rows of `test/core/Tellma.Core.Tests/README.md`:
+PC-FB46's text, with this batch's `PersistAsync` in it. This batch changes no code here.
+
+Read again beside the merged changes:
+- **PC-FB45's rate policy**: `tellma-login` adds a partition to the limiter, which runs ahead of the
+  request timeouts and `TimeoutAbortMiddleware`. PC-FB45 touches neither that middleware,
+  `ProblemMapper` nor `TellmaProblemExceptionHandler`, so what counts as an abandoned request is as it was.
+- **PC-FB45's confirmations**: `CheckSameCall` refuses a token of another call before the write runs, so
+  no commit can precede that refusal. `WriteFlow.RunAsync` catches a warning and a conflict alone, so a
+  lost result passes through it to `McpToolCallFilter`, which answers `committed-result-lost`. A
+  conflict that costs an action its result after the commit arrives wrapped as a lost result, so it
+  does not carry the instruction to save again. The two cases this batch raises as they are (work
+  added too late to an API action's frame, a batch the method commits itself) are unchanged.
+- **PC-FB46's loader**: an action's re-run goes through the same `ContextLoader`, so its lists are now
+  matched by their rows. What `PersistAsync` refuses or faults does not depend on the loader.
+
+| Check on the merged tree | Result |
+|---|---|
+| `dotnet build Tellma.slnx` | Build succeeded, 0 warnings, 0 errors |
+| Tellma.Core.AspNetCore.Tests, PR-tier filter, in full | 1175 passed (PC-FB45's 1171 and this batch's 4) |
+| Tellma.Core.AspNetCore.IntegrationTests, without the nightly, quarantine and live tests | 51 passed, both `RoleOperationTests` among them |
+| Tellma.Core.Mcp.Tests, PR-tier filter, in full | 104 passed |
+| Tellma.Core.Mcp.IntegrationTests, without the nightly, quarantine and live tests | 29 passed |
+| Tellma.Core.Tests, PR-tier filter: Crud and Jobs | 911 passed |
+
+No C# file was resolved by hand, so `dotnet format` was not run again. No database was dropped.
