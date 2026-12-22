@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-599 — The combined nightly: 11 of 13 green, two sightings of the Firefox freeze (#27) (2026-12-21)
+
+- Nightly 50968170822 on 9faa8ddf (the three batches together): 11 of 13 jobs green, integration-windows and all Windows legs included. Warm-launch medians 529 and 328 ms against 1,000.
+- The two red jobs each had one flaky test that passed on retry: settings.spec:248 (acme-e2e) and type-to-search.spec:97 (quarantine), both Firefox on Linux. In both, the home page starts fully in about a second, then answers nothing for about 30 s. That is #27's symptom (PC-F255) in a new place, so the evidence went there.
+- The batches' own tests passed on every leg. The client changes since the last green nightly do not run on the home page, by reading. So the dispatch that D-596 asked for is met. If the freeze shows in the next nightly too, it is no longer rare, and its cause is looked for before the merge to `main`.
+
 ## D-598 — The six-hour window closed with all three batches landed (2026-12-21)
 
 - **Landed, in this order:** PC-FB45 (456c81c0, 18:45), PC-FB46 (3506f6f2, 19:44) and PC-FB44 (5680bc35, 19:59). All ten items (PC-F291 to PC-F300) are built, none dropped. The merge blocker, #71 item 1, is closed.
