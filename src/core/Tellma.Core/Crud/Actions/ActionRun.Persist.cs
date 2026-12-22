@@ -506,6 +506,7 @@ namespace Tellma.Core.Crud.Actions
             return new PersistFailureContext(Resource, _descriptor.Action, _root, [], Services.Accessor.Current.ContentLanguageIndex)
             {
                 Model = Services.Metadata.All,
+                WithholdsModifierNames = !Services.Reads.MeetsReadAssurance(CoreResources.User),
             };
         }
     }

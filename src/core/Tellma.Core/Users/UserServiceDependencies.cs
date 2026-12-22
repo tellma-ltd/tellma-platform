@@ -57,6 +57,7 @@ namespace Tellma.Core.Users
         /// <param name="metadata">The entity metadata, whose user leaf a profile edit loads whole.</param>
         /// <param name="schemas">The query schemas, which declare the columns a profile edit loads.</param>
         /// <param name="connection">The scope's user connection, which names the caller who invites.</param>
+        /// <param name="reads">The scope's reads, whose bar on the users a conflict's modifier is named behind.</param>
         /// <param name="outbox">The scope's email outbox, which the welcome emails are enqueued through.</param>
         /// <param name="negotiator">Negotiates each invited user's localization.</param>
         /// <param name="localizers">Creates the localizer of Core's server resources, which hold the welcome email's text.</param>
@@ -84,6 +85,7 @@ namespace Tellma.Core.Users
             IEntityMetadataProvider metadata,
             QueryexSchemaProvider schemas,
             IScopeConnection connection,
+            TargetReads reads,
             IEmailOutbox outbox,
             ILocalizationNegotiator negotiator,
             IStringLocalizerFactory localizers,
@@ -111,6 +113,7 @@ namespace Tellma.Core.Users
             Metadata = metadata ?? throw new ArgumentNullException(nameof(metadata));
             Schemas = schemas ?? throw new ArgumentNullException(nameof(schemas));
             Connection = connection ?? throw new ArgumentNullException(nameof(connection));
+            Reads = reads ?? throw new ArgumentNullException(nameof(reads));
             Outbox = outbox ?? throw new ArgumentNullException(nameof(outbox));
             Negotiator = negotiator ?? throw new ArgumentNullException(nameof(negotiator));
             Localizers = localizers ?? throw new ArgumentNullException(nameof(localizers));
@@ -172,6 +175,9 @@ namespace Tellma.Core.Users
 
         /// <summary>The scope's user connection, whose connected caller names who invites.</summary>
         internal IScopeConnection Connection { get; }
+
+        /// <summary>The scope's reads, whose bar on the users a conflict's modifier is named behind.</summary>
+        internal TargetReads Reads { get; }
 
         /// <summary>The scope's email outbox, which the welcome emails are enqueued through.</summary>
         internal IEmailOutbox Outbox { get; }

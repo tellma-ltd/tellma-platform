@@ -23,6 +23,14 @@ namespace Tellma.Core.Crud.Save
     ///     The access one write was judged under: the decisions its validation rounds relied on, and
     ///     the permission sets its validators ran under.
     /// </summary>
+    /// <remarks>
+    ///     A role membership whose window opens or closes while the write runs moves no version tag
+    ///     and leaves the set's grants as they are, so it is not seen as a change of the set. A
+    ///     row-level decision is taken again at the time of each batch, so one that rests on the
+    ///     window is compared as it stands then; what a validator judged from the set itself is not
+    ///     judged again. A write is judged at the time it checks, and the exposure lasts no longer
+    ///     than the write.
+    /// </remarks>
     internal sealed class JudgedAccess
     {
         /// <summary>The decisions relied on, each as first used, by securable and by whether the persist can check it again.</summary>
@@ -43,12 +51,16 @@ namespace Tellma.Core.Crud.Save
             return _began is not null && !SameSet(_began, user.Access);
         }
 
-        /// <summary>Notes the permission set the write's validators start under.</summary>
+        // An open frame's work may have run rounds of its own before it enlisted anything; they
+        // answered no validator, so they say nothing of what the validators judged. The decisions
+        // they relied on are kept.
+        /// <summary>Notes the permission set the write's validators start under; the rounds before them answered none.</summary>
         /// <param name="access">The caller's set, as the scope holds it when they start.</param>
         public void Begin(UserAccess access)
         {
             ArgumentNullException.ThrowIfNull(access);
             _began = access;
+            _answered = null;
         }
 
         // A recomposition of the first round takes every row-level decision again, so it is never

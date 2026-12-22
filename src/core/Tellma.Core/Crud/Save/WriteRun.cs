@@ -248,6 +248,18 @@ namespace Tellma.Core.Crud.Save
             _judged.Begin(await Services.Evaluator.GetAccessAsync(cancellationToken).ConfigureAwait(false));
         }
 
+        // An open frame notes it as it admits its first group, from an enlistment that may not wait;
+        // every open frame's scope is connected by then: the invoker authorizes an API action's
+        // caller, the job runner connects a job's user, and a provisioning step is the platform's own.
+        /// <summary>Notes the permission set the scope already holds for the caller, as the one the validators of a group start under.</summary>
+        protected void NoteHeldAccess()
+        {
+            if (Services.Evaluator.HeldAccess() is UserAccess held)
+            {
+                _judged.Begin(held);
+            }
+        }
+
         /// <summary>Keeps a decision the write's rows were judged under, to hold the persist to it.</summary>
         /// <param name="decision">The decision, as the round that ran was composed with.</param>
         /// <param name="again">Takes the decision again for another connected user.</param>

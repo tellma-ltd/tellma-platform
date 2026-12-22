@@ -423,6 +423,7 @@ namespace Tellma.Core.Crud.Delete
                 Model = Services.Metadata.All,
                 Drops = [.. Aggregate(_root).Select(entity => new DroppedRows(entity, at))],
                 DeleteCounts = _counts,
+                WithholdsModifierNames = !Services.Reads.MeetsReadAssurance(CoreResources.User),
             };
         }
 

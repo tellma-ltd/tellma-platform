@@ -34,6 +34,7 @@ namespace Tellma.Core.Settings
     /// <param name="settingsCache">The scope's view of the settings store.</param>
     /// <param name="cacheable">The scope's view of the cacheable entities.</param>
     /// <param name="evaluator">The scope's access evaluator.</param>
+    /// <param name="reads">The scope's reads, whose bar on the users a conflict's modifier is named behind.</param>
     /// <param name="keys">The setting keys.</param>
     /// <param name="merger">Merges and validates a patch.</param>
     /// <param name="schemas">The query schemas the related reads project under.</param>
@@ -54,6 +55,7 @@ namespace Tellma.Core.Settings
         ITenantSettingsCache settingsCache,
         ICacheableEntities cacheable,
         AccessEvaluator evaluator,
+        TargetReads reads,
         ISettingKeyRegistry keys,
         SettingsPatchMerger merger,
         IQueryexSchemaProvider schemas,

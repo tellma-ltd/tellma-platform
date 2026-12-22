@@ -20,6 +20,7 @@ using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Access;
 using Tellma.Core.Crud;
 using Tellma.Core.Data.Batches;
 using Tellma.Core.Excel;
@@ -30,6 +31,7 @@ using Tellma.Core.Jobs;
 using Tellma.Core.Queryex;
 using Tellma.Core.Tenancy;
 using Tellma.Core.Testing.Blobs;
+using Tellma.Core.Tests.Access;
 using Tellma.Testing.Entities;
 
 namespace Tellma.Core.IntegrationTests.Excel
@@ -102,6 +104,9 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <summary>The widget save probe.</summary>
         public WidgetSaveProbe Probe { get; } = new();
 
+        /// <summary>The resources whose read a test marks sensitive, which <see cref="ResetAsync" /> clears.</summary>
+        public HashSet<string> SensitiveReads { get; } = new(StringComparer.Ordinal);
+
         /// <summary>What each validation of a node save does besides; nothing when null.</summary>
         public NodeSaveHook NodeHook { get; } = new();
 
@@ -125,6 +130,8 @@ namespace Tellma.Core.IntegrationTests.Excel
                     _ = services.AddSingleton<ExportedRuns>();
                     _ = services.Replace(ServiceDescriptor.Scoped<INotifier>(_ => Notices));
                     _ = services.AddFakeLogging();
+                    _ = services.Replace(ServiceDescriptor.Singleton<ISecurableRegistry>(
+                        provider => new MarkedSecurables(ActivatorUtilities.CreateInstance<SecurableRegistry>(provider), SensitiveReads)));
                     _ = services.Configure<ExcelOptions>(static options => options.ImportChunkRows = ChunkRows);
 
                     // The stacks' tables are theirs again, as in production.
@@ -177,6 +184,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             Notices.Clear();
             Probe.Clear();
             NodeHook.Validating = null;
+            SensitiveReads.Clear();
             Log.Clear();
         }
 

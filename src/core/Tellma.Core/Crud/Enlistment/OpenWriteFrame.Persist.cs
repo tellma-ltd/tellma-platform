@@ -293,6 +293,12 @@ namespace Tellma.Core.Crud.Enlistment
                 CallbackFailed(callback, failure);
             }
 
+            /// <summary>Notes the permission set the scope holds, as the one the groups' validators start under.</summary>
+            public void NoteAccess()
+            {
+                NoteHeldAccess();
+            }
+
             /// <summary>The caller's read decision on an entity, for the user the current round is composed for.</summary>
             /// <param name="entityType">The entity's class.</param>
             /// <returns>The decision.</returns>

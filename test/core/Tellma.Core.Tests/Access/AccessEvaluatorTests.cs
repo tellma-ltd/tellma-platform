@@ -996,6 +996,9 @@ namespace Tellma.Core.Tests.Access
             public int Currents => Volatile.Read(ref _currents);
 
             /// <inheritdoc />
+            public ConnectedUser? Current => Currents > 0 ? Connected : null;
+
+            /// <inheritdoc />
             public RequestContextInputs Inputs => RequestContextInputs.Empty;
 
             /// <inheritdoc />

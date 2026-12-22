@@ -108,6 +108,7 @@ namespace Tellma.Core.Tests.Users
                 Harness.Services.GetRequiredService<IEntityMetadataProvider>(),
                 Harness.Services.GetRequiredService<QueryexSchemaProvider>(),
                 Connection,
+                _scope.ServiceProvider.GetRequiredService<TargetReads>(),
                 Outbox,
                 new LocalizationNegotiator(Languages, calendars, ValueSets, meters),
                 Localizers,
@@ -288,8 +289,8 @@ namespace Tellma.Core.Tests.Users
         /// </summary>
         internal sealed class CallerConnection : IScopeConnection
         {
-            /// <summary>The caller the scope connects as.</summary>
-            private readonly ConnectedUser _caller = new(
+            /// <inheritdoc />
+            public ConnectedUser? Current { get; } = new(
                 CallerId,
                 UserKind.Individual,
                 UserState.Joined,
@@ -308,7 +309,7 @@ namespace Tellma.Core.Tests.Users
             /// <inheritdoc />
             public Task<ConnectedUser> CurrentAsync(CancellationToken cancellationToken)
             {
-                return Task.FromResult(_caller);
+                return Task.FromResult(Current!);
             }
 
             /// <inheritdoc />

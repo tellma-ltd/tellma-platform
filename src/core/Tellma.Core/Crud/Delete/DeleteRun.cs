@@ -142,9 +142,14 @@ namespace Tellma.Core.Crud.Delete
         /// <summary>The rounds the groups enlisted with a delete of its own run in; null while none can have enlisted.</summary>
         protected override EnlistmentRounds? Enlistments => _frame is { HasRounds: true } frame ? frame.Rounds : null;
 
+        // A group composed ahead of the delete writes before the delete counts, so it could move a row
+        // out of the filter it was judged under and into another that the count then runs under.
         /// <inheritdoc />
-        /// <remarks>The delete's statement counts every id under the caller's Read filter and the grant's before it deletes.</remarks>
-        protected override bool RechecksTargets => true;
+        /// <remarks>
+        ///     The delete's statement counts every id under the caller's Read filter and the grant's
+        ///     before it deletes; not before anything is written when a group is composed ahead of it.
+        /// </remarks>
+        protected override bool RechecksTargets => _frame is not { ComposesAhead: true };
 
         /// <summary>Deletes rows by their ids, all or nothing.</summary>
         /// <param name="ids">The ids.</param>

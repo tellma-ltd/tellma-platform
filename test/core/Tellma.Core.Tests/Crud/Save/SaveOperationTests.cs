@@ -21,6 +21,7 @@ using Tellma.Core.Crud.Validation;
 using Tellma.Core.Data;
 using Tellma.Core.Data.Ids;
 using Tellma.Core.Queryex;
+using Tellma.Core.Tests.Access;
 using Tellma.Core.Tests.Crud.Query;
 using Tellma.Core.Tests.Crud.Scripted;
 using Tellma.Core.Tests.Crud.Validation;
@@ -1284,47 +1285,6 @@ namespace Tellma.Core.Tests.Crud.Save
             }
 
             return builder.Build();
-        }
-
-        /// <summary>The composed securables, the reads of the resources a test names marked sensitive as a distribution marks them.</summary>
-        /// <param name="composed">The composed registry.</param>
-        /// <param name="sensitiveReads">The resources.</param>
-        private sealed class MarkedSecurables(ISecurableRegistry composed, HashSet<string> sensitiveReads) : ISecurableRegistry
-        {
-            /// <inheritdoc />
-            public IReadOnlyList<SecurableDescriptor> All => [.. composed.All.Select(Marked)];
-
-            /// <inheritdoc />
-            public IReadOnlyList<string> Resources => composed.Resources;
-
-            /// <inheritdoc />
-            public string Fingerprint => composed.Fingerprint;
-
-            /// <inheritdoc />
-            public SecurableDescriptor? Find(string resource, string action)
-            {
-                return composed.Find(resource, action) is SecurableDescriptor securable ? Marked(securable) : null;
-            }
-
-            /// <inheritdoc />
-            public string? FindResource(string resource)
-            {
-                return composed.FindResource(resource);
-            }
-
-            /// <inheritdoc />
-            public IReadOnlyList<SecurableDescriptor> ForResource(string resource)
-            {
-                return [.. composed.ForResource(resource).Select(Marked)];
-            }
-
-            /// <summary>A securable, marked when it is a read the test names.</summary>
-            /// <param name="securable">The securable as composed.</param>
-            /// <returns>The securable.</returns>
-            private SecurableDescriptor Marked(SecurableDescriptor securable)
-            {
-                return securable.Action == AccessActions.Read && sensitiveReads.Contains(securable.Resource) ? securable with { IsSensitive = true } : securable;
-            }
         }
 
         /// <summary>The documents' bespoke criteria, which a test sets.</summary>

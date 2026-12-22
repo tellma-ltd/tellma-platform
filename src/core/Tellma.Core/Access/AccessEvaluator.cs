@@ -222,6 +222,18 @@ namespace Tellma.Core.Access
             return access;
         }
 
+        /// <summary>
+        ///     The caller's set as the scope holds it now, without connecting: the system set for the
+        ///     platform's own work, the empty set for a scope that names no caller, else the connected
+        ///     user's.
+        /// </summary>
+        /// <returns>The set; null for a caller the scope has not connected yet.</returns>
+        internal UserAccess? HeldAccess()
+        {
+            RequestContext context = accessor.Current;
+            return context.IsSystem ? UserAccess.System : HasCaller(context) ? connection.Current?.Access : NoCaller;
+        }
+
         /// <inheritdoc />
         public void Invalidate(int tenantId, int userId)
         {

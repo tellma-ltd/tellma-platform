@@ -365,6 +365,9 @@ namespace Tellma.Core.Tests.Crud.Query
             public RequestContextInputs Inputs { get; } = new(null, null, null, null, null, null, SuppressActivityStamp: true);
 
             /// <inheritdoc />
+            public ConnectedUser? Current => rig.ConnectFailure is null ? Refreshed ?? rig.User : null;
+
+            /// <inheritdoc />
             public Task<ConnectedUser> CurrentAsync(CancellationToken cancellationToken)
             {
                 return rig.ConnectFailure is Exception failure ? Task.FromException<ConnectedUser>(failure) : Task.FromResult(Refreshed ?? rig.User);

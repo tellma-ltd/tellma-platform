@@ -578,7 +578,8 @@ namespace Tellma.Core.Tests.Settings
                 typed ?? Typed(Row()),
                 entries ?? new Dictionary<string, StoredEntry>(StringComparer.Ordinal),
                 protect ? SettingSecrets.For(host.Protection, TenantId) : null,
-                languageIndex);
+                languageIndex,
+                namesModifiers: true);
         }
     }
 }

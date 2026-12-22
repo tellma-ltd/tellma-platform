@@ -20,6 +20,9 @@ namespace Tellma.Core.Access
         /// <summary>What the scope's request asked for; empty for background work and before the connect initializer ran.</summary>
         RequestContextInputs Inputs { get; }
 
+        /// <summary>The scope's connected user as it stands; null until the scope connected.</summary>
+        ConnectedUser? Current { get; }
+
         /// <summary>The scope's connected user: the one already connected, else a connection by the scope's principal.</summary>
         /// <param name="cancellationToken">Cancels the connection.</param>
         /// <returns>The connected user.</returns>
