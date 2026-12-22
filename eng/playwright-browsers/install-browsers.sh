@@ -18,10 +18,22 @@ set -euo pipefail
 # A healthy `install-deps` takes seconds on a hosted runner. When the mirrors' host names stop
 # resolving, apt waits about 20 seconds on each lookup and one run takes eight minutes or more
 # before it gives up, so each attempt is cut short and only one retry is made: enough to ride out
-# a blip, and bounded at a little over five minutes when the outage lasts.
+# a blip, and bounded at a little over five minutes when the outage lasts. A mirror that answers
+# slowly is another matter: WebKit's packages are 140 MB, which can take longer than that limit. Once
+# an attempt has shown packages arriving, the next one may use what is left of the budget. All the
+# attempts and delays share the budget, and only a last repair can run a little over it, which leaves
+# room in a 15-minute step for the browser download and the launch probe.
 readonly deps_attempts=2
 readonly deps_attempt_timeout_seconds=150
 readonly deps_retry_delay_seconds=20
+readonly deps_budget_seconds=660
+# An attempt with less time than this is not worth starting.
+readonly deps_least_attempt_seconds=30
+# Finishing the packages that a stopped attempt left half installed takes seconds. Its dpkg can
+# outlive it for a moment, and holds the lock until it ends.
+readonly deps_repair_timeout_seconds=60
+readonly deps_repair_lock_tries=12
+readonly deps_repair_lock_delay_seconds=5
 # A headless launch and a screenshot of a blank page take a few seconds.
 readonly probe_timeout_seconds=120
 # Where the runner's extra apt sources live, and the suffix that sets one aside: apt reads only
@@ -59,6 +71,35 @@ is_ubuntu_source() {
   host=${host##*@}
   host=${host%%:*}
   [[ $host == ubuntu.com || $host == *.ubuntu.com ]]
+}
+
+# Succeeds when an attempt's output shows apt fetching or unpacking the packages themselves, which
+# it does only after it has announced their size: the mirrors work, however slowly. The lines of
+# `apt-get update` come before that announcement and prove nothing about the packages.
+packages_were_arriving() {
+  awk '
+    /^Need to get / { announced = 1 }
+    announced && /^(Get:[0-9]+ https?:|Selecting previously unselected package |Unpacking |Setting up )/ { arriving = 1 }
+    END { exit !arriving }
+  ' "$1"
+}
+
+# Finishes the packages that a stopped attempt left half installed: apt refuses to do anything until
+# that is done, so without it a retry fails at once. Does nothing when there is nothing to finish.
+# Uses as_root, set in step 2. Nothing here may wait for an answer that nobody can give.
+finish_half_installed_packages() {
+  local as_dpkg=("${as_root[@]}" env DEBIAN_FRONTEND=noninteractive timeout --kill-after=15 "$deps_repair_timeout_seconds")
+  local try status
+  for ((try = 1; try <= deps_repair_lock_tries; try++)); do
+    status=0
+    "${as_dpkg[@]}" dpkg --configure -a </dev/null || status=$?
+    # 0 is done. 2 is dpkg's status for an error of its own, a lock held by the stopped attempt's
+    # dpkg among them, which ends by itself. Anything else is a package that cannot be configured.
+    ((status == 2)) || break
+    sleep "$deps_repair_lock_delay_seconds"
+  done
+  # A package unpacked before one it depends on cannot be configured: apt fetches what is missing.
+  ((status == 0)) || "${as_dpkg[@]}" apt-get -y --fix-broken install </dev/null
 }
 
 # Prints the files in the extra apt sources folder that define a source URI, leaving out any file
@@ -158,15 +199,17 @@ if [[ $(uname -s) == Linux ]]; then
     # only enriches the warning below, so a change in that format costs nothing but detail.
     missing_packages=$(printf '%s\n' "$dry_run_output" | sed -n 's/^  \([^ ][^ ]*\)$/\1/p' | paste -sd ' ' -)
 
-    # The time limit must run as root. Playwright's installer runs apt as root (through sudo when
-    # it is not root itself), and a `timeout` running as the runner user is not allowed to signal
-    # root processes: on expiry it would end the CLI but leave apt running, still holding the apt
-    # lock against the retry and installing packages into the middle of the test steps. A root
-    # `timeout` owns the whole tree: the CLI, seeing uid 0, runs apt directly, in the process group
-    # that `timeout` signals and then kills. `sudo -n` never prompts: where sudo needs a password,
-    # as on a developer's machine, it fails at once instead of hanging on a prompt it cannot show.
-    # `env PATH=...` keeps the CLI's runtime (node, pwsh) resolvable past sudo's reset PATH; the
-    # rest of the environment stays reset, which is why the CLI is never a package manager (above).
+    # The time limit must run as root. Playwright's installer runs apt as root (through sudo when it
+    # is not root itself), and a `timeout` running as the runner user is not allowed to signal root
+    # processes: on expiry it would end the CLI but leave apt running, still holding the apt lock
+    # against the retry and installing packages into the middle of the test steps. A root `timeout`
+    # can end both: the CLI, seeing uid 0, runs apt directly, in the process group that `timeout`
+    # signals and then kills. Only a dpkg that apt has started survives for a moment, because apt
+    # gives it a session of its own; the repair before a retry waits for it. `sudo -n` never
+    # prompts: where sudo needs a password, as on a developer's machine, it fails at once instead of
+    # hanging on a prompt it cannot show. `env PATH=...` keeps the CLI's runtime (node, pwsh)
+    # resolvable past sudo's reset PATH; the rest of the environment stays reset, which is why the
+    # CLI is never a package manager (above).
     if (($(id -u) == 0)); then
       as_root=()
     elif command -v sudo >/dev/null && sudo -n true 2>/dev/null; then
@@ -181,12 +224,31 @@ if [[ $(uname -s) == Linux ]]; then
     else
       # Bounded retries, each attempt cut off by the root `timeout` above. Each attempt's output is
       # shown as it comes and kept, so a failed one can be read for the apt sources it could not
-      # reach.
+      # reach and for whether packages were arriving.
       attempts=$deps_attempts
+      attempt_timeout=$deps_attempt_timeout_seconds
+      deadline=$((SECONDS + deps_budget_seconds))
       for ((attempt = 1; ; attempt++)); do
-        echo "==> Installing the OS dependencies (attempt $attempt of $attempts)"
+        # --- Before a retry: the repair, then what the budget still allows ---
+        if ((attempt > 1)); then
+          finish_half_installed_packages ||
+            echo "::warning title=Playwright OS dependencies::The packages that attempt $((attempt - 1)) left half installed could not be finished, so the retry may fail for that reason."
+          # Packages were arriving, so the mirrors are slow rather than out. The retry goes on from the
+          # packages already downloaded, which apt keeps.
+          left=$((deadline - SECONDS))
+          if ((left < attempt_timeout)) || packages_were_arriving "$attempt_log"; then
+            attempt_timeout=$left
+          fi
+          if ((attempt_timeout < deps_least_attempt_seconds)); then
+            deps_status=unavailable
+            ((attempt -= 1))
+            break
+          fi
+        fi
+
+        echo "==> Installing the OS dependencies (attempt $attempt of $attempts, for at most ${attempt_timeout}s)"
         attempt_log="$work_dir/install-deps-$attempt.log"
-        if "${as_root[@]}" timeout --kill-after=15 "$deps_attempt_timeout_seconds" "${cli[@]}" install-deps "${browsers[@]}" 2>&1 | tee "$attempt_log"; then
+        if "${as_root[@]}" timeout --kill-after=15 "$attempt_timeout" "${cli[@]}" install-deps "${browsers[@]}" 2>&1 | tee "$attempt_log"; then
           deps_status=installed
           break
         fi

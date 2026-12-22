@@ -41,13 +41,26 @@ leaves the decision to the launch probe. To install them on such a machine, run 
 
 1. **Download the browsers** with `playwright install <browsers>`, without `--with-deps`. The builds
    come from Playwright's CDN, not from the apt mirrors; a failed download fails the step.
-2. **Install the OS dependencies** (Linux only). A dry run (`install-deps --dry-run`) first asks apt,
-   from its local package lists, whether anything is missing; when nothing is, apt is not touched.
-   Otherwise `install-deps` runs up to twice, 20 seconds apart. Each attempt runs under a `timeout`
-   that is itself root, so that after 150 seconds it stops apt as well as the CLI and the retry
-   does not find the apt lock still held. When every attempt fails, or root is not available
-   without a password, the script emits a `::warning::` that names the packages still missing,
-   and carries on to the probe instead of failing.
+2. **Install the OS dependencies** (Linux only). A dry run (`install-deps --dry-run`) first asks
+   apt, from its local package lists, whether anything is missing; when nothing is, apt is not
+   touched. Otherwise `install-deps` runs up to twice, 20 seconds apart. Each attempt runs under a
+   `timeout` that is itself root, so that after 150 seconds it stops apt as well as the CLI. When
+   every attempt fails, or root is not available without a password, the script emits a
+   `::warning::` that names the packages still missing, and carries on to the probe instead of
+   failing.
+
+   Before a retry, `dpkg --configure -a` finishes whatever the stopped attempt left half installed;
+   without it apt refuses every later install. It waits up to a minute for a `dpkg` that outlived
+   the attempt, and when a package still lacks one it depends on, `apt-get --fix-broken install`
+   fetches it.
+
+   When the last attempt's output shows packages arriving, the mirrors are slow rather than out, so
+   the retry may use all that is left of a budget of 11 minutes, usually about 8, and goes on from
+   the packages already downloaded. The attempts and delays share that budget, and only a last
+   repair can run a little over it, so a step that calls the script needs a limit of about 15
+   minutes. A full outage never shows packages, so it still ends after a little over five. Not
+   covered: a mirror so slow that `apt-get update` alone takes the whole first attempt gets 150
+   seconds again.
 
    `install-deps` starts with `apt-get update`, which fails as a whole when any one source cannot
    be read, so a third-party repository on the runner image (`packages.microsoft.com`, for one,
@@ -75,6 +88,7 @@ leaves the decision to the launch probe. To install them on such a machine, run 
 | --- | --- | --- |
 | Reachable | Any | Dependencies installed, the browsers launch, the step passes. |
 | Reachable, but a third-party source fails | Any | That source's file is set aside with a warning, the retry installs the dependencies, the step passes. |
+| Reachable but slow | Any | The first attempt is stopped, the retry gets the time left of the budget and usually installs the dependencies; if not, as for unreachable mirrors. |
 | Unreachable | All present (only fonts or other optional packages missing) | A warning on the run's summary page; the browsers launch; the step passes. |
 | Unreachable | A shared library missing | The launch probe fails with Playwright's list of missing libraries; the step fails. |
 | Any | Nothing missing | apt is skipped; the browsers launch; the step passes. |

@@ -114,7 +114,7 @@ jobs:
       # Not `install --with-deps`: the script installs the OS packages with bounded retries and, when
       # the apt mirrors are down, lets the job go on with a warning as long as Chromium launches.
       - name: Install Chromium
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: bash eng/playwright-browsers/install-browsers.sh chromium -- pwsh test/apps/Tellma.Identity.E2E/bin/Release/net10.0/playwright.ps1
       # A filter that matches no test is not an error for `dotnet test`: each assembly reports
       # "No test matches the given testcase filter" and the step still exits 0.
@@ -255,7 +255,7 @@ jobs:
           path: ${{ runner.temp }}/build-evidence
           if-no-files-found: ignore
       - name: Install Chromium
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: bash eng/playwright-browsers/install-browsers.sh chromium -- pwsh test/apps/Tellma.Identity.E2E/bin/Release/net10.0/playwright.ps1
       - name: Quarantined dotnet tests
         timeout-minutes: 40

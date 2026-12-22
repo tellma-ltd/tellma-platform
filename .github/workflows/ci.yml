@@ -241,7 +241,7 @@ jobs:
   # via the CDP virtual authenticator. The browser download is cached on the package version.
   identity-e2e:
     if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
-    timeout-minutes: 20
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -257,7 +257,7 @@ jobs:
       # Not `install --with-deps`: the script installs the OS packages with bounded retries and, when
       # the apt mirrors are down, lets the job go on with a warning as long as Chromium launches.
       - name: Install Chromium
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: bash eng/playwright-browsers/install-browsers.sh chromium -- pwsh test/apps/Tellma.Identity.E2E/bin/Release/net10.0/playwright.ps1
       # Normal verbosity and xUnit's diagnostic messages: see build-test.
       - run: dotnet test test/apps/Tellma.Identity.E2E -c Release --no-build --filter "Category=E2E&Category!=Nightly&Category!=Quarantine" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
