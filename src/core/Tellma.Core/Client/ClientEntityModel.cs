@@ -208,7 +208,7 @@ namespace Tellma.Core.Client
                     labelFallback,
                     operations.AsReadOnly(),
                     stack is null ? [] : [.. stack.Capabilities.Order(StringComparer.Ordinal)],
-                    new ClientDisplayNameRule(display.Source.Name, display.Group is not null, display.Prefix?.Name),
+                    new ClientDisplayNameRule(display.Group?.Name ?? display.Source.Name, display.Group is not null, display.Prefix?.Name),
                     kind,
                     new ClientEntityKey(entity.Key.Name, keyType == typeof(long) ? ClientKeyType.Long : ClientKeyType.Int),
                     owner,
@@ -416,13 +416,13 @@ namespace Tellma.Core.Client
                     : ClientDataTypes.Of(property.ClrType)
                         ?? throw new InvalidOperationException($"The property {property.Name} of {entity.Name} has the type {property.ClrType.Name}, which the client has no data type for.");
 
-                // --- A multilingual column: its group and slot; a twin takes its anchor's label ---
+                // --- A multilingual column: its group and slot; every slot takes the group's label ---
                 ClientMultilingualSlot? slot = null;
                 string labelSource = property.Name;
                 if (property.MultilingualGroup is string groupName && entity.MultilingualGroups.FirstOrDefault(group => group.Name == groupName) is MultilingualGroup group)
                 {
                     slot = new ClientMultilingualSlot(group.Name, ReferenceEquals(group.Secondary, property) ? 2 : ReferenceEquals(group.Tertiary, property) ? 3 : 1);
-                    labelSource = group.Primary.Name;
+                    labelSource = group.Name;
                 }
 
                 (string labelKey, string? labelFallback) = LabelChains.Resolve(strings, LabelChains.Property(entity.Name, labelSource), NameHumanizer.Humanize(labelSource));

@@ -24,6 +24,7 @@
     "api:approve": "node scripts/api-extractor.mjs --approve",
     "docs:build": "tsx tools/docs/build-docs.mts",
     "golden:approve": "tsx tools/goldens/generate-format-golden.mts",
+    "doc-shapes:approve": "tsx tools/goldens/stored-doc-shapes.mts",
     "size:check": "node scripts/bundle-size.mjs"
   },
   "private": true,

@@ -20,6 +20,7 @@ import {
   type TmReportValueType,
 } from '@tellma/core';
 import { tmQx, tmQxPrint, type TmQx } from '@tellma/core/entity';
+import { ɵtmSlotName } from '@tellma/core/private';
 import { tmStripBidiControls } from '@tellma/core-ui/l10n';
 
 import type { TmReportDrillEvent } from './tm-report-context';
@@ -144,7 +145,7 @@ function memberCondition(column: TmReportColumn, term: string | null, member: ɵ
     case 'Text': {
       // Every slot the term grouped by, each one's value, an empty slot as null.
       const prefix = path.includes('.') ? `${path.slice(0, path.lastIndexOf('.'))}.` : '';
-      const slots = resolution?.end.kind === 'text' ? resolution.end.slots.map((slot) => `${prefix}${slot.name}`) : [path, `${path}2`, `${path}3`];
+      const slots = resolution?.end.kind === 'text' ? resolution.end.slots.map((slot) => `${prefix}${slot.name}`) : ([1, 2, 3] as const).map((slot) => ɵtmSlotName(path, slot));
       return tmQx.and(...member.values.slice(0, slots.length).map((value, index) => tmQx.eq(tmQx.path(slots[index]!), literal('String', value === '' ? null : value))));
     }
     case 'Expression':

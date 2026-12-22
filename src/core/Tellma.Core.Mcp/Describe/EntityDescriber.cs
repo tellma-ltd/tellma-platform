@@ -380,9 +380,10 @@ namespace Tellma.Core.Mcp.Describe
         {
             CultureInfo invariant = CultureInfo.InvariantCulture;
             DisplayNameMetadata display = metadata.DisplayName;
+            string source = display.Group?.Name ?? display.Source.Name;
             string displayName = display.Prefix is PropertyMetadata prefix
-                ? $"{prefix.Name}{DisplayNameMetadata.Separator}{display.Source.Name}"
-                : display.Source.Name;
+                ? $"{prefix.Name}{DisplayNameMetadata.Separator}{source}"
+                : source;
             _ = text.Append(invariant, $"- Key: {metadata.Key.Name}\n- Display name: {displayName}\n");
 
             // --- What a query takes by default, and how search matches ---

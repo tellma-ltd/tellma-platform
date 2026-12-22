@@ -329,8 +329,8 @@ export class TmEntityModel {
 
   /**
    * Reads a column key or Queryex path against an entity: every segment but
-   * the last names a navigation; the last names a scalar, a twin, a group
-   * anchor or a navigation, all ignoring case.
+   * the last names a navigation; the last names a scalar, a twin, a group or
+   * a navigation, all ignoring case.
    *
    * @param root - The entity the path starts from.
    * @param key - The path, such as `Parent.Manager`.
@@ -355,23 +355,20 @@ export class TmEntityModel {
       return null;
     }
 
-    // --- The last segment: a property, a group anchor, or a navigation ---
+    // --- The last segment: a group by its name, a property, or a navigation ---
     const last = segments[segments.length - 1];
+    const slots = entity.properties.filter((candidate) => candidate.multilingual?.group.toLowerCase() === last.toLowerCase());
     const property = entity.property(last);
     let end: TmPathEnd;
     let endLabel: Signal<string>;
     let fkPath: string | undefined;
-    if (property !== undefined) {
-      const group = property.multilingual?.group;
-      if (group !== undefined && group.toLowerCase() === property.name.toLowerCase()) {
-        // The anchor stands for the whole group, labelled without a language symbol.
-        const slots = entity.properties.filter((candidate) => candidate.multilingual?.group === group);
-        end = { kind: 'text', slots };
-        endLabel = this.#context.text(property.labelKey, property.labelFallback);
-      } else {
-        end = { kind: 'value', property };
-        endLabel = property.label;
-      }
+    if (slots.length > 0) {
+      // Every slot carries the group's own label, here without a language symbol.
+      end = { kind: 'text', slots };
+      endLabel = this.#context.text(slots[0].labelKey, slots[0].labelFallback);
+    } else if (property !== undefined) {
+      end = { kind: 'value', property };
+      endLabel = property.label;
     } else {
       const navigation = entity.navigation(last);
       if (navigation === undefined) {

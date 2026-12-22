@@ -10,6 +10,7 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, type 
 import { TmLocalization, type TmReportChart, type TmReportChartOptions, type TmReportKind, type TmReportOrder, type TmReportThreshold } from '@tellma/core';
 import { TmExpressionEditor } from '@tellma/core/expression-editor';
 import { TmPathPicker } from '@tellma/core/path-picker';
+import { ɵtmSlotName } from '@tellma/core/private';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmFormField } from '@tellma/core-ui/form-field';
 import { TmIcon } from '@tellma/core-ui/icon';
@@ -85,12 +86,12 @@ let nextId = 0;
       <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'general', heading: text('section.general') }" />
       @for (slot of state.slots(); track slot.slot) {
         <tm-form-field [label]="slotted('general.title', slot.symbol)" size="sm">
-          <input tmInput [attr.data-member]="'title' + slot.suffix" [dir]="slot.dir" [value]="member('title' + slot.suffix)" [placeholder]="state.defaultTitle()" [readonly]="!state.editable()" (valueChange)="state.setMember('title' + slot.suffix, $event)" />
+          <input tmInput [attr.data-member]="slotName('title', slot.slot)" [dir]="slot.dir" [value]="member(slotName('title', slot.slot))" [placeholder]="state.defaultTitle()" [readonly]="!state.editable()" (valueChange)="state.setMember(slotName('title', slot.slot), $event)" />
         </tm-form-field>
       }
       @for (slot of state.slots(); track slot.slot) {
         <tm-form-field [label]="slotted('general.description', slot.symbol)" size="sm">
-          <textarea tmInput rows="2" [attr.data-member]="'description' + slot.suffix" [dir]="slot.dir" [value]="member('description' + slot.suffix)" [readonly]="!state.editable()" (valueChange)="state.setMember('description' + slot.suffix, $event)"></textarea>
+          <textarea tmInput rows="2" [attr.data-member]="slotName('description', slot.slot)" [dir]="slot.dir" [value]="member(slotName('description', slot.slot))" [readonly]="!state.editable()" (valueChange)="state.setMember(slotName('description', slot.slot), $event)"></textarea>
         </tm-form-field>
       }
       <details class="tm-studio-definition__more">
@@ -554,6 +555,9 @@ export class TmStudioDefinition {
   protected slotted(key: string, symbol: string): string {
     return symbol === '' ? this.text(key) : `${this.text(key)} (${symbol})`;
   }
+
+  /** The name a record's text has in a content slot, such as `title2`. */
+  protected readonly slotName = ɵtmSlotName;
 
   /**
    * A record member's text.

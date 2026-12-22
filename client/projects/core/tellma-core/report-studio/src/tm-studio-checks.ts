@@ -37,6 +37,7 @@ import {
   TmTelemetry,
 } from '@tellma/core';
 import { injectTmQueryexDraft, type TmQueryexDraft, type TmQxClause, type TmQxDiagnostic, type TmQxParameter } from '@tellma/core/expression-editor';
+import { ɵtmSlotName } from '@tellma/core/private';
 import { ɵinjectTmReportVisible, type TmReportOverlay } from '@tellma/core/reports';
 import { TmBadge } from '@tellma/core-ui/badge';
 import { TmMenu, TmMenuTrigger, type TmMenuEntry } from '@tellma/core-ui/menu';
@@ -899,14 +900,13 @@ export class TmStudioChecks implements ɵTmStudioChecks {
 
     // --- General's controls by column, and the definition, whose focus shows its first problem ---
     for (const slot of [1, 2, 3] as const) {
-      const suffix = slot === 1 ? '' : String(slot);
       for (const [member, labelKey] of [
         ['Title', 'general.title'],
         ['Description', 'general.description'],
       ] as const) {
         this.#registerWhile(
           computed(() => state.slots().some((candidate) => candidate.slot === slot)),
-          { path: `${member}${suffix}`, labelKey: `tm.studio.${labelKey}`, member: `${member.toLowerCase()}${suffix}` },
+          { path: ɵtmSlotName(member, slot), labelKey: `tm.studio.${labelKey}`, member: ɵtmSlotName(member.toLowerCase(), slot) },
         );
       }
     }

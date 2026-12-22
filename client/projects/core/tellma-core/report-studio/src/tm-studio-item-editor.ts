@@ -18,6 +18,7 @@ import {
   type TmReportValueType,
 } from '@tellma/core';
 import { injectTmQueryexDraft, TmExpressionEditor } from '@tellma/core/expression-editor';
+import { ɵtmSlotName } from '@tellma/core/private';
 import { ɵTM_REPORT_DECIMAL_DISPLAYS, ɵTM_REPORT_GROUPED_DISPLAYS, ɵTM_REPORT_MAX_DECIMALS } from '@tellma/core/reports';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmFormField } from '@tellma/core-ui/form-field';
@@ -91,7 +92,7 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
     <!-- The label in each content slot; empty shows the field's own. -->
     @for (slot of state.slots(); track slot.slot) {
       <tm-form-field [label]="slot.symbol === '' ? text('item.label') : text('item.labelSlot', { language: slot.symbol })" size="sm">
-        <input tmInput [dir]="slot.dir" [value]="labelIn(slot.suffix)" [placeholder]="placeholderIn(slot.slot)" (valueChange)="setLabel(slot.suffix, $event)" />
+        <input tmInput [dir]="slot.dir" [value]="labelIn(slot.slot)" [placeholder]="placeholderIn(slot.slot)" (valueChange)="setLabel(slot.slot, $event)" />
       </tm-form-field>
     }
 
@@ -194,9 +195,9 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
                         tmInput
                         size="sm"
                         [dir]="slot.dir"
-                        [value]="choiceLabel(choice, slot.suffix)"
+                        [value]="choiceLabel(choice, slot.slot)"
                         [attr.aria-label]="slot.symbol === '' ? text('choices.label') : text('choices.labelSlot', { language: slot.symbol })"
-                        (valueChange)="setChoiceLabel(index, slot.suffix, $event)"
+                        (valueChange)="setChoiceLabel(index, slot.slot, $event)"
                       />
                     </td>
                   }
@@ -563,11 +564,11 @@ export class TmStudioItemEditor {
   /**
    * A label slot's value.
    *
-   * @param suffix - The slot's suffix.
+   * @param slot - The slot.
    * @returns The label, or `''`.
    */
-  protected labelIn(suffix: '' | '2' | '3'): string {
-    return this.term()[`label${suffix}`] ?? '';
+  protected labelIn(slot: 1 | 2 | 3): string {
+    return this.term()[ɵtmSlotName('label', slot)] ?? '';
   }
 
   /**
@@ -581,18 +582,18 @@ export class TmStudioItemEditor {
     if (slot !== 1 && term.label !== undefined) {
       return term.label;
     }
-    return this.state.labelOf({ ...term, label: undefined, label2: undefined, label3: undefined });
+    return this.state.labelOf({ path: term.path, expr: term.expr });
   }
 
   /**
    * A choice's label in a slot.
    *
    * @param choice - The choice.
-   * @param suffix - The slot's suffix.
+   * @param slot - The slot.
    * @returns The label, or `''`.
    */
-  protected choiceLabel(choice: TmReportChoice, suffix: '' | '2' | '3'): string {
-    return choice[`label${suffix}`] ?? '';
+  protected choiceLabel(choice: TmReportChoice, slot: 1 | 2 | 3): string {
+    return choice[ɵtmSlotName('label', slot)] ?? '';
   }
 
   /**
@@ -656,11 +657,11 @@ export class TmStudioItemEditor {
    * Writes a label row's label in one content slot; empty removes it.
    *
    * @param index - The row.
-   * @param suffix - The slot's member suffix: `''`, `'2'` or `'3'`.
+   * @param slot - The slot.
    * @param label - The label.
    */
-  protected setChoiceLabel(index: number, suffix: string, label: string): void {
-    this.setChoice(index, { [`label${suffix}`]: label === '' ? undefined : label });
+  protected setChoiceLabel(index: number, slot: 1 | 2 | 3, label: string): void {
+    this.setChoice(index, { [ɵtmSlotName('label', slot)]: label === '' ? undefined : label });
   }
 
   /**
@@ -679,12 +680,13 @@ export class TmStudioItemEditor {
   /**
    * Writes a label slot.
    *
-   * @param suffix - The slot's suffix.
+   * @param slot - The slot.
    * @param value - The label; empty removes it.
    */
-  protected setLabel(suffix: '' | '2' | '3', value: string): void {
-    const rest = ɵtmStudioWithout(this.term(), `label${suffix}` as 'label');
-    this.#replace(value === '' ? rest : { ...rest, [`label${suffix}`]: value });
+  protected setLabel(slot: 1 | 2 | 3, value: string): void {
+    const member = ɵtmSlotName('label', slot);
+    const rest = ɵtmStudioWithout(this.term(), member);
+    this.#replace(value === '' ? rest : { ...rest, [member]: value });
   }
 
   /**

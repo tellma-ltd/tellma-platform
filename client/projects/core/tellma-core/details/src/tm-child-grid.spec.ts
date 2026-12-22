@@ -10,13 +10,13 @@ import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { type HarnessLoader, TestKey } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import type { TmJsonObject } from '@tellma/core';
+import type { TmEntitiesChunk, TmJsonObject } from '@tellma/core';
 import { TmGrid } from '@tellma/core-ui/grid';
 import { TmChildGridHarness, type TmFakeDetails, type TmFakeDetailsOptions, tmFakeDetails } from '@tellma/core-testing';
 import { TmCardHarness } from '@tellma/core-ui-testing';
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 
-import { tmEntityRig } from '../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, tmNumberedSlots } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { ɵtmChildGridEditLoader } from './tm-child-grid-view';
 import { TmDetailsKit } from './tm-details-kit';
@@ -356,6 +356,50 @@ describe("the details page's child grid", () => {
 
     // A row the collection does not hold is not found.
     expect(rendered.record.collections().get('Lines')!.reveal(99)).toBe(false);
+  });
+
+  it("reveals a multilingual text's column by any of its slots, however the first is named", async () => {
+    // The lines' Description, in the tenant's two content languages.
+    const recorded = tmSalesInvoiceChunk();
+    const chunk: TmEntitiesChunk = {
+      ...recorded,
+      entities: recorded.entities.map((entity) =>
+        entity.name !== 'acme.SalesInvoiceLine'
+          ? entity
+          : {
+              ...entity,
+              properties: entity.properties.flatMap((property) =>
+                property.name !== 'Description'
+                  ? [property]
+                  : [
+                      { ...property, multilingual: { group: 'Description', slot: 1 as const } },
+                      { ...property, name: 'Description2', json: 'description2', multilingual: { group: 'Description', slot: 2 as const } },
+                    ],
+              ),
+            },
+      ),
+    };
+
+    // --- As the metadata names the slots today, then with the first one numbered too ---
+    for (const [entities, slots] of [
+      [chunk, ['Description', 'Description2']],
+      [tmNumberedSlots(chunk), ['Description', 'Description1', 'description2']],
+    ] as const) {
+      TestBed.resetTestingModule();
+      await tmEntityRig({ access: { isSystem: true }, languages: 2, chunk: entities, summaries: tmSalesInvoiceSummaries(), labels: { en: TM_SALES_INVOICE_LABELS } });
+      const rendered = await render(TmTestLinesLayout);
+      const grid = await (await rendered.loader.getHarness(TmChildGridHarness)).getGrid();
+      const lines = rendered.record.collections().get('Lines')!;
+      for (const slot of slots) {
+        // From another column, so each slot moves the active cell itself.
+        expect(lines.reveal(22, { column: 'Amount' })).toBe(true);
+        await tmSettle();
+        expect(await grid.getActiveCell(), slot).toEqual({ row: 1, col: 2 });
+        expect(lines.reveal(22, { column: slot })).toBe(true);
+        await tmSettle();
+        expect(await grid.getActiveCell(), slot).toEqual({ row: 1, col: 1 });
+      }
+    }
   });
 
   it('adds a line from the placeholder row with a negative id and the defaults; the totals follow and the box holds across Edit and typing', async () => {

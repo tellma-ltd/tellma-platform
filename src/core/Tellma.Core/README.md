@@ -1708,7 +1708,9 @@ pipeline drives them:
   holding each of a property's values, unique or not, as the collation meets them: the save's
   uniqueness check reads through it. `Sql` is read-only: a statement declaring a write is refused when it is requested. Its
   lists of table-type rows are copied when it is requested (`CapturedRows`): the round sends the copy, and the request is
-  known by the rows in order, so the list a re-run builds anew is answered and one changed since is not. A validator whose
+  known by the rows in order, so the list a re-run builds anew is answered and one changed since is not. The exception is a
+  row type with a column that is not a plain value, such as a byte array: its list is known by reference, so one built anew
+  is not answered. A validator whose
   load differs between two runs is refused as stale, so rules load by stable inputs: the request's instant
   (`context.Context.Now`), never the clock's. A round
   (`BeginRound`, `DispatchAsync`) appends every pending request to one batch and completes the refs

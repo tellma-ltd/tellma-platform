@@ -12,6 +12,7 @@ import {
   type TmReportParameter,
 } from '@tellma/core';
 import { TmExpressionEditor } from '@tellma/core/expression-editor';
+import { ɵtmSlotName } from '@tellma/core/private';
 import { ɵTM_REPORT_DECIMAL_DISPLAYS, ɵTM_REPORT_GROUPED_DISPLAYS, ɵTM_REPORT_MAX_DECIMALS } from '@tellma/core/reports';
 import { TmFormField } from '@tellma/core-ui/form-field';
 import { TmInput } from '@tellma/core-ui/input';
@@ -81,7 +82,7 @@ const DISPLAYS: Readonly<Partial<Record<string, readonly TmReportDisplay[]>>> = 
         <!-- The label in each content slot, the key as the placeholder. -->
         @for (slot of state.slots(); track slot.slot) {
           <tm-form-field [label]="slot.symbol === '' ? text('item.label') : text('item.labelSlot', { language: slot.symbol })" size="sm">
-            <input tmInput [dir]="slot.dir" [value]="labelOf(card.parameter, slot.suffix)" [placeholder]="card.name" (valueChange)="setLabel(card, slot.suffix, $event)" />
+            <input tmInput [dir]="slot.dir" [value]="labelOf(card.parameter, slot.slot)" [placeholder]="card.name" (valueChange)="setLabel(card, slot.slot, $event)" />
           </tm-form-field>
         }
 
@@ -330,11 +331,11 @@ export class TmStudioParameters {
    * A parameter's label in a content slot.
    *
    * @param parameter - The parameter.
-   * @param suffix - The slot's suffix.
+   * @param slot - The slot.
    * @returns The label, or `''`.
    */
-  protected labelOf(parameter: TmReportParameter, suffix: '' | '2' | '3'): string {
-    return parameter[`label${suffix}`] ?? '';
+  protected labelOf(parameter: TmReportParameter, slot: 1 | 2 | 3): string {
+    return parameter[ɵtmSlotName('label', slot)] ?? '';
   }
 
   /**
@@ -351,11 +352,11 @@ export class TmStudioParameters {
    * Changes a card's label in a content slot.
    *
    * @param card - The card.
-   * @param suffix - The slot's suffix.
+   * @param slot - The slot.
    * @param label - The label; empty removes it.
    */
-  protected setLabel(card: ɵTmStudioCard, suffix: '' | '2' | '3', label: string): void {
-    this.set(card, { [`label${suffix}`]: label === '' ? undefined : label });
+  protected setLabel(card: ɵTmStudioCard, slot: 1 | 2 | 3, label: string): void {
+    this.set(card, { [ɵtmSlotName('label', slot)]: label === '' ? undefined : label });
   }
 
   // Spec 0034 §12.4: a default of a whole year, quarter, day or week proposes an integer without grouping.

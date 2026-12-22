@@ -9,6 +9,7 @@ using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Data.Queries;
 using Tellma.Core.Queryex;
@@ -1025,7 +1026,7 @@ namespace Tellma.Core.Reports
             /// <param name="label3">The label in content slot 3.</param>
             private void CheckLabels(string pointer, string? label, string? label2, string? label3)
             {
-                foreach ((string member, string? text) in (ReadOnlySpan<(string, string?)>)[("label", label), ("label2", label2), ("label3", label3)])
+                foreach ((string member, string? text) in (ReadOnlySpan<(string, string?)>)[(MultilingualSlots.NameOf("label", 1), label), (MultilingualSlots.NameOf("label", 2), label2), (MultilingualSlots.NameOf("label", 3), label3)])
                 {
                     if (text?.Length > MaxLabelLength)
                     {
