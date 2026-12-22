@@ -147,6 +147,42 @@ export interface ɵTmGridEditingCode {
 }
 
 /**
+ * An entity commit made before the editing code arrived: its text shows,
+ * pending, in its cell until that code looks it up.
+ */
+export interface ɵTmGridDeferredLabel {
+  /** The commit's open request. */
+  readonly request: TmGridResolutionRequest;
+  /** The text the user typed. */
+  readonly text: string;
+  /** The cell's row, or `null` for a row the commit itself added. */
+  readonly rowId: TmRowId | null;
+  /** The value the text replaced. */
+  readonly value: unknown;
+}
+
+/**
+ * What the recovery reads from the grid whose editing code failed to load,
+ * and asks of it. Declared by shape, so its chunk imports only types.
+ */
+export interface ɵTmGridRecoverySource {
+  /** The error of the last load, or `null` while one runs and once the code is here. */
+  readonly editingFailure: Signal<unknown>;
+  /** The entity commits waiting for the code. */
+  readonly deferredLabels: WritableSignal<readonly ɵTmGridDeferredLabel[]>;
+  /** Count of cells awaiting a resolution. */
+  readonly pendingCount: Signal<number>;
+  /** The engine, whose clipboard settles a commit's request. */
+  readonly engine: Pick<TmGridEngine, 'clipboard'>;
+  /** Loads the code, one attempt at a time; `reload` makes the attempt from the grid's own loader. */
+  loadEditing(
+    reload?: (load: () => Promise<ɵTmGridEditingCode>) => Promise<ɵTmGridEditingCode>,
+  ): void;
+  /** Focuses the grid. */
+  focus(): void;
+}
+
+/**
  * Loads the grid's on-demand editing code. Tests replace it to see whether
  * and when a grid asks for that code, or to hold the load open; an app
  * never provides it.
@@ -987,6 +1023,8 @@ export interface ɵTmGridViewCore {
    * its place meanwhile.
    */
   readonly statusBar: Signal<Type<unknown> | null>;
+  /** The error of the editing code's last load, or `null`; the view then asks for the recovery's chunk. */
+  readonly editingFailure: Signal<unknown>;
   /**
    * The draft of a session opened before the editing code arrived, or
    * `null`; the view renders its input in the editing cell until the editor
@@ -1110,8 +1148,9 @@ export class ɵTmGridCore<T>
    * Entity commits made before the editing code arrived, pending in their
    * cells until it resolves them as the editor would.
    */
-  private deferredLabels: { readonly request: TmGridResolutionRequest; readonly text: string }[] =
-    [];
+  readonly deferredLabels = signal<readonly ɵTmGridDeferredLabel[]>([]);
+  /** The error of the editing code's last load, or `null` while one runs and once the code is here. */
+  readonly editingFailure = signal<unknown>(null);
   /**
    * The cell whose popup pane shows read-only (F2 on a popup column's cell
    * the user cannot edit), or `null`. It has no editor session: nothing it
@@ -5275,13 +5314,18 @@ export class ɵTmGridCore<T>
    * task, bounded by the load timeout. On arrival, even after the timeout,
    * the code is installed (see `installEditing`). A failure or a timeout
    * leaves any draft open and usable, reports the error once per grid, and
-   * lets the next gesture ask again.
+   * lets the next gesture ask again; while entity text waits for the code,
+   * the recovery in the deferred chunk asks again by itself, through
+   * `reload`, which makes the attempt from the grid's own loader.
    */
-  private loadEditing(): void {
+  loadEditing(
+    reload?: (load: () => Promise<ɵTmGridEditingCode>) => Promise<ɵTmGridEditingCode>,
+  ): void {
     if (this.editing !== null || this.editingRequested || this.destroyed) {
       return;
     }
     this.editingRequested = true;
+    this.editingFailure.set(null);
     const injector = this.deps.injector;
     const removeTask = injector.get(PendingTasks).add();
     // A preload still waiting for idle has nothing left to start.
@@ -5306,7 +5350,8 @@ export class ɵTmGridCore<T>
     this.endLoad = end;
     let loading: Promise<ɵTmGridEditingCode>;
     try {
-      loading = injector.get(ɵTM_GRID_EDITING_LOADER)();
+      const load = injector.get(ɵTM_GRID_EDITING_LOADER);
+      loading = reload === undefined ? load() : reload(load);
     } catch (error) {
       loading = Promise.reject(error);
     }
@@ -5322,8 +5367,9 @@ export class ɵTmGridCore<T>
     );
   }
 
-  /** Reports a failed load to the error handler: the first only, and never after disposal. */
+  /** Keeps a failed load's error for the recovery, and reports it to the error handler: the first only, and never after disposal. */
   private reportLoadFailure(error: unknown): void {
+    this.editingFailure.set(error);
     if (this.destroyed || this.loadFailureReported) {
       return;
     }
@@ -5350,6 +5396,7 @@ export class ɵTmGridCore<T>
       return;
     }
     this.arrivedCode = null;
+    this.editingFailure.set(null);
     const editing = new code.ɵTmGridEditing<T>(this, this.deps.injector);
     this.statusBar.set(code.ɵTmGridStatusBar);
     if (input === null) {
@@ -5398,8 +5445,8 @@ export class ɵTmGridCore<T>
     if (editing === null) {
       return;
     }
-    const queued = this.deferredLabels;
-    this.deferredLabels = [];
+    const queued = untracked(this.deferredLabels);
+    this.deferredLabels.set([]);
     for (const { request, text } of queued) {
       // An undo, a readonly flip or a disposal aborted it meanwhile.
       if (!request.context.signal.aborted) {
@@ -5574,12 +5621,16 @@ export class ɵTmGridCore<T>
       engine.edit.cancel();
     } else if (column?.type === 'entity') {
       const viaSearch = column.editorDef === undefined;
+      const value = untracked(() => engine.model.cellValue(session.cell));
       const request = engine.commitEditorLabel(text, { deferToHost: viaSearch });
       if (request === null) {
         return; // an earlier rung settled it
       }
       if (viaSearch) {
-        this.deferredLabels.push({ request, text });
+        this.deferredLabels.update((labels) => [
+          ...labels,
+          { request, text, rowId: session.rowId, value },
+        ]);
         this.drainDeferredLabels();
       } else {
         this.runResolutions([request]);
@@ -6917,7 +6968,7 @@ export class ɵTmGridCore<T>
     this.cancelPreload?.();
     this.cancelPreload = null;
     this.arrivedCode = null;
-    this.deferredLabels = [];
+    this.deferredLabels.set([]);
     this.draft.set(null);
     this.draftInput = null;
     this.editing?.destroy();

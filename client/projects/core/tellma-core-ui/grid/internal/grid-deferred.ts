@@ -6,7 +6,7 @@
 // The grid's deferred chunk: the parts a first grid frame never shows, the
 // context menu and the coarse-pointer selection handles. The view loads it
 // with import() once the browser is idle after the first render, or at once
-// when one of them is wanted sooner. Neither part imports the grid's own code
+// when one of them is wanted sooner. No part imports the grid's own code
 // other than its types, so the chunk shares nothing with the entry point.
 
 export { ɵTmGridContextMenu } from './grid-context-menu';

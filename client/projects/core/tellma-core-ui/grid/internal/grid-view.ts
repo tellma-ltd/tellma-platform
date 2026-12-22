@@ -51,6 +51,8 @@ export interface ɵTmGridDeferredParts {
   readonly contextMenu: Type<unknown>;
   /** The coarse-pointer selection handles. */
   readonly touchHandles: Type<unknown>;
+  /** The status band of a grid whose editing code failed to load, which loads that code again. */
+  readonly recovery: Type<unknown>;
 }
 
 /** Loads the grid's deferred parts. */
@@ -63,7 +65,11 @@ export type ɵTmGridDeferredLoader = () => Promise<ɵTmGridDeferredParts>;
 export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('TmGridDeferred', {
   providedIn: 'root',
   factory: () => () =>
-    import('./grid-deferred').then((module) => ({ contextMenu: module.ɵTmGridContextMenu, touchHandles: module.ɵTmGridTouchHandles })),
+    Promise.all([import('./grid-deferred'), import('./grid-recovery')]).then(([parts, module]) => ({
+      contextMenu: parts.ɵTmGridContextMenu,
+      touchHandles: parts.ɵTmGridTouchHandles,
+      recovery: module.ɵTmGridRecovery,
+    })),
 });
 
 /**
@@ -442,9 +448,15 @@ export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('Tm
 
     @if (core().editable()) {
       <!-- The status bar's fixed band; the bar itself arrives with the
-           editing code, which an editable grid loads on demand. -->
+           editing code, which an editable grid loads on demand. Until then
+           the band is the recovery's, empty unless that load failed. -->
       <div class="tm-grid__status">
-        <ng-container *ngComponentOutlet="core().statusBar(); inputs: { core: core() }" />
+        <ng-container
+          *ngComponentOutlet="
+            core().statusBar() ?? deferred()?.recovery ?? null;
+            inputs: { core: core() }
+          "
+        />
       </div>
     } @else {
       <!-- Readonly grids have no status bar; the transient clipboard-failure
@@ -749,11 +761,11 @@ export class ɵTmGridView {
       untracked(() => core.attachEditorOutlet(outlet ?? null));
     });
     // The deferred chunk: at once when the menu is asked for (a right-click, a long-press or the
-    // Menu key before it arrived) or the pointer is coarse (the handles show with a selection),
-    // else once the browser is idle after the first render.
+    // Menu key before it arrived), the pointer is coarse (the handles show with a selection) or the
+    // editing code failed to load (its recovery is there), else once the browser is idle after the first render.
     effect(() => {
       const core = this.core();
-      if (core.menuWanted() || core.coarsePointer()) {
+      if (core.menuWanted() || core.coarsePointer() || core.editingFailure() !== null) {
         untracked(() => this.requestDeferred());
       }
     });
