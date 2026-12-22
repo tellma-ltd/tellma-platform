@@ -117,12 +117,12 @@ cross-instance nudge over the hub, a rendered `Title` column, and the reserved M
 
 | Piece | Location | Notes |
 |---|---|---|
-| Contracts | `src/core/Tellma.Core.Abstractions/`, namespaces `Tellma.Core.Abstractions.Notifications` and `Tellma.Core.Abstractions.Realtime` | The contract types of §2–§6 — the entity, interfaces, records, descriptors and options sketched under `Tellma.Core.Abstractions.*` — and §9.1, §10.1; the runtime and web-host types of those sections are in the two rows below. BCL plus `Tellma.Core.Queryex` only. `NotificationRowList`, `NotificationSliceList` and `NotificationPreferenceList` live in `Tellma.Core.Abstractions.TableTypes`. |
+| Contracts | `src/core/Tellma.Core.Abstractions/`, namespaces `Tellma.Core.Abstractions.Notifications` and `Tellma.Core.Abstractions.Realtime` | The contract types of §2–§6 — the entity, interfaces, records, descriptors and options sketched under `Tellma.Core.Abstractions.*` — and §9.1, §10.1; the runtime and web-host types of those sections are in the two rows below. BCL plus `Tellma.Core.Queryex` only. `NotificationRequestList`, `NotificationRowList`, `NotificationSliceList` and `NotificationPreferenceList` live in `Tellma.Core.Abstractions.TableTypes`. |
 | Runtime | `src/core/Tellma.Core/`, namespace `Tellma.Core.Notifications` | `Notifier`, `NotificationStatements`, `NotificationTypeRegistry`, `NotificationChannelRegistry`, `NotificationsClientAssetContributor`, `ClientEventRegistry`, `NotificationRenderer`, `InboxService`, `NotificationPreferencesService`, `NotificationAccessCriteria`, `NotificationDeliveryHandler`, `NotificationDeliveryArguments`, `NotificationRetentionHandler`, `NullClientEventPublisher`, the realizers of `NotificationTypeContributionItem`, `NotificationChannelContributionItem` and `ClientEventContributionItem`. No SignalR reference. |
 | Web host | `src/core/Tellma.Core.AspNetCore/`, namespace `Tellma.Core.AspNetCore.Realtime` | `TellmaHub`, `TellmaUserIdProvider`, `TellmaHubClaims`, `HubConnectionTracker`, `SignalRClientEventPublisher`, `RealtimeOptions`, `RealtimeApplicationName`, `AddTellmaRealtime`. SignalR from the shared framework `Microsoft.AspNetCore.App`; no Azure or Redis package. |
 | Composition | `Tellma.Core.Composition` | `CoreFeature` contributes the `Notification` stack, the two `[ApiRoute]` services, the client asset contributor, the criteria provider, the Core notification types this spec owns, the two baseline channels, the client events `inbox.changed` and `session.ended`, the delivery and retention handlers, and the retention handler's built-in schedule. |
 | Reference distribution | `distributions/acme/src/Tellma.Distro.Acme.Web/` (`Program.cs`, spec 0011 §1.2) | Composes realtime from the `composeWeb` delegate of `AddTellma` (spec 0011 §5) through `UseAzureWebDefaults()` (`Tellma.Defaults.Azure.AspNetCore`), which carries the `Microsoft.Azure.SignalR` 1.33.1 pin and selects the mode (spec 0011 §1.3). `Microsoft.AspNetCore.SignalR.StackExchangeRedis` 10.0.11 is pinned by an on-premises host, not by this distribution. |
-| Tests | `test/core/Tellma.Core.Tests/Notifications/`, `test/core/Tellma.Core.IntegrationTests/Notifications/`, `test/core/Tellma.Core.AspNetCore.Tests/Realtime/`, `test/core/Tellma.Core.AspNetCore.IntegrationTests/Realtime/` | §12. |
+| Tests | `test/core/Tellma.Core.Tests/Notifications/`, `test/core/Tellma.Core.IntegrationTests/Notifications/`, `test/core/Tellma.Core.AspNetCore.Tests/Realtime/`, `test/defaults/Tellma.Defaults.Azure.Tests/`, `test/defaults/Tellma.Defaults.Azure.AspNetCore.IntegrationTests/` | §12. |
 
 Dependency edges: `Tellma.Core.Abstractions` → `Tellma.Core.Queryex`; `Tellma.Core` →
 `Tellma.Core.Abstractions`, `Tellma.Core.EntityFrameworkCore`, `MessageFormat`;
@@ -145,8 +145,9 @@ statement's batch ordinal.
 - A **type** is a registered `NotificationTypeDescriptor`; its **key** is the row's `Type`.
 - A **channel** is a registered way a notification reaches its recipient: `inbox` is this spec's
   rows; every other channel is a sender behind §4.4.
-- A **request** (`NotificationRequest`) fans one message out to many recipients; it becomes one
-  statement, up to one row per recipient and up to one delivery job per slice.
+- A **request** (`NotificationRequest`) fans one message out to many recipients; it becomes up to
+  one row per recipient and up to one delivery job per slice.
+- A **run** is the consecutive requests of one `Notify` call that share one statement (§3.3).
 - A **slice** is up to `DeliverySliceSize` of a request's recipients in `Ordinal` order; a
   **delivery job** (`core.notification-delivery`) carries one slice to every channel other than the
   inbox (§4.5).
@@ -307,7 +308,7 @@ public interface INotificationTypeRegistry              // singleton; built at c
 | `Key` | The row's `Type`. Grammar `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`, at most 64 characters — the handler-key grammar of spec 0020, cited, not redefined. `core.` is reserved for the platform; modules use their slug (`gl.`), distributions their deployment slug (`acme.document.approved`). Keys are persisted and stable for the life of a distribution; a changed meaning is a new key. |
 | `Category` | Lowercase identifier `^[a-z][a-z0-9-]*$`, at most 32 characters; groups the Notifications section of My settings (spec 0028 §10.3). Core categories: `jobs`, `files`, `users`, `reports`, `support`. A category's label is the resource `NotificationCategory_<Category>`, declared in the resources of the package that declares the category's first type. |
 | `Mutable` | `true`: the user may disable the `inbox` channel for the type. `false`: the inbox channel cannot be disabled (`Notifications.CannotMute` on save; the insert ignores preferences). Every other channel is always the user's choice. |
-| `TargetResource` | When set, every request of the type must carry this `TargetResource` and a `TargetId`, and the client maps the resource to a route. When null, requests carry neither. |
+| `TargetResource` | When set, every request of the type must carry this `TargetResource` and a `TargetId`, and the client maps the resource to a route. When null, requests carry neither, and a channel's link goes to the page of the app the type names, such as `/{t}/assignments` for a summary of assignments, else to the tenant's home (spec 0022 §4). |
 | `Severity` | The default severity of the type's rows, overridable per request (§3.1); drives the row's icon and the badge colour (spec 0028 §6). |
 | `Toast` | `true`: a row of the type that arrives while the app is open pops a toast (spec 0028 §8). |
 | `Inbox` | `false`: a channel-only type — no row, so no inbox, no duplicate rules and no toast; a request runs the delivery enqueue alone (§3.3) and the Notifications section of My settings shows no `inbox` switch (spec 0028 §10.3). Requires `Mutable = false` and `Toast = false`. |
@@ -371,7 +372,7 @@ whichever request or job is running. A missing resource renders the key itself a
 `NotificationArgumentsInvalid` (warning, once per type and arguments text in a scope).
 
 - **Localized text.** An argument a bilingual tenant needs in each content language is a
-  `LocalizedText`: the three content slots, as an entity's `Name`, `Name2` and `Name3`. Its
+  `LocalizedText`: the three content slots, as an entity's `Name1`, `Name2` and `Name3`. Its
   converter, `LocalizedTextJsonConverter` beside it, writes it under any serializer options as a
   JSON array of exactly three elements, the first a string and the others strings or null, and
   reads it from one; no other argument has that shape. The renderer reads
@@ -469,14 +470,14 @@ public sealed class NotificationsOptions                // Tellma:Notifications;
 |---|---|
 | `NotificationRequest.Type` | A registered key (§2.3). |
 | `RecipientIds` | User ids; duplicates collapse; the empty list appends nothing. At most `MaxRecipientsPerRequest`. |
-| `Arguments` | Serialised with `TellmaJson.Options` (spec 0016 §3.1) into `ArgumentsJson`; `null` stores `NULL`. At most `MaxArgumentsChars` after serialisation. |
+| `Arguments` | Serialised with `TellmaJson.Options` (spec 0016 §3.1) into `ArgumentsJson`, and must serialise to a JSON object; `null` stores `NULL`. At most `MaxArgumentsChars` after serialisation. |
 | `TargetResource`, `TargetId` | Required together when the descriptor declares a target, and must equal the descriptor's resource; forbidden when it declares none. |
-| `ActorUserId` | Defaults to `RequestContext.UserId`; `null` in a `System` scope. Must be an existing user id at insert time (the FK). |
+| `ActorUserId` | Defaults to `RequestContext.UserId`; `null` in a `System` scope. `WellKnownIds.SystemUserId`, named or defaulted, stores no actor in any scope. Must be an existing user id at insert time (the FK). |
 | `DedupKey` | At most 128 characters. A row of the recipient with the same `DedupKey` is a **duplicate** — unread rows only under `Suppress` and `Replace`, read rows too under `Ongoing`; `OnDuplicate` decides its fate. Keys are matched without regard to `Type`. Activity about a record keys by `<resource>:<id>` (`acme.Document:42`); everything else keys by its type key, with an anchor where it needs one (`core.schedule.paused:42`, `core.job.held`). |
 | `OnDuplicate` | `Suppress` (default): the recipient receives nothing while a duplicate exists. `Replace`: the duplicate becomes this request's row — type, severity, arguments, target, actor and a fresh `CreatedAt`, same id, still unread — so it resurfaces unseen and on top, and the recipient receives `inbox.changed`; recipients without a duplicate receive a new row. `Ongoing`: as `Suppress`, but a read row counts as a duplicate too, so a condition re-raised while it holds writes nothing; the raiser withdraws it when it clears, and withdraws and re-raises it in one batch when its facts change. A row the recipient cleared (§5.2) returns at the next raise while the condition holds. `Replace` and `Ongoing` require a `DedupKey`. |
 | `InboxOnly` | `true`: the request writes inbox rows only and enqueues no delivery job (§3.3), so no other channel delivers it. A notice about a failing delivery path is raised this way (spec 0020's `InboxOnlyFailureNotices`, spec 0022's `core.email.failed`), so it never re-enters that path. |
 | `Severity` | `null`: the descriptor's `Severity`. Set: this request's rows take it, so one type can raise `Warning` at 90% and `Error` at 100%. |
-| `Notify` | Appends one statement of §3.3 per request to `batch` — the inbox insert (and replace), then the conditional delivery enqueue, or the enqueue alone for a channel-only type — registers the batch's post-commit callback (§3.4), returns synchronously. Never awaits, never allocates an id from the allocator's buffer. |
+| `Notify` | Appends one statement of §3.3 per run of requests to `batch` — the inbox insert (and replace), then the conditional delivery enqueue, or the enqueue alone for a channel-only type — registers the batch's post-commit callback (§3.4), returns synchronously. Never awaits, never allocates an id from the allocator's buffer. |
 | `NotifyAsync` | Creates a `Persist` batch on spec 0012's `ITenantDatabase` of the current scope, calls `Notify`, executes it. For callers with no batch in flight (a hosted service, a post-commit effect). |
 | `WithdrawRequest.DedupKey` | Required; at most 128 characters. Every row with the key is deleted, read or not, whatever its type. |
 | `WithdrawRequest.RecipientIds` | `null`: every recipient's rows. Else the user ids whose rows are deleted; duplicates collapse; the empty list appends nothing; at most `MaxRecipientsPerRequest`. |
@@ -489,70 +490,88 @@ client, so a violation is a programming error (a 500 with a trace id), not a val
 type that is not registered on this instance fails the same way — a distribution never raises a type
 it did not declare — and so do `InboxOnly` and a `DedupKey` on a request of a channel-only type
 (§2.3), which has no row for either. A call carries any number of requests, and several calls on one
-batch are the same as one call with their union; the only bound is spec 0012's parameter cap per
-batch — nine parameters per request (eight scalars and the recipients TVP), eleven with the delivery
-enqueue, four for a channel-only type (§3.3); a withdrawal takes one, two with named recipients.
+batch have the effect of one call with their union; the only bound is spec 0012's parameter cap per
+batch — four parameters per run (the type, its `Mutable`, the requests and the recipients), six with
+the delivery enqueue, four for a channel-only type (§3.3); a withdrawal takes one, two with named
+recipients.
 
 ### 3.2 The standalone table types
 
-`NotificationRowList` (`Tellma.Core.Abstractions.TableTypes`; physical
-`[dbo].[NotificationRowList_<hash8>]` per spec 0001 §5): `Ordinal int PK`, `UserId int`. One row per
-distinct recipient, `Ordinal` from 0 in the recipients' first-seen order. Bound through
+`NotificationRequestList` (`Tellma.Core.Abstractions.TableTypes`; physical
+`[dbo].[NotificationRequestList_<hash8>]` per spec 0001 §5): `RequestOrdinal int PK`,
+`Severity varchar(8)`, `ArgumentsJson nvarchar(4000)`, `TargetResource varchar(128)`,
+`TargetId bigint`, `ActorUserId int`, `DedupKey nvarchar(128)`, the last five nullable. One row per
+request of a run, `RequestOrdinal` from 0 in call order. Bound through
+`IDataBatch.Tvp<NotificationRequestList>(rows)`.
+
+`NotificationRowList` (same namespace and naming): `Ordinal int PK`, `RequestOrdinal int`,
+`UserId int`. One row per distinct recipient of each request, `Ordinal` from 0 across the run, in
+request order and then in the recipients' first-seen order. Bound through
 `IDataBatch.Tvp<NotificationRowList>(rows)`.
 
 `NotificationSliceList` (same namespace and naming): `SliceOrdinal int PK`, `FirstOrdinal int`,
-`LastOrdinal int`, `ArgumentsJson nvarchar(max)`. One row per slice of a request's recipients
-(§3.3), `SliceOrdinal` from 0; `FirstOrdinal` and `LastOrdinal` are the inclusive
-`NotificationRowList` ordinals the slice covers, and `ArgumentsJson` is the slice's
-`NotificationDeliveryArguments` (§4.5), serialised with `TellmaJson.Options` (spec 0016 §3.1). Bound
-through `IDataBatch.Tvp<NotificationSliceList>(rows)`.
+`LastOrdinal int`, `ArgumentsJson nvarchar(max)`. One row per slice of each request's recipients
+(§3.3), `SliceOrdinal` from 0 across the run; a slice never spans two requests. `FirstOrdinal` and
+`LastOrdinal` are the inclusive `NotificationRowList` ordinals the slice covers, and `ArgumentsJson`
+is the slice's `NotificationDeliveryArguments` (§4.5), serialised with `TellmaJson.Options` (spec
+0016 §3.1). Bound through `IDataBatch.Tvp<NotificationSliceList>(rows)`.
 
 ### 3.3 The insert, the replace, the withdrawal and the delivery enqueue
 
-Per request, ordinal `{b}`, with `SqlOptions(Writes = [core.Notifications], ResultSets = 1)`:
-`@tb{b}_t0 : NotificationRowList`; scalars `@tb{b}_p0 nvarchar(64)` type, `@tb{b}_p1 varchar(8)` the
-resolved severity (§3.1), `@tb{b}_p2 nvarchar(4000)` arguments, `@tb{b}_p3 varchar(128)` target
-resource, `@tb{b}_p4 bigint` target id, `@tb{b}_p5 int` actor, `@tb{b}_p6 nvarchar(128)` dedup key,
-`@tb{b}_p7 bit` the descriptor's `Mutable`. Under `Replace` the replace below runs ahead of the
-insert and adds a result set; under `Ongoing` the insert's duplicate predicate omits its
-`[n].[ReadAt] IS NULL` term. Unless the request is `InboxOnly` or no channel has a sender, the
-delivery enqueue follows the insert: it binds `@tb{b}_t1 : NotificationSliceList` and
-`@tb{b}_p8 nvarchar(55)` the trace parent, adds `core.Jobs` to `Writes` and adds a result set. For a
-channel-only type (§2.3) the replace and the insert are omitted, and the request is the delivery
-enqueue alone, or nothing when no channel has a sender. That enqueue binds the recipients, the
-slices, the type and the trace parent, named by spec 0012 §5.4 from the text it contains, with
-`Writes = [core.Jobs]` and `ResultSets = 1`.
+`Notify` appends one statement per run. A run is the longest stretch of consecutive requests with
+the same type, the same `OnDuplicate` and the same delivery (all enqueue, or none does), in which no
+two requests name one recipient under the same `DedupKey`. The statements keep the call's order, so
+a request whose duplicate an earlier request wrote sees that row, exactly as if each request had a
+statement of its own. A key with a character outside printable ASCII runs alone, because the
+database's collation decides which other keys it equals.
+
+**Example —** a call raises `core.job.failed` for jobs 7, 8 and 9 with a key each, then
+`core.schedule.paused` for one schedule. The first three share one statement; the fourth has its
+own.
+
+Per run, ordinal `{b}`, with `SqlOptions(Writes = [core.Notifications], ResultSets = 1)`:
+`@tb{b}_t0 : NotificationRequestList`, whose `Severity` is the resolved one (§3.1);
+`@tb{b}_t1 : NotificationRowList`; scalars `@tb{b}_p0 nvarchar(64)` the type and `@tb{b}_p1 bit` the
+descriptor's `Mutable`. Under `Replace` the replace below runs ahead of the insert and adds a result
+set; under `Ongoing` the insert's duplicate predicate omits its `[n].[ReadAt] IS NULL` term. Unless
+the requests are `InboxOnly` or no channel has a sender, the delivery enqueue follows the insert: it
+binds `@tb{b}_t2 : NotificationSliceList` and `@tb{b}_p2 nvarchar(55)` the trace parent, adds
+`core.Jobs` to `Writes` and adds a result set. For a channel-only type (§2.3) the replace and the
+insert are omitted, and the run is the delivery enqueue alone, or nothing when no channel has a
+sender. That enqueue binds the recipients, the slices, the type and the trace parent, named by spec
+0012 §5.4 from the text it contains, with `Writes = [core.Jobs]` and `ResultSets = 1`.
 
 ```sql
 -- Replace only, ahead of the insert:
-UPDATE [n] SET [Type] = @tb{b}_p0, [Severity] = @tb{b}_p1, [ArgumentsJson] = @tb{b}_p2, [TargetResource] = @tb{b}_p3,
-               [TargetId] = @tb{b}_p4, [ActorUserId] = @tb{b}_p5, [CreatedAt] = SYSUTCDATETIME()
+UPDATE [n] SET [Type] = @tb{b}_p0, [Severity] = [q].[Severity], [ArgumentsJson] = [q].[ArgumentsJson], [TargetResource] = [q].[TargetResource],
+               [TargetId] = [q].[TargetId], [ActorUserId] = [q].[ActorUserId], [CreatedAt] = SYSUTCDATETIME()
 OUTPUT [inserted].[UserId]
-FROM [core].[Notifications] AS [n] JOIN @tb{b}_t0 AS [r] ON [r].[UserId] = [n].[UserId]
-WHERE [n].[DedupKey] = @tb{b}_p6 AND [n].[ReadAt] IS NULL
+FROM [core].[Notifications] AS [n] JOIN @tb{b}_t1 AS [r] ON [r].[UserId] = [n].[UserId]
+    JOIN @tb{b}_t0 AS [q] ON [q].[RequestOrdinal] = [r].[RequestOrdinal]
+WHERE [n].[DedupKey] = [q].[DedupKey] AND [n].[ReadAt] IS NULL
   AND EXISTS (SELECT 1 FROM [core].[Users] AS [u] WHERE [u].[Id] = [r].[UserId] AND [u].[IsActive] = 1)
-  AND (@tb{b}_p7 = 0 OR NOT EXISTS (SELECT 1 FROM [core].[NotificationPreferences] AS [p]
+  AND (@tb{b}_p1 = 0 OR NOT EXISTS (SELECT 1 FROM [core].[NotificationPreferences] AS [p]
                                     WHERE [p].[UserId] = [r].[UserId] AND [p].[Type] = @tb{b}_p0 AND [p].[Channel] = 'inbox' AND [p].[Enabled] = 0));
 
--- Every request of a type with Inbox = true:
-DECLARE @tb{b}_n int = (SELECT COUNT(*) FROM @tb{b}_t0);
+-- Every run of a type with Inbox = true:
+DECLARE @tb{b}_n int = (SELECT COUNT(*) FROM @tb{b}_t1);
 DECLARE @tb{b}_first sql_variant;
 EXEC sys.sp_sequence_get_range @sequence_name = N'core.sq_Notifications', @range_size = @tb{b}_n, @range_first_value = @tb{b}_first OUTPUT;
 INSERT INTO [core].[Notifications] ([Id], [UserId], [Type], [Severity], [ArgumentsJson], [TargetResource], [TargetId], [ActorUserId], [DedupKey], [CreatedAt])
 OUTPUT [inserted].[UserId]
-SELECT CAST(@tb{b}_first AS int) + [r].[Ordinal], [r].[UserId], @tb{b}_p0, @tb{b}_p1, @tb{b}_p2, @tb{b}_p3, @tb{b}_p4, @tb{b}_p5, @tb{b}_p6, SYSUTCDATETIME()
-FROM @tb{b}_t0 AS [r]
+SELECT CAST(@tb{b}_first AS int) + [r].[Ordinal], [r].[UserId], @tb{b}_p0, [q].[Severity], [q].[ArgumentsJson], [q].[TargetResource], [q].[TargetId], [q].[ActorUserId], [q].[DedupKey], SYSUTCDATETIME()
+FROM @tb{b}_t1 AS [r] JOIN @tb{b}_t0 AS [q] ON [q].[RequestOrdinal] = [r].[RequestOrdinal]
 WHERE EXISTS (SELECT 1 FROM [core].[Users] AS [u] WHERE [u].[Id] = [r].[UserId] AND [u].[IsActive] = 1)
-  AND (@tb{b}_p7 = 0 OR NOT EXISTS (SELECT 1 FROM [core].[NotificationPreferences] AS [p]
+  AND (@tb{b}_p1 = 0 OR NOT EXISTS (SELECT 1 FROM [core].[NotificationPreferences] AS [p]
                                     WHERE [p].[UserId] = [r].[UserId] AND [p].[Type] = @tb{b}_p0 AND [p].[Channel] = 'inbox' AND [p].[Enabled] = 0))
-  AND (@tb{b}_p6 IS NULL OR NOT EXISTS (SELECT 1 FROM [core].[Notifications] AS [n]
-                                        WHERE [n].[UserId] = [r].[UserId] AND [n].[DedupKey] = @tb{b}_p6 AND [n].[ReadAt] IS NULL));
+  AND ([q].[DedupKey] IS NULL OR NOT EXISTS (SELECT 1 FROM [core].[Notifications] AS [n]
+                                             WHERE [n].[UserId] = [r].[UserId] AND [n].[DedupKey] = [q].[DedupKey] AND [n].[ReadAt] IS NULL));
 
 -- Delivery enqueue, after the insert, or alone for a channel-only type, unless InboxOnly or no channel has a sender (the condition shown: email, DefaultEnabled = false):
 DECLARE @tb{b}_qualified TABLE ([SliceOrdinal] int NOT NULL PRIMARY KEY);
 INSERT INTO @tb{b}_qualified ([SliceOrdinal])
-SELECT [s].[SliceOrdinal] FROM @tb{b}_t1 AS [s]
-WHERE EXISTS (SELECT 1 FROM @tb{b}_t0 AS [r] INNER JOIN [core].[Users] AS [u] ON [u].[Id] = [r].[UserId] AND [u].[IsActive] = 1
+SELECT [s].[SliceOrdinal] FROM @tb{b}_t2 AS [s]
+WHERE EXISTS (SELECT 1 FROM @tb{b}_t1 AS [r] INNER JOIN [core].[Users] AS [u] ON [u].[Id] = [r].[UserId] AND [u].[IsActive] = 1
               WHERE [r].[Ordinal] BETWEEN [s].[FirstOrdinal] AND [s].[LastOrdinal]
                 AND (COALESCE((SELECT [p].[Enabled] FROM [core].[NotificationPreferences] AS [p]
                                WHERE [p].[UserId] = [r].[UserId] AND [p].[Type] = @tb{b}_p0 AND [p].[Channel] = 'email'), 0) = 1
@@ -563,8 +582,8 @@ IF @tb{b}_jobN > 0 EXEC sys.sp_sequence_get_range @sequence_name = N'core.sq_Job
 INSERT INTO [core].[Jobs] ([Id], [HandlerKey], [Status], [DueAt], [Attempts], [ArgumentsJson], [TraceParent], [RunAsUserId], [RequestedById], [CreatedAt])
 OUTPUT [inserted].[Id]
 SELECT CAST(@tb{b}_jobFirst AS int) + ROW_NUMBER() OVER (ORDER BY [s].[SliceOrdinal]) - 1, N'core.notification-delivery', 'Pending',
-       SYSUTCDATETIME(), 0, [s].[ArgumentsJson], @tb{b}_p8, 1, NULL, SYSUTCDATETIME()   -- 1 = WellKnownIds.SystemUserId
-FROM @tb{b}_t1 AS [s] INNER JOIN @tb{b}_qualified AS [q] ON [q].[SliceOrdinal] = [s].[SliceOrdinal];
+       SYSUTCDATETIME(), 0, [s].[ArgumentsJson], @tb{b}_p2, 1, NULL, SYSUTCDATETIME()   -- 1 = WellKnownIds.SystemUserId
+FROM @tb{b}_t2 AS [s] INNER JOIN @tb{b}_qualified AS [q] ON [q].[SliceOrdinal] = [s].[SliceOrdinal];
 ```
 
 ```sql
@@ -580,7 +599,7 @@ FROM [core].[Notifications] AS [n] WHERE [n].[DedupKey] = @tb{b}_p0 AND [n].[Use
 Rules: ids are reserved inside the statement, never through the allocator (an id filtered out by a
 predicate is simply unused — sequences are not gap-free and nothing reads them as a count); the
 range is taken even when every recipient is filtered, because `@tb{b}_n > 0` is guaranteed by the C#
-side; `@tb{b}_p7 = 0` short-circuits the preferences seek for non-mutable types; the duplicate
+side; `@tb{b}_p1 = 0` short-circuits the preferences seek for non-mutable types; the duplicate
 predicate is best effort — two concurrent batches can both pass it and both insert, which is
 accepted because a unique filtered index would fail a business save over a notification race (review
 flag 2); under `Ongoing` the same race can leave two rows for one condition, and one withdrawal
@@ -598,16 +617,16 @@ feeds `tellma.notifications.suppressed`.
 The delivery enqueue inserts one `core.notification-delivery` job (§4.5) for each slice that holds
 an active recipient with some channel enabled for the type, by the user's preference row or else the
 channel's `DefaultEnabled`; other slices get none, and with `email` off by default the preference
-seek usually finds nothing. `Notify` cuts the request's recipients into slices (§1.2) and binds them
-as one `NotificationSliceList` (§3.2), so the statement's parameters are fixed and a slice's
+seek usually finds nothing. `Notify` cuts each request's recipients into slices (§1.2) and binds the
+run's as one `NotificationSliceList` (§3.2), so the statement's parameters are fixed and a slice's
 arguments stay within spec 0020's 64 KB cap. The condition is fixed text, built once at startup from
-the channels that the `notification-channels` check (§11) pairs with a sender: one term per channel,
-joined by `OR`, with the channel's key and `DefaultEnabled` inlined as literals (the key grammar of
-§4.1 admits no quote). It leaves out the inbox's mute and duplicate rules (§4.4). The job ids come
-from `core.sq_Jobs` inside the statement, as spec 0020 §7.6's tick step 2 takes them, and the range
-is taken only when a slice qualifies. `@tb{b}_p8` is the enqueuing activity's `traceparent`, copied
-as spec 0020 §4.3 copies it. The ids the `OUTPUT` returns feed §3.4's nudge and
-`tellma.notifications.delivery_enqueued`. A channel-only request feeds only `delivery_enqueued`.
+the channels that the `core.notification-channels` check (§11) pairs with a sender: one term per
+channel, joined by `OR`, with the channel's key and `DefaultEnabled` inlined as literals (the key
+grammar of §4.1 admits no quote). It leaves out the inbox's mute and duplicate rules (§4.4). The job
+ids come from `core.sq_Jobs` inside the statement, as spec 0020 §7.6's tick step 2 takes them, and
+the range is taken only when a slice qualifies. `@tb{b}_p2` is the enqueuing activity's
+`traceparent`, copied as spec 0020 §4.3 copies it. The ids the `OUTPUT` returns feed §3.4's nudge
+and `tellma.notifications.delivery_enqueued`. A channel-only request feeds only `delivery_enqueued`.
 
 ### 3.4 After commit
 
@@ -622,11 +641,17 @@ and logs them (`InboxEventFailed`, warning), so spec 0012's `OnCommitted` failur
 for it; the rows are committed either way, the client's next summary call sees them, and the next
 poll claims the jobs.
 
+A commit that only the commit probe proved (spec 0012 §6.5) lost the result sets that name the
+users. The callback then sends `inbox.changed` to every recipient a request named, or to the whole
+tenant when a withdrawal named none.
+
 ### 3.5 Raising a notification from the pipeline
 
-Spec 0015 exposes `Notify(request)` and `Withdraw(request)` on `PersistContext` and `ActionContext`,
-each calling `INotifier` on the persist batch, so a service hook raises or withdraws a notification
-in the same transaction as the write it describes and the event fires only when that write commits.
+Spec 0015 exposes `Notify(request)`, `Notify(requests)` and `Withdraw(request)` on `PersistContext`
+and `ActionContext`, each calling `INotifier` on the persist batch, so a service hook raises or
+withdraws a notification in the same transaction as the write it describes and the event fires only
+when that write commits. A hook that raises several requests passes them as one list, so compatible
+ones share a statement (§3.3).
 
 *Illustration* — a distribution's `ContributeAsync` hook after approving a document:
 
@@ -643,6 +668,15 @@ through `context.Withdraw` (spec 0020 §10). Spec 0020's handlers call
 `JobItem.NotifyOnSuccess(request)` and the worker calls `INotifier.Notify` on the completion batch;
 both paths end in §3.3, and every channel other than the inbox receives the notification through the
 delivery job of §4.5.
+
+**A bulk action raises one summary per recipient**, not one notification per target, in the action's
+own batch. The platform has no digest service that would merge them later. A summary needs a type of
+its own that declares no `TargetResource`, because every request of a targeted type must carry a
+`TargetId`.
+
+**Example —** assigning 10,000 invoices to one user raises one `acme.invoices.assigned` with the
+count, and at most one delivery job; assigning one invoice raises `acme.invoice.assigned` with that
+invoice as its target (spec 0028 §3.6).
 
 ## 4. Channels and preferences
 
@@ -712,7 +746,7 @@ public sealed class NotificationPreferencesService      // [ApiRoute("notificati
 | Member | Annotation and rule |
 |---|---|
 | `Get` | `[ApiAction("get", MemberOnly = true, Idempotent = true, Mutation = false)]`. One `Read` batch: `SELECT [Type], [Channel], [Enabled] FROM [core].[NotificationPreferences] WHERE [UserId] = @tm_UserId;`. Returns the stored deviations. The types, categories and channels come from the client metadata (§2.5); their labels `NotificationType_<Key>`, `NotificationCategory_<Category>` (§2.3) and `NotificationChannel_<Key>` (`.` → `_`) come from spec 0013's string pack. |
-| `Save` | `[ApiAction("save", MemberOnly = true, AllowWhenReadOnly = true)]`. The list is the caller's complete set: rows absent from it revert to defaults. Validation (422, path `[i].type` / `[i].channel` / `[i].enabled`): `Notifications.UnknownType` when `Type` is not registered; `Notifications.UnknownChannel` when `Channel` is not; `Notifications.DuplicatePreference` when a `(Type, Channel)` pair repeats; `Notifications.CannotMute` when `Enabled = false` for `inbox` on a non-mutable type. Rows equal to the channel's default are dropped before binding; the rest bind as `@tb{b}_t0 : NotificationPreferenceList` and run the statement below in one `Persist` batch with `SqlOptions.ForCaller([core.NotificationPreferences])`, so the epilogue bumps the caller's `PreferencesTag`. Returns the same shape as `Get` from the rows just written. |
+| `Save` | `[ApiAction("save", MemberOnly = true, AllowWhenReadOnly = true)]`. The list is the caller's complete set: rows absent from it revert to defaults. Validation (422, path `body[i].type` / `body[i].channel` / `body[i].enabled`, spec 0016 §7.3): `Notifications.UnknownType` when `Type` is not registered; `Notifications.UnknownChannel` when `Channel` is not; `Notifications.DuplicatePreference` when a `(Type, Channel)` pair repeats; `Notifications.CannotMute` when `Enabled = false` for `inbox` on a non-mutable type. Rows equal to the channel's default are dropped before binding; the rest bind as `@tb{b}_t0 : NotificationPreferenceList` and run the statement below in one `Persist` batch with `SqlOptions.ForCaller([core.NotificationPreferences])`, so the epilogue bumps the caller's `PreferencesTag`. Returns the same shape as `Get` from the rows just written. |
 
 ```sql
 -- @tm_UserId: the caller; spec 0018's users/notification-preferences/save binds the target as @tb{b}_p0 instead
@@ -743,9 +777,9 @@ these statements with the target bound in place of `@tm_UserId` and bump the tar
 // Tellma.Core.Abstractions.Notifications
 public sealed record NotificationRecipient(
     int UserId, string Name, string? Email, string? ContactEmail, string? ContactMobile,
-    LocalizationContext Localization);                  // the user's Preferred*, else the tenant's
+    LocalizationContext Localization);                  // the user's Preferred*, else the tenant's; Name is in this language (spec 0013 §7.5)
 
-public enum TestNotificationResult { Sent, NoContactAddress, NotConfigured }
+public enum TestNotificationResult { Sent, NoContactAddress, NotConfigured, Rejected }
 
 public interface INotificationChannel                   // scoped; at most one per registered channel other than inbox
 {
@@ -764,11 +798,13 @@ active users with the channel enabled for the type, each with the `LocalizationC
 renders in.
 
 A channel that writes rows enlists them with `host` (spec 0015 §13.3), so they commit with the
-delivery job's completion; `email` enlists its rows through spec 0022's outbox (spec 0022 §4). A
-channel that calls an API sends from `DeliverAsync`, so a crash between the send and the completion
-re-runs the job and can send twice; a channel that needs fail-closed delivery writes its own outbox
-row, as `email` does. An exception from `DeliverAsync` fails the job attempt (§4.5) and never
-reaches the operation that raised the notification.
+delivery job's completion; `email` enlists its rows through spec 0022's outbox (spec 0022 §4). Such
+a channel declares `IEnlists<TTarget>` for a stack that serves `Enlist`. The delivery frame admits
+it as a participant, and no other frame does. A channel that calls an API sends from `DeliverAsync`,
+so a crash between the send and the completion re-runs the job and can send twice; a channel that
+needs fail-closed delivery writes its own outbox row, as `email` does. An exception from
+`DeliverAsync` fails the job attempt (§4.5) and never reaches the operation that raised the
+notification.
 
 Channels have no dedup: the inbox's duplicate rules govern inbox rows only (review flag 15). A
 channel registered with `DefaultEnabled = true` satisfies §3.3's delivery condition for every active
@@ -777,8 +813,9 @@ recipient who has not opted out, so nearly every request enqueues a delivery job
 `SendTestAsync` serves spec 0018 §3.5's `me/test-notification`: it runs outside any batch, resolves
 the caller's address from `ConnectedUser.Profile` (`ContactEmail ?? Email` for `email`,
 `ContactMobile` for an SMS channel), and answers `NoContactAddress` when the profile holds none,
-`NotConfigured` when the channel's transport is not configured on this instance, and `Sent` after
-one send; a transport failure is `DependencyUnavailableException`.
+`NotConfigured` when the channel's transport is not configured on this instance, `Rejected` when the
+provider completed the attempt and refused the message or its recipient, and `Sent` after one send.
+A transport that failed or could not be reached is `DependencyUnavailableException` (503).
 
 ### 4.5 The delivery handler
 
@@ -806,16 +843,16 @@ slices (`BatchSize`):
    `ILocalizationNegotiator`, given their `Preferred*` columns, the tenant's settings and no
    headers, as spec 0013 §9.3 does for a background scope's run-as user.
 3. **Deliver.** Calls `DeliverAsync` for each channel with a non-empty list, on the job frame's
-   `IOpenWriteHost` (spec 0020 §8). The request is rebuilt from the arguments: `RecipientIds` is the
-   slice's, `Severity` the resolved one, `Arguments` the stored JSON as a `JsonElement` (null when
-   none), and `DedupKey` null.
+   `IOpenWriteHost` (spec 0020 §8), which admits a row-writing channel as a participant (§4.4). The
+   request is rebuilt from the arguments: `RecipientIds` is the slice's, `Severity` the resolved
+   one, `Arguments` the stored JSON as a `JsonElement` (null when none), and `DedupKey` null.
 4. **Persist.** Calls `PersistAsync` on the frame once, after every item is delivered, so every
    channel's enlisted rows commit with the completion (spec 0020 §5.6) and a slice re-run before
    that commit finds nothing written.
 
 ```sql
 -- per item, ordinal {b}: @tb{b}_t0 : IdList the slice's RecipientIds, @tb{b}_p0 nvarchar(64) the type; ResultSets = 2
-SELECT [u].[Id], [u].[Name], [u].[Email], [u].[ContactEmail], [u].[ContactMobile],
+SELECT [u].[Id], [u].[Name1], [u].[Name2], [u].[Name3], [u].[Email], [u].[ContactEmail], [u].[ContactMobile],
        [u].[PreferredLanguage], [u].[PreferredCalendar], [u].[PreferredTimeZone], [u].[PreferredRegion]
 FROM [core].[Users] AS [u] INNER JOIN @tb{b}_t0 AS [r] ON [r].[Id] = [u].[Id]
 WHERE [u].[IsActive] = 1;
@@ -1062,10 +1099,10 @@ its front door minted after spec 0014's connect result.
 
 | Group | Members | Used by |
 |---|---|---|
-| `t{tenantId}` | every connection of the tenant | events with empty `UserIds`; tenant-state closes |
+| `t{tenantId}` | every connection of the tenant | events with empty `UserIds` |
 | `t{tenantId}.u{userId}` | the user's connections in this tenant | every user-addressed event |
 | `t{tenantId}.s{subject}` | the subject's connections in this tenant | `TenantAccessRevokedAsync(tenantId, subject)` |
-| `x{handle}` | the connections of one BFF session, across tenants (`handle` = the `tellma_sh` claim, spec 0011 §7.4) | `SessionsTerminatedAsync(subject, sessionHandles)` |
+| `t{tenantId}.x{handle}` | the connections of one BFF session in this tenant (`handle` = the `tellma_sh` claim, spec 0011 §7.4) | `SessionsTerminatedAsync(subject, sessionHandles)` |
 
 A subject open in two tenants holds two connections in two `t{…}` families and never receives the
 other tenant's events; `Clients.User(sub)` is never used for events for exactly that reason.
@@ -1098,7 +1135,7 @@ the other two. The name grammar is the type-key grammar of §2.3. Publishing an 
 |---|---|---|---|
 | `inbox.changed` | none | `INotifier` (§3.4), the inbox verbs (§5.2) | the affected users |
 | `job.changed` | `{ jobId }` | spec 0020 (claim, progress-carrying renewal, the immediate renewal after a jump in percent, `Append`, completion, the job actions) | the job's `RequestedById` |
-| `cache.changed` | `{ tag, value? }` | spec 0013 §2.5's epilogue contributor, per bumped tag; the tracker, as `{ tag: 'tenant' }` on a tenant state change (§6.5) | the tenant group for tenant-level tags and `tenant`; the affected users for user-level tags (spec 0013 §2.5) |
+| `cache.changed` | `{ tag, value? }` | spec 0013 §2.5's epilogue contributor, per bumped tag; the tracker, as `{ tag: 'tenant' }` on a tenant state change (§6.5) | the tenant group for tenant-level tags; every connection of the tenant, told by the instance that hosts it, for `tenant`; the affected users for user-level tags (spec 0013 §2.5) |
 | `assignments.changed` | none | spec 0028's `IAssignments` and `assignments/seen` | the parties of the change (spec 0028 §4.5) |
 | `session.ended` | `{ reason }` | the hub's listeners (§6.5) | the closing connections |
 
@@ -1153,15 +1190,28 @@ listener delivers handles (spec 0011 §7.4), so no session key is held, matched 
 
 | Call | Event sent first | Then closed |
 |---|---|---|
-| `SessionsTerminatedAsync(subject, sessionHandles)` (back-channel logout, revocation; spec 0011) | `session.ended { session-terminated }` to each `x{handle}` | every connection in those groups |
+| `SessionsTerminatedAsync(subject, sessionHandles)` (back-channel logout, revocation; spec 0011) | `session.ended { session-terminated }` to each `t{tenantId}.x{handle}`, in every tenant the session may hold a connection in | every connection in those groups |
 | `TenantAccessRevokedAsync(tenantId, subject)` (spec 0018's `UserService` after a deactivation commits) | `session.ended { access-revoked }` to `t{tenantId}.s{subject}` | that group |
-| `OnStateChangedAsync(tenant, previous)` with the new state `Suspended` or `Retired` | `session.ended { tenant-unavailable }` to `t{tenantId}` | that group |
-| `OnStateChangedAsync` to `ReadOnly`, `Frozen`, `Active` or `Provisioning` | `cache.changed { tag: 'tenant' }` to `t{tenantId}`, so open tabs re-read the tenant's state (spec 0025 §4.4) | nothing (reads stay allowed; a reconnect re-runs the verdicts) |
+| `OnStateChangedAsync(tenant, previous)` with the new state `Suspended` or `Retired`, and `OnRemovedAsync(tenant)` | `session.ended { tenant-unavailable }` to this instance's connections of the tenant | those connections |
+| `OnStateChangedAsync` to `ReadOnly`, `Frozen`, `Active` or `Provisioning` | `cache.changed { tag: 'tenant' }` to this instance's connections of the tenant, so open tabs re-read the tenant's state (spec 0025 §4.4) | nothing (reads stay allowed; a reconnect re-runs the verdicts) |
 
 "Closed" means aborted through the connection's hub context (`HubCallerContext.Abort()`), in every
 hosting mode (spec 0010 §A.12). The tracker aborts every connection this instance hosts in the
 group.
 
+- **Telling a connection.** `session.ended` goes directly to each connection this instance hosts,
+  and, for a session's end or a revocation in a mode that reaches other instances, to the rest of
+  the group (`GroupExcept`). The sends run side by side, each bounded at 2 seconds. A connection
+  whose send failed or did not finish in time is closed all the same and counts as untold
+  (`told = false`, §10.1).
+- **A session's tenants** are those of its connections on this instance and, in a mode that reaches
+  other instances, those of the subject's membership hints.
+- **Tenant state** changes run on every instance, so each instance tells and closes only its own
+  connections.
+- **A late connect.** The tracker remembers an ended session, a revoked subject and an unavailable
+  tenant for 5 minutes on Azure SignalR Service, which is how long a negotiate's token can still
+  open a connection, and for 10 seconds self-hosted. A connection that arrives in that time is told
+  `session.ended` and closed.
 - **In-process and Redis.** `OnStateChangedAsync` reaches every instance, because every registry
   refreshes. The session store's and `UserService`'s calls run on the instance that served the
   logout or the deactivation, which aborts the connections it hosts. With a Redis backplane, the
@@ -1223,7 +1273,7 @@ instance is shared only among the deployments one operator runs, and one environ
 with another: a production instance serves the production deployments of a region, a staging
 instance the staging ones. A distribution hosted by a third party gets its own instance.
 
-Startup fails (spec 0011's realised gate, check `realtime-hosting`) when
+Startup fails (spec 0011's realised gate, check `host.realtime-hosting`) when
 `Azure:SignalR:ConnectionString` is configured and no delegate selected Azure SignalR, or when Azure
 SignalR is selected with an `ApplicationName` other than the deployment's — the check locates the
 SDK's `ServiceOptions` by type name, as it does to detect the mode — and warns when the host reports
@@ -1345,6 +1395,7 @@ public static class RealtimeTelemetryNames              // constants; Events is 
     public const string OutcomeTag = "outcome";
     public const string ReasonTag = "reason";
     public const string ModeTag = "mode";
+    public const string ToldTag = "told";
 }
 ```
 
@@ -1362,13 +1413,13 @@ public static class RealtimeTelemetryNames              // constants; Events is 
 | `tellma.notifications.preferences.saved` | counter, `{request}` | — | preference churn |
 | `tellma.realtime.events` (spec 0016) | counter, `{event}` | `event` | push volume |
 | `tellma.realtime.connections` | up-down counter, `{connection}` | `mode ∈ in-process \| redis \| azure` | open connections on this instance |
-| `tellma.realtime.connects` | counter, `{attempt}` | `outcome ∈ connected \| refused \| invocation-refused` | connect churn and refusals |
-| `tellma.realtime.closes` | counter, `{connection}` | `reason ∈ session-terminated \| access-revoked \| tenant-unavailable` | forced closes |
+| `tellma.realtime.connects` | counter, `{attempt}` | `outcome ∈ connected \| refused \| invocation-refused` | connect churn and refusals; `refused` also counts a hub request answered 401 or 403 by authentication, authorization or the CSRF control |
+| `tellma.realtime.closes` | counter, `{connection}` | `reason ∈ session-terminated \| access-revoked \| tenant-unavailable`, `told ∈ true \| false` | forced closes, and whether `session.ended` was sent first |
 
 The tenant and the user are never tags. Alert queries under `infra/monitoring/`: `suppressed`
 rising against `created` for one type (a mute wave or a dedup storm), `connects{refused}` per
-minute (a stale SPA or an attack), and `closes{access-revoked}` with no matching `session.ended`
-delivery on Azure.
+minute (a stale SPA or an attack), and `closes{reason=access-revoked,told=false}` (a revoked user's
+connection closed untold).
 
 ### 10.2 Log events
 
@@ -1393,38 +1444,39 @@ no service subclass exists), `ApiService<InboxService>()`,
 `NotificationType(core.user.added)`, `NotificationChannel(inbox)`, `NotificationChannel(email)`,
 `ClientEvent("inbox.changed")`, `ClientEvent("session.ended")`,
 `JobHandler<NotificationDeliveryHandler>()`, `JobHandler<NotificationRetentionHandler>()`,
-`BuiltInSchedule(2, "core.notification-retention", "30 3 * * *")`, and the three standalone table
+`BuiltInSchedule(2, "core.notification-retention", "30 3 * * *")`, and the four standalone table
 types on the model. `IClientEventPublisher` is registered with `TryAdd` as the null publisher, and
 `IRealtimeStatus` as a status reporting `false`.
 
-`IStartupCheck`s reporting into spec 0011's realised gate: `notification-types` (every key and
+`IStartupCheck`s reporting into spec 0011's realised gate: `core.notification-types` (every key and
 category matches its grammar; keys unique; every non-null `TargetResource` is a registered securable
 resource or stack resource, so the client can route it, and a stack resource's entity has an
 `int` or `long` key, which `TargetId bigint` holds; a channel-only type satisfies §2.3's `Inbox`
-rule); `notification-channels` (grammar; keys unique; `inbox` and `email` registered; every
+rule); `core.notification-channels` (grammar; keys unique; `inbox` and `email` registered; every
 `INotificationChannel` names a registered channel other than `inbox`, at most one per channel);
-`client-events` (grammar, unique); `notification-options` (§9.1 bounds); `realtime-hosting` (§6.6,
-`Tellma.Core.AspNetCore` only). A failed check names the feature that contributed the offending
-item.
+`core.client-events` (grammar, unique); `host.realtime-hosting` (§6.6, `Tellma.Core.AspNetCore`
+only). `core.options`, which validates every options class, covers §9.1's bounds. A failed check
+names the feature that contributed the offending item.
 
 ## 12. Testing
 
 | Suite | Location | Traits | Pins |
 |---|---|---|---|
-| Notifications unit | `test/core/Tellma.Core.Tests/Notifications/` | none | request validation (§3.1 table, every `InvalidOperationException` path: `WithdrawRequest`, `Ongoing` without a key, `InboxOnly` or a key on a channel-only type among them), recipient dedup and `Ordinal` assignment, a channel-only request composing the delivery enqueue alone, slicing (`FirstOrdinal`, `LastOrdinal` and one `ArgumentsJson` per `DeliverySliceSize` recipients), the delivery condition built from the channels with a sender and omitted for `InboxOnly` or when none has one, the renderer (ICU arguments by JSON kind, a `LocalizedText` argument in each `ContentLanguageIndex` with the fallback to the first slot and its JSON round trip, `LocalizedText.Names` and `In`, the resource in the given context's culture and dates in its display zone and calendar, missing resource → key, malformed JSON → no arguments), the delivery handler's resolution with fake channels (a preference row over `DefaultEnabled`, channels in registration order, each recipient's negotiated `LocalizationContext`, one `PersistAsync`, nothing persisted when a channel throws), `NotificationsOptions` bounds, the registries' grammar and duplicate rejection, a `TargetResource` whose entity has a `Guid` key refused, the three client metadata sections written from them in registration order (§2.5), the renderer's detail line present and absent, the null publisher, the `OnCommitted` coalescing of §3.4 and §6.4 with a fake batch, one callback per batch across `Notify` and `Withdraw` calls |
+| Notifications unit | `test/core/Tellma.Core.Tests/Notifications/` | none | request validation (§3.1 table, every `InvalidOperationException` path: `WithdrawRequest`, `Ongoing` without a key, `InboxOnly` or a key on a channel-only type among them), recipient dedup and `Ordinal` assignment, a channel-only request composing the delivery enqueue alone, the runs of a call (a new type, duplicate policy or delivery, or a recipient's key repeated, starts a new statement; order kept), slicing (`FirstOrdinal`, `LastOrdinal` and one `ArgumentsJson` per `DeliverySliceSize` recipients), the delivery condition built from the channels with a sender and omitted for `InboxOnly` or when none has one, the renderer (ICU arguments by JSON kind, a `LocalizedText` argument in each `ContentLanguageIndex` with the fallback to the first slot and its JSON round trip, `LocalizedText.Names` and `In`, the resource in the given context's culture and dates in its display zone and calendar, missing resource → key, malformed JSON → no arguments), the delivery handler's resolution with fake channels (a preference row over `DefaultEnabled`, channels in registration order, each recipient's negotiated `LocalizationContext`, one `PersistAsync`, nothing persisted when a channel throws), `NotificationsOptions` bounds, the registries' grammar and duplicate rejection, a `TargetResource` whose entity has a `Guid` key refused, the three client metadata sections written from them in registration order (§2.5), the renderer's detail line present and absent, the null publisher, the `OnCommitted` coalescing of §3.4 and §6.4 with a fake batch, one callback per batch across `Notify` and `Withdraw` calls |
 | Notifications fixture | `test/core/Tellma.Core.IntegrationTests/Notifications/` | `Category=Integration` (the shared SQL fixture of spec 0012 §13.1: LocalDB on Windows, Testcontainers on Linux; RCSI on and off) | the insert: ids contiguous from one range, inactive recipient skipped, muted mutable type skipped, non-mutable type ignores a disabled `inbox` row, the severity from the descriptor and from the request's override, a duplicate suppressed against an unread row and not against a read one, `Ongoing` suppressed against a read row too, `Replace` refreshing the unread duplicate in place (same id; type, severity, arguments, target, actor and `CreatedAt` from the request; both result sets read) and inserting for the rest, a withdrawal for everyone and for named recipients deleting read and unread rows and publishing `inbox.changed` to exactly the withdrawn users, a withdrawal of an absent key deleting nothing, unknown recipient skipped, `OUTPUT` matches inserted rows; the delivery enqueue with a fake channel registered: no job when no active recipient enabled a channel, one `core.notification-delivery` row per qualifying slice (system run-as user, no requester, the slice's arguments, the trace parent) and none for the others, a job for every slice with an active recipient under a `DefaultEnabled = true` channel, no job and no `core.sq_Jobs` range for `InboxOnly` or when nothing qualifies, the job ids returned and the poller nudged after commit; the delivery job end to end through spec 0020's worker: one `Read` round trip per invocation, an inactive and a non-opted-in recipient skipped, the fake channel's enlisted rows committed with the completion, and a final failure raising `core.job.failed` to administrators inbox only; the summary caps at `SummaryCountCap`, orders `Latest`, takes `MaxUnseenSeverity` over the capped newest unseen rows and null when none, fills `Related` with exactly the actors of `Latest` (none for system rows), and lists in `Running` the caller's own `Pending`, `Running`, `Held` and `PendingConfirmation` rows with `ScheduledFor` null only, capped and newest first, with their label columns; `seen`/`read`/`read-all`/`clear`/`clear-read` counts (another user's id ignored), each incrementing and returning `InboxVersion`, and the `inbox.changed` publish; those verbs and preferences `save` served on a `ReadOnly` tenant and refused with `tenant-frozen` on a `Frozen` one; the summary's `Version` and `SeenAt`, and a summary started while a verb's transaction is open returning the earlier version with the earlier data (RCSI on); preferences `save` synchronises, drops default rows, bumps `PreferencesTag` and refuses `CannotMute`/`UnknownType`/`UnknownChannel`/`DuplicatePreference`; an `email` deviation stored and never read by the inbox insert; the self-scope filter on `query` and `get` (another user's id is 404); retention bands and paging; spec 0013's change-tracking write audit sees exactly the declared tables |
-| Realtime unit | `test/core/Tellma.Core.AspNetCore.Tests/Realtime/` | none | `TestServer` with the in-process mode: connect succeeds for a member and is refused (404 at negotiate) for a non-member and for a deactivated user, the latter also with a warm connect cache; the hub claims on the connect principal and in `TellmaHubClaims.Select`'s output, and nothing else in it; `OnConnectedAsync` building groups from `Context.User` while the hub scope's holder stays `Tenantless`; a connection closed when its session ticket expires; the negotiate and the connect stamp no `LastActiveAt` and renew no cookie; groups assigned from the hub claims; an event to a user reaches that user's connections only and never a second tenant's; empty `UserIds` reaches the tenant group; payload cap; unregistered name refused; the tracker aborts by session handle, by `(tenant, subject)` and by tenant group and sends `session.ended` first; `ReadOnly` and `Frozen` connect, `Suspended` refuses; client invocations refused; instruments asserted; `RealtimeOptions.Enabled = false` mapping no hub (negotiate 404), resolving the null publisher and `IRealtimeStatus.Enabled` false; a tenant turning `ReadOnly` sending `cache.changed { tag: 'tenant' }` to the tenant group and closing nothing; `realtime-hosting` failing in the in-process mode with `Tellma:Jobs:Enabled = false` |
-| Realtime live | `test/core/Tellma.Core.AspNetCore.IntegrationTests/Realtime/` | `Category=Integration`, `Live=true` | against a real Azure SignalR instance (`Azure:SignalR:ConnectionString` from the CI secret store): connect through the service with the hub claims reaching `OnConnectedAsync`, group delivery, `session.ended` delivery, a tracker abort (by session handle and by `(tenant, subject)`) closing the client's connection at the service; two hosts with different application names on the one instance never deliver to each other's `t{tenantId}` group |
+| Realtime unit | `test/core/Tellma.Core.AspNetCore.Tests/Realtime/` | none | `TestServer` with the in-process mode: connect succeeds for a member and is refused (404 at negotiate) for a non-member and for a deactivated user, the latter also with a warm connect cache; the hub claims on the connect principal and in `TellmaHubClaims.Select`'s output, and nothing else in it; `OnConnectedAsync` building groups from `Context.User` while the hub scope's holder stays `Tenantless`; a connection closed when its session ticket expires; the negotiate and the connect stamp no `LastActiveAt` and renew no cookie; groups assigned from the hub claims; an event to a user reaches that user's connections only and never a second tenant's; empty `UserIds` reaches the tenant group; payload cap; unregistered name refused; the tracker aborts by session handle, by `(tenant, subject)` and by tenant and sends `session.ended` first, counting a send that fails or outlives its bound as `told = false`; a removed tenant's connections closed as `tenant-unavailable`; a connection arriving just after its session ended told and closed; `ReadOnly` and `Frozen` connect, `Suspended` refuses; client invocations refused; instruments asserted; `RealtimeOptions.Enabled = false` mapping no hub (negotiate 404), resolving the null publisher and `IRealtimeStatus.Enabled` false; a tenant turning `ReadOnly` sending `cache.changed { tag: 'tenant' }` to the tenant's connections and closing nothing; a hub request refused 401 or 403 counted as `refused`; `host.realtime-hosting` failing in the in-process mode with `Tellma:Jobs:Enabled = false` |
+| Realtime Azure composition | `test/defaults/Tellma.Defaults.Azure.Tests/` | none | offline: the Azure SignalR line of §6.6 composes with the deployment's application name, the hub claims and the token lifetime |
+| Realtime live | `test/defaults/Tellma.Defaults.Azure.AspNetCore.IntegrationTests/` | `Category=Integration`, `Live=true` | against a real Azure SignalR instance (`Azure:SignalR:ConnectionString` from the CI secret store): connect through the service with the hub claims reaching `OnConnectedAsync`, group delivery, `session.ended` delivery, a tracker abort (by session handle and by `(tenant, subject)`) closing the client's connection at the service; two hosts with different application names on the one instance never deliver to each other's `t{tenantId}` group |
 
-PR runs the two unit suites and the SQL fixture suite; the live suite runs nightly and on
-demand. Fixture entities: the shared fixture tenant of spec 0012's fixture tier with two users, one
-inactive user, and a `fixture.Documents` row to target; the hub tests host `CoreFeature` alone.
+PR runs every suite but the live one; the live suite runs nightly and on demand. Fixture entities:
+the shared fixture tenant of spec 0012's fixture tier with two users, one inactive user, and a
+`fixture.Documents` row to target; the hub tests host `CoreFeature` alone.
 
 ## 13. Definition of done
 
 - **Projects**: the `Tellma.Core.Abstractions.Notifications`/`.Realtime` namespaces, the
-  `Tellma.Core.Notifications` and `Tellma.Core.AspNetCore.Realtime` runtime namespaces, the four
-  test folders, and the realtime composition inside `UseAzureWebDefaults()`
+  `Tellma.Core.Notifications` and `Tellma.Core.AspNetCore.Realtime` runtime namespaces, the test
+  folders of §1.1, and the realtime composition inside `UseAzureWebDefaults()`
   (`Tellma.Defaults.Azure.AspNetCore`) with its `Microsoft.Azure.SignalR` pin — each project with a
   README, XML docs on every member, building and testing on Windows and Linux under
   warnings-as-errors, wired into `Tellma.slnx`.
@@ -1566,8 +1618,8 @@ The load-bearing decisions, where not already evident above:
    read. Flips if the summary's two seeks show up under a tenant with heavy fan-out — unlikely at
    O(100) per call.
 8. **System-written rows take ids inside their statements** (§3.3): `sp_sequence_get_range` per
-   request, `Notify` synchronous. Alternative: an asynchronous chain through the allocator's
-   buffer, saving a range call per request at the cost of an `await` in every hook. Flips if
+   run, `Notify` synchronous. Alternative: an asynchronous chain through the allocator's
+   buffer, saving a range call per run at the cost of an `await` in every hook. Flips if
    range calls show up in the persist round trip's duration.
 9. **A stored grant on `core.Notification × Read` widens the self-scope** (§2.2): the securable
    exists, so spec 0014's composition honours a role grant. Alternative: a registry flag that marks

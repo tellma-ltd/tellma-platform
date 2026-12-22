@@ -92,11 +92,11 @@ documentation comments, bodies and cancellation tokens are omitted.
 
 | Part | Holds | Loaded | Budget (gzip) |
 |---|---|---|---|
-| `@tellma/core` primary | the widget contracts; the `core.Dashboard` declaration and the four Core widget types (§12.1) | eager | 0.6 KB |
-| `@tellma/core/dashboards`, main module | the home page, the grid and tile, and the layout and binding functions | lazy route | 9 KB |
+| `@tellma/core` primary | the widget contracts; the `core.Dashboard` declaration's eager part and the four Core widget types (§12.1) | eager | 0.25 KB |
+| `@tellma/core/dashboards`, main module | the home page, the grid and tile, and the layout and binding functions | lazy route | 13 KB |
 | page chunk | `TmDashboardPage`, the parameter bar and present mode | through `tmDashboardPage()` (§12.1) | 15 KB |
-| report widget chunk | the `core.report` body (§9.1) | through that type's `component` | 2 KB |
-| editor chunk | `TmDashboardEditor`, the gallery, the widget and dashboard settings dialogs | on Edit, prefetched on its hover and focus | 16 KB |
+| report widget chunk | the `core.report` body (§9.1) | through that type's `component`, so a dashboard without a report widget never downloads it | 3.1 KB |
+| editor surface, four chunks | `TmDashboardEditor`; the gallery; the widget dialog; the dashboard settings dialog | the editor on Edit, prefetched on its hover and focus; each of the others on its first use, so entering Edit downloads only the editor | 25.5 KB in all: the editor 12.2, the gallery 3.05, the widget dialog 4.05, the settings dialog 6.2 |
 | `@tellma/core-testing` | `TmDashboardGridHarness`, `TmDashboardPageHarness`, `TmHomePageHarness`, `tmFakeDashboard()` | — | — |
 
 - **Primary exports.** `tmWidget`, `TmWidgetDefinition`, `TmWidgetTypeDeclaration`, `TmWidgetSize`,
@@ -128,8 +128,8 @@ documentation comments, bodies and cancellation tokens are omitted.
 - *Tile* — a widget's rendered frame: header, status line, menu and body. *Cell* — one column by one
   row of the grid.
 - *Wide* and *narrow layout*, *reading order* — §8.2.
-- *Content slot* — slot 1, 2 or 3 of a multilingual value: `Title`, `Title2`, `Title3` (spec 0013
-  §7.5).
+- *Content slot* — slot 1, 2 or 3 of a multilingual value: `Title1`, `Title2`, `Title3` (spec 0013
+  §7.5). `Title` alone is the group: the reader's slot, else slot 1.
 - *Hatch* — a feature-supplied component that replaces a platform page or page body: the `home`
   hatch (§2.3), the details page's `page` hatch (§12).
 - *Dashboard parameter* — an input the dashboard declares (§10.1). *Binding* — how a report
@@ -139,7 +139,7 @@ documentation comments, bodies and cancellation tokens are omitted.
   dashboard's Refresh command, which clears every tile first (§11.3).
 - *Held result* — what a tile shows while a newer run is pending or has failed (spec 0034 §3.4).
 - *Denied tile* — a tile whose data the viewer lacks the permission to read (§6.2).
-- *Present mode* — the dashboard page at `?present`: the dashboard alone, for a wall display
+- *Present mode* — the dashboard page at `?present=`: the dashboard alone, for a wall display
   (§12.4).
 
 ## 2. What a distribution writes
@@ -216,17 +216,17 @@ resource is `core.Dashboard`. Ownership and sharing follow spec 0033 §5, applie
 // Tellma.Core.Abstractions.Dashboards
 [Table("Dashboards", Schema = "core"), TableType, Temporal]
 [ApiResource(Segment = "dashboards"), Stack(Operations = Query | Details | Save | Delete)]
-[DisplayNameSource(nameof(Title))]
+[DisplayNameSource("Title")]                                              // the group (spec 0012 §2.6)
 public class Dashboard : TopLevelEntity, IActivatable, IShareable
 {
     [NaturalKey] public string? Code { get; set; }                        // optional; ≤ 50
-    [Multilingual, Searchable, Defaulted] public string Title { get; set; } // + Title2, Title3; ≤ 255; empty: the default title
+    [Multilingual, Searchable, Defaulted] public string Title1 { get; set; } // + Title2, Title3; ≤ 255; empty: the default title
     public int? RefreshMinutes { get; set; }                              // null: no automatic refresh (§11.1)
     [JsonColumn] public string? ParametersJson { get; set; }              // DashboardParameter[] (§10.1); ≤ 32 KB
-    [Derived] public int? OwnerId { get; set; }                           // IShareable (spec 0033 §5.1)
+    [ServerOwned] public int? OwnerId { get; set; }                       // IShareable (spec 0033 §5.1)
     [WriteOnce] public int? BasedOnId { get; set; }                       // IShareable; the dashboard a "Save as" copied
     [ServerOwned] public bool IsActive { get; set; } = true;
-    [NotMapped, MaxChildren(24)] public IReadOnlyList<DashboardWidget> Widgets { get; set; }
+    [NotMapped, MaxChildren(24)] public IReadOnlyList<DashboardWidget>? Widgets { get; set; }
 }
 
 [Table("DashboardWidgets", Schema = "core"), TableType]                    // temporal with its parent
@@ -236,8 +236,8 @@ public class DashboardWidget : ChildEntity
     public string Type { get; set; }                                      // a registered widget type (§4)
     public int? ReportId { get; set; }                                    // core.report: a stored report, or
     public string? ReportKey { get; set; }                                // a coded report's key ('acme-credit-exposure')
-    [Multilingual] public string? Title { get; set; }                     // + Title2, Title3; null: the report's or type's
-    [Multilingual] public string? Description { get; set; }               // + Description2, Description3; ≤ 1,024
+    [Multilingual] public string? Title1 { get; set; }                    // + Title2, Title3; ≤ 255; null: the report's or type's
+    [Multilingual] public string? Description1 { get; set; }              // + Description2, Description3; ≤ 1,024
     public int X { get; set; } public int Y { get; set; }                 // first column (0-based, from inline-start), first row
     public int W { get; set; } public int H { get; set; }                 // columns 1–12, rows 1–24
     public int? RefreshMinutes { get; set; }                              // null: the dashboard's
@@ -256,8 +256,8 @@ public class DashboardShare : Entity<int>, IShareRow                       // sp
 - **Column types** follow the sketch: `int`; `bit` (`IsActive` `DF 1`); `nvarchar` at the stated
   lengths, titles being content slots (spec 0013 §7.5); `nvarchar(max)` for JSON; `varchar(64)` for
   `Type` and `ReportKey`; the audit set and period of spec 0012 §4.2.
-- **Default title.** `Title` is `[Defaulted]` (spec 0012 §2.2), so a new dashboard saves without a
-  visit to its settings. `PreprocessAsync` fills an empty `Title`, and every other empty configured
+- **Default title.** `Title1` is `[Defaulted]` (spec 0012 §2.2), so a new dashboard saves without a
+  visit to its settings. `PreprocessAsync` fills an empty `Title1`, and every other empty configured
   slot, with `Core_Dashboard_DefaultTitle`, "Untitled dashboard", each in that slot's tenant
   language, by spec 0033 §2.1's slot rule. A slot the user typed keeps its text.
 - **An inactive dashboard still opens.** Deactivation hides it from the dashboards page, whose
@@ -288,7 +288,8 @@ public class DashboardShare : Entity<int>, IShareRow                       // sp
 - **Not included.** No version tag, since the client stores no dashboard on disk. No `Export`,
   `Import` or `Enlist`.
 - **Service.** `DashboardService` derives from `ShareableService<Dashboard, DashboardShare>`, which
-  applies spec 0033 §5.1's ownership rules.
+  applies spec 0033 §5.1's ownership rules. It judges the stack's deletes, so there is no
+  `DeleteByQuery` operation (spec 0015 §2.6).
 
 ### 3.2 Routes and securables
 
@@ -297,10 +298,10 @@ Every route is under `/{t}/api/web/dashboards/`. Retry classes are spec 0016 §2
 | Route | Kind | Securable (`core.Dashboard` ×) | Retried |
 |---|---|---|---|
 | `query`, `get`, `get-by-ids` | standard; `query` takes the named filter `shared-with-me` (§14); `get` answers the `permissions`, `shares` and `view` extras | `Read` | yes |
-| `save`; `delete`, `delete-by-query` | standard | `Save`; `Delete` | never |
+| `save`; `delete` | standard | `Save`; `Delete` | never |
 | `activate`, `deactivate` | built-in actions | `Activate` | never |
 | `share`, `publish`, `transfer` | `[EntityAction]`s over `IShareCommands<Dashboard>` | `Share`, `Publish`, `Transfer` | never |
-| `audience` | `[ApiAction]`, `Mutation = false`, `Idempotent = true`, `Long = true`; `tellma-long`, `tellma-reports` (spec 0016 §8.2, §8.3) | `Share` | yes |
+| `audience` | `[ApiAction]`, `Mutation = false`, `Idempotent = true`, `Long = true`, `Mcp = Hidden` as spec 0033 §2.2's; `tellma-long`, `tellma-reports` (spec 0016 §8.2, §8.3) | `Share` | yes |
 
 - **The four actions** (`share`, `publish`, `transfer`, `audience`) copy the declarations that
   spec 0033 §5.4 and §6.1 put on `ReportService`, over `ActionContext<Dashboard, int>`. Their
@@ -395,18 +396,20 @@ listed in Appendix A.
 
 ### 5.1 The dashboard
 
-1. **Title and refresh.** An empty `Title` takes the default (§3.1). `RefreshMinutes` is null or
+1. **Title and refresh.** An empty `Title1` takes the default (§3.1). `RefreshMinutes` is null or
    between `MinRefreshMinutes` and 1,440 (`Dashboard.RefreshOutOfRange`, argument `min`).
 2. **Parameter list.** `ParametersJson` parses as a `DashboardParameter[]` whose `Type` is in spec
    0033 §4.1's vocabulary (`Dashboard.ParametersInvalid`). It has at most 20 items
    (`Dashboard.TooManyParameters`).
 3. **Parameter keys and entities.** Keys follow spec 0033 §4.1's grammar
-   (`Dashboard.ParameterKeyInvalid`) and are unique ignoring case (`Dashboard.ParameterKeyDuplicate`).
-   `Entity` sits only on a `Numeric` parameter and names a queryable entity
-   (`Dashboard.ParameterEntityInvalid`). These errors carry the argument `index`.
+   (`Dashboard.ParameterKeyInvalid`) and are unique ignoring case
+   (`Dashboard.ParameterKeyDuplicate`). `Entity` sits only on a `Numeric` parameter and names a
+   queryable entity (`Dashboard.ParameterEntityInvalid`). An error that carries the argument
+   `index`, from 0, also carries `position`, from 1, which its text shows.
 4. **Parameter displays.** `Display` and `Format` follow spec 0033 §4.6, checked by the report
-   validator's own rules (`Dashboard.ParameterDisplayInvalid`, arguments `index` and `rule`: one
-   of `display`, `enum-source`, `unknown-enum` and `choice`, after spec 0033 §3.4 rule 11).
+   validator's own rules (`Dashboard.ParameterDisplayInvalid`, arguments `index`, `position` and
+   `rule`: one of `display`, `enum-source`, `unknown-enum` and `choice`, after spec 0033 §3.4 rule
+   11).
 
 ### 5.2 Each widget
 
@@ -420,17 +423,20 @@ Errors carry the path `Widgets[i]` or one of its members.
    (`Dashboard.ReportKeyInvalid`). A kept key whose report a later deployment removed stays valid
    and renders "This widget isn't available." (§8.6).
 3. **Report access.** When this save adds or changes a `ReportId`, the saver must read that report
-   directly; when it adds or changes a `ReportKey`, the saver must hold the coded report's securable
-   (`Dashboard.ReportInvisible`). A reference kept from the stored dashboard stays valid, even if
-   the saver reads it only through this dashboard.
+   directly; otherwise the save fails with `Fk.NotFound` at `Widgets[i].ReportId`, as for a report
+   that does not exist. When it adds or changes a `ReportKey`, the saver must hold the coded
+   report's securable (`Dashboard.ReportInvisible`). A reference kept from the stored dashboard
+   stays valid, even if the saver reads it only through this dashboard.
 4. **Grid.** `X + W ≤ 12`, `W` 1–12, `H` 1–24, `Y` 0–1,000 (`Dashboard.WidgetOutOfGrid`). No two
-   widgets overlap (`Dashboard.WidgetsOverlap`, argument `other`: the other widget's index).
+   widgets overlap (`Dashboard.WidgetsOverlap`, arguments `other`, the other widget's index, and
+   `otherPosition`, the same from 1).
 5. **Refresh and settings.** `RefreshMinutes` follows §5.1 rule 1. `SettingsJson` deserializes into
-   the type's settings within 8 KB (`Dashboard.SettingsInvalid`).
+   the type's settings within 8 KB, and is null for a type without settings
+   (`Dashboard.SettingsInvalid`).
 
 **Example —** Omar shares a dashboard with Farah at Edit. One tile shows his "Margins" report,
 which Farah reads only through this dashboard. Farah can move or resize that tile and save. Adding
-a second "Margins" tile, or pointing another tile at it, fails with `Dashboard.ReportInvisible`.
+a second "Margins" tile, or pointing another tile at it, fails with `Fk.NotFound`.
 
 ### 5.3 Report widget bindings
 
@@ -451,6 +457,11 @@ default. Errors sit at `Widgets[i].SettingsJson`.
 3. **A required report parameter with no default** is either bound to a non-null fixed value or
    fed by a required dashboard parameter. Otherwise the save fails with
    `Dashboard.WidgetParameterRequired` (arguments `key`, `label`).
+4. **A required report parameter with a default** may be left to that default. A fixed `null`
+   differs by the kind of report:
+   - a stored report refuses it (`Dashboard.WidgetParameterRequired`), since its run refuses a
+     `null` (spec 0033 §4.4);
+   - a coded report takes it, since its run lets a member with a default be null.
 
 **Example —** an "Overdue invoices" report requires `AsOf` and has no default:
 
@@ -482,7 +493,7 @@ public sealed record DashboardWidgetView(int WidgetId,
     SecurableRef? MissingAccess,                      // stored reports: the pair the caller lacks (§6.2); null for every other tile, which the client decides
     WidgetReportSummary? Report);
 public sealed record WidgetReportSummary(                                // stored reports only
-    int Id, string Title, string? Title2, string? Title3, string? Description, string? Description2, string? Description3,
+    int Id, string Title1, string? Title2, string? Title3, string? Description1, string? Description2, string? Description3,
     ReportKind Kind, string Root,                     // Root: the entity the report queries
     IReadOnlyList<ReportParameter> Parameters, bool IsActive,
     bool Readable);                                   // the caller reads the report directly: "Open report" shows
@@ -491,9 +502,10 @@ public sealed record WidgetReportSummary(                                // stor
 - **No access filter on summaries.** They load by id without the stored reports' own access filter,
   because reading the dashboard authorized them (spec 0033 §8.2). `Readable` comes from the same
   ids under the caller's `Read` filter.
-- **No extra round trip.** The extra is two statements on the details batch, shaped in C# as a
-  computed extra (`DetailsPlan.AddComputedExtra`, spec 0015 §5.3). Root decisions come from the
-  cached permission set.
+- **No extra round trip.** The extra is three statements on the details batch, shaped in C# as a
+  computed extra (`DetailsPlan.AddComputedExtra`, spec 0015 §5.3). The third reads the stored
+  reports' definition documents, `DefinitionJson` as stored, for their parameters. Root decisions
+  come from the cached permission set.
 - **Coded tiles** get no summary: the client holds their title, kind and parameters from the
   `codedReports` metadata (spec 0033 §11.4).
 - **Inactive reports** still run (spec 0033 §2.1).
@@ -554,10 +566,13 @@ grants, the Everyone grant at View only; `publish` and `transfer` as role grants
   - a coded tile gives its securable from `ICodedReportRegistry` (spec 0033 §11.2);
   - a tile whose report no longer exists, and every other type, gives none.
 - **Per-tile counts.** `ShareAudience.CannotRead` and each `AudienceGrant.CannotRead` count, per
-  securable, the audience users who lack it. The share dialog (`tmShareDialog('dashboards')`,
-  §12.1) builds the same list from the `view` extra and the `codedReports` metadata, and names the
-  tiles behind each index. Its warnings never block: "2 of 5 viewers can't see Sales by center.",
-  and for a coded tile "3 viewers can't see Credit exposure (built-in; access through roles)."
+  securable, the audience users who lack it, and `ShareAudience.Data` names the securables. The
+  share dialog (`tmShareDialog()`, §12.1) matches each securable to its tiles from the `view` extra
+  and the `codedReports` metadata, and names those tiles. Its warnings never block: "2 of 5 viewers
+  can't see Sales by center.", and for a coded tile "3 viewers can't see Credit exposure (built-in;
+  access through roles)."
+- **Conditional access.** The dialog shows spec 0034 §10.4's note when a grant depends on the
+  viewer: "Additional users may have access depending on their individual permissions."
 - **Coded tiles stay role-gated.** Read-through never applies to them (spec 0033 §5.7), so sharing
   a dashboard never hands out a coded report: its viewers see the denied tile instead (§6.2).
 
@@ -608,12 +623,14 @@ declare class TmDashboardGrid {
   readonly refreshMinutes: InputSignal<number | null>;          // the dashboard's interval; default null
   readonly view: InputSignal<TmDashboardView | undefined>;      // §6.1's extra; absent: the client's checks only
   readonly denied: InputSignal<'show' | 'hide'>;                // denied tiles (§6.2); default 'hide'
+  readonly mode: InputSignal<'view' | 'edit'>;                  // edit: bodies inert, the scheduler paused (§13.1); default 'view'
   readonly presenting: InputSignal<boolean>;                    // present mode (§12.4); default false
   readonly tiles: Signal<readonly TmTileState[]>;               // reading order, for the page context
   refreshAll(): void;                                           // §11.3
 }
 interface TmTileState { readonly key: string; readonly title: string; readonly executedAt: string | null; // §8.5
-  readonly status: 'idle' | 'loading' | 'ready' | 'waiting' | 'denied' | 'unavailable' | 'error' } // unavailable: §8.6's not available
+  readonly status: 'idle' | 'loading' | 'ready' | 'waiting' | 'denied' | 'unavailable' | 'error'; // unavailable: §8.6's not available
+  readonly stale: boolean }                                     // a run failed over the numbers shown (§8.5)
 ```
 
 - **Geometry.** A CSS grid with `grid-template-columns: repeat(12, minmax(0, 1fr))`,
@@ -677,7 +694,7 @@ layout is direction-neutral.
 
 `tm-dashboard-tile` is a `section` built on `tm-card`. Its `h2` (13/600, one line with ellipsis)
 labels it, and its description describes it. The card's `flush` body fills the tile and scrolls
-inside.
+inside. Its edge is `--border-subtle`, as the home skeleton's frames are.
 
 | Part | Rule |
 |---|---|
@@ -750,6 +767,8 @@ built-in lists. A distribution's own type reads everything it needs from one con
   code-defined grid, so two tiles of one report keep their own grid state (spec 0034 §3.1).
 - **Runs.** Each tick calls `host.run({ clear, background })` with the tick's flags (§9.3, §11.2).
   Widget mode sends `Tellma-Priority: low` on every run (spec 0034 §3.1).
+- **A language switch** re-labels a tile with no run, unless its result is marked `localized` (spec
+  0034 §3.5).
 - **Drill-through** navigates in view mode (spec 0034 §8), and the list's crumb returns to the
   dashboard (spec 0034 §8.2). Edit mode makes the body `inert`, and present mode turns drill-through
   off (§12.4).
@@ -771,6 +790,8 @@ built-in lists. A distribution's own type reads everything it needs from one con
 
 - **Rows and keyboard** follow spec 0028 §7.3. Each assignment list is one roving `ul`; recents is
   a `ul` of links. Before the document exists, a list passes `loading`: five skeleton rows.
+- **Look.** Rows use the card's 13 px text, with a `--divider` line inside each row's 31 px. "View
+  all" is medium weight.
 - **Live, not polled.** The assignment lists follow `TmAttention.assignments()` (spec 0028 §5.2).
   Recents follow `nav.recent` across tabs (spec 0025 §13). Only a forced refresh ticks them (§11.3).
   A row arriving or leaving changes only its own list.
@@ -789,10 +810,12 @@ interface TmWidgetContext {
   readonly size: Signal<TmWidgetSize>;                // the tile's cells
   readonly tick: Signal<{                             // a new value asks the body to refresh (§11)
     readonly generation: number; readonly clear: boolean; readonly background: boolean }>;
-  report(state: {                                     // the body's run state, for the status line and the scheduler
-    readonly status: 'loading' | 'ready' | 'error';
-    readonly executedAt?: string | null; readonly error?: TmApiError | null;
-    readonly totalsOmitted?: boolean }): void;        // a summary whose totals row was omitted (§8.5)
+  report(state: TmWidgetRun): void;                   // the body's run state, for the status line and the scheduler
+}
+interface TmWidgetRun {
+  readonly status: 'loading' | 'ready' | 'error' | 'waiting'; // waiting: a value it needs is missing, so nothing runs
+  readonly executedAt?: string | null; readonly error?: TmApiError | null;
+  readonly totalsOmitted?: boolean;                   // a summary whose totals row was omitted (§8.5)
 }
 declare function injectTmWidget(): TmWidgetContext;
 ```
@@ -814,7 +837,7 @@ take them by key unless the widget binds them otherwise.
 ```csharp
 public sealed record DashboardParameter(              // one item of ParametersJson
     string Key,                                       // spec 0033 §4.1's grammar; unique ignoring case
-    string? Label, string? Label2, string? Label3, string? LabelKey,   // default label: the key
+    string? Label1, string? Label2, string? Label3, string? LabelKey,  // default label: the key
     bool Required,                                    // bound tiles wait until it has a value
     string Type,                                      // spec 0033 §4.1's vocabulary
     string? Entity,                                   // a picker; Numeric only
@@ -829,7 +852,8 @@ type TmDashboardParameter = Omit<TmReportParameter, 'default' | 'hasDefault' | '
 - **No default; two states.** A dashboard parameter is supplied or unset; clearing its field unsets
   it. Unset, it sends nothing, so each bound report applies its own default.
 - **"No restriction".** A widget that needs no restriction where the report has a default binds
-  the fixed value `null` (§10.2).
+  the fixed value `null` (§10.2). A stored report's required parameter refuses it; a coded report's
+  takes it when the parameter has a default (§5.3 rule 4).
 - **Editor prefill.** The editor prefills `Type`, `Entity`, `Display` and `Format` from the first
   report parameter bound to the dashboard parameter. A binding compares only `Type` and `Entity`
   (§5.3), so a dashboard may present a parameter differently from its reports.
@@ -956,8 +980,12 @@ refreshes every minute and the others every 5, silently. Farah switches tabs at 
 
 - **On destroy** the page stores `{ args, held, scroll }` under
   `tmPageStateKey('/{t}/dashboards/{id}/tiles')` (spec 0025 §10). This entry is separate from the
-  details host's own snapshot. `held` maps each tile key to `{ result, endedAt, expansion?,
-  asTable? }`: a pivot tile's expansion and a chart tile's table view.
+  details host's own snapshot. `held` maps each tile key to `{ result, args, endedAt, stale?,
+  expansion?, asTable? }`: the arguments the report ran with, whether a run failed over the result,
+  a pivot tile's expansion and a chart tile's table view.
+- **Only for the same arguments.** A held result is reused only when its `args` match what the tile
+  would send now. Otherwise the tile runs afresh. A `stale` one shows its stale marker again (§8.5)
+  until a run succeeds.
 - **On a return within the app,** the page renders every held result at once through the host's
   `held` input, restores each tile's expansion and table view through the host's `expansion` and
   `asTable` models (spec 0034 §3.1), and restores the scroll. Tiles whose due time has passed then
@@ -972,23 +1000,33 @@ refreshes every minute and the others every 5, silently. Farah switches tabs at 
 `/{t}/dashboards/{id}` is the `core.Dashboard` details page with `TmDashboardPage` as its `page`
 hatch (spec 0031 §3.7), under the compact header (`details.header: 'compact'`, spec 0029 §3, spec
 0031 §5.4). The host owns the header, modes, drafts and save. The hatch renders the parameter bar in
-the header band, the grid in view mode, and the editor in edit and create modes. `?present` turns
+the header band, the grid in view mode, and the editor in edit and create modes. `?present=` turns
 the page into present mode (§12.4).
 
 ### 12.1 The declaration
 
+The declaration is in two parts (spec 0029 §3): the eager part holds what the first frame reads, and
+the lazy part loads with the entity metadata, from the one module of stock parts that spec 0032 §3
+calls `parts()`.
+
 ```ts
-// @tellma/core primary, in the implicit core feature (spec 0024 §2.3)
+// @tellma/core primary, in the implicit core feature (spec 0024 §2.3) — the eager part
 export const tmDashboards = tmEntity('core.Dashboard', {
   section: 'analysis', order: 20, icon: 'layout-dashboard', synonymsKey: 'Core_Dashboard_Synonyms',
-  columns: ['Title', 'Owner', 'RefreshMinutes', 'ModifiedAt'], orderBy: 'Title',
-  tabs: [{ key: 'all', labelKey: 'tm.dashboard.tabAll' },
-         { key: 'mine', labelKey: 'tm.dashboard.tabMine', queryex: 'OwnerId = me()' },
-         { key: 'shared', labelKey: 'tm.dashboard.tabShared', named: 'shared-with-me' }],  // §14
   details: { page: () => import('@tellma/core/dashboards').then((m) => m.tmDashboardPage()), // view, edit and create
              refresh: 'page', header: 'compact' },                          // Refresh is dashboard.refresh (§12.2)
+  lazy: () => parts().then((p) => p.tmDashboardsPart),
+});
+
+// the lazy part; the labels are server resources
+export const tmDashboardsPart = tmEntity('core.Dashboard', {
+  columns: ['Title', 'Owner', 'RefreshMinutes', 'ModifiedAt'], orderBy: 'Title',
+  tabs: [{ key: 'all', labelKey: 'Core_Dashboard_Tab_All', emptyKey: 'Core_Dashboard_Empty_All' },
+         { key: 'mine', labelKey: 'Core_Dashboard_Tab_Mine', queryex: 'OwnerId = me()', emptyKey: 'Core_Dashboard_Empty_Mine' },
+         { key: 'shared', labelKey: 'Core_Dashboard_Tab_Shared', named: 'shared-with-me', emptyKey: 'Core_Dashboard_Empty_Shared' }],  // §14
+  embeds: ['core.Report'],                                                  // the report widgets' titles and parameters
   clone: (copy, source) => ({ ...copy, code: null, basedOnId: source.id }),
-  actions: [{ name: 'share', visible: () => false, bulk: false, dialog: tmShareDialog('dashboards') }, // opened by dashboard.share
+  actions: [{ name: 'share', visible: () => false, bulk: false, dialog: tmShareDialog() }, // opened by dashboard.share
             { name: 'publish', visible: () => false, bulk: false },                          // the share dialog covers it
             { name: 'transfer', dialog: tmTransferDialog() }],
 });
@@ -1041,14 +1079,15 @@ region scrolls under the header.
 
 ### 12.4 Present mode
 
-Present mode shows the dashboard alone, for a TV or a kiosk. `?present` defines it: a layout
-without chrome, which browser full screen enhances when the browser allows it.
+Present mode shows the dashboard alone, for a TV or a kiosk. `?present=` defines it: a layout
+without chrome, which browser full screen enhances when the browser allows it. The page writes the
+parameter with an empty value; the bare `?present` reads the same.
 
-- **Entering.** `dashboard.present` navigates to `?present`, keeping `p.*`, and pushes history, so a
-  remote's Back exits. The component stays, so held tiles do not re-run. In the same click it
+- **Entering.** `dashboard.present` navigates to `?present=`, keeping `p.*`, and pushes history, so
+  a remote's Back exits. The component stays, so held tiles do not re-run. In the same click it
   calls `document.documentElement.requestFullscreen()` and requests a screen wake lock. Full screen
   targets the root, so CDK's overlays (modals, toasts and the "Your session ended" dialog) stay
-  visible. A cold-loaded `?present` URL, such as a kiosk's bookmark, has no user gesture, so it
+  visible. A cold-loaded `?present=` URL, such as a kiosk's bookmark, has no user gesture, so it
   renders without chrome and without full screen.
 - **Layout.** `TmShell.setImmersive(true, destroyRef)` (spec 0027 §5.1) hides the shell's header
   rows. The page keeps the compact header (spec 0031 §5.4) on one row: its band collapses to spec
@@ -1063,9 +1102,9 @@ without chrome, which browser full screen enhances when the browser allows it.
   because anyone at the screen can press Exit and use the app as that user.
 - **Wake lock.** It is requested again when the document becomes visible, and released on exit. A
   refusal, such as on low battery, is silent.
-- **Leaving.** Exit, Back, or Escape with no overlay open (a shortcut, spec 0027 §4.3). Present mode
-  entered with full screen also ends when full screen does (`fullscreenchange`). Leaving exits full
-  screen and releases the wake lock.
+- **Leaving.** Exit, Back, or Escape with no overlay open (the shortcut
+  `dashboard.exit-presentation`, spec 0027 §4.3). Present mode entered with full screen also ends
+  when full screen does (`fullscreenchange`). Leaving exits full screen and releases the wake lock.
 
 ## 13. Edit mode
 
@@ -1101,8 +1140,9 @@ below `md` it is a fixed 768 px, in a region that scrolls horizontally.
 ### 13.3 Moving and resizing
 
 ```ts
+// internal to the editor chunk
 declare function tmMoveWidget(widgets: readonly TmDashboardWidgetModel[], key: string, x: number, y: number): readonly TmDashboardWidgetModel[];
-declare function tmResizeWidget(widgets: readonly TmDashboardWidgetModel[], key: string, w: number, h: number): readonly TmDashboardWidgetModel[];
+declare function tmResizeWidget(widgets: readonly TmDashboardWidgetModel[], key: string, w: number, h: number, minSize?: TmWidgetSize): readonly TmDashboardWidgetModel[];
 ```
 
 Each operation clamps the target into the grid and to the type's `minSize`. It then pushes every
@@ -1142,6 +1182,11 @@ cannot move the tile announces "Can't move further."
 - **Edit widget…** opens the widget dialog, a `TmModal` (`md`). It holds Title and Description per
   content slot, and "Refresh": a `tm-segmented` of "Dashboard default ({n} min)" or "Every …
   minutes". Other types add their `settingsEditor`, which writes `settings`.
+- **Done and Cancel.** The dialog edits live, and its footer holds Cancel and Done.
+  - *Done* keeps the edits in the dashboard's working copy.
+  - *Cancel,* Escape and any other dismissal restore the widget as it was when the dialog opened.
+    Nothing done earlier in the edit is lost.
+  - The dashboard's own Save persists the working copy, and its Cancel discards every edit.
 - **Parameters** (report widgets). The dialog shows one row per report parameter: its label and a
   `tm-select` of "Same as dashboard parameter {X}" (when a same-key parameter exists), "Dashboard
   parameter…", "Fixed value" (a `tm-report-parameter-field`) and "Report default". "Report default"
@@ -1160,8 +1205,21 @@ cannot move the tile announces "Can't move further."
 - **Parameters.** A `tm-reorder-list` (spec 0023 §8.4) below the fields. Each item holds Key, Label
   per slot, Type, Entity, Required, and Display with its format fields (spec 0033 §4.6). Entity is
   an entity picker over queryable entities, for `Numeric` only.
-- **Removing a bound parameter.** Before a parameter that widgets bind is removed, the dialog names
-  those tiles.
+- **Removing a parameter.** Before a parameter that feeds tiles is removed, the dialog names those
+  tiles and asks. Removing it drops the bindings that name it. When the removal would leave a
+  required report parameter without a source, it is refused, naming those tiles.
+- **Renaming a key** carries the parameter's bindings in the same write:
+  - An explicit binding takes the new key. A report parameter that the old name fed gets an explicit
+    binding when the names no longer match.
+  - An explicit binding that the same name would make anyway is dropped, so renaming back restores
+    the original settings.
+  - Each keystroke rebinds from the state in which the key edit began, so intermediate keys leave
+    nothing behind.
+  - An empty or duplicate key leaves the bindings on the old key and names the tiles, and a Save is
+    refused (`Dashboard.ParameterKeyInvalid`, `Dashboard.ParameterKeyDuplicate`).
+- **Done and Cancel** follow §13.4's rule. Done keeps the edits. Cancel, Escape and any other
+  dismissal restore the dashboard's settings, its parameters and every widget binding those edits
+  changed, as they were when the dialog opened.
 
 ### 13.6 Save, errors, create, Save as
 
@@ -1169,17 +1227,20 @@ cannot move the tile announces "Can't move further."
   part of the save (spec 0033 §5.1). New rows go without an id; removed rows are absent.
 - **Errors.** The editor registers a field (spec 0031 §4.1's `registerField`) for every path it can
   show, so spec 0031 §8.4's summary works as is:
-  - `Title`, `Code`, `RefreshMinutes` and `ParametersJson` open the settings dialog at the control;
-  - `Widgets[i]` marks tile *i* invalid (§8.6) and focuses its grip;
-  - `Widgets[i]`'s `Title`, `RefreshMinutes` and `SettingsJson` open that widget's dialog.
+  - `Title1` to `Title3`, `Code`, `RefreshMinutes` and `ParametersJson` open the settings dialog at
+    the control;
+  - `Widgets[i]` marks tile *i* invalid (§8.6) and focuses its grip, as `Widgets[i].ReportId` does;
+    its `Fk.NotFound` shows as the text of `Dashboard.ReportInvisible`;
+  - `Widgets[i]`'s `Title1` to `Title3`, `RefreshMinutes` and `SettingsJson` open that widget's
+    dialog.
 - **Create.** `/{t}/dashboards/new` ("New dashboard" on the search page) opens the editor on an
   empty canvas showing "Add your first widget". A dashboard saved untitled takes the default title
   (§3.1).
 - **Save as** is the host's clone (`?clone={id}`). It copies the widgets, applies the declaration's
   `clone` (§12.1), and makes the caller the owner. A widget whose stored report the caller reads
-  only through the source, or whose coded report's securable the caller lacks, fails
-  `Dashboard.ReportInvisible` (§5.2 rule 3), so a copy never widens access. The user removes those
-  tiles.
+  only through the source fails `Fk.NotFound`, and one whose coded report's securable the caller
+  lacks fails `Dashboard.ReportInvisible` (§5.2 rule 3), so a copy never widens access. The user
+  removes those tiles.
 
 ## 14. The dashboards page
 
@@ -1213,8 +1274,10 @@ widgets (§15.3). Every part renders from stored documents, with no request on a
 - **`TmHomeHost`** renders the winning `home` hatch from `TM_APP_DECLARATIONS` (spec 0024 §2.2),
   else `TmHomePage`, through `NgComponentOutlet`. It registers the `home` page context (§16), sets
   the title "Home" (`document.title` "Home · Acme") and records `tm.home.rendered`.
-- **`TmHomePage`** is `<tm-home-greeting />` over `<tm-dashboard-grid [widgets]="TM_HOME_WIDGETS" />`,
-  labelled "Your work", in §8.1's centred column.
+- **`TmHomePage`** is `<tm-home-greeting />` over
+  `<tm-dashboard-grid [widgets]="TM_HOME_WIDGETS" />`, labelled "Your work", in §8.1's centred
+  column. The greeting stays put. The band below it scrolls on its own, with a stable gutter in its
+  surface, as spec 0031 §5.3's band does.
 
 ### 15.2 Greeting and date
 
@@ -1232,9 +1295,9 @@ widgets (§15.3). Every part renders from stored documents, with no request on a
   | 12:00–16:59 | "Good afternoon, {name}" | "مساء الخير، {name}" |
   | otherwise | "Good evening, {name}" | "مساء الخير، {name}" |
 
-- **Name.** The user's `Name` from `me` (spec 0016 §3.4), whole, in the active content slot, else
-  slot 1, rendered in `<bdi>`: "Good morning, Farah Nasser", "صباح الخير، عبد الرحمن الشهري". A long
-  name ellipsizes with the heading.
+- **Name.** The user's name from `me` (`name1` to `name3`, spec 0016 §3.4), whole, in the active
+  content slot, else slot 1, rendered in `<bdi>`: "Good morning, Farah Nasser", "صباح الخير، عبد
+  الرحمن الشهري". A long name ellipsizes with the heading.
 - **Date line.** Today, in the display zone and the user's calendar:
   `l10n.formatDateTime(new Date(now).toISOString(), { dateStyle: 'weekday', timeStyle: 'none' })`
   (spec 0010 §D.8). It gives "Tuesday, 20 Oct 2026", or "الثلاثاء، ٩ جمادى الأولى ١٤٤٨" in Arabic
@@ -1326,11 +1389,12 @@ Widget runs also emit spec 0034's `tm.report.run` with `mode: widget`. The serve
 | Validator (C#) | unit, PR | every Appendix A code at its path; §5.3's table row by row, for a stored and a coded report (`hasDefault`); coded keys against the registry; bounds and overlap; strict settings; the kept-reference rule; a parameter display vector per `rule` |
 | Dashboards (C#, real SQL) | integration, PR | the list below |
 | Web (C#) | integration, PR | routes and retry classes, with `dashboards/audience` in the Contracts chunk's `long` and `idempotent` lists; `reports/run` with `DashboardId` end to end; `Tellma-Priority: low` taking the batch lane; a background run stamps no activity; `core.dashboard.shared` raised and withdrawn |
-| Layout (vitest) | unit, PR | `tmPackDashboard` vectors (compaction with hidden tiles, bands, narrow rows); `tmMoveWidget` and `tmResizeWidget` (clamp, cascading push, compaction); a drag preview from its start snapshot, down and back up restoring every tile; arrow mapping in LTR and RTL |
+| Layout (vitest) | unit, PR | `tmPackDashboard` vectors (compaction with hidden tiles, bands, narrow rows); `tmMoveWidget` and `tmResizeWidget` (clamp, `minSize`, cascading push, compaction); a drag preview from its start snapshot, down and back up restoring every tile; arrow mapping in LTR and RTL |
 | Bindings and greeting (vitest) | unit, PR | `tmBindWidgetArguments` over §10.2's table, fixed `null`, `unbound` beside a same-key parameter, waiting; time-of-day greetings with the full name and the date line across zones and calendars with a fake `TM_NOW` |
-| Scheduler (vitest, fake clock) | unit, PR | completion-based due times; tile overrides; the visibility, online and edit conditions and the catch-up; denied tiles never run; forced and tile refresh, the forced one through `dashboard.refresh` with no `details.refresh` registered, and a stale return clearing no tile; foreground ticks in present mode; the page-state return with expansion and table view; an `isStale` entry running every tile with a held result while the built-in lists stay untouched |
-| Harnesses (`@tellma/core-testing`) | PR | grid, page and home: every state of §8.6, §9.2, §12.3 and §15.4; `denied` shown and hidden; §8.5's status line, with its omitted-totals note and the empty line after a failed first run; editor operations and dialogs; the gallery's two groups; present mode; a fixture widget type; a `home` hatch through `TmHomeHost`; two tiles of one summary report with no grid-state collision |
-| Playwright on Acme | e2e, PR | §18's journeys at 390, 768, 992, 1440, 1920 and 2560 px in `en` and `ar`; the grid's column 1,600 px wide and centred at 1920 and 2560, and full width in present mode; by request interception, `Tellma-Priority: low` on every tile run, and `Tellma-Activity: background` on scheduled runs except in present mode |
+| Scheduler (vitest, fake clock) | unit, PR | completion-based due times; tile overrides; the visibility, online and edit conditions and the catch-up; denied tiles never run; forced and tile refresh, the forced one through `dashboard.refresh` with no `details.refresh` registered, and a stale return clearing no tile; foreground ticks in present mode; the page-state return with expansion and table view, a stale marker shown again and a held result with other arguments run afresh; an `isStale` entry running every tile with a held result while the built-in lists stay untouched |
+| Harnesses (`@tellma/core-testing`) | PR | grid, page and home: every state of §8.6, §9.2, §12.3 and §15.4; `denied` shown and hidden; §8.5's status line, with its omitted-totals note and the empty line after a failed first run; editor operations and dialogs, with Done and every dismissal of both dialogs; a parameter renamed, renamed back, given an empty or duplicate key, and removed; the gallery's two groups; present mode; a fixture widget type; a `home` hatch through `TmHomeHost`; two tiles of one summary report with no grid-state collision |
+| Playwright on Acme | e2e, PR | in `en` and `ar`: §18's full journeys, feedback, scheduler and hang flows at 1280 px; `dashboard-widths.spec`, the key flows at 390, 768, 992 and 1440 px (768 and 992 nightly); `dashboard-geometry.spec`, the full matrix of 390, 768, 992, 1440, 1920 and 2560 px, with the grid's column 1,600 px wide and centred at 1920 and 2560, and full width in present mode; by request interception, `Tellma-Priority: low` on every tile run, and `Tellma-Activity: background` on scheduled runs except in present mode |
+| Launch performance | nightly | the tenant home and a stored dashboard, warm, under 4x CPU throttling, in spec 0024 §12's launch monitoring |
 | axe, budgets | PR | home, dashboard view, present mode, edit mode, gallery and dialogs, in light and dark, LTR and RTL; §1.1's budgets; the home route's transfer excludes `/details`, `/entity`, `/reports`, `/sharing` and `core-ui/chart` |
 
 The **Dashboards** suite pins:
@@ -1342,7 +1406,7 @@ The **Dashboards** suite pins:
   dashboard decision), with a differential test against a two-step reference query, and
   `DashboardsUsing`;
 - the `view` extra: summaries without a share, `Readable`, `MissingAccess` for a denied root and a
-  child root, and no extra round trip;
+  child root, and its three statements with no extra round trip;
 - spec 0033's sharing suite parameterized for `core.Dashboard`: the Everyone row, `shared-with-me`
   and the `shares` extra; and `audience` with per-tile `CannotRead` for a stored and a coded tile.
 
@@ -1358,7 +1422,7 @@ The **Dashboards** suite pins:
 | Instant warm launch | home renders the greeting, the date, both lists and recents from stored documents with no request; the dashboard route draws its skeleton from cached chunks, and only `get` and the runs wait | spec 0024's `warm-launch.spec` on `/17` and `/17/dashboards/3` with every API request held: home fully rendered, the dashboard's header and skeleton within 1 s |
 | Instant feedback | Refresh clears tiles in the click's frame; a dragged tile follows the pointer in the same frame; moves and resizes apply synchronously; the editor chunk is prefetched on hover and focus of Edit; a parameter commit dims bound tiles at once | `dashboard-feedback.spec`: a frame probe after Refresh, a pointer drag (one draft write per drop), a keyboard move and a commit |
 | Non-blocking | every run is its tile's cancellable `resource()`; leaving aborts them all; tile runs take the batch lane, so they never delay a report page's run | `refresh-scheduler.spec` (abort on destroy, supersession); `dashboard-hang.spec`: hung runs never delay navigation |
-| Stable layout | fixed tile heights; a denied tile keeps its place, and a code-defined grid's layout is computed before the first render with hidden tiles removed; the width cap; the status line is reserved; silent swaps happen in place; arriving assignments stay inside their tile | `dashboard-geometry.spec`: tile boxes equal across skeleton, data, silent refresh, failure and a language switch, zero layout shift; `home-geometry.spec`: an assignment arrives over the hub and no other tile moves |
+| Stable layout | fixed tile heights; a denied tile keeps its place, and a code-defined grid's layout is computed before the first render with hidden tiles removed; the width cap; the status line is reserved; silent swaps happen in place; arriving assignments stay inside their tile. Three shifts are excused: the parameter band arriving with `dashboards/get`; a title long enough to wrap row 1 at a narrow width; and a relative time whose text gains or loses a digit ("9m ago" to "10m ago"), which may move its end-aligned row | `dashboard-geometry.spec`: tile boxes equal across skeleton, data, silent refresh, failure and a language switch, zero layout shift but for those three; `home-geometry.spec`: an assignment arrives over the hub and no other tile moves |
 | RTL | logical columns; direction-mapped arrows and drags; `<bdi>` names; `ar-SA` digits; the Umm al-Qura date line | every e2e above in `ar`; `tmPackDashboard` vectors are direction-free |
 | WCAG AA | sections labelled by their `h2`; DOM order is reading order; grip buttons with keyboard and menu twins (2.1.1, 2.5.7); polite announcements; `aria-busy` while loading; no animation, only direct manipulation | §17's axe battery; `dashboard-keyboard.spec`: move, resize, add and remove by keyboard only; `dashboard-feedback.spec`: no running transitions on the other tiles under either `prefers-reduced-motion` value |
 
@@ -1462,21 +1526,22 @@ The **Dashboards** suite pins:
 | Code | Arguments | Code | Arguments |
 |---|---|---|---|
 | `Dashboard.RefreshOutOfRange` | `min` | `Dashboard.ReportKeyInvalid` | — |
-| `Dashboard.ParametersInvalid` | `index` | `Dashboard.ReportInvisible` | — |
+| `Dashboard.ParametersInvalid` | `index`, `position` | `Dashboard.ReportInvisible` (a coded report's key only) | — |
 | `Dashboard.TooManyParameters` | `max` | `Dashboard.WidgetOutOfGrid` | — |
-| `Dashboard.ParameterKeyInvalid` | `index` | `Dashboard.WidgetsOverlap` | `other` |
-| `Dashboard.ParameterKeyDuplicate` | `index` | `Dashboard.SettingsInvalid` | — |
-| `Dashboard.ParameterEntityInvalid` | `index` | `Dashboard.BindingUnknown` | `key` or `parameter` |
-| `Dashboard.ParameterDisplayInvalid` | `index`, `rule` | `Dashboard.BindingTypeMismatch` | `key` |
+| `Dashboard.ParameterKeyInvalid` | `index`, `position` | `Dashboard.WidgetsOverlap` | `other`, `otherPosition` |
+| `Dashboard.ParameterKeyDuplicate` | `index`, `position` | `Dashboard.SettingsInvalid` | — |
+| `Dashboard.ParameterEntityInvalid` | `index`, `position` | `Dashboard.BindingUnknown` | `key` or `parameter` |
+| `Dashboard.ParameterDisplayInvalid` | `index`, `position`, `rule` | `Dashboard.BindingTypeMismatch` | `key` |
 | `Dashboard.WidgetTypeUnknown` | `type` | `Dashboard.BindingValueInvalid` | `key` |
 | `Dashboard.WidgetSubjectInvalid` | — | `Dashboard.WidgetParameterRequired` | `key`, `label` |
 
-Ownership, sharing and standard-row refusals are spec 0033's `Sharing.*` codes.
+Ownership, sharing and standard-row refusals are spec 0033's `Sharing.*` codes. A stored report the
+saver cannot read is `Fk.NotFound` (§5.2 rule 3).
 
 **Other keys.** Server: `Notification_core_dashboard_shared` (§7.2); `Core_Dashboard_DefaultTitle`
 ("Untitled dashboard" / "لوحة معلومات بلا عنوان", §3.1); `Core_Dashboard_Synonyms` ("dashboard,
-overview, KPIs" / "لوحة، لوحة معلومات، مؤشرات"); entity and member labels by spec 0029 §2.4. Client
+overview, KPIs" / "لوحة، لوحة معلومات، مؤشرات"); the tabs `Core_Dashboard_Tab_*` and their empty
+states `Core_Dashboard_Empty_*` (§14); entity and member labels by spec 0029 §2.4. Client
 (`tm.home.*`, `tm.dashboard.*`; Arabic in `@tellma/locale-ar`): the greetings, `tm.home.title`
-"Home" and the grid label "Your work" (§15); the copy of §8, §9.2, §12.3 and §12.4; the tabs
-`tm.dashboard.tabAll`, `tabMine` and `tabShared` and their empty states (§14); the gallery's
+"Home" and the grid label "Your work" (§15); the copy of §8, §9.2, §12.3 and §12.4; the gallery's
 "Built-in" and "Saved reports" (§13.4); the labels of §13; the announcements of §11.3 and §13.3.

@@ -81,11 +81,11 @@ documentation comments, bodies and cancellation tokens are omitted.
 | Entry point | Exports | Loaded | Budget (gzip) |
 |---|---|---|---|
 | `@tellma/core-ui/pivot` | `TmPivot` (`tm-pivot`), `TmPivotModel`, `TmPivotMember`, `TmPivotCell`, `TmPivotWidths` | with the pivot renderer | 15 KB |
-| `@tellma/core-ui/chart` | `TmChart` (`tm-chart`), `TmChartSpec` and its parts, `TM_CHART_SPEC_SCHEMA`, `tmValidateChartSpec` | with the chart renderer; the engine chunk on the first plotted spec | 9 KB; the engine per spec 0024 §12 |
-| `@tellma/core` primary | `tmCodedReport` and its types (§2.2), `tmInlineReport`, `TmReportRef`, `TmReportArgs`, `tmShareDialog`, `tmTransferDialog`, the wire mirrors (types only), §2.3's declarations | eager | 0.6 KB |
-| `@tellma/core/reports` | `TmReportHost`, `injectTmReportHost`, `TmReportDrillEvent`, `TmReportOverlay`, `TmReportParameterField`, `TmReportCell`, `tmReportArgsFromUrl`, `tmReportArgsToUrl`, `TmReportPage`, `TmReportsPage` | lazy | 22 KB |
-| `@tellma/core/sharing` | `TmShareDialog`, `TmTransferDialog` | lazy, when a dialog opens | 5 KB |
-| `@tellma/core/report-studio` | `TmReportStudio`, `TmReportStudioPage` | lazy, worker group `on-demand` (spec 0024 §5.3) | 28 KB |
+| `@tellma/core-ui/chart` | `TmChart` (`tm-chart`), `TmChartSpec` and its parts, `TM_CHART_SPEC_SCHEMA`, `tmValidateChartSpec` | with the chart renderer; the engine chunk on the first plotted spec | 9 KB; the engine 200 KB (spec 0024 §12) |
+| `@tellma/core` primary | `tmCodedReport` and its types (§2.2), `tmInlineReport`, `TmReportRef`, `TmReportArgs`, `tmShareDialog`, `tmTransferDialog`, the wire mirrors (types only), the eager parts of §2.3's declarations | eager | 0.25 KB |
+| `@tellma/core/reports` | `TmReportHost`, `injectTmReportHost`, `TmReportDrillEvent`, `TmReportOverlay`, `TmReportParameterField`, `TmReportCell`, `tmReportArgsFromUrl`, `tmReportArgsToUrl`, `TmReportPage`, `TmCodedReportPage`, `TmReportsPage` | lazy | 22 KB |
+| `@tellma/core/sharing` | `TmShareDialog`, a shell over an internal body chunk; `TmTransferDialog` | lazy, when a dialog opens; the user or role picker is a deferred chunk of its own | 10.5 KB in all when the share dialog opens: the entry point 2.2, its body 8.3; 11.5 KB once a picker shows, which is 1; shared dependencies excluded |
+| `@tellma/core/report-studio` | `TmReportStudio`, `TmReportStudioPage` | lazy, worker group `on-demand` (spec 0024 §5.3) | 38.5 KB in all: the entry 12.5, the definition editor 11.15, Preview 1.7, the checks 8 (§12.7), the item editor 5.05 |
 
 - **Imports.** `/reports` imports the primary, `/entity`, `/search`, `/details` and both `core-ui`
   entry points. `/sharing` imports the primary and `/entity`, so a dashboard's Share loads no report
@@ -115,7 +115,7 @@ documentation comments, bodies and cancellation tokens are omitted.
 - *Output* — the box a renderer draws in. Its *held result* is what it shows while a newer run is
   pending or has failed.
 - *Generation* — a counter the host bumps on each `run()`, so the same arguments run again.
-- *Slot* — one of a tenant's three content languages (spec 0013 §7.5); `label`, `label2` and
+- *Slot* — one of a tenant's three content languages (spec 0013 §7.5); `label1`, `label2` and
   `label3` fill slots 1–3. The *active slot* is the viewer's. A label or text read in the active
   slot falls back to slot 1 when empty (spec 0033 §3.1).
 
@@ -129,7 +129,7 @@ in a details card is one element over an inline document.
 ```html
 <!-- customers/customer-details.ts: the customer's sales by month, bound to the record -->
 <tm-details-card titleKey="Acme_Customer_SalesByMonth" flush>
-  <tm-report-host [report]="customerSales" [parameters]="{ Customer: details.entity()?.id ?? null }" />
+  <tm-report-host [report]="customerSales" [parameters]="{ Customer: details.id() }" />
 </tm-details-card>
 ```
 
@@ -173,9 +173,13 @@ The server declares every coded report and publishes it in the metadata's `coded
 declare function tmCodedReport(key: string, patch: TmCodedReportPatch): TmCodedReportDeclaration;
 interface TmCodedReportPatch {                            // patches the metadata entry of the same key
   readonly section?: string; readonly order?: number; readonly icon?: string; readonly synonymsKey?: string; readonly visibleWhen?: (context: TmNavContext) => boolean; // the launcher entry (spec 0027 §3.1, §3.2)
-  readonly run?: (api: TmApi, args: TmReportArgs, options: { readonly signal: AbortSignal; readonly priority?: 'low' }) => Promise<TmReportResult>; // hatch: custom fetch; passes options to TmApi.read
+  readonly run?: TmCodedReportRun;                        // hatch: custom fetch; passes options to TmApi.read
   readonly component?: TmLazyComponent;                   // hatch, or beside route: replaces the output; reads injectTmReportHost()
 }
+type TmCodedReportRun = (api: TmApi, args: TmReportArgs, options: {
+  readonly signal: AbortSignal; readonly priority?: 'low';
+  readonly background?: boolean;                          // true for a silent refresh, such as a tile's scheduled one: it renews no session
+}) => Promise<TmReportResult>;
 interface TmCodedReportMetadata {                         // one codedReports entry (spec 0033 §11.4), types only
   readonly key: string; readonly feature: string; readonly route?: string; // route: the report action's; absent for a hatch
   readonly securable: TmSecurableRef;                     // gates the route and the launcher entry
@@ -213,10 +217,10 @@ export const creditExposureReport = tmCodedReport('acme-credit-exposure', { sect
 - **Long by declaration.** The action declares `Long = true`, so the Contracts chunk lists it and
   `TmApi` gives it the long watchdog (spec 0024 §3.4). A `run` hatch that calls a hand-mapped
   endpoint (spec 0016 §4.5) passes `long: true` itself.
-- **A `component`** renders inside the page chrome and reads `injectTmReportHost()`. Without
-  `route` it fetches its own data. It renders values through `tm-report-cell` (§5.1), so its cells
-  match the built-in tables. A `component` beside `route` is the cheaper hatch: the platform
-  exports it.
+- **A `component`** renders inside the page chrome and reads `injectTmReportHost()`. Without `route`
+  it fetches its own data, and passes the host's `signal()` and `background()` (§3.1) to
+  `TmApi.read`. It renders values through `tm-report-cell` (§5.1), so its cells match the built-in
+  tables. A `component` beside `route` is the cheaper hatch: the platform exports it.
 - **Derived from metadata and the patch:** the route `/{t}/reports/{key}` (keys per spec 0024
   §9.1), the launcher entry, the parameter bar, Export (§9), the page context and telemetry.
 - **Access.** A coded report is an app feature: its route and launcher entry show when
@@ -226,33 +230,42 @@ export const creditExposureReport = tmCodedReport('acme-credit-exposure', { sect
 ### 2.3 The platform's declaration
 
 One entity declaration and one page, in the implicit core feature, give the reports page, the
-report page, create mode and the studio route.
+report page, create mode and the studio route. The declaration is in two parts (spec 0029 §3): the
+eager part holds what the first frame reads, and the lazy part loads with the entity metadata, from
+the one module of stock parts that spec 0032 §3 calls `parts()`.
 
 ```ts
-// @tellma/core primary
+// @tellma/core primary — the eager part
 export const tmReports = tmEntity('core.Report', {
   section: 'analysis', order: 10, icon: 'chart-column', synonymsKey: 'Core_Report_Synonyms',
-  columns: ['Title', 'Kind', 'Root', 'Owner', 'ModifiedAt'], orderBy: 'Title',
-  tabs: [{ key: 'all', labelKey: 'tm.report.tabAll' },
-         { key: 'mine', labelKey: 'tm.report.tabMine', queryex: 'OwnerId = me()' },
-         { key: 'shared', labelKey: 'tm.report.tabShared', named: 'shared-with-me' }], // spec 0033 §5.5
   search: () => import('@tellma/core/reports').then((m) => m.TmReportsPage),
   details: { page: () => import('@tellma/core/reports').then((m) => m.TmReportPage),
              create: () => import('@tellma/core/report-studio').then((m) => m.TmReportStudio),
+             createActions: [{ id: 'studio.preview', labelKey: 'tm.studio.preview', icon: 'refresh-cw', order: 30 }], // held disabled (§12.9)
              edit: 'page', refresh: 'page', header: 'compact', // Edit opens the studio; Refresh is report.refresh (§10.2); one header row and a band (§10.1)
              createdUrl: (r, urls) => urls.page(`reports/${r.id}/studio`) }, // a create stays in the studio (§12.1)
-  clone: (copy, source) => ({ ...copy, code: null, basedOnId: source.id }), // Clone is "Save as"
-  actions: [{ name: 'share', visible: () => false, bulk: false, dialog: tmShareDialog('reports') }, // opened by report.share (§10.2)
-            { name: 'publish', visible: () => false, bulk: false },               // the share dialog covers it
-            { name: 'transfer', dialog: tmTransferDialog() }],
+  lazy: () => parts().then((p) => p.tmReportsPart),
 });
 export const tmReportStudioPage = tmPage('reports/:id/studio', {
   component: () => import('@tellma/core/report-studio').then((m) => m.TmReportStudioPage), titleKey: 'tm.studio.title',
   kind: 'studio' });                                              // the first frame's route kind (spec 0024 §2.4)
+
+// the lazy part
+export const tmReportsPart = tmEntity('core.Report', {
+  columns: ['Title', 'Kind', 'Root', 'Owner', 'ModifiedAt'], orderBy: 'Title',
+  tabs: [{ key: 'all', labelKey: 'Core_Report_Tab_All' },         // server resources
+         { key: 'mine', labelKey: 'Core_Report_Tab_Mine', queryex: 'OwnerId = me()' },
+         { key: 'shared', labelKey: 'Core_Report_Tab_Shared', named: 'shared-with-me' }], // spec 0033 §5.5
+  clone: (copy, source) => ({ ...copy, code: null, basedOnId: source.id }), // Clone is "Save as"
+  actions: [{ name: 'share', visible: () => false, bulk: false, dialog: tmShareDialog() }, // opened by report.share (§10.2)
+            { name: 'publish', visible: () => false, bulk: false },               // the share dialog covers it
+            { name: 'transfer', dialog: tmTransferDialog() }],
+});
 ```
 
-`tmShareDialog(segment)` and `tmTransferDialog()` lazily load §10.4's and §10.3's dialogs from
-`@tellma/core/sharing`. Spec 0035 passes `'dashboards'`.
+`tmShareDialog()` and `tmTransferDialog()` lazily load §10.4's and §10.3's dialogs from
+`@tellma/core/sharing`. The share dialog reads the segment from its entity's descriptor, so reports
+and dashboards declare it alike.
 
 ## 3. The report host
 
@@ -282,6 +295,7 @@ declare class TmReportHost {
   readonly drillable: InputSignal<boolean>;                             // default true; false: nothing drills, as §6.4's cells that do not drill
   readonly dashboardId: InputSignal<number | undefined>;                // sent with each run (spec 0033 §8.2)
   readonly stateKey: InputSignal<TmPageStateKey | undefined>;           // page mode: where §3.7 remembers
+  readonly modifiedAt: InputSignal<string | undefined>;                 // the record's, when the page holds it (§3.7); absent: the host's own reports/get's
   readonly overlay: InputSignal<TmReportOverlay | undefined>;           // the studio's presentation edits (§12.8)
   readonly asTable: ModelSignal<boolean>;                               // a chart shown as its table (§7.8)
   readonly expansion: ModelSignal<TmReportExpansion | undefined>;       // a pivot's expanded members (§6.1); undefined: §6.5's initial expansion
@@ -291,6 +305,7 @@ declare class TmReportHost {
   readonly error: Signal<TmApiError | null>; readonly executedAt: Signal<string | null>;
   readonly stale: Signal<boolean>;                                      // a silent refresh failed (§3.4)
   readonly generation: Signal<number>; readonly signal: Signal<AbortSignal>; // for a coded component
+  readonly background: Signal<boolean>;                                 // true while the current run is a background one; a coded component passes it to TmApi.read
   setArgs(patch: TmReportArgs): void;                                   // the bar's commits; null = omitted
   run(options?: { clear?: boolean; background?: boolean }): void;      // a new generation; clear drops the held result first (§3.4)
   cancel(): void; export(): Promise<void>;                              // §9
@@ -386,9 +401,9 @@ The table lists the report's own states; any other read failure renders spec 002
 - **Waiting in `widget` mode** reads "This widget needs a value for {label}." and offers no Fill in.
 - **States** are `tm-empty-state` with `live="polite"`. A cancel over a held result is silent.
   `forbidden` and `not-found` clear the held result in every mode, so revoked data never lingers.
-- **The notice strip** is one 32 px row that overlays the output's top edge, like spec 0031 §5.3's
-  status strip, so it takes no layout space. It holds one closable info `tm-alert`: a refused drill
-  (§8.2) or "Preview is out of date" (§12.8).
+- **The notice strip** is one 32 px row that overlays the output's top edge, so it takes no layout
+  space. It holds one closable info `tm-alert`: a refused drill (§8.2) or "Preview is out of date"
+  (§12.8).
 
 ### 3.4 Refresh modes
 
@@ -406,8 +421,8 @@ The table lists the report's own states; any other read failure renders spec 002
   `Tellma-Activity: background` (spec 0024 §10.2) and stamps no activity. A presenting dashboard
   runs with `background: false`, so its runs keep the session alive (spec 0035 §11.2).
 - **The stale marker** is a 16 px warning `circle-alert` after the footer's time. Its accessible
-  name is "Couldn't refresh. Showing data from {time}.", and its tooltip holds the trace id's
-  `tm-reference`.
+  name is "Couldn't refresh. Showing data from {time}.", and its tooltip is plain text naming the
+  trace id, "Reference {traceId}" (spec 0023's tooltip rule).
 
 ### 3.5 From result to renderer
 
@@ -417,7 +432,10 @@ The table lists the report's own states; any other read failure renders spec 002
 - **A coded `component`** replaces the renderers of §5–§7.
 - **Column labels** are the first that exists: the active slot's `label…`, then `labelKey`, then
   the slash label of `path` from `result.root` (spec 0029 §11.4), then `expression`. A language
-  switch re-labels with no run.
+  switch re-labels with no run, unless the result is `localized` (below).
+- **A localized result.** When `result.localized` is true (spec 0033 §9.1), an expression of the
+  report read a localized field, such as `Name`, so its groups or values depend on the reader's
+  language. A language switch then runs the report again, as reloading.
 - **Values** format through `tmReportFormat(column, row)`:
   - navigations through `TmDisplayNames.of(entity, row)`, over the column's ordinals (spec 0033
     §9.2);
@@ -469,9 +487,10 @@ asTable, modifiedAt }` as page state when it is destroyed (spec 0025 §10). `wid
 
 - **Keys.** The report page saves under `tmPageStateKey('/{t}/reports/{id}/run')`, apart from the
   details host's own snapshot (spec 0031 §13). The coded page saves under its path.
-- **Return.** Coming back renders the saved result as held, with no request. A changed
-  `modifiedAt` discards the state. State that is older than 5 minutes or marked stale (`isStale`,
-  spec 0025 §10) renders and also runs, as reloading.
+- **Return.** Coming back renders the saved result as held, with its saved expansion and no request.
+  A changed `modifiedAt` discards the state. State that is older than 5 minutes or marked stale
+  (`isStale`, spec 0025 §10) renders the same way and then runs, as reloading; the expansion carries
+  to the new result by member identity (§6.5).
 
 ## 4. Parameters and the parameter bar
 
@@ -488,13 +507,17 @@ declare class TmReportParameterField {
   readonly parameter: InputSignal<TmReportParameter>;
   readonly value: InputSignal<TmJson | undefined>;        // undefined: not supplied
   readonly effective: InputSignal<TmJson | undefined>;    // the run's echoed value, shown when nothing is supplied
+  readonly size: InputSignal<TmControlSize | undefined>; readonly placeholder: InputSignal<string>;
+  readonly labelInside: InputSignal<boolean>;             // the label inside the field (§4.2's assistant mode)
+  readonly error: InputSignal<string>;                    // shown in the field's error popover, such as an invalid argument
   readonly committed: OutputEmitterRef<TmJson | null>;    // a pick, Enter or blur; null: cleared (omitted)
 }
 interface TmReportParameter {                             // primary, types only (spec 0033 §4.1); a coded one comes from metadata
-  readonly key: string; readonly label?: string; readonly label2?: string; readonly label3?: string; readonly labelKey?: string; // labels per slot
+  readonly key: string; readonly label1?: string; readonly label2?: string; readonly label3?: string; readonly labelKey?: string; // labels per slot
   readonly required?: boolean; readonly default?: string; // default: a stored or inline document's Queryex
   readonly hasDefault?: boolean;                          // codedReports entries only: the C# method applies a default; absent: default != null
-  readonly type: TmReportParameterType; readonly entity?: string; readonly integer?: true; // integer: a coded int or long member (codedReports only)
+  readonly type?: TmReportParameterType;                  // absent: a stored document leaves it to inference; the field is a text input and sends a string
+  readonly entity?: string; readonly integer?: true;      // integer: a coded int or long member (codedReports only)
   readonly display?: TmReportDisplay; readonly format?: TmReportFormat; // the control and its text (spec 0033 §4.6)
 }
 ```
@@ -724,8 +747,12 @@ interface TmPivotCell { readonly row: number; readonly column: number; readonly 
   columns share any slack; when they cannot, each is `max(112 px, fit)` and the pivot scrolls
   sideways.
 - **When widths are set.** Fit is computed in the frame where the first result replaces the
-  skeleton, so nothing moves after paint. A later result only widens a measure, at its swap. A
-  width the user set is never changed.
+  skeleton, so nothing moves after paint. After that:
+  - A later result only widens a measure, at its swap. A width the user set is never changed.
+  - Each measure *holds* one width, drawn in every column group. A result with more or fewer groups
+    keeps the held widths, so the pivot scrolls sideways when the groups no longer fit.
+  - A result with another number of measures plans the widths again.
+  - Expanding or collapsing a column shares the slack again, with any held widths as minimums.
 - **Resizing.** Every column resizes by pointer: the row header (120–600 px), each attribute
   (64–400 px) and each measure (64–600 px, applied to all of that measure's columns, so it survives
   a parameter change). Double-clicking a handle fits the column. A resize of a sticky column stops
@@ -734,8 +761,8 @@ interface TmPivotCell { readonly row: number; readonly column: number; readonly 
   cell's tooltip, its accessible text and what Mod+C copies.
 - **Sticky.** Headers always stick to the top. The sticky block is the largest prefix of [row
   header, attribute 1, attribute 2, …] whose default widths fit in 40% of W, decided on default
-  widths at every observed resize, so a drag never toggles it. Below a 300 px host nothing sticks
-  and the row header is 120 px. With two attributes:
+  widths at every observed resize, so a drag never toggles it. From 300 px the row header always
+  sticks. Below a 300 px host nothing sticks and the row header is 120 px. With two attributes:
 
   | W | Sticky |
   |---|---|
@@ -757,8 +784,8 @@ interface TmPivotCell { readonly row: number; readonly column: number; readonly 
 | `leaf` | every other member, deeper parents included | card fill, weight 400, `--text-body` |
 | `phantom` | a phantom member | `leaf` in `--text-secondary`, its label italic with "(direct)" |
 
-- **Intersections.** A data cell takes the stronger of its row's and its column's style. Strength
-  follows the table's order: `total` is strongest, then `subtotal-1`, `subtotal-2` and `leaf`.
+- **Intersections.** A data cell takes the stronger of its row's and its column's style. `total` is
+  strongest, then `subtotal-1`, `subtotal-2`, `phantom` and `leaf`.
 - **Numbers** are tabular, in a `dir="ltr"` isolate. A cell without facts is empty, never "0".
 - **Hover and focus.** A hovered or focused value cell shows the hover fill, `--color-primary` text,
   an underline and an accent ring.
@@ -803,6 +830,11 @@ interface TmPivotCell { readonly row: number; readonly column: number; readonly 
   shown. The renderer never computes one.
 - **Initial expansion.** Members with children start expanded when their dimension's `expand` is
   true (`ReportColumn.Expand`, default true). Page state keeps the sets and the widths (§3.7).
+- **Expansion across runs:**
+  - *The same arguments* (Refresh, or §3.7's stale return). The expansion carries over by each
+    member's identity, its path of keys, never by row position or the run's member ids. A member
+    that disappeared is dropped, and a new one opens as the initial expansion would open it.
+  - *Other arguments.* The pivot returns to the initial expansion.
 
 ### 6.6 Member order
 
@@ -829,7 +861,7 @@ type TmChartType = 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut' | 'ca
 interface TmChartSpec {                                    // JSON; rows index the member lists; labels are text, never markup
   readonly type: TmChartType;
   readonly title: string;                                  // the accessible name; hosts draw visible titles
-  readonly dimensions: readonly { readonly label: string; readonly members: readonly { readonly label: string; readonly parts?: readonly string[] }[] }[]; // 0–2, display order; parts: a display name's parts, joined they equal label (§7.4)
+  readonly dimensions: readonly { readonly label: string; readonly members: readonly { readonly label: string; readonly parts?: readonly string[] }[] }[]; // 0–2, display order; parts: a display name's parts; parts.join(' - ') equals label (§7.4)
   readonly measure: { readonly label: string; readonly format?: { readonly minDecimals?: number; readonly maxDecimals?: number; readonly grouping?: boolean; readonly percent?: boolean } };
   readonly rows: readonly (readonly [d0: number | null, d1: number | null, value: number | null])[]; // one per point; d0, d1 index the members
   readonly options?: TmChartOptions;
@@ -839,7 +871,7 @@ interface TmChartOptions {                                 // the members of spe
   readonly legend?: 'auto' | 'none' | 'top' | 'bottom' | 'start' | 'end'; // logical sides (§7.5)
   readonly markers?: boolean; readonly labels?: boolean;
   readonly palette?: 'categorical' | 'sequential' | 'diverging'; // §7.7
-  readonly min?: number; readonly max?: number;            // fix the value axis
+  readonly min?: number; readonly max?: number;            // fix the value axis; a normalized stack ignores both, and thresholds
   readonly thresholds?: readonly { readonly value: number; readonly tone: 'positive' | 'warning' | 'negative' }[];
 }
 @Component({ selector: 'tm-chart' })
@@ -848,6 +880,7 @@ declare class TmChart {
   readonly asTable: ModelSignal<boolean>;                  // the table view (§7.8)
   readonly gridId: InputSignal<string | undefined>;        // the table view's grid id; absent: a per-instance id, so widths are not remembered
   readonly activatable: InputSignal<boolean>;              // default true: points and table rows drill
+  readonly fallback: Signal<boolean>;                      // read-only: the table stands in, since the plot cannot be drawn (§7.2)
   readonly pointActivate: OutputEmitterRef<{ readonly members: readonly [number | null, number | null]; readonly newTab: boolean }>;
 }
 declare const TM_CHART_SPEC_SCHEMA: TmJsonSchema;
@@ -870,13 +903,17 @@ declare function tmValidateChartSpec(spec: unknown): readonly { readonly pointer
 |---|---|---|---|
 | `column`, `bar` | 1–2 | vertical, horizontal bars over the categories | the second dimension makes series; `stack`; ECharts' `large` mode past 2,000 points |
 | `line`, `area` | 1–2 | lines, filled lines; `markers` | `sampling: 'lttb'` past 2,000 points; `stack` on `area` |
-| `pie`, `doughnut` | 1 | a disc, a ring (inner radius 55 %), clockwise from 12 o'clock | `labels` shows the member and its share |
+| `pie`, `doughnut` | 1 | a disc, a ring (inner radius 55 %), clockwise from 12 o'clock | `labels` shows the member and its share; a slice of zero or less is not drawn, and the table lists it |
 | `card` | 0 | the value at 28 px, weight 600, over the measure label; no engine | a threshold the value reaches shows as a `tm-badge` with its value |
 
 - **One measure, one value axis.** Thresholds draw on it as dashed mark lines in their tone,
   labelled with their value. Empty rows render the host's no-data state, never empty axes.
-- **Normalized stacks** plot each value as its share of its category's plotted values. This is
-  layout only: no computed total is shown. The tooltip gives both the share and the value.
+- **Normalized stacks** plot each value as its share of the sum of its category's absolute values.
+  This is layout only: no computed total is shown. The tooltip gives both the share and the value.
+  The axis is fixed, so `min`, `max` and `thresholds` are valid but ignored.
+- **When the plot cannot be drawn,** the table view stands in and `fallback()` is true: an unknown
+  type, no point that can be placed, or an engine that failed to load or draw. The host's Show as
+  chart is then disabled.
 
 ### 7.3 The engine
 
@@ -902,10 +939,14 @@ declare function tmValidateChartSpec(spec: unknown): readonly { readonly pointer
   option: category axis labels, series and legend names, data and pie labels, mark-line labels and
   tooltip lines.
   - It strips every incoming control (`tmStripBidiControls`), then wraps each run whose direction
-    differs from the base as base mark, run mark, text, run mark, base mark. The marks are LRM and
-    RLM (U+200E, U+200F) only, which every engine honours; WebKit ignores isolates in canvas, and
+    differs from the base as base mark, run mark, text, run mark, base mark. These marks are LRM and
+    RLM (U+200E, U+200F), which every engine honours; WebKit ignores isolates in canvas, and
     embeddings and overrides are never used. A run's direction is its first strong character, and
     LTR for a number.
+  - It then closes each word of a script whose letters have the bidi class AL, such as Arabic, with
+    an ALM (U+061C). WebKit's `drawBidiText` otherwise draws a word that ends in a joined final
+    letter, and the text after it, off the line. The ALM changes no order and joins letters as
+    before, so the other engines draw the string the same.
   - The runs are a member's `parts`, else its label; a formatted number; and a measure or
     dimension label. A tooltip line is one token, so zrender never splits a line across draws.
   - The marks never reach `TmChartSpec`, which `tmValidateChartSpec` refuses with any control
@@ -924,8 +965,11 @@ declare function tmValidateChartSpec(spec: unknown): readonly { readonly pointer
   per category; `pie` and `doughnut` show it per item.
 - **Legend.** ECharts' own, at the logical side that `legend` names, with decal swatches. `auto`
   puts it at the bottom for two or more series and shows none for one.
-- **Trusted Types.** The canvas renderer and the rich-text tooltip assign no `innerHTML`, so the
-  production CSP holds with no policy. ECharts' generated aria label is off; §7.8 names the chart.
+- **Trusted Types.** The production CSP holds with no policy. The rich-text tooltip assigns no
+  `innerHTML`. The canvas renderer assigns only `innerHTML = ''`, when it starts and when it is
+  disposed; the engine gives the chart's root its own `innerHTML` accessor, which turns `''` into
+  `replaceChildren()` and passes any other value to the native setter, which Trusted Types refuses.
+  ECharts' generated aria label is off; §7.8 names the chart.
 
 ### 7.6 RTL
 
@@ -948,6 +992,12 @@ the `pivot` group, which holds §6.3's fills. Its series and its ramp read the s
 | `sequential1`–`sequential7` | `sequential.1` … `sequential.7`, step 1 the faintest |
 | `divergingNegative`, `divergingPositive` | `series2`, `series1` |
 | `grid`, `axis`, `label` | `--divider`, `--text-secondary`, `--text-body` |
+| `positive`, `warning`, `negative` | the success, warning and error status colours, for thresholds |
+| `surface` | `surface.card`, the ground between slices and behind labels drawn over marks |
+| `tooltipBg`, `tooltipBorder` | `surface.card`, `border.default` |
+| `decal` | `surface.card` at 60 %, over the series colour |
+| `fontSize`, `height` | 12 px; 280 px, where the host sets no block size |
+| `cardValueSize`, `cardValueWeight`, `cardLabelSize`, `cardPadding`, `cardGap` | 28 px, semibold, 12 px, 12 px, 4 px |
 
 - **Re-branding.** A distribution re-brands the series and the ramp in the `categorical` and
   `sequential` groups. It re-brands the rest of the `chart` and `pivot` groups in
@@ -957,20 +1007,25 @@ the `pivot` group, which holds §6.3's fills. Its series and its ramp read the s
   normal-vision ΔE ≥ 15, contrast ≥ 3:1.
 - **Palettes.** `categorical` (the default) gives series their slots in member order, so a colour
   follows its member; past eight series, slots repeat with a new decal per cycle. `sequential`
-  spreads the ramp over the series. `diverging` colours one series' marks by sign.
+  spreads the ramp over the series, using only the steps that meet 3:1 against the chart's surface,
+  or all seven when fewer than two do. `diverging` colours one series' marks by sign; it applies to
+  a single series that is not a pie, and otherwise the chart falls back to `categorical`.
 - **Decals** (ECharts `aria.decal`) apply whenever colour alone separates series: two or more series
   in `column`, `bar` or `area`, and every `pie` or `doughnut`. They always apply under
-  `forced-colors` or `prefers-contrast: more`. Lines differ by marker shape. Status tones mark
-  thresholds only.
+  `forced-colors` or `prefers-contrast: more`. Status tones mark thresholds only.
+- **Line markers.** Lines differ by marker shape. The shapes always show with two or more line
+  series, under `forced-colors` or `prefers-contrast: more`, and with the `diverging` palette;
+  `markers` decides only for a single `categorical` line.
 
 ### 7.8 Accessibility
 
 - **The table view is the keyboard path.** `asTable` swaps the plot for a readonly `tm-grid` in the
   same box, with one row per point: its members and formatted measure. Activating a row drills
   (Enter; with Mod, a new tab). The toggle sits in the toolbar (§10.2) and the card menu (§3.6).
-- **The plot** is a `figure` holding a canvas with `role="img"`, out of the tab order. Its name is
-  "{title}, {type} chart". Its description is "{n} points, from {min} to {max}. Use Show as table
-  to read every value." Pointer users hover for the tooltip and click a point to drill.
+- **The plot** is a `figure` with `dir="ltr"` (§7.6). It holds a `div` with `role="img"`, which
+  holds the canvas and is out of the tab order. The `div`'s name is "{title}, {type} chart". Its
+  description is "{n} points, from {min} to {max}. Use Show as table to read every value." Pointer
+  users hover for the tooltip and click a point to drill.
 - **Contrast.** Marks meet 3:1 (WCAG 1.4.11). Text uses text tokens, never series colours.
 
 ### 7.9 The Chart renderer
@@ -984,7 +1039,7 @@ the `pivot` group, which holds §6.3's fills. Its series and its ramp read the s
 - **Drill.** `pointActivate` and an activated table row drill through their members and the
   measure's condition (§8.1); a `card` drills on click with the measure's condition only.
 - **A chart type the facade does not draw** (only a coded report can return one) renders as the
-  table, with Show as chart disabled.
+  table, with Show as chart disabled (`fallback()`, §7.2).
 
 ## 8. Drill-through
 
@@ -1039,6 +1094,9 @@ interface TmReportDrillEvent {
   - in `page` mode, the report's canonical URL with its `p.*`, and the report's title;
   - in `card` and `widget` mode, the embedding page's: `Router.url` and the title of its routed
     page context (spec 0026 §9.2), such as the dashboard or the customer.
+- **Later entries of the list keep `tmDrill`** (`from`, `fromUrl`, `fromTitle`, `chips`), so the
+  crumb and the chips survive a reload after paging. An entry pushed within the list, such as a page
+  change, also has `back: false`; an entry that replaces it keeps that marker.
 - **Too long.** The host refuses a filter longer than `limits.maxFilterLength` (spec 0029 §2.2), the
   pipeline's input limit that the list's `query` would refuse. Instead, the notice strip (§3.3)
   says "This selection is too detailed to open as a list. Narrow the report first."
@@ -1060,14 +1118,16 @@ adds.
 - **Row 2's actions.** "Open in {plural}" shows for a top-level root with a search page and links to
   `TmUrls.search(entity, { filter, cols })`. Export follows spec 0030 §13.2 and shows when
   `allows(entity, 'export')`. A child root has it when its owner stack exports (spec 0033 §10).
-- **Child roots.** The select is spec 0030 §5.1's, plus the owner's key (`Invoice.Id`), and for a
-  grandchild also the top-level owner's. A top-level row opens its details. A child row opens its
-  owner with `?child={collection}:{id}` (spec 0031 §14). A grandchild row opens its top-level owner
-  on the intermediate child.
-- **Back.** The crumb calls `history.back()` when the previous entry is the source page, that is
-  when `history.state.tmDrill` is set and the tab can go back. The page then restores from its page
-  state (§3.7, spec 0035 §11.4) with its arguments, active row and focused cell. Otherwise the
-  crumb navigates to `fromUrl`. Pins and recents follow spec 0030 §17; a pin keeps the `#d=`
+- **Child roots.** The select is spec 0030 §5.1's, plus the foreign key to the owner (`InvoiceId`,
+  never the navigation `Invoice.Id`), and for a grandchild also the one to the top-level owner
+  (`Line.InvoiceId`). A top-level row opens its details. A child row opens its owner with
+  `?child={collection}:{id}` (spec 0031 §14). A grandchild row opens its top-level owner on the
+  intermediate child.
+- **Back.** The crumb calls `history.back()` only when the entry just before is the source page,
+  that is when the entry's `tmDrill` is set without `back: false` and the tab can go back. The page
+  then restores from its page state (§3.7, spec 0035 §11.4) with its arguments, active row and
+  focused cell. Otherwise the crumb navigates to `fromUrl`. The browser's own Back is unchanged and
+  steps through the list's pages. Pins and recents follow spec 0030 §17; a pin keeps the `#d=`
   payload (spec 0027 §8.2).
 
 ### 8.4 Chips and the crumb
@@ -1108,14 +1168,14 @@ flat, a pivot fully expanded, and a chart as its data; image columns are left ou
    marks the route long (spec 0024 §3.4).
 2. A sticky "Exporting…" toast shows progress and Cancel (spec 0028 §8.1); leaving also aborts. The
    file saves through an object URL and an `<a download>`, under the server's file name.
-3. For a capped count, or on `413 limit-exceeded` whose `limit` is `Excel.Export.RowLimitExceeded`
-   (the fallback), the host makes one `TmApi.write('reports/export/start', body)` call, then shows
-   "Started in the background." with Track (spec 0028 §8.1). A coded report takes this step only
-   when its `export` is `Platform`. A pivot or a chart never takes this step: it always fits
-   `export` (spec 0033 §12.1).
-4. Any other failure goes to `TmErrorPresenter.present(e, { kind: 'action' })`: `413
-   limit-exceeded` whose `limit` is `Report.ExportTooWide`, and a coded `Custom` export's `413`,
-   which names no `export/start` (spec 0033 §12.1).
+3. For a capped count, or on a `413 Excel.Export.RowLimitExceeded` whose `arguments.remedy` is
+   `export/start` (the fallback, spec 0019 §4.2), the host makes one
+   `TmApi.write('reports/export/start', body)` call, then shows "Started in the background." with
+   Track (spec 0028 §8.1). A coded report takes this step only when its `export` is `Platform`. A
+   pivot or a chart never takes this step: it always fits `export` (spec 0033 §12.1).
+4. Any other failure goes to `TmErrorPresenter.present(e, { kind: 'action' })`. That includes every
+   other `413`: one whose `limit` is `Report.ExportTooWide`, and one that names no remedy, such as a
+   coded `Custom` export's (spec 0033 §12.1).
 
 Every mode but `widget` offers Export; there, spec 0035's tile calls `export()`. A coded report
 offers it unless its `export` is `None`, and the studio offers it for its inline report. The
@@ -1195,21 +1255,21 @@ entity declares as the details host reads them (spec 0031 §3.3) plus `shares`, 
 `action:share` is not refused, `{segment}/audience { id }` (spec 0033 §5.2, §6.1).
 
 - **Sharing tab:**
-  - *People* (when `action:share` is not refused): the owner, marked "Owner"; one row per user
-    grant of the `shares` extra, with avatar, name, a Can view or Can edit select and a button
-    named "Remove {name}"; and Add people (`tm-entity-multi-field entity="core.User"`), which
-    offers active individual members only, as §10.3's field does. A grantee who was deactivated is
-    marked "Inactive".
+  - *People* (when `action:share` is not refused): the owner, marked "Owner"; one row per user grant
+    of the `shares` extra, with avatar, name, a Can view or Can edit select and a button named
+    "Remove {name}"; and Add people (`tm-entity-multi-field entity="core.User"`), which offers
+    active individual members only, as §10.3's field does, each with the email that tells people of
+    the same name apart (spec 0032 §3). A grantee who was deactivated is marked "Inactive".
   - *Roles* (when `action:publish` is not refused): one row per role grant; Add roles; and the
     switch "Everyone in {tenant}", which reflects the Everyone grant, the share row that names
     neither a user nor a role, and sets `everyone` (view only).
   - *Warnings* come from each grant's `cannotRead` counts, one per data securable of the audience
-    query, and never block. A report has one, its root. For example: "Omar can't read Sales invoice
-    lines and will see an empty report." or "2 of 9 members of Sales can't read Sales invoice
-    lines." A dashboard has one per securable in spec 0035 §7.1's order, and each warning names the
-    tiles behind its index in that section's texts, from that read's `view` extra and the
-    `codedReports` metadata. When the server lists members, a warning carries a "Show who" link
-    to the next tab with the filter chip on.
+    query, which the answer's `data` names (spec 0033 §6.1), and never block. A report has one, its
+    root. For example: "Omar can't read Sales invoice lines and will see an empty report." or "2 of
+    9 members of Sales can't read Sales invoice lines." A dashboard has one per securable in spec
+    0035 §7.1's order, and each warning names the tiles behind its index in that section's texts,
+    from that read's `view` extra and the `codedReports` metadata. When the server lists members, a
+    warning carries a "Show who" link to the next tab with the filter chip on.
   - *Avatars*, here and in the next tab, pass the record key `core.User:{id}` as `colorKey` (spec
     0023 §4.2).
 - **"Who can see this" tab.** It shows the audience total, such as "431 people, 12 of them can't read
@@ -1224,6 +1284,10 @@ entity declares as the details host reads them (spec 0031 §3.3) plus `shares`, 
   - when any member has the badge, a filter chip "Can't read the data ({n})" above the list.
 
   A capped list says "Showing 2,000 of 2,431 people".
+- **Conditional access.** When any grant has `dependsOnViewer` (spec 0033 §6.2), the tab's total
+  counts confirmed viewers only, and says so: "12 confirmed viewers. Additional users may have
+  access depending on their individual permissions." A conditional grant's zero is never shown as an
+  established zero, in either tab.
 - **Save** applies the staged changes through `TmEntityActions.run`, then re-reads the audience:
   1. one `share { set, remove }`, when user grants changed;
   2. one `publish { set, remove, everyone }`, when roles or `everyone` changed (spec 0033 §5.4).
@@ -1249,7 +1313,7 @@ only. Everything else is the search host's: it reads `reports/query`.
 - **Columns:** Title (the kind's icon `list`, `sigma`, `grid-3x3` or `chart-column`, a link, and the
   "Standard" badge), Kind, Root (plural label), Owner (avatar and name) and Modified
   (`tm-relative-time`). The Owner avatar's `colorKey` is the record key (spec 0029 §12.2). A
-  standard report shows "—" for its owner.
+  standard report shows "–" for its owner.
 - **Built-in reports are in the launcher.** The empty states and the footer carry one static line,
   "Built-in reports are in the launcher", whose link calls `TmLauncher.show('link')` (spec 0027
   §9) with no query.
@@ -1277,7 +1341,8 @@ and `definitionJson`.
 | source | the entity source | `tmEntitySource` with its `draftKey` replaced by `TmDrafts.key(t, 'core.Report/studio', id)`, a key apart from the report page's |
 | mode | create | edit: the studio calls `injectTmDetails().edit()` whenever the host is in view mode, `ready` and `can.edit`, on entry and after each save |
 | after Save | the edit studio, through `createdUrl` with `replaceUrl` (§2.3, spec 0031 §8.3) | the studio stays, back in edit mode |
-| crumb | "Reports" | the report's title, linking to `/{t}/reports/{id}` |
+| after Cancel | the page before, as any create (spec 0031 §3.4) | the report's own page (§12.9) |
+| crumb | "Reports", linking to `/{t}/reports` | the same |
 
 - **Query parameters.** `?root=` preselects the root; without it, the Root entity select opens
   focused. `?clone=` arrives through the host's Clone (§2.3), and the studio prefixes each title
@@ -1289,14 +1354,20 @@ and `definitionJson`.
   keyed by the new id. The edit studio takes the entry once on mount, passes `preview` to its
   preview host as `held`, and starts no run. A clone lands the same way.
 - **Read-only.** When the `permissions` extra refuses `save`, as on a standard report, the host
-  stays in view mode. The panel is inert, and the notice "You can view this report. Save a copy to
-  change it." shows. The host's Clone, which is the report's Save as (§2.3), makes the copy.
+  stays in view mode and the panel is read-only, not inert:
+  - Its dimensions, expressions, filters, parameters and settings are exposed to assistive
+    technology and reachable by keyboard, and their text can be selected and copied.
+  - No gesture edits the definition. Controls are read-only or disabled, and add, remove, reorder,
+    drag and "Add to" are hidden or disabled.
+  - The notice "You can view this report. Save a copy to change it." shows in the top row. "Save a
+    copy" is a link to the create hatch with `?clone={id}`, the report's Save as (§2.3); the host's
+    Clone action is not offered here.
 
 ### 12.2 Layout
 
 | Region | Content |
 |---|---|
-| top row | below `md`, a Definition / Preview `tm-segmented`; the problems badge (§12.7) |
+| top row | below `md`, a Definition / Preview `tm-segmented`; from `md` up the row is absent. At every width it holds the read-only notice (§12.1) when there is one |
 | panel | a `data-theme="dark"` scope at the inline start: the fields column and the definition column |
 | splitter | `tm-splitter` (spec 0023 §7.3): 560 px by default at `xl`, 500 px below; `min` 420, `maxFraction` 0.66, `otherMin` 340; the size lasts as long as the page, and across a create's first save (§12.1) |
 | preview | `--surface-subtle`: a `page`-mode host over an unnamed `{ inline }`, titled by the Title field in the active slot, else slot 1, with its own bar, a toolbar (Refresh, the Auto-preview switch, Export) and the output |
@@ -1339,10 +1410,10 @@ and `definitionJson`.
   Tree and Attributes. A tree always shows its full depth (spec 0033 §8.6).
 - **Defaults show as placeholders.** An unset Display or Format control shows the default display
   as its placeholder, read from the preview's column (spec 0033 §9.1). Choosing a value stores it.
-- **Labels.** Display "Labels" (`enum`) offers a named enum (`format.enum`) on a `String` term, or a
-  Labels table (`format.choices`): Value and Label per slot, one row per choice. "Fill from preview"
-  adds a row for each distinct value of the held page that has none, and stops at 100 choices with
-  a notice (spec 0033 §3.4 rule 11).
+- **Labels.** Display "Labels" (`enum`) offers the named enum (`format.enum`) of the term's own
+  property, so an expression term never offers one, or a Labels table (`format.choices`): Value and
+  Label per slot, one row per choice. "Fill from preview" adds a row for each distinct value of the
+  held page that has none, and stops at 100 choices with a notice (spec 0033 §3.4 rule 11).
 - **Order by** items are `{ term }` or `{ expr }`, Ascending or Descending. **Top** is a
   `tmNumber`, hinted with spec 0033 §3.4 rule 8's range.
 
@@ -1356,7 +1427,8 @@ and `definitionJson`.
   - `@Key`, mono, weight 600;
   - a type tag, or a warning-toned `tm-select` when inference is unconstrained or conflicting;
   - Required (`tm-switch`), Label per slot, and Default (`tm-expression-editor clause="constant"`);
-  - Display and Format, with spec 0033 §4.6's options for the type;
+  - Display and Format, with spec 0033 §4.6's options for the type; an enum display names a stored
+    enum only, and a card edits no choices table;
   - "Compared with Customer" when the compared entity is known, else an Entity select (spec 0033
     §4.2 step 5).
 - **Pre-filled displays.** The server infers none (spec 0033 §4.6), so the card proposes them as
@@ -1393,6 +1465,11 @@ only the active type's block (spec 0033 §3.4 rule 2).
 
 ### 12.7 Validation feedback
 
+**The checks** are a chunk of their own: the validation, the problems badge, live inference and
+auto-preview. It loads at the first idle moment after the studio opens, or as soon as editing
+begins, whichever comes first. Preview and Share show with the record and do not wait for it.
+Viewing a report loads no studio code.
+
 1. **On every keystroke,** the studio runs the lexer (spec 0029 §8.1) and the structural rules
    mirrored from spec 0033: §3.4's rule 3 counts and rules 7–10, and §4.5's keys and limit of 20
    parameters.
@@ -1413,9 +1490,9 @@ only the active type's block (spec 0033 §3.4 rule 2).
    `start` and `length` to the span; `/parameters/1/default` or `/parameters/1/format` to that
    card; an unknown pointer to General.
 
-- **The problems list.** An error `tm-badge` in the top row, such as "2 problems", opens a list
-  whose items focus their source. Sections show their counts. F8 cycles within an editor (spec 0029
-  §10.5).
+- **The problems list.** An error `tm-badge`, such as "2 problems", sits in the title row's end slot
+  at every width. It opens a list whose items focus their source. Sections show their counts. F8
+  cycles within an editor (spec 0029 §10.5).
 - **Save always sends.** The server is the validator, and its `422` lands in the same list.
 
 ### 12.8 The preview
@@ -1431,7 +1508,7 @@ only the active type's block (spec 0033 §3.4 rule 2).
 ```ts
 // @tellma/core/reports
 interface TmReportOverlay {
-  readonly terms: readonly Partial<Pick<TmReportDimension, 'label' | 'label2' | 'label3' | 'labelKey' | 'display' | 'format' | 'expand'>>[]; // one entry per term, in document order
+  readonly terms: readonly Partial<Pick<TmReportDimension, 'label1' | 'label2' | 'label3' | 'labelKey' | 'display' | 'format' | 'expand'>>[]; // one entry per term, in document order
   readonly chart?: { readonly type: TmChartType; readonly options?: TmChartOptions };
 }
 ```
@@ -1441,14 +1518,22 @@ interface TmReportOverlay {
 Both modes save through the details host (spec 0031 §8), so `reports/save` has one caller.
 
 - **Save and Cancel** are the host's `details.save` and `details.cancel`. Cancel on the edit page
-  discards the changes, and the studio re-enters edit mode on the saved report.
+  discards the changes and returns to the report's own page: it goes Back when the studio was opened
+  from that page, and otherwise replaces the entry, as editing from other details pages does. The
+  crumb goes to the reports list instead.
+- **Preview** (`studio.preview`) sits beside Save and Cancel. In create mode the title row holds it
+  disabled from the first frame (§2.3's `createActions`), until the studio's own Preview takes its
+  place.
 - **"Report saved."** A create's save lands on the edit studio (§12.1), which announces "Report
-  saved." politely once it has taken the handoff (spec 0028 §8.1).
+  saved." politely, once, when it has taken the handoff (spec 0028 §8.1). It replaces the details
+  host's "Saved" there; every later save announces the host's "Saved".
 - **Errors.** The studio registers its fields with `registerField` (spec 0031 §4.1): General's
   controls by column, and `DefinitionJson`. It maps `DefinitionJson`'s `422` errors by their
   `pointer` argument into §12.7's list. `409`, `404` and other failures are the host's (spec 0031
   §8.6, §9).
-- **Share** (edit page only) opens §10.4's dialog through
+- **Share** (edit page only) is held from the first frame and never removed: disabled until the
+  record and the model load, then enabled, or disabled with its reason when the user may not share.
+  So nothing shifts for any user. It opens §10.4's dialog through
   `TmEntityActions.dialog('core.Report', 'share', [id])`. Shares never stamp the report and a save
   never writes them (spec 0033 §5.4), so sharing while editing meets no concurrency check.
 
@@ -1469,8 +1554,8 @@ dashboard.
   `studio` the same way in both modes, with `report: null` in create mode. The coded page registers
   `report`.
 - **Actions.** The report pages register §10.2's `report.*`. The studio registers `studio.preview`
-  in both modes and `studio.share` on the edit page, both `primary`. Save and Cancel stay the
-  host's (§12.9).
+  in both modes and `studio.share` on the edit page, both `primary` and both held from the first
+  frame (§12.9). Save and Cancel stay the host's (§12.9).
 - **Only visible controls are actions.** Setting arguments or proposing a document needs actions
   with parameters, which the assistant spec adds without changing these contexts.
 
@@ -1481,13 +1566,15 @@ Every suite runs on PR.
 - **`tm-pivot` unit** (vitest browser mode): compact layout, spans, subtotal and total columns, the
   styles and their intersections, flattening, both windows, §6.4's keys, ARIA, the phantom suffix,
   and `text` only for rendered cells; a measure's default width from `widest`, widened only by a
-  later result and never over a user's width; a resize applied to every column of its measure, and
-  double-click fit; a cut value's full text in the tooltip, the accessible name and the clipboard;
-  an `activatable` refusal without hover, with its tooltip and announcement.
+  later result, held when the column groups change and never over a user's width; a resize applied
+  to every column of its measure, and double-click fit; a cut value's full text in the tooltip, the
+  accessible name and the clipboard; an `activatable` refusal without hover, with its tooltip and
+  announcement.
 - **`tm-chart` unit:** spec validation, `bidi-control` included; the adapter's input per type and
-  option, engine-free; palette slots, decals and normalized shares; `canvasText`'s marks, only LRM
-  and RLM, per run and `parts`; the four guards of §7.4; Arabic-Indic ticks; the table view, its
-  `gridId` and its row activation; no HTML tooltip or legend configured.
+  option, engine-free; palette slots, the ramp's 3:1 steps, decals, marker shapes and normalized
+  shares; `canvasText`'s marks, LRM and RLM per run and `parts` and an ALM closing each Arabic word;
+  the four guards of §7.4; the `innerHTML` accessor under Trusted Types; Arabic-Indic ticks; the
+  table view, its `gridId` and its row activation; `fallback`; no HTML tooltip or legend configured.
 - **Host harness** (fake `TmApi`, fake clock):
   - `get` and `run` together with and without `p.*`, the link's text sent raw, `422
     Report.ArgumentInvalid` marking its field, and the URL rewritten from the echo; `422` →
@@ -1497,7 +1584,9 @@ Every suite runs on PR.
   - one run per commit, the superseded ones aborted;
   - `take` 200 for a list and 1,000 for a summary, and no `long` option on runs and exports;
   - `priority: 'low'` on every `widget`-mode run and never on its export; `run({ background:
-    false })` sending no `Tellma-Activity`; `drillable` false drilling nothing;
+    false })` sending no `Tellma-Activity`; `background` reaching a patch's `run` and a coded
+    component; `drillable` false drilling nothing;
+  - a language switch re-labelling with no run, and running again when the result is `localized`;
   - the reloading bar from the commit's frame, held across a superseding run and at least 250 ms
     on screen;
   - §3.4's table, `held`, `stale` and the `forbidden` clear;
@@ -1507,8 +1596,10 @@ Every suite runs on PR.
   - a named inline report's `422` at `inline.document` as needs fixing without Edit, a bound `null`
     in `card` mode in create mode as "Available after saving" with no run, and on a saved record
     running as an omission;
-  - page-state restore, widths included, the `modifiedAt` discard, and the run after 5 minutes or
-    on an `isStale` entry;
+  - page-state restore, widths and expansion included, the `modifiedAt` discard, and the run after 5
+    minutes or on an `isStale` entry;
+  - a pivot's expansion carried across a run with the same arguments by member identity, a member
+    gone and a member new included, and reset by other arguments;
   - `card` and `widget` write no URL or preference; `widget` sends no `get`; a drill from either
     carries the embedding page's URL and title as `fromUrl` and `fromTitle`;
   - a stored report's Refresh: `report.refresh` registered and `details.refresh` not, one click
@@ -1516,8 +1607,9 @@ Every suite runs on PR.
   - two hosts of one report with different `stateScope`s: no dev-mode error, and each keeps its own
     scroll; two chart tables at once;
   - export: a capped count straight to `reports/export/start`, a known count and a pivot
-    synchronous, the 413 fallback, no Export in the too-much-data state, a coded `Custom` export's
-    413 presented, and no Export for `None`; deletes, saves and shares announced, not toasted.
+    synchronous, the fallback on a 413 that names its remedy, a 413 without one presented (a coded
+    `Custom` export's among them), no Export in the too-much-data state, and no Export for `None`;
+    deletes, saves and shares announced, not toasted.
 - **Renderers:**
   - a coded `{ key }` list sending no paging members and showing its count with no pager;
   - a summary's totals row on a single page, the `totalsOmitted` footer and no notice strip for it
@@ -1542,28 +1634,33 @@ Every suite runs on PR.
   placeholders, the default title included; the disabled totals switch; parameter displays
   pre-filled; "Fill from preview" and its 100 cap; §12.6's kept blocks; §12.7's span and pointer
   mapping, with pivot measures and a totalled summary's measures sent as `measures` and QX4010
-  mapped to its term; overlay edits send nothing; create and edit through the host; a create
-  landing on the edit studio with no `get` and no `run`, its splitter, rails and terms kept; a
-  save's `422` mapped by `pointer`; edit mode re-entered after Save and Cancel; restore under the
-  studio key.
+  mapped to its term; overlay edits send nothing; create and edit through the host; a create landing
+  on the edit studio with no `get` and no `run`, its splitter, rails and terms kept, and announced
+  once; a save's `422` mapped by `pointer`; edit mode re-entered after Save; Cancel going Back to
+  the report's page, or replacing the entry; Preview and Share held from the first frame; the checks
+  chunk at idle and on the first edit; a read-only panel that takes focus and copies but edits
+  nothing; restore under the studio key.
 - **Share harness:** the `shares` extra read with `permissions`; staged sharing as at most one
   `share` and one `publish`, each only when its grants changed, and a Publish-only caller saving
   roles with no `share`; Add people offering active individual members only; the Everyone switch
   from its row; a failing second call; warnings from `cannotRead`, "Show who", the badge and its
-  chip; "Inactive" and "Service account"; a capped audience; members hidden from a caller without
-  role read.
+  chip; "Inactive" and "Service account"; a capped audience; the confirmed-viewers total when a
+  grant has `dependsOnViewer`; members hidden from a caller without role read.
+- **Drill list:** the crumb and chips after paging and a reload; the crumb going Back only from the
+  first entry, else to `fromUrl`.
 - **Reports page:** the tabs' filter and named filter; no coded report on any tab; no Share or
   Publish in the bulk menu; the launcher line.
 - **Conformance and tokens:** the wire mirrors against spec 0033's JSON Schema; the
   `TM_CHART_SPEC_SCHEMA` golden; §7.7's checks over the `categorical` marks in both schemes.
 - **E2e on Acme** (Chromium; Firefox and WebKit `@cross-engine`): §15's Acme journeys; warm launch
   with requests held; every page under the production CSP, with a `securitypolicyviolation`
-  listener; RTL at 390, 768, 992 and 1440 px; the geometry specs; `pivot-sticky.spec` at host
-  widths 280, 375, 768, 1024 and 1280 px with zero, one and two attributes, in both directions,
-  asserting the sticky set and no shift across thresholds; `chart-bidi.spec` on all three engines,
-  a mixed label drawn by the facade equal in pixels to its runs drawn apart, in both page
-  directions, a negative data label in `ar`, and no character of spec 0024 §7.9's set in the chart
-  host's text, `aria-label`, `title` or the clipboard.
+  listener; RTL at 390, 768, 992 and 1440 px on four surfaces: a stored pivot's page, a coded
+  report's page, the reports page and the studio; the geometry specs; `pivot-sticky.spec` in windows
+  from 280 to 1440 px wide with zero, one and two attributes, in both directions, asserting §6.2's
+  sticky set for the pivot's own host width, not the window's, and no shift across thresholds;
+  `chart-bidi.spec` on all three engines, a mixed label drawn by the facade equal in pixels to its
+  runs drawn apart, in both page directions, a negative data label in `ar`, and no character of spec
+  0024 §7.9's set in the chart host's text, `aria-label`, `title` or the clipboard.
 - **Visual, axe and budgets:** `tm-chart` per type and `tm-pivot`'s styles in light, dark and RTL
   (animations off, DPR 1, pinned fonts); axe on every §3.3 state, the table view, each dialog and
   each studio section; §1's budgets and spec 0024 §12's engine line.
@@ -1584,15 +1681,15 @@ Every suite runs on PR.
 | Instant warm launch | report routes draw header and skeleton from cached chunks and descriptors; only `get` and `run` wait; the chart engine loads beside the data; the studio chunk comes from the `on-demand` group, cached after first use | spec 0024's `warm-launch.spec` on `/17/reports/42`, `/17/reports/acme-credit-exposure` and `/17/reports` with every API request held: chrome and skeleton within 1 s, no shift to the loaded page |
 | Instant feedback | a commit dims the output and starts the progress bar in the same frame; pivot toggles and the table view are local; presentation edits send nothing; a drop shows its item at once | `report-feedback.spec` (a frame probe after a commit, a toggle and a drop); `studio-overlay.spec` (no request for label and option edits) |
 | Non-blocking | one `resource()` per host; superseded and abandoned runs aborted down to SQL; Cancel after 2 s; the bar never disabled; preview runs aborted per edit; writes never aborted | `run-supersede.spec` (three commits: one applied, two aborted); spec 0033 §15's `runs` suite ("an abort reaches SQL") for the server half |
-| Stable layout | a band whose height depends only on the parameters and the width; states inside the output box; the notice strip as an overlay; a dimmed held output; a fixed card height; table widths independent of data, and pivot widths fixed before first paint and only widened at a swap; stickiness decided on default widths; stable gutters; a fixed chart frame | `report-geometry.spec` (header, band and output boxes equal across first load, reload, error, no data and a language switch); `pivot-geometry.spec` (expand, collapse, a refresh with wider values); `pivot-sticky.spec` (§14) |
-| RTL | logical properties in tables, pivot and studio; numbers physically right; expressions in `dir="ltr"` isolates; display names in `tm-display-name`; no bidi control characters in text or exports (spec 0024 §7.9), and canvas text by §7.4's one exception; the plot unmirrored and its canvas in the page's direction (§7.6) | every e2e in `ar` at four widths; `pivot-rtl.spec`; `chart-rtl.spec` (legend side and order, Arabic-Indic ticks); `chart-bidi.spec` (§14) |
+| Stable layout | a band whose height depends only on the parameters and the width; states inside the output box; the notice strip as an overlay; a dimmed held output; a fixed card height; table widths independent of data, and pivot widths fixed before first paint and only widened at a swap; stickiness decided on default widths; stable gutters; a fixed chart frame; Preview and Share held from the first frame. One shift is excused: a title long enough to wrap row 1 at a narrow width, once the title lands | `report-geometry.spec` (header, band and output boxes equal across first load, reload, error, no data and a language switch); `pivot-geometry.spec` (expand, collapse, a refresh with wider values); `pivot-sticky.spec` (§14) |
+| RTL | logical properties in tables, pivot and studio; numbers physically right; expressions in `dir="ltr"` isolates; display names in `tm-display-name`; no bidi control characters in text or exports (spec 0024 §7.9), and canvas text by §7.4's one exception; the plot unmirrored and its canvas in the page's direction (§7.6) | §14's four surfaces in `ar` at four widths; `pivot-rtl.spec`; `chart-rtl.spec` (legend side and order, Arabic-Indic ticks); `chart-bidi.spec` (§14) |
 | WCAG AA | §6.4's keyboard model; §7.8's table view; §12.5's "Add to…"; named remove buttons; a run never moves focus, and drill-back restores the active row or cell | `report-keyboard.spec` (open, set every parameter type, drill from each kind, export, share); `studio-keyboard.spec` (build and save a pivot with "Add to…" and the reorder handle); axe as in §14 |
 
 - **Telemetry** (closed property values, spec 0026 §3.2):
 
 | Event | Kind | Properties |
 |---|---|---|
-| `tm.report.run` | timing | `kind`; `source` (`stored`, `coded`, `inline`); `mode`; `trigger` (`open`, `arguments`, `refresh`, `restore`, `silent`); `outcome` (`ok`, `empty`, `waiting`, `error`, `cancelled`) |
+| `tm.report.run` | timing | `kind`; `source` (`stored`, `coded`, `inline`); `mode`; `trigger` (`open`, `arguments`, `refresh`, `restore`, `silent`, `language`); `outcome` (`ok`, `empty`, `waiting`, `error`, `cancelled`) |
 | `tm.report.engine-loaded` | timing | `cached` |
 | `tm.report.drill` | event | `from` (`summary`, `pivot`, `chart`), `newTab`, `outcome` (`ok`, `too-long`) |
 | `tm.report.open-record` | event, sampled | `child` |
@@ -1630,7 +1727,7 @@ Every suite runs on PR.
 9. **Compact form: a row subtotal on its parent's row, a column subtotal after its children, five
    styles** — as the workbook does — (§6.2, §6.3).
 10. **`tm-chart` is a JSON spec over `echarts/core`, canvas only, lazy, seven types** — (§7).
-11. **ECharts' rich-text tooltip and legend; the table view is the keyboard path** — no `innerHTML`
+11. **ECharts' rich-text tooltip and legend; the table view is the keyboard path** — no HTML content
     and no hit-testing of our own. Rejected: per-point keys and a hidden table, both too fragile —
     (§7.5, §7.8).
 12. **The plot never mirrors in RTL; its text does** — as Excel and AG Charts do — (§7.6).
@@ -1643,8 +1740,8 @@ Every suite runs on PR.
 15. **Chips come from navigation state, or from the server's parse of a bare link's filter; the
     crumb never comes from the URL** — titles speak for the app, filters speak for the link — (§8.4).
 16. **Export: one action per renderer; a capped count in the background at once, else synchronous
-    with the 413 retry** — the search page's rule, so a large export never waits for a refusal
-    (§9).
+    with the retry on a 413 that names its remedy** — the search page's rule, so a large export
+    never waits for a refusal (§9).
 17. **The report page is a details hatch with `edit: 'page'` and the compact header; the studio is
     the details host's body in create mode and on its own edit page, where a create lands** — one
     save path, drafts and conflicts; edit mode never enters the report's URL; most visits set
@@ -1671,9 +1768,10 @@ Every suite runs on PR.
     cut by default, and a resize applies per measure, so it survives a parameter change — (§6.2).
 25. **The sticky block is a prefix that fits 40% of the host, down to 300 px** — a phone keeps its
     labels. Rejected: unsticking once the default header passes 40%, below 700 px — (§6.2).
-26. **Chart canvas text takes the page's direction by CSS and per-run LRM and RLM marks** — the one
-    place the platform inserts bidi characters, because canvas text is never copied and a
-    misordered label is a bug; WebKit ignores isolates in canvas — (§7.4, §7.6).
+26. **Chart canvas text takes the page's direction by CSS, per-run LRM and RLM marks and an ALM that
+    closes each Arabic word** — the one place the platform inserts bidi characters, because canvas
+    text is never copied and a misordered label is a bug; WebKit ignores isolates in canvas, and
+    draws an unclosed word off the line — (§7.4, §7.6).
 
 ## Review flags
 

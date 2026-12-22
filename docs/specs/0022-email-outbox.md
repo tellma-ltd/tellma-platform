@@ -314,8 +314,9 @@ the recipients that job resolved for `email` from current addresses and preferen
    `Email_Notification_Subject`, `Email_Notification_Text` and `Email_Notification_Html`, given:
    - `tenantName`;
    - `text`, the rendered notification text;
-   - `link`, which is `ITellmaLinks.Target(tenantId, TargetResource, TargetId)` (spec 0011
-     §5.10): the target's details page, else the tenant root.
+   - `link`: for a request with a target, `ITellmaLinks.Target(tenantId, TargetResource, TargetId)`
+     (spec 0011 §5.10), the target's details page. Without one, it is the page the type names (spec
+     0021 §2.3), such as `/{t}/assignments` for a summary of assignments, else the tenant root.
 2. Makes one `EnqueueAsync(host, …)` call with one request per recipient that has an address: `To`
    the single address `ContactEmail ?? Email`, `Audience = Internal`, `RecipientUserId`,
    `RegardingEntity` and `RegardingId` the request's target, and `Source = "notification"`.
@@ -329,6 +330,9 @@ assigned to her. Her email:
   and zone;
 - has the subject `Email_Notification_Subject` with `tenantName` "Acme";
 - links to `https://acme.app.tellma.com/42/sales-invoices/17`.
+
+Had the same action assigned her 30 invoices, she would get one email, of the type
+`acme.invoices.assigned`, linking to `https://acme.app.tellma.com/42/assignments`.
 
 The inbox's dedup and mutability rules do not apply (spec 0021 §2.3, §4.4): a user who opted in is
 emailed every time. A notification email has no attachments.
@@ -400,12 +404,14 @@ spec 0007 §7's tenantless webhook path. Its `HandleAsync(IReadOnlyList<EmailDel
    events are dropped with a Warning (`OutboxDeliveryTenantSkipped`). `Active`, `ReadOnly` and
    `Suspended` tenants are updated, since the update is bookkeeping and a soft lock or a suspension
    outlasts the provider's 24-hour redelivery window. A `Frozen` tenant's events wait for
-   redelivery: the handler applies every other tenant's events first, then throws once, so spec
-   0007's receiver answers 503.
+   redelivery, so that tenant counts as a failure in step 4.
 3. Opens each tenant to update with `ITenantDatabaseFactory.OpenAsync(tenantId, services)`, passing
    its own service scope and disposing the handle afterwards. It runs one `Maintenance` statement
    over `EmailDeliveryEventList`, with no tenant scope and no principal. It skips applied events and
-   moves a row only to a stronger status or a later event of the same status:
+   moves a row only to a stronger status or a later event of the same status (the statement below).
+4. A tenant whose update fails does not stop the others: the handler applies every tenant's events,
+   then throws once with every failure, so spec 0007's receiver answers 503 and the provider
+   redelivers.
 
 ```sql
 UPDATE [e]
@@ -426,8 +432,12 @@ WHERE NOT EXISTS (SELECT 1 FROM [core].[OutgoingEmails] AS [e] WHERE [e].[Id] = 
 The update applies in any state, so an interrupted row whose message did go out still records its
 `Delivered`. `Applied` counts the updated rows, and the second result set lists the references that
 match no row, each logged as a Warning (`OutboxDeliveryEventUnmatched`, spec 0007 §1.4's anomaly);
-the remaining events were duplicates or stale and are logged at Debug. Exceptions propagate, and a
-redelivery is harmless because applied events are skipped.
+the remaining events were duplicates or stale and are logged at Debug. A redelivery is harmless
+because applied events are skipped.
+
+**Example —** one webhook call carries events for tenants 42, 43 and 44, and tenant 43's database is
+unreachable. The handler updates 42 and 44, then throws. The provider sends all three again, and
+only 43's change anything.
 
 ## 7. Retry, cancel, delete, retention, sandbox
 
@@ -444,25 +454,32 @@ public sealed class OutgoingEmailService : EntityService<OutgoingEmail>   // Que
 ```
 
 `retry` and `cancel` follow spec 0020 §11.1's two-round-trip shape. The first round trip loads the
-targets under the grant filter and checks the precondition. The second appends `IDataBatch.Update`
-(`UpdateSpec.ByIds`, spec 0012 §9.1), filtered by the grant and the precondition, that sets the
-columns the verb's effect names and stamps the row as any user action does (spec 0012 §2.1).
+targets under the grant filter and checks the precondition; a target that fails it refuses the whole
+verb. The second appends `IDataBatch.Update` (`UpdateSpec.ByIds`, spec 0012 §9.1), filtered by the
+grant and the precondition, that sets the columns the verb's effect names and stamps the row as any
+user action does (spec 0012 §2.1). The two verbs differ on a row that changed between the round
+trips: `retry` refuses, `cancel` skips.
 
 - **`retry`** (`core.OutgoingEmail × Retry`). Precondition: the row is orphaned (§1.2), or `Failed`
-  with no live job (its completion has landed); else `Email.NotRetryable`. Effect:
+  with no live job (its completion has landed); else `Email.NotRetryable`. It is all or nothing: a
+  target that no longer meets the precondition at the persist, or was deleted since the first round
+  trip, refuses the whole verb with `Email.NotRetryable`, so no job is enqueued for a row the update
+  passed over. Effect, on every target:
   - `State = 'Pending'`, `AttemptCount` kept;
   - `SentAt`, `ProviderMessageId`, `ErrorCode`, `ErrorDetail`, `DeliveryStatus`, `DeliveryAt`,
     `DeliveryRecipient`, `DeliveryReason` and `LastProviderEventId` set to null, and
     `ExpectsDeliveryEvents` to false;
-  - one new job through `IJobQueue.Enqueue`, which allows a null or terminal `JobId` (spec 0020
-    §4.1).
+  - one new job, due at the row's `SendAfter`, through `IJobQueue.Enqueue`, which allows a null or
+    terminal `JobId` (spec 0020 §4.1).
 
   The correlation reference stays the row id (§5 step 4). A late event of an earlier attempt can
   still update the retried row, which then shows the stronger outcome (§6).
 - **`cancel`** (`core.OutgoingEmail × Cancel`, `Destructive`, `AllowWhenReadOnly`). Precondition:
   `Pending`, else `Email.NotCancellable`; a `Sending` row may already be on the wire. Effect:
-  `Cancelled`; the job, when claimed, meets a settled row and succeeds. A `ReadOnly` tenant still
-  admits it, as it does a job's `cancel` (spec 0020 §11.1), because the outbox keeps sending there.
+  `Cancelled`; the job, when claimed, meets a settled row and succeeds. A row that left `Pending`
+  between the first round trip and the persist is skipped and left as it is. A `ReadOnly` tenant
+  still admits it, as it does a job's `cancel` (spec 0020 §11.1), because the outbox keeps sending
+  there.
 - **`delete`** (`core.OutgoingEmail × Delete`, `Destructive`). Precondition: settled or orphaned
   (§1.2), else `Email.NotDeletable`. The delete runs through the pipeline, so spec 0017's effect
   releases the attachments. This is the erasure path for a data-removal request.
@@ -499,8 +516,9 @@ for the sweep.
 - **Securables**: `core.OutgoingEmail × Read | Delete | Retry | Cancel`, none sensitive, no
   self-scope criterion, no seeded grant beyond administrators' `*`. Members do not see mail
   addressed to them; that would be a second inbox.
-- **Endpoints** (spec 0016): `outgoing-emails/query`, `get`, `get-by-ids`, `delete`,
-  `delete-by-query`, `retry`, `cancel`. Attachments download through spec 0017's blob endpoint.
+- **Endpoints** (spec 0016): `outgoing-emails/query`, `get`, `get-by-ids`, `delete`, `retry`,
+  `cancel`. There is no `delete-by-query`, because the service judges its deletes (§7.1; spec 0015
+  §2.6). Attachments download through spec 0017's blob endpoint.
 - **Pages**: spec 0032 §10 owns the Outgoing emails pages.
 - **MCP**: read-only (`Mcp = ReadOnly`); `tellma_query` answers "was the invoice to X delivered".
 
@@ -569,10 +587,10 @@ Startup check `outbox.sender`: `JobsOptions.Enabled` needs an `IEmailSender` (in
 - §3.1 validation codes; address-list formatting and parsing; `OutboxOptions` bounds (§9.1).
 - The strongest-event choice and the `Opened`/`Clicked`/`Other` drop.
 - §6's tenant-state policy with a fake registry: `Retired` drops, `ReadOnly` and `Suspended`
-  apply, `Frozen` throws after the others.
+  apply, `Frozen` and a tenant whose update fails throw once, after the others.
 - §4 with a fake `IEmailOutbox`: one request per recipient, to `ContactEmail ?? Email`, rendered in
-  that recipient's language, calendar and zone, linking to `ITellmaLinks.Target`; a recipient with
-  no address is skipped.
+  that recipient's language, calendar and zone, linking to `ITellmaLinks.Target`, or to the page the
+  type names when the request has no target; a recipient with no address is skipped.
 
 **Integration** (`test/core/Tellma.Core.IntegrationTests/Outbox/`, the shared SQL fixture of spec
 0012 §13.1: LocalDB on Windows, Testcontainers on Linux):
@@ -588,8 +606,11 @@ Startup check `outbox.sender`: `JobsOptions.Enabled` needs an `IEmailSender` (in
   unknown references leaves the strongest status once and returns the unmatched reference; a sandbox
   tenant yields `Sandboxed` with `ExpectsDeliveryEvents = 0`.
 - Verbs: `retry` on `Failed` makes a new job and on `Rejected` fails `Email.NotRetryable`; `retry`
-  clears the columns §7.1 lists; `cancel` succeeds on a `ReadOnly` tenant; `delete` on `Pending`
-  with a live job fails `Email.NotDeletable`; `retry` and `cancel` stamp `ModifiedAt`.
+  clears the columns §7.1 lists and enqueues a job due at `SendAfter`; a target cancelled or deleted
+  between the round trips refuses the whole `retry`, enqueues nothing and changes no row, while
+  `cancel` skips a row pre-marked meanwhile; `cancel` succeeds on a `ReadOnly` tenant; `delete` on
+  `Pending` with a live job fails `Email.NotDeletable`; `retry` and `cancel` stamp `ModifiedAt`; no
+  `delete-by-query` route exists.
 - Retention: deletes settled and orphaned rows, releases blobs, and keeps an unsettled row with a
   live job without failing the page.
 - Spec 0013's write audit sees exactly the declared tables.
@@ -647,7 +668,8 @@ by spec 0018 §9's integration suite.
 12. **Addresses as RFC 5322 text** — readable in a grid, filterable with `contains` (§2.1).
 13. **`Mcp = ReadOnly`** keeps the verbs with people; **ACS's caps are the defaults** (§8, §9.1).
 14. **Notification emails link to their target** — `ITellmaLinks.Target` builds the SPA's details
-    route, so the email opens the record, or the tenant when the type has none (§4).
+    route, so the email opens the record; a type without one names a page, such as the assignments
+    page, else the email opens the tenant (§4).
 15. **A retried email keeps its correlation reference** — a late event of an earlier attempt may
     update the retried row, and the monotonic rule keeps the stronger outcome; tagging attempts
     would cost a list column and a parse for a rare case (§6, §7.1).

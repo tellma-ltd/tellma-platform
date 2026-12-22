@@ -193,7 +193,8 @@ this spec and the delivery enqueue of spec 0021 §3.3 (§4.1), never through `ID
 | `LabelArgumentsJson` | `nvarchar(4000)` | yes | | its arguments |
 | `Status` | `varchar(19)` | no | | `JobStatus` as text |
 | `DueAt` | `datetimeoffset(3)` | no | | earliest claim time; moved by retry backoff and `retry`/`resume`/`confirm`; on a `PendingConfirmation` row, when it entered the state (§3.8) |
-| `Attempts` | `int` | no | `DF_Jobs_Attempts 0` | counts claims (§5.5) |
+| `Attempts` | `int` | no | `DF_Jobs_Attempts 0` | counts claims that were neither released nor interrupted (§5.5) |
+| `Interruptions` | `int` | no | `DF_Jobs_Interruptions 0` | counts interruptions (§3.4, §5.5); written only by the completion, `retry` and `resume` statements |
 | `LeaseToken` | `uniqueidentifier` | yes | `CK_Jobs_Lease ((Status = 'Running' AND LeaseToken IS NOT NULL AND LeaseExpiresAt IS NOT NULL) OR (Status <> 'Running' AND LeaseToken IS NULL AND LeaseExpiresAt IS NULL))` | fencing token; model-only (§2.3) |
 | `LeaseExpiresAt` | `datetimeoffset(3)` | yes | | |
 | `LeaseOwner` | `nvarchar(128)` | yes | | `<instance id>/<process id>`: the instance id is `WEBSITE_INSTANCE_ID` when set, else the machine name; truncated to 128 characters; diagnostic only |
@@ -205,7 +206,7 @@ this spec and the delivery enqueue of spec 0021 §3.3 (§4.1), never through `ID
 | `ProgressPercent` | `tinyint` | yes | `CK_Jobs_Progress (ProgressPercent <= 100)` | |
 | `ProgressKey` | `nvarchar(64)` | yes | | the last progress message's resource key (§3.3) |
 | `ProgressArgumentsJson` | `nvarchar(4000)` | yes | | its arguments |
-| `ErrorCode` | `nvarchar(64)` | yes | | a resource key: `Jobs.UserInactive`, `Jobs.AttemptsExhausted`, `Jobs.EntityMissing`, `Jobs.HeldAfterGap`, `Jobs.Cancelled`, `Jobs.Internal`, `Jobs.HandlerRetired`, `Jobs.TooManyConfirmations` (§3.4, §3.8), a handler's code or a validation code |
+| `ErrorCode` | `nvarchar(64)` | yes | | a resource key: `Jobs.UserInactive`, `Jobs.AttemptsExhausted`, `Jobs.EntityMissing`, `Jobs.HeldAfterGap`, `Jobs.Cancelled`, `Jobs.Internal`, `Jobs.HandlerRetired`, `Jobs.TooManyConfirmations`, `Jobs.InterruptionsExhausted`, `Jobs.CommittedResultLost` (§3.4, §3.8), a handler's code or a validation code |
 | `ErrorArgumentsJson` | `nvarchar(4000)` | yes | | its arguments |
 | `ErrorTraceId` | `varchar(32)` | yes | | the W3C trace id of the activity that recorded the error (§3.4) |
 | `PendingConfirmationsJson` | `nvarchar(max)` | yes | `CK_Jobs_PendingConfirmations ((Status = 'PendingConfirmation' AND PendingConfirmationsJson IS NOT NULL) OR (Status <> 'PendingConfirmation' AND PendingConfirmationsJson IS NULL))` | the warnings awaiting confirmation (§3.8) |
@@ -249,18 +250,18 @@ public enum JobStatus { Pending, Running, Succeeded, Failed, Cancelled, Held, Pe
 | From | To | By |
 |---|---|---|
 | `Pending` | `Running` | claim (§5.1) |
-| `Running` | `Pending` | completion with `Retry` or `Released` (§5.4) |
+| `Running` | `Pending` | completion with `Retry`, `Interrupted` or `Released` (§5.4) |
 | `Running` | `Succeeded` / `Failed` / `Cancelled` | completion (§5.4), the rows completed without a handler included (§5.1) |
 | `Running` | `PendingConfirmation` | completion with `PendingConfirmation` (§3.8) |
 | `Pending` | `Cancelled` | `cancel` action, unless `CancelRequestedAt` or `StateJson` is set |
 | `Running` | `Running` + `CancelRequestedAt` | `cancel` action; the item's token is cancelled at the next renewal, or the next claim cancels the row (§5.1) |
 | `Pending`, `Running` (lease expired) | `Held` | gap hold (§6.10) |
 | `Pending`, `Held`, `PendingConfirmation`, `Running` (lease expired) | `Cancelled` | retired-key cancel (§6.9) |
-| `Held` | `Pending` | `resume` action |
+| `Held` | `Pending` | `resume` action (`Attempts` and `Interruptions` = 0) |
 | `Held` | `Cancelled` | `cancel` action, unless `StateJson` is set |
 | `PendingConfirmation` | `Pending` | `confirm` action (`Attempts = 0`) |
 | `PendingConfirmation`; `Pending` or `Held` with `StateJson` set | `Pending` + `CancelRequestedAt` | `cancel` action, so the next claim runs the cancel path (§5.1); for `PendingConfirmation` also the retention stop (§14.4) |
-| `Failed` | `Pending` | `retry` action (`Attempts = 0`) |
+| `Failed` | `Pending` | `retry` action (`Attempts` and `Interruptions` = 0) |
 
 The availability predicate, the only one the claim uses, is `Status IN ('Pending', 'Running')`
 and `DueAt <= now` and `(LeaseExpiresAt IS NULL OR LeaseExpiresAt < now)`. A row whose lease
@@ -280,6 +281,7 @@ public class Job : Entity<int>                              // system-written; t
     public JobStatus Status { get; set; }
     public DateTimeOffset DueAt { get; set; }               // datetimeoffset(3)
     public int Attempts { get; set; }
+    public int Interruptions { get; set; }
     public DateTimeOffset? LeaseExpiresAt { get; set; }     // datetimeoffset(3)
     public string? LeaseOwner { get; set; }
     public DateTimeOffset? StartedAt { get; set; }          // datetimeoffset(3)
@@ -317,7 +319,8 @@ public class Job : Entity<int>                              // system-written; t
 - **Related projection.** `[RelatedSelect]` carries the job's state and label, so a path into
   `core.Job` from an owning row (an `Import`'s `Job.Status`) passes spec 0015 §5.2's traversal
   rule for any reader of that row.
-- **The label.** A job's display text is rendered by its reader, in the reader's language, in
+- **The label.** The server stores and sends a job's label key, its arguments and the handler's
+  label key (§3.7); it renders no label. The client renders the label, in the reader's language, in
   this order:
   1. `LabelKey` with `LabelArgumentsJson`, when set (§4.1);
   2. else `JobHandler_<HandlerKey>`, the key with every `.` replaced by `_`
@@ -329,6 +332,8 @@ public class Job : Entity<int>                              // system-written; t
   - **Unlabelled jobs.** Run-now (§7.8), tick step 2 (§7.6) and spec 0021's delivery enqueue
     write no label, so their jobs show the handler's label.
   - **On the client.** Spec 0028 §11.2 renders labels.
+  - **A server reader,** such as the reserved `tellma_job` tool (§11.3), brings its own renderer,
+    with tests that share the client's localization examples.
 
   **Example —** Farah exports Acme's Sales invoices. Spec 0019 enqueues the job with the label
   `Excel.Export.Label` ("Exporting {entity}") and `{ "entity": "acme.SalesInvoice" }`. Farah
@@ -360,14 +365,15 @@ Registered by `CoreFeature` in `Tellma.Core.Abstractions.TableTypes`, physical
 
 | Type | Columns | Use |
 |---|---|---|
-| `JobRequestList` | `Ordinal int PK`, `HandlerKey nvarchar(64)`, `LabelKey nvarchar(64) NULL`, `LabelArgumentsJson nvarchar(4000) NULL`, `DueAt datetimeoffset(3) NULL`, `ArgumentsJson nvarchar(max) NULL`, `TraceParent nvarchar(55) NULL`, `ConfirmedKeys varchar(2000) NULL`, `RunAsUserId int`, `RequestedById int NULL`, `OwnerId int NULL` | enqueue (§4.2) |
-| `JobOutcomeList` | `Id int PK`, `Status varchar(19)`, `Released bit`, `RetryAfterSeconds int NULL`, `ErrorCode nvarchar(64) NULL`, `ErrorArgumentsJson nvarchar(4000) NULL`, `ErrorTraceId varchar(32) NULL`, `StateJson nvarchar(max) NULL`, `PendingConfirmationsJson nvarchar(max) NULL` | complete (§5.4) |
+| `JobRequestList` | `Ordinal int PK`, `HandlerKey nvarchar(64)`, `LabelKey nvarchar(64) NULL`, `LabelArgumentsJson nvarchar(4000) NULL`, `DueAt datetimeoffset(3) NULL`, `ArgumentsJson nvarchar(max) NULL`, `TraceParent nvarchar(55) NULL`, `ConfirmedKeys varchar(2000) NULL`, `RunAsUserId int`, `RequestedById int NULL`, `OwnerId bigint NULL` | enqueue (§4.2) |
+| `JobOutcomeList` | `Id int PK`, `Status varchar(19)`, `Released bit`, `Interrupted bit`, `RetryAfterSeconds int NULL`, `ErrorCode nvarchar(64) NULL`, `ErrorArgumentsJson nvarchar(4000) NULL`, `ErrorTraceId varchar(32) NULL`, `StateJson nvarchar(max) NULL`, `PendingConfirmationsJson nvarchar(max) NULL` | complete (§5.4) |
 | `JobProgressList` | `Id int PK`, `ProgressPercent tinyint NULL`, `ProgressKey nvarchar(64) NULL`, `ProgressArgumentsJson nvarchar(4000) NULL`, `StateJson nvarchar(max) NULL` | renew, append (§5.2, §5.3) |
 | `JobLeaseList` | `Id uniqueidentifier PK`, `LeaseSeconds int` | renew |
 | `ScheduleNextList` | `ScheduleId int PK`, `NextDueAt datetimeoffset(3) NULL`, `LastScheduledFor datetimeoffset(3) NULL` | tick step 2, schedule save (§7.6, §7.8) |
 
-The existing `IdList` carries job ids for the admin actions and schedule ids for `take-over`, and
-`StringList` the handler keys of the orphan sample and the retired-key cancel (§6.9).
+The existing `IdList` carries job ids for the admin actions and schedule ids for `take-over`,
+`StringList` the handler keys of the backlog sample (§6.3), the orphan sample and the retired-key
+cancel (§6.9), and `GuidList` the tokens whose lease end a renewal keeps (§5.2).
 
 ## 3. Handlers
 
@@ -388,12 +394,12 @@ public sealed class JobHandlerAttribute(
 | `Key` | §3.7 grammar, ≤ 64 chars | The handler key persisted on every job row. |
 | `BatchSize` | 1–500 | Maximum items per claim. |
 | `LeaseSeconds` | ≥ 15 | Sliding lease length; renewal interval is one fifth, so one missed renewal is never fatal. |
-| `MaxAttempts` | ≥ 1 | Claims after which a row is failed with `Jobs.AttemptsExhausted`. |
+| `MaxAttempts` | ≥ 1 | Counted claims (§5.5) after which a row is failed with `Jobs.AttemptsExhausted`. |
 | `MaxConcurrency` | ≥ 1 | Batches of this key in flight per tenant per instance. |
 | `RetryBaseSeconds`, `RetryMaxSeconds` | ≥ 1; max ≥ base | Full-jitter exponential backoff bounds (§5.5). |
 | `Schedulable` | | Whether a user-created schedule may name this key (§7.8); built-ins are exempt. |
 | `InboxOnlyFailureNotices` | | Whether this handler's `core.job.failed` notices (§10) carry spec 0021's `InboxOnly = true`, reaching the inbox and no other channel; a handler on a delivery path sets it, so that a notice of its failure never re-enters that path (§14.6, §14.7). |
-| `CommitsInSteps` | | Whether a run commits its work in several transactions, so a `cancel` (§11.1) keeps what already committed. The client asks before stopping such a job (spec 0028 §6.2); spec 0019's `core.import` sets it. |
+| `CommitsInSteps` | | Whether a run commits its work in several transactions, so a `cancel` (§11.1) keeps what already committed. Spec 0019's `core.import` sets it. The client asks before it stops a job of any key, this flag or not (spec 0028 §6.2). |
 | `RunsWhenReadOnly` | | Whether the worker claims this key on a `ReadOnly` tenant (§6.2; spec 0011 §3.3). A handler sets it when its writes are bookkeeping or a read the customer keeps under a soft lock: exports, deliveries, retention, sweeps. A handler that creates business data (an import, a pack's "generate invoices") leaves it off, and its jobs wait. |
 | `ResultEntity`, `ResultVia` | both or neither; a queryable entity and its `int` property | The row a succeeded job leaves for the user: the `ResultEntity` row whose `ResultVia` equals the job's id. The job page links to it (spec 0028 §10.5); spec 0019 sets `core.Export`/`JobId` on `core.export` and `core.Import`/`JobId` on `core.import`. |
 
@@ -426,14 +432,14 @@ registered leaf through `UseEntity`). Handlers are resolved from the job's tenan
 
 ```csharp
 // Tellma.Core.Abstractions.Jobs
-public sealed record JobBatch<TItem>
+public sealed class JobBatch<TItem> where TItem : class
 {
     public IReadOnlyList<JobItem<TItem>> Items { get; init; }
     public JobItem<TItem> Single { get; }               // throws when Items has more than one
     public IDataBatch Batch { get; init; }              // statements appended here run in the completion transaction
 }
 
-public sealed record JobItem<TItem>
+public sealed class JobItem<TItem> where TItem : class
 {
     public Job Job { get; init; }
     public TItem Item { get; init; }                   // never null: the job, or the claimed entity row (§5.1)
@@ -493,9 +499,13 @@ Evaluated by the worker per item after `Execute` returns or throws, in this orde
 1. When any item's `CancellationReason` is `LeaseLost`, the completion is not executed (the fence
    would reject it) and every outcome is discarded, marked ones included.
 2. A marked item keeps its explicit outcome.
-3. An unmarked item whose reason is `CancelRequested` is `Cancelled` (`Jobs.Cancelled`), however
+3. When `Execute` threw `CommittedResultLostException` (spec 0015 §14.1), an action it ran is known
+   to have committed, but the action's result was lost. Every unmarked item is `Failed` with
+   `Jobs.CommittedResultLost` and is never retried automatically. This wins over a requested cancel
+   and over a host stop, because the action did commit.
+4. An unmarked item whose reason is `CancelRequested` is `Cancelled` (`Jobs.Cancelled`), however
    `Execute` ended.
-4. Every other unmarked item follows how `Execute` ended:
+5. Every other unmarked item follows how `Execute` ended:
 
 | `Execute` | Unmarked items become |
 |---|---|
@@ -503,8 +513,8 @@ Evaluated by the worker per item after `Execute` returns or throws, in this orde
 | threw `JobFailedException` | `Failed` with its `JobError` |
 | threw `ValidationException` | `Failed` at once with the code and arguments of its first error (spec 0015 §7.3) |
 | threw `ConfirmationRequiredException` (a warning whose key the job did not carry, §8) | `PendingConfirmation` with every warning recorded (§3.8) |
-| threw `OperationCanceledException` | `Released` when the handler never observed the item (no progress, no state, no explicit outcome), else `Retry` with `after = 0` |
-| threw anything else | `Retry` with `Jobs.Internal`; the exception goes to `JobHandlerFailed` (§9) |
+| threw `OperationCanceledException` after a token the worker handed out was cancelled, or anything else once the host is stopping | `Released` when the handler never observed the item (no progress, no state, no explicit outcome); else `Interrupted` on a host stop, and `Retry` with `after = 0` when only another item's cancel was requested |
+| threw anything else, an `OperationCanceledException` of the handler's own making (its own timeout) included | `Retry` with `Jobs.Internal`; the exception goes to `JobHandlerFailed` (§9) |
 
 A handler that stops early because its item's reason is `HostStopping` or `LeaseLost` throws
 `OperationCanceledException` (`ThrowIfCancellationRequested`) and never returns normally: a normal
@@ -515,29 +525,52 @@ activity: `process <key>` (§9) for an invocation, an inactive run-as user's com
 (§8), and the poll's activity for a row completed without a handler (§5.1). `Jobs.Internal`
 carries no arguments; `JobHandlerFailed` logs the exception at `Error` inside `process <key>`, so
 its `TraceId` equals the row's `ErrorTraceId` (spec 0011 §9 puts the trace id and the job id on
-every log line). `Retry` becomes `Failed` (with the same error, or `Jobs.AttemptsExhausted` when
-none) when the row's `Attempts` (already incremented by the claim) is at or above `MaxAttempts`.
+every log line).
+
+**The two limits.**
+
+- **Failed attempts.** `Retry` becomes `Failed` (with the same error, or `Jobs.AttemptsExhausted`
+  when none) when the row's `Attempts` (already incremented by the claim) is at or above
+  `MaxAttempts`. Handler failures count this way, and so does a crash that leaves the row `Running`.
+- **Interruptions.** `Interrupted` is the outcome of a run that something other than its handler
+  ended: the host stopped, or the completion's guard failed because permissions or another version
+  tag moved (§5.6). It keeps the checkpoint, runs again at once, gives the claim's attempt back, and
+  never becomes `Failed` because of `MaxAttempts`. A separate, larger limit applies to the row's
+  `Interruptions`: the interruption that reaches it is `Failed` with `Jobs.InterruptionsExhausted`
+  instead.
+
+**Example —** an import with `MaxAttempts = 3` is stopped by four deploys in one evening. Each stop
+is an interruption, so it still has all three attempts, and the fifth claim finishes it from its
+checkpoint. Had it crashed the process three times, it would be `Failed`.
 
 ### 3.5 Run-as partitioning
 
-A claim may return rows with different `RunAsUserId` values. The worker partitions the claimed rows
-by `RunAsUserId`, preserving claim order, and invokes the handler once per partition, sequentially,
-each invocation in its own tenant scope for that user (§8) under the same lease token, with its own
-completion batch. Throughput handlers (the email outbox, retention, sweeps) are enqueued with
-`RunAsUserId = WellKnownIds.SystemUserId`, so every claim is one partition; user-triggered handlers
-(`core.export`, `core.import`) declare `BatchSize = 1`, so partitioning is moot.
+A claim may return rows with different `RunAsUserId` or `ConfirmedKeys` values. The worker
+partitions the claimed rows by run-as user and confirmed keys (compared as a set), preserving claim
+order, so one job's consent never passes another job's warning. It invokes the handler once per
+partition, sequentially, each invocation in its own tenant scope for that user (§8) under the same
+lease token, with its own completion batch. Throughput handlers (the email outbox, retention,
+sweeps) are enqueued with `RunAsUserId = WellKnownIds.SystemUserId`, so every claim is one
+partition; user-triggered handlers (`core.export`, `core.import`) declare `BatchSize = 1`, so
+partitioning is moot.
+
+**No step-up in a job.** A job that runs as a user has no sign-in assurance (spec 0014 §4.3), so it
+can never satisfy step-up. An operation that enqueues user-run work checks this up front and
+refuses, rather than queue a job that must fail; spec 0019 §12.2 states the check for exports and
+imports.
 
 ### 3.6 The idempotency contract
 
-The guarantee is at-least-once: a lost lease, a crashed instance, an ambiguous completion failure or
-a `Retry` re-runs the item, possibly on another instance, with `Attempts` incremented. A handler is
-correct when either every step is idempotent or it checkpoints through `StateJson` (`Report` +
-`Flush`, or `Append` inside its own transaction) and resumes from the checkpoint. Statements a
-handler appends to `JobBatch.Batch` and the writes it enlists with the job frame (§8) are inside
-the completion transaction and therefore atomic with the outcome; side effects outside the database
-(an email sent, a file written) must be recorded where a re-run can detect them: in that transaction
-(the export's `FileId`) or in a round trip of their own before it (the outbox's settled verdict,
-§14.6).
+The guarantee is at-least-once: a lost lease, a crashed instance, an ambiguous completion failure,
+an interruption or a `Retry` re-runs the item, possibly on another instance. That holds even for an
+item whose action committed with its result lost, when the lease lapses or the process crashes
+before the completion records `Jobs.CommittedResultLost` (§3.4). A handler is correct when either
+every step is idempotent or it checkpoints through `StateJson` (`Report` + `Flush`, or `Append`
+inside its own transaction) and resumes from the checkpoint. Statements a handler appends to
+`JobBatch.Batch` and the writes it enlists with the job frame (§8) are inside the completion
+transaction and therefore atomic with the outcome; side effects outside the database (an email sent,
+a file written) must be recorded where a re-run can detect them: in that transaction (the export's
+`FileId`) or in a round trip of their own before it (the outbox's settled verdict, §14.6).
 
 ### 3.7 Registration and the key grammar
 
@@ -631,6 +664,10 @@ public interface IJobQueue
 | `IJobQueue.Enqueue` | Appends the statement of §4.2 to `batch`, declares `core.Jobs` in `Writes`, plus the owner table when a request names an `Entity`, registers the post-commit nudge (§4.4), and returns a handle whose value is the ids in request order after execution. Synchronous: ids are assigned inside the statement, never from the allocator's buffer. Each row stores, as `ConfirmedKeys`, the keys the scope's `IConfirmations` holds (spec 0015 §7.5), so a job started from a confirmed request runs with the same consent (§8); a system scope stores none. |
 | `IJobQueue.EnqueueAsync` | For callers holding no batch: creates a `Persist` batch in the current scope, enqueues, executes, returns the ids. |
 
+A job is enqueued inside a transaction or not at all. `Enqueue` refuses a batch whose
+`TransactionMode` is `None`, and the statement refuses to run outside a transaction
+(`Jobs.EnqueueOutsideTransaction`), so a job and the owner row that names it commit together.
+
 Rows of `core.Jobs` are inserted by four fixed-text statements and nothing else, each taking its ids
 from `core.sq_Jobs` inside itself: the enqueue statement (§4.2), run-now (§7.8), tick step 2 (§7.6)
 and spec 0021 §3.3's notification delivery enqueue.
@@ -638,18 +675,23 @@ and spec 0021 §3.3's notification delivery enqueue.
 Validation at enqueue, all programmer errors: the key is registered on this instance
 (`InvalidOperationException` naming the key); `Entity` is an `IJobEntity` whose `Id > 0` (a row with
 a temporary id is enqueued through the pipeline's `ContributeAsync`, after ids are assigned);
-`Entity.JobId` is null or refers to a terminal job (an active job on a row is a duplicate request);
 the requests of one call that name an `Entity` name rows of one entity type, so the statement
-updates one owner table (callers enqueue each type in its own call). The pipeline of spec 0015
-exposes `PersistContext.Batch` to `ContributeAsync`, which is where a service hands off work: spec
-0019's `ImportService` enqueues `core.import` through it with the `Import` row as `Entity`.
+updates one owner table (callers enqueue each type in its own call).
+
+An owner's stored `JobId` is null or names a job that has ended: an active job on a row is a
+duplicate request. The statement enforces this itself, on the stored row and never on the in-memory
+member (§4.2). When an owner is missing, or its job has not ended, the whole batch is refused with
+`Jobs.OwnerUnavailable`. The pipeline of spec 0015 exposes `PersistContext.Batch` to
+`ContributeAsync`, which is where a service hands off work: spec 0019's `ImportService` enqueues
+`core.import` through it with the `Import` row as `Entity`.
 
 ### 4.2 The enqueue statement
 
 ```sql
 -- ENQUEUE (IJobQueue.Enqueue; @tb{b}_t0 : JobRequestList; ids reserved here, never from the allocator's buffer;
 -- declares writes core.Jobs plus the owner table when a request names an Entity)
-DECLARE @tb{b}_first sql_variant, @tb{b}_n int = (SELECT COUNT(*) FROM @tb{b}_t0);
+IF @@TRANCOUNT = 0 THROW 50422, N'Jobs.EnqueueOutsideTransaction', 1;
+DECLARE @tb{b}_first sql_variant, @tb{b}_n int = (SELECT COUNT(*) FROM @tb{b}_t0), @tb{b}_affected int;
 DECLARE @tb{b}_jobIds TABLE ([Ordinal] int NOT NULL PRIMARY KEY, [JobId] int NOT NULL);
 IF @tb{b}_n > 0 EXEC sys.sp_sequence_get_range @sequence_name = N'core.sq_Jobs', @range_size = @tb{b}_n, @range_first_value = @tb{b}_first OUTPUT;
 INSERT INTO @tb{b}_jobIds ([Ordinal], [JobId]) SELECT [r].[Ordinal], CAST(@tb{b}_first AS int) + [r].[Ordinal] FROM @tb{b}_t0 AS [r];   -- Ordinal is 0-based
@@ -660,16 +702,22 @@ FROM @tb{b}_t0 AS [r] INNER JOIN @tb{b}_jobIds AS [i] ON [i].[Ordinal] = [r].[Or
 UPDATE [o] SET [JobId] = [i].[JobId]
 FROM [core].[Imports] AS [o]
 INNER JOIN @tb{b}_t0 AS [r] ON [r].[OwnerId] = [o].[Id]
-INNER JOIN @tb{b}_jobIds AS [i] ON [i].[Ordinal] = [r].[Ordinal];
+INNER JOIN @tb{b}_jobIds AS [i] ON [i].[Ordinal] = [r].[Ordinal]
+WHERE [o].[JobId] IS NULL OR NOT EXISTS (SELECT 1 FROM [core].[Jobs] AS [a] WITH (READCOMMITTEDLOCK) WHERE [a].[Id] = [o].[JobId] AND [a].[Status] IN ('Pending', 'Running', 'Held', 'PendingConfirmation'));
+SET @tb{b}_affected = @@ROWCOUNT;
+IF @tb{b}_affected <> (SELECT COUNT(*) FROM @tb{b}_t0 WHERE [OwnerId] IS NOT NULL) THROW 50422, N'Jobs.OwnerUnavailable', 1;
 SELECT [Ordinal], [JobId] FROM @tb{b}_jobIds ORDER BY [Ordinal];   -- result set: the BatchResult<IReadOnlyList<int>> value
 ```
 
 The `UPDATE` is emitted once, when any request names an `Entity` (`[core].[Imports]` is the shape):
 it takes the owner's table from spec 0012's `EntityMetadata`, names its `Id` and `JobId` columns
 literally under spec 0012 §3.2's column-name rule, and reaches every owner through the request's
-`OwnerId`. The statement binds the one `JobRequestList` however many jobs it enqueues. The owner's
-`ModifiedAt` is not touched: `JobId` is bookkeeping. The `sp_sequence_get_range` call is the reason
-the executor's analyzer whitelists `EXEC sys.sp_sequence_get_range` in platform statements.
+`OwnerId`. It skips an owner whose job has not ended, and the count check then refuses the batch.
+The update's lock serialises two enqueues of one row, and `READCOMMITTEDLOCK` makes the second read
+the first's committed job instead of its own row-versioned snapshot. The statement binds the one
+`JobRequestList` however many jobs it enqueues. The owner's `ModifiedAt` is not touched: `JobId` is
+bookkeeping. The `sp_sequence_get_range` call is the reason the executor's analyzer whitelists
+`EXEC sys.sp_sequence_get_range` in platform statements.
 
 ### 4.3 The trace parent
 
@@ -743,10 +791,10 @@ One statement per tenant per instance, executed on an interval equal to the shor
 more often is harmless), carrying the progress rows buffered since the last renewal:
 
 ```sql
--- RENEW (one per tenant per interval; @tb{b}_t0 : JobLeaseList, @tb{b}_t1 : JobProgressList)
+-- RENEW (one per tenant per interval; @tb{b}_t0 : JobLeaseList, @tb{b}_t1 : JobProgressList, @tb{b}_t2 : GuidList, the tokens whose lease keeps its stored end)
 DECLARE @tb{b}_now datetimeoffset(3) = SYSUTCDATETIME();
 UPDATE [j]
-SET [LeaseExpiresAt] = DATEADD(second, [t].[LeaseSeconds], @tb{b}_now),
+SET [LeaseExpiresAt] = CASE WHEN [k].[Id] IS NULL THEN DATEADD(second, [t].[LeaseSeconds], @tb{b}_now) ELSE [j].[LeaseExpiresAt] END,
     [ProgressPercent] = COALESCE([p].[ProgressPercent], [j].[ProgressPercent]),
     [ProgressKey] = COALESCE([p].[ProgressKey], [j].[ProgressKey]),
     [ProgressArgumentsJson] = CASE WHEN [p].[ProgressKey] IS NULL THEN [j].[ProgressArgumentsJson] ELSE [p].[ProgressArgumentsJson] END,
@@ -755,6 +803,7 @@ OUTPUT [inserted].[Id], [inserted].[LeaseToken], [inserted].[CancelRequestedAt]
 FROM [core].[Jobs] AS [j]
 INNER JOIN @tb{b}_t0 AS [t] ON [t].[Id] = [j].[LeaseToken]
 LEFT JOIN @tb{b}_t1 AS [p] ON [p].[Id] = [j].[Id]
+LEFT JOIN @tb{b}_t2 AS [k] ON [k].[Id] = [j].[LeaseToken]
 WHERE [j].[Status] = 'Running';
 ```
 
@@ -763,6 +812,16 @@ WHERE [j].[Status] = 'Running';
   item token of its batch with reason `LeaseLost`, counts `tellma.jobs.lease_lost{handler}`, and
   discards the batch's eventual outcomes. A renewal round trip that fails carries no verdict: the
   leases wait for the next interval, four intervals before any lapses.
+- **Leases it leaves out.** A lease whose rows are all completing is not renewed: it has nothing
+  left to extend or judge, and its token would make the renewal wait on the completion's row locks.
+- **Leases that keep their end.** After the final renewal of §6.7, a handler's flush or jump renewal
+  carries its progress but keeps the lease end the final renewal set.
+- **A stale registry.** While the registry's snapshot is stale beyond `MaxStaleness`, a renewal, the
+  final one included, still uses the tenant's last-known entry, within the further bounded period of
+  spec 0011 §3.4, so a longer catalog outage does not let a running job start twice elsewhere. It
+  runs on the database the lease was claimed in and under its existing token. A known suspension or
+  relocation, or the end of the period, stops the renewals and the lease lapses. No claim, poll or
+  completion uses this exception.
 - A row whose `CancelRequestedAt` is not null cancels that item's token with reason
   `CancelRequested`.
 - Progress rows that were carried are cleared from the buffer; `job.changed { jobId }` is published
@@ -814,7 +873,8 @@ DECLARE @tb{b}_now datetimeoffset(3) = SYSUTCDATETIME();
 UPDATE [j]
 SET [Status] = [o].[Status],
     [DueAt] = CASE WHEN [o].[RetryAfterSeconds] IS NULL THEN [j].[DueAt] ELSE DATEADD(second, [o].[RetryAfterSeconds], @tb{b}_now) END,
-    [Attempts] = CASE WHEN [o].[Released] = 1 THEN [j].[Attempts] - 1 ELSE [j].[Attempts] END,
+    [Attempts] = CASE WHEN [o].[Released] = 1 OR [o].[Interrupted] = 1 THEN [j].[Attempts] - 1 ELSE [j].[Attempts] END,
+    [Interruptions] = CASE WHEN [o].[Interrupted] = 1 THEN [j].[Interruptions] + 1 ELSE [j].[Interruptions] END,
     [LeaseToken] = NULL, [LeaseExpiresAt] = NULL, [LeaseOwner] = NULL,
     [CompletedAt] = CASE WHEN [o].[Status] IN ('Succeeded', 'Failed', 'Cancelled') THEN @tb{b}_now ELSE NULL END,
     [ErrorCode] = [o].[ErrorCode], [ErrorArgumentsJson] = [o].[ErrorArgumentsJson], [ErrorTraceId] = [o].[ErrorTraceId],
@@ -828,14 +888,15 @@ IF @@ROWCOUNT <> (SELECT COUNT(*) FROM @tb{b}_t0) THROW 50422, N'Job.LeaseLost',
 
 Outcome to row mapping:
 
-| Outcome | `Status` | `Released` | `RetryAfterSeconds` | Error columns | `StateJson` |
-|---|---|---|---|---|---|
-| `Succeeded` | `Succeeded` | 0 | null | null | last checkpoint |
-| `Retry` | `Pending` | 0 | backoff or the supplied delay | the error, when supplied | last checkpoint |
-| `Released` | `Pending` | 1 | null (`DueAt` unchanged) | null | null |
-| `Failed` | `Failed` | 0 | null | required | last checkpoint |
-| `Cancelled` | `Cancelled` | 0 | null | `Jobs.Cancelled` / `Jobs.EntityMissing` | last checkpoint |
-| `PendingConfirmation` | `PendingConfirmation` | 0 | 0 (`DueAt` = now) | null | last checkpoint |
+| Outcome | `Status` | `Released` | `Interrupted` | `RetryAfterSeconds` | Error columns | `StateJson` |
+|---|---|---|---|---|---|---|
+| `Succeeded` | `Succeeded` | 0 | 0 | null | null | last checkpoint |
+| `Retry` | `Pending` | 0 | 0 | backoff or the supplied delay | the error, when supplied | last checkpoint |
+| `Interrupted` | `Pending` | 0 | 1 | 0 | null | last checkpoint |
+| `Released` | `Pending` | 1 | 0 | null (`DueAt` unchanged) | null | null |
+| `Failed` | `Failed` | 0 | 1 at the interruption limit, else 0 | null | required | last checkpoint |
+| `Cancelled` | `Cancelled` | 0 | 0 | null | `Jobs.Cancelled` / `Jobs.EntityMissing` | last checkpoint |
+| `PendingConfirmation` | `PendingConfirmation` | 0 | 0 | 0 (`DueAt` = now) | null | last checkpoint |
 
 The error columns are the group of §2.1: the code, its arguments and the trace id (§3.4).
 The last checkpoint is `JobItem.State<TState>()` when the completion is built (§3.3); the worker
@@ -848,27 +909,31 @@ executes. The `OUTPUT` rows drive the instruments (§13) and the `job.changed` e
 
 ### 5.5 Attempts, backoff, poison
 
-- `Attempts` counts claims: the claim increments it, a `Released` completion decrements it. This
-  is the only counter that catches a handler crashing the process before reporting anything.
+- `Attempts` counts claims that were neither released nor interrupted: the claim increments it, and
+  a `Released` or `Interrupted` completion decrements it. This is the only counter that catches a
+  handler crashing the process before reporting anything.
+- `Interruptions` counts `Interrupted` completions, against the separate limit of §3.4. The
+  administrator's `retry` and `resume` reset both counts.
 - Backoff for `Retry` without a supplied delay: `RetryAfterSeconds = U(0, min(RetryMaxSeconds,
   RetryBaseSeconds × 2^(Attempts − 1)))` — full jitter, applied to the database clock.
 - Poison: a row whose `Attempts` reaches `MaxAttempts` is `Failed` at its completion (§3.4); one a
   crash left `Running` past its last attempt is failed by its next claim without the handler (§5.1),
   at `MaxAttempts + 1`; either stays `Failed` until retention or an administrator's `retry`, which
-  resets `Attempts` to 0. The claim's counters (`tellma.jobs.claimed`, `batch_fill`) count such
+  resets both counts to 0. The claim's counters (`tellma.jobs.claimed`, `batch_fill`) count such
   rows.
 
 ### 5.6 The completion transaction
 
-Contents, in order, all in one round trip: the prologue; `BEGIN TRAN` and the platform's guards;
-the completion statement; the handler's statements (which must declare their writes and write
-unowned tables only, §3.3; distribution guards throw in the `50600–50699` band and surface as the
-batch's failure) and the groups of every write the handler enlisted with the job frame (§8; spec
-0015 §13.3), each group the target stack's emitter, `ContributeAsync` and effects, appended where
-the handler awaited `PersistAsync`; one spec 0021 `INotifier.Notify` per notification the worker
-raises (§10) and per `NotifyOnSuccess` request of an item that succeeded; the epilogue; `COMMIT`.
+Contents, in order, all in one round trip: the prologue; `BEGIN TRAN` and the platform's guards; the
+completion statement; the handler's statements (which must declare their writes and write unowned
+tables only, §3.3; distribution guards throw in the `50600–50699` band and surface as the batch's
+failure) and the groups of every write the handler enlisted with the job frame (§8; spec 0015
+§13.3), each group the target stack's emitter, `ContributeAsync` and effects, appended where the
+handler awaited `PersistAsync`; one spec 0021 `INotifier.Notify` per notification the worker raises
+(§10) and per `NotifyOnSuccess` request of an item that succeeded; the epilogue; `COMMIT`.
 Post-commit: the post-commit of every enlisted target (spec 0015 §13.2), `job.changed` for every
-completed row with a `RequestedById`, and the nudge when any outcome is `Retry` with a zero delay.
+completed row with a `RequestedById`, and the nudge when any outcome is `Interrupted` or a `Retry`
+with a zero delay.
 
 Failure handling:
 
@@ -882,11 +947,13 @@ Failure handling:
   left to lapse and the rows are re-claimed, which is why handlers append idempotent statements or
   checkpoint (§3.6).
 - A guard failure — `GuardPassed = false` at the prologue, or `50412` at spec 0014 §7.4's
-  in-transaction re-check (`StaleContextException`) — is answered by applying the connect result
-  and executing a fresh completion batch that carries only the completion statement with every item
-  `Retry` (`RetryAfterSeconds = 0`); the handler's statements and enlisted groups are discarded and
-  the work re-runs under the new permissions. A `50401` re-check (`TenantNotFoundException`: the
-  run-as user was deactivated during the run) takes the inactive-user path of §8.
+  in-transaction re-check (`StaleContextException`) — is answered by applying the connect result and
+  executing a fresh completion batch that carries only the completion statement with every item
+  `Interrupted` (§3.4); the handler's statements and enlisted groups are discarded and the work
+  re-runs under the new permissions, with no attempt spent. An item whose action committed with its
+  result lost is the exception: it stays `Failed` with `Jobs.CommittedResultLost`. A `50401`
+  re-check (`TenantNotFoundException`: the run-as user was deactivated during the run) takes the
+  inactive-user path of §8.
 - Every other failure is final for the attempt: a constraint violation, invariant or distribution
   guard in a statement the handler appended or in an enlisted group, which the worker translates to
   a `ValidationException` by spec 0015 §14.2's rows (an enlisted group's error attributed to its
@@ -940,9 +1007,11 @@ One `Maintenance` batch in a system tenant scope (`ITenantScopeFactory.CreateSco
 2. One claim (§5.1) per registered key with free slots for this tenant on this instance, each
    followed by the entity join load for entity-backed handlers.
 3. Tick step 1 (§7.4), when `JobsOptions.Enabled` and the instance is not stopping.
-4. Once per minute per tenant, the backlog sample: for each registered key, the `DueAt` of its
-   oldest `Pending` row (`SELECT TOP (1) [DueAt] … ORDER BY [DueAt]`) — a seek per key on
-   `IX_Jobs_Available`, never a `MIN` across keys.
+4. Once per minute per tenant, the backlog sample: for each registered key, how long its oldest row
+   that is free to claim is overdue, on the database clock. Such a row is due, and is `Pending` or
+   `Running` with a lapsed lease; a row a live lease holds is in flight, not backlog. The sample is
+   a seek per key on `IX_Jobs_Available` (`SELECT TOP (1) [DueAt] … ORDER BY [DueAt]`), never a
+   `MIN` across keys.
 5. Hourly per tenant, the orphan sample and, when this instance knows retired keys, the retired-key
    cancel (§6.9).
 6. The heartbeat stamp (§6.10), last.
@@ -955,14 +1024,23 @@ Result sets are read in order with `NextResult()`; the poll duration is recorded
 After a poll that claimed a full batch for any key, or whose tick step 1 returned its full 50 rows,
 poll again immediately; after a poll that found something short of that, reset the interval to
 `MinPollInterval` (1 s); after a poll that found nothing, double it up to `MaxPollInterval` (30 s);
-a nudge (§4.4) resets it to the minimum and wakes the channel. Five hundred idle tenants cost an
-instance about seventeen polls per second, each a handful of empty seeks.
+a nudge (§4.4) resets it to the minimum and wakes the channel. Polls are staggered and jittered, so
+pollers started together do not stay in step: a poller's first poll waits a random part of
+`MinPollInterval`, and every later wait is lengthened by up to a fifth of itself. Five hundred idle
+tenants cost an instance about seventeen polls per second, each a handful of empty seeks.
 
 ### 6.5 Concurrency
 
-Claimed batches run on the thread pool under a per-instance `SemaphoreSlim(MaxParallelBatches)`
-and a per-(tenant, key) counter enforcing `[JobHandler].MaxConcurrency`. A key with no free slot is
-omitted from the poll's claims. `tellma.jobs.in_flight{handler}` tracks the count.
+Claimed batches run on the thread pool under two limits:
+
+- **Per instance.** `MaxParallelBatches` bounds the batches started on this instance. A batch is
+  counted when a claim that leased rows starts, so an idle poll never holds a slot.
+- **Per tenant and key.** A counter enforces `[JobHandler].MaxConcurrency`.
+
+A poll leaves out the claim of a key with no free slot. Two tenants may plan the last slot at once:
+the claim that then finds none is `Released`, uncounted, so the bound always holds, at boot
+included. A slot that frees wakes a tenant that was refused at that key's limit or at the
+instance's. `tellma.jobs.in_flight{handler}` tracks the count.
 
 ### 6.6 Cancellation
 
@@ -986,18 +1064,20 @@ on its items (`JobItem.CancellationReason`, §3.3).
 ### 6.7 Shutdown and drain
 
 `StoppingAsync`: stop polling; cancel every batch token with reason `HostStopping` (each item's
-reason follows, §3.3); wait up to `DrainTimeout` (§12.1) for handlers to return. Batches whose
+reason follows, §3.3); wait up to `DrainTimeout` (§12.1) for the polls in flight, the batches they
+claimed, and the handlers to return. The host's own stop token bounds the wait too. Batches whose
 handler returned or never started are completed in one completion batch per partition with the
-outcomes of §3.4 (`Released` for untouched items). Batches whose handler is still running keep
-their lease, which must outlive the process: before `StoppingAsync` returns, one final renewal per
-tenant carries their rows with `LeaseSeconds` bound to the host's `HostOptions.ShutdownTimeout`
-(the renew statement's per-row `JobLeaseList.LeaseSeconds`, §5.2); renewals then stop and the
-handlers are abandoned. One that returns before the process exits is completed under that lease (a
-scope refusal leaves the lease to lapse); the rest are re-claimed once the lease lapses, after the
-process is gone. Releasing a running handler's row, or letting its lease lapse while the process
-lives, would run the job twice concurrently, and the fences protect database writes only (§3.6).
-The final renewal also shortens a longer lease to `ShutdownTimeout`, so another instance picks the
-row up sooner after a deploy.
+outcomes of §3.4 (`Released` for untouched items). Batches whose handler is still running keep their
+lease, which must outlive the process: before `StoppingAsync` returns, one final renewal per tenant
+carries their rows with `LeaseSeconds` bound to the host's `HostOptions.ShutdownTimeout` (the renew
+statement's per-row `JobLeaseList.LeaseSeconds`, §5.2); renewals then stop and the handlers are
+abandoned. A handler that still flushes or reports a jump before then keeps the end the final
+renewal set, and the final renewal has the stale-registry exception of §5.2. One that returns before
+the process exits is completed under that lease (a scope refusal leaves the lease to lapse); the
+rest are re-claimed once the lease lapses, after the process is gone. Releasing a running handler's
+row, or letting its lease lapse while the process lives, would run the job twice concurrently, and
+the fences protect database writes only (§3.6). The final renewal also shortens a longer lease to
+`ShutdownTimeout`, so another instance picks the row up sooner after a deploy.
 
 ### 6.8 Re-running the poll
 
@@ -1076,6 +1156,7 @@ GROUP BY [h].[RequestedById];
 -- HEARTBEAT STAMP (last statement of every poll; @tb{b}_p0 owner)
 DECLARE @tb{b}_now datetimeoffset(3) = SYSUTCDATETIME();
 UPDATE [core].[JobWorkerState] SET [LastTickAt] = @tb{b}_now, [LastTickOwner] = @tb{b}_p0
+OUTPUT [inserted].[LastTickAt]
 WHERE [Id] = 1 AND ([LastTickAt] IS NULL OR [LastTickAt] < DATEADD(second, -60, @tb{b}_now));
 ```
 
@@ -1103,7 +1184,8 @@ WHERE [Id] = 1 AND ([LastTickAt] IS NULL OR [LastTickAt] < DATEADD(second, -60, 
   with `OverlapPolicy = Skip` whose job is held fires again once that job is resumed or cancelled
   (§7.6).
 - The heartbeat stamp is the poll's last statement (§6.8), throttled to once per minute per tenant
-  (a seek and usually no write).
+  (a seek and usually no write). It returns the stamp it wrote, and the worker logs each one as
+  `JobWorkerHeartbeat`, which the stale-heartbeat alert reads (§13).
 
 ## 7. The scheduler
 
@@ -1121,7 +1203,7 @@ public enum SchedulePausedReason { OwnerInactive, Exhausted, HandlerRetired }
 public class Schedule : TopLevelEntity, IActivatable    // stack resource core.Schedule
 {
     [Unique] public string? Code { get; set; }                // equals HandlerKey on built-ins
-    [Multilingual] public string Name { get; set; }
+    [Multilingual] public string Name1 { get; set; }
     public string? Name2 { get; set; }
     public string? Name3 { get; set; }
     [WriteOnce] public string HandlerKey { get; set; }
@@ -1137,11 +1219,12 @@ public class Schedule : TopLevelEntity, IActivatable    // stack resource core.S
 }
 ```
 
-`Schedule` is an ordinary editable top-level entity: `[Stack]` with the full operation set,
-`[Searchable]` on `Name` and `Code`, `[DefaultSelect]` of every column but `ArgumentsJson`, which
-`[JsonColumn]` keeps out of the Queryex schema (spec 0012 §2.6); the details read carries it (spec
-0012 §11.4). Activate and deactivate come from the activatable recipe of spec 0015; `IsActive` is
-server-owned and changes only through the actions.
+`Schedule` is an ordinary editable top-level entity: `[Stack(Operations = All & ~DeleteByQuery)]`,
+because the service judges its deletes (§7.8; spec 0015 §2.6), `[Searchable]` on `Name1` and `Code`,
+`[DefaultSelect]` of every column but `ArgumentsJson`, which `[JsonColumn]` keeps out of the Queryex
+schema (spec 0012 §2.6); the details read carries it (spec 0012 §11.4). Activate and deactivate come
+from the activatable recipe of spec 0015; `IsActive` is server-owned and changes only through the
+actions.
 
 A schedule is built-in exactly when its id lies in the reserved band (spec 0014 §2; spec 0012
 §4.1), `Id <= WellKnownIds.ReservedIdBandEnd`: the `HasData` rows of §7.9 and nothing else. Every
@@ -1157,7 +1240,7 @@ may run concurrently, so an overlap guard over them is contradictory.
 |---|---|---|---|---|
 | `Id` | `int` | no | PK clustered; `CK_Schedules_Id CHECK ([Id] > 0)` | built-ins in the reserved band (§7.9) |
 | `Code` | `nvarchar(64)` | yes | `UX_Schedules_Code WHERE Code IS NOT NULL` | |
-| `Name` | `nvarchar(255)` | no | | |
+| `Name1` | `nvarchar(255)` | no | | |
 | `Name2`, `Name3` | `nvarchar(255)` | yes | | gated by tenant languages |
 | `HandlerKey` | `nvarchar(64)` | no | `IX_Schedules_HandlerKey` | |
 | `ArgumentsJson` | `nvarchar(max)` | yes | | ≤ 64 KB |
@@ -1229,7 +1312,7 @@ WITH [d] AS (
     WHERE [s].[NextDueAt] IS NOT NULL AND [s].[NextDueAt] <= @tb{b}_now
       AND ([s].[LeaseExpiresAt] IS NULL OR [s].[LeaseExpiresAt] < @tb{b}_now)
       -- ReadOnly variant only (@tb{b}_t0 : StringList, the RunsWhenReadOnly keys), here and in the branch above:
-      -- AND EXISTS (SELECT 1 FROM [core].[Schedules] AS [k] WHERE [k].[Id] = [s].[ScheduleId] AND [k].[HandlerKey] IN (SELECT [Value] FROM @tb{b}_t0))
+      -- AND EXISTS (SELECT 1 FROM [core].[Schedules] AS [k] WHERE [k].[Id] = [s].[ScheduleId] AND [k].[HandlerKey] IN (SELECT [Id] FROM @tb{b}_t0))
     ORDER BY [s].[NextDueAt])
 UPDATE [d] SET [LeaseToken] = @tb{b}_p0, [LeaseExpiresAt] = DATEADD(second, 30, @tb{b}_now)
 OUTPUT [inserted].[ScheduleId] INTO @tb{b}_due;
@@ -1363,7 +1446,7 @@ built-in refuses, and two actions take a schedule over or run it now.
 ```csharp
 // Tellma.Core.Jobs
 [DetailsExtras("state")]                                 // the details extra below
-public class ScheduleService : EntityService<Schedule>   // full stack; ContributeAsync recomputes NextDueAt in core.ScheduleStates
+public class ScheduleService : EntityService<Schedule>   // every operation except delete-by-query; ContributeAsync recomputes NextDueAt in core.ScheduleStates
 {
     protected override void ContributeDetails(DetailsPlan<Schedule, int> plan);   // adds it when requested
     protected override string? RefuseOnRecord(Schedule row, string ability);    // the built-in rule below
@@ -1407,7 +1490,7 @@ the property path:
 | `Schedules.ArgumentsTooLarge` | `ArgumentsJson` exceeds 64 KB |
 | `Schedules.OwnedByAnotherUser` | an update changes `HandlerKey`, `ArgumentsJson`, `CronExpression` or `TimeZoneId` on a schedule whose `RunAsUserId` is not the caller; the caller takes it over first or leaves it — renaming, `IsActive` changes through the actions and the policies do not change the owner |
 | `Schedules.OwnerInactive` | `activate` targets a schedule whose run-as user is inactive (the load `ValidateActionAsync` declares); the remedy is `take-over`, then `activate` |
-| `Schedules.BuiltInImmutable` | an update to a built-in changes anything but `Name`, `Name2`, `Name3`, `CronExpression`, `TimeZoneId`; or a delete targets a built-in; or `take-over` targets a built-in |
+| `Schedules.BuiltInImmutable` | an update to a built-in changes anything but `Name1`, `Name2`, `Name3`, `CronExpression`, `TimeZoneId`; or a delete targets a built-in; or `take-over` targets a built-in |
 | `Schedules.BuiltInAlwaysActive` | `deactivate` targets a built-in (`ValidateActionAsync`) |
 | `Schedules.RunInProgress` | `run-now` on a `Skip` schedule with a job that has not ended (`Pending`, `Running`, `Held` or `PendingConfirmation`) |
 
@@ -1433,14 +1516,14 @@ owner.
 
 `RunNow`: RT1 loads the schedule under `Save`'s grant and, through a load the action declares
 without a grant filter, whether a job that has not ended (`Pending`, `Running`, `Held` or
-`PendingConfirmation`) carries its id (a seek on `IX_Jobs_ScheduleActive`); under `OverlapPolicy =
-Skip` such a job refuses the action with `Schedules.RunInProgress`. `IsActive` and `PausedReason`
-are no preconditions: a paused schedule can be run once. RT2 appends the statement below (`Writes =
-{ core.Jobs }`); the method awaits `Persisted` and returns `JobAccepted(JobId, null)` (spec 0016
-§3.3); the post-commit hook nudges the local poller (§4.4). The job runs as the caller for a user
-schedule and as the system user for a built-in, with the caller as `RequestedById` either way (§8);
-`ScheduledFor` stays null, and `core.ScheduleStates` is untouched, so the cron's next due time and
-last fired job stay the cron's.
+`PendingConfirmation`) carries its id (a seek on `IX_Jobs_ScheduleActive`); under
+`OverlapPolicy = Skip` such a job refuses the action with `Schedules.RunInProgress`. `IsActive` and
+`PausedReason` are no preconditions: a paused schedule can be run once. RT2 appends the statement
+below (`Writes = { core.Jobs }`); the method awaits `PersistAsync()` and returns
+`JobAccepted(JobId, null)` (spec 0016 §3.3); the post-commit hook nudges the local poller (§4.4).
+The job runs as the caller for a user schedule and as the system user for a built-in, with the
+caller as `RequestedById` either way (§8); `ScheduledFor` stays null, and `core.ScheduleStates` is
+untouched, so the cron's next due time and last fired job stay the cron's.
 
 ```sql
 -- RUN-NOW (ScheduleService.RunNow; @tb{b}_p0 schedule id, @tb{b}_p1 run-as user id, @tb{b}_p2 requester id, @tb{b}_p3 traceparent)
@@ -1461,7 +1544,7 @@ sets `Jobs.ScheduleId` to null through the FK; `AfterCommitAsync` on the delete 
 
 Declared through spec 0011's `FeatureContribution.BuiltInSchedule` (the id, handler key, cron,
 arguments and time zone) and realized as `HasData` rows in the reserved band — a `core.Schedules`
-row with `Code = Name = HandlerKey`, `RunAsUserId = WellKnownIds.SystemUserId`, `IsActive = 1`,
+row with `Code = Name1 = HandlerKey`, `RunAsUserId = WellKnownIds.SystemUserId`, `IsActive = 1`,
 `MissedPolicy = Coalesce`, `OverlapPolicy = Skip` and the system user in its audit columns — plus
 a `core.ScheduleStates` row with `NextDueAt = NULL`, initialised by the first tick (§7.4, §7.5)
 from `Now` without firing and never caught up; the heartbeat's seeded row (§6.10) starts null the
@@ -1558,13 +1641,22 @@ built-in's handler is `RunsWhenReadOnly` (§3.1).
   `messaging.operation.name ∈ { receive, process, settle }`, `messaging.batch.message_count`,
   `tellma.jobs.attempt`. Tenant id, job ids and user id go to the log scope, never to tags or
   metrics. Baggage is neither stored nor propagated.
-- Log events (structured, `Tellma.Core.Jobs` category): `JobClaimed`, `JobProgress` (`Debug`: the
-  percent and the rendered message), `JobCompleted` (outcome, duration, and the rendered error of a
-  `Failed` or `Retry` outcome), `JobHandlerFailed` (`Error`: the exception `Execute` threw, §3.4),
-  `JobCompletionFailed` (`Error`: the completion's failure, §5.6), `JobLeaseLost`,
-  `JobHandlerAbandoned`, `SchedulerGapDetected`, `SchedulePaused`, `SchedulerHandlerUnknown`,
-  `WorkerDrainTimedOut`; messages cite no document.
-- A progress or error key (§3.3) is rendered for the log in English, in the invariant culture,
+- Log events (structured, `Tellma.Core.Jobs` category; messages cite no document):
+  - **A job's run:** `JobClaimed`, `JobClaimReleased` (a claim that found no free slot, §6.5),
+    `JobProgress` (`Debug`: the percent and the rendered message), `JobCompleted` (outcome,
+    duration, and the rendered error of a `Failed` or `Retry` outcome), `JobHandlerFailed` (`Error`:
+    the exception `Execute` threw, §3.4), `JobCompletionFailed` (`Error`: the completion's failure,
+    §5.6), `JobBatchFailed`, `JobLeaseLost`, `JobRenewalFailed`, `JobHandlerAbandoned`,
+    `JobScopeUnavailable` and `JobNoticeRecipientsFailed`.
+  - **The worker:** `JobPollFailed`, `JobPollNoticesFailed`, `JobPollerRetired`,
+    `JobSynchroniseFailed`, `JobNudgeFailed` (`Warning`), `JobRetiredKeysCancelled`,
+    `JobWorkerHeartbeat` (each stamp the poll wrote, §6.10) and `WorkerDrainTimedOut`.
+  - **The scheduler:** `SchedulerGapDetected`, `SchedulePaused`, `SchedulerHandlerUnknown`,
+    `SchedulerScheduleUnusable`, `SchedulerTickFailed` (`Error`), `SchedulerTickLeaseLost`
+    (`Information`) and `SchedulerTickAnnouncementFailed` (`Error`).
+  - **File retention:** `FileRetentionPageReread` (§14.4).
+- A progress or error key (§3.3) is rendered for the log in English, in the `en` culture, so that a
+  plural message picks its `one` form as English does (the invariant culture has no such rule),
   through spec 0013 §10.2's `IcuStringLocalizerFactory`: a handler's keys from its handler type's
   assembly's `Strings`, then Core's, which holds the `Jobs.*` keys (spec 0021 §2.4 renders
   notifications the same way).
@@ -1635,9 +1727,9 @@ public sealed record ConfirmJobArguments(IReadOnlyList<string> Keys);   // valid
 
 | Action | Precondition (else the validation code) | Effect (a fixed-text `Sql` statement on the action's persist batch, `Writes = { core.Jobs }`) |
 |---|---|---|
-| `retry` | `Status = Failed` (`Jobs.NotRetryable`) | `Status = Pending`, `Attempts = 0`, `DueAt = @tb{b}_now`; `CompletedAt`, `CancelRequestedAt` and the error columns null |
+| `retry` | `Status = Failed` (`Jobs.NotRetryable`) | `Status = Pending`, `Attempts` and `Interruptions` = 0, `DueAt = @tb{b}_now`; `CompletedAt`, `CancelRequestedAt` and the error columns null |
 | `cancel` | `Status IN (Pending, Held, Running, PendingConfirmation)` (`Jobs.NotCancellable`) | `Pending` and `Held` without a checkpoint (`StateJson` null) → `Cancelled`, `CompletedAt = @tb{b}_now`, `ErrorCode = 'Jobs.Cancelled'`; `Running`, and `Pending` with `CancelRequestedAt` set, → `CancelRequestedAt = @tb{b}_now` only; `PendingConfirmation`, and `Pending` or `Held` with a checkpoint, → `Pending`, `DueAt` and `CancelRequestedAt` = `@tb{b}_now`, `PendingConfirmationsJson` null, so the next claim runs the cancel path (§5.1) and a `CommitsInSteps` handler records its stop |
-| `resume` | `Status = Held` (`Jobs.NotHeld`) | `Status = Pending`, `DueAt = @tb{b}_now`; `CancelRequestedAt` and the error columns null |
+| `resume` | `Status = Held` (`Jobs.NotHeld`) | `Status = Pending`, `Attempts` and `Interruptions` = 0, `DueAt = @tb{b}_now`; `CancelRequestedAt` and the error columns null |
 | `confirm` | `Status = PendingConfirmation` (`Jobs.NotPendingConfirmation`); `RequestedById` = the caller (`Jobs.NotInitiator`); `Keys` include every `key` of its `items` (`Jobs.NotPendingConfirmation`) | `ConfirmedKeys` += the recorded keys; `Status = Pending`, `Attempts = 0`, `DueAt = @tb{b}_now`; `PendingConfirmationsJson` null |
 
 The four write actions take the pre-checked visible ids as `@tb{b}_t0 : IdList` and open on the
@@ -1646,7 +1738,7 @@ database clock (§1.3):
 ```sql
 -- RETRY (@tb{b}_t0 : IdList)
 DECLARE @tb{b}_now datetimeoffset(3) = SYSUTCDATETIME();
-UPDATE [j] SET [Status] = 'Pending', [Attempts] = 0, [DueAt] = @tb{b}_now, [CompletedAt] = NULL, [CancelRequestedAt] = NULL,
+UPDATE [j] SET [Status] = 'Pending', [Attempts] = 0, [Interruptions] = 0, [DueAt] = @tb{b}_now, [CompletedAt] = NULL, [CancelRequestedAt] = NULL,
     [ErrorCode] = NULL, [ErrorArgumentsJson] = NULL, [ErrorTraceId] = NULL
 FROM [core].[Jobs] AS [j] INNER JOIN @tb{b}_t0 AS [i] ON [i].[Id] = [j].[Id]
 WHERE [j].[Status] = 'Failed';
@@ -1675,7 +1767,7 @@ WHERE [j].[Status] IN ('Pending', 'Held', 'Running', 'PendingConfirmation');
 ```sql
 -- RESUME (@tb{b}_t0 : IdList)
 DECLARE @tb{b}_now datetimeoffset(3) = SYSUTCDATETIME();
-UPDATE [j] SET [Status] = 'Pending', [DueAt] = @tb{b}_now, [CancelRequestedAt] = NULL,
+UPDATE [j] SET [Status] = 'Pending', [Attempts] = 0, [Interruptions] = 0, [DueAt] = @tb{b}_now, [CancelRequestedAt] = NULL,
     [ErrorCode] = NULL, [ErrorArgumentsJson] = NULL, [ErrorTraceId] = NULL
 FROM [core].[Jobs] AS [j] INNER JOIN @tb{b}_t0 AS [i] ON [i].[Id] = [j].[Id]
 WHERE [j].[Status] = 'Held';
@@ -1734,8 +1826,8 @@ segments: `jobs` and `schedules`; action segments `retry`, `cancel`, `resume`, `
 Spec 0016's `MapTellma` projects both stacks from their `StackDescriptor`s. The pages that use
 them belong to the client specs.
 
-- **Endpoints.** The standard operations for `schedules`, plus `take-over` and `run-now`; query,
-  details, `retry`, `cancel`, `resume` and `confirm` for `jobs`.
+- **Endpoints.** The standard operations for `schedules`, `delete-by-query` excepted, plus
+  `take-over` and `run-now`; query, details, `retry`, `cancel`, `resume` and `confirm` for `jobs`.
 - **Background answers.** A background operation answers 202 with spec 0016's
   `JobAccepted(JobId, ResourceId?)`. `run-now` (§7.8) and an export carry a null `ResourceId`; an
   export's row is inserted by its handler on completion (§14.1).
@@ -1793,8 +1885,9 @@ able to reach every tenant database; there is no worker-to-tenant affinity.
 
 Constants in `JobsTelemetryNames` (`Tellma.Core.Abstractions.Jobs`); meter `Tellma.Core`;
 `ActivitySourceName = "Tellma.Core"`. Tags: `handler` (bounded by the registry), `outcome` and
-`policy`; the tenant is never a tag. `outcome` takes `succeeded`, `retry`, `failed`, `released`,
-`cancelled` or `pending_confirmation`; `policy` takes `coalesce`, `replay_all` or `skip`.
+`policy`; the tenant is never a tag. `outcome` takes `succeeded`, `retry`, `interrupted`, `failed`,
+`released`, `cancelled` or `pending_confirmation`; `policy` takes `coalesce`, `replay_all` or
+`skip`.
 
 ```csharp
 // Tellma.Core.Abstractions.Jobs
@@ -1841,7 +1934,7 @@ public static class JobsTelemetryNames
 
 Alert queries under `infra/monitoring/` (cross-checked by the existing name test): dead-letter rate,
 `backlog.age > 10 min`, `gap_detected > 0`, and a log-based "heartbeat older than 2 minutes" per
-tenant.
+tenant, which reads `JobWorkerHeartbeat`.
 
 ## 14. First consumers
 
@@ -1870,22 +1963,22 @@ The `core.export` handler is an arguments-only `IJobHandler` implementing `IEnli
 ### 14.2 Import (spec 0019)
 
 `core.import`: an `IEntityJobHandler<Import>` implementing `IEnlists<Import>`, with spec 0019
-§12.4's `[JobHandler]` values (`MaxAttempts = 3`, `CommitsInSteps` among them) — a deploy or a
-crash mid-import re-claims the job, which resumes from its checkpoint (spec 0019 §12.4); a third
-failed attempt ends it `Failed` with `core.job.failed` (§10). The handler commits each chunk through
-the target stack's front door, `SaveAsync` in a `Persist` batch of its own (the handler is a host,
-not a participant of a pipeline, spec 0015 §13.3), and checkpoints the position of the first
-uncommitted row (spec 0019 §12.5) with `IJobProgress.Append(batch, …)` through spec 0015's
-`SaveOptions.OnPersist`, inside each chunk's persist transaction, so a `Job.LeaseLost` fence rolls
-the chunk back with the checkpoint. The completion columns — `ResultJson`, `RowCount`, `ErrorCount`
-— are an enlisted update of the claimed `Import` row with the job frame (§8) on the completion
-batch, one round trip atomic with the outcome (spec 0019 §12.4, §12.6). The `import/start` action
-enlists the `Import` row in the invoker's frame and awaits the injected `IOpenWriteHost`'s
-`PersistAsync`; `ImportService.ContributeAsync` enqueues every new row whose `JobId` is null, so the
-row, its job and the attach of the staged upload to the row commit together and the action returns
-`JobAccepted(JobId, ImportId)` (spec 0019 §12.2), and queue latency is not bounded by the staging
-TTL. A chunk's unconfirmed warning leaves the job `PendingConfirmation` (§3.8); `confirm` resets
-`Attempts`, so the resumed run starts with every attempt available.
+§12.4's `[JobHandler]` values (`MaxAttempts = 3`, `CommitsInSteps` among them) — a deploy or a crash
+mid-import re-claims the job, which resumes from its checkpoint (spec 0019 §12.4); a deploy spends
+no attempt (§3.4), and a third failed one ends it `Failed` with `core.job.failed` (§10). The handler
+commits each chunk through the target stack's front door, `SaveAsync` in a `Persist` batch of its
+own (the handler is a host, not a participant of a pipeline, spec 0015 §13.3), and checkpoints the
+position of the first uncommitted row (spec 0019 §12.5) with `IJobProgress.Append(batch, …)` through
+spec 0015's `SaveOptions.OnPersist`, inside each chunk's persist transaction, so a `Job.LeaseLost`
+fence rolls the chunk back with the checkpoint. The completion columns — `ResultJson`, `RowCount`,
+`ErrorCount` — are an enlisted update of the claimed `Import` row with the job frame (§8) on the
+completion batch, one round trip atomic with the outcome (spec 0019 §12.4, §12.6). The
+`import/start` action enlists the `Import` row in the invoker's frame and awaits the injected
+`IOpenWriteHost`'s `PersistAsync`; `ImportService.ContributeAsync` enqueues every new row whose
+`JobId` is null, so the row, its job and the attach of the staged upload to the row commit together
+and the action returns `JobAccepted(JobId, ImportId)` (spec 0019 §12.2), and queue latency is not
+bounded by the staging TTL. A chunk's unconfirmed warning leaves the job `PendingConfirmation`
+(§3.8); `confirm` resets `Attempts`, so the resumed run starts with every attempt available.
 
 ### 14.3 Blob sweep and reconcile (spec 0017)
 
@@ -1897,13 +1990,12 @@ handler: idempotent, bounded and `RunsWhenReadOnly`.
 
 ### 14.4 Retention (this spec)
 
-`core.job-retention` (`0 3 * * *`;
-`[JobHandler("core.job-retention", LeaseSeconds = 600, RunsWhenReadOnly = true)]`):
-deletes `Succeeded` rows with `CompletedAt` older than `SucceededRetention` and `Failed`/`Cancelled`
-rows older than `FailedRetention`, in pages of 1,000 — each page its own `Maintenance` round trip
-with `Idempotent = true` (`@tb{b}_p0` = `SucceededRetention` in seconds, `@tb{b}_p1` =
-`FailedRetention` in seconds; `ResultSets = 1`), looping per band until a page is short and
-reporting progress per page:
+`core.job-retention` (`0 3 * * *`; `[JobHandler("core.job-retention", LeaseSeconds = 600,
+RunsWhenReadOnly = true)]`): deletes `Succeeded` rows with `CompletedAt` older than
+`SucceededRetention` and `Failed`/`Cancelled` rows older than `FailedRetention`, in pages of 1,000 —
+each page its own `Maintenance` round trip with `Idempotent = true` (`@tb{b}_p0` = the band's
+retention in seconds, `SucceededRetention` or `FailedRetention`; `ResultSets = 1`), looping per band
+until a page is short and reporting progress per page:
 
 ```sql
 DELETE TOP (1000) FROM [core].[Jobs]
@@ -1911,7 +2003,7 @@ WHERE [Status] IN ('Succeeded') AND [CompletedAt] < DATEADD(second, -@tb{b}_p0, 
 SELECT @@ROWCOUNT AS [Deleted];
 -- second band, same loop:
 DELETE TOP (1000) FROM [core].[Jobs]
-WHERE [Status] IN ('Failed', 'Cancelled') AND [CompletedAt] < DATEADD(second, -@tb{b}_p1, SYSUTCDATETIME());
+WHERE [Status] IN ('Failed', 'Cancelled') AND [CompletedAt] < DATEADD(second, -@tb{b}_p0, SYSUTCDATETIME());
 SELECT @@ROWCOUNT AS [Deleted];
 ```
 
@@ -1919,13 +2011,13 @@ Before the two bands, the same loop stops every `PendingConfirmation` row older 
 `FailedRetention`, measured from its `DueAt` (§3.8):
 
 ```sql
--- RETENTION STOP (@tb{b}_p1 = FailedRetention in seconds; a seek on IX_Jobs_PendingConfirmation)
+-- RETENTION STOP (@tb{b}_p0 = FailedRetention in seconds; a seek on IX_Jobs_PendingConfirmation)
 DECLARE @tb{b}_now datetimeoffset(3) = SYSUTCDATETIME();
 UPDATE TOP (1000) [j]
 SET [Status] = 'Pending', [DueAt] = @tb{b}_now, [CancelRequestedAt] = @tb{b}_now, [PendingConfirmationsJson] = NULL
 OUTPUT [inserted].[Id], [inserted].[RequestedById]
 FROM [core].[Jobs] AS [j]
-WHERE [j].[Status] = 'PendingConfirmation' AND [j].[DueAt] < DATEADD(second, -@tb{b}_p1, @tb{b}_now);
+WHERE [j].[Status] = 'PendingConfirmation' AND [j].[DueAt] < DATEADD(second, -@tb{b}_p0, @tb{b}_now);
 ```
 
 The next claim of each stopped row runs the claim's cancel path (§5.1): a `CommitsInSteps`
@@ -2015,22 +2107,29 @@ needs an external service. PR CI runs the offline suite and the integration suit
 nothing for this spec.
 
 Offline suite pins: the key grammar and option validation; outcome mapping of §3.4 for every
-per-item reason and exception shape, including a batch of several items with one cancelled; an
-unexpected exception recorded as `Jobs.Internal` with the trace id of its `JobHandlerFailed` event;
-full-jitter backoff bounds; run-as partitioning order; the worker under a fake `TimeProvider` —
-adaptive interval doubling and reset, the immediate re-poll after a full claim or a full
-tick step 1, nudge coalescing (ten nudges, one wake), `MaxParallelBatches` and `MaxConcurrency`
-limits, drain rules (untouched items completed `Released`, running handlers left leased, the final
-renewal binding `ShutdownTimeout` for every still-running batch, the abandonment warning); Cronos
-policies with fixed zones and DST transitions (`Coalesce`, `ReplayAll` with the catch-up window,
-`Skip`'s window, exhaustion, the gap degradation firing the latest occurrence without enumerating);
-the validator's `Schedules.ReplayAllRequiresAllow`; the statement text of §4–§7 and §11.1 as golden
-files; `JobsTelemetryNames` against `infra/monitoring/`; the composition checks of §15 (the built-in
-ids, a key both registered and retired, a built-in naming a retired key), each `IStartupCheck`
-invoked directly over a composed service provider; the immediate renewal on a 5-point jump, at most
-one per job per 5 s under the fake `TimeProvider` (§5.2); the label render order and the `entity`
-argument (§2.3); the `jobHandlers` section as a golden file, `LabelFallback` present only for a key
-no `Strings` holds and `CommitsInSteps` carried from the attribute (§3.7).
+per-item reason and exception shape, including a batch of several items with one cancelled, a
+handler's own timeout retried as a failure, any exception under a host stop taken as the stop, a
+host stop and a guard failure on the last allowed attempt spending none, the interruption limit, and
+a committed result lost winning over a requested cancel and a host stop; an unexpected exception
+recorded as `Jobs.Internal` with the trace id of its `JobHandlerFailed` event; full-jitter backoff
+bounds; partitioning by run-as user and confirmed keys, in order; the worker under a fake
+`TimeProvider` — adaptive interval doubling and reset, the first poll's stagger and the waits'
+jitter, the immediate re-poll after a full claim or a full tick step 1, nudge coalescing (ten
+nudges, one wake), `MaxParallelBatches` and `MaxConcurrency` limits, a claim that finds no slot
+released uncounted, a freed slot waking a refused tenant, a renewal leaving out a lease whose rows
+are all completing, drain rules (untouched items completed `Released`, polls in flight waited for,
+running handlers left leased, the final renewal binding `ShutdownTimeout` for every still-running
+batch, a later flush keeping that end, the abandonment warning); Cronos policies with fixed zones
+and DST transitions (`Coalesce`, `ReplayAll` with the catch-up window, `Skip`'s window, exhaustion,
+the gap degradation firing the latest occurrence without enumerating); the validator's
+`Schedules.ReplayAllRequiresAllow`; the statement text of §4–§7 and §11.1 as golden files;
+`JobsTelemetryNames` against `infra/monitoring/`; the composition checks of §15 (the built-in ids, a
+key both registered and retired, a built-in naming a retired key), each `IStartupCheck` invoked
+directly over a composed service provider; the immediate renewal on a 5-point jump, at most one per
+job per 5 s under the fake `TimeProvider` (§5.2); an English log message with a count of one picking
+its `one` plural form (§9); the `jobHandlers` section as a golden file, `LabelFallback` present only
+for a key no `Strings` holds and `CommitsInSteps` carried from the attribute (§3.7). The client's
+unit tests pin the label's render order and the `entity` argument (§2.3; spec 0028 §11.2).
 
 Integration suite pins, on a fixture tenant database: the claim under contention from two
 connections (disjoint sets, order by `DueAt, Id`); the plan test — the filtered-index seek of the
@@ -2040,31 +2139,35 @@ renew fencing (a reclaimed row is absent from the output); append and complete f
 (`Job.LeaseLost` rolls back the handler's statements and the groups it enlisted with the job frame,
 §8); an enlisted group's rows committing with the outcome in the one completion round trip; a
 constraint violation in an enlisted group failing every item at once, and a guard failure at
-completion retrying every item with the handler's statements discarded (§5.6); `Released`
-un-counting; a resumed item reading the checkpoint its claim returned; the completions without a
-handler of §5.4 (`Jobs.AttemptsExhausted` for a row past its last attempt, `Jobs.Cancelled` for a
+completion interrupting every item with the handler's statements discarded (§5.6); `Released` and
+`Interrupted` un-counting, `Interrupted` keeping the checkpoint and incrementing `Interruptions`, a
+crash still counting, and `retry` and `resume` resetting both counts; renewals continuing on a stale
+registry entry within its bound, on the claimed database alone, and ending at a known suspension or
+relocation (§5.2); a resumed item reading the checkpoint its claim returned; the completions without
+a handler of §5.4 (`Jobs.AttemptsExhausted` for a row past its last attempt, `Jobs.Cancelled` for a
 re-claimed row with `CancelRequestedAt` set, `Jobs.EntityMissing`, `Jobs.UserInactive`); the gap
 hold with per-requester counts, the heartbeat throttle and the stamp last; the retired-key cancel (a
 running row only once its lease lapses) and the `HandlerRetired` pause; enqueue riding a persist
 batch with `Entity` (every owner's `JobId` set in the same transaction by the one `UPDATE`, for
 3,000 owners as for one; ids in request order; the post-commit nudge observed; a call naming two
-entity types refused); the job actions' preconditions and each statement's repeat (no row matched,
+entity types refused; an owner that is missing or whose job has not ended refusing the whole batch
+with `Jobs.OwnerUnavailable`, of two concurrent enqueues of one row the second; an enqueue outside a
+transaction refused); the job actions' preconditions and each statement's repeat (no row matched,
 save a `Running` row's cancel flag, §11.1); a `cancel` of a `Pending` or `Held` row with a
 checkpoint re-queueing it flagged, and of one without completing it `Cancelled`; with the in-memory
-fakes, `resume` and `cancel`
-withdrawing `core.job.held` for a requester with no held row left and `core.scheduler.gap` when none
-remains, a `cancel` of no `Held` row withdrawing neither, a `cancel` of a `PendingConfirmation` row,
-the retention stop and the retired-key cancel withdrawing its `core.job.pending-confirmation`, and
-the four actions publishing `job.changed` to each target's requester; retention paging and
-`SET NULL`, and `core.file-retention` deleting expired `SupportRequest` rows beside exports and
-imports while keeping an expired `Import` whose job has not ended; enqueue storing `LabelKey` and
-`LabelArgumentsJson`, and run-now and tick rows storing none; `Append` publishing `job.changed`
-after its chunk commits and nothing when the chunk rolls back, with `State<TState>()` and the
-completion's `StateJson` keeping the previous checkpoint after the rollback; a path into
-`Job.Status` from an owning row passing the traversal rule under the self-scoped `core.Job × Read`
-(§2.3); the pause, run-now, `core.job-retention` and `core.tree-verify` writing `core.Schedules`,
-`core.Jobs` and a tree table from batches whose `CallerAuthority` excludes the written table
-(§1.4).
+fakes, `resume` and `cancel` withdrawing `core.job.held` for a requester with no held row left and
+`core.scheduler.gap` when none remains, a `cancel` of no `Held` row withdrawing neither, a `cancel`
+of a `PendingConfirmation` row, the retention stop and the retired-key cancel withdrawing its
+`core.job.pending-confirmation`, and the four actions publishing `job.changed` to each target's
+requester; retention paging and `SET NULL`, and `core.file-retention` deleting expired
+`SupportRequest` rows beside exports and imports while keeping an expired `Import` whose job has not
+ended; enqueue storing `LabelKey` and `LabelArgumentsJson`, and run-now and tick rows storing none;
+`Append` publishing `job.changed` after its chunk commits and nothing when the chunk rolls back,
+with `State<TState>()` and the completion's `StateJson` keeping the previous checkpoint after the
+rollback; a path into `Job.Status` from an owning row passing the traversal rule under the
+self-scoped `core.Job × Read` (§2.3); the pause, run-now, `core.job-retention` and
+`core.tree-verify` writing `core.Schedules`, `core.Jobs` and a tree table from batches whose
+`CallerAuthority` excludes the written table (§1.4).
 
 On the same fixture, the scheduler: tick step 1 leasing — a seeded built-in row with a null
 `NextDueAt` leased and initialised by the first tick without firing, a deactivated row with a null
@@ -2078,10 +2181,11 @@ then `activate` succeeding and withdrawing the paused notice, a delete withdrawi
 `run-now` (`Schedules.RunInProgress`; the inserted row's `ScheduleId` set, `ScheduledFor` null, the
 run-as user per kind, `RequestedById` the caller); the `state` extra on a schedule's details read,
 empty for an invisible id; the `permissions` extra refusing `delete`, `activate` and
-`action:take-over` on a built-in with their codes and nothing on a user schedule; a zone alias
-(`Asia/Calcutta`) refused with `Schedules.TimeZoneUnknown`; a user schedule naming `core.export`
-refused with `Schedules.HandlerNotSchedulable`. A fixture handler declared `Schedulable` stands in
-for user schedules throughout.
+`action:take-over` on a built-in with their codes and nothing on a user schedule; no
+`delete-by-query` route on `schedules`; a zone alias (`Asia/Calcutta`) refused with
+`Schedules.TimeZoneUnknown`; a user schedule naming `core.export` refused with
+`Schedules.HandlerNotSchedulable`. A fixture handler declared `Schedulable` stands in for user
+schedules throughout.
 
 Tenant states: on a `ReadOnly` tenant the poll claims a `RunsWhenReadOnly` key and leaves another
 key's row `Pending`, tick step 1 leases only schedules of those keys, a skipped schedule fires under
@@ -2150,8 +2254,10 @@ The load-bearing decisions, where not already evident above:
    from one claim of 25; a single-item handler pays nothing through `Single` (§3.3, §3.4).
 4. **Renewed sliding lease with a Guid fencing token** — estimates are wrong exactly when it
    matters; renewal at one fifth makes one missed renewal harmless (§5.2).
-5. **`Attempts` counts claims; graceful releases un-count** — the only poison detector that
-   survives a crashing process, without dead-lettering a long job across two deploys (§5.5).
+5. **`Attempts` counts claims; graceful releases and interruptions un-count** — the only poison
+   detector that survives a crashing process, without dead-lettering a long job across deploys or
+   because an unrelated role was edited. Interruptions have a larger limit of their own, so a job
+   that is always interrupted still ends (§3.4, §5.5).
 6. **The completion statement is the first statement of its transaction** — nothing a handler
    wrote survives a lost lease (§5.4).
 7. **Ids assigned inside the enqueue and tick statements** — `Enqueue` stays synchronous and never
@@ -2251,9 +2357,9 @@ The load-bearing decisions, where not already evident above:
 4. **Filtered index shape** (§2.1): `WHERE Status IN ('Pending', 'Running')` and a claim that
    repeats the literals. Alternative: `Status = 'Pending'` only, plus a reaper that returns expired
    `Running` rows to `Pending`. Flips if the plan test shows the optimizer refusing the seek.
-5. **Attempts count claims, releases un-count** (§5.5). Alternatives: count reported failures only
-   (misses crash loops) or count everything (dead-letters long jobs across deploys). Flips on
-   evidence that graceful releases mask a genuine crash loop.
+5. **Attempts count claims, releases and interruptions un-count** (§5.5). Alternatives: count
+   reported failures only (misses crash loops) or count everything (dead-letters long jobs across
+   deploys). Flips on evidence that graceful releases mask a genuine crash loop.
 6. **Shutdown leaves running handlers leased past the process** (§6.7). Alternative: release every
    in-flight lease for faster pickup, accepting concurrent double execution. Flips only if every
    shipped handler is proven idempotent under concurrency.

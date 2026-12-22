@@ -142,9 +142,9 @@ The Excel feature is part of `CoreFeature` (spec 0011), added unconditionally by
 contribution items, realised by `Tellma.Core`:
 
 - For every stack whose `Operations` include `Export` or `Import`: `ExcelOperations<TEntity>` as a
-  stack companion (spec 0011 §2.1's `StackCompanionContributionItem`), attached through
-  `contribution.EntityCompanion<TEntity, ExcelOperations<TEntity>>()`. The realizer closes it over
-  the leaf and projects its `[ApiAction]`s under the stack's segment and resource:
+  stack companion, attached by `StackComposition` itself, so no feature contributes it. The
+  realizer closes it over the leaf and projects its `[ApiAction]`s under the stack's segment and
+  resource:
   - `export` and `export/start` on stacks with `Export`;
   - `export-for-import`, `export-for-import/start`, `inspect-import`, `import` and `import/start`
     on stacks with `Import`.
@@ -247,7 +247,7 @@ public class ExportSourceRequest                            // Ids or the clause
 
 public abstract record ExportSource                         // the service seam's source; one case per request
 {
-    public sealed record ByIds(IReadOnlyList<long> Ids, string? OrderBy) : ExportSource;   // rows in OrderBy order, else by Id
+    public sealed record ByIds(IReadOnlyList<long> Ids, string? OrderBy) : ExportSource;   // rows in OrderBy order, else in the default order
     public sealed record ByQuery(
         IReadOnlyList<string>? Filters, IReadOnlyList<string>? NamedFilters, string? Search, string? OrderBy,
         IReadOnlyDictionary<string, JsonElement>? Arguments, bool IncludeInactive)
@@ -400,8 +400,10 @@ maps it to exactly one `ExportSource` case:
   template (headers, validation lists, manifest, no rows); for `Export` it is
   `BadRequestException`.
 - **By query.** Otherwise the clauses map to `ByQuery`, each optional. With none, only the access
-  filter and the activatable conjunct (see `IncludeInactive` above) apply, and rows are in `Id` order
-  (spec 0015 §15): the unfiltered, unsorted grid.
+  filter and the activatable conjunct (see `IncludeInactive` above) apply: the unfiltered grid.
+- **Order.** In either case a null `OrderBy` means the entity's `DefaultOrderBy`, or the child
+  surface's, and `Id desc` when none is declared, as in the grid's `query`. The key is appended as
+  the tie-breaker (spec 0015 §15).
 - **Never both.** `Ids` together with a non-empty `Filters`, `NamedFilters`, `Search`,
   `Arguments` or `IncludeInactive = true` is `BadRequestException`.
 - **Same meaning as `query`.** The clauses are the wire `QueryRequest`'s. Spec 0015's row source
@@ -444,18 +446,19 @@ than `MaxIds` ids.
 
 | Operation | Synchronous when | Otherwise |
 |---|---|---|
-| `Export` | the query returns `≤ MaxSynchronousExportRows` rows | above the cap: `LimitExceededException("Excel.Export.RowLimitExceeded", rows, cap)` (413) — the export **fails**, never truncates; the message names `export/start`, which runs the same request in the background |
-| `ExportForImport` | the same, counting parent rows; each sheet is additionally capped by `MaxExportRows` | the same; the message names `export-for-import/start` |
+| `Export` | the query returns `≤ MaxSynchronousExportRows` rows | above the cap: `LimitExceededException("Excel.Export.RowLimitExceeded", rows, cap)` (413) — the export **fails**, never truncates; the message and `arguments.remedy` name `export/start`, which runs the same request in the background (§4.2) |
+| `ExportForImport` | the same, counting parent rows; each sheet is additionally capped by `MaxExportRows` | the same; the message and `arguments.remedy` name `export-for-import/start`. A child sheet above its cap names no remedy, because its cap is the same on both routes |
 | `export/start`, `export-for-import/start` | never | the job fails a sheet above `MaxExportRows` (§4.2, §12.3) |
-| `Import` | `TotalRows ≤ MaxSynchronousImportRows` (summed over every mapped sheet), the file fits one save (parent rows within the parent ceiling, `TotalRows ≤ MaxRowsPerSave`), the file `≤ MaxSynchronousImportFileBytes` and its parts' uncompressed sum (§7.2) `≤ MaxSynchronousImportUncompressedBytes` | above any limit: `ImportException` with one error `Excel.Import.TooLargeForSynchronous` (arguments `rows`, `maxRows` — the row limit crossed — and `bytes`, `maxBytes` — the byte limit crossed, compressed or uncompressed), whose message names `import/start`, which runs the same request in the background |
+| `Import` | `TotalRows ≤ MaxSynchronousImportRows` (summed over every mapped sheet), the file fits one save (parent rows within the parent ceiling, `TotalRows ≤ MaxRowsPerSave`), the file `≤ MaxSynchronousImportFileBytes` and its parts' uncompressed sum (§7.2) `≤ MaxSynchronousImportUncompressedBytes` | above any limit: `ImportException` with one error `Excel.Import.TooLargeForSynchronous` (arguments `rows`, `maxRows` — the row limit crossed — and `bytes`, `maxBytes` — the byte limit crossed, compressed or uncompressed), whose message says that a background import can take the file, or that it must be split, and names no route. The dialog then sends the same mapping, options and confirmations to `import/start` with `atomic: true`, when the entity's `Save` is not sensitive and the plan allows an atomic run (spec 0030 §13.3) |
 | `import/start` | never | `Atomic = true` above `MaxAtomicImportRows`, parent rows above the parent ceiling or above the stack's `MaxRowsPerSave` fails the job in pass 1 with `Excel.Import.TooLargeForAtomic` (§12.4) |
 
 An export `/start` request enqueues its job alone; `import/start` inserts the `Import` row (§12.1)
 and enqueues its job in the same persist batch (§12.2). The result is `JobAccepted`, carrying the
-job id and, for an import, the row id (§2.1). A synchronous export or import never promotes itself
-to background: the response shape would change mid-request. In either mode an owner row with more
-child rows than its collection's `MaxCount`, or a parent row whose rows at every depth exceed the
-stack's `MaxRowsPerSave`, fails as the child sheets are read (`Excel.Import.TooManyChildren`,
+job id and, for an import, the row id (§2.1). A `/start` route whose run would need step-up is
+refused before anything is written (§12.2). A synchronous export or import never promotes itself to
+background: the response shape would change mid-request. In either mode an owner row with more child
+rows than its collection's `MaxCount`, or a parent row whose rows at every depth exceed the stack's
+`MaxRowsPerSave`, fails as the child sheets are read (`Excel.Import.TooManyChildren`,
 `Excel.Import.TooManyDescendants`, §8.1); no background chunk can hold it.
 
 ## 3. Cells: encoding, decoding, and localization
@@ -475,8 +478,8 @@ and sortable; the importer decodes by the **mapped property's type**, never by t
 | `string` | inline string, column format `@` | inline string, `@`, `dataValidation textLength ≤ MaxLength` when `PropertyMetadata.MaxLength` is declared | any cell; numbers rendered invariant (`R` for doubles, plain for integers); trimmed unless `[PreserveWhitespace]`; empty after trim is null; length checked by the pipeline |
 | enum (`EnumValues` non-null) | `ILabelProvider.EnumValueLabel` in the request culture | stored value + validation list of stored values when the comma-joined list is ≤ 255 characters | stored value (ordinal-ignore-case), or any label in a tenant language or English |
 | value-set string (`ValueSet` non-null, spec 0013) | `ILabelProvider.ValueLabel(set, value)` in the request culture (`العربية`, `Asia/Riyadh`); a value outside the set as stored | as an enum | as an enum, the labels being the set's |
-| `DateOnly` | serial + date format (§3.2); text for a calendar without a Windows calendar id | the same; the manifest records `DateEncoding` and `DatePattern` per column | integral serial (`date1904`-aware; `< 61` refused as suspect: `Excel.Import.InvalidCell`); ISO 8601 text; text in the column's manifest calendar and pattern; else the request calendar's short pattern through `ICalendarSystem.TryParse` |
-| `DateTime` | serial with fraction + date-time format | the same | as above plus a time part; a serial's fraction is the time |
+| `DateOnly` | serial + date format (§3.2); text for a calendar without a Windows calendar id; ISO 8601 text for a date before 1 March 1900 | the same; the manifest records `DateEncoding` and `DatePattern` per column | integral serial (`date1904`-aware; `< 61` refused as suspect: `Excel.Import.InvalidCell`); ISO 8601 text; text in the column's manifest calendar and pattern; else the request calendar's short pattern through `ICalendarSystem.TryParse` |
+| `DateTime` | serial with fraction + date-time format; text as for `DateOnly` | the same, but in a calendar without a Windows calendar id the text is ISO 8601, whose pattern the manifest records | as above plus a time part; a serial's fraction is the time |
 | `DateTimeOffset` | converted to the request display zone, serial + date-time format | **text**, ISO 8601 with offset, `@` | ISO 8601 text; a serial is interpreted in the request display zone |
 | `TimeOnly` | fraction + `hh:mm:ss` | the same | fraction, or `HH:mm[:ss]` text |
 | `Guid` | text | text, `@` | text (`D` format or braces) |
@@ -511,19 +514,25 @@ one `numFmt` per distinct string with one `cellXfs` entry each:
   scale `s` above 0 takes `#,##0.` followed by `0` × `s` (`0.` + `0` × `s` in the editable shape);
   scale 0 takes the integer formats. Separators in format codes are locale-independent
   placeholders; Excel renders them per the viewer's locale.
-- **Dates.** The request culture's `ShortDatePattern` translated token by token (`d`→`d`,
-  `dd`→`dd`, `M`→`m`, `MM`→`mm`, `MMM`→`mmm`, `MMMM`→`mmmm`, `yy`→`yy`, `yyyy`→`yyyy`, literal
-  separators quoted); times `HH:mm:ss`→`hh:mm:ss`, `h:mm tt`→`h:mm AM/PM`. Prefixed with the
-  locale tag `[$-CCLLLL]`: `LLLL` is the culture's LCID in hexadecimal (omitted for custom cultures
-  reporting `0x1000`), `CC` the Windows calendar code — none for Gregorian (`gc`), `17` for Um Al
-  Qura (`uq`). Example: `[$-170401]dd/mm/yyyy` for an Arabic Um Al Qura request. Serials are
-  Gregorian day numbers from the 1899-12-30 epoch regardless of calendar; the tag only changes
-  how Excel renders them.
+- **Dates.** The request culture's short date pattern, cleaned: no right-to-left marks, no era, and
+  the year always as `yyyy`. It is translated token by token (`d`→`d`, `dd`→`dd`, `M`→`m`,
+  `MM`→`mm`, `MMM`→`mmm`, `MMMM`→`mmmm`, any year→`yyyy`, literal separators quoted); times
+  `HH:mm:ss`→`hh:mm:ss`, `h:mm tt`→`h:mm AM/PM`. Serials are Gregorian day numbers from the
+  1899-12-30 epoch regardless of calendar; the tag below only changes how Excel renders them.
+- **The locale tag.** The format is prefixed with `[$-CCLLLL]`: `[$-170401]dd/mm/yyyy` for an Arabic
+  Um Al Qura request.
+  - `CC` is the Windows calendar code: none for Gregorian (`gc`), `17` for Um Al Qura (`uq`).
+  - `LLLL` is the culture's LCID in hexadecimal. A culture with no LCID (a custom culture reporting
+    `0x1000`) writes `0000` beside a calendar code (`[$-170000]`), and no tag at all under
+    Gregorian.
 - **Ethiopian (`et`) and any calendar without a Windows calendar id.** Date cells are written as
   **text** rendered by `ICalendarSystem.Format(date, culture, DateStyle.Short)`; the manifest
   records `DateEncoding = Text`, the calendar code and the pattern for the column, and the importer
   parses that column with `ICalendarSystem.TryParse` under the same culture. The round trip is exact
-  because export and import share the pattern.
+  because export and import share the pattern. An editable `DateTime` column in such a calendar is
+  ISO 8601 text instead, and the manifest records the pattern `yyyy-MM-ddTHH:mm:ss.FFFFFFF`.
+- **Dates before 1 March 1900.** Written as ISO 8601 text in both shapes, whatever the calendar's
+  encoding, because Excel's serials below 61 are ambiguous.
 - **Date system.** Export writes `workbookPr date1904="0"`; import reads `workbookPr/@date1904`
   and shifts serials by 1,462 days when set. Serial 60 (the 1900 leap-year phantom) is refused on
   import as part of the `< 61` rule.
@@ -537,7 +546,7 @@ Sheet names are scrubbed of `/ \ ? * : [ ]`, trimmed to 31 characters, never `Hi
 by Excel), and made unique with ` (2)`, ` (3)` suffixes; a child sheet's name is composed per §5.2.
 Headers come from `ILabelProvider` in the request culture: `EntityLabel(entityType, plural: true)`
 (spec 0013's `<Schema>_<Entity>_Plural` key, `Gl_Center_Plural`, which falls back to the singular
-label) for sheet names, `PropertyLabel` for columns (twins carry ` (E)` / ` (ع)`), `PropertyLabel`
+label) for sheet names, `PropertyLabel` for columns (slots carry ` (E)` / ` (ع)`), `PropertyLabel`
 of the navigation and of the key joined by ` / ` for reference columns (`Center / Code`,
 `Parent / Code`, `Role / Name (E)`). Headers that coincide within a sheet — two properties sharing
 a label — get the technical path in parentheses (`Date (PostingDate)`, `Date (DueDate)`). Labels
@@ -578,25 +587,26 @@ that names a navigation or a multilingual group is written as one readable value
 | `Expression` | Select terms | Cell |
 |---|---|---|
 | a bare path ending at a navigation (`Customer`) | `IDisplayNames.Columns(target, shape, "Customer")` (spec 0012 §3.1) | the target's display name: `IDisplayNames.Render` in the content slot, as text |
-| a bare path ending at a `[Multilingual]` group anchor (`Name`) | the content slot's twin and slot 1 (`Name2`, `Name`) | the content slot's value, else slot 1's |
+| a bare path ending at a `[Multilingual]` group (`Name`) | itself, the localized field (spec 0010 §F.24) | the text in the reader's language: the content slot's value, else slot 1's |
 | any other path or expression (`Customer.Code`, `Name2`, `Total * 2`) | itself | its value, encoded from its `QueryexType` (§3.1) with the number format of §3.2 |
 
 - **The select** is the union of every column's terms, each term once. `Id` is exported only when
   a column lists it; the `Id` a navigation expands to is read, never written.
-- **The content slot** is the slot whose tenant language (`ExcelContext.TenantLanguages`) is the
-  request culture's language, else slot 1.
+- **The content slot** is the reader's slot, by the one rule of spec 0013 §7.5.
+- **A numbered slot** (`Name1`, `Name2`) is exported verbatim, with no fallback.
 - **Folding.** `ExcelOperations` folds each page's terms back into one value per column before the
   writer encodes it, so `PlanDisplay` and `Write` see one value per column.
 - **Header row.** `Header` when supplied. Otherwise the header is derived from §3.3's label chain,
   joined by ` / ` (`Customer / Code`):
   - a navigation column ends at the navigation's label (`Customer`);
-  - a group-anchor column carries no language suffix (`Name`); a twin carries its own (`Name (E)`);
+  - a group column carries no language suffix (`Name`); a numbered slot carries its own
+    (`Name (E)`);
   - an expression's header is its source text.
 
 **Example —** Acme's Sales invoices grid, viewed in Arabic (slot 2), shows `SerialNumber`,
-`Customer`, `Customer.Code` and `Total`. The select is
-`SerialNumber, Customer.Id, Customer.Name, Customer.Name2, Customer.Code, Total`. The sheet has
-four columns; `Customer` holds the Arabic name, or the English one where the Arabic name is blank.
+`Customer`, `Customer.Code` and `Total`. The select is `SerialNumber, Customer.Id, Customer.Name1,
+Customer.Name2, Customer.Code, Total`. The sheet has four columns; `Customer` holds the Arabic name,
+or the English one where the Arabic name is blank.
 
 ```csharp
 // Tellma.Core.Abstractions.Excel
@@ -633,10 +643,12 @@ public sealed record ExcelSheetPlan(
 public interface IExcelExporter
 {
     ExcelWorkbookPlan PlanDisplay(
-        EntityMetadata entity, IReadOnlyList<ExcelColumnSpec> columns, ExcelContext context);
+        EntityMetadata entity, IReadOnlyList<ExcelColumnSpec> columns, ExcelQuery query, ExcelContext context);
     ExcelWorkbookPlan PlanEditable(
-        EntityMetadata entity, ExportForImportRequest request, ExcelContext context);
-    Task<int> WriteAsync(ExcelWorkbookPlan plan, IExcelRowSource rows, Stream destination);
+        EntityMetadata entity, ExportForImportRequest request, int cap, ExcelContext context);
+    // openDestination is called once the first page has passed the cap, so a refused export opens no file
+    Task<int> WriteAsync(
+        ExcelWorkbookPlan plan, IExcelRowSource rows, ExcelContext context, Func<Stream> openDestination);
     // the report export's one-sheet table (§4.4)
     Task<int> WriteTableAsync(
         ExcelTableSpec spec, IAsyncEnumerable<ExcelTableRow> rows, ExcelContext context, Stream destination);
@@ -652,7 +664,8 @@ public interface IExcelExporter
 | `Pages` | One Read round trip per page of `StackLimits.MaxTake` root rows, every dependent at every depth riding it; a dependent with more than `MaxTake` rows under one page is completed by follow-up reads before the page is yielded. |
 | `ReadAsync` | Independent unpaged queries (the importer's lookups, §10.1) in one Read round trip; results parallel to the input; a result that reaches `MaxTake` rows is completed by follow-up reads. |
 | `ExcelContext` | Built by `ExcelOperations` from `RequestContext`: `TenantId`, `DeploymentId = DeploymentIdentity.DeploymentId` (spec 0007 §1.6), `Now = RequestContext.Now` (spec 0011 §4.1; in the handlers, the job scope's), `TenantLanguages` from `TenantSettings.Languages` in slot order, `Culture = CultureInfo`, `Calendar = CalendarSystem`, `TimeZone` from the display zone, `Labels = ILabelProvider`, `Catalog = ILanguageCatalog` (spec 0013, for language symbols, §8.1). `Now` is the codec's only instant — the manifest's `ExportedAt` and the file name's timestamp (§4.3); the codec reads no clock. |
-| `ExcelColumnSpec` | One display column: the header, the Queryex result type, the scale for a bare-path decimal, and the path (null for an expression). `ExcelOperations` builds one per `ExportColumn`. A navigation or group-anchor column is `String`. Any other takes its type from `QueryexEngine.Validate` over the expanded select (spec 0008 §2), so the plan exists before the first row. |
+| `PlanDisplay`, `PlanEditable` | `PlanDisplay` takes the expanded column specs and the built `ExcelQuery`; `PlanEditable` takes the request and the row cap, from which it builds the sheets' queries. |
+| `ExcelColumnSpec` | One display column: the header, the Queryex result type, the scale for a bare-path decimal, and the path (null for an expression). `ExcelOperations` builds one per `ExportColumn`. A navigation or group column is `String`. Any other takes its type from `QueryexEngine.Validate` over the expanded select (spec 0008 §2), so the plan exists before the first row. |
 | `ExcelWorkbookPlan` | Immutable; `Write` streams from it. `FileName` is the download name of §4.3; `Manifest` is the key/value header block of §5.3. |
 | `Write` | Writes every sheet in plan order, pulling the parent sheet's `Query` through `rows.Pages` with each child sheet's query among its `Dependents` at its depth (§4.2); returns the data rows written; throws `LimitExceededException("Excel.Export.RowLimitExceeded", rows, cap)` when a by-query root's first-page `Count` is `cap + 1`, before any row is spooled (`ExportForImport` counts parent rows), and when a sheet without a count — a by-ids root, a child sheet — reaches its `cap + 1`-th row. |
 
@@ -670,11 +683,21 @@ count.
 
 The synchronous cap is `MaxSynchronousExportRows` (default 100,000); a background export is capped
 at `MaxExportRows` (default 1,048,575 — one sheet under a header). Exceeding either fails the
-export with `LimitExceededException("Excel.Export.RowLimitExceeded", rows, cap)`, whose message
-names the sheet — on a by-query export at the first page, before any row is spooled — never by
-truncation, never by multi-sheet chunking. A background export's file is also bounded by the
-`export-file` kind's size limit and the requester's staging quota (spec 0017 §3.5); a file beyond
-either fails the job (§12.3 step 4).
+export with `LimitExceededException("Excel.Export.RowLimitExceeded", rows, cap)` — on a by-query
+export at the first page, before any row is spooled — never by truncation, never by multi-sheet
+chunking. The 413 carries `limit`, `actual` and `maximum`; it does not name the sheet.
+
+- **The remedy.** When the parent sheet exceeds the synchronous cap, `arguments.remedy` names the
+  background operation that takes the same request, `export/start` or `export-for-import/start`, and
+  the message says so. A client retries in the background only on a remedy it knows for that
+  operation (spec 0030 §13.2).
+- **No remedy.** A child sheet's 413 names none, because its cap is the same on both routes.
+
+A background export's file is also bounded by the `export-file` kind's size limit and the
+requester's staging quota (spec 0017 §3.5); a file beyond either fails the job (§12.3 step 4). An
+editable text value longer than the 32,767 characters a cell holds fails the export with
+`LimitExceededException("Excel.Export.CellTooLong", length, 32767)`: cut short, it would import as
+different text.
 
 ### 4.3 File name
 
@@ -742,8 +765,8 @@ public enum ExcelRowStyle
    excluding `[ExcludeFromExcel]`, `[BlobReference]`, `[JsonColumn]`, `byte[]` and `hierarchyid`
    properties; each foreign key replaced by one **reference column** headed
    `<Navigation label> / <Key label>` (`Center / Code`, `Parent / Code`, `Role / Name (E)`); each
-   `[Multilingual]` group expanded into one column per configured tenant language (`Name (E)`,
-   `Name (ع)`; plain `Name` for a monolingual tenant).
+   `[Multilingual]` group expanded into one column per configured tenant language (`Name1` headed
+   `Name (E)`, `Name2` headed `Name (ع)`; `Name1` headed plain `Name` for a monolingual tenant).
 
 The editable shape is, by construction, the set of paths the import plan maps (§8.1): a
 `ForImport` file fed back to `import` maps every column, nothing has to be deleted from it, and
@@ -755,14 +778,15 @@ text-typed columns; the header row is frozen and filterable; data sheets are **n
 users insert rows and sort.
 
 Reference keys per foreign key: `request.ReferenceKeys[fkProperty]` names the target property;
-otherwise the target's default natural key (`EntityMetadata.NaturalKey` of the target, §6); a
-target without one is exported by surrogate id (`Center / Id`, number or text by key type) and the
-manifest marks the column `KeyKind = Surrogate`. A multilingual target key is written in the slot
-of the tenant's primary language and its language recorded in the manifest.
+otherwise the target's default reference key (§6.2); a target without one is exported by surrogate
+id (`Center / Id`, number or text by key type) and the manifest marks the column
+`KeyKind = Surrogate`. A multilingual target key is written in the slot of the tenant's primary
+language, whatever the UI language, and its language recorded in the manifest.
 
 Property columns are queried as bare paths and reference columns as their column paths of §8.3
 (`Parent.Code`), so the parent query is one `ExcelQuery` with `RootEntity = entity`,
-`OrderBy = request.OrderBy ?? "Id"`, the `Take` and `CountCap` of §4.1, the select paths
+`OrderBy = request.OrderBy`, which the row source resolves to the default order when it is null
+(§2.1), the `Take` and `CountCap` of §4.1, the select paths
 `[Id, ModifiedAt, …properties…, Parent.Code, Center.Code]` and the child sheets' queries as its
 `Dependents` (§5.2), drawn through `EntityService.ExcelRowSource(source)` over the request's
 `ExportSource` case (§4.1).
@@ -816,8 +840,8 @@ Row  A                   B…
 16…  Centers |        | A | Id            | Id          | Numeric | Id        |    |           |         |        |
      Centers |        | B | Stamp         | Stamp       | String  | Stamp     |    |           |         |        |
      Centers |        | C | Code          | Code        | String  | Property  |    |           |         |        |
-     Centers |        | D | Name (E)      | Name        | String  | Property  | en |           |         |        |
-     Centers |        | E | Name (ع)      | Name        | String  | Property  | ar |           |         |        |
+     Centers |        | D | Name (E)      | Name1       | String  | Property  | en |           |         |        |
+     Centers |        | E | Name (ع)      | Name2       | String  | Property  | ar |           |         |        |
      Centers |        | F | Parent / Code | Parent.Code | String  | Reference |    | gl.Center | Natural |        |
      Centers |        | G | Center Type   | CenterType  | String  | Property  |    |           |         |        |
      Centers |        | H | Opened On     | OpenedOn    | Date    | Property  |    |           |         | Serial | dd/mm/yyyy
@@ -838,8 +862,9 @@ The manifest's fields:
   §7.1).
 - **`Language`** is the BCP 47 code of a multilingual column's slot.
 - **`Collection`** is the collection path, blank for the parent sheet.
-- **`Path`** is the column path of §8.3. A multilingual column or reference key is written
-  language-relative (`Name` with `Language = ar`, never `Name2`).
+- **`Path`** is the column path of §8.3. In an editable file a multilingual column or reference key
+  is written as its numbered slot with its language (`Name2` with `Language = ar`), never as the
+  group's name.
 
 **Display-shape manifest.** It records `Role = Reference` for a navigation column or a
 `<Navigation>.<Key>` path, and `Property` for every other column. `Path` is the column's
@@ -906,16 +931,23 @@ a top-level entity the key is backed by a single-column unique index (filtered
 `(ParentKey, Property)`; without a declaration the inference order over unique-index-backed single
 string columns is the `[Multilingual]` `Name` group, `Code`, required unique strings in declaration
 order, nullable unique strings; declared keys precede inferred ones by `Order`; `NaturalKey` is the
-first entry or null. Core declares `core.User.Email`, `core.Role.Code`, `gl.Center.Code`.
+first entry or null. The `Name` group's key is its slot 1, `Name1`. Core declares `core.User.Email`,
+`core.Role.Code`, `gl.Center.Code`.
 
 ### 6.2 How keys are used
 
-- A multilingual group is one natural key named after its primary member; the slot used for a
+- A multilingual group is one natural key named after its slot 1 (`Name1`); the slot used for a
   file column is chosen per the column's language (§8.2).
-- The **default reference key** of a target is `Target.NaturalKey`; an export's `ReferenceKeys`
-  (§2.1) and `ImportColumnMapping.Path` (`Center.Region`, §8.3) override it per column with any
-  scalar property of the target, unique or not; ambiguity is then `Excel.Import.ReferenceAmbiguous`
-  (§10.3).
+- The **default reference key** of a target is its first non-nullable `NaturalKeys` member that
+  uniquely identifies the row, else the surrogate `Id`. It is not always `Target.NaturalKey`:
+  - a nullable key is passed over, so a target whose key is null never exports a blank cell, and a
+    blank cell always means "no reference";
+  - a key unique only within its parent (a child entity's) does not qualify;
+  - `core.Role`, whose `Code` may be null, is exported by its `Name` group, in the slot of the
+    tenant's primary language, whatever the UI language.
+- An export's `ReferenceKeys` (§2.1) and `ImportColumnMapping.Path` (`Center.Region`, §8.3) override
+  that default per column with any scalar property of the target, unique or not; ambiguity is then
+  `Excel.Import.ReferenceAmbiguous` (§10.3).
 - **Row identity** (`ImportRequest.RowKey`) is `Id` or a member of `EntityMetadata.NaturalKeys`,
   `Id` by default on a same-source file (§9.2). A key cell is rendered and parsed by its property's
   type like any other cell: a numeric serial number is a number, a date is a date, never text.
@@ -924,12 +956,13 @@ first entry or null. Core declares `core.User.Email`, `core.Role.Code`, `gl.Cent
 
 ### 6.3 Surrogate fallback
 
-A target with no natural key is referenced by its surrogate `Id` (`Center.Id`, §8.3), the column
-flagged `KeyKind = Surrogate` in the manifest. A `Reference` column of that kind on a file that is
-not same-source (§5.4) is `Excel.Import.SurrogateReferenceFromOtherTenant` at the column (row null)
-unless the caller remaps it through `ColumnMappings`; a parent reference is matched within the
-workbook (§9.5), never looked up, so it never raises it. Spec 0012 §3.2's startup validation warns
-for a referenced entity without a natural key.
+A target with no default reference key among its natural keys (§6.2) is referenced by its surrogate
+`Id` (`Center.Id`, §8.3), the column flagged `KeyKind = Surrogate` in the manifest. A `Reference`
+column of that kind on a file that is not same-source (§5.4) is
+`Excel.Import.SurrogateReferenceFromOtherTenant` at the column (row null) unless the caller remaps
+it through `ColumnMappings`; a parent reference is matched within the workbook (§9.5), never looked
+up, so it never raises it. Spec 0012 §3.2's startup validation warns for a referenced entity without
+a natural key.
 
 ## 7. Import intake and parsing
 
@@ -961,6 +994,7 @@ error at (sheet null, row null):
 | Any part read past its declared length (counting stream) | the declared length | `Excel.Import.PackageTooLarge` |
 | Package structure: one workbook part, a `[Content_Types].xml`, no external links, no external relationships | — | `Excel.Import.MalformedWorkbook` (`reason`) |
 | XML well-formedness of the parts read | — | `Excel.Import.MalformedWorkbook` |
+| Encoding of the parts read: UTF-8 or UTF-16, with no NUL character | an XML declaration closes within 1,024 characters | `Excel.Import.MalformedWorkbook` |
 
 A `.xlsm` is read as a workbook and its macro part ignored. The XML readers run with
 `DtdProcessing.Prohibit` and no external resolver. Row counts for the synchronous decision come
@@ -980,13 +1014,21 @@ serving several imports at once.
 
 ### 7.4 Sheet reading
 
-Each sheet part is read forward-only with `OpenXmlReader`: the header row is row 1 of the used
-range (the first row containing any non-blank cell; leading blank rows are skipped and the offset
-recorded so error rows are Excel's row numbers); rows beyond the last non-blank cell of every
-column are ignored; a fully blank data row is skipped without error. Cell references (`C7`) are the
-coordinates every error carries; a cell without a reference attribute takes the next column in
-sequence. Hidden sheets other than `_tellma` are read like any other; a `veryHidden` sheet is
-`Ignored` in the plan (§8.1) and raises no warning.
+Each sheet part is read forward-only with `OpenXmlReader`.
+
+- **The header row** is the first row with a non-blank cell among the first 64 rows the sheet part
+  stores, blank stored rows counted. Leading blank rows are skipped and the offset recorded, so
+  error rows are Excel's row numbers.
+  - A sheet that ends within those 64 rows without such a row is empty.
+  - A sheet with further rows after them is refused with `Excel.Import.HeaderNotFound` (argument
+    `maxRows`), whose message says the header must be within the first 64 rows.
+  - `inspect-import`, `import` and `import/start` apply the same rule.
+- **Data rows.** Rows beyond the last non-blank cell of every column are ignored; a fully blank data
+  row is skipped without error. Cancellation is checked at every row.
+- **Cells.** Cell references (`C7`) are the coordinates every error carries; a cell without a
+  reference attribute takes the next column in sequence.
+- **Hidden sheets** other than `_tellma` are read like any other; a `veryHidden` sheet is `Ignored`
+  in the plan (§8.1) and raises no warning.
 
 ## 8. Column and sheet mapping
 
@@ -1016,7 +1058,7 @@ workbook are the errors of the steps below, thrown as `ImportException` by both 
    text (exact), yielding the path and the language of a multilingual column; (b) the **header
    index** of the sheet's entity: every header the editable or display export could write for each
    column path, importable or not (step 6 decides), plus the technical paths (§8.3), in every
-   candidate culture — the request culture, each tenant language and English: property labels; twin
+   candidate culture — the request culture, each tenant language and English: property labels; slot
    labels with every symbol of spec 0013's language catalogue (`ExcelContext.Catalog`; a symbol of a
    language the target does not configure maps to that language for §8.2's warning); reference
    headers `<Navigation label> / <Key label>` and `<Navigation label> / <Key path>` for every
@@ -1038,8 +1080,8 @@ workbook are the errors of the steps below, thrown as `ImportException` by both 
 4. **Unmapped columns** are errors (`Excel.Import.UnmappedColumn`, with up to three `Suggestions`:
    the header-index keys nearest the normalised header by Damerau-Levenshtein distance) unless
    `request.IgnoreUnmappedColumns`, in which case they are `Ignored`.
-5. **Duplicates.** Two columns of one sheet mapping to the same path is
-   `Excel.Import.DuplicateColumn` at both columns.
+5. **Duplicates.** Two columns of one sheet mapping to the same resolved path, two columns landing
+   on one language slot among them, is `Excel.Import.DuplicateColumn` at both columns.
 6. **Ownership.** A path whose ownership is `ServerOwned`, `Derived` or `DatabaseOwned`, or a
    `[BlobReference]`, `[JsonColumn]`, `[ExcludeFromExcel]`, `hierarchyid` or `byte[]` property, is
    `ServerOwned` in the plan and the error `Excel.Import.ServerOwnedColumn` at import;
@@ -1071,31 +1113,36 @@ parent.
 ### 8.2 Language-aware mapping
 
 A multilingual column maps to the tenant slot of the column's **language**: a file column recorded
-in the manifest or identified by its symbol as Arabic maps to whichever of `Name`/`Name2`/`Name3` is
-Arabic in the target tenant (`TenantSettings.Languages` in slot order), so a file exported from a
-tenant whose languages are `ar, en` imports correctly into one whose languages are `en, ar`; the
-plan reports the resolved slot (§8.3). A column in a language the target does not configure is
-**ignored with the warning `Excel.Import.UnconfiguredLanguageColumn`** (the value has no home;
-review flag 5). A column that names a slot technically (`Name2`) maps to that slot regardless of
-language and is subject to spec 0015's `Import.LanguageNotConfigured` when the slot is gated off.
+in the manifest or identified by its symbol as Arabic maps to whichever of `Name1`, `Name2` and
+`Name3` is Arabic in the target tenant (`TenantSettings.Languages` in slot order), whatever slot the
+file wrote. A file exported from a tenant whose languages are `ar, en` therefore imports correctly
+into one whose languages are `en, ar`; the plan reports the resolved slot (§8.3).
+
+- **An unconfigured language.** A column in a language the target does not configure is **ignored
+  with the warning `Excel.Import.UnconfiguredLanguageColumn`** (the value has no home; review flag
+  5).
+- **No language.** A column that names a slot with no language beside it (`Name2`) maps to that
+  slot, subject to spec 0015's `Import.LanguageNotConfigured` when the slot is gated off. The
+  group's name alone (`Name`) maps to slot 1.
 
 ### 8.3 Column and collection paths
 
 One grammar names columns and sheets in the manifest (§5.3), the plan (§8.1) and the overrides
 (`ImportColumnMapping.Path`, `ImportSheetMapping.Collection`, §2.1).
 
-- A **column path** is relative to its sheet's entity. `<Property>` is a scalar; a twin name
-  (`Name2`) is that slot; the group's primary name (`Name`) is the primary slot unless a language
-  accompanies it (the manifest's `Language`, a header symbol), in which case it is that language's
-  slot in the target tenant (§8.2). `<Navigation>.<Key>` is a reference column: the foreign key
+- A **column path** is relative to its sheet's entity. `<Property>` is a scalar; a numbered name
+  (`Name2`) is that slot; the group's name (`Name`) is slot 1. When a language accompanies either
+  (the manifest's `Language`, a header symbol), the path is that language's slot in the target
+  tenant (§8.2). The group's name is accepted as input only: neither the manifest nor the plan
+  writes it for an editable column. `<Navigation>.<Key>` is a reference column: the foreign key
   behind the navigation (`EntityMetadata.References`) expressed in the target's scalar `Key`
   (`Parent.Code`, `Center.Region`, `Role.Name2`); `<Navigation>.Id` is the surrogate form
-  (`Center.Id`). A reference key that is multilingual resolves through the slot of the
-  **column's** language, so the lookup path is `Name2` rather than `Name` when that is the slot
-  (§10.1). A child sheet's **parent reference** is the reference whose foreign key is the
-  collection's `ParentKey`, always in the form `<Navigation>.Id` (`User.Id`, `WidgetPart.Id`) and
-  matched within the workbook (§9.5). A bare foreign-key name (`CenterId`) is accepted as input
-  for `<Navigation>.Id` and never written by the manifest or the plan.
+  (`Center.Id`). A reference key that is multilingual resolves through the slot of the **column's**
+  language, so the lookup path is `Name2` rather than `Name1` when that is the slot (§10.1). A child
+  sheet's **parent reference** is the reference whose foreign key is the collection's `ParentKey`,
+  always in the form `<Navigation>.Id` (`User.Id`, `WidgetPart.Id`) and matched within the workbook
+  (§9.5). A bare foreign-key name (`CenterId`) is accepted as input for `<Navigation>.Id` and never
+  written by the manifest or the plan.
 - A **collection path** is `<Collection>(.<Collection>)*`: the `ChildCollectionMetadata.Property`
   names from the stack's entity (`RoleMemberships`, `WidgetParts.WidgetPartNotes`), in the dotted
   form spec 0012 uses for nested collections; `""` is the parent sheet.
@@ -1191,9 +1238,11 @@ Every self-typed reference (an `EntityMetadata.References` entry whose `Target` 
 tree parent of a tree entity and any other) from a sheet row to a **new** sheet row is an edge of
 the in-sheet graph; the column itself is an ordinary reference column (§8.3). At parse the graph
 orders the parent rows — Kahn's algorithm, ready rows taken in ascending Excel row, so the order is
-a pure function of the file and the mapping — and detects cycles: a cycle among new rows through
-any self-typed reference is `Excel.Import.ParentCycle` (arguments `rows`, `path`) at every row in
-it, before any database call.
+a pure function of the file and the mapping — and detects cycles: a cycle among new rows through any
+self-typed reference is `Excel.Import.ParentCycle` (arguments `rows`, `path`) at every row in it,
+before any database call. An `Upsert` by natural key is the exception, because only the lookup tells
+a new row from an existing one: there the cycle is raised at resolution, and only when every row on
+it proves new.
 
 Binding is per chunk (§12.4; the whole file is one chunk in a synchronous or `Atomic` import): a
 reference to a new row of the same chunk takes that row's temporary id (`-1, -2, …`, the codec's
@@ -1223,7 +1272,9 @@ normalisation, each group of `MaxIds` values a separate query. `ExcelOperations`
 one round trip through `ReadAsync` over `EntityService.ExcelRowSource(ExportSource.All)` of the
 **imported** stack (no clauses: the restriction is the whole predicate): spec 0015 compiles a query
 whose `RootEntity` is a lookup target on that entity under the caller's `Read` decision for its
-resource — `Denied` yields no rows, so an unreadable reference resolves as not found. The compiled
+resource — `Denied` yields no rows, so an unreadable reference resolves as not found. A target
+nobody guards follows spec 0015 §7.4's rule: the target's own `Read` decision, or its owner's, opens
+the lookup; else a declaration scoped to the referring property; else it is denied. The compiled
 shape of one query, illustratively (the row source binds the TVP as `@tb{b}_t{i}` and names it as
 the restriction's `TableSource`):
 
@@ -1266,9 +1317,12 @@ key feeds hydration directly.
 public interface IExcelImporter
 {
     Task<ImportPlan> InspectAsync(
-        Stream workbook, EntityMetadata entity, InspectImportRequest request, ExcelContext context);
+        Stream workbook, EntityMetadata entity, StackLimits limits, InspectImportRequest request,
+        ExcelContext context);
+    // synchronous: apply §2.3's synchronous limits
     Task<ExcelImportSession<TEntity>> ParseAsync<TEntity>(
-        Stream workbook, EntityMetadata entity, ImportRequest request, ExcelContext context);
+        Stream workbook, EntityMetadata entity, StackLimits limits, ImportRequest request,
+        ExcelContext context, bool synchronous);
 }
 
 public sealed class ExcelImportSession<TEntity>
@@ -1331,9 +1385,10 @@ lookups are not re-run. The pipeline cannot do this itself: only the codec knows
 sheet carried. A conflict on a row whose expected stamp came from the sheet is the user's stale
 file, so that save's conflicts are reported at once, as are those that remain after the last retry:
 each is `Excel.Import.ConcurrencyConflict` at (row, the `Stamp` column when the sheet's stamp was
-the expected stamp, else the row) with arguments `modifiedAt`, `modifiedBy`, and a conflict marked
-`IsMissing` is `Excel.Import.RowNotFound`. A `NotFoundException` from `SaveAsync` — an updated row
-deleted, or hidden from the caller, between hydration and the save (spec 0015 §6.6) — is
+the expected stamp, else the row) with arguments `modifiedAt`, `modifiedBy` and `exported` (whether
+the expected stamp was the sheet's), and a conflict marked `IsMissing` is
+`Excel.Import.RowNotFound`. A `NotFoundException` from `SaveAsync` — an updated row deleted, or
+hidden from the caller, between hydration and the save (spec 0015 §6.6) — is
 `Excel.Import.RowNotFound` at each id's (row, key column), never retried.
 
 ### 11.3 Error translation
@@ -1421,11 +1476,11 @@ public sealed record ImportJobArguments(string Resource, ExcelJobCulture Culture
 The server-written columns — `Id`, the four audit columns and `JobId` — are `[ServerOwned]`;
 `Resource`, `Kind`/`Mode`, `RequestJson` and `ExpiresAt` are `[WriteOnce]`, fixed when the row is
 inserted; `FileName`, `FileId`, `RowCount`, `ResultJson` and `ErrorCount` are editable, which the
-handlers need and no client can reach because the stacks project `query`, `get`, `get-by-ids`,
-`delete`, `delete-by-query` and register `core.Export`/`core.Import` × `Read | Delete` — no `Save`
-securable and no `save` endpoint. A row exists when it has a file to own: an `Import` row from the
-request, owning the upload, and an `Export` row from the run's completion, owning the produced file.
-Both stacks declare `Enlist`, and every save of a row is an enlisted save (spec 0015 §13.3):
+handlers need and no client can reach because the stacks project `query`, `get`, `get-by-ids` and
+`delete` and register `core.Export`/`core.Import` × `Read | Delete` — no `Save` securable and no
+`save` endpoint. A row exists when it has a file to own: an `Import` row from the request, owning
+the upload, and an `Export` row from the run's completion, owning the produced file. Both stacks
+declare `Enlist`, and every save of a row is an enlisted save (spec 0015 §13.3):
 `ExcelOperations<TEntity> : IEnlists<Import>` enlists `import/start`'s insert with the invoker's
 frame (§12.2), and `ExportJobHandler : IEnlists<Export>` (the insert at the end of a run) and
 `ImportJobHandler : IEnlists<Import>` (the completion update) enlist with the job frame (§12.3,
@@ -1434,10 +1489,10 @@ authorises it. `ExportAccessCriteria` and `ImportAccessCriteria` supply the self
 `CreatedById = me()` for `Read` and `Delete` (spec 0014 §5.1), so every member sees and may delete
 their own rows ("My exports"); an administrator with a stored grant sees all. Deleting a row
 releases its blobs through the emitter's `[BlobReference]` capture (spec 0017). `ImportService`
-overrides `ValidateDeleteAsync`: a row whose `Job.Status`, read through the job's related
-projection (spec 0020 §2.3), is `Pending`, `Running`, `Held` or `PendingConfirmation` is refused
-with `Imports.JobActive` at `Ids[i]`, so a running or waiting import keeps its file and its outcome
-row. The user stops the import first; retention already skips such rows.
+overrides `ValidateDeleteAsync`: a row whose `Job.Status`, read through the job's related projection
+(spec 0020 §2.3), is `Pending`, `Running`, `Held` or `PendingConfirmation` is refused with
+`Imports.JobActive` at `Ids[i]`, so a running or waiting import keeps its file and its outcome row.
+The user stops the import first; retention already skips such rows.
 
 **`core.Exports`** — carries `TopLevelEntity` and `IJobEntity`; non-temporal; `[TableType]`;
 sequence `core.sq_Exports`.
@@ -1483,6 +1538,18 @@ user; the capture releases their blobs and `core.blob-sweep` reclaims the bytes.
 Each `/start` route enqueues one job and returns `JobAccepted`, which spec 0016 answers with 202.
 An export job starts with no row; an import job is enqueued in the transaction that inserts its
 `Import` row.
+
+**A run that would need step-up is refused first.** A background run has no sign-in to step up
+(spec 0020 §3.5). So before anything is written or enqueued, each `/start` route refuses work that
+reads or writes a sensitive pair (spec 0014 §4.3), with a message saying that the operation requires
+interactive authentication:
+
+- `import/start`, when the stack's `Save` is sensitive, or its `Read` is and the mode updates rows;
+- an export route, when the root's `Read` is sensitive, or a selected path reads a sensitive entity
+  beyond its related projection.
+
+The synchronous import or export of the same data runs, with step-up. The checks at run time stay,
+for a pair that becomes sensitive while the job waits.
 
 **Export routes.** `export/start`, `export-for-import/start` and a child surface's `export/start`
 enqueue one `core.export` job through `IJobQueue.EnqueueAsync`, with no entity. The job request
@@ -1555,11 +1622,11 @@ spec 0020's worker opens around `ExecuteAsync` (spec 0015 §13.3):
 1. Read the item's `ExportJobArguments` (`Arguments<ExportJobArguments>()`, JSON-polymorphic on
    `kind`).
 2. Re-evaluate `IAccessEvaluator.RequireAsync(Resource, "Read")`. A denial completes the item
-   `Fail(JobError("forbidden", { resource, action, reason, path }))`: the code and arguments of
-   the denial (spec 0015 §14.1), with `path` present only for `restricted-path`. For a child
-   surface the check composes the owner's (spec 0014 §5.5). The report case skips this step: the
-   engine, or the invoker for a coded report, authorizes the run in step 3 (spec 0033 §8.2), and
-   its refusal fails the item the same way.
+   `Fail(JobError("Excel.Export.Forbidden", …))` with the denial's arguments (`resource`, `action`,
+   `reason`, and `path` for `restricted-path`; spec 0015 §14.1) plus the labels `resourceLabel` and
+   `actionLabel`. For a child surface the check composes the owner's (spec 0014 §5.5). The report
+   case skips this step: the engine, or the invoker for a coded report, authorizes the run in
+   step 3 (spec 0033 §8.2), and its refusal fails the item the same way.
 3. Build the `ExcelContext` from the arguments' `ExcelJobCulture` (culture, calendar, zone,
    language) and the job scope's `RequestContext.Now`, then dispatch on the case:
    - **Display and editable cases.** Plan the case's `Request` in its shape (`PlanDisplay` or
@@ -1604,6 +1671,20 @@ spec 0020's worker opens around `ExecuteAsync` (spec 0015 §13.3):
    - `TargetResource = "core.Export"` and `TargetId` the inserted row's id, which
      `EnlistedSave.Rows` carries.
 
+**Refusals have codes of their own.** Every refusal of this handler is stored under a stable,
+localized code, never under the problem or exception code it came from:
+
+| Refusal | Code |
+|---|---|
+| the read is denied | `Excel.Export.Forbidden` |
+| the read is sensitive, or only a person may make it | `Excel.Export.StepUpRequired`, `Excel.Export.IndividualRequired` |
+| the resource no longer accepts the request | `Excel.Export.Refused` |
+| the query no longer compiles | `Excel.Export.InvalidQuery` |
+| a ceiling with no message of its own | `Excel.Export.LimitExceeded` |
+| the report is gone, or hidden from the requester | `Excel.Export.ReportNotFound` |
+
+A code with its own message, such as `Excel.Export.RowLimitExceeded` or a blob refusal, is kept.
+
 Re-runs are safe: an attempt that did not complete inserted no row, and its staged file is never
 confirmed (spec 0017's sweep reclaims it). A cap overflow, at the first page or on a child sheet
 (§4.2), completes the item `Fail(JobError("Excel.Export.RowLimitExceeded", …))` with the arguments
@@ -1613,15 +1694,17 @@ of Appendix A and without a notification of its own (spec 0020's `core.job.faile
 
 `ImportJobHandler : IEntityJobHandler<Import>, IEnlists<Import>` carries `[JobHandler]` with key
 `core.import`, `BatchSize = 1`, `LeaseSeconds = 600`, `CommitsInSteps = true` (each chunk commits
-alone, spec 0020 §3.1), `ResultEntity = "core.Import"`, `ResultVia = "JobId"` and
-`MaxAttempts = 3` — a deploy, a crash or a lost lease mid-import re-claims the job, which resumes
-from its checkpoint (§12.5) with `ResumeMismatch` as the guard. After the third attempt the job is
-`Failed` with spec 0020's `core.job.failed` (spec 0020 §5.5). An administrator's `retry` action
-(`core.Job × Retry`), like the initiator's `confirm` of a job pending confirmation, resets
-attempts, and the handler resumes from its checkpoint. The handler is a host, not a participant
-of the target stack's pipeline (spec 0015 §13.3): each chunk's `SaveAsync` is the target stack's
-front door, and only the `Import` row's completion write is enlisted (§12.6). Two passes over the
-local copy of `Import.FileId` (§7.1):
+alone, spec 0020 §3.1), `ResultEntity = "core.Import"`, `ResultVia = "JobId"` and `MaxAttempts = 3`
+— a crash, a lost lease or a host stop mid-import re-claims the job, which resumes from its
+checkpoint (§12.5) with `ResumeMismatch` as the guard. After the third failed attempt the job is
+`Failed` with spec 0020's `core.job.failed` (spec 0020 §5.5). A host stop is an interruption and
+spends no attempt, so a deploy never uses up the three; only spec 0020 §3.4's separate, larger
+interruption limit ends an import that is always interrupted. An administrator's `retry` action
+(`core.Job × Retry`), like the initiator's `confirm` of a job pending confirmation, resets attempts,
+and the handler resumes from its checkpoint. The handler is a host, not a participant of the target
+stack's pipeline (spec 0015 §13.3): each chunk's `SaveAsync` is the target stack's front door, and
+only the `Import` row's completion write is enlisted (§12.6). Two passes over the local copy of
+`Import.FileId` (§7.1):
 
 1. **Pass 1 (no database):** `Parse` of the job's `ImportJobArguments.Request` under an
    `ExcelContext` built from its `Culture` and the job scope's `RequestContext.Now` (§10.4). With
@@ -1734,8 +1817,14 @@ this write runs under the job scope's token, which a requested cancel leaves unc
 with that completion. It raises no notification: the requester asked for the stop or left the
 warnings unanswered.
 
+**Refusals of the import as a whole** are recorded in the outcome as one error placed nowhere (sheet
+and row null), under codes of their own: `Excel.Import.Forbidden` with the denial's arguments and
+the labels `resourceLabel` and `actionLabel`, `Excel.Import.StepUpRequired`,
+`Excel.Import.IndividualRequired` and `Excel.Import.Refused`. Each is localized. A code with its own
+message is kept.
+
 A lost lease or a host stop writes no outcome. The handler throws `OperationCanceledException` and
-never returns normally (spec 0020 §3.4), and the next attempt resumes from the checkpoint (§12.4).
+never returns normally (spec 0020 §3.4), and the next claim resumes from the checkpoint (§12.4).
 
 A job that ends without the handler writing its outcome leaves `ResultJson`, `RowCount` and
 `ErrorCount` null: a cancel of a queued or held job without a checkpoint (Kind C, spec 0020 §11.1),
@@ -1752,12 +1841,13 @@ or `Jobs.Internal` (spec 0020 §3.4, §5.1, §8). Spec 0032 §11 renders that ca
   count beside them) and its post-check over `@tb{b}_saved` after the write. A row visible for
   reading but not writable fails a synchronous import with the pipeline's `ForbiddenException`
   (403), which names no rows (spec 0015 §6.6); in a background import it stops the job like a chunk
-  error, reported as one `ImportError` at (sheet null, row null) carrying the exception's code
-  (§11.3, §12.6).
+  error, reported as one `ImportError` at (sheet null, row null) under `Excel.Import.Forbidden`
+  (§12.6).
 - Reference resolution applies the target's read filter (§10.1); a hidden row is
-  `ReferenceNotFound`, so the importer is never an existence oracle. Foreign keys arriving as raw
-  ids through JSON are validated under the same rule by spec 0015, so Excel and JSON agree. A child
-  sheet's parent reference is matched within the workbook, never against the database (§9.5).
+  `ReferenceNotFound`, so the importer is never an existence oracle. A target that no `Read`
+  decision and no scoped declaration opens is denied, not read unrestricted. Foreign keys arriving
+  as raw ids through JSON are validated under the same rule by spec 0015, so Excel and JSON agree. A
+  child sheet's parent reference is matched within the workbook, never against the database (§9.5).
 - Ids from a sheet are never inserted: a positive `Id` on a same-source `Update` or `Upsert`
   selects a row that hydration (under `Read`) and the pre-check (under `Save`) verify; every other
   `Id` only links rows between sheets (§9.2, §9.5).
@@ -1855,28 +1945,32 @@ Testcontainers SQL Server of spec 0012's fixture). No suite carries `Live=true`.
   every depth with leading segments dropped, truncation and collision suffixes, the `Columns` and
   `Children` subset rules at every depth, reference-key defaults and overrides, surrogate fallback.
 - Display columns (§4.1): a navigation column exports one display-name column, in the Arabic slot
-  with the slot-1 fallback for a blank twin; a group-anchor column exports the content slot; `Id`
-  appears only when listed; the expanded select holds each term once; derived headers; a `Filters`
-  list of two leaves and a `NamedFilters` list mapped to one `ByQuery` carrying both; a value-set
-  column (`PreferredLanguage`) exporting its labels and importing a label back to its value.
+  with the slot-1 fallback for a blank slot; a group column (`Name`) exports the text in the
+  reader's language, and `Name2` its own slot with no fallback; `Id` appears only when listed; the
+  expanded select holds each term once; derived headers; a `Filters` list of two leaves and a
+  `NamedFilters` list mapped to one `ByQuery` carrying both; a value-set column
+  (`PreferredLanguage`) exporting its labels and importing a label back to its value.
 - The table writer (§4.4): several header rows, each `ExcelRowStyle`, the first cell's indent, the
   frozen pane after `FrozenColumns`, a right-to-left sheet, the file name from `FileNameStem`, no
   manifest sheet.
 - Encoder/decoder round trips for every row of §3.1 including the 15-digit boundary for `long`
   and `decimal`, ISO 8601 with offsets, `TimeOnly` fractions; date systems (1900 and 1904 workbooks;
   serial 60 refused); every cell kind of §3.1 (shared, inline, rich text, `str`, cached formula,
-  formula without a cached value, error cell).
+  formula without a cached value, error cell); a date before 1 March 1900 as ISO 8601 text in both
+  shapes; an editable text over 32,767 characters refused with `Excel.Export.CellTooLong`.
 - Number-format construction for `en-US`, `ar-SA` (`gc` and `uq`), `am-ET` (`et` → text with the
-  manifest pattern), a custom culture with no LCID.
+  manifest pattern, an editable `DateTime` as ISO 8601 text), a custom culture with no LCID (no tag
+  under `gc`, `0000` under `uq`).
 - Manifest write and read; the same-source gate, including a manifest from another deployment of
   the same application (`etpharma-staging` into `etpharma`) that is not same-source;
   `SchemaFingerprintMatches`; a fixed `ExcelContext.Now` giving a deterministic `ExportedAt` and
   file name; a hostile manifest (out-of-range indexes, unknown paths, wrong entity).
 - Mapping across tenant-language permutations (`en, ar` → `ar, en`; a language the target lacks;
-  technical paths); the header index (every candidate kind, normalisation, collisions, catalogue
-  symbols, the disambiguated form); overrides by letter; suggestions; every plan column echoed as
-  an override is a fixed point across `en, ar` → `ar, en`; `IdentityColumnIgnored` on a
-  foreign-source and on a manifest-less file.
+  technical paths; `Name` with a language, and `Name` alone on slot 1; two columns landing on one
+  slot refused as `DuplicateColumn`); the header index (every candidate kind, normalisation,
+  collisions, catalogue symbols, the disambiguated form); overrides by letter; suggestions; every
+  plan column echoed as an override is a fixed point across `en, ar` → `ar, en`;
+  `IdentityColumnIgnored` on a foreign-source and on a manifest-less file.
 - Invalid mappings: every request fault refused with `BadRequestException` before the blob is read;
   `UnknownSheet`, `UnknownColumn` and `UnknownPath`; a plan with two `Duplicate` sheets.
 - In-file uniqueness, in-chunk resolution, the stable topological order and `OrderHash` (changing
@@ -1888,8 +1982,12 @@ Testcontainers SQL Server of spec 0012's fixture). No suite carries `Live=true`.
 - The workbook corpus under `Excel/Corpus/`: files saved by Excel, LibreOffice and Google Sheets
   (shared-string table present, `dimension` absent, renamed headers, inserted columns, a 1904
   workbook, a `veryHidden` sheet, an error cell, a formula without a cached value, an `.xlsm`);
-  package-limit rejection with crafted zips (oversized part, external link, two workbook parts);
-  the shared-string entry charge and `TooManySharedStrings` with a crafted `<si/>` flood.
+  package-limit rejection with crafted zips (oversized part, external link, two workbook parts, a
+  part with a NUL character, in another encoding, or with an unclosed declaration); the
+  shared-string entry charge and `TooManySharedStrings` with a crafted `<si/>` flood.
+- The header search (§7.4): a header at stored row 64 found; a sheet of 64 blank rows read as empty;
+  a longer blank run refused with `HeaderNotFound`, at `inspect-import` and at import; a cancelled
+  token stopping the read.
 - Option validation.
 - `RowRange` serialization: `ImportOutcome`, the `ImportException` 422 body and
   `ImportCheckpointState` round-trip `CommittedRowRanges` through `TellmaJson.Options` (spec 0016
@@ -1911,15 +2009,22 @@ Testcontainers SQL Server of spec 0012's fixture). No suite carries `Live=true`.
   shape and true after `Insert`, `WriteOnceChanged` on `Update`; replacing a part deletes its
   notes; a same-source `Update` renaming `Code` updates the row; a copied row with a stale `Id` is
   `DuplicateRowKey`.
-- Resolution under row-level security: a hidden reference is `ReferenceNotFound`; a readable but
-  unwritable row fails a synchronous import with the pipeline's 403 and a background chunk with one
-  error at (sheet null, row null).
+- Resolution under row-level security: a hidden reference is `ReferenceNotFound`; a lookup of a
+  target with no securable, owner or declaration is denied; a readable but unwritable row fails a
+  synchronous import with the pipeline's 403 and a background chunk with one
+  `Excel.Import.Forbidden` at (sheet null, row null).
+- Sensitive pairs: `import/start` and both export `/start` routes refused, with no row and no job
+  written, when the run would need step-up; the synchronous import and export of the same data
+  running once the caller has stepped up.
+- Ordering: a by-query and a by-ids export with a null `OrderBy` following the stack's
+  `DefaultOrderBy`, and `Id desc` on a stack with none.
 - Concurrency: a row edited between hydration and persist is re-hydrated and saved on one retry
   (`tellma.excel.import.retries` = 1); a same-source `Stamp` older than the row conflicts at once;
   `IgnoreSheetStamps = true` saves it.
 - Synchronous caps: a by-query export of `MaxSynchronousExportRows + 1` rows rejected at the first
-  page (one round trip, no temp file) with a message naming `export/start` and no job enqueued;
-  `TooLargeForSynchronous` with a message naming `import/start`.
+  page (one round trip, no temp file) with `export/start` in `arguments.remedy` and no job enqueued;
+  a child sheet over its cap naming no remedy; `TooLargeForSynchronous` with a message naming no
+  route.
 - Background export through `export/start` and the job worker (spec 0020's test harness): the call
   answering `JobAccepted(JobId, null)`; the `Export` row inserted in the job's completion
   transaction with `JobId` set and its blob confirmed there; no progress of 100 reported by the
@@ -1944,18 +2049,19 @@ Testcontainers SQL Server of spec 0012's fixture). No suite carries `Live=true`.
   rolls back the chunk and its checkpoint, and the next claim resumes without re-applying a
   committed row (`tellma.excel.import.resumed`); a host stop during chunk 3 ends the attempt with
   `OperationCanceledException`, the job `Pending` again, and the next claim resumes at chunk 3 with
-  no administrator; three interrupted attempts end the job `Failed` with `Jobs.AttemptsExhausted`; a
-  validator's warning failing a synchronous import with a `confirmable` error at its row, and the
-  same import with the key in `Tellma-Confirm` committing; the warning in chunk 2 of a background
-  import leaving the job `PendingConfirmation` with chunk 1 committed and the warning's `sheet` and
-  `row` recorded, `confirm` resuming it at chunk 2 with the key passing in every later chunk, an
-  `Atomic` import committing nothing until confirmed, and the initiator's `cancel` and the retention
-  stop of an import pending confirmation each recording `Stopped = true` with chunk 1's ranges; an
-  administrator's `retry` of an import that failed after chunk 1, then a `cancel` before the next
-  claim, recording `Stopped = true` with chunk 1's ranges; a resume under a changed
-  `ImportChunkRows` (100 → 37) commits every remaining row exactly once; a changed order is
-  `ResumeMismatch`; `ResultJson` carries the outcome; a `cancel` while chunk 3 runs lets chunk 3
-  commit and ends the job `Cancelled` with `Stopped = true` and the first three chunks'
+  no administrator; four host stops in a row spend no attempt, and the import completes; three
+  crashed attempts end the job `Failed` with `Jobs.AttemptsExhausted`; the interruption limit ends
+  an import that is interrupted every time; a validator's warning failing a synchronous import with
+  a `confirmable` error at its row, and the same import with the key in `Tellma-Confirm` committing;
+  the warning in chunk 2 of a background import leaving the job `PendingConfirmation` with chunk 1
+  committed and the warning's `sheet` and `row` recorded, `confirm` resuming it at chunk 2 with the
+  key passing in every later chunk, an `Atomic` import committing nothing until confirmed, and the
+  initiator's `cancel` and the retention stop of an import pending confirmation each recording
+  `Stopped = true` with chunk 1's ranges; an administrator's `retry` of an import that failed after
+  chunk 1, then a `cancel` before the next claim, recording `Stopped = true` with chunk 1's ranges;
+  a resume under a changed `ImportChunkRows` (100 → 37) commits every remaining row exactly once; a
+  changed order is `ResumeMismatch`; `ResultJson` carries the outcome; a `cancel` while chunk 3 runs
+  lets chunk 3 commit and ends the job `Cancelled` with `Stopped = true` and the first three chunks'
   `CommittedRowRanges` on the row, and no notification; `Atomic` runs one transaction, and above its
   ceiling fails the job with `TooLargeForAtomic`; deleting one's own `Import` row while its job is
   `Running` or `PendingConfirmation` is refused with `Imports.JobActive`, and allowed once the job
@@ -2060,9 +2166,9 @@ The load-bearing decisions, where not already evident above:
     of the frame that authorises them, so a handler's row commits with the job outcome and its blob
     confirms inside the completion transaction (§12.1–§12.6).
 18. **`core.import` with `MaxAttempts = 3`, resuming from its checkpoint** — a deploy, slot swap or
-    scale-in that stops an import mid-chunk is routine, and the checkpoint with the
-    `ResumeMismatch` guard makes an automatic resume safe; a third failed attempt waits for an
-    administrator's `retry`, and `confirm` resets attempts as well (§12.4, §12.6).
+    scale-in that stops an import mid-chunk is routine and spends no attempt, and the checkpoint
+    with the `ResumeMismatch` guard makes an automatic resume safe; a third failed attempt waits for
+    an administrator's `retry`, and `confirm` resets attempts as well (§12.4, §12.6).
 19. **No `Export` securable** — bulk extraction is `Read`; a separate action is one registry line
     away when wanted (§13, review flag 10).
 20. **Typed job arguments, polymorphic on the export kind** — no `core.export` run has an `Export`
@@ -2138,12 +2244,9 @@ The load-bearing decisions, where not already evident above:
     expired `Exports` and `Imports`** (§12.1) versus the notification owning the artifact with its
     own retention. Flips if "My exports" is not wanted as a page.
 13. **`core.import` at `MaxAttempts = 3` with automatic resume from the checkpoint** (§12.4;
-    decision 18) versus `MaxAttempts = 1` with resume only through an administrator's `retry`,
-    which turns every deploy that catches an import mid-chunk into a failed job. A further
-    alternative is spec 0020 §3.4 completing an `OperationCanceledException` under `HostStopping`
-    as `Released`, so a deploy never counts an attempt. Flips toward that alternative if imports
-    still exhaust their attempts across deploys; flips back to 1 if an automatic resume is ever
-    observed to re-apply or skip a row.
+    decision 18) versus `MaxAttempts = 1` with resume only through an administrator's `retry`, which
+    turns every crash that catches an import mid-chunk into a failed job. Flips back to 1 if an
+    automatic resume is ever observed to re-apply or skip a row.
 14. **Exports page by `Skip`/`Take`** (spec 0015 §15) — an export near `MaxExportRows` re-sorts the
     filtered set about 105 times — versus reading the ordered ids in the first round trip and
     fetching later pages by `KeySetRestriction`. Flips when `tellma.excel.export.duration` grows
@@ -2155,12 +2258,21 @@ All codes are constants on `ExcelErrorCodes`; coordinates are as listed (`—` =
 
 | Code | Sheet / Row / Column | Arguments | Condition |
 |---|---|---|---|
-| `Excel.Export.RowLimitExceeded` | — / — / — | `limit` (this code), `actual` (rows), `maximum` (the cap) | a sheet's query yields more than its cap (§2.3, §4.2); raised as `LimitExceededException(Limit = this code, Actual, Maximum)` (413) and the job error code of an overflowing background export (§12.3) |
+| `Excel.Export.RowLimitExceeded` | — / — / — | `limit` (this code), `actual` (rows), `maximum` (the cap), `remedy`? (the background operation, when the parent sheet passed the synchronous cap) | a sheet's query yields more than its cap (§2.3, §4.2); raised as `LimitExceededException(Limit = this code, Actual, Maximum)` (413) and the job error code of an overflowing background export (§12.3) |
+| `Excel.Export.CellTooLong` | — / — / — | `limit` (this code), `actual` (characters), `maximum` (32,767) | an editable text value longer than a cell holds (§4.2); raised as a `LimitExceededException` (413) |
+| `Excel.Export.Forbidden` | — / — / — | `resource`, `action`, `reason`, `path`?, `resourceLabel`, `actionLabel` | the requester's read was refused when the job ran (§12.3) |
+| `Excel.Export.StepUpRequired` | — / — / — | — | the read became sensitive while the job waited (§12.2) |
+| `Excel.Export.IndividualRequired` | — / — / — | — | only a person may make the read, and the job runs as a service account |
+| `Excel.Export.Refused` | — / — / — | the refusal's own | the resource no longer accepts the request |
+| `Excel.Export.InvalidQuery` | — / — / — | the first diagnostic's `code`, `location` and arguments, and its message as `detail` | the query no longer compiles |
+| `Excel.Export.LimitExceeded` | — / — / — | `limit`, `actual`, `maximum` | a ceiling that has no message of its own |
+| `Excel.Export.ReportNotFound` | — / — / — | — | the exported report was deleted, or the requester can no longer see it |
 | `Excel.Import.TooLargeForSynchronous` | — / — / — | `rows`, `maxRows`, `bytes`, `maxBytes` | a synchronous request above its limits (§2.3) |
 | `Excel.Import.TooLargeForAtomic` | — / — / — | `rows`, `maxRows` | an `Atomic` background import above `MaxAtomicImportRows`, the parent ceiling (§2.3) or the stack's `MaxRowsPerSave`, found in pass 1 (§12.4); the job's outcome carries it as its one error |
 | `Excel.Import.PackageTooLarge` | — / — / — | `bytes`, `max` | §7.2 |
 | `Excel.Import.TooManySharedStrings` | — / — / — | `entries`, `max` | the shared-string part holds more than `MaxSharedStringEntries` entries (§7.3) |
 | `Excel.Import.MalformedWorkbook` | sheet? / — / — | `reason` | package structure, XML, or a manifest naming another entity (§7.2, §8.1) |
+| `Excel.Import.HeaderNotFound` | sheet / — / — | `maxRows` (64) | no header row among the first 64 rows the sheet stores, and further rows after them (§7.4) |
 | `Excel.Import.UnknownSheet` | sheet / — / — | — | a `SheetMappings` or `ColumnMappings` entry names a sheet the workbook lacks (§8.1) |
 | `Excel.Import.DuplicateSheet` | sheet / — / — | `collection` | two sheets bound to one target by any mix of manifest, name and override; raised at both sheets (§8.1) |
 | `Excel.Import.OwnerSheetAbsent` | child sheet / — / — | `collection`, `owner` | a present child sheet whose owner sheet is absent or ignored, or maps no `Id` column (§9.5) |
@@ -2185,8 +2297,12 @@ All codes are constants on `ExcelErrorCodes`; coordinates are as listed (`—` =
 | `Excel.Import.TooManyChildren` | child sheet / row / parent reference column | `collection`, `max`, `count` | more rows under one owner row in a collection than its `MaxCount`, at any depth, at the first row beyond the cap; `collection` is the collection path (§8.1) |
 | `Excel.Import.TooManyDescendants` | parent sheet / row / — | `rows`, `max` | more rows under one parent row, at every depth together, than the stack's `MaxRowsPerSave` (§8.1) |
 | `Excel.Import.InvalidCell` | sheet / row / column | `expected`, `value` | any decode failure (§3.1) |
-| `Excel.Import.ConcurrencyConflict` | sheet / row / `Stamp` column when the sheet's stamp was the expected stamp, else — | `modifiedAt`, `modifiedBy` | the row changed since the sheet's stamp, or since hydration on every attempt of §11.2's retry |
+| `Excel.Import.ConcurrencyConflict` | sheet / row / `Stamp` column when the sheet's stamp was the expected stamp, else — | `modifiedAt`, `modifiedBy`, `exported` (whether the sheet's stamp was the expected one) | the row changed since the sheet's stamp, or since hydration on every attempt of §11.2's retry |
 | `Excel.Import.ResumeMismatch` | — / — / — | `expected`, `actual` | a resumed job's recomputed `OrderHash` differs from its checkpoint's (§12.4) |
+| `Excel.Import.Forbidden` | — / — / — | `resource`, `action`, `reason`, `path`?, `resourceLabel`, `actionLabel` | the initiator's save was refused when a chunk ran (§12.6) |
+| `Excel.Import.StepUpRequired` | — / — / — | — | the save became sensitive while the job waited (§12.2) |
+| `Excel.Import.IndividualRequired` | — / — / — | — | only a person may make the save, and the import runs as a service account |
+| `Excel.Import.Refused` | — / — / — | the refusal's own | the resource no longer accepts the import's request |
 | `Excel.Import.Failed` | — / — / — | — | the `JobError.Code` of a failed background import (§12.6); `Imports.ErrorCount` carries the total |
 | `Imports.JobActive` | — / — / — | — | deleting an `Import` row whose job is `Pending`, `Running`, `Held` or `PendingConfirmation` (§12.1) |
 
