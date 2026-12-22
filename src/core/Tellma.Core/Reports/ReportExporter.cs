@@ -19,6 +19,7 @@ using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud.Query;
 using Tellma.Core.Excel;
+using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Reports
@@ -164,7 +165,7 @@ namespace Tellma.Core.Reports
                 _ = await _access.RequireAsync(coded.Securable.Resource, coded.Securable.Action, cancellationToken).ConfigureAwait(false);
                 _ = Bind(coded, action, request.Arguments);
                 RequestContext context = _accessor.Current;
-                title = _titles.Keyed(coded.TitleKey, context.TenantSettings, ReportLocalization.Slot(context) - 1);
+                title = _titles.Keyed(coded.TitleKey, context.TenantSettings, ContentSlots.Of(context) - 1);
             }
             else
             {

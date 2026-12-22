@@ -160,7 +160,8 @@ namespace Tellma.Core.Crud.ExcelRows
                 root,
                 accessFilter,
                 node.Kind == RowsRoot.Own ? binding.CustomSearch : null,
-                hasUser: operation.Database.Context.UserId is not null);
+                hasUser: operation.Database.Context.UserId is not null,
+                operation.ContentSlot);
 
             // --- The traversal rule over the statement's paths, which also asks for the step-up of a
             // sensitive entity read beyond its projection: the first refusal, its entity told ---

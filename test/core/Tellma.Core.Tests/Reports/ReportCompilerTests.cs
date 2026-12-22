@@ -125,6 +125,39 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal("[Name1]", fixture.Plan("fixture.Widget", ReportKind.List, json, MultilingualShape.PrimaryAndSecondary, 3).OrderBy);
         }
 
+        // --- A text in the reader's language ---
+
+        [Theory]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" } ], "orderBy": [ { "term": 0 } ] } """, false)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "expr": "Name1" }, { "expr": "Name2" } ] } """, false)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "expr": "Name" } ] } """, true)]
+        [InlineData(ReportKind.List, """ "filter": "startsWith(CreatedBy.Name, 'a')", "list": { "columns": [ { "path": "Code" } ] } """, true)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "expr": "Name" } ] } """, true)]
+        [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "path": "Name" }, { "expr": "count()" } ] } """, false)]
+        [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "expr": "Name" }, { "expr": "count()" } ] } """, true)]
+        [InlineData(ReportKind.Pivot, """ "pivot": { "rows": [ { "path": "Kind" } ], "columns": [ { "expr": "Name" } ], "measures": [ { "expr": "count()" } ] } """, true)]
+        public void A_plan_says_whether_an_expression_reads_a_text_in_the_readers_language_and_a_path_never_does(ReportKind kind, string members, bool localized)
+        {
+            string json = $$"""{ "formatVersion": 1, {{members}} }""";
+
+            Assert.Equal(localized, fixture.Plan("fixture.Widget", kind, json, MultilingualShape.All, 2).Localized);
+        }
+
+        [Theory]
+        [InlineData(1, "[Name1]")]
+        [InlineData(2, "COALESCE([T].[Name2], [T].[Name1])")]
+        [InlineData(3, "COALESCE([T].[Name3], [T].[Name1])")]
+        public void An_expression_groups_by_the_text_the_reader_sees(int slot, string column)
+        {
+            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "expr": "Name" }, { "expr": "count()" } ] } }""";
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, json, MultilingualShape.All, slot);
+
+            string sql = Compile(plan.Statement()!).Value!.Sql;
+
+            Assert.Contains("GROUP BY", sql, StringComparison.Ordinal);
+            Assert.Contains(column, sql[sql.IndexOf("GROUP BY", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        }
+
         [Theory]
         [InlineData(1, "[Name1] desc, max([CreatedBy].[Name1])")]
         [InlineData(2, "coalesce(max([Name2]), max([Name1])) desc, coalesce(max([CreatedBy].[Name2]), max([CreatedBy].[Name1]))")]
@@ -515,18 +548,26 @@ namespace Tellma.Core.Tests.Reports
         /// <returns>Each problem's pointer, engine code and span.</returns>
         private IReadOnlyList<(string Pointer, string Code, int Start, int Length)> Located(ReportStatement statement)
         {
-            QueryexResult<CompiledQuery> compiled = fixture.Engine.CompileQuery(
+            QueryexResult<CompiledQuery> compiled = Compile(statement);
+            return [.. compiled.Diagnostics
+                .Select(statement.Problem)
+                .Select(static problem => (problem.Pointer, (string)problem.Arguments["code"]!, (int)problem.Arguments["start"]!, (int)problem.Arguments["length"]!))];
+        }
+
+        /// <summary>Compiles a run's statement as the run does, for the plan's content slot.</summary>
+        /// <param name="statement">The statement.</param>
+        /// <returns>The compiled statement, or the engine's diagnostics.</returns>
+        private QueryexResult<CompiledQuery> Compile(ReportStatement statement)
+        {
+            return fixture.Engine.CompileQuery(
                 statement.Spec,
                 new QueryCompilationOptions
                 {
                     Schema = fixture.Schemas.Map(MultilingualShape.All).Schema,
                     QueryexVersion = statement.Plan.QueryexVersion,
+                    ContentSlot = statement.Plan.ContentSlot,
                     Limits = QueryexProfiles.ReportLimits,
                 });
-
-            return [.. compiled.Diagnostics
-                .Select(statement.Problem)
-                .Select(static problem => (problem.Pointer, (string)problem.Arguments["code"]!, (int)problem.Arguments["start"]!, (int)problem.Arguments["length"]!))];
         }
 
         /// <summary>A list document over some columns.</summary>

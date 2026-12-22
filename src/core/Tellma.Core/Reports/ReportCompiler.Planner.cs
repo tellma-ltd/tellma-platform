@@ -140,6 +140,7 @@ namespace Tellma.Core.Reports
                     request.Kind,
                     _root,
                     request.QueryexVersion,
+                    request.ContentSlot,
                     select,
                     discovered,
                     Aggregate,

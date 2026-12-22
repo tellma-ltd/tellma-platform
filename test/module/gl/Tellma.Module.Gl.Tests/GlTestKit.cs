@@ -338,7 +338,7 @@ namespace Tellma.Module.Gl.Tests
         }
 
         /// <inheritdoc />
-        public Task<QueryRowSet> GetByParentIdsAsync(ParentIdsRequest request, CancellationToken cancellationToken)
+        public Task<RowPage> GetByParentIdsAsync(ParentIdsRequest request, CancellationToken cancellationToken)
         {
             throw Refused();
         }

@@ -50,6 +50,35 @@ namespace Tellma.Core.Crud.Query
             return null;
         }
 
+        /// <summary>
+        ///     Whether any of a text's paths ends at a localized field, which reads a different
+        ///     column for readers of different languages.
+        /// </summary>
+        /// <param name="root">The entity the paths read from.</param>
+        /// <param name="paths">The paths, as discovery resolved them.</param>
+        /// <returns>True when one does.</returns>
+        public static bool ReadsLocalized(EntityDescriptor root, IReadOnlyList<PathUse> paths)
+        {
+            ArgumentNullException.ThrowIfNull(root);
+            ArgumentNullException.ThrowIfNull(paths);
+            foreach (PathUse path in paths)
+            {
+                // --- Every segment but the last is a navigation; the last may be one too, and then reads no field ---
+                EntityDescriptor? at = root;
+                for (int index = 0; index < path.Segments.Count - 1 && at is not null; index++)
+                {
+                    at = Navigation(at, path.Segments[index])?.Target;
+                }
+
+                if (at is not null && Property(at, path.Segments[^1]) is { SlotColumns.Count: > 0 })
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>Whether a path walks navigations from an entity and ends at one of the last entity's properties.</summary>
         /// <param name="entity">The entity the path starts at.</param>
         /// <param name="segments">The path's segments; at least one.</param>

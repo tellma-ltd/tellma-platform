@@ -606,6 +606,9 @@ namespace Tellma.Core.IntegrationTests.Data
             public MultilingualShape Shape => throw new InvalidOperationException("The counted batches compose saves and raw statements only, so they read no tenant settings.");
 
             /// <inheritdoc />
+            public int ContentSlot => throw new InvalidOperationException("The counted batches compose saves and raw statements only, so they read no text in a reader's language.");
+
+            /// <inheritdoc />
             public QueryexContextValues Context => throw new InvalidOperationException("The counted batches compose saves and raw statements only, so they bind no context values.");
 
             /// <inheritdoc />

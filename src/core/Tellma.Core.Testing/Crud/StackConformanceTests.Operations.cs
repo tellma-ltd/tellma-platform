@@ -46,7 +46,7 @@ namespace Tellma.Core.Testing.Crud
                 ("save", Serves(StackOperations.Save), Reach.Answers, async (scope, _) => (await Service(scope).SaveAsync([NewValidEntity(NextOrdinal())], new SaveOptions { ReturnEntities = false }, Token)).Ids.Count),
                 ("delete", Serves(StackOperations.Delete), Reach.NotFound, async (scope, id) => (await Service(scope).DeleteByIdsAsync([id], null, Token)).Count),
                 ("delete_by_query", Serves(StackOperations.DeleteByQuery), Reach.AnswersNone, async (scope, id) => (await Service(scope).DeleteByQueryAsync(new DeleteByQueryRequest($"{Metadata.Key.Name} = {Text(id)}", null, 0), Token)).Count),
-                ("get_by_parent_ids", Serves(StackOperations.Query, Tree), Reach.AnswersNone, async (scope, id) => (await Service(scope).Pipeline.GetByParentIdsAsync(ByParents([id]), Token)).RowCount),
+                ("get_by_parent_ids", Serves(StackOperations.Query, Tree), Reach.AnswersNone, async (scope, id) => (await Service(scope).Pipeline.GetByParentIdsAsync(ByParents([id]), Token)).Rows.RowCount),
                 ("delete_with_descendants", Serves(StackOperations.Delete, Tree), Reach.NotFound, async (scope, id) => (await Service(scope).Pipeline.DeleteWithDescendantsAsync([id], Token)).Count),
                 ("activate", ServesActivation(), Reach.NotFound, (scope, id) => ActAsync(scope, ActivateAction, id, null)),
                 ("deactivate", ServesActivation(), Reach.NotFound, (scope, id) => ActAsync(scope, DeactivateAction, id, null)),

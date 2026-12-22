@@ -604,6 +604,9 @@ namespace Tellma.Core.Tests.Caching
             public MultilingualShape Shape => shape;
 
             /// <inheritdoc />
+            public int ContentSlot => 1;
+
+            /// <inheritdoc />
             public int TenantId => 1;
 
             /// <inheritdoc />

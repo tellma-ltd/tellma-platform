@@ -451,7 +451,12 @@ the schema of the tenant's multilingual shape. `QueryexSchemaProvider` (also
 model: every entity under its metadata name, each mapped scalar with its store type, references
 and parent keys as navigations, a sibling as an optional navigation on the owner's id (a left
 join), and a tree's node; JSON, period and platform-secret columns are withheld, and only the
-group slots the shape admits are properties. A column's own `[Collation]` rides on its property,
+group slots the shape admits are properties. Each multilingual group adds a localized field under
+its own name (`Name`) over those slots, which a statement compiles for the batch's content slot: the
+reader's language, else slot 1 where that one is null. The batch reads the slot once
+(`ContentSlots`: the flow's localization scope, else the request, slot 1 with no reader). An
+`EntityQuery` refuses the group's own name, since its class has a property for each slot only, and
+no query projection, related select or grant filter may read one. A column's own `[Collation]` rides on its property,
 so a key-set restriction converts the table's keys to it, and the language refuses text of two
 collations in one operation; the attribute is the only source, since the runtime model keeps no
 collation, so `CollationConvention` refuses a fluent `UseCollation` on a tenant column. A table
@@ -1590,7 +1595,10 @@ authoring bug (`InvalidOperationException`).
    (`ForbiddenException` with `RestrictedPath`, the entity and the dotted path, or the step-up of a
    sensitive entity a path reads beyond its projection), the select-type rule (a geography column,
    `Query.GeographyNotSelectable` at `Select[i]`), and the one row read with its count capped at
-   `CountCap` and its ancestors under the access filter alone.
+   `CountCap` and its ancestors under the access filter alone. The page is marked `Localized` when a
+   clause the caller sent reads a group's own name, so its rows, order or values follow the reader's
+   language. A path to such a name beyond the caller's grant needs all its admitted slots in the
+   target's related select.
 4. **The re-check**: a path refused by a denial or a filter is re-checked once through
    `AccessEvaluator.RecheckAsync`. A restriction from a set older than `FastDenyWindow` costs one
    prologue-only round trip, at most once per scope, because a refusal raised in the composition
@@ -1613,7 +1621,8 @@ text binds.
 
 `QueryOperation` also reads the rows of a tree by parent (`get_by_parent_ids`): the type-level
 check, then more than `MaxIds` parents refused before any round trip, then one guarded read with the
-query's admission and planning. Without parents it reads the roots (a `ParentId = null` conjunct);
+query's admission and planning, answering a `RowPage` marked `Localized` by the same rule. Without
+parents it reads the roots (a `ParentId = null` conjunct);
 with parents, the rows whose parent key the distinct parents restrict; and with `IncludeRoots` too,
 the rows whose key a batch-local key table holds, filled from both seeks in the same batch. It reads
 `MaxTake + 1` rows from row 0 in the declared ordering, else `Id`, with no count and no ancestors,
@@ -2152,7 +2161,9 @@ shape, content slot, Queryex version).
 - **Terms to items.** A value term selects its path; a text term every twin the shape admits; a
   navigation its key and its display-name columns (`max()` of them in a grouping kind, so the key
   alone groups); an image its key and `Variants`; a file its key and `FileName`; an expression as
-  written. A list opens with the root's key, then a child's top-level owner's key, and for a
+  written. An expression that names a multilingual group (`Name`) reads the text the reader sees, so
+  a grouping by it groups by that text, and the result is marked `Localized`; a path never marks it,
+  since a text term holds every language. A list opens with the root's key, then a child's top-level owner's key, and for a
   grandchild its parent's key too, so each row can link to the record that owns it. A pivot's flat
   row reads each attribute as `max()` beside its key, so an attribute whose values have no order (an
   identifier) is refused there as `Report.AttributeNotOrderable`; a tree row's members carry its
@@ -2168,7 +2179,7 @@ shape, content slot, Queryex version).
   row and attribute, in the leaf rows or in a member statement's. Save compiles each member
   statement too, so a ceiling only the members cross is the document's problem at the attribute that
   crosses it.
-- **Ordering and pages.** A text orders by its active slot (`coalesce(NameN, Name)`), a navigation
+- **Ordering and pages.** A text orders by its active slot (`coalesce(NameN, Name1)`), a navigation
   by its prefix and then its name. With no ordering a list takes its root's default and a summary its
   first grouping key, ordered as that term orders: a navigation by its name and a text by its twin in
   the active slot. A page never reads past the report's `top`; a summary with totals carries its

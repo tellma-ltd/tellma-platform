@@ -31,16 +31,13 @@ namespace Tellma.Core.AspNetCore.Api
         /// <param name="service">The stack's service.</param>
         /// <param name="cancellationToken">The request's cancellation.</param>
         /// <returns>A page of the rows alone: no count and no ancestors.</returns>
-        public static async Task<RowPage> GetByParentIdsAsync(
+        public static Task<RowPage> GetByParentIdsAsync(
             [FromBody] ParentIdsRequest request,
             [FromServices] EntityService<TEntity, TKey> service,
             CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(service);
-            QueryRowSet rows = await service.GetByParentIdsAsync(request, cancellationToken).ConfigureAwait(false);
-
-            // The service answers a bare row set; the wire's result is a page of rows alone.
-            return new RowPage(rows, Count: null, Ancestors: null, CountCap: null);
+            return service.GetByParentIdsAsync(request, cancellationToken);
         }
 
         /// <summary>The stack's <c>delete-with-descendants</c>: the rows and every row below them, deleted.</summary>

@@ -69,6 +69,9 @@ namespace Tellma.Core.Tests.Data.Batches
         /// <summary>The multilingual shape the batches' connection reports; one language by default.</summary>
         public MultilingualShape Shape { get; set; } = MultilingualShape.Primary;
 
+        /// <summary>The reader's content slot the batches' connection reports; slot 1 by default.</summary>
+        public int ContentSlot { get; set; } = 1;
+
         /// <summary>The context values the batches' connection reports.</summary>
         public QueryexContextValues Context { get; set; } = new(
             new DateOnly(2026, 3, 14), new DateTimeOffset(2026, 3, 14, 9, 30, 0, TimeSpan.FromHours(3)), 7, "Arab Standard Time");
@@ -88,7 +91,7 @@ namespace Tellma.Core.Tests.Data.Batches
                 _ = scope.AddSingleton(contributor);
             }
 
-            return new DataBatch(Executor, new RefusedConnection(Shape, Context), scope.BuildServiceProvider(), purpose);
+            return new DataBatch(Executor, new RefusedConnection(Shape, Context, ContentSlot), scope.BuildServiceProvider(), purpose);
         }
 
         /// <summary>Executes a batch up to the send, which the connection refuses.</summary>
@@ -109,13 +112,17 @@ namespace Tellma.Core.Tests.Data.Batches
         /// <summary>A connection that is never opened.</summary>
         /// <param name="shape">The multilingual shape it reports.</param>
         /// <param name="context">The context values it reports.</param>
-        internal sealed class RefusedConnection(MultilingualShape shape, QueryexContextValues context) : IBatchConnection
+        /// <param name="contentSlot">The reader's content slot it reports.</param>
+        internal sealed class RefusedConnection(MultilingualShape shape, QueryexContextValues context, int contentSlot = 1) : IBatchConnection
         {
             /// <inheritdoc />
             public int TenantId => 1;
 
             /// <inheritdoc />
             public MultilingualShape Shape => shape;
+
+            /// <inheritdoc />
+            public int ContentSlot => contentSlot;
 
             /// <inheritdoc />
             public QueryexContextValues Context => context;

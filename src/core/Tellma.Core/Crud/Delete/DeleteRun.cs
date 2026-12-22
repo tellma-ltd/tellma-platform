@@ -20,6 +20,7 @@ using Tellma.Core.Crud.Save;
 using Tellma.Core.Crud.Validation;
 using Tellma.Core.Data.Batches;
 using Tellma.Core.Data.Queries;
+using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Crud.Delete
@@ -366,6 +367,7 @@ namespace Tellma.Core.Crud.Delete
                     Parameters = arguments.Declarations,
                     OmittedParameters = arguments.Omitted,
                     HasUser = Services.Accessor.Current.UserId is not null,
+                    ContentSlot = ContentSlots.Of(Services.Accessor.Current),
                     Limits = QueryexProfiles.PipelineLimits,
                 });
             if (compiled.Value is null)

@@ -138,7 +138,7 @@ namespace Tellma.Core.Queryex.Tests.Emit
 
             Assert.True(Neutral("Name1 = 'x' or Parent.Name2 = 'y'").Succeeded);
             Assert.Equal(
-                [("QX3008", 0, 4, "Name"), ("QX3008", 29, 12, "Title")],
+                [("QX3008", 0, 4, "Name"), ("QX3008", 29, 12, "Parent.Title")],
                 Neutral("Name = 'x' or Name1 = 'z' or Parent.Title = 'y'").Diagnostics
                     .Select(static diagnostic => (diagnostic.Code, diagnostic.Span.Start, diagnostic.Span.Length, Assert.Single(diagnostic.Arguments).Value)));
         }

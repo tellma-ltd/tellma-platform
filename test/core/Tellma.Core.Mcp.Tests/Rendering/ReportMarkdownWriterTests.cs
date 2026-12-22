@@ -157,7 +157,7 @@ namespace Tellma.Core.Mcp.Tests.Rendering
         private static async IAsyncEnumerable<ReportResult> Page()
         {
             await Task.Yield();
-            yield return new ReportResult(null, ReportKind.List, "core.User", null, [], [], null, null, null, null, DateTimeOffset.UnixEpoch);
+            yield return new ReportResult(null, ReportKind.List, "core.User", null, [], [], null, null, null, null, Localized: false, DateTimeOffset.UnixEpoch);
         }
 
         /// <summary>No page at all.</summary>

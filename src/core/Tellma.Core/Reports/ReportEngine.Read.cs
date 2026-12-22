@@ -229,6 +229,7 @@ namespace Tellma.Core.Reports
                 {
                     Schema = schema,
                     QueryexVersion = Plan.QueryexVersion,
+                    ContentSlot = Plan.ContentSlot,
                     Parameters = arguments?.Declarations ?? [],
                     OmittedParameters = arguments?.Omitted ?? [],
                     HasUser = engine._database.Context.UserId is not null,
@@ -268,6 +269,7 @@ namespace Tellma.Core.Reports
                     {
                         Schema = schema,
                         QueryexVersion = Plan.QueryexVersion,
+                        ContentSlot = Plan.ContentSlot,
                         Parameters = arguments?.Declarations ?? [],
                         OmittedParameters = arguments?.Omitted ?? [],
                         HasUser = engine._database.Context.UserId is not null,

@@ -157,6 +157,7 @@ namespace Tellma.Core.Reports
             {
                 Schema = schema,
                 QueryexVersion = plan.QueryexVersion,
+                ContentSlot = plan.ContentSlot,
                 Parameters = parameters,
                 Limits = QueryexProfiles.ReportLimits,
             });
@@ -183,6 +184,7 @@ namespace Tellma.Core.Reports
                 {
                     Schema = schema,
                     QueryexVersion = plan.QueryexVersion,
+                    ContentSlot = plan.ContentSlot,
                     Parameters = parameters,
                     Limits = QueryexProfiles.ReportLimits,
                 });

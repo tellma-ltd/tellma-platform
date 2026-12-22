@@ -8,9 +8,11 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
+using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
 using Tellma.Core.Crud.Query;
 using Tellma.Core.Data;
+using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Crud.ExcelRows
@@ -26,6 +28,7 @@ namespace Tellma.Core.Crud.ExcelRows
     /// <param name="evaluator">The caller's access decisions.</param>
     /// <param name="runner">The guarded batch runner, through which every page reconnects the caller.</param>
     /// <param name="database">The tenant's database.</param>
+    /// <param name="accessor">The request context, whose content slot a localized field reads.</param>
     /// <param name="planner">The query planner.</param>
     /// <param name="traversal">The traversal rule.</param>
     /// <param name="surfaces">The query surfaces.</param>
@@ -36,6 +39,7 @@ namespace Tellma.Core.Crud.ExcelRows
         AccessEvaluator evaluator,
         IGuardedBatchRunner runner,
         ITenantDatabase database,
+        IRequestContextAccessor accessor,
         QueryPlanner planner,
         QueryTraversalRule traversal,
         QuerySurfaces surfaces,
@@ -45,6 +49,9 @@ namespace Tellma.Core.Crud.ExcelRows
     {
         /// <summary>The tenant's database.</summary>
         internal ITenantDatabase Database { get; } = database;
+
+        /// <summary>The reader's content slot, 1 to 3, which every statement of a source compiles for.</summary>
+        internal int ContentSlot => ContentSlots.Of(accessor.Current);
 
         /// <summary>The query planner.</summary>
         internal QueryPlanner Planner { get; } = planner;

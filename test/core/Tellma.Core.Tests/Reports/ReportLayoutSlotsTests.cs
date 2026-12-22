@@ -166,7 +166,7 @@ namespace Tellma.Core.Tests.Reports
             CubeMember total = new(0, Parent: null, Depth: 0, CubeMemberKind.Total, Dimension: 0, Level: 0, Key: null, Display: null, Attributes: null);
             ReportCube cube = new([new CubeLevel(0, 0)], [], members, [total], [.. members.Select(static member => new CubeCell(member.Id, 0, []))]);
             return new ReportResult(
-                Id: null, ReportKind.Pivot, "fixture.Widget", "Widgets", Arguments: [], columns, Table: null, cube, Chart: null, Drill: null, DateTimeOffset.UnixEpoch);
+                Id: null, ReportKind.Pivot, "fixture.Widget", "Widgets", Arguments: [], columns, Table: null, cube, Chart: null, Drill: null, Localized: false, DateTimeOffset.UnixEpoch);
         }
 
         /// <summary>A member of the row dimension.</summary>

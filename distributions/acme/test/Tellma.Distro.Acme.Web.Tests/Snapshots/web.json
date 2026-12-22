@@ -31625,6 +31625,7 @@
           "cube",
           "chart",
           "drill",
+          "localized",
           "executedAt"
         ],
         "type": "object",
@@ -31712,6 +31713,10 @@
                 "$ref": "#/components/schemas/ReportDrill"
               }
             ]
+          },
+          "localized": {
+            "type": "boolean",
+            "description": "Whether an expression of the report read a multilingual field in the reader's language,\nsuch as `Name`, so its groups or values depend on that language and a language switch\nruns it again. A path such as `Name` never sets it: its slots all travel in the result."
           },
           "executedAt": {
             "description": "When the run executed: the request's now, which `now()` and `today()` read.",

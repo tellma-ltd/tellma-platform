@@ -109,6 +109,7 @@ namespace Tellma.Core.Reports
                     Cube: null,
                     Document.Chart is ReportChart chart && Kind == ReportKind.Chart ? new ReportChartLayout(Spelled(chart.Type), chart.Options) : null,
                     drill,
+                    Plan.Localized,
                     engine._accessor.Current.Now);
             }
 
@@ -176,6 +177,7 @@ namespace Tellma.Core.Reports
                     cube,
                     Chart: null,
                     Drill(sorted),
+                    Plan.Localized,
                     request.Now);
             }
 

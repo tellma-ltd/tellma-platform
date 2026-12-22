@@ -66,6 +66,26 @@ namespace Tellma.Core.Tests.Crud
         public string Name { get; set; } = null!;
     }
 
+    /// <summary>An entity whose projections and ordering read its name in the reader's language.</summary>
+    [Table("LocalizedProjections", Schema = "sm")]
+    [TableType]
+    [DefaultSelect("Id, Name")]
+    [RelatedSelect("Id, Name1, Name2, Name3, Name")]
+    [Stack(DefaultOrderBy = "Name")]
+    public class SmLocalizedProjection : TopLevelEntity
+    {
+        /// <summary>The name.</summary>
+        [MaxLength(255)]
+        [Multilingual]
+        public string Name1 { get; set; } = null!;
+
+        /// <summary>The name in the second language.</summary>
+        public string? Name2 { get; set; }
+
+        /// <summary>The name in the third language.</summary>
+        public string? Name3 { get; set; }
+    }
+
     /// <summary>A distribution's gadget with a collection whose child type opts out of a query surface.</summary>
     public sealed class SmQuietGadget : SmGadget
     {
@@ -242,6 +262,18 @@ namespace Tellma.Core.Tests.Crud
     /// <typeparam name="TGadget">The gadget leaf.</typeparam>
     [DetailsExtras("permissions")]
     public sealed class PermissionsDetails<TGadget> : IDetailsContributor<TGadget>
+        where TGadget : SmGadget
+    {
+        /// <inheritdoc />
+        public void Contribute(DetailsPlan<TGadget> plan, IReadOnlySet<string> requested)
+        {
+        }
+    }
+
+    /// <summary>A details contributor that declares an extra named as the gadget's multilingual name.</summary>
+    /// <typeparam name="TGadget">The gadget leaf.</typeparam>
+    [DetailsExtras("name")]
+    public sealed class GroupNamedDetails<TGadget> : IDetailsContributor<TGadget>
         where TGadget : SmGadget
     {
         /// <inheritdoc />

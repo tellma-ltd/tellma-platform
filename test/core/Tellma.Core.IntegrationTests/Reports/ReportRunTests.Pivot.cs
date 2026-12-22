@@ -129,14 +129,14 @@ namespace Tellma.Core.IntegrationTests.Reports
 
             try
             {
-                // --- Arabic admitted, so the name's slots are Name and Name2; only B1 is named in Arabic ---
+                // --- Arabic admitted, so the name's slots are Name1 and Name2; only B1 is named in Arabic ---
                 await fixture.SetSecondTenantSecondaryLanguageAsync("ar");
                 await fixture.Connect.ExecuteAsync(ConnectDatabase.TenantB, "UPDATE [fixture].[Widgets] SET [Name2] = N'برافو' WHERE [Id] = 1;");
                 ReportResult result = await fixture.RunAsync(subject, Inline(ReportKind.Pivot, Document), tenantId: ConnectDatabase.TenantB, services: instance);
 
                 // --- The key is the first slot with a value; the display row names each slot with one, in slot order ---
                 Assert.Equal(
-                    [("Bravo", "name=Bravo name2=برافو"), ("Charlie", "name=Charlie")],
+                    [("Bravo", "name1=Bravo name2=برافو"), ("Charlie", "name1=Charlie")],
                     result.Cube!.RowMembers.Where(static member => member.Kind == CubeMemberKind.Member).Select(static member => (
                         member.Key!.Value.GetString()!,
                         string.Join(' ', member.Display!.Value.EnumerateObject().Select(static slot => slot.Name + "=" + slot.Value.GetString())))));

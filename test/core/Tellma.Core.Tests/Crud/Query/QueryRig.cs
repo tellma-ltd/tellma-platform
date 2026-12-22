@@ -82,6 +82,9 @@ namespace Tellma.Core.Tests.Crud.Query
         /// <summary>The tenant's language shape, which decides the multilingual twins its schema carries.</summary>
         public MultilingualShape Shape { get; set; } = MultilingualShape.Primary;
 
+        /// <summary>The caller's content slot, which a localized field reads; slot 1 by default.</summary>
+        public int ContentSlot { get; set; } = 1;
+
         /// <summary>The connected caller every batch is composed for.</summary>
         public ConnectedUser User { get; private set; }
 
@@ -338,6 +341,7 @@ namespace Tellma.Core.Tests.Crud.Query
                 Subject = "sub-42",
                 UserId = UserId,
                 Assurance = Assurance,
+                ContentLanguageIndex = ContentSlot,
                 TenantSettings = new TenantSettings
                 {
                     TenantId = 1,

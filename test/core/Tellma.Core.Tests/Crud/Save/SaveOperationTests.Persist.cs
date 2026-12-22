@@ -745,12 +745,12 @@ namespace Tellma.Core.Tests.Crud.Save
 
             Assert.Equal(101, Assert.Single(saved.Entities).Id);
             ScriptedBatch persist = Assert.Single(_rig.Script.Batches);
-            Assert.Equal("or(Name1 != 'locked')", QueryRig.Render(Assert.Single(persist.Of(ScriptedKind.Assert)).Spec.Filter));
+            Assert.Equal("neutral(or(Name1 != 'locked'))", QueryRig.Render(Assert.Single(persist.Of(ScriptedKind.Assert)).Spec.Filter));
 
             // --- A direct read is held to the same filter, and to nothing wider ---
             await using AsyncServiceScope scope = _rig.Scope();
             _ = await Documents(scope).GetByIdAsync(101, new DetailsRequest(), Token);
-            Assert.Equal("or(Name1 != 'locked')", QueryRig.Render(_rig.Script.Batches[^1].Of(ScriptedKind.Rows)[0].Spec.Filter));
+            Assert.Equal("neutral(or(Name1 != 'locked'))", QueryRig.Render(_rig.Script.Batches[^1].Of(ScriptedKind.Rows)[0].Spec.Filter));
         }
 
         [Fact]

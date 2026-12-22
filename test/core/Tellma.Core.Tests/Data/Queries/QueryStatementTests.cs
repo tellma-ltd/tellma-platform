@@ -749,6 +749,46 @@ namespace Tellma.Core.Tests.Data.Queries
             _ = Assert.Throws<ArgumentException>(() => _harness.Batch().Query(new EntityQuery<Gadget> { Select = "Name3" }));
         }
 
+        [Fact]
+        public void Every_statement_of_a_batch_reads_one_text_in_the_readers_language()
+        {
+            _harness.Shape = MultilingualShape.All;
+            _harness.ContentSlot = 2;
+            DataBatch batch = _harness.Batch();
+            QuerySpec spec = new() { Root = Entity("qx.Gadget"), Select = "Name", Filter = FilterTree.Leaf("Name != ''"), OrderBy = "Name", Skip = 0, Take = 5 };
+
+            _ = batch.Rows(spec, null, new RowQueryOptions { CountCap = 10, CaptureKeys = true });
+
+            Assert.Equal(3, batch.Statements.Count);
+            Assert.All(batch.Statements, static statement => Assert.Contains("COALESCE([T].[Name2], [T].[Name1])", statement.Text, StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public void A_slot_the_tenant_has_no_language_for_reads_the_first()
+        {
+            _harness.Shape = MultilingualShape.PrimaryAndSecondary;
+            _harness.ContentSlot = 3;
+            DataBatch batch = _harness.Batch();
+
+            _ = batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name" }, null, null);
+
+            Assert.Contains("[T].[Name1]", Assert.Single(batch.Statements).Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("COALESCE", batch.Statements[0].Text, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void An_entity_query_refuses_a_groups_own_name_and_names_its_slots()
+        {
+            _harness.Shape = MultilingualShape.PrimaryAndSecondary;
+            DataBatch batch = _harness.Batch();
+
+            ArgumentException refused = Assert.Throws<ArgumentException>(() => batch.Query(new EntityQuery<Gadget> { Select = "Id, Name" }));
+
+            Assert.Contains("'Name'", refused.Message, StringComparison.Ordinal);
+            Assert.Contains("Select its slots: Name1, Name2.", refused.Message, StringComparison.Ordinal);
+            Assert.Empty(batch.Statements);
+        }
+
         /// <inheritdoc />
         public void Dispose()
         {

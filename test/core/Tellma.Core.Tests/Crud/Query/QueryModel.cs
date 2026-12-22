@@ -6,6 +6,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Composition;
@@ -154,9 +155,13 @@ namespace Tellma.Core.Tests.Crud.Query
         public string? Label { get; set; }
     }
 
-    /// <summary>A node of a tree, whose read is sensitive, with notes.</summary>
+    /// <summary>
+    ///     A node of a tree, whose read is sensitive, with notes; what it shows as a related entity
+    ///     holds its caption in the first language alone.
+    /// </summary>
     [Table("Nodes", Schema = "qm")]
     [TableType]
+    [RelatedSelect("Id, Code, Name, Caption1")]
     public class QmNode : ActivatableTreeEntity
     {
         /// <summary>The code.</summary>
@@ -166,6 +171,17 @@ namespace Tellma.Core.Tests.Crud.Query
         /// <summary>The name.</summary>
         [MaxLength(255)]
         public string Name { get; set; } = null!;
+
+        /// <summary>The caption.</summary>
+        [MaxLength(255)]
+        [Multilingual]
+        public string? Caption1 { get; set; }
+
+        /// <summary>The caption in the second language.</summary>
+        public string? Caption2 { get; set; }
+
+        /// <summary>The caption in the third language.</summary>
+        public string? Caption3 { get; set; }
 
         /// <summary>The notes.</summary>
         [NotMapped]

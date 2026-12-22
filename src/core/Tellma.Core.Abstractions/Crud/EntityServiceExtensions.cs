@@ -62,14 +62,14 @@ namespace Tellma.Core.Abstractions.Crud
             return service.ExecuteActionAsync(Deactivate, ids, arguments: null, options ?? new ActionOptions(), cancellationToken);
         }
 
-        /// <summary>Reads the children of tree rows, the roots, or both, as one row set.</summary>
+        /// <summary>Reads the children of tree rows, the roots, or both, as one page.</summary>
         /// <typeparam name="TEntity">The stack's entity type.</typeparam>
         /// <typeparam name="TKey">The stack's key type.</typeparam>
         /// <param name="service">The stack's service.</param>
         /// <param name="request">The parents and the clauses.</param>
         /// <param name="cancellationToken">Cancels the read.</param>
-        /// <returns>The rows.</returns>
-        public static Task<QueryRowSet> GetByParentIdsAsync<TEntity, TKey>(
+        /// <returns>The rows, as a page with no count and no ancestors.</returns>
+        public static Task<RowPage> GetByParentIdsAsync<TEntity, TKey>(
             this EntityService<TEntity, TKey> service,
             ParentIdsRequest request,
             CancellationToken cancellationToken = default)

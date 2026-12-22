@@ -232,7 +232,7 @@ namespace Tellma.Core.Tests.Crud.Details
 
             // --- The decisions are the connected caller's: filtered, denied, and an unknown pair denied with its problem ---
             Assert.Equal([AccessOutcome.Filtered, AccessOutcome.Denied, AccessOutcome.Denied], decisions.Select(static decision => decision.Outcome));
-            Assert.Equal("or(Name != 'hidden')", QueryRig.Render(decisions[0].Filter));
+            Assert.Equal("neutral(or(Name != 'hidden'))", QueryRig.Render(decisions[0].Filter));
             Assert.Equal(AccessProblemCode.UnknownResource, Assert.Single(decisions[2].Problems).Code);
         }
 
@@ -301,7 +301,7 @@ namespace Tellma.Core.Tests.Crud.Details
             _ = _rig.Script.OnRows(static _ => QueryRig.Page(1, 2));
 
             await using AsyncServiceScope scope = _rig.Scope();
-            QueryRowSet roots = await Nodes(scope).GetByParentIdsAsync(new ParentIdsRequest(null, null, null, null), Token);
+            QueryRowSet roots = (await Nodes(scope).GetByParentIdsAsync(new ParentIdsRequest(null, null, null, null), Token)).Rows;
 
             QuerySpec spec = Assert.Single(Assert.Single(_rig.Script.Batches).Of(ScriptedKind.Rows)).Spec;
             Assert.Equal(2, roots.RowCount);
@@ -343,7 +343,7 @@ namespace Tellma.Core.Tests.Crud.Details
             _ = _rig.Script.OnRows(static _ => QueryRig.Page(1, 2, 3, 4, 5));
 
             await using AsyncServiceScope scope = _rig.Scope();
-            QueryRowSet level = await Nodes(scope).GetByParentIdsAsync(new ParentIdsRequest([1], null, null, null), Token);
+            QueryRowSet level = (await Nodes(scope).GetByParentIdsAsync(new ParentIdsRequest([1], null, null, null), Token)).Rows;
 
             Assert.Equal([1, 2, 3, 4, 5], (int[])level.GetBuffer(0));
         }

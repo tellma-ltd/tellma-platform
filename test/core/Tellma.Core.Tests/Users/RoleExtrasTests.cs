@@ -70,7 +70,7 @@ namespace Tellma.Core.Tests.Users
             QuerySpec spec = Members(batch).Spec;
             Assert.Equal("Id, RoleId, UserId, User.Name1, User.Email, User.ImageId, User.IsActive, User.State, StartsAt, EndsAt, Notes", spec.Select);
             Assert.Equal(("RoleId", idsSource), (Assert.Single(spec.Restrictions).Path, spec.Restrictions[0].TableSource));
-            Assert.Equal("User.Name1, UserId, Id", spec.OrderBy);
+            Assert.Equal("User.Name, UserId, Id", spec.OrderBy);
             Assert.Equal(RoleService<Role>.MaxMembers, spec.Take);
 
             // --- Unended memberships only, each user under the caller's read rebased through the membership's user ---

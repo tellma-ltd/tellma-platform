@@ -653,6 +653,9 @@ namespace Tellma.Core.Tests.Data.Ids
             public MultilingualShape Shape => throw new NotSupportedException("A buffered reservation compiles no query.");
 
             /// <inheritdoc />
+            public int ContentSlot => throw new NotSupportedException("A buffered reservation compiles no query.");
+
+            /// <inheritdoc />
             public int? UserId => null;
 
             /// <inheritdoc />

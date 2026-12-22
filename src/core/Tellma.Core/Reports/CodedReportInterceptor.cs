@@ -10,6 +10,7 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Localization;
 
 namespace Tellma.Core.Reports
 {
@@ -110,7 +111,7 @@ namespace Tellma.Core.Reports
                 if (string.IsNullOrWhiteSpace(result.Title))
                 {
                     RequestContext context = _accessor.Current;
-                    result = result with { Title = _titles.Keyed(report.TitleKey, context.TenantSettings, ReportLocalization.Slot(context) - 1) };
+                    result = result with { Title = _titles.Keyed(report.TitleKey, context.TenantSettings, ContentSlots.Of(context) - 1) };
                 }
 
                 // --- Timed; the rows the method read itself, unless the engine read them and recorded them ---

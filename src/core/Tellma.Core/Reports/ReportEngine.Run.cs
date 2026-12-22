@@ -13,6 +13,7 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Reports
@@ -53,7 +54,7 @@ namespace Tellma.Core.Reports
                 ?? throw new InvalidOperationException("The tenant's settings are not loaded in this scope, so a report has no schema to run against.");
 
             /// <summary>The content slot the report runs in, 1 to 3: a background export's requester's, else the request's.</summary>
-            private int Slot => ReportLocalization.Slot(engine._accessor.Current);
+            private int Slot => ContentSlots.Of(engine._accessor.Current);
 
             /// <summary>The report's plan, once planned.</summary>
             private ReportPlan Plan

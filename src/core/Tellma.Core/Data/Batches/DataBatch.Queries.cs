@@ -8,6 +8,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Data.Queries;
 using Tellma.Core.Queryex;
 
@@ -33,6 +34,9 @@ namespace Tellma.Core.Data.Batches
         /// <summary>The key-capture table of each handle whose statement captured its keys.</summary>
         private readonly Dictionary<object, SqlIdentifier> _capturedKeys = new(ReferenceEqualityComparer.Instance);
 
+        /// <summary>The reader's content slot, once a query statement asked for it.</summary>
+        private int? _contentSlot;
+
         /// <summary>The tenant's query schema and its map, read once per batch.</summary>
         private QueryexSchemaMap Map => field ??= _executor.Queries.Schemas.Map(Connection.Shape);
 
@@ -52,6 +56,9 @@ namespace Tellma.Core.Data.Batches
 
         /// <summary>The context values every query statement of the batch binds, read once so they all see one today().</summary>
         private QueryexContextValues Context => field ??= Connection.Context;
+
+        /// <summary>The reader's content slot, read once per batch, so every statement of it answers in one language.</summary>
+        private int ContentSlot => _contentSlot ??= Connection.ContentSlot;
 
         /// <inheritdoc />
         public BatchResult<RowPage> Rows(QuerySpec spec, QueryArguments? arguments, RowQueryOptions? options)
@@ -507,7 +514,10 @@ namespace Tellma.Core.Data.Batches
         /// <param name="root">The root entity.</param>
         /// <param name="select">The caller's select.</param>
         /// <returns>The items to append, none already selected.</returns>
-        /// <exception cref="ArgumentException">The select does not parse or resolve.</exception>
+        /// <exception cref="ArgumentException">
+        ///     The select does not parse or resolve, or names what the entity's class has no property
+        ///     for, such as a multilingual group's own name.
+        /// </exception>
         private List<string> Completion(EntityDescriptor root, string select)
         {
             // The engine caches the discovery, so a repeated select costs a lookup.
@@ -556,6 +566,16 @@ namespace Tellma.Core.Data.Batches
                 {
                     string property = path.Segments[^1];
                     EntityMetadata metadata = Map.Metadata(owner);
+
+                    // A localized field is one text in the reader's language, and the class has a property per slot.
+                    if (owner.Properties.FirstOrDefault(candidate => string.Equals(candidate.Name, property, StringComparison.OrdinalIgnoreCase)) is { SlotColumns.Count: > 0 } localized)
+                    {
+                        throw new ArgumentException(
+                            $"The entity query selects '{string.Join('.', path.Segments)}', which reads as one text in the reader's language and which the class of {metadata.Name} does not hold. "
+                            + $"Select its slots: {string.Join(", ", MultilingualSlots.NamesOf(localized.Name).Take(localized.SlotColumns.Count))}.",
+                            nameof(select));
+                    }
+
                     if (!metadata.Properties.Any(candidate => string.Equals(candidate.Name, property, StringComparison.OrdinalIgnoreCase)))
                     {
                         throw new ArgumentException(
@@ -583,6 +603,7 @@ namespace Tellma.Core.Data.Batches
                 Parameters = arguments?.Declarations ?? [],
                 OmittedParameters = arguments?.Omitted ?? [],
                 HasUser = Context.UserId is not null,
+                ContentSlot = ContentSlot,
                 BatchOrdinal = ordinal,
                 Limits = Limits,
             };

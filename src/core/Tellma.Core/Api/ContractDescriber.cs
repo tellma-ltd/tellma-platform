@@ -406,7 +406,7 @@ namespace Tellma.Core.Api
             writer.WriteEndObject();
         }
 
-        /// <summary>Writes the rows envelope: the rows, the capped count and its flag, and the ancestors.</summary>
+        /// <summary>Writes the rows envelope: the rows, the capped count and its flag, whether they depend on the reader's language, and the ancestors.</summary>
         /// <param name="writer">The writer.</param>
         private static void WriteRowPage(Utf8JsonWriter writer)
         {
@@ -415,6 +415,7 @@ namespace Tellma.Core.Api
             WriteNullableScalar(writer, "ancestors", RowSet);
             WriteNullableScalar(writer, "count", Scalars[typeof(int)]);
             WriteNullableScalar(writer, "countCapped", Scalars[typeof(bool)]);
+            WriteNullableScalar(writer, "localized", Scalars[typeof(bool)]);
             writer.WriteString("rows", RowSet);
             writer.WriteEndObject();
             writer.WriteEndObject();

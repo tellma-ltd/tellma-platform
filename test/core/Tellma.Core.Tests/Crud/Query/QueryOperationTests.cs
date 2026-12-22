@@ -329,6 +329,87 @@ namespace Tellma.Core.Tests.Crud.Query
             Assert.Equal("restricted-path", refused.Arguments["reason"]);
         }
 
+        [Fact]
+        public async Task A_path_to_a_text_in_the_readers_language_needs_every_language_of_it_in_the_projection()
+        {
+            _rig.Grant((QueryModel.Tickets, AccessActions.Read, null));
+            _ = _rig.Script.OnRows(static _ => QueryRig.Page());
+
+            // One language: the projection's first slot is all the text there is.
+            _ = await RowsAsync(QueryModel.Tickets, new QueryRequest { Filters = ["Folder.Caption != ''"] });
+
+            // Two languages: the reader's slot may be the second, which the projection leaves out,
+            // so the path is refused to a reader of either.
+            _rig.Shape = MultilingualShape.PrimaryAndSecondary;
+            _ = await RowsAsync(QueryModel.Tickets, new QueryRequest { Filters = ["Folder.Caption1 != ''", "CreatedBy.Name != ''"] });
+            foreach (int slot in (int[])[1, 2])
+            {
+                _rig.ContentSlot = slot;
+                ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => RowsAsync(QueryModel.Tickets, new QueryRequest { Filters = ["Folder.Caption != ''"] }));
+                Assert.Equal((ForbiddenReason.RestrictedPath, QueryModel.Nodes, "Folder.Caption"), (refused.Reason, refused.Resource, refused.Path));
+            }
+        }
+
+        [Theory]
+        [InlineData("Id, Name", null, null, true)]
+        [InlineData("Id", "startsWith(name, 'a')", null, true)]
+        [InlineData("Id", null, "CreatedBy.Name desc", true)]
+        [InlineData("Id, Name1, Name2", "Name2 != ''", "Name1", false)]
+        [InlineData(null, null, null, false)]
+        public async Task A_page_says_whether_a_clause_of_the_caller_reads_a_text_in_the_readers_language(string? select, string? filter, string? orderBy, bool localized)
+        {
+            _rig.Shape = MultilingualShape.All;
+            _rig.Grant((QueryModel.Accounts, AccessActions.Read, null));
+            _ = _rig.Script.OnRows(static _ => QueryRig.Page(1));
+
+            await using AsyncServiceScope scope = _rig.Scope();
+            RowPage page = await Operation(scope).RunAsync(
+                Surface(QueryModel.Accounts),
+                new QueryRequest { Select = select, Filters = filter is null ? null : [filter], OrderBy = orderBy, Search = "ab" },
+                null,
+                Token);
+
+            Assert.Equal(localized, page.Localized);
+        }
+
+        [Fact]
+        public async Task The_rows_of_a_tree_by_parent_say_whether_they_read_a_text_in_the_readers_language()
+        {
+            _rig.Shape = MultilingualShape.All;
+            _rig.Grant((QueryModel.Nodes, AccessActions.Read, null));
+            _ = _rig.Script.OnRows(static _ => QueryRig.Page(1));
+            await using AsyncServiceScope scope = _rig.Scope();
+
+            RowPage localized = await Operation(scope).RunParentIdsAsync<int>(Surface(QueryModel.Nodes), typeof(QmNode), new ParentIdsRequest([1], "Id, Caption", null, null), Token);
+            RowPage neutral = await Operation(scope).RunParentIdsAsync<int>(Surface(QueryModel.Nodes), typeof(QmNode), new ParentIdsRequest([1], "Id, Caption2", null, null), Token);
+
+            Assert.True(localized.Localized);
+            Assert.False(neutral.Localized);
+        }
+
+        [Theory]
+        [InlineData(1, "[T].[Name1]")]
+        [InlineData(2, "COALESCE([T].[Name2], [T].[Name1])")]
+        [InlineData(3, "COALESCE([T].[Name3], [T].[Name1])")]
+        public void A_plan_compiles_a_text_in_the_readers_language_for_the_readers_slot(int slot, string column)
+        {
+            _rig.Shape = MultilingualShape.All;
+            QuerySurface surface = Surface(QueryModel.Accounts);
+
+            PlannedQuery plan = _rig.Services.GetRequiredService<QueryPlanner>().Plan(
+                surface,
+                QueryShape.Admit(new QueryRequest { Select = "Name", Filters = ["Name = 'a'"], OrderBy = "Name" }, surface),
+                _rig.Schema,
+                _rig.Schema.FindEntity(QueryModel.Accounts)!,
+                accessFilter: null,
+                customSearch: null,
+                hasUser: true,
+                slot);
+
+            Assert.True(plan.Localized);
+            Assert.Contains(column, plan.Compiled.Sql, StringComparison.Ordinal);
+        }
+
         [Theory]
         [InlineData(CoreResources.User, null, true)]
         [InlineData("*", null, true)]
@@ -373,7 +454,7 @@ namespace Tellma.Core.Tests.Crud.Query
             ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => RowsAsync(QueryModel.Lines, new QueryRequest { Filters = ["Account.CreatedBy.Email != ''"] }));
 
             // The child's decision composes the owner's: its filter reads the owner's row.
-            Assert.Contains("via Account(or(Price > 0", QueryRig.Render(Spec(statement).Filter), StringComparison.Ordinal);
+            Assert.Contains("via Account(neutral(or(Price > 0", QueryRig.Render(Spec(statement).Filter), StringComparison.Ordinal);
             Assert.Equal((CoreResources.User, "Account.CreatedBy.Email"), (refused.Resource, refused.Path));
         }
 

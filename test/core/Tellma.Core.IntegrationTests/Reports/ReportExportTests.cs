@@ -735,7 +735,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             CubeMember total = new(0, null, 0, CubeMemberKind.Total, 0, 0, null, null, null);
             CubeMember[] columns = [total, .. Enumerable.Range(1, members).Select(static id => new CubeMember(id, null, 1, CubeMemberKind.Member, 0, 0, JsonSerializer.SerializeToElement(id), null, null))];
             ReportCube cube = new([], [new CubeLevel(0, 0)], [total], columns, []);
-            return new ReportResult(null, ReportKind.Pivot, Widgets, "Wide", [], [dimension, measure], null, cube, null, null, DateTimeOffset.UnixEpoch);
+            return new ReportResult(null, ReportKind.Pivot, Widgets, "Wide", [], [dimension, measure], null, cube, null, null, Localized: false, DateTimeOffset.UnixEpoch);
         }
 
         /// <summary>A result as the one page of a layout.</summary>

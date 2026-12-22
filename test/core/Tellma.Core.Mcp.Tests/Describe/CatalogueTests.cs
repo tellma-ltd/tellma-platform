@@ -66,6 +66,11 @@ namespace Tellma.Core.Mcp.Tests.Describe
             Assert.Contains("\n| Name1 |", text, StringComparison.Ordinal);
             Assert.Equal(secondary, text.Contains("\n| Name2 |", StringComparison.Ordinal));
             Assert.Equal(tertiary, text.Contains("\n| Name3 |", StringComparison.Ordinal));
+
+            // The name in the reader's language comes before its slots, and no save writes it.
+            string group = Assert.Single(text.Split('\n'), static line => line.Contains("| query only |", StringComparison.Ordinal));
+            Assert.StartsWith("| Name |", group, StringComparison.Ordinal);
+            Assert.True(text.IndexOf(group, StringComparison.Ordinal) < text.IndexOf("\n| Name1 |", StringComparison.Ordinal));
         }
 
         [Fact]

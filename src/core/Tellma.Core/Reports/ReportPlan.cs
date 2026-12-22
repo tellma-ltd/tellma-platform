@@ -6,6 +6,7 @@
 using System.Globalization;
 using System.Text;
 using Tellma.Core.Abstractions.Reports;
+using Tellma.Core.Crud.Query;
 using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Reports
@@ -53,6 +54,7 @@ namespace Tellma.Core.Reports
             Kind = parts.Kind;
             Root = parts.Root;
             QueryexVersion = parts.QueryexVersion;
+            ContentSlot = parts.ContentSlot;
             _select = parts.Select;
             _discovered = parts.Discovered;
             Aggregate = parts.Aggregate;
@@ -66,6 +68,7 @@ namespace Tellma.Core.Reports
             Terms = parts.Terms;
             Identity = parts.Identity;
             Discovery = parts.Discovery;
+            Localized = SchemaLookup.ReadsLocalized(parts.Root, parts.Discovery.Paths);
             Complete = parts.Complete;
             ReadInFull = parts.ReadInFull;
             _defaultTake = parts.DefaultTake;
@@ -77,6 +80,12 @@ namespace Tellma.Core.Reports
 
         /// <summary>The report's kind.</summary>
         public ReportKind Kind { get; }
+
+        /// <summary>
+        ///     The content slot the plan is for: the slot its texts and navigations order by, and the
+        ///     one a localized field of its expressions reads.
+        /// </summary>
+        public int ContentSlot { get; }
 
         /// <summary>The report's root, in the schema of the tenant's shape.</summary>
         public EntityDescriptor Root { get; }
@@ -145,6 +154,13 @@ namespace Tellma.Core.Reports
         ///     tree's members carry, their paths, which every run checks, and their parameters.
         /// </summary>
         public DiscoveryResult Discovery { get; }
+
+        /// <summary>
+        ///     Whether an expression of the document reads a localized field, so its groups or values
+        ///     depend on the reader's language. A path that names a multilingual group plans its
+        ///     slots, never the field.
+        /// </summary>
+        public bool Localized { get; }
 
         /// <summary>
         ///     Whether every term of the document is planned, none left out for a problem of its own,
@@ -396,6 +412,7 @@ namespace Tellma.Core.Reports
     /// <param name="Kind">The report's kind.</param>
     /// <param name="Root">The report's root.</param>
     /// <param name="QueryexVersion">The Queryex version of the document's expressions.</param>
+    /// <param name="ContentSlot">The content slot the plan is for, 1 to 3.</param>
     /// <param name="Select">The select list.</param>
     /// <param name="Discovered">
     ///     The select list with the items of the attributes a tree's members carry after it, as
@@ -423,6 +440,7 @@ namespace Tellma.Core.Reports
         ReportKind Kind,
         EntityDescriptor Root,
         int QueryexVersion,
+        int ContentSlot,
         ReportClause Select,
         ReportClause Discovered,
         bool Aggregate,

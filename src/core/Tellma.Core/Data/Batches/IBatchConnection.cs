@@ -35,6 +35,14 @@ namespace Tellma.Core.Data.Batches
         QueryexContextValues Context { get; }
 
         /// <summary>
+        ///     The reader's content slot, 1 to 3, which a localized field of the batch's query
+        ///     statements reads: that of the calling flow's localization scope when one is entered,
+        ///     else the request context's.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The connection has no request context to read it from.</exception>
+        int ContentSlot { get; }
+
+        /// <summary>
         ///     The user the batch's writes are stamped with: the request context's user, or null where
         ///     there is no request context.
         /// </summary>

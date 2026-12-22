@@ -187,6 +187,7 @@ namespace Tellma.Core.Tests.Reports
                     {
                         Schema = schema,
                         QueryexVersion = plan.QueryexVersion,
+                        ContentSlot = plan.ContentSlot,
                         Parameters = declared,
                         OmittedParameters = golden.Omitted ?? [],
                         Limits = QueryexProfiles.ReportLimits,
@@ -200,7 +201,7 @@ namespace Tellma.Core.Tests.Reports
                     ReportMemberPlan members = plan.Members[index];
                     QueryexResult<CompiledQuery> tree = fixture.Engine.CompileQuery(
                         members.Spec,
-                        new QueryCompilationOptions { Schema = schema, QueryexVersion = plan.QueryexVersion, Parameters = declared, Limits = QueryexProfiles.ReportLimits });
+                        new QueryCompilationOptions { Schema = schema, QueryexVersion = plan.QueryexVersion, ContentSlot = plan.ContentSlot, Parameters = declared, Limits = QueryexProfiles.ReportLimits });
                     Assert.Empty(tree.Diagnostics);
                     _ = all.Append("\n-- members ").Append(index.ToString(CultureInfo.InvariantCulture)).Append(" over ").Append(members.Root.Name).Append('\n')
                         .Append(Render(tree.Value!));
