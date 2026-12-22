@@ -107,6 +107,7 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | 2026-11-21 05:15 | 85 | 31 | 2026-11-24 20:00 | ≈1.05 pts/h since the 11-17 rollover (85 in 81 h); at that pace the window runs out ≈ 2026-11-21 19:30. Ready queue: no T1/T2 (PC-147, PC-148 in flight), T3 PC-174/PC-181 held (D-140). Ahmad asked whether to apply a manual reset this week |
 | 2026-12-22 09:21 | 94 | 29 | 2026-12-22 20:00 | 4 points in 3.5 h; no new batch before the reset unless the rate falls (D-602) |
 | 2026-12-22 10:12 | 95 | 29 | 2026-12-22 20:00 | PC-HT03 in CI; PC-ML01 stage 2 pushed |
+| 2026-12-22 10:31 | 96 | 29 | 2026-12-22 20:00 | PC-HT03 landed; only PC-ML01 and PC-FB48 run; no new batch before the reset |
 
 ## In flight
 
@@ -116,7 +117,7 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-HT02 | pc-b | pc/human-testing-02 | done | Ahmad's human-testing fixes 02 (14 commits over 1393bf88, head ce1e3032; change log in the scratchpad HT02-changelog.md; D-526). Lands first after the item currently integrating; R1 0/3/7 (CI 49623181394 green; Acme initialJs 245.27 over warn); fix1 71c01e00 (all but R1-7 fixed; bytes not recoverable without behaviour change, Acme initialJs warn 245 to 245.5 per ruling, measured 245.27); integrate 2aad7c35, CI 49663236933 green, landed 2aad7c35 | (Ahmad) | 2026-12-15 |
 | PC-HT03 | pc-1 | pc/PC-HT03 | landed | ef18bbf5 (R1 0/2/5 plus R1-8, R1-9, all fixed; the changes after it 0/0/3, PC-F322 to PC-F324; PC-F321 f039c3e0); CI 51029625799 green, 02:30 on 2026-12-22 | | 2026-12-21 |
 | PC-SPECS | - | pc/PC-SPECS | done | the spec round (D-601): 34 specs and ARCHITECTURE.md, five editors and one reviewer with six checkers; head bfe032ee, merged to platform-core 2026-12-21 23:4x | | 2026-12-21 |
-| PC-FB47 | pc-3 | pc/PC-FB47 | ready to integrate | PC-F304 to PC-F306 (#69, #122), impl a5ece785, R1 0/2/2 all fixed at f78f3219, head 1ca254e8 with platform-core b8fbb6fb; its reviewer reads the commit probe again; integrates after PC-HT03 lands; spec follow-ups in SPEC-AMENDMENTS.md | | 2026-12-21 |
+| PC-FB47 | pc-3 | pc/PC-FB47 | landed | 4cfd41b1 (PC-F304 to PC-F306, #69 and #122 closed; impl a5ece785, R1 0/2/2 all fixed f78f3219, fixes checked clean); CI 51034818943 green, 2026-12-22 | | 2026-12-21 |
 | PC-FB48 | pc-2 | pc/PC-FB48 | fix1 | PC-F307 to PC-F309 (#116, #117), impl 193d6565; 5 deviations accepted (D-602); R1 0/2/4, no Review 2; R1-3 ruled: a warm MCP handshake confirms the membership; whole integration suites to run in fix1; integrates after PC-HT03 lands | | 2026-12-21 |
 | PC-ML01 | pc-4 | pc/PC-ML01-s2 | impl (stage 3) | stages 0 and 1 landed at fabe4b37; stage 2 coded and pushed at 6cdf655c (02:10; platform-core b8fbb6fb merged in), with stage 3's Queryex field and access guard; not yet run for stage 2: format proof, integration suites, Acme production build, e2e; stage 2 R1 1/1/6 sent back 02:31 (E2E helpers, report format version 2); stages 3 to 6 in work by aef84b86468071569; spec sentences to change are in SPEC-AMENDMENTS.md | | 2026-12-21 |
 | PC-F126 | Expression editor in WebKit: when a drop runs into a name, the editor re-spaces it with execCommand('insertText'), and the first undo then leaves mangled text ('Codet' and '= 1' instead of 'CodeCreditLimit' and '= 1'), 3 of 3 runs in Playwright's Windows WebKit; Chromium and Firefox give the two exact undo steps. Root-cause it (D-011) and give WebKit the same two undo steps; then un-fixme the WebKit case of the Acme drag test. Check Linux WebKit (nightly) too | done (PC-FB13: impl 3945c3d6, fix1 f7431c89, landed fe080e0d; CI 49838833324 green; D-534; one undo step in all engines; Linux WebKit skipped) | | | from PC-168 fix1 |
@@ -428,9 +429,9 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-F301 | #72 item 46a, #73 item 7, #72 item 40 | in progress as PC-ML01 (pc-4, D-596) | | | Numbered multilingual slots, with a virtual logical field |
 | PC-F302 | GitHub issue #112 (option 2) | done (PC-ML01 fabe4b37 (impl 32531eee, fix1 9c3bbd13); CI 50990754523 green) | | | The GL client test recording moves from @tellma/core-testing to @tellma/module-gl/testing; tmTestEntities takes recordings through a generic option |
 | PC-F303 | PC-FB46 RC-1, RC-2 | done (PC-ML01 fabe4b37 (impl 1afd84fe); CI 50990754523 green) | | | Loader id-list matching: add tests for text ids differing only in case and for a row type still compared by reference (a byte-array column), name that exception in the Core README, and complete the audited-rules table in PC-FB46's review notes |
-| PC-F304 | D-600, GitHub #69 | in batch PC-FB47 (D-600) |  |  | races between user actions and their identity calls |
-| PC-F305 | D-600, GitHub #122 (72.17) | in batch PC-FB47 (D-600) |  |  | duplicate subjects reported per invited user |
-| PC-F306 | D-600, GitHub #122 (72.18) | in batch PC-FB47 (D-600) |  |  | the write-back finishes after a cancelled request |
+| PC-F304 | D-600, GitHub #69 | done (PC-FB47 4cfd41b1 (impl a5ece785, fix1 f78f3219); CI 51034818943 green) |  |  | races between user actions and their identity calls |
+| PC-F305 | D-600, GitHub #122 (72.17) | done (PC-FB47 4cfd41b1 (impl a5ece785, fix1 f78f3219); CI 51034818943 green) |  |  | duplicate subjects reported per invited user |
+| PC-F306 | D-600, GitHub #122 (72.18) | done (PC-FB47 4cfd41b1 (impl a5ece785, fix1 f78f3219); CI 51034818943 green) |  |  | the write-back finishes after a cancelled request |
 | PC-F307 | D-600, GitHub #116 | in batch PC-FB48 (D-600) |  |  | membership before tenant state and rate permits |
 | PC-F308 | D-600, GitHub #117 (71.5) | in batch PC-FB48 (D-600) |  |  | a per-user cap on blob reads |
 | PC-F309 | D-600, GitHub #117 (71.19) | in batch PC-FB48 (D-600) |  |  | route limits on MCP tools |
