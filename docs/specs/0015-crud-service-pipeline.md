@@ -132,10 +132,11 @@ restates a member of a contract another spec owns, it restates only what it call
 | Piece | Location | References | Contents |
 |---|---|---|---|
 | Contracts | `src/core/Tellma.Core.Abstractions/`, namespaces `Tellma.Core.Abstractions.Crud`, `.Validation`, `.Errors` | `Tellma.Core.Queryex` only (the package's one non-BCL edge; `FilterTree`, `QuerySpec`, `QueryexDiagnostic`, `KeySetRestriction` appear in contracts) | `EntityService<,>`, `IEntityPipeline<,>`, `IEntityPipelineFactory`, `IEntityBehavior<,>`, `IApiActionInvoker`, `IApiActionInterceptor`, `IChildQueryService`, `IQueryTraversalRule`, the components, the stack types and annotations, requests, options, contexts, the loader with `ContextRef<>`, `IConfirmations`, errors, `ValidationPath`, codes, `CrudTelemetryNames`, the exception set |
-| Runtime | `src/core/Tellma.Core/`, namespace `Tellma.Core.Crud` | `Tellma.Core.Abstractions`, the data layer inside `Tellma.Core` (spec 0012), the access layer (spec 0014), caching (spec 0013) | `EntityPipeline<,>` (sealed; one instance per service instance, created by `EntityPipelineFactory`), `EntityPipelineFactory`, `ApiActionInvoker`, `StackRegistry`, `StackDescriptorBuilder`, `StackSecurableContributor`, `ContextLoader`, `ValidationScheduler`, `QueryPlanner`, `QueryTraversalRule`, `ChildQueryService`, `DetailsPlanner`, `ActivatableRecipe`, `TreeRecipe`, `CacheableRecipe`, `ExcelRowSource<,>`, the realizers of the stack contribution items, the startup checks |
+| Runtime | `src/core/Tellma.Core/`, namespace `Tellma.Core.Crud` | `Tellma.Core.Abstractions`, the data layer inside `Tellma.Core` (spec 0012), the access layer (spec 0014), caching (spec 0013) | `EntityPipeline<,>` (sealed; one instance per service instance, created by `EntityPipelineFactory`), `EntityPipelineFactory`, `ApiActionInvoker`, `StackRegistry`, `StackDescriptorBuilder`, `StackSecurableContributor`, `ContextLoader`, `ValidationScheduler`, `QueryPlanner`, `QueryTraversalRule`, `ChildQueryService`, `DetailsPlanner`, `ActivatableRecipe`, `TreeRecipe`, `CacheableRecipe`, `ExcelRowSource`, the realizers of the stack contribution items, the startup checks |
 | Module consumer | `src/module/gl/Tellma.Module.Gl/` (spec 0018) | `Tellma.Core.Abstractions` only — never `Tellma.Core` | `CenterService<TCenter> : EntityService<TCenter>` compiles against Abstractions and receives the pipeline factory through its constructor |
 | Conformance base | `src/core/Tellma.Core.Testing/` | `Tellma.Core.Abstractions`, xUnit v3 | `StackConformanceTests<TEntity, TKey>` (§18.3) |
-| Unit tests | `test/core/Tellma.Core.Tests/` (`Crud/` folder) | — | the pipeline over a scripted batch double, the attribute walker, the path segments, the parking scheduler property tests, exception translation, ceilings, the API golden |
+| Unit tests | `test/core/Tellma.Core.Tests/` (`Crud/` folder) | — | the pipeline over a scripted batch double, the attribute walker, the path segments, the parking scheduler property tests, exception translation, ceilings |
+| Public-API goldens | `test/core/Tellma.Core.Abstractions.Tests/PublicApi/` | — | the public surface of the three namespaces |
 | Integration tests | `test/core/Tellma.Core.IntegrationTests/` (`Crud/` folder), over spec 0012's fixture schema (`TellmaFixtureDbContext`, §18.2) | LocalDB or Testcontainers | every semantic of §5–§13 against a real database |
 
 `Tellma.Core.Abstractions` stays EF-free and framework-free: nothing in `.Crud`, `.Validation` or
@@ -145,8 +146,11 @@ composition.
 
 Contract blocks are C# sketches: names and shapes are normative; `using` directives, XML
 documentation, cancellation-token parameters, method bodies and accessibility details are omitted,
-so a block is never pasted into code. SQL statements are the exact shape to emit. Labelled
-illustrations show a distribution author's call site.
+so a block is never pasted into code. Four rules fill what every block omits: an async member takes a
+trailing `CancellationToken cancellationToken = default`; a `TKey` constrained to `struct` is also
+constrained to `IBinaryInteger<TKey>`; a context's members are `required` and init-only; an attribute's
+parameters are settable named properties, its `Name` aside. SQL statements are the exact shape to emit.
+Labelled illustrations show a distribution author's call site.
 
 ### 1.2 Design principles
 
@@ -222,7 +226,7 @@ public sealed record StackDescriptor(
     string? Description, StackOperations Operations, IReadOnlySet<string> Capabilities,
     IReadOnlyList<ActionDescriptor> Actions, IReadOnlyList<PropertyMetadata> Properties,
     IReadOnlyList<ChildCollectionDescriptor> Children,
-    IReadOnlyList<(string, SearchKind)> SearchableProperties, IReadOnlyList<string> NaturalKeys,
+    IReadOnlyList<(string Property, SearchKind Kind)> SearchableProperties, IReadOnlyList<string> NaturalKeys,
     string DefaultSelect, IReadOnlySet<string> RelatedSelect, IReadOnlyList<string> DetailsExpand,
     string? DefaultOrderBy, DisplayNameMetadata DisplayName,
     IReadOnlyList<string> Extras, IReadOnlyDictionary<string, FilterTree> NamedFilters,
@@ -260,8 +264,9 @@ public enum StackOperations
 {
     None = 0, Query = 1, Details = 2, Save = 4, Delete = 8, Import = 16, Export = 32,
     Enlist = 64,                                        // accepts enlisted saves and deletes (§13.3); no securable, segment or member
+    DeleteByQuery = 128,                                // requires Delete, whose securable it runs under (§10.2)
     Read = Query | Details | Export,
-    All = Read | Save | Delete | Import
+    All = Read | Save | Delete | DeleteByQuery | Import
 }
 
 public sealed record ApiServiceDescriptor(
@@ -275,7 +280,7 @@ public sealed record ChildQueryDescriptor(
     Type EntityType,
     string OwnerResource, string OwnerNavigation,       // 'acme.SalesInvoice', 'Invoice': the navigation to the owner row
     string Collection,                                  // 'Lines': the owner's collection property
-    IReadOnlyList<(string, SearchKind)> SearchableProperties, string DefaultSelect, IReadOnlySet<string> RelatedSelect,
+    IReadOnlyList<(string Property, SearchKind Kind)> SearchableProperties, string DefaultSelect, IReadOnlySet<string> RelatedSelect,
     string DefaultOrderBy, bool Exportable,             // Exportable: the owner stack has Export
     StackLimits Limits, McpExposure Mcp,
     IReadOnlyList<ApiActionDescriptor> Actions);       // the two child exports when Exportable, else empty
@@ -307,7 +312,7 @@ public interface IStackRegistry                         // singleton; built once
 | `ApiActionDescriptor` | `Securable` is the spec 0014 §4.1 `SecurableRef(Resource, Action)` the invoker evaluates (§11.3) — the stack's `Resource` for an action of the entity service or a stack companion, the attribute's `Resource` for an `[ApiRoute]` action — and null exactly for a member-only action (`MemberOnly = true`); `RequestType` is the body type, null when the method takes none; `HandlerType` is the type declaring the method — the service, the companion closed over the leaf, or the `[ApiRoute]` service — which `IApiActionInvoker` (§11.3) resolves from DI per request. |
 | `Properties`, `Children` | From spec 0012's `EntityMetadata` for the leaf: every mapped property with its `PropertyOwnership`, and every `[NotMapped]` child collection with the `MaxCount` its `[MaxChildren]` declares. |
 | `SearchableProperties`, `NaturalKeys` | The `[Searchable(Kind)]` string properties and `EntityMetadata.NaturalKeys` in order. |
-| `DefaultSelect` | `[DefaultSelect]` text, else the platform default: `Id`, the natural keys, the `[Multilingual]` `Name` group, `Code`, `IsActive`, the four audit columns — the columns pickers and the MCP query tool use when they pass nothing. |
+| `DefaultSelect` | `[DefaultSelect]` text, else the platform default: `Id`, the natural keys, every slot of the `Name` group (`Name1`, `Name2`, `Name3`) or an ordinary `Name`, `Code`, `IsActive`, the four audit columns — the columns pickers and the MCP query tool use when they pass nothing. It names slots, never a localized field (spec 0012 §2.6). |
 | `RelatedSelect` | The projection visible through navigations: `[RelatedSelect]` text, else spec 0012 §2.5's default. It always contains `Id`, the display-name columns and `Code`. |
 | `DetailsExpand` | `[DetailsExpand]` navigations, else every foreign-key navigation of the entity and its children at depth 1. |
 | `DefaultOrderBy` | `[Stack(DefaultOrderBy)]` text: the ordering an operation uses when the request names none. Null leaves each operation's own default (§5.2, §5.4). |
@@ -335,8 +340,8 @@ import.
 - **Owners chain.** A grandchild's owner is the child surface above it (spec 0014 §5.5).
 - **`ResourceSegment`** is the kebab-case plural of the child's table, overridden by
   `[ApiResource(Segment = …)]`.
-- **Defaults.** `DefaultSelect` is `Id`, the parent key, the natural keys, the `Name` group and
-  `Code`. `DefaultOrderBy` is `Id desc`. `SearchableProperties` follow §5.2.1.
+- **Defaults.** `DefaultSelect` is `Id`, the parent key, the natural keys, the slots of the `Name` group
+  or an ordinary `Name`, and `Code`. `DefaultOrderBy` is `Id desc`. `SearchableProperties` follow §5.2.1.
 - **Inherited.** `Limits` and `Mcp` are the root stack's.
 - **Actions.** When `Exportable`, the registry fills `Actions` with the two `[ApiAction]` methods
   of spec 0019's `ChildExportOperations<TChild>`, closed over the child type: `HandlerType` the
@@ -353,7 +358,7 @@ public sealed class StackAttribute(
     int MaxSkipWindow = 100000, int MaxSaveCount = 10000, int MaxRowsPerSave = 100000,
     int MaxIds = 10000, int MaxDeleteByQueryRows = 10000, int MaxExpandDepth = 3,
     int MaxValidationRounds = 3, int MaxSearchLength = 200, int MaxExtras = 16,
-    string? DefaultSelect = null, string? DefaultOrderBy = null)     // DefaultOrderBy: Queryex ordering text, "AssignedAt desc, Id desc"
+    string? DefaultOrderBy = null)                                   // Queryex ordering text, "AssignedAt desc, Id desc"
     : Attribute;
 
 // on a method of an EntityService returning Task, ValueTask, Task<TResult> or ValueTask<TResult>: M(ActionContext<TEntity, TKey> context [, TArguments arguments])
@@ -365,7 +370,8 @@ public sealed class EntityActionAttribute(
     int ContractRevision = 0)
     : Attribute;
 
-// on a public method taking one body (or none) on an entity service, a stack companion or an [ApiRoute] service
+// on a public method taking one body (or none), and a CancellationToken after it if it wants one, on an
+// entity service, a stack companion or an [ApiRoute] service
 public sealed class ApiActionAttribute(
     string Name, string? Action = null, string? Resource = null, bool MemberOnly = false,
     bool Mutation = true, bool AllowWhenReadOnly = false, bool Idempotent = false, bool Long = false,
@@ -394,7 +400,7 @@ public sealed class ApiRouteAttribute(string Route) : Attribute;
 | `[ApiAction].Action` | The securable action the operation requires on the entity service's resource (`users/invitation-status` names `Read`, spec 0018); `MemberOnly = true` means any connected active member and no securable. On an `[ApiRoute]` service `Resource` is required beside `Action` unless `MemberOnly`. |
 | `[Stack].Operations` | `Read` for lookups; `Query \| Details \| Delete \| Enlist` for platform-written stacks such as spec 0019's `Export`, whose rows arrive only by enlistment (§13.3); `All` otherwise, plus `Enlist` on any stack an enlisted write targets (§13.3). |
 | `[Stack]` ceilings | §2.5. |
-| `[Stack].DefaultOrderBy` | `StackDescriptor.DefaultOrderBy` (§2.2). The projection attributes `[RelatedSelect]` and `[DetailsExpand]` that the descriptor also reads are declared in spec 0016 §4.1. |
+| `[Stack].DefaultOrderBy` | `StackDescriptor.DefaultOrderBy` (§2.2). The projection attributes `[DefaultSelect]`, `[RelatedSelect]` and `[DetailsExpand]` that the descriptor also reads are declared in spec 0016 §4.1. |
 
 **Action names.** The `Name` of an `[EntityAction]` or `[ApiAction]`:
 
@@ -419,7 +425,7 @@ public sealed class ApiRouteAttribute(string Route) : Attribute;
 | Get by parent ids | `GetByParentIdsAsync` (extension) | `Query` and `tree` | `get-by-parent-ids` | `Read` |
 | Save | `SaveAsync` | `Save` | `save` | `Save` |
 | Delete by ids | `DeleteByIdsAsync` | `Delete` | `delete` | `Delete` |
-| Delete by query | `DeleteByQueryAsync` | `Delete`; web surface only | `delete-by-query` | `Delete` |
+| Delete by query | `DeleteByQueryAsync` | `DeleteByQuery`; web surface only | `delete-by-query` | `Delete` |
 | Delete with descendants | `DeleteWithDescendantsAsync` (extension) | `Delete` and `tree` | `delete-with-descendants` | `Delete` |
 | Activate, deactivate | `ActivateAsync`, `DeactivateAsync` (extensions) | `Save` and `activatable` | `activate`, `deactivate` | `Activate` |
 | Export | spec 0019's `ExcelOperations<T>`, a stack companion (§11.3) | `Export` | `export`, `export/start` | `Read` |
@@ -469,22 +475,27 @@ names the entity, the service or the method. It fails startup on:
   stacks over one entity.
 - **Operation sets.** A `[Stack]` operation set that omits `Details` while keeping `Save` (a save
   reads back through the details plan); `Import` without `Query`, `Details` and `Save`; `Export`
-  without `Query`.
+  without `Query`; `DeleteByQuery` without `Delete`.
+- **Delete by query.** `DeleteByQuery` on a stack whose service or any of whose validators overrides
+  `ValidateDeleteAsync`, since a delete by query runs no delete validation (§10.2); `DeleteByQuery` on a
+  stack that writes a security table (spec 0014 §8.3).
 - **`[EntityAction]` methods.** One on a class that is not the stack's service, with a
   non-conforming signature, with a duplicate or reserved `Name` (§2.3), whose `TArguments` is not a
   JSON-serialisable record, or declaring `SingleTarget` on a method that returns no result.
 - **`[EntityRef]` arguments.** One on an argument property naming a resource that no stack with
   `Query` owns (§11.2).
-- **`[ApiAction]` methods.** One with more than one body parameter or a reserved `Name`, or on an
-  `[ApiRoute]` service with neither `Resource` nor `MemberOnly`.
+- **`[ApiAction]` methods.** One with more than one body parameter or a reserved `Name`; on an
+  `[ApiRoute]` service with neither `Resource` nor `MemberOnly`; naming a `Resource` on a stack's service
+  or companion, whose resource is the stack's; combining `MemberOnly` with `Resource` or `Action`; or
+  carrying `[EntityAction]` as well.
 - **Stack companions.** One registered for an entity no stack owns, declaring no `[ApiAction]`, or
   whose action `Name` collides with a service action or a standard segment the stack projects.
 - **Property annotations.** A `[Searchable]` property that is not a string; a `[Unique]` or
   `[NaturalKey]` without a backing unique index (spec 0012's check, reported here with the stack
   named).
 - **Projection texts.** A `[DefaultSelect]`, `[RelatedSelect]` or `[DetailsExpand]` text that fails
-  `Validate` against the tenant-independent schema; a `[Stack(DefaultOrderBy)]` text that fails it
-  as an ordering.
+  `Validate` against the tenant-independent schema, or a `[DefaultSelect]` or `[RelatedSelect]` that names
+  a localized field; a `[Stack(DefaultOrderBy)]` text that fails it as an ordering.
 - **Cacheable stacks.** A `[Cacheable]` stack whose `Read` securable would carry a filter root.
 - **Components.** An `IDetailsContributor<T>` declaring an extra name twice; a service or
   contributor declaring the platform's extra `permissions` (§5.3); a `ContributeAsync` participant
@@ -743,22 +754,23 @@ A GL center — activatable, tree, multilingual, searchable, naturally keyed —
 
 | Declaration | On | Projects |
 |---|---|---|
-| `ActivatableTreeEntity` (base) | class | audit columns, `ModifiedAt` concurrency, `IsActive` server-owned, `ParentId`, `SubtreeCount`, `ActiveSubtreeCount`, the shadow `Node`; `Read/Save/Delete/Activate`; `query`, `get`, `get-by-ids`, `get-by-parent-ids`, `save`, `delete`, `delete-by-query`, `delete-with-descendants`, `activate`, `deactivate`; the activatable conjunct; cycle validation and the recount |
+| `ActivatableTreeEntity` (base) | class | audit columns, `ModifiedAt` concurrency, `IsActive` server-owned, `ParentId`, `SubtreeCount`, `ActiveSubtreeCount`, the shadow `Node`; `Read/Save/Delete/Activate`; `query`, `get`, `get-by-ids`, `get-by-parent-ids`, `save`, `delete`, `delete-with-descendants`, `activate`, `deactivate`; the activatable conjunct; cycle validation and the recount |
+| `[Stack(Operations = All & ~DeleteByQuery)]` | class | no `delete-by-query`, because the service judges its deletes (§2.6) |
 | `[Table("Centers", Schema = "gl")]`, `[TableType]` | class | the table `gl.Centers`, resource `gl.Center`, segment `centers`, the UDTT the emitter binds |
-| `[Multilingual]` on `Name` | property | `Name2`/`Name3` gated by the tenant's languages; `(E)`/`(ع)` labels; search over the group |
+| `[Multilingual]` on `Name1` | property | the group `Name`: `Name2`/`Name3` gated by the tenant's languages, the localized field `Name`, `(E)`/`(ع)` labels, search over every slot |
 | `[NaturalKey]` on `Code` | property | `UX_Centers_Code`, the uniqueness validator and the 2627 map, the Excel row key |
-| `[Searchable]` on `Name`, `[Searchable(SearchKind.Prefix)]` on `Code` | property | the `Search` disjunction: the `Name` group by contains, `Code` by prefix |
+| `[Searchable]` on `Name1`, `[Searchable(SearchKind.Prefix)]` on `Code` | property | the `Search` disjunction: the `Name` group by contains, `Code` by prefix |
 | `CenterType` enum | property | stored as `varchar(12)`; queryable as text |
-| `[TableIndex(nameof(IsActive), nameof(Name))]` | class | `IX_Centers_IsActive_Name`, the default listing's index (spec 0012 §2.2) |
+| `[TableIndex(nameof(IsActive), nameof(Name1))]` | class | `IX_Centers_IsActive_Name1`, the default listing's index (spec 0012 §2.2) |
 
 The resulting table, column by column, is spec 0018 §5.3.
 
 What the author gets without writing it: query (search, paging, capped count, ancestors), details
 (related projection, extras, record permissions), save (array, child synchronisation, stamping,
-concurrency, ids, tree recompute, cycle validation), the three deletes, activate and deactivate, get
-by parent ids, the four securables, the projected endpoints and MCP descriptors, Excel export and
-import, and a conformance test base. The one GL rule — only grouping centers may have children — is
-a validator of a few lines in `CenterService<TCenter>` (spec 0018).
+concurrency, ids, tree recompute, cycle validation), deletes by ids and with descendants, activate and
+deactivate, get by parent ids, the four securables, the projected endpoints and MCP descriptors, Excel
+export and import, and a conformance test base. The one GL rule — only grouping centers may have
+children — is a validator of a few lines in `CenterService<TCenter>` (spec 0018).
 
 ## 4. Requests, options, and results
 
@@ -840,7 +852,7 @@ public sealed record AffectedResult(int Count);
 
 public abstract record ExportSource                     // Tellma.Core.Abstractions.Excel (spec 0019)
 {
-    public sealed record ByIds(IReadOnlyList<long> Ids, string? OrderBy) : ExportSource;   // rows in OrderBy order, else by Id
+    public sealed record ByIds(IReadOnlyList<long> Ids, string? OrderBy) : ExportSource;   // rows in OrderBy order, else in the surface's default order
     public sealed record ByQuery(
         IReadOnlyList<string>? Filters, IReadOnlyList<string>? NamedFilters, string? Search, string? OrderBy,
         IReadOnlyDictionary<string, JsonElement>? Arguments, bool IncludeInactive)
@@ -903,6 +915,9 @@ list that changed between RT1 and RT2 fails RT2's guard (`50412`; spec 0014's ru
 cold and re-enters `compose` once). A re-entered persist `compose` follows the rules below, so no
 row is written under a rule that moved and no participant runs twice.
 
+**A permission change during an operation.** It does not interrupt an operation already under way, which
+may finish under the permissions it started with (§9).
+
 **Composing and re-entering the persist.** `compose` awaits the participants it calls and performs
 no I/O of its own.
 
@@ -918,9 +933,19 @@ no I/O of its own.
      `ValidateDeleteAsync` or `ValidateActionAsync`) and every component's run over the hydrated
      context and the fresh `ConnectedUser`. The loader answers only from the rounds already run. A
      request those rounds did not run, or a cache read that misses under the fresh snapshot, raises
-     `StaleContextException` instead of a round trip. Writes and enlistments a re-run validator
-     makes are ignored. A new error is `ValidationException`, a new unconfirmed warning
-     `ConfirmationRequiredException`, and nothing is written.
+     `StaleContextException` instead of a round trip. A new error is `ValidationException`, a new
+     unconfirmed warning `ConfirmationRequiredException`, and nothing is written.
+     - **Its enlistments are answered from the first run's groups,** with the first run's ids. Each is
+       matched by the task that made it and its step within that task. A different target, kind, count or
+       id, an extra step, or a first-run step the re-run never takes raises `StaleContextException`.
+     - **Changed decisions.** When the fresh permissions give a decision that differs from one the
+       validation rounds used (`Read`, `Save`, a checked reference's or a `Visible` load's) and the
+       operation relied on it, `StaleContextException` is raised before commit. The rule does not try to
+       tell a narrower grant from a wider one. A create that relied on none is recomposed.
+     - **An enlisted group's validators never run again.** When the permission set changed, a group its
+       target validated raises `StaleContextException` before commit. A group with no validator replays as
+       it is, and so does one whose only validators judge nothing a permission set decides
+       (`IPayloadScopedValidator`, an internal marker of the platform's own).
   2. **Re-composes its own statements** under the fresh grants: the emitter, the pre-checks and
      update specs with the fresh `Read` and grant filters, the access guards, the post-check and
      the read-back.
@@ -992,6 +1017,8 @@ attribute round trips per operation. Reads run on `BatchPurpose.Read`; validatio
      row-level filter). A filtered grant, like no grant, limits the path to `E`'s `RelatedSelect`
      projection in select, filter, order and having alike. `CreatedBy.Name` passes;
      `CreatedBy.Email` is refused.
+   - **A localized field reads every slot it has,** whatever the caller's language, so `CreatedBy.Name`
+     passes only when the projection holds `Name1` and each later slot of the tenant's.
    - **Why nothing leaks.** A traversal never reveals more than a direct query of `E` would, apart
      from the declared display projection. The joined rows are not filtered by `E`'s row-level
      security, because a query is filtered at its root only. But only projection columns are
@@ -1020,7 +1047,9 @@ attribute round trips per operation. Reads run on `BatchPurpose.Read`; validatio
      ignored.
 6. **Returns the `RowPage`**: the page's `Rows`, `Count` when requested, and `Ancestors` as a
    separate `QueryRowSet` in the same column shape, so the client distinguishes matches from
-   context.
+   context. When a text the caller wrote read a localized field (`ValidatedExpression.ContainsLocalized`,
+   spec 0010 §F.24), the answer depends on the reader's language, and the envelope says so (`localized`,
+   spec 0016 §3.5).
 
 **The traversal rule.** One service applies step 4 for every caller that compiles user text:
 
@@ -1074,10 +1103,11 @@ stay. Text that is empty after the strip is an absent `Search`: no search filter
 disjunction holds:
 
 - **Searchable columns.** Per `SearchableProperties` entry that exists in the tenant's schema (a
-  `[Multilingual]` twin absent from the tenant's languages is omitted), `contains(P, @search)`
-  (`Contains`) or `startsWith(P, @search)` (`Prefix`). When the entity declares nothing searchable
-  the convention is the properties named `Name`, `Name2`, `Name3`, `Code` that exist, all
-  `Contains`.
+  slot of a `[Multilingual]` group beyond the tenant's languages is omitted), `contains(P, @search)`
+  (`Contains`) or `startsWith(P, @search)` (`Prefix`). A `[Searchable]` group searches every slot the
+  tenant has, not only the reader's. When the entity declares nothing searchable
+  the convention is the properties named `Name`, `Name1`, `Name2`, `Name3`, `Code` that exist, all
+  `Contains`; `Name` there is an ordinary column, never a localized field.
 - **The id.** `Id = @searchId` when the key is integral and the text parses as an integer, or as
   `#` and an integer (spec 0029 §5.2's fallback text).
 - **The display name** (spec 0012 §2.5), whether or not it is searchable:
@@ -1116,7 +1146,9 @@ in statement order:
    `RelatedEntities` for every navigation in `DetailsExpand` (depth ≤ `MaxExpandDepth`, each
    related entity restricted to its own `RelatedSelect` projection, no row-level filter — a caller
    who may read a row may read what it points at; a partially visible document does not exist).
-   Ten thousand lines pointing at one center carry one center.
+   Ten thousand lines pointing at one center carry one center. The related entities of children and
+   collections load from the foreign keys the batch captured: one statement per target and expand level,
+   inside the same round trip.
 3. **Extras.** For every name in `request.Include`, each producer whose `[DetailsExtras]` names it
    adds the extra: the service's `ContributeDetails(plan)` and each `IDetailsContributor<T>`. A name
    outside the descriptor's `Extras` (§2.2) is `BadRequestException`. An extra takes one of two
@@ -1170,6 +1202,11 @@ public abstract class DetailsPlan<TEntity>              // the TKey-erased view 
     public BatchResult<RowPage> AddRead(QuerySpec spec, QueryArguments? arguments);       // a computed extra's input; never sent
     public BatchResult<RawResult> AddRead(FormattableString sql, SqlOptions? options);    // the same as raw SQL
     public void AddComputedExtra<TValue>(string name, Func<IReadOnlyList<TEntity>, TValue> compute);   // runs once after the batch
+    public void AddComputedExtra<TRow, TValue>(                                          // the same over a query of another entity
+        string name, QuerySpec spec, QueryArguments? arguments,
+        Func<IReadOnlyList<TEntity>, IReadOnlyList<TRow>, TValue> compute) where TRow : class;
+    public void OmitExtra(string name);                     // a requested extra left out on purpose
+    public AccessDecision Decide(string resource, string action);   // the caller's decision, under the read's own permission set
 }
 
 public sealed class DetailsPlan<TEntity, TKey> : DetailsPlan<TEntity>
@@ -1183,7 +1220,9 @@ public sealed class DetailsPlan<TEntity, TKey> : DetailsPlan<TEntity>
 | `IdsSource` | The only identifier an extra may join; opaque — a contributor interpolates it and never spells the name. Empty on a `get` whose id is invisible, so an extra over it yields no rows. |
 | `AddExtra` | Appends one result set under `name`. `name` must be in `Request.Include` and declared by the caller's `[DetailsExtras]` (§2.2). A second `AddExtra` or `AddComputedExtra` for one name is `InvalidOperationException`. Raw SQL carries `SqlOptions.Writes = []`. |
 | `AddRead` | Appends one statement whose result only C# reads, through the returned `BatchResult`; it is never sent. Raw SQL carries `SqlOptions.Writes = []`. |
-| `AddComputedExtra` | Registers `compute` under `name`, by `AddExtra`'s name rules. It runs once after the batch over the visible entities in request order. Its value is serialised under `TellmaJson.Options` (spec 0016 §3.1). Spec 0018 §4.3's `problems` is one. |
+| `AddComputedExtra` | Registers `compute` under `name`, by `AddExtra`'s name rules. It runs once after the batch over the visible entities in request order. Its value is serialised under `TellmaJson.Options` (spec 0016 §3.1). Spec 0018 §4.3's `problems` is one. The two-type form also reads one query rooted at `TRow`'s entity, in the same batch; what its rows point at joins `EntitiesResult.Related`. |
+| `OmitExtra` | Leaves a requested, declared extra out of the result, as when the caller may not read what it would show. A name that is not requested or not declared, or that was added or omitted already, is `InvalidOperationException`. |
+| `Decide` | The caller's decision on a securable, from the permission set the read is composed under. An extra showing another resource's rows reads them under this decision's filter and is omitted when it denies. It records no witness and counts nothing. |
 
 ### 5.4 Get by parent ids
 
@@ -1194,6 +1233,8 @@ the `Rows` of the `RowPage` that `IDataBatch.Rows` yields for one `QuerySpec`.
   `Leaf` per `request.Filters` entry and the named filters (as §5.2), the activatable conjunct
   unless `IncludeInactive`, and the access filter; `OrderBy = request.OrderBy ?? DefaultOrderBy ??
   "Id"`.
+- **The activatable conjunct** here is `IsActive = true or ActiveSubtreeCount > 0`: an inactive row that
+  holds an active one stays, so every active row can be reached by expanding its ancestors.
 - **Which rows.** `ParentIds` and `IncludeRoots` pick the rows:
 
   | `ParentIds` | `IncludeRoots` | Rows | How |
@@ -1276,10 +1317,11 @@ payload contained:
   arrive empty: it carries no `[Required]`, its column may still be `NOT NULL`, and the service's
   `PreprocessAsync` fills it (spec 0033's default report title); a value still empty after the hook
   is `Required` at its path.
-- **Multilingual gating**: a client value for a twin the tenant has not configured (`Name3` on a
+- **Multilingual gating**: a client value for a slot the tenant has not configured (`Name3` on a
   two-language tenant) is discarded before validation, never an error, except under `Source =
-  Import`, where a non-empty value for an unconfigured twin is `Import.LanguageNotConfigured` at
-  the path.
+  Import`, where a non-empty value for an unconfigured slot is `Import.LanguageNotConfigured` at
+  the path. The group's own name (`Name`) is no member of the entity: a body that sends it is refused
+  before the service runs (spec 0016 §3.1).
 
 The same rules apply per child type. A `[BlobReference]` property is `Editable` with the attach
 validator of spec 0017 behind it.
@@ -1289,7 +1331,7 @@ validator of spec 0017 behind it.
 Before the hook: every string is trimmed and an empty nullable string becomes `null`
 (`[PreserveWhitespace]` opts out); nested children receive their parent key from the nesting (a
 payload `ParentId` on a nested child is overwritten — the nesting wins); server-owned and derived
-members are reset per §6.2; unconfigured multilingual twins are dropped; a value of a `[ValueSet]`
+members are reset per §6.2; unconfigured multilingual slots are dropped; a value of a `[ValueSet]`
 property (`PropertyMetadata.ValueSet`, spec 0013 §7.7) that matches an entry ignoring case takes
 the set's spelling. Then
 `PreprocessAsync(context)` runs once with the payload in order and `context.Loader` available (its
@@ -1352,10 +1394,16 @@ In order, after RT1 and before any validator continuation resumes:
 4. **Child identity** per §6.5.
 5. **Uniqueness.** For every `[Unique]`/`[NaturalKey]` property present in the payload, duplicates
    within the payload are `Unique` at the path, and RT1 carries one `ByKey` load (§7.2) over the
-   payload's values as preprocessing left them — on a child, scoped to the parent key in C# — so a
-   loaded row whose id is not the payload row's is `Unique` at the path too, on create and update
-   alike. A payload carrying such a property therefore always has an RT1. The index is the
-   guarantee for the race (§7.4).
+   payload's values as preprocessing left them, so a loaded row whose id is not the payload row's is
+   `Unique` at the path too.
+   - **On a child** the load returns every holder of a value, not one per value, and C# scopes them to
+     the parent key.
+   - **A holder that gives the value up in the same save is skipped,** but only when the persist's
+     statement order frees the value first: a child the synchronisation deletes, or a row updated away
+     when the row taking the value is an updated root or a child. A new root is inserted before any
+     update, so it cannot take a value from a row the same save updates.
+   - A payload carrying such a property therefore always has an RT1. The index is the guarantee for the
+     race (§7.4).
 6. **Trees.** `TreeCycleValidator<T>` (spec 0012) overlays the payload's parents on the loaded
    `(Id, ParentId)` set and reports `Tree.Cycle` at `[i].ParentId` on a revisit (including
    `ParentId = Id`) and `Tree.TooDeep` beyond `[Tree(MaxDepth)]`; the SQL fence in RT2 is the
@@ -1402,14 +1450,15 @@ re-check — spec 0012, 0014 and 0013 text the executor places) and the fixed su
 3. **The effects.** Every `IPersistEffect<T>` in registration order with the same context; spec
    0017's `BlobReferenceEffect<T>` (the blob release/confirm statements), registered by
    `CoreFeature`, precedes every pack's effect.
-4. **The access guards.** Spec 0014's `IAccessGuards`, called by the pipeline whenever the batch's
-   declared writes (the stack's tables and every group's, known from metadata before the first
-   statement) meet `core.Users`, `core.Roles`, `core.RoleMemberships` or `core.Permissions` and
-   `RequestContext.Kind ≠ System` — save, action and delete persists alike — as spec 0014 states:
-   `ContributeLock(batch)` before the first statement of any group or of the emitter (ahead of item
-   1), which marks the batch so the executor takes the lock right after `BEGIN TRAN` (spec 0012 §5.5
-   step 3); `ContributeInvariants(batch)` after every `ContributeAsync` contribution of items 2 and
-   3 above and of every group, before the post-check of item 5.
+4. **The access guards.** Spec 0014's `IAccessGuards`, called by the pipeline whenever the persist
+   writes `core.Users`, `core.Roles`, `core.RoleMemberships` or `core.Permissions` and
+   `RequestContext.Kind ≠ System` — save, action and delete persists alike — as spec 0014 states.
+   - **The tables tested** are the stack's own, every group's, and the batch's `WrittenTables`, read at
+     this step, when every participant has appended (spec 0014 §8.3).
+   - **`ContributeLock(batch)`** is a transaction-head statement, wherever the pipeline calls it: it marks
+     the batch, and the executor takes the lock right after `BEGIN TRAN` (spec 0012 §5.5 step 3).
+   - **`ContributeInvariants(batch)`** comes after every `ContributeAsync` contribution of items 2 and
+     3 above and of every group, before the post-check of item 5.
 5. **The row-level post-check** (§9.3) over `@tb{b}_saved`.
 6. **The read-back** (§6.9) when `ReturnEntities`.
 
@@ -1447,6 +1496,13 @@ false`, as every import chunk sets it (§6.8), no read-back rides the transactio
 outlives the writes. `EntitiesResult.Ids` is in input order with final ids (temporary ids resolved);
 `Entities` parallel; `Related` and `Extras` per the request.
 
+- **Its permission** is the caller's ordinary `Read` decision. Every `Save` grant or criterion implies
+  `Read` (spec 0014 §5.2), so a caller who may save a row may read it back.
+- **Its assurance.** When `Read` is sensitive, its step-up is required before the save starts (§9.1),
+  never after the commit.
+- **A read that fails after a proven commit** (§8) leaves the save answered with its ids alone:
+  `Entities` is empty even under `ReturnEntities`, and the failure is logged as `ProvenCommitReadFailed`.
+
 ## 7. Validation: contexts, the loader, errors
 
 ### 7.1 Contexts
@@ -1474,6 +1530,7 @@ public sealed class SaveContext<TEntity>
 public abstract class DeleteContext<TEntity>
 {
     public IReadOnlyList<TEntity> Entities { get; set; }
+    public bool WithDescendants { get; set; }               // a delete-with-descendants run (§10.3)
     public RequestContext Context { get; set; }
     public IContextLoader Loader { get; set; }
     public ValidationErrors<TEntity> Errors { get; set; }
@@ -1495,7 +1552,9 @@ public abstract class ActionContext<TEntity>
     public IContextLoader Loader { get; set; }
     public ValidationErrors<TEntity> Errors { get; set; }
     public IDataBatch Batch { get; set; }                   // the persist batch, through §5.1's recording view
-    public Task Persisted { get; }                          // completes after RT2 commits (§11.2)
+    public Task<bool> ValidatedAsync();                     // completes when every validator has judged; false when the action will be refused (§11.2)
+    public void BeginExternalOperation();                   // called immediately before a call to another system (§11.2)
+    public PersistAwaitable PersistAsync();                 // awaited to continue after RT2 commits (§11.2)
     public void Save(IReadOnlyList<TEntity> entities);      // marks rows for the emitter with stamping
     // one UpdateSpec<TEntity>.ByIds over the target ids under the Read and grant filters, all-or-nothing (§11.2)
     public void Update(IReadOnlyDictionary<string, object?> assignments);
@@ -1515,30 +1574,31 @@ public sealed class ActionContext<TEntity, TKey> : ActionContext<TEntity>
 loader costs no statement. `DeleteContext.Entities` are the rows the delete targets, loaded under
 the caller's `Read` filter and counted under the `Delete` grant when `ValidateDeleteAsync` is
 overridden (§10.1). `ActionContext` is §11. `Host` is the
-frame the context runs in; `Enlistment` on a save or delete context is the declared pair the payload
-was enlisted under, null on a front-door payload, and an action context has none because an action
-is never enlisted (§13.3).
+frame the context runs in; `DeleteContext.WithDescendants` is true when the delete takes each target's
+descendants too, whose rows `Entities` then holds as well; `Enlistment` on a save or delete context is
+the declared pair the payload was enlisted under, null on a front-door payload, and an action context
+has none because an action is never enlisted (§13.3).
 
 ### 7.2 The loader and the rounds
 
 ```csharp
 // Tellma.Core.Abstractions.Validation
-// DataLoader over the round's batch; dedup by structural key
+// DataLoader over the round's batch; dedup by structural key; TK : notnull on every keyed load
 public interface IContextLoader
 {
-    ContextRef<IReadOnlyDictionary<TK, T>> ByIds<T, TK>(IReadOnlyList<TK> ids, string? select);
+    ContextRef<IReadOnlyDictionary<TK, T>> ByIds<T, TK>(IReadOnlyList<TK> ids, string? select = null);
     ContextRef<IReadOnlyDictionary<TK, T>> ByKey<T, TK>(
-        string key, IReadOnlyList<TK> values, string? select);              // unique property, TVP-restricted
+        string key, IReadOnlyList<TK> values, string? select = null);       // unique property, TVP-restricted
     ContextRef<IReadOnlyDictionary<TK, IReadOnlyList<TChild>>> ByParentIds<TChild, TK>(
-        IReadOnlyList<TK> parentIds, string? select);
-    ContextRef<IReadOnlyList<T>> Query<T>(FilterTree filter, QueryArguments? arguments, string? select);
+        IReadOnlyList<TK> parentIds, string? select = null);
+    ContextRef<IReadOnlyList<T>> Query<T>(FilterTree filter, QueryArguments? arguments = null, string? select = null);
     ContextRef<IReadOnlyList<T>> Visible<T>(
-        FilterTree filter, QueryArguments? arguments, string? select);      // read grant conjoined
-    ContextRef<QueryRowSet> Rows(QuerySpec spec, QueryArguments? arguments);
-    ContextRef<bool> Exists(string root, FilterTree filter, QueryArguments? arguments);
-    ContextRef<int> Count(string root, FilterTree filter, int cap, QueryArguments? arguments);
+        FilterTree filter, QueryArguments? arguments = null, string? select = null);      // read grant conjoined
+    ContextRef<QueryRowSet> Rows(QuerySpec spec, QueryArguments? arguments = null);
+    ContextRef<bool> Exists(string root, FilterTree filter, QueryArguments? arguments = null);
+    ContextRef<int> Count(string root, FilterTree filter, int cap, QueryArguments? arguments = null);
     ContextRef<IReadOnlyDictionary<TK, IReadOnlyList<TK>>> Ancestors<T, TK>(IReadOnlyList<TK> ids);
-    ContextRef<RawResult> Sql(FormattableString sql, SqlOptions? options);
+    ContextRef<RawResult> Sql(FormattableString sql, SqlOptions? options = null);
     Task LoadAsync();                                   // one round: every pending request in one batch
     void Prime<T, TK>(T entity);
 }
@@ -1553,7 +1613,7 @@ public sealed class ContextRef<T>
 | Member | Meaning |
 |---|---|
 | `ByIds`, `ByKey`, `ByParentIds` | Keyed loads: model-emitted, TVP-restricted `Query<T>` statements on the round's batch (`KeySetRestriction` over `Id`, the unique property, or the parent key); missing keys are explicit absences. Not row-level filtered — a uniqueness rule is global by definition. |
-| `Query`, `Rows`, `Exists`, `Count` | User- or rule-authored `FilterTree`s compiled through the engine; `Visible` conjoins the caller's `Read` grant for rules that must respect visibility. |
+| `Query`, `Rows`, `Exists`, `Count` | User- or rule-authored `FilterTree`s compiled through the engine; `Visible` conjoins the caller's `Read` grant for rules that must respect visibility. It returns no row when that grant is `Denied`, or when no securable guards the target, no owner holds it and no lookup declaration covers the use (§7.4); when the target's `Read` is sensitive it requires that `Read`'s assurance. |
 | `Ancestors` | Tree stacks: the ancestor chain per id, from the loaded `(Id, ParentId)` set. |
 | `Sql` | The escape hatch: raw text with `SqlOptions.Writes = []` (a `Validate` batch never writes; the analyzer refuses DML here); no `@qx`, `@tb`, `@tm` names. |
 | `Prime` | Registers an in-memory row (a payload entity) so a later `ByIds` for it costs nothing. |
@@ -1629,6 +1689,7 @@ public static class ValidationCodes
     public const string Range = "Range";
     public const string Unique = "Unique";
     public const string WriteOnce = "WriteOnce";
+    public const string Invalid = "Validation.Invalid";                              // a BCL validation attribute with no code of its own
     public const string Precision = "Precision";                                     // a decimal beyond PropertyMetadata.Precision/Scale (§6.1); arguments property, precision, scale
     public const string ValueNotInSet = "Validation.ValueNotInSet";                     // a value outside its [ValueSet] (§6.6); arguments set, value
     public const string EntityNotFound = "Entity.NotFound";
@@ -1712,7 +1773,17 @@ the target's `Read` filter.** For every reference whose value changed, RT1 loads
 through `Loader.Visible<TTarget>` (the target's `Read` decision conjoined; a target on which the
 caller holds no `Read` at all makes every reference to it `Fk.NotFound`); a missing or invisible
 target is `Fk.NotFound` at the property path, carrying `entity` (the target's entity name) and `id`
-(the value). The database check remains the guarantee: 547 on `FK_<Table>_<Column>` maps to
+(the value).
+
+- **A sensitive target.** When the target's `Read` is sensitive (spec 0014 §4.3), a reference check and a
+  validator's `Visible` load require that `Read`'s assurance (§9.1).
+- **A target nobody guards** — no securable, and no owner whose `Read` reaches it — is denied, like a
+  target on which the caller holds no `Read`. Unrestricted lookup needs an explicit declaration scoped to
+  the use: it names the referring property, and it opens the target to nothing else. References, Excel
+  lookups (spec 0019 §10.1) and validators' `Visible` loads share the rule. A client-written reference
+  whose target has no securable, owner or declaration fails startup (spec 0014 §4.5).
+
+The database check remains the guarantee: 547 on `FK_<Table>_<Column>` maps to
 `Fk.NotFound` at the property on save and to `Fk.InUse` at `Ids[i]` on delete, the latter carrying
 `entity` (the referencing entity name) and `property`, both derived from the constraint name; SQL
 Server names the first violated constraint only.
@@ -1761,7 +1832,8 @@ public interface IConfirmations
   `Override` the user chose in the conflict dialog and the keys confirmed so far (spec 0031 §9.1).
 - **Audit.** Every warning raised and every one confirmed is counted on
   `tellma.crud.confirmations` (§16.1); a confirmed one also logs `ConfirmationAccepted` at
-  Information with the user, resource, operation, key and ids, the record of the consent.
+  Information with the user, resource, operation, key and ids, the record of the consent. A consent
+  given outside every write frame is logged as `ConfirmationAcceptedOutsideFrame`.
 
 ## 8. Concurrency
 
@@ -1783,15 +1855,16 @@ public interface IConfirmations
   which is what makes check-then-write race-free under RCSI and lock-after-qualification. A row
   that vanished is always a conflict (`IsMissing`), never an insert, whatever the mode.
 - **Outcome.** The guard selects the conflict rows as a result set — id, reason, the stored
-  `ModifiedAt` and `ModifiedById`, the modifier's `Name`, `Name2` and `Name3` — and throws
+  `ModifiedAt` and `ModifiedById`, the modifier's `Name1`, `Name2` and `Name3` — and throws
   `50409`. The executor reads the set before the exception surfaces and raises
   `ConcurrencyConflictException(Conflicts)`. The pipeline translates it:
   - every conflict missing → `NotFoundException(Resource, ids)`, because a row that never existed
     or was deleted under the caller is not a concurrency conflict;
   - otherwise → `ConcurrencyException("concurrency-conflict", conflicts)`, with `IsMissing` per id
     and, for existing rows, `ModifiedAt`, `ModifiedById` and `ModifiedByName`. The name is
-    resolved under the request culture through spec 0013's language shape, falling back to the
-    primary name when the culture's twin is empty; the wire carries one string.
+    resolved for the reader by spec 0013 §7.5's slot rule, falling back to slot 1 when the reader's slot
+    is null; the wire carries one string. `ModifiedByName` is null when `core.User` × `Read` is sensitive
+    and the caller's assurance is below its bar; `ModifiedById` stays.
 - **`Override`** skips the comparison only: missing rows still conflict, permissions still apply,
   U locks are still taken. Overrides are metered (`tellma.crud.concurrency.overrides`).
 - **`Check` with no stamp.** A default `ModifiedAt` on an update is `Concurrency.StampRequired`
@@ -1806,8 +1879,14 @@ public interface IConfirmations
   executor's probe checks the inserted ids; any present proves the commit and the pipeline
   re-issues the read-back as a plain `Read` and proceeds to post-commit effects; none present
   re-runs the persist (a replay collides on the primary key if the commit did happen, never
-  duplicates). An update-only batch cannot be probed and surfaces `DependencyUnavailableException`
-  with a reload instruction — the honest answer on a rare path.
+  duplicates).
+  - **After a proven commit** the batch's proven-commit announcements run once, before the post-commit
+    phase: on a save, a delete, an action, an open write frame, the settings save, a job's completion and
+    the scheduler's tick. `OnCommitted` callbacks do not run then, because they read results that the
+    lost response never completed.
+  - **A commit that can be neither proven nor ruled out,** as on an update-only batch, which cannot be
+    probed, answers `DependencyUnavailableException` with a problem code of its own (§14.2) and a reload
+    instruction. No client retries it.
 
 ## 9. Row-level security in the pipeline
 
@@ -1823,6 +1902,12 @@ for the resource supply (spec 0014 §5.1); the service never composes the final 
   spec 0011's `StepUpRequiredException`. It is raised before the first batch for every caller: a
   request the web guard's `RequireAssuranceMetadata` check (spec 0011 §4.3) admitted, an MCP tool,
   a job or a test.
+- **A save's reads.** When the stack's `Read` is sensitive, a save with update rows, or one that returns
+  entities, requires `Read`'s assurance as well as `Save`'s, before its first round trip. A create that
+  returns no entities requires `Save`'s alone.
+- **A change during the operation.** An operation in flight may finish under the permissions it started
+  with. A permission change is not an instantaneous revocation, and no extra round trip, lock or recheck
+  is made for it.
 - **Freshness.** The decision is answered from the cached set. A denial older than spec 0014's
   `FastDenyWindow` is re-verified by one prologue-only round trip (spec 0014 §6.4), so a caller
   granted a permission a moment ago is admitted within one window.
@@ -1881,7 +1966,8 @@ Related entities reached through a details read are not row-level filtered and a
 their `RelatedSelect` projection (§5.3); a user who may read a document may read the display
 projection of what it points at. Query clauses traversing navigations follow §5.2 step 4. Foreign
 keys a save assigns are validated under the target's `Read` filter (§7.4), so the JSON path and the
-Excel path agree: a caller cannot reference a row they could not see.
+Excel path agree: a caller cannot reference a row they could not see. A validator's `Visible` load of a
+target nobody guards returns no row, as a denied `Read` does (§7.4).
 
 ## 10. Delete operations
 
@@ -1933,6 +2019,10 @@ appends the recount; then participants and bumps. Translation: `50413` →
 it as a background job; `50428` → `CountMismatchException(request.ExpectedCount, actual)`. The
 operation is projected to the web surface only (`Mcp = Hidden`, never on the public surface); the
 web UI keeps it under an advanced menu. Returns `AffectedResult(count)`.
+
+**It runs no delete validation,** because it names no ids the rules could see. A stack that judges its
+deletes, through `ValidateDeleteAsync` on its service or a validator, therefore omits `DeleteByQuery`
+(§2.6) and deletes by ids (§10.1).
 
 ### 10.3 Delete with descendants
 
@@ -1996,6 +2086,8 @@ own result (§3.1). The common cost is two round trips.
 3. **Validate and compose.** `ValidateActionAsync(name, context)` and the method run as validator
    and mutator over `ActionContext`:
    - `Errors` collects;
+   - `ValidatedAsync()` holds the method until every validator has judged (*Calling another system*
+     below);
    - `Save(entities)` marks rows for the emitter;
    - `Update(assignments)` composes one `UpdateSpec<TEntity>.ByIds(ids, ReadFilter, Filter,
      assignments, Stamp: true, AllOrNothing: true)` over the target ids: the caller's `Read` filter
@@ -2022,18 +2114,38 @@ own result (§3.1). The common cost is two round trips.
 
    A recompose of RT2 never invokes the method again: the pipeline replays what it composed (§5.1).
 5. **The answer.** An action without a result answers `EntitiesResult` with the target ids in
-   request order. An action with one answers the value its method returned, once RT2 committed.
+   request order. An action with one answers the value its method returned, once RT2 committed. Once the
+   action committed, a value-returning method that fails is answered `committed-result-lost`
+   (`CommittedResultLostException`, §14.1), never its own error; the original failure is logged.
 
-**Reading its own writes.** `ActionContext.Persisted` completes after RT2 commits and faults with
-the exception that ended the operation: the persist's, or the `ValidationException` raised when
-`Errors` is non-empty and RT2 never runs. A method that must read a `BatchResult` it appended —
-spec 0018's `invite` and `preferences/set` — awaits `Persisted` before returning; the pipeline
-runs RT2 once every participant is complete or parked on `Persisted`, and a method that returns
-without awaiting it is answered as returned.
+**Reading its own writes.** A method that must read a `BatchResult` it appended — spec 0018's `invite`
+and `preferences/set` — awaits `context.PersistAsync()` before returning. A method that returns without
+awaiting it is answered as returned.
+
+- **Calling it signals nothing.** `PersistAsync` returns a custom awaitable, and the pipeline treats the
+  flow as finished composing only when the flow suspends on it.
+- **RT2 runs once every participant has completed or is suspended on that await.** A flow that awaits
+  another system first can still compose writes and report errors, and RT2 waits for it.
+- **It completes after RT2 commits** and faults with the exception that ended the operation: the
+  persist's, or the `ValidationException` raised when `Errors` is non-empty and RT2 never runs. The
+  pipeline waits for the flows it released with a fault before the failure reaches the caller.
+- **A compose after the await began is refused** (`InvalidOperationException`).
+
+**Calling another system.** A method that calls a system outside the tenant's database, such as spec
+0018's `invite`, does it between the validation and the persist:
+
+- **Every verdict first.** `await context.ValidatedAsync()` completes at the point where the rounds are
+  quiet. It answers `false` when the action will be refused: an error, an unconfirmed warning, or the
+  tenant's state. The method then returns without calling out.
+- **A bounded finish.** The method calls `context.BeginExternalOperation()` immediately before the call.
+  From the call's answer on, the action's remaining rounds, enlistments and persist run under a bounded
+  server timeout and no longer observe the request's cancellation, so what the other system already did
+  is recorded. Before the call, cancellation, authorization and the transaction's checks are as in any
+  action.
 
 **Partial failure.** A method that calls an external system per id (spec 0018's `invite`) may throw
 `PartialFailureException(Code, Results, Failed)` after composing — marking rows through
-`Save`/`Update`, appending to `Batch` — and before awaiting `Persisted`. It is the one exception
+`Save`/`Update`, appending to `Batch` — and before awaiting `PersistAsync()`. It is the one exception
 that does not abort the operation before RT2: the pipeline finishes the validation outcome (an error
 in `Errors` is still `ValidationException`, nothing written), executes RT2 with exactly what the
 method composed before the throw, runs the post-commit phase, and rethrows the exception unchanged —
@@ -2128,12 +2240,12 @@ through `StackDescriptor` and the pipeline. Nothing is declared a second time.
 
 | Capability | Declared by | Projects |
 |---|---|---|
-| Keyed, audited | `TopLevelEntity<TKey>` | `Read`/`Save`/`Delete`; `query`, `get`, `get-by-ids`, `save`, `delete`, `delete-by-query`; `ModifiedAt` concurrency; the audit columns server-owned; `[Unique]`/`[NaturalKey]` validators and the 2601/2627 map |
+| Keyed, audited | `TopLevelEntity<TKey>` | `Read`/`Save`/`Delete`; `query`, `get`, `get-by-ids`, `save`, `delete`; `delete-by-query`, which is in the default operations and which a stack that validates its deletes must omit (§2.6); `ModifiedAt` concurrency; the audit columns server-owned; `[Unique]`/`[NaturalKey]` validators and the 2601/2627 map |
 | Activatable | `IActivatable` | `Activate` securable (both directions); `activate`, `deactivate` fast path (§11.1); the activatable conjunct lifted by `IncludeInactive`; `IsActive` server-owned (created active, changed only through the actions); the inactive-banner metadata; `ActiveSubtreeCount` recount on trees |
 | Tree | `TreeEntity<TKey>` | `get-by-parent-ids`, `delete-with-descendants`; `IncludeAncestors`; `ParentId` editable, `SubtreeCount`/`ActiveSubtreeCount`/`Node` server-owned; `TreeCycleValidator<T>` in RT1 and the SQL fence in RT2; the recount after save, `Update` actions and deletes; temporary ids in `ParentId` |
 | Temporal | `[Temporal]` | skip-unchanged rows (no no-op history row); a parent whose children changed is still stamped |
 | Blob reference | `[BlobReference]` on an `int?` property of the root or of a child entity of the aggregate | `BlobReferenceValidator<T>` (context load of the staged rows, `Blob.NotAttachable`, `Blob.DuplicateReference`) and `BlobReferenceEffect<T>`, an `IPersistEffect` (release/confirm ending in `THROW 50422, N'Blob.NotAttachable'`), registered once per stack by the blob feature (spec 0017 §4.2); the property stays `Editable`; excluded from Excel; the download authorisation is spec 0017's |
-| Multilingual | `[Multilingual]` on the primary of a `P/P2/P3` group | twins gated by `MultilingualShape` (dropped from the payload and absent from the schema); `(E)`/`(ع)` labels; search over the configured columns of the group |
+| Multilingual | `[Multilingual]` on `P1` of a `P1/P2/P3` group | slots gated by `MultilingualShape` (dropped from the payload and absent from the schema); the localized field `P` in Queryex, the reader's slot, else slot 1 (spec 0012 §2.6); `(E)`/`(ع)` labels; search over the configured slots of the group |
 | Cacheable | `[Cacheable(MaxRows)]` | the `entity:<Name>` tag bumped by every write; `all` (`GetAllCachedAsync`); `Read` registered with `FilterRoot = null`; `settings/entity-tags` lists the tag |
 | Job entity | `IJobEntity` | `JobId` server-owned; the claim's entity join load (spec 0020); `JobRequest.Entity` sets the column inside the enqueue statement, and a handler that inserts its own row (`core.export`) supplies it through `EnlistSaveOptions.ServerOwned` on the enlisted insert (§13.3) |
 | Searchable | `[Searchable(Kind)]` | the `Search` disjunction (§5.2.1); `SearchableProperties` in the descriptor |
@@ -2160,8 +2272,9 @@ design: `TreeCycleValidator<T>` in RT1 reports `Tree.Cycle` at `[i].ParentId` fr
 `(Id, ParentId)` set overlaid with the payload; a cycle that forms between the rounds trips the SQL
 path-count fence (`THROW 50422, N'Tree.Cycle'`), the transaction rolls back, and the pipeline
 raises `ValidationException(Tree.Cycle)` — the user retries and validation reports it. Recursion
-overflow (error 530) is `ValidationException(Tree.TooDeep)`. No additional locks: the emitter's
-concurrency guard U-locks the saved rows, so two saves that would close a cycle serialise.
+overflow (error 530) is `ValidationException(Tree.TooDeep)`. The recompute reads the anchor parents
+under `UPDLOCK, ROWLOCK, FORCESEEK`, beside the emitter's U locks on the saved rows. So two saves that
+would close a cycle serialise, or meet in a deadlock (1205) whose victim re-runs into the fence.
 
 ### 12.2 Activatable
 
@@ -2169,8 +2282,9 @@ concurrency guard U-locks the saved rows, so two saves that would close a cycle 
 and the insert half of `Upsert` ignore the payload's value, like every server-owned column — and
 afterwards it changes only through the actions under the `Activate` securable, the one path that
 writes it; the save-bypasses-activate hole is closed without a diff gate. The activatable conjunct
-`Leaf("IsActive = true")` joins the filter of `query`, `get-by-parent-ids` and the Excel row
-source's `ByQuery` (§15) unless `IncludeInactive`, and never that of details by id, delete by query
+`Leaf("IsActive = true")` joins the filter of `query` and the Excel row source's `ByQuery` (§15) unless
+`IncludeInactive`, and that of `get-by-parent-ids` in §5.4's form, which keeps an inactive row that
+holds an active one. It never joins the filter of details by id, delete by query
 or actions. On `ActivatableTreeEntity` the `ActiveSubtreeCount` recount follows every activation.
 
 ## 13. Side effects and post-commit
@@ -2321,7 +2435,8 @@ public interface IOpenWriteHost : IWriteHost                    // scoped; the f
 }
 
 public sealed record EnlistmentOutcome(
-    DateTimeOffset Stamp, VersionTagSnapshot VersionTags,
+    DateTimeOffset? Stamp,                                      // the stamp the batch's saves carry; null when there is none to report
+    VersionTagSnapshot VersionTags,
     UserVersionTagSnapshot? UserVersionTags);                   // null when the persist batch carried no connect prologue (spec 0012 §5.2's BatchOutcome)
 
 public enum EnlistOrder { AfterHost, BeforeHost }
@@ -2400,7 +2515,10 @@ of the last validation round; an open frame stays open until its `PersistAsync`.
 `[ApiAction]`, job or provisioning host — any time before its `PersistAsync`. The receiver must be a
 participant of the frame — the host's service, one of its components, the type the frame was opened
 for, or a participant of a group inside it — or `EmailOutbox` (spec 0022 §3.1), admitted in every
-frame so any participant can enqueue mail through it. Each refusal is `InvalidOperationException`:
+frame so any participant can enqueue mail through it. In the `core.notification-delivery` job's frame,
+each registered `INotificationChannel` sender the handler runs is a participant too, and in no other
+frame: the pair, target and phase checks apply to it unchanged, and its rows commit with the delivery's
+completion. Each refusal is `InvalidOperationException`:
 an authoring bug, never a user outcome.
 
 **What the call does.** `EnlistSaveAsync` checks the pair is declared and the receiver a
@@ -2457,6 +2575,10 @@ method (§11.3); the method enlists what it needs and awaits `host.PersistAsync(
 declared order, the access guards when due, no post-check and the bumps; post-commit follows §13.2.
 The outcome, an `EnlistmentOutcome`, is the batch stamp and the version and user-level tags after
 the bumps. A second call is `InvalidOperationException`.
+
+`EnlistmentOutcome.Stamp` is null for a batch that saved no row (deletes only, or nothing enlisted), for a
+commit whose response was lost, and for a job's frame, whose completion batch the worker sends later. A
+clock reading never stands in for it, so no caller can mistake one for a concurrency token.
 
 **The job host.** Spec 0020's worker opens the frame around each `ExecuteAsync`, bound to the
 partition's completion batch. `PersistAsync` runs the pending rounds at once (zero or one round
@@ -2516,7 +2638,9 @@ existing instrument gains a tag.
   - a `PersistAsync` on an open frame while a pipeline frame nested in it is composing;
   - a statement appended through `IDataBatch`'s public members whose declared writes include a
     table `OwnerOf` maps to a stack outside the appender's `CallerAuthority`. It is refused at
-    append, naming the table, its owner and the remedy.
+    append, naming the table, its owner and the remedy. The check covers the tables the statement's own
+    text writes. A table that only a referencing key's `ON DELETE` action writes is declared too, since
+    its tags must move (spec 0012 §5.2), but is exempt here.
 
   `CallerAuthority` is the stack whose participant holds the batch: the host's stack for the host's
   hooks and effects, the target's stack for a group's, the caller's for a `SaveOptions.OnPersist`
@@ -2542,6 +2666,7 @@ The consumers:
 | The export handler's row (spec 0019 §12.3) | `ExportJobHandler : IEnlists<Export>`: one enlisted insert at the end of every run with `FileId` set, `JobId = Job.Id` named in `EnlistSaveOptions.ServerOwned`; the blob effect confirms inside the completion transaction | 1, atomic with completion |
 | The import handler's completion (spec 0019 §12.4, §12.6) | `ImportJobHandler : IEnlists<Import>`: the chunks are front-door `SaveAsync` on the target stack (the handler is a host, not a participant) carrying the checkpoint through `SaveOptions.OnPersist`; the completion row is an enlisted update on the completion batch | 1 per completion |
 | `core.notification-delivery` (spec 0021 §4.5) | `EmailOutbox : IEnlists<OutgoingEmail>`, called by spec 0022 §4's email channel from `DeliverAsync` with the job's `IOpenWriteHost`, enlists one `OutgoingEmail` row per recipient; the handler awaits `PersistAsync` once after every channel | 1 per invocation, the recipient read; no attachments, so no validation round; the rows commit with the completion |
+| Another channel's delivery (spec 0021 §4.5) | an `INotificationChannel` sender that implements `IEnlists<T>` of its own outbox stack, called from `DeliverAsync` with the job's `IOpenWriteHost` | none of its own unless its target declares a load; the rows commit with the completion |
 | `users/invite` (spec 0018 §3.3) | `EmailOutbox : IEnlists<OutgoingEmail>`, called by the `invite` action with `context.Host`, enlists one welcome-email `OutgoingEmail` row per added user (spec 0022 §3) | 2: the load and the persist; the welcome emails add none, having no attachments |
 | A document's `post` into a ledger transaction stack (the `post` action of §11.2) | the transaction stack declares `Enlist`; the document service implements `IEnlists<>` of it; `post` builds the transaction rows and enlists them with a `MapPath` onto the document lines; `unpost` enlists a delete (`BeforeHost` by default) | post 2, or 3 when the target declares validator loads (the recipe above); unpost 2, or 3 with a delete validator |
 | `users/me/save` (spec 0018 §3.5) | `UserService<TUser> : IEnlists<TUser>`: the caller's own row, loaded by the method, enlisted in the invoker's frame with `Concurrency = Check` | 3: the load, the validation round, the persist |
@@ -2601,10 +2726,20 @@ public sealed class BadRequestException(string? Detail)
 public sealed class IndividualRequiredException()
     : TellmaException;                                  // 403 individual-required
 public sealed class DependencyUnavailableException(string Dependency, TimeSpan? RetryAfter, Exception? Inner)
-    : TellmaException;                                  // 503 dependency-unavailable
+    : TellmaException;                                  // 503 dependency-unavailable, or commit-unknown for a write whose commit is neither proven nor ruled out
+public sealed class CommittedResultLostException(Exception? Inner)
+    : TellmaException;                                  // 500 committed-result-lost: an action committed, and its result cannot be answered
 public sealed class PartialFailureException(string Code, object Results, IReadOnlyList<string> Failed)
     : TellmaException;                                  // 502 partial-failure
 ```
+
+The set is closed at compile time: `TellmaException`'s constructor is `private protected`, and every
+member lives in `Tellma.Core.Abstractions`. `Code` is the outcome's code, kebab-case for most members; a
+rejected blob's is dotted (`Blob.*`, spec 0017).
+
+`CommittedResultLostException` is for a value-returning action that committed, normally or as the probe
+proved, and whose method then failed, so no result can be answered (§11.2). An action without a result
+still answers its ids. An outcome that is not known is never this exception.
 
 `ForbiddenException` names the refused pair and why. The raise site sets the reason, because only
 it knows the cause:
@@ -2659,10 +2794,12 @@ translates a completion batch's failure by the rows below (spec 0020 §5.6); not
 | `TreeCycleException`, `TreeDepthExceededException` | the path-count fence; error 530 | `ValidationException(Tree.Cycle)`, `ValidationException(Tree.TooDeep)` at `ValidationPath.Root` |
 | `UniqueConstraintViolationException(IndexName)` | 2601/2627 on `UX_<Table>_<Col>` | `ValidationException(Unique)` at `[i].<Property>` when one payload row carries that property, else at `ValidationPath.Root` with `property` as an argument — the race case; the validator of §6.6 reports the ordinary duplicate. A `UX_<Table>_<Column>` of a `[BlobReference]` column maps to `Blob.NotAttachable` (`reason = persist`) at the property path — two concurrent saves attaching one staged id |
 | `UniqueConstraintViolationException("UX_Assignments_OpenTarget")` | 2601 when two batches both open the first assignment of one target (spec 0028 §3.2) | `ValidationException(Assignments.Concurrent)` at `ValidationPath.Root`; the user retries |
-| `ForeignKeyViolationException(ConstraintName)` | 547 on `FK_<Table>_<Column>` | save: `ValidationException(Fk.NotFound)` at `[i].<Property>` with `entity` and `id`; delete: `ValidationException(Fk.InUse)` at `Ids[i]` with `entity` and `property`, both derived from the constraint name |
+| `ForeignKeyViolationException(ConstraintName)` | 547 on `FK_<Table>_<Column>` | save: `ValidationException(Fk.NotFound)` at `[i].<Property>` with `entity` and `id`; delete: `ValidationException(Fk.InUse)` at `Ids[i]` with `entity` and `property`, both derived from the constraint name; a save's own delete of a child the payload dropped: `ValidationException(Fk.InUse)` at the collection that dropped it, or at the root |
 | `ArithmeticFailureException(Reason)` | 8134 or 8115 in a compiled statement | in an operation whose request carries Queryex text — `query` (aggregate included, on a stack or a child surface), `get-by-parent-ids`, a by-query export and its job (spec 0019), `delete-by-query` — `ValidationException` with one error, `Path = ValidationPath.Root`, `Code = Query.ArithmeticFailed`, argument `reason`, because the caller can change the text; anywhere else it passes through as a 500 |
-| `DataAccessAmbiguousException` after an inconclusive probe | connection lost around `COMMIT`, update-only | `DependencyUnavailableException("database", RetryAfter = 1 s)` |
+| a value-returning action's method failing after its commit | the batch committed, or the probe proved it (§8) | `CommittedResultLostException` |
+| `DataAccessAmbiguousException` after an inconclusive probe | connection lost around `COMMIT`, update-only | `DependencyUnavailableException` for `database` under the code `commit-unknown`, with no `RetryAfter`: no client retries it |
 | `DataAccessRetryExhaustedException(Inner, Attempts)` | retries exhausted on `50503` (applock timeout or deadlock victim) or a reported transient failure (deadlocks) | `DependencyUnavailableException("database", RetryAfter = 1 s)` |
+| `THROW 50501` | the tenant database's schema is behind the build (spec 0012 §4.3) | `TenantUnavailableException` with code `tenant-schema-behind` (503) |
 | `THROW 50412`, `50401` | stale tags, caller invalid at write time | the runner's `StaleContextException` / `TenantNotFoundException`; passed through |
 
 Every `THROW` the pipeline itself emits uses a `TellmaSqlErrors` number (`50403`, `50404`); no
@@ -2678,9 +2815,9 @@ filter and no grant count, so `50403` never arises from one, and its `50404` is
 ## 15. The Excel row source
 
 Spec 0019's codec reads rows through `IExcelRowSource` and never opens a connection; the pipeline
-implements it. `EntityService.ExcelRowSource(source)` returns an `ExcelRowSource<TEntity, TKey>`
-bound to one `ExportSource` case (§4.2) and runs nothing. The `Read` check of §9.1 runs on its first
-`Pages` or `ReadAsync` call, before any row is read. The members of spec 0019's contract it
+implements it. `EntityService.ExcelRowSource(source)` returns an `ExcelRowSource`, one class over any
+query surface, bound to one `ExportSource` case (§4.2), and runs nothing. The `Read` check of §9.1 runs
+on its first `Pages` or `ReadAsync` call, before any row is read. The members of spec 0019's contract it
 implements, verbatim:
 
 ```csharp
@@ -2704,7 +2841,8 @@ Every `RootEntity` is an entity name (`gl.Center`, `core.RoleMembership`); the s
 
 - `Root`, and `Select` = the `SelectPaths` joined;
 - `Filter = And(source filter, access filter)`;
-- `OrderBy = query.OrderBy ?? source.OrderBy ?? "Id"`;
+- `OrderBy = query.OrderBy ?? source.OrderBy ?? the surface's DefaultOrderBy ?? "Id desc"` for `ByQuery`
+  and `ByIds`, so an export runs in the order its list shows; key order for `All`;
 - `Restrictions` = the source restriction plus `query.Restriction` bound to `RestrictionValues`.
 
 The source composes per case:
@@ -2717,7 +2855,9 @@ The source composes per case:
   as `query` does (§5.2).
 - **`All`** has no clause, no `OrderBy` and no activatable conjunct.
 
-With no clause and no conjunct, the access filter alone applies.
+With no clause and no conjunct, the access filter alone applies. Dependents and lookup targets stay in
+key order. Every ordering — the root's, a dependent's, a lookup's — ends with the key, unless its last
+term already is the key.
 
 **Child query surfaces.** `IChildQueryService.ExcelRowSource(resource, source)` (§5.2) returns the
 same row source over an `Exportable` surface; its first `Pages` or `ReadAsync` call runs the
@@ -2737,7 +2877,8 @@ owner ids, bound as an `IdList` TVP with `Skip` advancing, before the page is yi
 any result that reaches `MaxTake` the same way. A row is the column values in `SelectPaths` order.
 A `RootEntity` that is a lookup target (natural-key resolution) is compiled on that entity under
 the caller's `Read` decision for its resource — `Denied` yields no rows, so an unreadable reference
-resolves as not found. `Take` caps the total; the exporter's row limit is spec 0019's.
+resolves as not found. A target nobody guards follows §7.4's rule: denied, unless a declaration opens it
+to that use. `Take` caps the total; the exporter's row limit is spec 0019's.
 `MaxSkipWindow` (§2.5) caps `QueryRequest` alone and never binds this row source. A cell value is
 the reader's CLR value (`long`, `decimal`, `DateOnly`, `string`, `bool`, `Guid`); formatting is
 the codec's.
@@ -2779,7 +2920,7 @@ public static class CrudTelemetryNames                  // constants
 |---|---|---|---|
 | `tellma.crud.operations` | Counter | `{operation}` | `crud.operation` (`query`, `get`, `get_by_ids`, `all`, `save`, `delete`, `delete_by_query`, `delete_with_descendants`, `action`, `get_by_parent_ids`, `excel_rows`), `crud.outcome` (`ok`, `validation`, `confirmation`, `forbidden`, `not_found`, `conflict`, `limit`, `stale`, `unavailable`, `cancelled`, `error`), `crud.source` |
 | `tellma.crud.operation.duration` | Histogram | `s` | the same, plus `crud.lane` |
-| `tellma.crud.validation.rounds` | Histogram | `{round}` | `crud.operation`, `crud.outcome` (`ok`, `exceeded`) |
+| `tellma.crud.validation.rounds` | Histogram | `{round}` | `crud.operation` (an open frame's rounds under its host: `api_action`, `job`, `provisioning`), `crud.outcome` (`ok`, `exceeded`) |
 | `tellma.crud.save.entities` | Histogram | `{entity}` | `crud.source`, `crud.lane` |
 | `tellma.crud.concurrency.conflicts` | Counter | `{conflict}` | `crud.kind` (`stamp`, `missing`, `cycle`) |
 | `tellma.crud.concurrency.overrides` | Counter | `{save}` | — |
@@ -2808,7 +2949,8 @@ Warm caches, warm id buffer, no transient failure:
 | Details, one or many; get by parent ids; all cached | **1** (all cached: **0**) | same; all cached on a table beyond `MaxRows`: the probe and the re-read of §5.5, **2** on every call |
 | Save — creates only, no context loads, no foreign key value, no unique property | **1** | cold id buffer; a non-null foreign key, a `[Unique]`/`[NaturalKey]` property in the payload or any validator load (→ 2) |
 | Save — any update, or any validator load | **2** | +1 per dependent validation round (max 3 → 4); +1 on a stale `permissions` or `settings` tag the prologue refuses; +2 on a `50412` (a cold re-connect and the recomposed persist) |
-| Delete by ids / by query / with descendants | **1** | `ValidateDeleteAsync` overridden (→ 2) |
+| Delete by ids / with descendants | **1** | `ValidateDeleteAsync` overridden, on the service or a validator (→ 2) |
+| Delete by query | **1** | never for validation: it runs none (§10.2) |
 | Activate / deactivate | **1** | `ValidateActionAsync` overridden (→ 2) |
 | Custom action | **2** | +1 per dependent validation round |
 | Enlisted write, any host | **+0** | +1 when enlisted after the writer's last dispatch and the target declares a load; an action host whose target declares validator loads: 3, back to 2 with persist-time checks in the target's `ContributeAsync` (§13.3); a standalone `[ApiAction]` or provisioning host: as a save of the target; a job host: 0–1 for validation, the persist rides the completion batch |
@@ -2828,9 +2970,9 @@ may not rename a hook, remove or rename a code, change the path segment kinds or
 reorder pipeline steps observably, or change a default ceiling. Servers ignore unknown JSON members;
 a web client built against a different contract is refused before anything runs (spec 0016 §3.10).
 The emitter binds by metadata, so a pack adding a column reorders nothing observable. Hooks take one
-context object each, so a minor adds members to a context, never parameters to a hook. A test pins
-the public surface of `Tellma.Core.Abstractions.Crud`, `.Validation` and `.Errors` with an API
-golden.
+context object each, so a minor adds members to a context, never parameters to a hook. A golden in
+`Tellma.Core.Abstractions.Tests/PublicApi` pins the public surface of `Tellma.Core.Abstractions.Crud`,
+`.Validation` and `.Errors`.
 
 ## 18. Testing
 
@@ -2880,8 +3022,13 @@ the statements appended and replays canned result sets. Pins:
   `ForbiddenReason` of every raise site of §14.1.
 - **Actions:** the two `ExecuteActionAsync` overloads (the method's own `TResult` answered with no
   read-back, the overload that does not match the action's `ResultType` refused); a `SingleTarget`
-  action called with other than one id refused; `Persisted` (§11.2) — RT2 sent while the method is
-  parked on it, the method reading its `BatchResult` after it completes.
+  action called with other than one id refused. `PersistAsync()` (§11.2): RT2 sent while the method is
+  suspended on it, the method reading its `BatchResult` after it completes; a method that first awaits
+  another system still composing before RT2; calling it without awaiting it changing nothing; a compose
+  after it refused; a fault reaching every suspended method before the caller. `ValidatedAsync()`
+  answering `false` on an error, an unconfirmed warning and a tenant-state refusal. After
+  `BeginExternalOperation()` and the call's answer, a cancelled request still persists; before it, it does
+  not. A value-returning method failing after the commit answered `CommittedResultLostException`.
 - **Enlistment** rules of §13.3 over the scripted batch: the pair gate (an undeclared pair, a
   non-participant receiver, a closed phase and a self-pair from a pipeline frame refused); a
   front-door call from inside a composing frame refused; the group order, including the nested
@@ -2899,7 +3046,10 @@ the statements appended and replays canned result sets. Pins:
   a substituted leaf; one registered by its open definition with a constraint only the leaf meets
   running too; a non-generic component registered for a substituted entity failing startup (§3.2,
   §2.6).
-- **The API golden** of §17.
+- **Delete by query:** refused at startup without `Delete`, over a security table, and on a stack that
+  overrides `ValidateDeleteAsync` on its service or a validator.
+- **The localized field:** `Name` in a filter, an order and a select compiled for each content slot, with
+  the result marked localized; `CreatedBy.Name` refused when the projection lacks one of its slots.
 
 ### 18.2 Integration suite — `test/core/Tellma.Core.IntegrationTests` (`Crud/`)
 
@@ -2909,7 +3059,7 @@ the statements appended and replays canned result sets. Pins:
 `test/shared/Tellma.Testing.Entities`:
 
 - `fixture.Widgets` (`TopLevelEntity`, `[Temporal]`, `IActivatable`, `[NaturalKey] Code`,
-  `[Multilingual] Name`, `[WriteOnce] [Unique] Subject`, `[BlobReference] ImageId`);
+  `[Multilingual] Name1` with its slots, `[WriteOnce] [Unique] Subject`, `[BlobReference] ImageId`);
 - `fixture.WidgetParts` and `fixture.WidgetPartNotes` (child and grandchild);
 - `fixture.Nodes` (`ActivatableTreeEntity`, unique `Code`) with `fixture.Links`;
 - `fixture.Shipments` (`TopLevelEntity<long>`, `IJobEntity`);
@@ -2923,9 +3073,9 @@ the statements appended and replays canned result sets. Pins:
 (hidden-equals-missing, the pre-check, the tag re-run, the deny re-check) run as spec 0014's runner
 runs them.
 
-**This spec's additions.** It adds `fixture.Gadgets` to that context (`TopLevelEntity`,
-`[Stack(Operations = Read)]`, `[Cacheable]`, `[Searchable] Name`, `[Searchable(Prefix)] Code`). In
-`Crud/` it registers:
+**This spec's additions.** The cacheable entity is `fixture.Lookups`; no entity is added. The read-only
+`Gadget` stack is `Lookup` registered again with `Operations = Read`, over a database of its own
+(`GadgetDatabase`). In `Crud/` it registers:
 
 - `Widget` through a `WidgetService` with one `[EntityAction]`, one `[ApiAction]`, a validator that
   declares dependent loads across three rounds, a `ContributeAsync` guard in the distribution band
@@ -2959,8 +3109,11 @@ runs them.
   and import; "A-01" passes.
 - **Uniqueness and keys:** the unique race from two connections (one 422, never a 500) and index
   backing. The key-load pre-check reporting a duplicate against a row outside the payload at its
-  path, on create and on update. `Fk.NotFound` under the target's `Read` filter, and `Fk.InUse`
-  naming the referencing entity and property.
+  path, on create and on update; a child taking a value from a sibling the same save deletes accepted, and
+  a new root taking one from a row the same save updates refused. `Fk.NotFound` under the target's `Read`
+  filter and for a target nobody guards, accepted when a declaration covers the property and still refused
+  for another use; `Fk.InUse` naming the referencing entity and property, on a delete and on a dropped
+  child.
 - **Deletes:** delete-by-query guards (blank filter, cap, expected-count mismatch inside the
   transaction); delete with descendants refusing a partially visible subtree.
 - **Trees:** tree recompute for ancestors outside the payload, the C# cycle message, the SQL cycle
@@ -2969,11 +3122,17 @@ runs them.
 - **Stale context:** a permissions tag bumped between RT1 and RT2 refused and re-run, then
   `StaleContextException`. On the recompose, `WidgetService`'s validators re-run in memory, its
   `[EntityAction]` method and `ContributeAsync` run once, and their statements commit once; a
-  re-run validator's load that the earlier rounds did not run raises `StaleContextException`. A role
-  save blocking behind a member's in-flight persist (spec 0013's
+  re-run validator's load that the earlier rounds did not run raises `StaleContextException`, and so do a
+  changed `Read`, `Save`, reference or `Visible` decision the operation relied on, a re-run validator whose
+  enlistments differ, and a validated enlisted group under a changed permission set. A create that relied
+  on none is recomposed. A role save blocking behind a member's in-flight persist (spec 0013's
   guard, observed here).
-- **Ambiguous commits:** the commit probe after a killed connection on an insert, and
-  `DependencyUnavailableException` on an update-only batch.
+- **Ambiguous commits:** the commit probe after a killed connection on an insert, its announcements run
+  once and its `OnCommitted` callbacks not at all; a read-back that fails after a proven commit answered
+  with ids alone; and `commit-unknown` on an update-only batch.
+- **Sensitive reads:** a save with update rows, and one that returns entities, refused below `Read`'s
+  assurance before any round trip; a create that returns none admitted; `ModifiedByName` null below
+  `core.User` × `Read`'s.
 - **Validation:** validation rounds beyond the limit; a distribution `THROW 50650` surfacing as
   `ValidationException` with the code.
 - **Enlisted writes** of §13.3 from `WidgetService` into `Shipment`: one transaction; a reference
@@ -2992,7 +3151,8 @@ runs them.
 - **Access:** a denial re-checked after `FastDenyWindow` and admitted. An `[ApiAction]` invoked
   through `IApiActionInvoker` refused for a caller without its action.
 - **The Excel row source:** `WidgetParts` and `WidgetPartNotes` riding each page's one round trip;
-  the first page's capped count; an empty `ByQuery` in `Id` order; a `ByQuery` excluding inactive
+  the first page's capped count; an empty `ByQuery` in the surface's default order, ending with the key; a
+  `ByQuery` excluding inactive
   rows unless `IncludeInactive`; a dependent beyond `MaxTake` completed before its page is yielded;
   `ReadAsync` answering several lookups in one round trip; an unreadable lookup target yielding
   nothing; a revocation mid-stream.
@@ -3000,14 +3160,15 @@ runs them.
   widgets, a path through the owner navigation admitted, the child securable registered with its
   owner, and its row source yielding the same rows for a by-query export.
 - **Get by parent ids:** `get-by-parent-ids` on `Nodes` with `IncludeRoots` answering the roots and
-  the expanded children in one round trip, and a tree beyond `MaxTake` refused.
+  the expanded children in one round trip; an inactive parent of an active row kept and an inactive leaf
+  dropped; and a tree beyond `MaxTake` refused.
 - **Client abort:** a save whose client aborts after the persist was sent still commits.
 - **Instruments:** `MetricCollector<T>` over every instrument of §16.1.
 
 ### 18.3 The conformance base — `Tellma.Core.Testing`
 
 `StackConformanceTests<TEntity, TKey>` is an abstract xUnit class a distribution closes once per
-stack by supplying `NewValidEntity(ordinal)` (and, for tree stacks, `NewChildOf(parent)`). It runs
+stack by supplying `NewValidEntity(ordinal)` (and, for tree stacks, `NewChildOf(parent, ordinal)`). It runs
 against the distribution's own database (`Category=Integration`). It asserts, from the stack's
 descriptor alone:
 
@@ -3203,6 +3364,22 @@ The load-bearing decisions, where not already evident above:
 45. **Startup declarations never come from a scoped instance** — extras are `[DetailsExtras]` on
     the class and named filters come from contributors built from the root provider, so the
     registry and the client-metadata emit need no tenant (§2.2).
+46. **An operation under way may finish under the permissions it started with, and one whose decisions
+    changed underneath it is stale** — a revocation cannot be instantaneous without a lock or a round trip
+    on every save, and one operation must not mix the checks of two permission sets (§5.1, §9.1).
+47. **A target nobody guards is denied by default** — an entity added without a securable is found at
+    startup, not by the first user who reads it through a reference (§7.4).
+48. **`PersistAsync()` is an awaitable, and only suspending on it ends a flow's composing** — a method may
+    call another system first and still compose what it learned, with no race against RT2 (§11.2).
+49. **An action that calls another system hears every verdict first, and finishes once it has an answer** —
+    nobody is emailed for an action the platform then refuses, and what was done outside is recorded even
+    if the client went away (§11.2).
+50. **A lost result, an unknown commit and an exhausted retry are three outcomes** — nothing committed may
+    be retried, a commit whose result is lost must not be, and an unknown one needs a person to look
+    (§14.1, §14.2).
+51. **`DeleteByQuery` is an operation of its own** — it names no ids, so it runs no delete validation,
+    and a stack that judges its deletes or writes a security table must be able to leave it out (§2.6,
+    §10.2).
 
 ## Review flags
 
@@ -3255,11 +3432,12 @@ The load-bearing decisions, where not already evident above:
     Flips on measured memory of a 10,000-row payload with children.
 19. **Server-stamped `ModifiedAt` with an insert-only commit probe** (§8) versus a C#-computed
     `max + 1 tick` stamp that also proves update-only commits. The database clock is one source per
-    tenant; the price is `DependencyUnavailableException` on a rare update-only ambiguous failure.
+    tenant; the price is `commit-unknown` on a rare update-only ambiguous failure.
     Flips if that path is observed more than negligibly.
 20. **The guarded prologue on every batch including `Persist`, the in-transaction tag re-check under
-    shared locks on the rows the batch reads and update locks on the rows it bumps, no stamp-row
-    `UPDLOCK`** (§5.1, §6.7) versus closing the window by U-locking the caller's stamp row. Writers
+    shared locks on the rows the batch reads and exclusive locks on the rows it bumps, a stamp-row
+    `UPDLOCK` only on a batch that writes that row** (§5.1, §6.7) versus U-locking the caller's stamp row
+    on every batch. Writers
     of a locked tag row wait at most one round trip; other saves wait only while such a bump is
     queued. Flips if permission-write latency under load proves unacceptable.
 21. **`IsActive` server-owned** (§12.2) versus write-once (creatable inactive through save and

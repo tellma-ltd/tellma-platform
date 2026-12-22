@@ -154,13 +154,13 @@ public static void Compose(TellmaBuilder tellma) => tellma.UseAzureDefaults()
 
 | Seam | Owner | Members used here |
 |---|---|---|
-| `EntityService<TEntity, TKey>`, hooks, `[EntityAction]` with `SingleTarget`, `[EntityRef]`, `[ApiAction]`, `[ApiRoute]`, `SaveOptions`, `ActionContext` with `Update`, `Persisted` and `Host`, `SaveContext`, `PersistContext`, `PersistOutcome`, `IContextLoader`, `ValidationErrors` | spec 0015 | §1.4, §3, §4, §5 |
+| `EntityService<TEntity, TKey>`, hooks, `[EntityAction]` with `SingleTarget`, `[EntityRef]`, `[ApiAction]`, `[ApiRoute]`, `SaveOptions`, `ActionContext` with `Update`, `ValidatedAsync`, `BeginExternalOperation`, `PersistAsync` and `Host`, `SaveContext`, `PersistContext`, `PersistOutcome`, `IContextLoader`, `ValidationErrors` | spec 0015 | §1.4, §3, §4, §5 |
 | `IEnlists<TTarget>`, `IOpenWriteHost`, `EnlistSaveOptions`, `EnlistedSave<T>`, `EnlistmentOutcome` | spec 0015 §13.3 | §3.5 |
 | `IDetailsContributor<T>`, `DetailsPlan` (`IdsSource`, `AddExtra`, `AddComputedExtra`), `ConcurrencyMode` | spec 0015 §3.2, §5.3, §8 | §3.1, §3.5, §4 |
 | `[Assignable]`, `ActionContext.Assignments`, `IAssignments.AssignAsync` | spec 0028 §3.1 | §1.4, §6.3 |
 | `FilterTree.Via` | spec 0010 §F.7 | §4 |
 | `[References]`, `[TableIndex]`, the schema conventions | spec 0012 §2.2 | §1.4, §5.2, §5.5 |
-| `IDataBatch.Sql`, `Tvp`, `OnCommitted`, `SqlOptions(Writes, ResultSets, UserIds, ForCaller)`, `BatchResult`, `BatchOutcome` | spec 0012's batch contract | §3.3, §3.5 |
+| `IDataBatch.Sql`, `Tvp`, `SqlOptions(Writes, ResultSets, UserIds, ForCaller)`, `BatchResult`, `BatchOutcome` | spec 0012's batch contract | §3.3, §3.5 |
 | `IGuardedBatchRunner.Run`, `IUserConnector`, `ConnectedUser` | spec 0014's connect contract | §3.4, §3.5, §3.7 |
 | `IAccessEvaluator`, `AccessDecision`, `AccessGrant`, `IAccessCriteriaProvider`, `AccessCriterion`, `IAccessHoldersResolver`, `AccessHolders`, `SecurableRef`, `ISecurableRegistry`, `UserAccessRules<TUser>`, `RoleAccessRules<TRole>`, `IAdministratorDirectory`, `ITenantBootstrapper`, `WellKnownIds`, `CoreResources`, `AccessActions` | spec 0014 | §3, §4, §6 |
 | `User`, `Role`, `RoleMembership`, `Permission`, `UserState`, `InviteStatus`, `UserKind`, `Gender`, `UserProfile` | spec 0014's entities | §3 |
@@ -193,7 +193,7 @@ public sealed class AcmeFeature : ITellmaFeature            // Name = "acme": th
     // Entity<Currency>(); Entity<Customer, CustomerService>(); Entity<SalesInvoice, SalesInvoiceService>();
     // DetailsContributor<SalesInvoice, RelatedDocumentsContributor>(); ApiService<AcmeReports>();
     // SettingKeys(typeof(AcmeSettings)); ReportSeed(AcmeReportSeeds.SalesByCenter);
-    // NotificationType(AcmeNotifications.InvoiceAssigned);
+    // NotificationType(AcmeNotifications.InvoiceAssigned); NotificationType(AcmeNotifications.InvoicesAssigned);
     // Singleton<IGlSampleCenters, AcmeSampleCenters>(); ProvisioningStep<AcmeSampleDataStep>();
 }
 
@@ -234,14 +234,20 @@ Its actions, extras, reports, data and settings:
   shows. `assign` takes `AssignInvoiceArguments`, whose assignee carries `[EntityRef("core.User")]`
   (spec 0015 §11.2), and hands each invoice on. `post` takes no arguments, sets `IsPosted` and
   completes the open assignment.
-- **`acme.invoice.assigned`.** `AcmeFeature` registers this channel-only notification type
-  (category `sales`, spec 0028 §3.6). `assign` raises it for the assignee.
+- **`acme.invoice.assigned` and `acme.invoices.assigned`.** `AcmeFeature` registers these channel-only
+  notification types (category `sales`, spec 0028 §3.6). An `assign` of one invoice raises the first
+  for the assignee, with the invoice as its target. An `assign` of several raises the second instead:
+  one summary for the assignee, with the count, the assigner and the comment. It has no target record,
+  so its email links to the assignments page (`/{t}/assignments`) and not to the tenant's home.
 - **`related-documents`.** `RelatedDocumentsContributor` answers the details extra of that name: the
   same customer's other invoices (`Id`, `SerialNumber`, `PostingDate`), latest first, at most 10.
 - **Reports.** `AcmeReports` declares spec 0033 §11's coded report `acme-credit-exposure` on its
   action `acme-reports/credit-exposure`, under the securable `acme.CreditExposureReport × Read`;
   the launcher lists it, and the reports page does not. It shows, per customer, the credit limit,
-  the open invoices posted on or before `AsOf`, the headroom and an over-limit flag. The seed
+  the open invoices posted on or before `AsOf`, the headroom and an over-limit flag. Its optional
+  parameter `MinimumUtilizationPercent` (`Numeric`) adds a `having`: only customers with a positive
+  credit limit whose open amount × 100 is at least the limit × the percentage are listed. Omitted, the
+  report lists every customer. The seed
   `acme.sales-by-center` (spec 0033 §13) is a pivot over `acme.SalesInvoiceLine` by the `Center`
   tree, published with `View` access to the role `Sales`.
 - **Development data.** `AcmeSampleCenters` and `AcmeSampleDataStep`, which also writes demo
@@ -269,8 +275,8 @@ public interface IIdentityServerClient   // one per distribution; tenant-agnosti
 {
     Task<IReadOnlyList<IdentityInvitationResult>> InviteAsync(IReadOnlyList<IdentityInvitation> invitations);
     Task<IReadOnlyList<IdentityDeliveryStatus>> GetInvitationDeliveryAsync(IReadOnlyList<string> subjects);
-    Task<IdentityServiceAccount> CreateServiceAccountAsync(string displayName);
-    Task DeleteServiceAccountAsync(string clientId);   // not-found is success
+    Task<IdentityServiceAccount> CreateServiceAccountAsync(int tenantId, string displayName);   // tenantId: the scope's tenant
+    Task DeleteServiceAccountAsync(int tenantId, string clientId);   // not-found is success
 }
 
 public sealed record IdentityInvitation(
@@ -294,7 +300,7 @@ public sealed class IdentityServerClientOptions              // Tellma:Identity;
 {
     public Uri Authority { get; set; }                       // required; the issuer URL, path included
     public string ClientId { get; set; }                     // set by the platform after binding: "<slug>-svc"; not a configuration key
-    public string ServiceClientSecret { get; set; }          // required
+    public string ServiceClientSecret { get; set; }          // required; an in-process Development host alone may lack it
 }
 
 // Tellma.Core.Identity (runtime)
@@ -307,9 +313,9 @@ public sealed class IdentityServerClient : IIdentityServerClient;
 | `IdentityInvitation.ExistingOnly` | Get-by-email that never creates a user and never sends mail, with three outcomes (spec 0010 §A.7): an existing user who holds a credential answers `Status = Active` with their subject; an existing user without one answers the per-user error `existing_user_has_no_credential`; an unknown address answers `unknown_email`. A spec 0010 Part A amendment (`existingOnly` per invitation); set by `UserService` on sandbox tenants (§3.3). |
 | `IdentityInvitationResult.Status` | Spec 0014's `InviteStatus`: `Invited` (new identity, link queued), `Reinvited` (existing credential-less identity re-linked, link queued), `Active` (credential exists; no email sent; the tenant notifies the user itself). |
 | `GetInvitationDeliveryAsync` | Delivery state of the latest invitation this client raised per subject (spec 0003's bulk delivery-status API), chunked at 1,000, input order. A subject invited by another client, or whose invite returned `Active`, is `NotFound`. |
-| `CreateServiceAccountAsync` | Registers a confidential `client_credentials` client at the identity server (spec 0003 §10.2): one call, `DisplayName` the row's `Name`, `Resources = [Tellma:PublicOrigin]`, the audience of spec 0011's bearer surface (the MCP audience is per tenant and spec 0016's to add). The secret is returned once and never logged. |
-| `DeleteServiceAccountAsync` | Deletes a client this distribution created (ownership-scoped at the server); a `404` is success. |
-| `IdentityServerClientOptions` | `Authority` must be absolute; `https` except in Development; `ServiceClientSecret` non-empty. `ClientId` is `<slug>-svc` from the deployment identity (spec 0011 §5.7), set by the platform after binding. The same section binds spec 0011's OIDC options; the migrator host binds it too (§6.2). |
+| `CreateServiceAccountAsync` | Registers a confidential `client_credentials` client at the identity server (spec 0003 §10.2): one call, `TenantId` the bound tenant, `DisplayName` the row's `Name1`, `Resources = [Tellma:PublicOrigin]`, the audience of spec 0011's bearer surface (the MCP audience is per tenant and spec 0016's to add). The secret is returned once and never logged. |
+| `DeleteServiceAccountAsync` | Deletes a client this distribution created for the given tenant: the server scopes both calls by distribution and tenant. A `404` is success, so a sandbox copy that kept a live tenant's client id cannot delete that client. |
+| `IdentityServerClientOptions` | `Authority` must be absolute; `https` except in Development. The `core.options` startup check requires `ServiceClientSecret` in every host that calls the identity server, the migrator and a production host with the in-process server included; only an in-process Development host is exempt, and its web host fills the secret at each start. `ClientId` is `<slug>-svc` from the deployment identity (spec 0011 §5.7), set by the platform after binding. The same section binds spec 0011's OIDC options; the migrator host binds it too (§6.2). |
 
 ### 2.2 Transport and token
 
@@ -335,7 +341,7 @@ public sealed class IdentityServerClient : IIdentityServerClient;
   decides (§3.3). Every call is logged at Information as
   `IdentityCall(endpoint, count, outcome, elapsedMs)`; secrets and tokens never appear in logs.
 - **Telemetry.** `tellma.identity.calls` (counter; tags `identity.endpoint` ∈
-  `invite | delivery | service-account`, `outcome` ∈ `ok | partial | unavailable | error`) and
+  `invite | delivery | service-account`, `outcome` ∈ `ok | partial | unavailable | error | cancelled`) and
   `tellma.identity.call.duration` (histogram, s, same tags).
 
 ### 2.3 Prefix semantics
@@ -368,7 +374,7 @@ public class UserService<TUser> : EntityService<TUser>, IEnlists<TUser> where TU
     public Task<IReadOnlyList<NotificationPreference>> GetNotificationPreferencesAsync(UserPreferencesRequest request);
     public Task<IReadOnlyList<NotificationPreference>> SaveNotificationPreferencesAsync(ActionContext<TUser, int> context, NotificationPreferencesArguments arguments);
     public Task<TestNotificationResult> SendTestNotificationAsync(TestNotificationRequest request);
-    protected override string? RefuseOnRecord(TUser row, string ability); // row 1: "Users.SystemUserImmutable" for every ability
+    protected override string? RefuseOnRecord(TUser row, string ability); // the refusals below
 }
 
 public sealed class UserAccessCriteria : IAccessCriteriaProvider;   // Resource = core.User; Criteria: one, ("Read", Leaf("Id = me()"), "self")
@@ -387,7 +393,7 @@ public sealed record NotificationPreferencesArguments(IReadOnlyList<Notification
 
 // the eight self-editable profile members, the expected stamp, and Override after the user chose Overwrite
 public sealed record MeSaveRequest(
-    string Name, string? Name2, string? Name3, int? ImageId, int? SignatureId, Gender? Gender,
+    string Name1, string? Name2, string? Name3, int? ImageId, int? SignatureId, Gender? Gender,
     string? ContactEmail, string? ContactMobile, DateTimeOffset ModifiedAt,
     ConcurrencyMode Concurrency = ConcurrencyMode.Check);
 
@@ -447,11 +453,24 @@ public static class UsersTelemetryNames
 | `SetPreferences`, `DeletePreferences` | `[EntityAction("preferences/set", Action = "Preferences", SingleTarget = true, AllowWhenReadOnly = true)]`, `[EntityAction("preferences/delete", Action = "Preferences", SingleTarget = true, AllowWhenReadOnly = true)]`; `users/preferences/set`, `users/preferences/delete`, bodies `IdRequest<UserPreferencesArguments>` and `IdRequest<UserPreferenceKeysArguments>`, answering the method's `UserPreferencesResult`. |
 | `GetNotificationPreferences` | `[ApiAction("notification-preferences/get", Action = "Preferences", Idempotent = true, Mutation = false)]`; `users/notification-preferences/get`; body `{ userId }`, answering the target's stored deviations as spec 0021's `get` does. |
 | `SaveNotificationPreferences` | `[EntityAction("notification-preferences/save", Action = "Preferences", SingleTarget = true, AllowWhenReadOnly = true)]`; `users/notification-preferences/save`; body `IdRequest<NotificationPreferencesArguments>`, answering the target's rows as written. |
-| `SendTestNotification` | `[ApiAction("me/test-notification", MemberOnly = true)]`; `users/me/test-notification`; body `TestNotificationRequest` (`{ channel }`), a channel key of spec 0021 §4.1's registry, answering `TestNotificationResult`. |
+| `SendTestNotification` | `[ApiAction("me/test-notification", MemberOnly = true)]`; `users/me/test-notification`; body `TestNotificationRequest` (`{ channel }`), a channel key of spec 0021 §4.1's registry, answering `TestNotificationResult`; under the rate policy `tellma-test-notifications`, 10 an hour per account (`Tellma:Api:TestNotificationsPerHourPerUser`, spec 0016 §8.2). |
 
-Every other operation (`query`, `get`, `get-by-ids`, `save`, `delete`, `delete-by-query`,
-`activate`, `deactivate`, the Excel operations of spec 0019 §1.2) is the standard projection of
-spec 0015 over the stack descriptor; this service adds hooks, never operations. Securables:
+`RefuseOnRecord` feeds the `permissions` extra of a details read (spec 0015 §5.3), so a page disables
+the action and shows the reason. It refuses:
+
+- every ability on row 1, with `Users.SystemUserImmutable`;
+- `delete` on the caller's own row, with `Users.CannotDeleteSelf`;
+- `activate` on the caller's own active row, with `Users.CannotDeactivateSelf`: the ability covers both
+  directions, and an active row's is Deactivate.
+
+The caller's id comes from the request context. The operations refuse the same two calls through
+`UserAccessRules<TUser>` (spec 0014 §3.9). A joined or invited user's delete is refused only when it is
+tried (`Users.OnlyNewUsersDeletable`).
+
+Every other operation (`query`, `get`, `get-by-ids`, `save`, `delete`, `activate`, `deactivate`, the
+Excel operations of spec 0019 §1.2) is the standard projection of spec 0015 over the stack descriptor;
+this service adds hooks, never operations. `core.User` omits `DeleteByQuery` from its operations (spec
+0015 §2.6). Securables:
 `core.User × Read | Save | Delete | Activate | Invite | Preferences | Credentials`, all with
 `FilterRoot = core.User`, registered by the stack feature; `Preferences` is not sensitive.
 
@@ -471,12 +490,14 @@ SELECT s.[UserId], s.[LastActiveAt] FROM [core].[UserStamps] AS s JOIN {IdsSourc
   no `Save` grant is refused on their own row like any other, and self-service writes go through
   `me/save` (§3.5).
 - **`PreprocessAsync`.** `Email`, `ContactEmail`: trim, lower-case the domain and the local part
-  (the identity server compares case-insensitively), `null` when empty. `Name`, `Name2`, `Name3`,
+  (the identity server compares case-insensitively), `null` when empty. `Name1`, `Name2`, `Name3`,
   `ContactMobile`: trim. `PreferredLanguage`: trim and lower-case; it holds a bare language code,
   so a regioned `ar-SA` fails the language rule below. `PreferredCalendar`: lower-case.
   `PreferredRegion`: trim and upper-case.
 - **`ValidateAsync`** (before spec 0014's `UserAccessRules<TUser>`, which owns escalation,
-  self-lockout, the email lock, the `Kind`/`Email` pair and the delete policy):
+  self-lockout, the email lock, the `Kind`/`Email` pair and the delete policy). Every rule on a stored
+  member applies only to a new or changed value, so a stored value the deployment no longer offers does
+  not block an unrelated save:
 
 | Rule | Code (path) |
 |---|---|
@@ -499,8 +520,9 @@ last two. It reports them at the paths `language`, `calendar`, `timeZone`, `regi
   caller cannot read are `Entity.NotFound`, and readable rows outside the `Invite` grant are 403
   `outside-filter`, by the pipeline's rule (spec 0015 §11.2); neither reaches `context.Entities`.
 - **`ValidateActionAsync("issue-credentials")`** per §3.8.
-- **`AfterCommitAsync`** and the action `OnCommitted` callbacks: §3.6; the hook tells `activate`
-  from `deactivate` by `ActionPersistOutcome<TUser>.Action` (spec 0015 §13.2).
+- **`AfterCommitAsync`:** the effects of `activate` and `deactivate` (§3.6); the hook tells one from
+  the other by `ActionPersistOutcome<TUser>.Action` (spec 0015 §13.2). `invite` and
+  `issue-credentials` run theirs in the method, once `context.PersistAsync()` completes.
 
 ### 3.3 The `invite` action
 
@@ -511,14 +533,16 @@ call.
    under the caller's `Read` filter, counts them under the `Invite` grant (spec 0015 §11.2) and runs
    `ValidateActionAsync`. Every row that survives is
    invited; a single invalid row fails the whole action (422), because the identity call has not
-   happened yet and the admin fixes the list.
+   happened yet and the admin fixes the list. The method awaits `context.ValidatedAsync()`, so an
+   action that will be refused never reaches the identity server, then calls
+   `context.BeginExternalOperation()` (spec 0015 §11.2).
 2. **Remote call (no batch in flight).** One `IdentityInvitation` per row:
    - `Email`;
    - `Locale = PreferredLanguage ?? TenantSettings.Languages[0].Code`;
    - `DisplayName`: the name in `Locale`'s content language, so the invitation email greets the
      user in the language it is written in. That is the column at the position of the tenant
-     language whose language subtag equals `Locale`'s, else `Name`, with spec 0013 §10.3's
-     fallback (`Name2 ?? Name`, `Name3 ?? Name`) — the rule spec 0013 §9.2 uses for
+     language whose language subtag equals `Locale`'s, else `Name1`, with spec 0013 §10.3's
+     fallback (`Name2 ?? Name1`, `Name3 ?? Name1`) — the rule spec 0013 §9.2 uses for
      `ContentLanguageIndex`;
    - `Gender`;
    - `ReturnUrl = ITellmaLinks.Tenant(tenantId)` (spec 0011 §5.10);
@@ -533,39 +557,57 @@ call.
    `LastInviteError` from the result) beside `@tb{b}_t1 : IdList` holding the same ids, and one
    statement is appended through `context.Batch.Sql` with `SqlOptions(Writes = { core.Users },
    UserIds = @tb{b}_t1, ResultSets = 1)` so the epilogue bumps each invited user's
-   `PreferencesTag` (the `[BumpsUserVersionTag(Preferences, "Id")]` rule on `core.Users`):
+   `PreferencesTag` (the `[BumpsUserVersionTag(Preferences, "Id")]` rule on `core.Users`). The table
+   names below are illustrative, since the deferred batch names its own; `@inviteNow` is the
+   statement's:
 
 ```sql
-DECLARE @tb{b}_now datetimeoffset(7) = SYSUTCDATETIME();
+DECLARE @inviteNow datetimeoffset(7) = SYSUTCDATETIME();
 UPDATE u SET
     u.[Subject]          = COALESCE(u.[Subject], o.[Subject]),
-    u.[InvitedAt]        = CASE WHEN o.[Subject] IS NULL THEN u.[InvitedAt] ELSE @tb{b}_now END,
+    u.[InvitedAt]        = CASE WHEN o.[Subject] IS NULL THEN u.[InvitedAt] ELSE @inviteNow END,
     u.[InviteStatus]     = COALESCE(o.[InviteStatus], u.[InviteStatus]),
     u.[LastInviteError]  = o.[LastInviteError],
-    u.[ModifiedAt]       = @tb{b}_now,
+    u.[ModifiedAt]       = @inviteNow,
     u.[ModifiedById]     = @tm_UserId
 FROM [core].[Users] AS u
 JOIN @tb{b}_t0 AS o ON o.[UserId] = u.[Id]
-WHERE u.[Subject] IS NULL OR o.[Subject] IS NULL OR u.[Subject] = o.[Subject];
-SELECT o.[UserId] FROM @tb{b}_t0 AS o JOIN [core].[Users] AS u ON u.[Id] = o.[UserId]
-WHERE o.[Subject] IS NOT NULL AND u.[Subject] <> o.[Subject];
+WHERE (u.[Subject] IS NULL OR o.[Subject] IS NULL OR u.[Subject] = o.[Subject])
+  AND NOT EXISTS (SELECT 1 FROM [core].[Users] AS x WHERE x.[Subject] = o.[Subject] AND x.[Id] <> o.[UserId])
+  AND NOT EXISTS (SELECT 1 FROM @tb{b}_t0 AS x WHERE x.[Subject] = o.[Subject] AND x.[UserId] <> o.[UserId]);
+SELECT o.[UserId], u.[IsActive],                              -- NULL: the row is gone
+    CASE WHEN u.[Subject] <> o.[Subject] THEN 1 ELSE 0 END AS [Differs],
+    CASE WHEN EXISTS (SELECT 1 FROM [core].[Users] AS x WHERE x.[Subject] = o.[Subject] AND x.[Id] <> o.[UserId])
+           OR EXISTS (SELECT 1 FROM @tb{b}_t0 AS x WHERE x.[Subject] = o.[Subject] AND x.[UserId] <> o.[UserId])
+         THEN 1 ELSE 0 END AS [Taken]
+FROM @tb{b}_t0 AS o LEFT JOIN [core].[Users] AS u ON u.[Id] = o.[UserId];
 ```
 
-   - The second result set lists rows whose stored `Subject` differs from the returned one: the
-     email now belongs to a different identity account. Those ids come back as
-     `InviteResult(Id, null, "Users.SubjectMismatch")` and their rows are untouched.
-   - A `2627` on `UX_Users_Subject` (two tenant rows resolving to one identity account) is spec
-     0012's unique mapping → `ValidationException` with `Unique` at `Subject`.
+   - The result set lists every id sent to the statement: whether its row was found, its `IsActive`,
+     whether its stored `Subject` differs from the answered one, and whether the answered one is taken.
+     The first of these three that holds for an id is its error; the other rows commit:
+     - **Gone.** The row was deleted between the round trips: `InviteResult(Id, null,
+       "Entity.NotFound")`. It gets no membership hint, and the batch writes neither its notice nor its
+       welcome email. An invitation the identity server already sent does not establish membership.
+     - **Different.** The email now belongs to a different identity account:
+       `InviteResult(Id, null, "Users.SubjectMismatch")`; the row is untouched.
+     - **Taken.** The answered `Subject` is stored on another user, or repeated in the submitted set:
+       `InviteResult(Id, null, "Unique")`, an error about `Subject`. None of those rows is linked, and
+       each is untouched.
+   - A `2627` on `UX_Users_Subject` remains only for a concurrent write between the check and the
+     index. It is spec 0012's unique mapping → `ValidationException` with `Unique`, and it fails the
+     batch.
    - `ModifiedAt` is stamped: an admin's stale details page gets a concurrency error on its next
      save, which is the right signal; the statement ignores the stamp it finds (an invite outcome
      never conflicts semantically with a rename).
    - For every result with a `Status` (`Invited`, `Reinvited` or `Active`) whose loaded row holds no
-     `Subject` or the returned one, the action calls `context.Notify` with a `NotificationRequest`
+     `Subject` or the returned one, and whose `Subject` no other result repeats, the action calls
+     `context.Notify` with a `NotificationRequest`
      of type `core.user.added` to `[id]`, with arguments `{ tenantName, actorName }`, no target,
      `ActorUserId = caller` and `DedupKey = "core.user.added"` (the descriptor is spec 0021's; an
      invited user reads the notice on their first sign-in). Both arguments are `LocalizedText`
      (spec 0021 §2.4) and need no load: `tenantName` holds the cached `TenantSettings.Names` (spec
-     0013 §5.6) and `actorName` the caller's `Name`, `Name2` and `Name3` from
+     0013 §5.6) and `actorName` the caller's `Name1`, `Name2` and `Name3` from
      `ConnectedUser.Profile` (spec 0014 §7.1).
    - For the same users the action enqueues the welcome email, the one message a user keeps to find
      the distribution again, through one `IEmailOutbox.EnqueueAsync(context.Host, …)` call (spec
@@ -586,15 +628,15 @@ WHERE o.[Subject] IS NOT NULL AND u.[Subject] <> o.[Subject];
      sends this one after the commit, so either can land first. On a sandbox tenant `ExistingOnly`
      yields `Active` alone, and spec 0007's routing marks the email when the outbox sends it (spec
      0022 §7.2).
-   - A mismatch only the statement detects (a concurrent change between the round trips) keeps the
-     notice and the email already composed for it.
-   - The action registers through `context.Batch.OnCommitted` a callback that calls
-     `ITenantMembershipDirectory.RecordAsync` with `(TenantId, Subject, IsActive)` for every row
-     that gained a subject (§3.6).
-4. **Result.** The method awaits `context.Persisted` (spec 0015 §11.2) and reads the second result
-   set, then answers `list<InviteResult>` in request order: `Status` and `Error` from the identity
-   result, `Users.SubjectMismatch` for mismatched rows. `tellma.users.invites` counts one per id
-   with `outcome` ∈ `Invited | Reinvited | Active | Error | SubjectMismatch | NotAttempted`.
+   - A mismatch or a taken subject only the statement detects keeps the notice and the email already
+     composed for it.
+4. **Result.** The method awaits `context.PersistAsync()` (spec 0015 §11.2) and reads the statement's
+   result set. For every row that gained a subject it calls `ITenantMembershipDirectory.RecordAsync`
+   with `(TenantId, Subject, IsActive)`, where `IsActive` is the one the write-back returned, not the
+   one loaded before the identity call (§3.6). It then answers `list<InviteResult>` in request order:
+   `Status` and `Error` from the identity result, or the statement's own error for a row that is gone,
+   different or taken. `tellma.users.invites` counts one per id with `outcome` ∈ `Invited | Reinvited |
+   Active | Error | SubjectMismatch | NotAttempted`; a row that is gone or taken counts as `Error`.
 
 **Partial failure.** When the client returns a prefix (§2.3), the action composes the write-back
 for the prefix only and throws `PartialFailureException("partial-failure", Results = the
@@ -606,7 +648,15 @@ not-attempted ids), and the admin re-invites `failed`. Re-running the action nev
 remote call before the load round trip has succeeded under fresh permissions: a stale-context
 recompose (spec 0014's guard) happens in RT1, before phase 2. A recompose of RT2 never calls the
 identity server again: the pipeline re-runs the validators in memory and replays the write-back,
-the notices, the emails and the `OnCommitted` callback the method composed (spec 0015 §5.1).
+the notices and the emails the method composed (spec 0015 §5.1). The emails replay because their only
+validator, the blob-reference check, judges nothing over rows that reference no blob, so their group
+counts as unjudged there.
+
+**Cancellation.** Once the identity server has answered, in full or as a prefix, the write-back
+completes under the bounded server timeout of spec 0015 §11.2, whatever becomes of the request. A
+repeat email remains possible when the call is cut before its answer arrives, when that timeout fires,
+or when the database fails between the two systems: nothing is recorded, the admin re-invites, and the
+user is emailed again.
 
 ### 3.4 Invitation status
 
@@ -697,7 +747,8 @@ then one `GetInvitationDeliveryAsync` call for the subjects of rows with `State 
   `channel` (422); a
   key the registry does not hold is spec 0021 §4.3's `Notifications.UnknownChannel` at `channel`
   (422); a registered channel with no `INotificationChannel` answers `NotConfigured`; any other
-  channel answers its `SendTestAsync` (spec 0021 §4.4). `EmailNotificationChannel` sends to
+  channel answers its `SendTestAsync` (spec 0021 §4.4). A message the channel's provider refused is
+  answered 200 with `Rejected`, and the outcome `rejected` counts it. `EmailNotificationChannel` sends to
   `ContactEmail ?? Email` from `ConnectedUser.Profile` (zero round trips) through one
   `IEmailSender.SendAsync` (audience `Internal`; subject and text from Core's `ServerStrings` keys
   `Email_TestNotification_Subject` and `Email_TestNotification_Text` with the ICU arguments
@@ -713,7 +764,7 @@ then one `GetInvitationDeliveryAsync` call for the subjects of rows with `State 
   appends the bag statement's halves and the trailing `SELECT [Key], [Value]` for the target
   through `context.Batch` (`Writes = { core.UserPreferences }`, `SqlOptions.UserIds` naming the
   one-row `IdList` holding the target's id, `ResultSets = 1`), so RT2's epilogue bumps the target's
-  `PreferencesTag`; it awaits `context.Persisted` (spec 0015 §11.2) and answers
+  `PreferencesTag`; it awaits `context.PersistAsync()` (spec 0015 §11.2) and answers
   `UserPreferencesResult` from that result set. The key grammar, the caps and the per-request checks
   apply as for `me/preferences/set` (spec 0014 §3.4 for what the server does and does not enforce).
 - **`GetNotificationPreferences`, `SaveNotificationPreferences`.** Another user's notification
@@ -735,12 +786,17 @@ then one `GetInvitationDeliveryAsync` call for the subjects of rows with `State 
 
 | Event | Effect (post-commit; failures logged, never thrown) |
 |---|---|
-| A user deactivated (the `deactivate` action; `IsActive` is server-owned, so a save never flips it) | `ISessionTerminationListener.TenantAccessRevokedAsync(tenantId, subject)` for each row with a subject; `ITenantMembershipDirectory.RecordAsync([(tenantId, subject, false)])`; for a `Service` row, `DeleteServiceAccountAsync(subject)` (§3.8), so the client obtains no token; reactivation needs `issue-credentials` again. The BFF cookie is untouched; the connect prologue refuses the user on their next request regardless. |
+| A user deactivated (the `deactivate` action; `IsActive` is server-owned, so a save never flips it) | `ISessionTerminationListener.TenantAccessRevokedAsync(tenantId, subject)` for each row with a subject; `ITenantMembershipDirectory.RecordAsync([(tenantId, subject, false)])`; for a `Service` row, `DeleteServiceAccountAsync(tenantId, subject)` (§3.8), so the client obtains no token; reactivation needs `issue-credentials` again. The BFF cookie is untouched; the connect prologue refuses the user on their next request regardless. |
 | A user activated | `RecordAsync([(tenantId, subject, true)])` for rows with a subject. |
 | A user gained a subject (§3.3, §3.8) | `RecordAsync([(tenantId, subject, isActive)])`. |
 | A user deleted | Only `State = New` rows are deletable (spec 0014's `Users.OnlyNewUsersDeletable`); such rows have no subject, so no listener and no identity call. |
 
-The hint table is navigation only (spec 0011 §3.8); a missed call is repaired by
+The subject and the kind these effects use are the ones their own persist batch returned, not those of
+the rows loaded before it, so credentials issued in between are revoked too. A hint's `isActive` is
+likewise the write-back's.
+
+The hint table is navigation only (spec 0011 §3.8): the directory is best effort, and the tenant row
+decides access. A missed call is repaired by
 `MembershipReconcileService` (spec 0011's hosted timer, daily by default), never by the request
 path.
 
@@ -749,7 +805,7 @@ path.
 ```csharp
 // Tellma.Core.Access (runtime)
 [ApiRoute("access")]
-public sealed class AccessService
+internal sealed class AccessService
 {
     public Task<IReadOnlyList<AccessDecision>> CheckAsync(AccessCheckRequest request);
     public Task<AccessHolders> HoldersAsync(AccessHoldersRequest request);
@@ -779,26 +835,34 @@ open during the remote call, as for `invite`:
 1. **Load and validate (RT1).** The pipeline loads the row under the caller's `Read` filter and
    counts it under the `Credentials` grant (spec 0015 §11.2);
    `ValidateActionAsync("issue-credentials")`:
-   `Kind = Service` else `Users.NotService`; `IsActive = 1` else `Users.Inactive`.
-2. **Remote call.** `CreateServiceAccountAsync(Name)`. A failure raises per §2.2 with nothing
-   written.
+   `Kind = Service` else `Users.NotService`; `IsActive = 1` else `Users.Inactive`. As for `invite`,
+   the method awaits `context.ValidatedAsync()` and calls `context.BeginExternalOperation()`.
+2. **Remote call.** `CreateServiceAccountAsync(tenantId, Name1)`. A failure raises per §2.2 with
+   nothing written.
 3. **Write-back (RT2).** `context.Update` (spec 0015 §11.2) with `Subject = clientId` and, when the
    loaded row's `JoinedAt` is null, `JoinedAt = RequestContext.Now`: one `UpdateSpec<TUser>.ByIds`
    over the target id under the caller's `Read` filter and the grant's filter, all-or-nothing,
-   stamped by the emitter, its `PreferencesTag` bump from the entity's rule. A recompose of RT2
-   replays this update and the callbacks below, so `CreateServiceAccountAsync` runs once (spec 0015
-   §5.1).
+   stamped by the emitter, its `PreferencesTag` bump from the entity's rule. The write holds only while
+   the row is still active and still names the subject RT1 loaded: an account deactivated in between is
+   `Users.Inactive`, and the loser of two concurrent calls is `Users.CredentialsConcurrent`. A
+   recompose of RT2 replays the write, so `CreateServiceAccountAsync` runs once (spec 0015 §5.1).
 
-   `OnCommitted`: `ITenantMembershipDirectory.RecordAsync([(tenantId, clientId, true)])` and, when
-   the row held a previous subject, `DeleteServiceAccountAsync(previous)`: the old client dies
-   after the new one is recorded, so a failure between the two leaves working credentials and the
-   action is simply re-run; a delete failure is logged (`ServiceAccountDeleteFailed(userId)`), and
-   the identity server's ownership-scoped delete is the operator's path. The method awaits
-   `context.Persisted` (spec 0015 §11.2): a faulted persist deletes the new client, best effort,
-   before the exception surfaces; an orphaned client is harmless (spec 0014 §7.7).
+   The method awaits `context.PersistAsync()` (spec 0015 §11.2). A faulted persist deletes the new
+   client, best effort, before the exception surfaces; an orphaned client is harmless (spec 0014
+   §7.7). Once the action committed, the method calls
+   `ITenantMembershipDirectory.RecordAsync([(tenantId, clientId, true)])` and, when the row held a
+   previous subject, `DeleteServiceAccountAsync(tenantId, previous)`: the old client dies after the new
+   one is recorded, so a failure between the two leaves working credentials and the action is simply
+   re-run; a delete failure is logged (`ServiceAccountDeleteFailed(userId)`), and the identity server's
+   ownership-scoped delete is the operator's path.
 4. **Result.** One `CredentialsResult(Id, ClientId, ClientSecret)`: the secret crosses once, in this
    response, and is never logged or stored; the SPA shows it once. The call is tagged
    `identity.endpoint = service-account`.
+
+**Against a deactivation.** Either order leaves an inactive account with no credentials. Credentials
+that commit before the deactivation are deleted by it (§3.6). An issuance that finds the account
+inactive at its write-back is refused with `Users.Inactive`, and its new client is deleted.
+Reactivation always needs `issue-credentials` again.
 
 ## 4. The roles stack
 
@@ -808,13 +872,13 @@ open during the remote call, as for `invite`:
 public class RoleService<TRole> : EntityService<TRole> where TRole : Role;
 ```
 
-`RoleService` adds no operations: `query`, `get`, `get-by-ids`, `save`, `delete`, `delete-by-query`,
-`activate`, `deactivate` and the Excel operations of spec 0019 §1.2 are the standard projection;
-securables `core.Role × Read | Save | Delete | Activate` (`FilterRoot = core.Role`). It declares
-two details extras, `members` and `problems` (§4.3). `RoleMemberships` is a child of `User` only,
-so adding members is a bulk user save. Spec 0014's `RoleAccessRules<TRole>` owns securable
-existence, wildcard, public-role, `Administrator`-immutability and escalation rules, and the filter
-text (§4.1).
+`RoleService` adds no operations: `query`, `get`, `get-by-ids`, `save`, `delete`, `activate`,
+`deactivate` and the Excel operations of spec 0019 §1.2 are the standard projection. Like `core.User`,
+`core.Role` omits `DeleteByQuery` from its operations (spec 0015 §2.6). Its securables are `core.Role ×
+Read | Save | Delete | Activate` (`FilterRoot = core.Role`). It declares two details extras, `members`
+and `problems` (§4.3). `RoleMemberships` is a child of `User` only, so adding members is a bulk user
+save. Spec 0014's `RoleAccessRules<TRole>` owns securable existence, wildcard, public-role,
+`Administrator`-immutability and escalation rules, and the filter text (§4.1).
 
 ### 4.1 Filter validation and the Queryex version stamp
 
@@ -844,16 +908,19 @@ public sealed record PermissionProblem(int PermissionId, AccessProblemCode Code,
 
 - **`members`.** One `AddExtra` query (spec 0015 §5.3) over `core.RoleMembership`, restricted to
   the plan's `IdsSource` on `RoleId`. The service interpolates the identifier and never spells its
-  name. It projects `UserId, User.Name, User.Name2, User.Name3, User.Email, User.ImageId,
+  name. It projects `UserId, User.Name1, User.Name2, User.Name3, User.Email, User.ImageId,
   User.IsActive, User.State, StartsAt, EndsAt, Notes`, ordered by `User.Name`, at most 500 rows,
   omitting memberships that have ended; the page shows each window's status (spec 0032 §5.4).
 - **The members filter.** The query's filter is the caller's `core.User × Read` decision rebased
-  through `User` (`FilterTree.Via`, spec 0014 §5.5), so a filtered grant reveals no hidden user.
-  When that decision is `Denied`, the service adds no statement and the extra is absent.
+  through `User` (`FilterTree.Via`, spec 0014 §5.5), so the extra holds the rows that decision admits and a
+  filtered grant reveals no hidden user. Only when the decision is `Denied` does the service add no
+  statement, and the extra is absent. An ordinary member never meets that case: the own-row criterion
+  (§3.2) admits at least their own row.
 - **`problems`.** The role's drifted permissions, in permission order. A permission drifts when it
   meets one of spec 0014 §9's five conditions, checked against the registry and the tenant's
   current schema (`QueryexEngine.Validate` under `AccessLimits` and the row's stamp). `*`/`*`
-  never drifts. The role editor renders the extra as a banner and row markers (spec 0032 §5.5).
+  never drifts, except on a public role, where it is reported as `WildcardResourceOnPublicRole`. The
+  role editor renders the extra as a banner and row markers (spec 0032 §5.5).
 - **No statement for `problems`.** It is a computed extra (`DetailsPlan.AddComputedExtra`, spec
   0015 §5.3) over the `Permissions` collection the details read already loads.
 
@@ -884,12 +951,13 @@ public sealed record PermissionProblem(int PermissionId, AccessProblemCode Code,
 // Tellma.Module.Gl.Abstractions — namespace Tellma.Module.Gl
 public enum CenterType { Abstract, BusinessUnit, Service, Operation, Sale }
 
-[Table("Centers", Schema = "gl"), TableType, Tree(MaxDepth = 32), TableIndex(nameof(IsActive), nameof(Name))]
+[Table("Centers", Schema = "gl"), TableType, Tree(MaxDepth = 32), TableIndex(nameof(IsActive), nameof(Name1))]
 [ApiResource(Description = "Responsibility centers")]
+[Stack(Operations = StackOperations.All & ~StackOperations.DeleteByQuery)]     // it judges its deletes (§5.4)
 public class Center : ActivatableTreeEntity                  // non-abstract, unsealed; no generic base; no CLR Parent
 {
     public CenterType CenterType { get; set; }                                     // required
-    [Multilingual, Searchable] public string Name { get; set; }                    // required; max 255
+    [Multilingual, Searchable] public string Name1 { get; set; }                   // required; max 255
     public string? Name2 { get; set; }                                             // max 255
     public string? Name3 { get; set; }                                             // max 255
     [NaturalKey, Searchable(SearchKind.Prefix)] public string Code { get; set; }   // required; max 50
@@ -926,7 +994,7 @@ derives from `ParentId`. `CenterType` is stored under spec 0012's enum-as-string
 `varchar(12)`, no `IN` check. A distribution extends it by plain inheritance and
 `tellma.UseEntity<Center, MyCenter>()`. Queryex entity `gl.Center`; navigations
 `Parent → gl.Center`, `CreatedBy`/`ModifiedBy → core.User`; the default related projection is
-`Id, Name, Name2, Name3, Code`.
+`Id, Name1, Name2, Name3, Code`.
 
 ### 5.3 `gl.Centers`
 
@@ -938,7 +1006,7 @@ derives from `ParentId`. `CenterType` is stored under spec 0012's enum-as-string
 | `Id` | `int` | no | `PK_Centers` clustered; `CK_Centers_Id CHECK ([Id] > 0)` | |
 | `ParentId` | `int` | yes | `FK_Centers_ParentId → gl.Centers(Id)` NO ACTION; `IX_Centers_ParentId` | |
 | `CenterType` | `varchar(12)` | no | | enum as string |
-| `Name` | `nvarchar(255)` | no | | |
+| `Name1` | `nvarchar(255)` | no | | |
 | `Name2`, `Name3` | `nvarchar(255)` | yes | | absent from the schema when the tenant lacks the language |
 | `Code` | `nvarchar(50)` | no | `UX_Centers_Code` | natural key |
 | `IsActive` | `bit` | no | `DF_Centers_IsActive 1` | server-owned |
@@ -948,7 +1016,7 @@ derives from `ParentId`. `CenterType` is stored under spec 0012's enum-as-string
 | `CreatedAt`, `ModifiedAt` | `datetimeoffset(7)` | no | | `ModifiedAt` is the concurrency token |
 | `CreatedById`, `ModifiedById` | `int` | no | `FK_Centers_CreatedById`, `FK_Centers_ModifiedById → core.Users(Id)` | |
 
-Index `IX_Centers_IsActive_Name (IsActive, Name)` for the default listing, declared by
+Index `IX_Centers_IsActive_Name1 (IsActive, Name1)` for the default listing, declared by
 `[TableIndex]` (§5.2). No history table. The tree statements of spec 0012 (affected set, re-path,
 cycle fence `Tree.Cycle`, scoped recount) are appended by the emitter after every save, `activate`,
 `deactivate`, `delete` and `delete-with-descendants` on this table; the weekly `core.tree-verify`
@@ -965,20 +1033,22 @@ public class CenterService<TCenter> : EntityService<TCenter> where TCenter : Cen
 ```
 
 - **`ValidateAsync`.** Declares one `context.Loader.ByIds<TCenter, int>` ref for the parents named
-  by `ParentId` that are not in the payload (`select = "Id, CenterType, SubtreeCount"`) and awaits
+  by `ParentId` that are not in the payload (`select = "Id, CenterType"`) and awaits
   `context.Loader.LoadAsync()`, so the load shares the round with every other validator's; parents
   in the payload are read from the payload. Rules:
 
 | Rule | Code (path) |
 |---|---|
-| A row's parent (payload or loaded) has `CenterType ∈ { Abstract, BusinessUnit }` | `Gl.Centers.ParentMustBeGrouping` (`[i].ParentId`) |
-| An updated row whose `CenterType` changes to `Service`, `Operation` or `Sale` has no children: before image `SubtreeCount = 1` and no payload row names it as parent | `Gl.Centers.ParentMustBeGrouping` (`[i].CenterType`) |
+| A row's parent has `CenterType ∈ { Abstract, BusinessUnit }`. A parent in the payload is always judged; a stored one only when the row is new or moves, so an unrelated save never reveals a hidden parent's type | `Gl.Centers.ParentMustBeGrouping` (`[i].ParentId`) |
+| An updated row whose `CenterType` changes to `Service`, `Operation` or `Sale` keeps no child: no payload row names it as parent, and every stored child moves away in the payload. The before images show the second: the `SubtreeCount`s of the children that move away add up to the row's own less one | `Gl.Centers.ParentMustBeGrouping` (`[i].CenterType`) |
 | A parent must not be the row itself | `Tree.Cycle` (`[i].ParentId`) — the platform's `TreeCycleValidator` reports the general case |
 
   A parent id that resolves to no visible row is the pipeline's `Fk.NotFound` (references are
   validated under the target's `Read` filter).
-- **`ValidateDeleteAsync`.** Loads `SubtreeCount` of the targets; a target with `SubtreeCount > 1`
-  is `Gl.Centers.HasChildren` at `Ids[i]` (use `delete-with-descendants`).
+- **`ValidateDeleteAsync`.** Reads the loaded targets' `SubtreeCount`; a target that keeps a descendant
+  the delete does not name is `Gl.Centers.HasChildren` at `Ids[i]` (use `delete-with-descendants`). A
+  delete that names a whole subtree passes. A stack that judges its deletes serves no `delete-by-query`
+  (spec 0015 §2.6), so centers have none.
 - **`SearchFilter`** is left to the platform disjunction over `Code` (prefix) and the `Name` group
   (contains).
 - No `PreprocessAsync`, `ContributeAsync` or `AfterCommitAsync` overrides: the tree recompute is the
@@ -1004,10 +1074,9 @@ string, tree, natural key, `[TableIndex]`) produce every element of §5.3 (spec 
 Securables `gl.Center × Read | Save | Delete | Activate` (`FilterRoot = gl.Center`)
 are registered by the stack feature from the descriptor; the module registers none by hand. The
 projected routes are `/{tenantId}/api/web/centers/{operation}` with `{operation}` one of `query`,
-`get`, `get-by-ids`, `get-by-parent-ids`, `save`, `delete`, `delete-by-query`,
-`delete-with-descendants`, `activate`, `deactivate`, `export`, `export/start`, `export-for-import`,
-`export-for-import/start`, `inspect-import`, `import` and `import/start`; the MCP exposure is
-`Full`.
+`get`, `get-by-ids`, `get-by-parent-ids`, `save`, `delete`, `delete-with-descendants`, `activate`,
+`deactivate`, `export`, `export/start`, `export-for-import`, `export-for-import/start`,
+`inspect-import`, `import` and `import/start`; the MCP exposure is `Full`.
 
 ### 5.6 `gl.sample-centers`
 
@@ -1051,7 +1120,7 @@ The step runs after the platform steps below 100 in the migrator's step-runner s
   `SaveOptions(Source = System, ReturnEntities = false)`. Each resolved row carries its id, so a
   re-run at a higher `Version` updates names and types and never duplicates. Parents are
   referenced by temporary negative ids within the payload.
-- **Names.** `Name` is the text for the tenant's primary language, else the row's first `Names`
+- **Names.** `Name1` is the text for the tenant's primary language, else the row's first `Names`
   entry. `Name2` and `Name3` are the texts for the second and third languages, else `null`
   (`TenantSettings.Languages`, matched by language subtag).
 - **Round trips:** the read, then the save's two (§5.4); none when `Centers` is empty.
@@ -1103,7 +1172,8 @@ and a permanent membership in role 1. What this spec adds is the second half:
   `IdentityServerClientOptions` from the same `Tellma:Identity` section as the web host, holding
   `ServiceClientSecret` (spec 0011's secret policy). A failed invite fails the `provision` command
   after the steps are recorded; re-running `provision` re-invites (idempotent: the identity server
-  answers `Reinvited` or `Active`).
+  answers `Reinvited` or `Active`). A Development host with no service secret invites nobody: it logs
+  `TenantAdministratorNotInvited`, the command succeeds, and a later run that holds the secret invites.
 - **Sandbox tenants.** The flow runs with `ExistingOnly = true` (§3.3); provisioning a sandbox for
   an administrator with no usable identity account — an unknown address, or an existing one holding
   no credential — fails with `Users.SandboxRequiresExistingIdentity` in the report, and the operator
@@ -1148,14 +1218,23 @@ Acme's development data exercises paging, tiles, tree restore and search ancesto
   - two currencies;
   - about 60 customers (all three types, both currencies, images on some, a few deactivated);
   - the role `Sales` (`Code = 'Sales'`);
-  - the e2e principals of spec 0024 §13, invited (§3.3): a `Sales` member; a user whose one role
-    grants a filtered `Read` on `gl.Center`; in tenant 2 only, a user of no other tenant; and a
-    service account;
+  - the e2e principals of spec 0024 §13, described below, and a service account;
   - 20 sales invoices with lines over the sample centers.
 
   It deactivates four of the sample centers. It then assigns three of the invoices to the
   administrator through `IAssignments.AssignAsync`, so the tray and the home lists have rows on
   first sign-in.
+- **The e2e principals.** The list is the seed's own. It includes:
+  - `sales@localhost`, a member of `Sales`, who reads customers and never saves them;
+  - `centers@localhost`, whose one role grants a filtered `Read` on `gl.Center`;
+  - `sandbox@localhost`, in tenant 2 only, a user of no other tenant;
+  - `editor@localhost`, whose one role, `CustomerEditors`, grants `Read` and `Save` on `acme.Customer`
+    in every development tenant, and whose account the e2e setup sets to read Arabic.
+
+  They are bound, not invited: the step writes each user with the fixed subject the in-proc identity
+  server seeds for it, and they sign in through the real authentication path. The binding works only in
+  a Development host and in the platform's own system scope, and is refused anywhere else; a production
+  user gets a subject by invitation alone (§3.3). The invitation's lifecycle has tests of its own (§9).
 - **Reports.** `core.report-seeds/acme.sales-by-center` runs last and writes that seed (§1.4) with
   its grant to `Sales`.
 
@@ -1185,7 +1264,7 @@ reference distribution's initial tenant migration and the rules every later one 
   5. Every UDTT of spec 0001's derivation for the tables above (`UsersList`, `RolesList`,
      `RoleMembershipsList`, `PermissionsList`, `SettingsList`, `SettingEntriesList`, `CentersList`,
      `CustomersList`, …) and the standalone types of spec 0012 §4.4 (`IdList`, `BigIdList`,
-     `GuidList`, `StringList`, `DateList`, `IdStampList`, `UserInvitationOutcomeList`,
+     `GuidList`, `StringList`, `DateList`, `IdStampList`, `BigIdStampList`, `UserInvitationOutcomeList`,
      `UserPreferenceList`, `NotificationPreferenceList`, `NotificationRowList`,
      `NotificationSliceList`, `JobRequestList`, `JobOutcomeList`, `JobProgressList`,
      `JobLeaseList`, `ScheduleNextList`, `VersionTagList`, `OutgoingEmailOutcomeList`,
@@ -1261,7 +1340,9 @@ Log events (structured, Information unless stated):
 `UsersInvitePartial(processed, remaining)` (Warning); `ServiceAccountDeleteFailed(userId)` (Warning,
 with the exception); `UserAccessRevoked(userId)`;
 `UserPreferencesChangedByAdministrator(targetId, area)`; `SampleCentersProvisioned(tenantId, count)`;
-`TenantAdministratorInvited(tenantId, userId, status)`.
+`TenantAdministratorInvited(tenantId, userId, status)`;
+`TenantAdministratorNotInvited(tenantId, userId, recovery)` (Warning; `recovery` names the run that
+invites, §6.1).
 Traces: the invite action's activity carries child activities per identity chunk (`identity.invite`)
 tagged with `identity.count` and `identity.outcome`.
 
@@ -1274,25 +1355,27 @@ Four test projects pin this spec.
 - **`IdentityServerClient`** against a fake `HttpMessageHandler`: chunking at 1,000 and input
   order; token caching, the 60 s margin and single flight (`FakeTimeProvider`); one `401` retry, a
   second `401` and a token-endpoint `4xx` as `InvalidOperationException`; prefix on a failed chunk
-  and on cancellation; `DependencyUnavailableException` before any chunk on a transport failure or
+  and on cancellation, a call cancelled before any chunk counted as `cancelled`; the tenant id on both
+  service-account calls; `DependencyUnavailableException` before any chunk on a transport failure or
   `5xx`; `ExistingOnly` serialised; options validation (`https` outside Development).
 - **`UserService`** with a fake client and a fake pipeline:
   - invite argument mapping (`Locale` fallback, `DisplayName` in `Locale`'s content language with
-    its `Name` fallback, `ReturnUrl`, sandbox `ExistingOnly`); `InviteResult` order and
-    `SubjectMismatch`;
+    its `Name1` fallback, `ReturnUrl`, sandbox `ExistingOnly`); `InviteResult` order and the errors of
+    a row that is gone, different or taken; no call to the identity server for a refused action;
   - the welcome-email requests through a fake `IEmailOutbox`, with every field §3.3 sets;
   - `PartialFailureException` carries the prefix in `Results` and the not-attempted ids in
     `Failed`;
-  - issue-credentials mapping (`DisplayName = Name`, the resource), the secret absent from every
-    log;
-  - §3.2 rules;
+  - issue-credentials mapping (the tenant, `DisplayName = Name1`, the resource), the secret absent from
+    every log;
+  - §3.2 rules, and a stored value no longer offered passing an unrelated save;
+  - `RefuseOnRecord`: row 1 for every ability, and `delete` and `activate` on the caller's own row;
   - `SaveMe`: the request mapped onto the loaded row, `RoleMemberships` left null, a stamp
     mismatch as 409 with no enlistment, `Override` skipping the comparison and enlisting with
     `Override`;
   - preference key grammar (hyphenated and numeric segments such as
     `report.acme-credit-exposure.params` accepted) and limits;
   - test-notification: `inbox` refused, an unknown key refused, a channel without a sender
-    `NotConfigured`, the email send.
+    `NotConfigured`, the email send, and a message the provider refused answered `Rejected`.
 - **`RoleService`:** `problems` per drift condition against a scripted registry and schema.
 - **`AccessService`:** self vs other, the `core.Role × Read` requirement, the 200 cap; `holders`
   over a fake resolver.
@@ -1301,8 +1384,9 @@ Four test projects pin this spec.
 **`test/module/gl/Tellma.Module.Gl.Tests`** (unit) pins:
 
 - **Rules:** `CenterService` rules with a fake loader (parent in payload, parent loaded, type
-  change with children, self-parent); delete of a row with children.
-- **Sample data:** the default sample tree is acyclic, codes unique, Arabic twins present. The step
+  change with children, self-parent); a stored parent not judged on a row that does not move; a type
+  change allowed once every child moves away; delete of a row with children, and of a whole subtree.
+- **Sample data:** the default sample tree is acyclic, codes unique, Arabic names present. The step
   with a fake `IGlSampleCenters`: a replacement's rows written instead of the default's, an empty
   list writing nothing, an unknown `ParentCode` refused before any write, names mapped to the
   tenant's language positions with the first-entry fallback.
@@ -1314,16 +1398,24 @@ Four test projects pin this spec.
 **`test/core/Tellma.Core.IntegrationTests`** (`Category=Integration`) pins, on LocalDB or
 Testcontainers unless noted:
 
-- **The invite write-back statement:** state transitions, `InvitedAt` set once, `LastInviteError`
-  cleared by a later success, `SubjectMismatch` rows untouched, `2627` on `UX_Users_Subject` →
-  `Unique` at `Subject`, `PreferencesTag` bumped for invited users only, `ModifiedAt` stamped.
+- **The invite write-back statement:** state transitions; `InvitedAt` set by each invite that succeeds
+  and kept on a refused one; `LastInviteError` cleared by a later success; `SubjectMismatch` rows
+  untouched; a `Subject` stored on another user answering `Unique` while the other rows commit; a
+  `Subject` repeated in the set leaving every row that carries it unlinked; a row that already holds its
+  `Subject` staying valid; `2627` on `UX_Users_Subject` for a concurrent write alone, failing the batch;
+  `PreferencesTag` bumped for invited users only; `ModifiedAt` stamped.
+- **The invite's races:** a user deleted while the identity server answers gets `Entity.NotFound`, no
+  hint, no notice and no email, and the others stand; one deactivated then is hinted inactive; a request
+  cancelled after the answer still records it, prefix included.
 - **Invite side effects:** `core.user.added` inserted for every outcome with a status and
   deduplicated, its `tenantName` and `actorName` holding all three name slots with no load; a
   `Pending` welcome email in `core.OutgoingEmails` for each, committed with the write-back,
   rendered in the invitee's language, calendar and content slot rather than the caller's, with the
   sign-in paragraph for `Invited` and `Reinvited` only; the membership hint recorded.
 - **Credentials:** the credentials write-back (`Subject`, `JoinedAt` set once, `PreferencesTag`
-  bumped), rotation deleting the old client after commit, deactivation deleting the client, `Kind`
+  bumped), rotation deleting the old client after commit, the loser of two concurrent calls refused with
+  `Users.CredentialsConcurrent`, deactivation deleting the client in either order against a concurrent
+  issue (§3.8), `Kind`
   write-once, a `Service` row refused by `invite` and an `Individual` row by `issue-credentials`.
 - **Recomposed write-back:** the stub identity server commits a role save while it answers an
   `invite`, so RT2 is recomposed once; the stub records one `InviteAsync` call, and the write-back,
@@ -1363,7 +1455,8 @@ Testcontainers unless noted:
   in RT1), the parent-type rule, `Gl.Centers.HasChildren`, `delete-with-descendants`,
   activate/deactivate recounts, `ParentMustBeGrouping` on a type change.
 - **Extras:** the `members` extra under a filtered `core.User × Read` grant (hidden users absent),
-  at the 500-row cap, and absent when that decision is `Denied`; it carries each window and omits
+  at the 500-row cap, holding an ordinary member's own row alone, and absent only when that decision is
+  `Denied`; it carries each window and omits
   an ended membership; the `activity` extra; a role
   holding a drifted permission answering its `problems` row.
 - **Budgets:** every §8.1 budget through `DataAccessScope`.
@@ -1411,7 +1504,7 @@ Testcontainers unless noted:
   parity) — implemented and pinned by the suites of §9, green in CI. §1.4's members whose
   contracts belong to a later spec ship with that spec: `ApiService<AcmeReports>()`,
   `ReportSeed(AcmeReportSeeds.SalesByCenter)` and the `Sales` grant with spec 0033; `[Assignable]`,
-  `assign`, `post`, `acme.invoice.assigned` and the demo assignments with spec 0028; the welcome
+  `assign`, `post`, `acme.invoice.assigned`, `acme.invoices.assigned` and the demo assignments with spec 0028; the welcome
   email's outbox path with spec 0022. This spec's done covers the rest.
 - **Observability**: every instrument and log event of §8.2 emitted and asserted; every §8.1
   budget asserted.
@@ -1490,6 +1583,12 @@ The load-bearing decisions, where not already evident above:
 19. **GL declares its schema by annotations only** — a module has no EF reference; spec 0012's
     conventions plus `[TableIndex]` produce `gl.Centers`, and Acme's references are `[References]`
     (§1.4, §5.2, §5.5).
+20. **A subject that is taken fails its own row, not the batch** — the invitations were already sent, so
+    rolling back every user's outcome for one collision would lose what the identity server did; the
+    unique index stays as the guard against a concurrent write (§3.3).
+21. **The write-back answers what the database holds, and the effects use that** — a delete or a
+    deactivation may commit while the identity server answers, and a hint or a revocation taken from the
+    rows loaded before would be wrong (§3.3, §3.6, §3.8).
 
 ## Review flags
 
