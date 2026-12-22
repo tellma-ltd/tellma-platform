@@ -6,7 +6,7 @@ public abstract class ActionContext<TEntity>
     public BatchAssignments Assignments { get; }
     public CancellationToken CancellationToken { get; init; }
     public IReadOnlyList<TEntity> Entities { get; }
-    public Task Persisted { get; }
+    public PersistAwaitable PersistAsync()
     public Task<bool> ValidatedAsync()
     public object? Arguments { get; init; }
     public required IContextLoader Loader { get; init; }
@@ -85,6 +85,16 @@ public abstract record PathSegment : IEquatable<PathSegment>
     public static bool op_Equality(PathSegment? left, PathSegment? right)
     public static bool op_Inequality(PathSegment? left, PathSegment? right)
     public virtual bool Equals(PathSegment? other)
+
+public struct PersistAwaitable
+    public PersistAwaitable ConfigureAwait(bool continueOnCapturedContext)
+    public PersistAwaiter GetAwaiter()
+
+public sealed class PersistAwaiter : ICriticalNotifyCompletion, INotifyCompletion
+    public bool IsCompleted { get; }
+    public void GetResult()
+    public void OnCompleted(Action continuation)
+    public void UnsafeOnCompleted(Action continuation)
 
 public sealed record PropertySegment : PathSegment, IEquatable<PathSegment>, IEquatable<PropertySegment>
     protected override Type EqualityContract { get; }

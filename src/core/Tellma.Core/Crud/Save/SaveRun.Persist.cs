@@ -129,13 +129,14 @@ namespace Tellma.Core.Crud.Save
         /// <param name="batch">The batch.</param>
         /// <returns>A task that completes when the batch is composed.</returns>
         /// <exception cref="ForbiddenException">The connected user's set no longer grants a save of the stack.</exception>
-        /// <exception cref="StaleContextException">On a re-entry, what the validators read moved, or the permission set moved under a group they validated.</exception>
+        /// <exception cref="StaleContextException">What the validators read moved, or the save was judged under other permissions than the batch is composed for.</exception>
         private async ValueTask ComposePersistAsync(ConnectedUser user, IDataBatch batch)
         {
-            // --- A re-entry, which the operation's frame counts: the validators re-run in memory under the fresh user ---
+            // --- A re-entry, which the operation's frame counts, or a permission set that moved since the
+            // validators started: they re-run in memory under the fresh user ---
             Persisting(batch);
             bool first = ++_entries == 1;
-            if (!first)
+            if (MustRevalidate(user, first))
             {
                 await RevalidateAsync(user).ConfigureAwait(false);
             }
@@ -147,8 +148,9 @@ namespace Tellma.Core.Crud.Save
                 throw new ForbiddenException(ForbiddenCode, save.Resource, save.Action, ForbiddenReason.NoGrant);
             }
 
-            // --- A re-entry for a moved permission set never commits groups validated under the old one ---
-            EnsureGroupsJudgedUnder(user, Enlistments);
+            // --- The post-check below is never combined with a pre-check, a reference or a group judged
+            // under other permissions ---
+            EnsureJudgedUnder(user);
             batch.Limits = QueryexProfiles.PipelineLimits;
             IReadOnlySet<TableName> callers = batch.CallerAuthority;
 
@@ -465,6 +467,7 @@ namespace Tellma.Core.Crud.Save
             {
                 Model = _operation.Services.GetRequiredService<IEntityMetadataProvider>().All,
                 Drops = [.. _drops],
+                WithholdsModifierNames = !_operation.Reads.MeetsReadAssurance(CoreResources.User),
             };
         }
 

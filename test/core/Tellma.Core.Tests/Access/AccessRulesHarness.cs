@@ -354,6 +354,9 @@ namespace Tellma.Core.Tests.Access
         /// <summary>The number of raw loads asked.</summary>
         public int SqlLoads { get; private set; }
 
+        /// <summary>The instants the standing pairs' loads named, in order.</summary>
+        public List<DateTimeOffset> StandingAsOf { get; } = [];
+
         /// <inheritdoc />
         public ContextRef<IReadOnlyDictionary<TK, IReadOnlyList<TChild>>> ByParentIds<TChild, TK>(IReadOnlyList<TK> parentIds, string? select = null)
             where TK : notnull
@@ -380,6 +383,7 @@ namespace Tellma.Core.Tests.Access
             IReadOnlyList<int> asked = [.. sql.GetArguments().OfType<IEnumerable<IdList>>().Single().Select(static key => key.Id)];
             if (sql.Format.Contains("[core].[Permissions]", StringComparison.Ordinal))
             {
+                StandingAsOf.Add(Assert.Single(sql.GetArguments().OfType<DateTimeOffset>()));
                 return StandingPairs(asked);
             }
 

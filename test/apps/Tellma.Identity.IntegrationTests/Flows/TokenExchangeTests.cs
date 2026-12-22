@@ -149,6 +149,57 @@ namespace Tellma.Identity.IntegrationTests.Flows
         }
 
         [Fact]
+        public async Task Exchange_reaches_one_tenant_s_resource_and_never_two_or_the_origin_beside_it()
+        {
+            using StandaloneFactory factory = DatabaseBackedFactory.CreateStandalone(fixture, "idtetenant");
+            DistributionClientCredentials distribution = await TestData.ProvisionDistributionAsync(
+                factory, allowTokenExchange: true);
+
+            using HttpClient client = factory.CreateClient();
+            using JsonDocument original = await GetClientCredentialsTokenAsync(
+                client, distribution.ServiceClientId, distribution.ServiceClientSecret,
+                scope: "tellma_api", resource: "https://acme.app.tellma.com");
+            string subjectToken = original.RootElement.GetProperty("access_token").GetString()!;
+
+            foreach (string[] resources in (string[][])
+                [
+                    ["https://acme.app.tellma.com/17/mcp"],
+                    ["https://acme.app.tellma.com", "https://acme.app.tellma.com/17/mcp"],
+                    ["https://acme.app.tellma.com/17/mcp", "https://acme.app.tellma.com/18/mcp"],
+                ])
+            {
+                using HttpResponseMessage response = await client.PostAsync(
+                    new Uri("/connect/token", UriKind.Relative),
+                    new FormUrlEncodedContent(
+                    [
+                        new("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange"),
+                        new("client_id", distribution.ServiceClientId),
+                        new("client_secret", distribution.ServiceClientSecret),
+                        new("subject_token", subjectToken),
+                        new("subject_token_type", "urn:ietf:params:oauth:token-type:access_token"),
+                        new("scope", "tellma_api"),
+                        .. resources.Select(static resource => KeyValuePair.Create("resource", resource)),
+                    ]),
+                    TestContext.Current.CancellationToken);
+                string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+                using var document = JsonDocument.Parse(body);
+
+                // --- One tenant's resource is the whole audience; beside any other it is refused ---
+                if (resources.Length == 1)
+                {
+                    Assert.True(response.IsSuccessStatusCode, body);
+                    using JsonDocument payload = ClientCredentialsTests.DecodeJwtPayload(document.RootElement.GetProperty("access_token").GetString()!);
+                    Assert.Equal(resources, ClientCredentialsTests.ReadSingleOrArray(payload.RootElement, "aud"));
+                }
+                else
+                {
+                    Assert.False(response.IsSuccessStatusCode, body);
+                    Assert.Equal("invalid_target", document.RootElement.GetProperty("error").GetString());
+                }
+            }
+        }
+
+        [Fact]
         public async Task A_backend_cannot_exchange_a_token_issued_to_the_browser_client()
         {
             // A user's token is issued to the distribution's BFF client, and the backend client is

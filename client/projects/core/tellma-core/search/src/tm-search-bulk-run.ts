@@ -34,7 +34,9 @@ import { TmErrorDialog } from '@tellma/core-ui/error-dialog';
 // announcement counts the rows, with no toast; on failure the selection
 // stays, and a 404 or a 422 `Fk.InUse` (all-or-nothing, spec 0015 §10.1)
 // lists the affected rows by their display names, while any other failure
-// goes to the error presenter. An entity action with arguments opens its
+// goes to the error presenter, after the page settles as on success when the
+// action committed and only its result was lost, so the selection never
+// offers to run it again. An entity action with arguments opens its
 // dialog instead (spec 0031 §10.4). A declared page action over the
 // selection runs in the host's injection context and refreshes the page
 // itself, and announces nothing: the page shows the change; it marks the
@@ -139,25 +141,41 @@ export async function ɵtmSearchBulkRun(host: ɵTmSearchBulkHost, id: string, re
       }
     }
   } catch (error) {
-    return failed(injector, entity, sent, error, track);
+    const result = failed(injector, entity, sent, error, track);
+    if (error instanceof TmApiError && error.code === 'committed-result-lost') {
+      settle(host, true);
+      host.settled();
+    }
+    return result;
   }
 
-  // --- Success: the selection clears and the bar leaves with it; the entity's remembered pages turn stale and this page reads again ---
-  context.select([], 'replace');
-  const tenantId = injector.get(TmUrls).tenantId();
-  if (tenantId !== null) {
-    injector.get(TmPageState).markStale({ tenantId, entity });
-  }
-  // A declared action refreshes what it changes itself.
-  if (request.kind !== 'page') {
-    context.refresh();
-  }
+  // --- Success; a declared action refreshes what it changes itself ---
+  settle(host, request.kind !== 'page');
   if (message !== null) {
     host.speak(message);
   }
   host.settled();
   track('ok');
   return data === undefined ? { outcome: 'done' } : { outcome: 'done', data };
+}
+
+/**
+ * Settles the page once the rows changed: the selection clears and the bar
+ * leaves with it, the entity's remembered pages turn stale, and this page
+ * reads again.
+ *
+ * @param host - The selection bar's host.
+ * @param refresh - Whether the page reads again.
+ */
+function settle({ injector, context }: ɵTmSearchBulkHost, refresh: boolean): void {
+  context.select([], 'replace');
+  const tenantId = injector.get(TmUrls).tenantId();
+  if (tenantId !== null) {
+    injector.get(TmPageState).markStale({ tenantId, entity: context.descriptor.name });
+  }
+  if (refresh) {
+    context.refresh();
+  }
 }
 
 /**

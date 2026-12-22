@@ -27,10 +27,16 @@ namespace Tellma.Core.Abstractions.Api
 
         /// <summary>
         ///     Anonymous requests per minute of one client address, a fixed window: the information
-        ///     document, the health probes, the protected-resource metadata, the OpenAPI document and
-        ///     the sign-in.
+        ///     document, the health probes, the protected-resource metadata and the OpenAPI document.
         /// </summary>
         public const string Anonymous = "tellma-anonymous";
+
+        /// <summary>
+        ///     Sign-ins started per minute from one client address, a sliding window apart from
+        ///     <see cref="Anonymous" />: an office behind one public address signs in together, and
+        ///     neither its probes nor its documents spend its sign-ins.
+        /// </summary>
+        public const string Login = "tellma-login";
 
         /// <summary>Exports one user runs at once in one tenant, ahead of <see cref="User" /> and <see cref="Tenant" />.</summary>
         public const string Export = "tellma-export";

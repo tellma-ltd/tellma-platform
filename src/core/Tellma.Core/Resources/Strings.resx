@@ -1150,6 +1150,12 @@
   <data name="Problem_blob_rejected_Detail" xml:space="preserve">
     <value>Check the file and try again.</value>
   </data>
+  <data name="Problem_committed_result_lost" xml:space="preserve">
+    <value>An action succeeded, but its result was lost</value>
+  </data>
+  <data name="Problem_committed_result_lost_Detail" xml:space="preserve">
+    <value>Its changes were saved. Refresh the page or check the records to see what changed before you run anything again.</value>
+  </data>
   <data name="Problem_partial_failure" xml:space="preserve">
     <value>Some of this didn’t finish</value>
   </data>
@@ -1929,6 +1935,9 @@
   <!-- Background jobs: the platform's error codes, the notices a completion raises, and the schedules' rules and pause notice -->
   <data name="Jobs_Internal" xml:space="preserve">
     <value>An unexpected error occurred while running the job.</value>
+  </data>
+  <data name="Jobs_CommittedResultLost" xml:space="preserve">
+    <value>An action that ran with this job was saved, but its result was lost. This job may not have done its work. Check the records before you run it again.</value>
   </data>
   <data name="Jobs_Cancelled" xml:space="preserve">
     <value>The job was cancelled.</value>

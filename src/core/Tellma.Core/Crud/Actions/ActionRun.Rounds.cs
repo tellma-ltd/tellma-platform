@@ -30,34 +30,37 @@ namespace Tellma.Core.Crud.Actions
     // whether an error, an unconfirmed warning or the tenant-state verdict will refuse the action
     // after the rounds (spec 0015 §7.5 and §5.1), so the method calls out only when none will. The method
     // composes before the persist batch exists: its Batch is a deferred recording replayed onto the
-    // persist, and a task that reads Persisted leaves the rounds once the flow that read it stops
-    // running on its thread, so the persist it waits for runs once every other task completed or
-    // parked (§11.2, reading its own writes). From the read on, the task composes nothing more: a
-    // load, a save, an update or an append is refused, and a refusal raised before the flow stops
-    // running faults it before the task leaves, so the rounds fail with it and the action is
-    // abandoned unsent (§11.2: the method's exception abandons the batch). A plain Task tells no
-    // await of Persisted from an await of anything else, so a flow that read Persisted and awaited
-    // something else may compose after the persist was sent: every refusal is recorded on the run,
-    // whichever flow raised it; one recorded before the persist is sent abandons the action, and
-    // one recorded after it is raised once the action committed, for every action, never answered
+    // persist, and a task that suspends on the context's PersistAsync leaves the rounds, so the
+    // persist it waits for runs once every other task completed or waits too (§11.2, reading its own
+    // writes). The awaiter's suspension is the only signal: a flow that obtained the wait and awaits
+    // another system first is still composing, the rounds wait for it, and what it then writes or
+    // reports belongs to the action. From the suspension on, the task composes nothing more: a load,
+    // a save, an update or an append is refused. Only another flow of the task can still try, such
+    // as a method that runs beside a child flow of its own which waits, and the pipeline cannot tell
+    // the two apart. The task therefore leaves once the thread left its flows' context, not at the
+    // suspension itself: what the method does next on that thread, before it awaits anything, is
+    // refused while the rounds still wait, so they fail with it and the action is abandoned unsent
+    // (§11.2: the method's exception abandons the batch). A refusal that comes later is recorded on
+    // the run, whichever flow raised it; one recorded before the persist is sent abandons the action,
+    // and one recorded after it is raised once the action committed, for every action, never answered
     // as success. A method that throws PartialFailureException leaves what it composed to be
     // persisted, and the exception to be rethrown once the action committed. The tasks run inside
     // the action's pipeline frame, which admits enlistment while the rounds run (§13.3), from every
-    // flow but one whose task read Persisted.
+    // flow but one whose task waits for the persist.
     /// <summary>One action of one stack: the general path's context, its tasks and their rounds.</summary>
     internal sealed partial class ActionRun<TEntity, TKey>
     {
         /// <summary>
-        ///     The gate of the task the current flow runs in. A flow of a task that read
-        ///     <see cref="ActionContext{TEntity}.Persisted" /> leaves the gate's context when it stops running
-        ///     on its thread, and the task leaves the rounds there.
+        ///     The gate of the task the current flow runs in. Once a flow of the task suspended on
+        ///     <see cref="ActionContext{TEntity}.PersistAsync" />, the task leaves the rounds as soon as a
+        ///     thread leaves the gate's context.
         /// </summary>
         private static readonly AsyncLocal<PersistGate?> Waiting = new(static change =>
         {
-            // The thread left the reading flow's context: as a rule because the flow suspended or
-            // returned, though also when the flow synchronously completes a source whose continuation
-            // runs inline under another task's context. "Stopped running" means the thread left the
-            // flow's context; a refusal the flow raises after that is recorded, never lost.
+            // The thread left the context of a task one of whose flows waits for the persist: as a rule
+            // because every flow that ran on it suspended or returned, though also when one completes a
+            // source whose continuation runs inline under another task's context. A refusal a flow of
+            // the task raises after that is recorded, never lost.
             if (change.ThreadContextChanged && change.PreviousValue is { IsLeaving: true } gate && !ReferenceEquals(change.CurrentValue, gate))
             {
                 gate.Left();
@@ -67,7 +70,7 @@ namespace Tellma.Core.Crud.Actions
         /// <summary>The flows that left the rounds to wait for the persist, whose failure before it is sent abandons the action.</summary>
         private readonly ConcurrentQueue<ReleasedFlow> _released = new();
 
-        /// <summary>The first refusal of a write composed after its task read Persisted, whichever flow raised it; null when none was.</summary>
+        /// <summary>The first refusal of a write composed after a flow of its task awaited the persist, whichever flow raised it; null when none was.</summary>
         private Exception? _composedLate;
 
         /// <summary>The first run's scheduler, which records a load refused after its task left the rounds; null on the one-round-trip path.</summary>
@@ -104,7 +107,7 @@ namespace Tellma.Core.Crud.Actions
         private ConfirmationFrame? _confirmations;
 
         /// <summary>The rounds the groups enlisted with the action run in; null while none can have enlisted.</summary>
-        private EnlistmentRounds? Enlistments => _frame is { HasRounds: true } frame ? frame.Rounds : null;
+        protected override EnlistmentRounds? Enlistments => _frame is { HasRounds: true } frame ? frame.Rounds : null;
 
         /// <summary>Runs the general path: round trip 1, the validators and the method with their rounds, then the persist.</summary>
         /// <returns>The method's own result, or the target ids and, when asked, the rows read back.</returns>
@@ -117,8 +120,8 @@ namespace Tellma.Core.Crud.Actions
             _loader = new ContextLoader(Services.Metadata, _map, scheduler, ReadDecision);
             _recording = RecordingBatch.Deferred(CallbackFailed, PersistGate.EnsureComposing);
 
-            // The ids are known, so the frame composes from the start; a flow whose task read
-            // Persisted composes nothing more, an enlistment included.
+            // The ids are known, so the frame composes from the start; a flow whose task
+            // waits for the persist composes nothing more, an enlistment included.
             _frame = new PipelineFrame(Services, _stack, OperationName, frame, OpenWriteFrame.SourceOf(Services.Accessor.Current), PersistGate.EnsureComposing, _descriptor.Name);
             using IDisposable flow = FrameFlow.Enter(_frame);
             _frame.BeginComposing(scheduler, _loader, _map, _errors, _cancellationToken);
@@ -148,7 +151,7 @@ namespace Tellma.Core.Crud.Actions
             catch (Exception failure) when (failure is not OutOfMemoryException)
             {
                 // What ended the action ends a method waiting for its persist; a committed action's
-                // Persisted already completed, so this changes nothing then. The flows that waited
+                // wait already completed, so this changes nothing then. The flows that waited
                 // for it resume with the failure, and the action raises it only once they returned.
                 _ = _context.FaultPersisted(failure);
                 await SettleReleasedAsync().ConfigureAwait(false);
@@ -188,7 +191,7 @@ namespace Tellma.Core.Crud.Actions
                 Resource = Resource,
                 Notifier = Services.Services.GetService<INotifier>(),
                 AssignmentsService = Services.Services.GetService<IAssignments>(),
-                PersistedRead = () => ReadPersisted(scheduler, late),
+                PersistSuspending = () => WaitForPersist(scheduler, late),
                 ComposeGuard = PersistGate.EnsureComposing,
                 Settle = () => SettledAsync(scheduler, errors),
             };
@@ -246,7 +249,7 @@ namespace Tellma.Core.Crud.Actions
         }
 
         /// <summary>
-        ///     Runs a task of the rounds that leaves them when it reads <see cref="ActionContext{TEntity}.Persisted" />:
+        ///     Runs a task of the rounds that leaves them when it suspends on <see cref="ActionContext{TEntity}.PersistAsync" />:
         ///     the rounds then end without waiting for it, so the persist it waits for can run.
         /// </summary>
         /// <param name="scheduler">The rounds' scheduler.</param>
@@ -283,7 +286,7 @@ namespace Tellma.Core.Crud.Actions
         }
 
         /// <summary>
-        ///     Abandons the action unsent when a task composed after reading Persisted, whichever flow
+        ///     Abandons the action unsent when a task composed after awaiting the persist, whichever flow
         ///     of it did, or a flow that left the rounds to wait for the persist has failed already.
         /// </summary>
         private void ThrowIfReleasedFlowFailed()
@@ -310,27 +313,32 @@ namespace Tellma.Core.Crud.Actions
         }
 
         /// <summary>
-        ///     The first write the run's tasks composed after reading Persisted: a refused save, update,
-        ///     append or load, recorded whichever flow raised it, or an error reported once the rounds
-        ///     ended; null when none was.
+        ///     The first write the run's tasks composed after awaiting the persist: a refused save, update,
+        ///     append or load, recorded whichever flow raised it, or an error or an unconfirmed warning
+        ///     reported once the rounds ended; null when none was.
         /// </summary>
         /// <returns>The refusal; null when none was.</returns>
         private Exception? ComposedLate()
         {
-            return LateRefusal()
-                ?? (_context is not null && _errors.HasErrors
-                    ? new InvalidOperationException("A task of the action reported a validation error after the validation rounds ended, after reading Persisted. Report every error before reading Persisted.")
-                    : null);
+            // The rounds raised every error and warning they ended with, so what is left came later.
+            string? late = _context is null
+                ? null
+                : _errors.HasErrors
+                    ? "A task of the action reported a validation error after the validation rounds ended, after awaiting PersistAsync. Report every error before awaiting PersistAsync."
+                    : _confirmations is { Unconfirmed.Count: > 0 }
+                        ? "A task of the action raised a warning nobody confirmed after the validation rounds ended, after awaiting PersistAsync. Raise every warning before awaiting PersistAsync."
+                        : null;
+            return LateRefusal() ?? (late is null ? null : new InvalidOperationException(late));
         }
 
-        /// <summary>The first refusal of a save, an update, an append or a load a task composed after reading Persisted; null when none was.</summary>
+        /// <summary>The first refusal of a save, an update, an append or a load a task composed after awaiting the persist; null when none was.</summary>
         /// <returns>The refusal; null when none was.</returns>
         private Exception? LateRefusal()
         {
             return Volatile.Read(ref _composedLate) ?? _scheduler?.LateFailure;
         }
 
-        /// <summary>Records the first refusal of a write a task composed after reading Persisted.</summary>
+        /// <summary>Records the first refusal of a write a task composed after awaiting the persist.</summary>
         /// <param name="refusal">The refusal.</param>
         private void RecordLate(Exception refusal)
         {
@@ -366,7 +374,7 @@ namespace Tellma.Core.Crud.Actions
             }
         }
 
-        // Spec 0015 §11.2 faults Persisted with what ended the action. A flow parked on it may
+        // Spec 0015 §11.2 faults the wait with what ended the action. A flow suspended on it may
         // answer that failure with work of its own: spec 0018 §3.8's issue-credentials deletes the
         // client it created outside the batch when the persist fails. The action waits for every
         // such flow before it raises, so that work finishes inside the operation, while its scope
@@ -391,18 +399,20 @@ namespace Tellma.Core.Crud.Actions
             }
         }
 
-        /// <summary>Tells the gate of the reading flow's task that it reads Persisted.</summary>
+        // Called by the awaiter as the flow suspends on the wait, never by the call that answers it. What
+        // this throws refuses the wait: the awaiter resumes the flow with it.
+        /// <summary>Tells the gate of the calling flow's task that the flow waits for the persist.</summary>
         /// <param name="scheduler">The rounds the context's tasks run in.</param>
         /// <param name="late">Records the refusal on the run; null for a re-run.</param>
         /// <exception cref="InvalidOperationException">
         ///     The flow carries no task's context while the rounds run, so its task could never leave
         ///     them; or another flow of its task is parked at a load.
         /// </exception>
-        private static void ReadPersisted(ValidationScheduler scheduler, Action<Exception>? late)
+        private static void WaitForPersist(ValidationScheduler scheduler, Action<Exception>? late)
         {
             if (Waiting.Value is PersistGate gate)
             {
-                gate.Read();
+                gate.Wait();
                 return;
             }
 
@@ -411,7 +421,7 @@ namespace Tellma.Core.Crud.Actions
             if (scheduler.IsRunning)
             {
                 InvalidOperationException refusal = new(
-                    "Persisted was read during the action's validation rounds from a flow that carries no task's context, such as one started with the execution context's flow suppressed. Read Persisted from the task's own flows.");
+                    "PersistAsync was awaited during the action's validation rounds from a flow that carries no task's context, such as one started with the execution context's flow suppressed. Await PersistAsync from the task's own flow.");
                 late?.Invoke(refusal);
                 throw refusal;
             }
@@ -508,10 +518,10 @@ namespace Tellma.Core.Crud.Actions
         }
 
         /// <summary>
-        ///     The gate of one task of the rounds. When a flow of the task reads
-        ///     <see cref="ActionContext{TEntity}.Persisted" />, the task is leaving: it composes nothing
-        ///     more, and it leaves the rounds once that flow stopped running on its thread, so a refusal
-        ///     raised before then fails the rounds rather than race the persist.
+        ///     The gate of one task of the rounds. When a flow of the task suspends on
+        ///     <see cref="ActionContext{TEntity}.PersistAsync" />, the task is leaving: it composes nothing
+        ///     more, and it leaves the rounds once the thread left the task's flows, so a refusal one of
+        ///     them raises before then fails the rounds rather than race the persist.
         /// </summary>
         /// <param name="scheduler">The rounds the task runs in.</param>
         /// <param name="late">Records a refusal on the run; null for a re-run's task.</param>
@@ -523,37 +533,37 @@ namespace Tellma.Core.Crud.Actions
             /// <summary>Completes when the task left the rounds.</summary>
             private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            /// <summary>Takes the task out of the rounds; null until a flow read Persisted, and once it ran.</summary>
+            /// <summary>Takes the task out of the rounds; null until a flow waits for the persist, and once it ran.</summary>
             private Action? _leave;
 
-            /// <summary>Whether a flow of the task read Persisted.</summary>
+            /// <summary>Whether a flow of the task waits for the persist.</summary>
             private volatile bool _leaving;
 
             /// <summary>Completes when the task left the rounds.</summary>
             public Task Released => _released.Task;
 
-            /// <summary>Whether a flow of the task read Persisted: the task composes nothing more.</summary>
+            /// <summary>Whether a flow of the task waits for the persist: the task composes nothing more.</summary>
             public bool IsLeaving => _leaving;
 
             /// <summary>Records a refusal on the run; null for a re-run's task.</summary>
             private Action<Exception>? Late { get; } = late;
 
-            /// <summary>Refuses a save, an update or an append from a flow whose task read Persisted, recording the refusal on the run.</summary>
-            /// <exception cref="InvalidOperationException">The calling flow's task read Persisted.</exception>
+            /// <summary>Refuses a save, an update or an append from a flow whose task waits for the persist, recording the refusal on the run.</summary>
+            /// <exception cref="InvalidOperationException">A flow of the calling flow's task awaited the persist.</exception>
             public static void EnsureComposing()
             {
                 if (Waiting.Value is { IsLeaving: true } gate)
                 {
                     InvalidOperationException refusal = new(
-                        "The action's task read Persisted and then composed more: a save, an update or an append to the action's batch after reading Persisted is refused. Read Persisted where it is awaited, after every load and every write is composed.");
+                        "The action's task awaited PersistAsync and then composed more: a save, an update or an append to the action's batch after one of the task's flows awaited PersistAsync is refused. Await PersistAsync from the task's own flow, after every load and every write is composed.");
                     gate.Late?.Invoke(refusal);
                     throw refusal;
                 }
             }
 
-            /// <summary>Marks the task as leaving the rounds, when a flow of it reads Persisted.</summary>
+            /// <summary>Marks the task as leaving the rounds, when a flow of it suspends to wait for the persist.</summary>
             /// <exception cref="InvalidOperationException">Another flow of the task is parked at a load.</exception>
-            public void Read()
+            public void Wait()
             {
                 lock (_lock)
                 {

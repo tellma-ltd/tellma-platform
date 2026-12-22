@@ -192,7 +192,7 @@ namespace Tellma.Core.Users
 
             // --- The statement for the target, on the action's persist batch ---
             _ = NotificationPreferenceRules.Save(context.Batch, target, deviations);
-            await context.Persisted.ConfigureAwait(false);
+            await context.PersistAsync().ConfigureAwait(false);
             UsersLog.UserPreferencesChangedByAdministrator(_dependencies.Logger, target, NotificationPreferencesArea);
 
             // The statement leaves exactly the bound rows stored, so the answer is those rows.

@@ -296,6 +296,22 @@ namespace Tellma.Core.Tests.Access
             Assert.Empty(await SaveAsync(Caller(CallerId, (Widget, AccessActions.Save)), (Individual(OtherId, "clerk@example.com", UserState.New), Individual(OtherId, "ann@example.com", UserState.New))));
         }
 
+        [Fact]
+        public async Task A_changed_email_s_load_names_the_request_s_instant_however_late_the_rules_run()
+        {
+            _loader.Permissions[3] = [Pair(Widget, AccessActions.Save)];
+            _loader.Standing[OtherId] = [3];
+            UserAccess caller = Caller(CallerId, (Widget, AccessActions.Save));
+
+            // --- The rules run twice, the clock moved between the runs ---
+            Assert.Empty(await SaveAsync(caller, (Individual(OtherId, "clerk@example.com", UserState.New), Individual(OtherId, "ann@example.com", UserState.New))));
+            _harness.Time.Advance(TimeSpan.FromSeconds(1));
+            Assert.Empty(await SaveAsync(caller, (Individual(OtherId, "clerk@example.com", UserState.New), Individual(OtherId, "ann@example.com", UserState.New))));
+
+            // --- Both ask for one load, which the second run finds answered ---
+            Assert.Equal([Now, Now], _loader.StandingAsOf);
+        }
+
         // --- Deletes and actions ---
 
         [Fact]

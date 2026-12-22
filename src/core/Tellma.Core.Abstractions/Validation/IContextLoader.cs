@@ -34,6 +34,12 @@ namespace Tellma.Core.Abstractions.Validation
     ///         <see cref="Visible{T}" /> is the load for a rule that must respect visibility. Every load
     ///         reads; none writes.
     ///     </para>
+    ///     <para>
+    ///         A validator may run again before the write commits, answered from the rounds already
+    ///         run. A load no round served then refuses the write as stale, so a rule loads by stable
+    ///         inputs: the context's own instant, never the clock's, and no value that differs between
+    ///         two runs.
+    ///     </para>
     /// </remarks>
     [SuppressMessage(
         "Naming",

@@ -696,7 +696,7 @@ namespace Tellma.Core.Tests.Crud.Save
             _persistence.AfterCommit = (participant, outcome) =>
             {
                 after.Add(participant);
-                Assert.Equal(default, outcome.Stamp);
+                Assert.Null(outcome.Stamp);
                 return Task.CompletedTask;
             };
             TimeoutException dropped = new("The read's connection dropped too.");
@@ -731,24 +731,26 @@ namespace Tellma.Core.Tests.Crud.Save
         }
 
         [Fact]
-        public async Task A_caller_saving_through_a_criterion_alone_is_refused_a_save_that_reads_its_rows_back_before_any_round_trip_and_commits_one_that_does_not()
+        public async Task A_caller_saving_through_a_criterion_alone_reads_back_the_rows_it_saved_and_reads_no_row_outside_the_criterion()
         {
             Warm();
             _rig.Grant([.. Grants(categories: null).Where(static grant => grant.Resource != PipelineSaveModel.Documents)]);
             _criteria.Criteria = [new AccessCriterion(AccessActions.Save, FilterTree.Leaf("Name != 'locked'"), "bespoke")];
 
-            // --- A criterion grants its own action alone: the read-back finds no read and fails closed ---
-            ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => SaveAsync(New(-1, "A")));
-            Assert.Equal((PipelineSaveModel.Documents, AccessActions.Read, ForbiddenReason.NoGrant), (refused.Resource, refused.Action, refused.Reason));
-            Assert.Equal(0, _rig.Script.RoundTrips);
+            _readBack.Add(new PsDocument { Id = 101, Name = "A", Title = "T", ModifiedAt = Committed });
 
-            // --- Without the rows, the filtered save commits with its post-check ---
-            EntitiesResult<PsDocument> saved = await SaveAsync(IdsOnly(), New(-1, "B"));
+            // --- The criterion implies reading the rows it may save: the read-back rides the persist,
+            // whose post-check holds every row to the criterion ---
+            EntitiesResult<PsDocument> saved = await SaveAsync(New(-1, "A"));
 
-            _ = Assert.Single(saved.Ids);
-            ScriptedBatch persist = Assert.Single(_rig.Script.Batches, static batch => batch.IsExecuted);
-            _ = Assert.Single(persist.Of(ScriptedKind.Assert));
-            Assert.Empty(persist.Of(ScriptedKind.Query));
+            Assert.Equal(101, Assert.Single(saved.Entities).Id);
+            ScriptedBatch persist = Assert.Single(_rig.Script.Batches);
+            Assert.Equal("or(Name != 'locked')", QueryRig.Render(Assert.Single(persist.Of(ScriptedKind.Assert)).Spec.Filter));
+
+            // --- A direct read is held to the same filter, and to nothing wider ---
+            await using AsyncServiceScope scope = _rig.Scope();
+            _ = await Documents(scope).GetByIdAsync(101, new DetailsRequest(), Token);
+            Assert.Equal("or(Name != 'locked')", QueryRig.Render(_rig.Script.Batches[^1].Of(ScriptedKind.Rows)[0].Spec.Filter));
         }
 
         [Fact]

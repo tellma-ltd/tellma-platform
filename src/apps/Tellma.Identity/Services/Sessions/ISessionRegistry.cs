@@ -99,9 +99,11 @@ namespace Tellma.Identity.Services.Sessions
         Task<bool> IsActiveAsync(string sid, CancellationToken cancellationToken);
 
         /// <summary>
-        ///     Records that an active session was just observed at the authority, so its idle
-        ///     clock tracks the SSO cookie's rather than lagging it. A terminated session is not
-        ///     revived: a request still carrying a signed-out cookie must not undo the sign-out.
+        ///     Records that an active session was just observed at the authority, by its cookie or
+        ///     by a client renewing its tokens, so its idle clock tracks its use rather than
+        ///     lagging it. A terminated session is not revived: a request still carrying a
+        ///     signed-out cookie must not undo the sign-out. A session already seen within the last
+        ///     minute is left as it is, so several clients renewing at once write its row once.
         /// </summary>
         /// <param name="sid">The session identifier.</param>
         /// <param name="cancellationToken">Aborts the operation.</param>

@@ -6,6 +6,7 @@
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Distro.Acme.Entities;
 using Tellma.Module.Gl;
@@ -14,10 +15,11 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
 {
     /// <summary>
     ///     The suite's own feature, composed into the host beside Acme's: one confirmation, raised by
-    ///     a center rule for a center whose code begins <see cref="FlaggedPrefix" />, and two
-    ///     destructive API actions on the centers that change no record: one any member may run,
-    ///     which counts its runs, and one secured by the centers' delete. It adds no entity, column
-    ///     or securable, so the model the migrator made is the host's.
+    ///     a center rule for a center whose code begins <see cref="FlaggedPrefix" />, and three API
+    ///     actions on the centers that change no record: a destructive one any member may run, which
+    ///     counts its runs, a destructive one secured by the centers' delete, and one that is not
+    ///     destructive but raises the same confirmation for a label with the prefix. It adds no
+    ///     entity, column or securable, so the model the migrator made is the host's.
     /// </summary>
     internal sealed class McpSuiteFeature : ITellmaFeature
     {
@@ -64,6 +66,9 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
         /// <summary>The name of the drill secured by the centers' delete.</summary>
         public const string GuardedAction = "guarded-drill";
 
+        /// <summary>The name of the drill that is not destructive and warns about a flagged label.</summary>
+        public const string WarnedAction = "warned-drill";
+
         /// <summary>The runs so far.</summary>
         private static int _count;
 
@@ -79,11 +84,12 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
     }
 
     /// <summary>
-    ///     A destructive API action on the centers that writes nothing, so a confirmation's flow is
-    ///     driven without a record to spend: each run is counted, and only the count changes.
+    ///     API actions on the centers that write nothing, so a confirmation's flow is driven without
+    ///     a record to spend: each run is counted, and only the count changes.
     /// </summary>
     /// <typeparam name="TCenter">The centers' leaf.</typeparam>
-    public sealed class CenterDrills<TCenter>
+    /// <param name="confirmations">The confirmations the call carries.</param>
+    public sealed class CenterDrills<TCenter>(IConfirmations confirmations)
         where TCenter : Center
     {
         /// <summary>Runs a drill.</summary>
@@ -104,6 +110,19 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
         {
             ArgumentNullException.ThrowIfNull(request);
             return Task.FromResult(new DrillResult(request.Label, DrillRuns.Count));
+        }
+
+        /// <summary>Runs a drill that is not destructive, once a label with the flagged prefix is confirmed.</summary>
+        /// <param name="request">The drill.</param>
+        /// <returns>The drill's label and the runs so far.</returns>
+        /// <exception cref="ConfirmationRequiredException">The label is flagged and the call confirms nothing.</exception>
+        [ApiAction(DrillRuns.WarnedAction, MemberOnly = true, Description = "Runs a drill that changes nothing, and warns about a flagged label.")]
+        public Task<DrillResult> WarnedDrillAsync(DrillRequest request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            return request.Label.StartsWith(McpSuiteFeature.FlaggedPrefix, StringComparison.Ordinal) && !confirmations.IsConfirmed(McpSuiteFeature.FlaggedKey)
+                ? throw new ConfirmationRequiredException([new ConfirmationRequest(McpSuiteFeature.FlaggedKey, [], new Dictionary<string, object?>())])
+                : Task.FromResult(new DrillResult(request.Label, DrillRuns.Next()));
         }
     }
 

@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.AspNetCore.Api;
 using Tellma.Core.AspNetCore.Routing;
+using Tellma.Core.Crud.Actions;
 
 namespace Tellma.Core.AspNetCore.Limits
 {
@@ -46,7 +47,7 @@ namespace Tellma.Core.AspNetCore.Limits
             {
                 await next(context).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (TimedOut(context) && Begun(context, bodyCounts: true) is string reason)
+            catch (Exception failure) when (CommittedResults.IsCancellation(failure) && TimedOut(context) && Begun(context, bodyCounts: true) is string reason)
             {
                 // Swallowed, so the framework's stage writes no 504 over what was begun or committed.
                 Abort(context, reason);

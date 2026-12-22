@@ -9,11 +9,13 @@ using System.Data.Common;
 using System.Globalization;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Access;
 using Tellma.Core.Data;
 using Tellma.Core.Data.Batches;
 using Tellma.Core.IntegrationTests.Access;
@@ -35,7 +37,8 @@ namespace Tellma.Core.IntegrationTests.Crud
     ///     second move or a load the first run never made is stale; a read-only tenant refuses it; a
     ///     persist once sent commits whatever the caller's token says; and a commit whose response
     ///     the connection lost is proved by its inserted rows and read back, while an update-only one
-    ///     cannot be proved and asks the caller to reload.
+    ///     cannot be proved and asks the caller to reload. A row judged under one Save filter is never
+    ///     committed under another, and a stack whose read is sensitive asks for the step-up first.
     /// </summary>
     /// <param name="fixture">The seeded tenant databases.</param>
     [Trait("Category", "Integration")]
@@ -314,6 +317,71 @@ namespace Tellma.Core.IntegrationTests.Crud
             Assert.Equal((2, 1, 1), (arm.Validations, arm.Contributions, arm.Commits));
             Assert.Equal(1, await CallerRowsAsync(7404));
             Assert.Equal(id, await fixture.Connect.ScalarAsync<int>(ConnectDatabase.TenantA, "SELECT [Id] FROM [fixture].[Widgets] WHERE [Code] = 'W-stale-1';"));
+        }
+
+        [Fact]
+        public async Task A_row_never_moves_between_two_filters_that_no_one_set_of_grants_admits_together()
+        {
+            // --- The caller may save the rows of branch A alone, and the row is in branch A ---
+            (int userId, string subject) = await fixture.SeedCallerAsync((Parcels, AccessActions.Read, null), (Parcels, AccessActions.Save, "Name = 'branch A'"));
+            int id = await CreateParcelAsync(subject, "branch A");
+
+            // --- Once its validation round judged the stored row, an administrator moves the grant to branch B ---
+            await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))
+            {
+                Parcel moving = await ParcelAsync(scope, id);
+                moving.Name = "branch B";
+                SaveOptions options = new() { ReturnEntities = false, OnPersist = Meanwhile(() => GrantBranchBAsync(userId)) };
+
+                StaleContextException stale = await Assert.ThrowsAsync<StaleContextException>(() => ParcelService(scope).SaveAsync([moving], options, Token));
+
+                Assert.Equal(VersionTagNames.Permissions, Assert.Single(stale.Dependencies).Name);
+                Assert.Equal("branch A", await NameAsync(id));
+            }
+
+            // --- The retry the answer asks for meets the new grant alone, which the stored row is outside ---
+            await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))
+            {
+                Parcel moving = await ParcelAsync(scope, id);
+                moving.Name = "branch B";
+
+                ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(
+                    () => ParcelService(scope).SaveAsync([moving], new SaveOptions { ReturnEntities = false }, Token));
+
+                Assert.Equal(ForbiddenReason.OutsideFilter, refused.Reason);
+                Assert.Equal("branch A", await NameAsync(id));
+            }
+        }
+
+        [Fact]
+        public async Task A_stack_whose_read_is_sensitive_asks_for_the_step_up_before_an_update_and_not_for_a_create_that_returns_no_row()
+        {
+            await using ServiceProvider instance = fixture.Connect.CreateInstance(static services => services.AddSingleton<ISecurableContributor>(new SensitiveParcels()));
+            (_, string subject) = await fixture.SeedCallerAsync((Parcels, AccessActions.Save, null));
+
+            // --- Below the bar: a create answering its id alone commits; one answering its row, or an update, sends nothing ---
+            int id;
+            await using (AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: instance))
+            {
+                id = (int)Assert.Single((await ParcelService(scope).SaveAsync([new Parcel { Name = "guarded" }], new SaveOptions { ReturnEntities = false }, Token)).Ids);
+
+                DataAccessScope access = scope.ServiceProvider.GetRequiredService<DataAccessScope>();
+                int before = access.RoundTrips;
+                _ = await Assert.ThrowsAsync<StepUpRequiredException>(() => ParcelService(scope).SaveAsync([new Parcel { Name = "shown" }], new SaveOptions(), Token));
+                _ = await Assert.ThrowsAsync<StepUpRequiredException>(
+                    () => ParcelService(scope).SaveAsync([new Parcel { Id = id, Name = "changed" }], new SaveOptions { ReturnEntities = false }, Token));
+                Assert.Equal(before, access.RoundTrips);
+            }
+
+            // --- At the bar, the Save grant alone reads, updates and returns the row ---
+            AuthenticationAssurance assured = new(StepUpBar.DefaultAcr, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+            await using (AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: instance, assurance: assured))
+            {
+                Parcel stored = await ParcelAsync(scope, id);
+                stored.Name = "changed";
+
+                Assert.Equal("changed", Assert.Single((await ParcelService(scope).SaveAsync([stored], new SaveOptions(), Token)).Entities).Name);
+            }
         }
 
         [Theory]
@@ -605,6 +673,17 @@ namespace Tellma.Core.IntegrationTests.Crud
             return (int)Assert.Single((await ParcelService(scope).SaveAsync([new Parcel { Name = name }], new SaveOptions { ReturnEntities = false }, Token)).Ids);
         }
 
+        /// <summary>Moves a caller's grant to save parcels from its rows to those named for branch B, as an administrator's save of the role does.</summary>
+        /// <param name="userId">The caller.</param>
+        /// <returns>A task that completes when the grant and the permissions tag moved.</returns>
+        private async Task GrantBranchBAsync(int userId)
+        {
+            await fixture.Connect.ExecuteAsync(
+                ConnectDatabase.TenantA,
+                Invariant($"UPDATE P SET [Filter] = N'Name = ''branch B''' FROM [core].[Permissions] AS P JOIN [core].[RoleMemberships] AS M ON M.[RoleId] = P.[RoleId] WHERE M.[UserId] = {userId} AND P.[Action] = N'Save';"));
+            await fixture.Connect.BumpPermissionsAsync(userId);
+        }
+
         /// <summary>Reads a parcel in details shape.</summary>
         /// <param name="scope">The scope.</param>
         /// <param name="id">The parcel's id.</param>
@@ -668,6 +747,17 @@ namespace Tellma.Core.IntegrationTests.Crud
         private static EntityService<Node, int> NodeService(AsyncServiceScope scope)
         {
             return scope.ServiceProvider.GetRequiredService<EntityService<Node, int>>();
+        }
+
+        /// <summary>The test's own mark: the parcels' read is sensitive.</summary>
+        private sealed class SensitiveParcels : ISecurableContributor
+        {
+            /// <inheritdoc />
+            public void Contribute(SecurableRegistryBuilder builder)
+            {
+                ArgumentNullException.ThrowIfNull(builder);
+                _ = builder.MarkSensitive(Parcels, AccessActions.Read);
+            }
         }
     }
 }

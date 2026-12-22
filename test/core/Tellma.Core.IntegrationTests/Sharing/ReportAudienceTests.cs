@@ -16,6 +16,7 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Sharing;
 using Tellma.Core.IntegrationTests.Access;
+using Tellma.Core.Queryex;
 
 namespace Tellma.Core.IntegrationTests.Sharing
 {
@@ -104,6 +105,31 @@ namespace Tellma.Core.IntegrationTests.Sharing
 
             // --- The users' projection carries their kind ---
             Assert.Contains("Kind", audience.Related.Sets["core.User"].Projection);
+        }
+
+        [Fact]
+        public async Task A_bespoke_criterion_of_another_action_lets_every_member_read_the_data_it_admits()
+        {
+            // --- The roles' only criterion grants their save, which implies their read; no stored grant does ---
+            await using ServiceProvider instance = fixture.CreateInstance(static services => services.AddSingleton<IAccessCriteriaProvider>(new SavedRoles()));
+            (_, string ownerSubject) = await fixture.SeedCallerAsync("Owner bespoke");
+            (int stranger, _) = await fixture.SeedCallerAsync("Stranger bespoke");
+            int id = await CreateAsync(ownerSubject);
+            await ShareAsync(ownerSubject, id, new ShareArguments([new UserGrant(stranger, ShareAccess.View)], null));
+
+            // --- The audience agrees with the decision each member's own read is taken under ---
+            await using (AsyncServiceScope scope = await fixture.ScopeAsync(ownerSubject, services: instance))
+            {
+                AccessDecision read = await scope.ServiceProvider.GetRequiredService<IAccessEvaluator>().EvaluateForAsync(stranger, CoreResources.Role, AccessActions.Read, Token);
+                Assert.NotEqual(AccessOutcome.Denied, read.Outcome);
+            }
+
+            ShareAudience audience = await ResolveAsync(ownerSubject, id, [RoleRead], instance);
+            Assert.Equal([0], audience.CannotRead);
+            Assert.Empty(Member(audience, stranger).CannotRead);
+
+            // --- Without the criterion, neither member reads the roles ---
+            Assert.Equal([2], (await ResolveAsync(ownerSubject, id, [RoleRead])).CannotRead);
         }
 
         [Fact]
@@ -424,6 +450,16 @@ namespace Tellma.Core.IntegrationTests.Sharing
         private static AudienceMember Member(ShareAudience audience, int user)
         {
             return Assert.Single(audience.Members!, member => member.UserId == user);
+        }
+
+        /// <summary>The test's own criterion: every member may save every active role.</summary>
+        private sealed class SavedRoles : IAccessCriteriaProvider
+        {
+            /// <inheritdoc />
+            public string Resource => CoreResources.Role;
+
+            /// <inheritdoc />
+            public IReadOnlyList<AccessCriterion> Criteria { get; } = [new AccessCriterion(AccessActions.Save, FilterTree.Leaf("IsActive"), "saved")];
         }
 
         /// <summary>Resolves a report's audience as a caller, seen through nothing.</summary>

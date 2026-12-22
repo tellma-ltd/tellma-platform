@@ -1181,7 +1181,8 @@ the settings editor validates them. A row the step already completed is left alo
     fields, typed members by name and entries as `entries.<key>`. One validate batch reads what
     the patch lists (the typed row only when a typed member is listed); `SettingsPatchMerger`
     applies the patch and reports every refusal at once, then the stamps under `Check` (a
-    conflict names who changed the row; a missing entry is a conflict of its own, id 0 when the
+    conflict names who changed the row, or leaves the name out below the step-up that reading
+    users asks for; a missing entry is a conflict of its own, id 0 when the
     row was gone before the read). One persist batch writes the row, the entries (a reset is a
     delete, an unchanged value is skipped) and the closing reads, and a language change also
     bumps `permissions` and every `entity:*` tag. A concurrent first write of a key is a conflict,
@@ -1705,7 +1706,11 @@ pipeline drives them:
   its owner's read for a child without a query surface and the step-up of a sensitive read);
   `Ancestors` reads a tree's ancestor ids. `ByValues` (internal) groups the rows
   holding each of a property's values, unique or not, as the collation meets them: the save's
-  uniqueness check reads through it. `Sql` is read-only: a statement declaring a write is refused when it is requested. A round
+  uniqueness check reads through it. `Sql` is read-only: a statement declaring a write is refused when it is requested. Its
+  lists of table-type rows are copied when it is requested (`CapturedRows`): the round sends the copy, and the request is
+  known by the rows in order, so the list a re-run builds anew is answered and one changed since is not. A validator whose
+  load differs between two runs is refused as stale, so rules load by stable inputs: the request's instant
+  (`context.Context.Now`), never the clock's. A round
   (`BeginRound`, `DispatchAsync`) appends every pending request to one batch and completes the refs
   once it executes; a round with nothing pending sends nothing.
 - **Scheduler.** `ValidationScheduler` runs the validators as tasks and dispatches one round each
@@ -1774,7 +1779,9 @@ failure and exhausted retries translate as the query's do.
 `crud.source` and lane. Exhausted retries on any of its round trips are
 `DependencyUnavailableException`. Each save is one `SaveRun`, in order:
 
-1. **The shape**, then the type-level `Save` grant, before any round trip.
+1. **The shape**, then the type-level `Save` grant, before any round trip. When the stack's `Read` is
+   sensitive, a save that updates a stored row or returns the rows it saved asks for that read's
+   step-up here too, so nothing asks once it is sent; a create that returns no row does not.
 2. **Preprocessing.** On every row: the echoed stamp is kept, derived and server-owned columns are
    reset (and a new row of an activatable entity is made active, whatever its class initialises
    `IsActive` to), strings are trimmed (an empty nullable one becomes null) unless the property carries
@@ -1803,7 +1810,8 @@ failure and exhausted retries translate as the query's do.
    `NotFoundException` naming the ids, one outside the save filter `ForbiddenException`
    (`OutsideFilter`); under `ConcurrencyMode.Check`, an update without a stamp is
    `Concurrency.StampRequired` and one the stored row moved past fails the save at once
-   (`ConcurrencyException`, the modifier's name read in a round trip of its own); the before images
+   (`ConcurrencyException`, the modifier's name read in a round trip of its own, and left out for a
+   caller below the step-up that reading users asks for); the before images
    are matched to the payload (an omitted collection is untouched, a present one matches its
    children by id and deletes the rest) and primed into the loader; server-owned values are
    restored, a write-once value is kept or refused as `WriteOnce`, and a prefix holding `" - "` is
@@ -1847,14 +1855,26 @@ failure and exhausted retries translate as the query's do.
    counted nor logged twice), the pipeline's own statements are recomposed under the fresh grants,
    and the recording is replayed: each batch-local name must come out the same, and a result a
    participant read at compose time (a cache hit) must answer alike. A served tag the fresh
-   snapshot moved past is `StaleContextException` before the validators re-run. The read-back's
+   snapshot moved past is `StaleContextException` before the validators re-run.
+   One set of decisions authorizes the whole save (`JudgedAccess`): the outcome and the filter the
+   rounds loaded the targets, judged a new or changed reference and answered a visible load under
+   are kept, and a persist composed for others is `StaleContextException` naming the permissions
+   tag, whether they are narrower or wider, since its post-check beside the old pre-check would admit
+   a move neither set allows. A later round composed for other decisions than an earlier one relied
+   on is stale too. When the set moved on a round and no decision did, the validators, which started
+   under the set before, run again in memory before the persist. A set that moved
+   without changing a decision relied on, or a create that relied on none, commits. The comparison
+   costs no round trip and no lock. A delete, and an action whose update checks every target again
+   before anything is written, are held to their validators' and visible loads' decisions alone; with a
+   group enlisted ahead of them, which writes first, they are held to every decision. The read-back's
    details hooks are read-side and pure, so they are rebuilt under the fresh grants with the rest of
    the pipeline's statements. Every recomposed batch of a CRUD operation (a query, a details read, a
    validation round or a persist) is counted once by its cause (`tellma.crud.stale_context.reruns`,
    `crud.tag`): the runner notes the cause in the scope's `RecomposeLog`, and the operation's frame
    counts it.
 10. **The translation** of the persist's failures (`PersistFailures`): the emitter's conflict rows
-    name each modifier in the content language, falling back to the primary name
+    name each modifier in the content language, falling back to the primary name, or none below the
+    step-up that reading users asks for
     (`ConcurrencyException`), unless every row is missing (`NotFoundException`); the post-check is
     `ForbiddenException` (`OutsideFilter`); `50404` is `NotFoundException` with the ids the batch
     found missing; `50422` and a distribution's `50600` to `50699` are `ValidationException` at the
@@ -1928,6 +1948,8 @@ no row and every id is not found.
 - **A row still referenced** (`ForeignKeyViolationException.Conflict` on the delete side) is
   `Fk.InUse` naming the referencing entity and property, at `Ids[0]` for one id, at `Ids` for several,
   and at the root by query.
+- **A conflict** names its modifier as a save's does, and leaves the name out below the step-up that
+  reading users asks for; neither pipeline asks for that step-up.
 - **Activate and deactivate** that nothing validates are one SQL-only round trip: one stamped
   update of `IsActive` under the read filter and the Activate grant, which leaves rows already in the
   state unstamped. Otherwise they take the general path, and answer alike.
@@ -1948,33 +1970,42 @@ no row and every id is not found.
   batch exists: its table-valued parameters and declared tables are named by the recording
   (`ReservedSqlNames.RecordingPrefix`, `@tm_rec<n>_…`) and keep those names wherever the recording
   lands, one recording's per batch, while an append that answers at once from its batch (a raw save or delete, a cache read) is
-  `InvalidOperationException`. `ActionContext.Persisted` holds the method until the persist
-  committed and then answers what its appends read: the task that read it leaves the rounds once
-  the thread leaves the reading flow's context, and from the read on it composes nothing (a load,
-  a save, an update or an append is `InvalidOperationException`, and one raised before the flow
-  stops running fails the rounds, so nothing is sent). Every such refusal is recorded on the run,
-  whichever flow raised it: one recorded before the persist is sent abandons the action, and one
-  recorded after it (a flow that awaited something else before composing) is logged
-  (`ActionComposedAfterPersisted`) and raised once the action committed, for every action. A read
-  of `Persisted` during the rounds from a flow that carries no task's context is refused, and a
+  `InvalidOperationException`. `await context.PersistAsync()` holds the method until the persist
+  committed, after which its appends answer what they read. Only the suspension on that await tells
+  the pipeline the task has finished composing: calling `PersistAsync()`, or holding its awaitable
+  while another system answers, signals nothing, so what the flow then writes or reports belongs to
+  the action. The waiting task leaves the rounds once the thread leaves its flows' context, and from
+  the suspension on it composes nothing: a load, a save, an update or an append from another of its
+  flows, such as a method running beside a child flow that waits, is `InvalidOperationException`,
+  and one raised before the thread leaves fails the rounds, so nothing is sent. Every such refusal
+  is recorded on the run, whichever flow raised it: one recorded before the persist is sent abandons
+  the action, and one recorded after it is logged (`ActionComposedAfterPersisted`) and raised once
+  the action committed, for every action. Awaiting it during the rounds from a flow that carries no
+  task's context is refused, and a
   released flow faulted with several exceptions abandons the action with the first it holds. The hook's and
   the components' released flows are awaited after the commit, as the method is, and a failure of
   theirs then is logged (`ActionTaskFailedAfterCommit`). When the action fails instead, every released
   flow, the method's included, resumes with the failure and is awaited before the action raises
   it, so work a flow does on the failure (undoing a remote call) finishes inside the operation and
   its scope; the action's failure is raised whatever the flows threw. A `PartialFailure` the method throws is
-  rethrown once its persist committed. Any other failure of the method after the commit is raised
-  only when the method answers a value of its own; otherwise it is logged
-  (`ActionMethodFailedAfterCommit`) and the action answers its ids. The outcome's stamp is the one the rows `Save` marked carry, else the
-  clock at the commit. A re-entered persist re-runs the hooks and components in memory under round
-  trip 1's verdicts and replays the recordings; the method is never re-invoked.
+  rethrown once its persist committed. Any other failure of the method after the commit is logged
+  (`ActionMethodFailedAfterCommit`) and the action answers its ids; a method answering a value of
+  its own has no other answer, so the caller gets a `CommittedResultLostException`, which wraps the
+  failure and which nothing retries, whatever the failure was, the caller's own cancellation included
+  (`CommittedResultLost` logs it, a cancellation as a warning): a job's worker would run a cancelled
+  item again. The edges leave one a cancellation caused unanswered when their own request was
+  abandoned. An action that runs another lets that one's exception through, so it says that an action
+  committed, not that the outer one did. The outcome's stamp is the one the rows `Save`
+  marked carry, else null, as a delete's always is. A re-entered persist re-runs the hooks and
+  components in memory under round trip 1's verdicts and replays the recordings; the method is never
+  re-invoked.
 - **A commit whose response was lost**: one the executor's probe proved answers a delete with the
   rows it was asked to delete and an action with its ids (and, when asked, the rows read back by a
   plain read). A failure of that read is logged (`ProvenCommitReadFailed`), and one of a method
   reading a result the lost batch never answered is treated as any failure after a commit; neither
-  answers the committed write with an error a caller might retry, except that a method answering a
-  value of its own has none to give, so its failure is raised. Any other ambiguous end is `DependencyUnavailableException`
-  (`database`, one second).
+  answers the committed write with an error a caller might retry: a method answering a value of its
+  own has none to give, so its caller gets a `CommittedResultLostException`. Any other ambiguous end
+  is `DependencyUnavailableException` (`database`, one second).
 
 ### Write frames and enlisted writes
 
@@ -2025,9 +2056,12 @@ tenant, in a job that runs on one and in a provisioning step, refused in any oth
   first run had no such group for, or took while another flow of its task was parked at a load, or
   a first-run enlistment the re-run never makes, is `StaleContextException`; the groups an entity
   action's method enlisted are replayed as they are, since a re-run never invokes the method. A
-  group's own validators never run again, so a re-entry composed for another permission set than
-  the composition before it is `StaleContextException`, naming the permissions tag, whenever it
-  would replay a group whose target's validators judged its rows; a group nothing validated
+  group's own validators never run again, so a persist composed for another permission set than
+  their first round was answered under, or for other grants than the caller held when they started
+  (an open frame notes them as it admits its first group, so a read the work makes between the
+  enlistment and the persist counts, and one before it does not),
+  is `StaleContextException`, naming the permissions tag, whenever it
+  would carry a group whose target's validators judged its rows; a group nothing validated
   replays, as does one whose only validator is the blob-reference check over rows that reference
   no blob, which judges nothing a permission set decides.
 - **The front door.** A service's `SaveAsync`, `DeleteByIdsAsync`, `DeleteByQueryAsync`,
@@ -2039,23 +2073,26 @@ tenant, in a job that runs on one and in a provisioning step, refused in any oth
   and sends every group in one persist batch (none enlisted: no round trip). Every composition of
   that batch decides an API action's securable again for the user it is composed for, so a
   re-entry for a caller who lost it is `ForbiddenException` (`NoGrant`) and nothing commits. Its
-  outcome's stamp is the one the batch's saves stamped; a batch that saved no row, a commit whose
-  response was lost and a job's frame report the frame's clock instead, which no stored row
-  carries. Work that returns with groups it never persisted is `InvalidOperationException`, and
-  nothing is sent. A job's frame
+  outcome's stamp is the one the batch's saves stamped; null for a batch that saved no row, for a
+  commit whose response was lost and for a job's frame, never a clock reading. Work that returns
+  with groups it never persisted is `InvalidOperationException`, and nothing is sent. A job's frame
   appends its groups to the completion batch the worker composes, after the outcome statement, and
-  runs their post-commit phase once the worker reports the commit. A provisioning step runs inside
-  a frame of its own, opened by `IProvisioningFrameOpener` around the step's creation and run.
-  The platform's own work may add raw, declared-write statements to an open frame through the
-  internal `IOpenWriteStatements.OnPersist` (the injected host implements it): the batch carries
-  them after every group, under the caller's authority and ahead of the access guards, recorded on
-  its first composition and replayed on a re-entry, as a front-door save's `OnPersist` is.
+  runs their post-commit phase once the worker reports the commit. A provisioning step runs inside a
+  frame of its own, opened by `IProvisioningFrameOpener` around the step's creation and run. The
+  platform's own work may add raw, declared-write statements to an open frame through the internal
+  `IOpenWriteStatements.OnPersist` (the injected host implements it): the batch carries them after
+  every group, under the caller's authority and ahead of the access guards, recorded on its first
+  composition and replayed on a re-entry, as a front-door save's `OnPersist` is.
 - **`IApiActionInvoker`** accepts only the registry's own `ApiActionDescriptor` instance, resolves
   the handler for each request, requires the action's securable (or, for a member-only action, a
   connected member; the system scope passes), walks the body's annotations at the body's own member
   paths (no body where one is declared is `BadRequestException`), names the scope's operation after
   the action, and runs the method inside the action's open frame through every
-  `IApiActionInterceptor`, the first registered outermost.
+  `IApiActionInterceptor`, the first registered outermost. A failure of the method or an interceptor
+  after the frame's own persist committed is a `CommittedResultLostException` that wraps it, except
+  a `PartialFailure` and the failure of a method whose late write the frame refused; the caller's own
+  cancellation is wrapped too. A batch the method commits on its own is not the frame's, and a failure after one is
+  raised as it is.
 - **Stack table ownership.** `StackTableOwners` maps every root and child table of every stack to
   it, for the batch's append-time check: a statement appended through `IDataBatch`'s public members
   whose declared writes include a stack's table outside the appender's authority is
@@ -2433,8 +2470,8 @@ or `*` and its action is `A` or `*`; when `A` is `Read`, a grant of another acti
 and so does one on `*`, but only when `R` registers that action (`ActionResourceMap`, frozen from the
 registry and shared by every set), so a grant holding an action on one resource never reads every
 other. A filtered grant never reaches a securable without a filter root; any unfiltered match is unrestricted; otherwise the filters union as
-one leaf per distinct text and stamp, sorted ordinally, then each bespoke criterion of the action
-(`IAccessCriteriaProvider`), then the owner's decision on the same action through the owner's
+one leaf per distinct text and stamp, sorted ordinally, then each bespoke criterion of the action, and
+for `Read` of every other action too, each distinct filter once (`IAccessCriteriaProvider`), then the owner's decision on the same action through the owner's
 navigation. Nothing to union is a denial. The system set is unrestricted on everything; a set without
 a user denies everything.
 
@@ -2748,7 +2785,7 @@ Every member reaches their own row without a role grant, through the users' memb
 | Action | Round trips | What it does |
 |---|---|---|
 | `me` | 1 | the caller's profile (from the connected user), preference bag, access summary (every registered securable decided over the set the round trip validated, with its `HasFilter`, problems and next boundary) and the four client tags, the summary under the composite permissions tag |
-| `me/save` | 3 | loads the caller's row with every mapped column and the last modifier's names, refuses a moved stamp as a conflict before anything is enlisted (unless `Override`), copies the request's eight members onto the stored row with the memberships left out, and enlists it through the action's open frame, its paths without the row index, so the users' rules run and no `Save` grant is asked |
+| `me/save` | 3 | loads the caller's row with every mapped column and the last modifier's names, refuses a moved stamp as a conflict before anything is enlisted (unless `Override`), the modifier's name left out below the step-up that reading users asks for, copies the request's eight members onto the stored row with the memberships left out, and enlists it through the action's open frame, its paths without the row index, so the users' rules run and no `Save` grant is asked |
 | `me/locale` | 1 | validates in memory (`Users.LocaleEmpty` at `language`, `Users.LocaleResetConflict` at `reset`, then the save's locale rules, each value stored as its set spells it), then one persist batch: the access guards' lock, the update of the caller's row (each member set, `NULL` for each reset; an unchanged value writes no row), the invariants and the stored values; a read-only tenant admits it |
 | `me/preferences/set`, `me/preferences/delete` | 1 | checks the keys and values in memory (paths `items[i].key`, `keys[i]`), then the bag's statement with the key cap asserted inside it (`Users.TooManyPreferenceKeys` at the request), then the bag; the answer carries the caller's moved preferences tag; a read-only tenant admits them |
 | `me/test-notification` | 0 | refuses the `inbox` (`Users.ChannelNotTestable`) and an unregistered channel (`Notifications.UnknownChannel`), both at `channel`; answers `NotConfigured` for a channel with no sender, else the sender's `SendTestAsync` from the connected user (a due connect prologue runs alone first); each answer and each unavailable transport is counted on `tellma.users.test_notifications` (tags `channel`, `outcome`: `Sent`, `NoContactAddress`, `NotConfigured`, `Unavailable`, and `Rejected` for a message a platform channel's transport refused outright, still answered as the dependency unavailable) |
@@ -3032,7 +3069,14 @@ under the token, rolling back whatever their transaction carries.
   sends it: until then, executing `JobBatch.Batch` throws `InvalidOperationException`.
 - **Outcomes.** They follow the handler's marks, a requested cancel, then how the invocation
   ended; a retry at the last allowed attempt fails instead. A lost lease records nothing.
-- **Failures.** A failed guard retries every item at once in a completion of the outcomes alone.
+- **An action that committed and lost its result.** A `CommittedResultLostException` that escapes the
+  handler fails every item it left unmarked with `Jobs.CommittedResultLost`, the items it never started
+  included, whatever cancelled the run: the worker cannot tell whose action committed, and a retry
+  could commit it twice. A batch handler therefore catches it around each item's action, marks that
+  item failed with the code, and goes on with the rest. The outcome stands through a completion that
+  fails (a failed guard, a refused or unsent batch). Only a completion nothing could record, after a
+  lost lease or a crash, leaves the item to run again.
+- **Failures.** A failed guard retries every other item at once in a completion of the outcomes alone.
   Any other failure discards the handler's work and records the outcomes the failure maps to, a
   constraint an enlisted group breaks failing every item with its translated error. A batch that
   could not be sent after the handler threw maps the items by what it threw (a stop, its own error,
@@ -3469,7 +3513,7 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
 | `Notifications/` | `NotificationTypeRegistry`, `NotificationChannelRegistry`, `ClientEventRegistry`, `NotificationsClientAssetContributor`, `ClientEventPublisher`, `NullClientEventPublisher`, `NotificationConfiguration` and `NotificationDeliveryArguments`; internally the notifier, its statements and the delivering channels, the email channel's sender, the renderer, the preference row, the metrics, the name grammars, the hub-less real-time status, the composition step and the log events. |
 | `Assignments/` | The assignments' stack service (`AssignmentService`) and its dependencies bundle; internally: the assignment table's model configuration, the self-scope criterion, the writer behind `IAssignments` and the summary's and seen mark's fixed statements, instruments and log events, the `[Assignable]` realizer's trail extra and delete effect, the `assignments` check and the composition step that binds the options. |
 | `Outbox/` | `OutgoingEmailService`; internally the outbox, the stored address lists, the outgoing emails' model configuration, the sending job's handler and the composition step that binds the outbox's options. |
-| `Sharing/` | Internally: the share tables' model configuration, a shareable's shape in the model, the bespoke access criteria and the shared-with-me filter, the shares extra, the sharing commands behind share, publish and transfer, the `core.shareables` check and the composition step that binds `Tellma:Sharing`. The audience resolver (`IAudienceResolver`, one per scope, closed over the user and role leaves): one guarded read loads the row under the caller's `Share` decision (an invisible row is not found), its owner and grants and those of the rows seen through, the stored permissions of active roles that may reach the rows (any action on the resource, an owner up its chain or `*`), the current audience members of the roles named, the audience size, the first users by display name when a grant reaches everyone, and per data securable its readers' count and which of the named users read it (a bespoke `Read` criterion makes everyone a reader); a second read runs only when a filtered permission may reach the rows, one statement per distinct filter text under its own version; a filter that calls `me()` (`ViewerFilters`) is never evaluated: its grant is listed with `DependsOnViewer` and reaches no one. The `audience` route takes the `tellma-reports` rate policy. `AudienceComposer` merges the grants into members (access `Owner` > `Edit` > `View`), cuts them at `MaxAudienceMembers` with `Total` and `CannotRead` exact, and lists no member to a caller without `core.Role` × `Read`; `tellma.sharing.audience.members` records each audience's size by resource. |
+| `Sharing/` | Internally: the share tables' model configuration, a shareable's shape in the model, the bespoke access criteria and the shared-with-me filter, the shares extra, the sharing commands behind share, publish and transfer, the `core.shareables` check and the composition step that binds `Tellma:Sharing`. The audience resolver (`IAudienceResolver`, one per scope, closed over the user and role leaves): one guarded read loads the row under the caller's `Share` decision (an invisible row is not found), its owner and grants and those of the rows seen through, the stored permissions of active roles that may reach the rows (any action on the resource, an owner up its chain or `*`), the current audience members of the roles named, the audience size, the first users by display name when a grant reaches everyone, and per data securable its readers' count and which of the named users read it (a bespoke criterion makes everyone a reader: of any action for a `Read`, else of `Read`, the wildcard or the securable's own); a second read runs only when a filtered permission may reach the rows, one statement per distinct filter text under its own version; a filter that calls `me()` (`ViewerFilters`) is never evaluated: its grant is listed with `DependsOnViewer` and reaches no one. The `audience` route takes the `tellma-reports` rate policy. `AudienceComposer` merges the grants into members (access `Owner` > `Edit` > `View`), cuts them at `MaxAudienceMembers` with `Total` and `CannotRead` exact, and lists no member to a caller without `core.Role` × `Read`; `tellma.sharing.audience.members` records each audience's size by resource. |
 | `Dashboards/` | `DashboardService`, the dashboards' stack service with its sharing and `audience` actions, and `DashboardServiceDependencies`; internally the dashboards' model configuration, `DashboardValidator` and `DashboardRules`, the `view` extra's contributor, `DashboardReadThrough`, the share notice's type and the composition step that binds `Tellma:Dashboards` ([Stored dashboards](#stored-dashboards)); the widget type realizer, `WidgetTypeRegistry`, the key grammar, the `core.widget-types` check and the `widgetTypes` contributor ([Dashboard widget types](#dashboard-widget-types)). |
 | `Reports/` | `ReportService`, the reports' stack service with its `audience` action (the report's root under `Read` as the data securable, its dashboards as the rows seen through), and `ReportServiceDependencies`; internally the reports' model configuration, the default titles, the document's binding (each failure mapped to a code at the member's JSON pointer) and expressions, `ReportValidator` (the save-time structural rules over the tenant's schema, and the normalization that stores a bare-path expression as its path), `ReportPath` (a term's path resolved to a value, text, navigation, image or file), `ReportDisplays` (the display vocabulary per type, the default display a path or outermost call infers, and the default decimals), `ReportDocumentSchema` (the document's JSON Schema, checked in at `client/projects/core/tellma-core/src/reports/report-document.schema.json` by `ReportDocumentSchemaTests`) and the composition step that binds `Tellma:Reports`. The coded reports' runtime: the realizer of a registration, `CodedReportRegistry` (both declaration forms, read from the stack registry's actions and the composition record, with every refusal of the `core.coded-reports` check), the arguments record's reader, the interceptor around every report action (the required arguments the method does not default, the run's span and metrics, the undeclared-default warning, the title, the kind), `ReportResults` (`IReportResults`) and the `codedReports` client metadata contributor. The standard reports: the seeds' realizer, their provisioning step `core.report-seeds/<code>` and the `core.report-seeds` check. |
 | `Support/` | `SupportRequestService` and `SupportRequestServiceDependencies`; internally the submit's shape rules and derived values, the self-scope criteria, the model configuration, the administrators' notice, the instrument, the log events and the composition step that binds `Tellma:Support` ([Support requests](#support-requests)). |

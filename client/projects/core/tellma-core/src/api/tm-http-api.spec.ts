@@ -596,6 +596,7 @@ describe('TmHttpApi', () => {
       [403, 'csrf-rejected', 'server'],
       [403, 'individual-required', 'server'],
       [500, 'internal-error', 'server'],
+      [500, 'committed-result-lost', 'server'],
     ])('maps %i %s to %s', async (status, code, kind) => {
       const rig = await setUp();
       const write = track(rig.api.write('centers/save', {}));

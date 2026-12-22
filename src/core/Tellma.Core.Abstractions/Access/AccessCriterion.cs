@@ -23,6 +23,11 @@ namespace Tellma.Core.Abstractions.Access
     ///         its filter to a decision's disjunction. It applies only to a securable that takes a
     ///         filter.
     ///     </para>
+    ///     <para>
+    ///         A criterion of any action implies reading the rows it admits, as a stored grant does, so
+    ///         a caller who may save a row through it may read that row. A provider need not repeat its
+    ///         filter under <c>Read</c>.
+    ///     </para>
     /// </remarks>
     /// <param name="Action">The action it grants, or the wildcard for every action the resource's securables take a filter on.</param>
     /// <param name="Filter">The rows it admits: a tree of the current Queryex version, over the resource's filter root.</param>

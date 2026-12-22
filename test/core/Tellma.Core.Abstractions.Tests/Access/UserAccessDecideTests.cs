@@ -319,16 +319,47 @@ namespace Tellma.Core.Abstractions.Tests.Access
         }
 
         [Fact]
-        public void A_criterion_contributes_to_its_action_or_with_the_wildcard_to_every_action_and_implies_no_read()
+        public void A_criterion_contributes_to_its_action_or_with_the_wildcard_to_every_action_and_to_no_other_but_read()
         {
             AccessCriterion save = Criterion("Save", "Amount > 10");
             AccessCriterion every = Criterion("*", "Name = 'x'", "shared");
 
-            Assert.Equal(AccessOutcome.Denied, Set().Decide(WidgetSecurable("Read"), [save], null, Now).Outcome);
             Assert.Equal(AccessOutcome.Filtered, Set().Decide(WidgetSecurable("save"), [save], null, Now).Outcome);
+            Assert.Equal(AccessOutcome.Denied, Set().Decide(WidgetSecurable("Delete"), [save], null, Now).Outcome);
             Assert.Equal(
                 [new BespokeAccessGrant(Widget, "*", "Name = 'x'", "shared")],
                 Set().Decide(WidgetSecurable("Delete"), [save, every], null, Now).Grants);
+
+            // Reading implies nothing in turn.
+            Assert.Equal(AccessOutcome.Denied, Set().Decide(WidgetSecurable("Save"), [Criterion("Read", "Amount > 10")], null, Now).Outcome);
+        }
+
+        [Fact]
+        public void A_criterion_of_another_action_implies_reading_with_its_own_filter_and_no_wider_one()
+        {
+            AccessCriterion save = Criterion("Save", "Amount > 10", "bespoke");
+
+            AccessDecision alone = Set().Decide(WidgetSecurable("read"), [save], null, Now);
+            Assert.Equal(AccessOutcome.Filtered, alone.Outcome);
+            Assert.Same(save.Filter, Assert.Single(Assert.IsType<FilterTree.OrNode>(alone.Filter).Children));
+            Assert.Equal([new BespokeAccessGrant(Widget, "Save", "Amount > 10", "bespoke")], alone.Grants);
+
+            // --- It unions with every other grant that reads, stored or bespoke ---
+            AccessDecision union = Set(Grant(Widget, "Read", "Name = 'a'")).Decide(WidgetSecurable("Read"), [Criterion("Read", "OwnerId = me()"), save], null, Now);
+            Assert.Equal(
+                ["Name = 'a'", "OwnerId = me()", "Amount > 10"],
+                Assert.IsType<FilterTree.OrNode>(union.Filter).Children.Select(static child => Assert.IsType<FilterTree.LeafNode>(child).Text));
+        }
+
+        [Fact]
+        public void A_read_joins_a_filter_several_criteria_share_once_and_lists_every_criterion_behind_it()
+        {
+            AccessCriterion[] owned = [Criterion("Read", "OwnerId = me()"), Criterion("Save", "OwnerId = me()"), Criterion("Delete", "OwnerId = me()")];
+
+            AccessDecision decision = Set().Decide(WidgetSecurable("Read"), owned, null, Now);
+
+            Assert.Same(owned[0].Filter, Assert.Single(Assert.IsType<FilterTree.OrNode>(decision.Filter).Children));
+            Assert.Equal(["Read", "Save", "Delete"], decision.Grants.Select(static grant => grant.Action));
         }
 
         [Fact]

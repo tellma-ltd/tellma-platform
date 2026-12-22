@@ -139,6 +139,39 @@ namespace Tellma.Core.IntegrationTests.Settings
         }
 
         [Theory]
+        [InlineData(false, null)]
+        [InlineData(true, "Sara")]
+        public async Task A_settings_conflict_names_its_modifier_only_at_the_assurance_a_sensitive_users_read_asks_for(bool assured, string? named)
+        {
+            await using ServiceProvider sensitive = fixture.CreateInstance(configure: static services => services.AddSingleton<ISecurableContributor>(new SensitiveUsers()));
+            string admin = await AdminAsync();
+            (int saraId, _) = await fixture.Connect.SeedCallerAsync("Sara");
+            SettingsSaveResult first = await InvokeAsync<SettingsSaveResult>(admin, "save", Entries((SettingsSuiteKeys.Width.Name, "8", null)));
+            long id = await EntryIdAsync(SettingsSuiteKeys.Width.Name);
+            string raced = string.Create(
+                CultureInfo.InvariantCulture,
+                $"UPDATE [core].[SettingEntries] SET [ModifiedAt] = DATEADD(SECOND, 5, [ModifiedAt]), [ModifiedById] = {saraId} WHERE [Id] = {id};");
+            TenantSettingsPatch patch = Entries((SettingsSuiteKeys.Width.Name, "9", first.Details.EntryStamps[SettingsSuiteKeys.Width.Name]));
+
+            // --- Another save of the entry, uncommitted until this save's persist waits on the row's lock ---
+            IReadOnlyList<Task> work = await fixture.Connect.HoldWhileAsync(raced, waiters: 1, resourceType: "KEY", () => [SaveAsync()]);
+            ConcurrencyException late = await Assert.ThrowsAsync<ConcurrencyException>(() => work[0]);
+
+            // --- The same patch again, whose read finds the row changed ---
+            ConcurrencyException early = await Assert.ThrowsAsync<ConcurrencyException>(SaveAsync);
+
+            // --- An entry's category asks for no step-up, so both conflicts reach a caller below the bar ---
+            Assert.All([late, early], refused => Assert.Equal((saraId, named), (Assert.Single(refused.Conflicts).ModifiedById, refused.Conflicts[0].ModifiedByName)));
+
+            async Task SaveAsync()
+            {
+                AuthenticationAssurance? assurance = assured ? new AuthenticationAssurance(StepUpBar.DefaultAcr, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow) : null;
+                await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(admin, services: sensitive, assurance: assurance);
+                _ = await InvokeAsync(scope, "save", patch);
+            }
+        }
+
+        [Theory]
         [InlineData("9")]
         [InlineData(null)]
         public async Task An_entry_deleted_between_the_read_and_the_persist_is_a_missing_conflict_never_a_not_found(string? value)
@@ -600,6 +633,17 @@ namespace Tellma.Core.IntegrationTests.Settings
         }
 
         // --- Helpers ---
+
+        /// <summary>The test's own mark: the users' read is sensitive.</summary>
+        private sealed class SensitiveUsers : ISecurableContributor
+        {
+            /// <inheritdoc />
+            public void Contribute(SecurableRegistryBuilder builder)
+            {
+                ArgumentNullException.ThrowIfNull(builder);
+                _ = builder.MarkSensitive(CoreResources.User, AccessActions.Read);
+            }
+        }
 
         /// <summary>A patch of typed members, checked against no stamp until the test sets one.</summary>
         /// <param name="fields">The listed fields.</param>

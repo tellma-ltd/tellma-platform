@@ -223,6 +223,24 @@ namespace Tellma.Core.Tests.Access
             }
         }
 
+        [Fact]
+        public void A_criterion_of_a_writing_action_reaches_everyone_who_reads_and_is_listed_as_behind_reading()
+        {
+            Dictionary<string, IReadOnlyList<AccessCriterion>> criteria = new(StringComparer.OrdinalIgnoreCase)
+            {
+                [Doc] = [new AccessCriterion("Save", FilterTree.Leaf("OwnerId = 1"), "bespoke")],
+            };
+
+            HoldersComposition documents = _composer.Compose(Registry.Find(Doc, "Read")!, [], [], Audience, Schema, resource => criteria.GetValueOrDefault(resource) ?? []);
+
+            Assert.Equal(AccessOutcome.Filtered, documents.Everyone);
+            Assert.Equal([new BespokeAccessGrant(Doc, "Save", "OwnerId = 1", "bespoke")], documents.Criteria);
+
+            // --- A line is read through its document, as a caller's own decision reads it ---
+            Assert.Equal(AccessOutcome.Filtered, _composer.Compose(Registry.Find(Line, "Read")!, [], [], Audience, Schema, resource => criteria.GetValueOrDefault(resource) ?? []).Everyone);
+            Assert.Equal(AccessOutcome.Denied, _composer.Compose(Registry.Find(Doc, "Delete")!, [], [], Audience, Schema, resource => criteria.GetValueOrDefault(resource) ?? []).Everyone);
+        }
+
         // --- One securable in full ---
 
         [Fact]

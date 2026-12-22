@@ -9,8 +9,8 @@ namespace Tellma.Core.Data.Batches
 {
     /// <summary>
     ///     The identity of a raw statement for collapsing duplicates: its text with the holes
-    ///     unfilled, its hole values (byte arrays by content, lists by reference, everything else by
-    ///     equality) and its options.
+    ///     unfilled, its hole values (byte arrays and captured rows by content, lists by reference,
+    ///     everything else by equality) and its options.
     /// </summary>
     internal sealed class SqlStatementKey : IEquatable<SqlStatementKey>
     {
@@ -83,13 +83,13 @@ namespace Tellma.Core.Data.Batches
             return _hash;
         }
 
-        /// <summary>Whether two hole values bind the same: scalars by value, identifiers by name, lists by reference.</summary>
+        /// <summary>Whether two hole values bind the same: scalars by value, identifiers by name, captured rows by content, lists by reference.</summary>
         /// <param name="left">One value.</param>
         /// <param name="right">The other.</param>
         /// <returns>True when they do.</returns>
         private static bool ArgumentsEqual(object? left, object? right)
         {
-            return ScalarValues.IsScalar(left) || left is SqlIdentifier
+            return ScalarValues.IsScalar(left) || left is SqlIdentifier or CapturedRows
                 ? ScalarValues.AreEqual(left, right)
                 : ReferenceEquals(left, right);
         }
@@ -99,7 +99,7 @@ namespace Tellma.Core.Data.Batches
         /// <returns>The hash.</returns>
         private static int ArgumentHash(object? argument)
         {
-            return ScalarValues.IsScalar(argument) || argument is SqlIdentifier
+            return ScalarValues.IsScalar(argument) || argument is SqlIdentifier or CapturedRows
                 ? ScalarValues.HashOf(argument)
                 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(argument);
         }

@@ -12,6 +12,7 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Api;
 using Tellma.Core.AspNetCore.Api;
 using Tellma.Core.AspNetCore.Observability;
+using Tellma.Core.Crud.Actions;
 
 namespace Tellma.Core.AspNetCore.Problems
 {
@@ -36,11 +37,11 @@ namespace Tellma.Core.AspNetCore.Problems
         /// <summary>Whether an exception is a cancellation of a request its caller abandoned.</summary>
         /// <param name="context">The request.</param>
         /// <param name="exception">The exception.</param>
-        /// <returns>True when the request's own token is cancelled and the exception is a cancellation.</returns>
+        /// <returns>True when the request's own token is cancelled and the exception is a cancellation, or a committed action's result lost to one.</returns>
         public static bool IsAbandoned(HttpContext context, Exception exception)
         {
             ArgumentNullException.ThrowIfNull(context);
-            return exception is OperationCanceledException && context.RequestAborted.IsCancellationRequested;
+            return CommittedResults.IsCancellation(exception) && context.RequestAborted.IsCancellationRequested;
         }
 
         /// <summary>What the mapping needs to know of the endpoint that raised an exception.</summary>

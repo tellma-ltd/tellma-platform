@@ -140,12 +140,29 @@ namespace Tellma.Core.Crud.Save
         private IReadOnlyList<object> Payload => _entities;
 
         /// <summary>The rounds the groups enlisted with a save of its own run in; null while none can have enlisted.</summary>
-        private EnlistmentRounds? Enlistments => _frame is { HasRounds: true } frame ? frame.Rounds : null;
+        protected override EnlistmentRounds? Enlistments => _frame is { HasRounds: true } frame ? frame.Rounds : null;
 
         /// <summary>The frame the save's participants run in: its own, or its group's when enlisted.</summary>
         private EnlistmentFrame ParticipantFrame => _enlisted is null
             ? _frame ?? throw new InvalidOperationException("The save's frame opens before its participants run.")
             : Frame;
+
+        // Spec 0014 §4.3: a sensitive read asks for a recent, stronger sign-in, and a save meets it
+        // wherever it answers from the stored rows: an update's before image, whose write-once values
+        // and stamp its refusals tell, and the rows it returns. Asked here, once, before anything is
+        // sent, so nothing asks after a commit; it is the bar a sensitive Save asks for, so a session
+        // that met that one meets this. A create that returns no row reads none of the stack's.
+        /// <summary>Asks for the step-up a direct read of the stack asks for, when the save updates a stored row or returns the rows it saved.</summary>
+        /// <exception cref="StepUpRequiredException">The stack's read is sensitive and the caller's sign-in is below the step-up bar.</exception>
+        /// <exception cref="IndividualRequiredException">The same, for a service account, which cannot step up.</exception>
+        private void EnsureReadAssurance()
+        {
+            if (_operation.Securables.Find(_stack.Resource, AccessActions.Read) is { IsSensitive: true }
+                && (_options.ReturnEntities || _entities.Any(entity => PayloadRows.KeyOf(_root, entity) > 0)))
+            {
+                EnsureStepUp();
+            }
+        }
 
         /// <summary>Runs the save.</summary>
         /// <returns>The saved rows' ids, and the rows when asked for.</returns>
@@ -158,8 +175,11 @@ namespace Tellma.Core.Crud.Save
                 throw new ValidationException(_errors.Items);
             }
 
-            // --- Step 2: the type-level grant, and the read-back's extras admitted before any round trip ---
+            // --- Step 2: the type-level grant, the assurance of the rows the save reads, and the
+            // read-back's extras admitted before any round trip ---
             _ = await _operation.Evaluator.RequireAsync(_stack.Resource, AccessActions.Save, _cancellationToken).ConfigureAwait(false);
+            await NoteAccessAsync(_cancellationToken).ConfigureAwait(false);
+            EnsureReadAssurance();
             if (_options.ReturnEntities)
             {
                 DetailsPlanner.Admit(_stack, _options.Details);

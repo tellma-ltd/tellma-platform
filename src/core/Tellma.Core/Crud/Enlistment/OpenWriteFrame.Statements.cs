@@ -31,6 +31,7 @@ namespace Tellma.Core.Crud.Enlistment
             ArgumentNullException.ThrowIfNull(append);
             if (_rounds is null || _persisting || Rounds.IsClosed)
             {
+                _refusedLate = _persisting;
                 throw new InvalidOperationException(
                     $"Statements were added to {Operation} after it persisted. An open frame takes its work's statements until its PersistAsync.");
             }

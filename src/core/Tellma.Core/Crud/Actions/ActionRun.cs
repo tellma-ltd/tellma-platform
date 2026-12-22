@@ -117,6 +117,7 @@ namespace Tellma.Core.Crud.Actions
             }
 
             _ = await Services.Evaluator.RequireAsync(Resource, _descriptor.Action, _cancellationToken).ConfigureAwait(false);
+            await NoteAccessAsync(_cancellationToken).ConfigureAwait(false);
             _arguments = Arguments();
             if (_options.ReturnEntities && !OwnResult)
             {

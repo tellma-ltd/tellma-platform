@@ -154,6 +154,10 @@ namespace Tellma.Core.AspNetCore.Problems
                 ImportException import => Import(import),
                 BlobRejectedException blob => Blob(blob),
 
+                // --- 500: a commit whose result was lost, which no caller answers by sending again,
+                // so it names no wait ---
+                CommittedResultLostException lost => new(StatusCodes.Status500InternalServerError, lost.Code),
+
                 // --- 502 and 503: what the operation depends on ---
                 PartialFailureException partial => new(StatusCodes.Status502BadGateway, partial.Code)
                 {

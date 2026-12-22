@@ -528,6 +528,30 @@ describe('the search page’s import dialog', () => {
     expect(events(opened.rig, 'tm.search.import').at(-1)).toEqual({ stage: 'started', mode: 'insert', rows: '0-100' });
   });
 
+  it.each([
+    ['in the tab', 'customers/import', PLAN],
+    ['in the background', 'customers/import/start', { ...PLAN, requiresBackground: true, totalRows: 25_000 }],
+  ] as const)('closes on an import %s that committed and lost its answer, so it is never sent again, and shows it over the page', async (_, route, plan) => {
+    const opened = await open(plan);
+    opened.api.respond(route, () => {
+      throw new TmApiError({ kind: 'server', status: 500, code: 'committed-result-lost' });
+    });
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const presented = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined as never);
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    const reads = calls(opened.api, 'customers/query').length;
+
+    await dialog.import();
+    await tmSettleUntil(() => presented.mock.calls.length === 1, 'the failure is presented');
+
+    // --- The dialog is gone, the page read the rows the import saved, and nothing sent the file twice ---
+    expect(dialogOpen()).toBe(false);
+    expect(presented.mock.calls[0]![0].code).toBe('committed-result-lost');
+    await tmSettleUntil(() => calls(opened.api, 'customers/query').length > reads, 'the page reads again');
+    expect(calls(opened.api, route).length).toBe(1);
+  });
+
   it('names the rows a stopped import saved', async () => {
     const opened = await open();
     opened.api.respond('customers/import', { inserted: 40, updated: 0, warnings: [], stopped: true, committedRowRanges: [{ from: 2, to: 41 }] });

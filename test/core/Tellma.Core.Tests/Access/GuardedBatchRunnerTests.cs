@@ -503,6 +503,9 @@ namespace Tellma.Core.Tests.Access
             public RequestContextInputs Inputs { get; } = new("ar", null, null, null, null, null);
 
             /// <inheritdoc />
+            public ConnectedUser? Current => Currents > 0 ? Connected : null;
+
+            /// <inheritdoc />
             public Task<ConnectedUser> CurrentAsync(CancellationToken cancellationToken)
             {
                 Currents++;

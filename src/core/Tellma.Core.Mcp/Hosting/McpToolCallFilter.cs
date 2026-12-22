@@ -15,6 +15,7 @@ using System.Text.Json.Nodes;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.AspNetCore.Observability;
 using Tellma.Core.AspNetCore.Problems;
+using Tellma.Core.Crud.Actions;
 using Tellma.Core.Mcp.Observability;
 using Tellma.Core.Mcp.Tools;
 
@@ -195,7 +196,7 @@ namespace Tellma.Core.Mcp.Hosting
         internal static bool IsAnswered(Exception exception, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(exception);
-            return exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested;
+            return !CommittedResults.IsCancellation(exception) || !cancellationToken.IsCancellationRequested;
         }
 
         /// <summary>A refused call's outcome: denied when the caller may not do it, an error otherwise.</summary>

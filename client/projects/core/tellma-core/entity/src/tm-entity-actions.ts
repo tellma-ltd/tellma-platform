@@ -136,11 +136,13 @@ export interface TmActionDialogContext<A = TmJsonObject> {
    * the server kept them, whether or not it is rethrown. The server's
    * argument errors land on `form`; a step-up asks the user to sign in
    * again, over the dialog; every other failure lists in an alert atop the
-   * dialog, except the kinds `rethrow` names.
+   * dialog, except the kinds `rethrow` names. An action that committed and
+   * lost its result (`committed-result-lost`) closes the dialog, so nothing
+   * runs it again, and `TmEntityActions.dialog` rejects with the error.
    *
    * @param args - The arguments.
    * @param options - The form, whether to stay open, a subset of rows, and the failures to rethrow.
-   * @returns The outcome; `null` when the dialog shows the errors.
+   * @returns The outcome; `null` when the dialog shows the errors, or closed over a lost result.
    * @throws TmApiError of a kind `rethrow` names.
    */
   run(args: A, options?: TmActionDialogRunOptions<A>): Promise<TmEntityActionOutcome | null>;
@@ -318,7 +320,8 @@ export class TmEntityActions {
    * @param ids - The rows.
    * @param options - The initial arguments, the extras and whether to return the entities.
    * @returns The outcome of the dialog's last successful run, however it closed; `null` when nothing ran.
-   * @throws Error for an action whose arguments no dialog can take; an `offline` TmApiError when the dialog's code cannot load.
+   * @throws Error for an action whose arguments no dialog can take; an `offline` TmApiError when the dialog's code cannot load; a
+   * `committed-result-lost` one, the dialog closed, when the action committed and its result was lost: show it, and never run the action again.
    */
   async dialog(entity: string, action: string, ids: readonly TmId[], options: TmEntityActionOptions = {}): Promise<TmEntityActionOutcome | null> {
     const { ɵtmDialog } = await ɵtmLoad(() => import('./tm-action-run'));

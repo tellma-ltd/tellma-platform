@@ -1150,6 +1150,12 @@
   <data name="Problem_blob_rejected_Detail" xml:space="preserve">
     <value>تحقّق من الملف وحاول مرة أخرى.</value>
   </data>
+  <data name="Problem_committed_result_lost" xml:space="preserve">
+    <value>نجح إجراء، لكن نتيجته فُقدت</value>
+  </data>
+  <data name="Problem_committed_result_lost_Detail" xml:space="preserve">
+    <value>حُفظت تغييراته. حدّث الصفحة أو راجع السجلات لمعرفة ما تغيّر قبل أن تنفّذ أي شيء مرة أخرى.</value>
+  </data>
   <data name="Problem_partial_failure" xml:space="preserve">
     <value>لم يكتمل جزء من ذلك</value>
   </data>
@@ -1929,6 +1935,9 @@
   <!-- Background jobs: the platform's error codes, the notices a completion raises, and the schedules' rules and pause notice -->
   <data name="Jobs_Internal" xml:space="preserve">
     <value>حدث خطأ غير متوقع أثناء تشغيل المهمة.</value>
+  </data>
+  <data name="Jobs_CommittedResultLost" xml:space="preserve">
+    <value>حُفظ إجراء نُفّذ مع هذه المهمة، لكن نتيجته فُقدت، وربما لم تنجز هذه المهمة عملها. راجع السجلات قبل تشغيلها مرة أخرى.</value>
   </data>
   <data name="Jobs_Cancelled" xml:space="preserve">
     <value>أُلغيت المهمة.</value>

@@ -43,9 +43,6 @@ namespace Tellma.Core.Tests.Crud.Query
         /// <summary>The composed services.</summary>
         private readonly ServiceProvider _root;
 
-        /// <summary>The next permission's id.</summary>
-        private int _nextPermission = 1;
-
         /// <summary>The cause the runner reports for the recomposition armed next.</summary>
         private RecomposeCause _recomposedFor = RecomposeCause.Permissions;
 
@@ -62,7 +59,7 @@ namespace Tellma.Core.Tests.Crud.Query
         {
             IServiceCollection services = TestComposition.Compose(compose);
             _ = services.Replace(ServiceDescriptor.Scoped<IScopeConnection>(_ => new Connection(this)));
-            _ = services.Replace(ServiceDescriptor.Scoped<IGuardedBatchRunner>(provider => new Runner(this, provider.GetService<RecomposeLog>())));
+            _ = services.Replace(ServiceDescriptor.Scoped<IGuardedBatchRunner>(provider => new Runner(this, (Connection)provider.GetRequiredService<IScopeConnection>(), provider.GetService<RecomposeLog>())));
             _ = services.Replace(ServiceDescriptor.Scoped<ITenantDatabase>(provider => new Database(this, provider.GetRequiredService<IQueryexSchemaProvider>())));
             _ = services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
             configure?.Invoke(services);
@@ -160,11 +157,12 @@ namespace Tellma.Core.Tests.Crud.Query
         /// <summary>
         ///     Makes the next batch's guard find the settings tag moved, the permission set held: the
         ///     runner executes the batch it composed, then composes another for the caller's own set,
-        ///     as a settings change saved since the scope cached its caller would.
+        ///     as a settings change saved since the scope cached its caller would. The set comes back as
+        ///     another object under the same tags, as one the instance reloaded for its age does.
         /// </summary>
         public void RecomposeOnSettings()
         {
-            Recomposed = User;
+            Recomposed = User with { Access = User.Access with { } };
             _recomposedFor = RecomposeCause.Settings;
         }
 
@@ -295,8 +293,8 @@ namespace Tellma.Core.Tests.Crud.Query
         {
             PermissionRow[] rows =
             [
-                .. grants.Select(grant => new PermissionRow(
-                    _nextPermission++,
+                .. grants.Select(static (grant, index) => new PermissionRow(
+                    index + 1,
                     10,
                     "Queriers",
                     false,
@@ -307,7 +305,7 @@ namespace Tellma.Core.Tests.Crud.Query
                     null,
                     null)),
             ];
-            return _root.GetRequiredService<UserAccessBuilder>().Build(1, userId, Guid.Empty, Guid.Empty, rows, Schema);
+            return _root.GetRequiredService<UserAccessBuilder>().Build(1, userId, Guid.NewGuid(), Guid.Empty, rows, Schema);
         }
 
         /// <summary>A connected caller with a set.</summary>
@@ -360,13 +358,19 @@ namespace Tellma.Core.Tests.Crud.Query
         /// <param name="rig">The rig.</param>
         private sealed class Connection(QueryRig rig) : IScopeConnection
         {
+            /// <summary>The caller the scope's last recomposed batch ran for, whom its later batches are composed for; null before one ran.</summary>
+            public ConnectedUser? Refreshed { get; set; }
+
             /// <inheritdoc />
             public RequestContextInputs Inputs { get; } = new(null, null, null, null, null, null, SuppressActivityStamp: true);
 
             /// <inheritdoc />
+            public ConnectedUser? Current => rig.ConnectFailure is null ? Refreshed ?? rig.User : null;
+
+            /// <inheritdoc />
             public Task<ConnectedUser> CurrentAsync(CancellationToken cancellationToken)
             {
-                return rig.ConnectFailure is Exception failure ? Task.FromException<ConnectedUser>(failure) : Task.FromResult(rig.User);
+                return rig.ConnectFailure is Exception failure ? Task.FromException<ConnectedUser>(failure) : Task.FromResult(Refreshed ?? rig.User);
             }
 
             /// <inheritdoc />
@@ -380,6 +384,7 @@ namespace Tellma.Core.Tests.Crud.Query
                 }
 
                 rig.User = rig.Revalidated ?? rig.User;
+                Refreshed = null;
                 return Task.FromResult(rig.User);
             }
 
@@ -443,8 +448,9 @@ namespace Tellma.Core.Tests.Crud.Query
         ///     the rig names a fresh set, the batch's guard fails once and the runner composes again for it.
         /// </summary>
         /// <param name="rig">The rig.</param>
+        /// <param name="connection">The scope's connection, which keeps the fresh caller once the batch recomposed for it ran.</param>
         /// <param name="recompositions">Receives the cause of the recomposition; null in a composition that counts none.</param>
-        private sealed class Runner(QueryRig rig, RecomposeLog? recompositions) : IGuardedBatchRunner
+        private sealed class Runner(QueryRig rig, Connection connection, RecomposeLog? recompositions) : IGuardedBatchRunner
         {
             /// <inheritdoc />
             public async Task<TResult> RunAsync<TResult>(
@@ -454,11 +460,13 @@ namespace Tellma.Core.Tests.Crud.Query
                 CancellationToken cancellationToken = default)
             {
                 ScriptedBatch batch = rig.Script.NewBatch(purpose);
-                await compose(rig.User, batch);
+                ConnectedUser user = connection.Refreshed ?? rig.User;
+                await compose(user, batch);
 
                 // --- A moved tag: the batch's guard failed, so its body never ran, and the runner
-                // composes afresh. The scope's cached caller stays the stale one, so only a decision
-                // taken for the user handed to the composition sees the fresh set ---
+                // composes afresh. The scope's cached caller stays the stale one until the batch
+                // ran, so only a decision taken for the user handed to the composition sees the
+                // fresh set; the scope's later batches are composed for the fresh caller ---
                 if (rig.Recomposed is ConnectedUser fresh)
                 {
                     rig.Recomposed = null;
@@ -466,10 +474,12 @@ namespace Tellma.Core.Tests.Crud.Query
                     recompositions?.Note(rig._recomposedFor);
                     batch = rig.Script.NewBatch(purpose);
                     await compose(fresh, batch);
-                    return read(fresh, await batch.ExecuteAsync(cancellationToken));
+                    BatchOutcome outcome = await batch.ExecuteAsync(cancellationToken);
+                    connection.Refreshed = fresh;
+                    return read(fresh, outcome);
                 }
 
-                return read(rig.User, await batch.ExecuteAsync(cancellationToken));
+                return read(user, await batch.ExecuteAsync(cancellationToken));
             }
         }
 

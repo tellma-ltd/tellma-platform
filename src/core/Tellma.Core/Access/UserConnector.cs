@@ -75,7 +75,7 @@ namespace Tellma.Core.Access
             System,
         }
 
-        /// <summary>The scope's connected user; null until the scope connected.</summary>
+        /// <inheritdoc cref="IScopeConnection.Current" />
         public ConnectedUser? Current { get; private set; }
 
         /// <inheritdoc />
