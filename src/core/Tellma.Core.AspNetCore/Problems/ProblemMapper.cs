@@ -11,6 +11,7 @@ using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.AspNetCore.Limits;
 using Tellma.Core.Crud.Query;
 using Tellma.Core.Queryex;
 
@@ -124,6 +125,9 @@ namespace Tellma.Core.AspNetCore.Problems
                     Detail = new ProblemDetail.Securable(Reason(forbidden), forbidden.Resource, forbidden.Action, forbidden.Path),
                 },
                 IndividualRequiredException individual => new(StatusCodes.Status403Forbidden, individual.Code),
+
+                // --- 429: a member's request a policy refused inside the tenant ---
+                RateLimitedException limited => Named(StatusCodes.Status429TooManyRequests, RateLimitedCode) with { RetryAfter = limited.RetryAfter },
 
                 // The tenancy rows carry no argument: a tenant's id or state never tells a caller
                 // whether a tenant exists.

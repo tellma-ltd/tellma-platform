@@ -30,10 +30,12 @@ announces it as the `mcp` surface.
    request is refused with 403. The endpoint answers no CORS preflight.
 3. **The tenant.** The tenant middleware binds the tenant and the principal as for any tenant
    surface: an unknown tenant is 404.
-4. **The tool call.** The request filter runs the tenant's front door (the tenant's state, the
-   caller's membership, the request context) once per request, so a caller who is no active member
-   is refused as the web surface refuses them; it also refuses a service account, and runs
-   the tool in the request's cultures. Messages reach the model in `Tellma:Mcp:MessageLanguage`
+4. **The front door.** It runs once per request, whatever the request asks: the caller's membership
+   and the request context first, then the tenant's state, then the rate limit. A caller who is no
+   active member is answered the 404 of an unknown tenant for every request, the tools' list
+   included. A member the door refuses (the state, the rate, a service account) is told so by an
+   `isError` tool result, while the handshake and the list answer without the tenant's name.
+5. **The tool call.** The tool runs in the request's cultures. Messages reach the model in `Tellma:Mcp:MessageLanguage`
    (English by default) with Gregorian dates; display names stay in the user's content language.
    Whatever a tool lets escape is mapped exactly as the web surface maps it and answered as an
    `isError` result carrying the same `code`, `detail`, `errors` and `errorDetails`.

@@ -7,6 +7,7 @@ using System.Collections.Concurrent;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Tenancy;
 
 namespace Tellma.Testing.WebHost
 {
@@ -18,6 +19,7 @@ namespace Tellma.Testing.WebHost
     internal sealed class TestUsers
     {
         private int _prologues;
+        private int _confirmations;
 
         /// <summary>Each subject's user id, by tenant; a subject not listed connects as <see cref="TellmaTestHost.UserId" />.</summary>
         public ConcurrentDictionary<(int TenantId, string Subject), int> UserIds { get; } = new();
@@ -27,6 +29,9 @@ namespace Tellma.Testing.WebHost
 
         /// <summary>What every guarded round trip throws, as an unreachable tenant database would; null for none.</summary>
         public Exception? Failure { get; set; }
+
+        /// <summary>How many times the guard asked for a fresh verification of a membership.</summary>
+        public int Confirmations => Volatile.Read(ref _confirmations);
 
         /// <summary>How many guarded round trips ran.</summary>
         public int Prologues => Volatile.Read(ref _prologues);
@@ -38,6 +43,12 @@ namespace Tellma.Testing.WebHost
         public int UserIdOf(int tenantId, string subject)
         {
             return UserIds.TryGetValue((tenantId, subject), out int userId) ? userId : TellmaTestHost.UserId;
+        }
+
+        /// <summary>Counts a verification of a membership.</summary>
+        public void CountConfirmation()
+        {
+            _ = Interlocked.Increment(ref _confirmations);
         }
 
         /// <summary>Counts a guarded round trip.</summary>
@@ -78,6 +89,46 @@ namespace Tellma.Testing.WebHost
 
             // The suite's callers compose nothing and read no result, so none is made.
             return Task.FromResult(default(TResult)!);
+        }
+    }
+
+    /// <summary>
+    ///     The guard's check of a membership, over the scripted users: the connection counts as one the
+    ///     cache served, so every check asks <see cref="TestUsers" />, as a round trip would.
+    /// </summary>
+    /// <param name="users">The scripted users.</param>
+    /// <param name="hints">The tenant list each subject is shown.</param>
+    /// <param name="accessor">The scope's request context.</param>
+    internal sealed class FakeMembershipVerifier(TestUsers users, ITenantMembershipDirectory hints, IRequestContextAccessor accessor) : IMembershipVerifier
+    {
+        /// <inheritdoc />
+        public async Task ConfirmAsync(bool acceptRecent, CancellationToken cancellationToken)
+        {
+            users.CountConfirmation();
+            if (!await IsActiveMemberAsync(cancellationToken))
+            {
+                throw new TenantNotFoundException(accessor.Current.RequireTenant().Id);
+            }
+        }
+
+        /// <inheritdoc />
+        public Task<bool> IsActiveMemberAsync(CancellationToken cancellationToken)
+        {
+            if (users.Failure is { } failure)
+            {
+                throw failure;
+            }
+
+            RequestContext context = accessor.Current;
+            string subject = context.Subject ?? throw new InvalidOperationException("The caller has no subject.");
+            return Task.FromResult(subject != TellmaTestHost.Stranger && !users.Deactivated.ContainsKey((context.RequireTenant().Id, subject)));
+        }
+
+        /// <inheritdoc />
+        public async Task<bool> KnowsTenantAsync(CancellationToken cancellationToken)
+        {
+            RequestContext context = accessor.Current;
+            return (await hints.ListAsync(context.Subject!, cancellationToken)).Any(membership => membership.Tenant.Id == context.RequireTenant().Id && membership.IsActive);
         }
     }
 }

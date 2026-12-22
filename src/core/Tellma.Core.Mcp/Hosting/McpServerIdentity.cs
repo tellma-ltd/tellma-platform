@@ -21,9 +21,10 @@ namespace Tellma.Core.Mcp.Hosting
     ///     category so a model never mistakes a sandbox for the live tenant.
     /// </summary>
     /// <remarks>
-    ///     The tenant is named only to a caller the tenant's front door admits. Any other caller,
-    ///     whose token reached the endpoint but who is no active member, learns the distribution's
-    ///     name alone, as an absent tenant would show it.
+    ///     The tenant is named only to a caller the tenant's front door admits. A caller who is no
+    ///     active member is answered as if the tenant did not exist, before any identity is set; a
+    ///     member the door refuses for now (a suspended tenant, a spent rate) learns the
+    ///     distribution's name alone.
     /// </remarks>
     internal static class McpServerIdentity
     {

@@ -3,9 +3,12 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
+using System.Runtime.ExceptionServices;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.AspNetCore.Limits;
 using Tellma.Core.AspNetCore.Tenancy;
 using Tellma.Core.Tenancy;
 
@@ -18,14 +21,18 @@ namespace Tellma.Core.Mcp.Hosting
     /// </summary>
     /// <remarks>
     ///     <para>
-    ///         The tenant middleware has already bound the tenant and the principal. The door refuses
-    ///         a service account, which no tenant surface of this release accepts, then runs the
-    ///         guard, whose state verdicts and initializers complete the request's context: the
-    ///         caller's user, content language, calendar and zone.
+    ///         The tenant middleware has already bound the tenant and the principal. The door runs the
+    ///         guard, whose initializers verify the membership and complete the request's context: the
+    ///         caller's user, content language, calendar and zone; whose state verdicts follow; and
+    ///         which takes the endpoint's permits last. The door then refuses a service account, which
+    ///         no tenant surface of this release accepts.
     ///     </para>
     ///     <para>
-    ///         A refusal is kept, not thrown: the caller decides what it means. A tool call answers
-    ///         it as an error result; the server's identity answers without the tenant's name.
+    ///         A caller who is no member of the tenant is answered as if it did not exist, whatever the
+    ///         request asks: the refusal is thrown to the web surface's own 404, so listing the tools
+    ///         of a tenant tells a stranger no more than calling one. A member's refusal is kept, not
+    ///         thrown: a tool call answers it as an error result, and the server's identity answers
+    ///         without the tenant's name.
     ///     </para>
     ///     <para>
     ///         A decision reached after the request was cancelled is no decision: the cancellation is
@@ -34,9 +41,10 @@ namespace Tellma.Core.Mcp.Hosting
     ///     </para>
     /// </remarks>
     /// <param name="accessor">The request's context.</param>
+    /// <param name="http">The request, whose permits the guard takes.</param>
     /// <param name="guard">The request's access guard.</param>
     /// <param name="options">The server's options.</param>
-    internal sealed class McpRequestAccess(IRequestContextAccessor accessor, ITenantAccessGuard guard, IOptions<McpOptions> options)
+    internal sealed class McpRequestAccess(IRequestContextAccessor accessor, IHttpContextAccessor http, ITenantAccessGuard guard, IOptions<McpOptions> options)
     {
         /// <summary>The code of the Gregorian calendar, which messages written for the model use.</summary>
         private const string GregorianCode = "gc";
@@ -47,6 +55,7 @@ namespace Tellma.Core.Mcp.Hosting
         /// <summary>Runs the door once, and answers its decision on every call after.</summary>
         /// <param name="cancellationToken">Cancels the decision.</param>
         /// <returns>Null when the caller may proceed; the refusal otherwise.</returns>
+        /// <exception cref="TenantNotFoundException">The caller is no active member of the tenant.</exception>
         /// <exception cref="OperationCanceledException">The request was abandoned or timed out, whatever the door decided.</exception>
         public Task<Exception?> EnsureAsync(CancellationToken cancellationToken)
         {
@@ -65,11 +74,7 @@ namespace Tellma.Core.Mcp.Hosting
         /// <returns>Null when the caller may proceed; the refusal otherwise.</returns>
         private async Task<Exception?> DecideAsync(CancellationToken cancellationToken)
         {
-            // --- An individual alone: no tenant surface of this release accepts a service account ---
-            if (accessor.Current.IsServiceAccount)
-            {
-                return new IndividualRequiredException();
-            }
+            HttpContext request = http.HttpContext ?? throw new InvalidOperationException("The MCP front door runs inside its HTTP request.");
 
             // --- The guard, for a read: every tool call is admitted as one, its own writes checked by the service ---
             // Messages in the server's language with Gregorian dates, so the model reads them alike in
@@ -85,7 +90,15 @@ namespace Tellma.Core.Mcp.Hosting
             Exception? refusal = null;
             try
             {
-                await guard.EnsureAccessAsync(new TenantAccessRequirement(IsMutation: false, Assurance: null), inputs, cancellationToken).ConfigureAwait(false);
+                await guard.EnsureAccessAsync(
+                    new TenantAccessRequirement(IsMutation: false, Assurance: null),
+                    inputs,
+                    token => TenantPermits.TakeAsync(request, token),
+                    cancellationToken).ConfigureAwait(false);
+
+                // --- An individual alone: no tenant surface of this release accepts a service account ---
+                // Told to a member only, so a service account of another tenant learns nothing.
+                refusal = accessor.Current.IsServiceAccount ? new IndividualRequiredException() : null;
             }
             catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
@@ -99,9 +112,18 @@ namespace Tellma.Core.Mcp.Hosting
             // cancelled: the SDK starts its event stream and ends it unanswered, and the timeout stage
             // then aborts the started response, so the client gets no reply at all. Thrown as the
             // cancellation, nothing has been written yet and the timeout answers 504 timeout.
-            return cancellationToken.IsCancellationRequested
-                ? throw new OperationCanceledException("The request was cancelled before its front door decided.", refusal, cancellationToken)
-                : refusal;
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException("The request was cancelled before its front door decided.", refusal, cancellationToken);
+            }
+
+            // --- No member: the answer a missing tenant gives, for every request of the protocol ---
+            if (refusal is TenantNotFoundException stranger)
+            {
+                ExceptionDispatchInfo.Throw(stranger);
+            }
+
+            return refusal;
         }
     }
 }

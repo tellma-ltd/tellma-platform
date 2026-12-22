@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using System.Diagnostics.Metrics;
@@ -49,6 +50,9 @@ namespace Tellma.Core.Tests.Tenancy
         /// <summary>The meter factory the runtime's instruments are created from.</summary>
         public IMeterFactory MeterFactory => _provider.GetRequiredService<IMeterFactory>();
 
+        /// <summary>What a verification of the caller's membership finds.</summary>
+        public MembershipScript Membership => _provider.GetRequiredService<MembershipScript>();
+
         /// <summary>The registry, loaded with the catalog's rows.</summary>
         public TenantRegistry Registry => _provider.GetRequiredService<TenantRegistry>();
 
@@ -71,6 +75,8 @@ namespace Tellma.Core.Tests.Tenancy
 
             // The real user connection needs a tenant database with users; the tests script their own.
             _ = composed.Remove(composed.Single(static descriptor => descriptor.ImplementationType == typeof(ConnectInitializer)));
+            _ = composed.AddSingleton<MembershipScript>();
+            _ = composed.Replace(ServiceDescriptor.Scoped<IMembershipVerifier, ScriptedMembership>());
             configure?.Invoke(composed);
 
             ServiceProvider provider = composed.BuildServiceProvider(validateScopes: true);
@@ -117,6 +123,51 @@ namespace Tellma.Core.Tests.Tenancy
         public ValueTask DisposeAsync()
         {
             return _provider.DisposeAsync();
+        }
+    }
+
+    /// <summary>What a verification of the caller's membership finds, and the verifications asked for. A singleton the test sets and reads.</summary>
+    internal sealed class MembershipScript
+    {
+        /// <summary>What verifying a cached connection throws; null when the membership stands.</summary>
+        public Exception? Confirm { get; set; }
+
+        /// <summary>Whether the users' table names the caller as an active member.</summary>
+        public bool Active { get; set; } = true;
+
+        /// <summary>What reading the users' table throws; null when it is read.</summary>
+        public Exception? ActiveFailure { get; set; }
+
+        /// <summary>Whether the caller already knows the tenant.</summary>
+        public bool Known { get; set; } = true;
+
+        /// <summary>The verifications asked for, in order: <c>confirm</c>, <c>confirm-recent</c>, <c>active</c> and <c>known</c>.</summary>
+        public List<string> Calls { get; } = [];
+    }
+
+    /// <summary>A verifier that answers from the test's script.</summary>
+    /// <param name="script">The script.</param>
+    internal sealed class ScriptedMembership(MembershipScript script) : IMembershipVerifier
+    {
+        /// <inheritdoc />
+        public Task ConfirmAsync(bool acceptRecent, CancellationToken cancellationToken)
+        {
+            script.Calls.Add(acceptRecent ? "confirm-recent" : "confirm");
+            return script.Confirm is { } failure ? Task.FromException(failure) : Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task<bool> IsActiveMemberAsync(CancellationToken cancellationToken)
+        {
+            script.Calls.Add("active");
+            return script.ActiveFailure is { } failure ? Task.FromException<bool>(failure) : Task.FromResult(script.Active);
+        }
+
+        /// <inheritdoc />
+        public Task<bool> KnowsTenantAsync(CancellationToken cancellationToken)
+        {
+            script.Calls.Add("known");
+            return Task.FromResult(script.Known);
         }
     }
 

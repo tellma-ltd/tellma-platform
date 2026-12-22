@@ -94,8 +94,8 @@ Installs the pipeline in this order and nothing else:
 9. the hub's refusal count (a hub request answered 401 or 403 before its front door counts
    `connects{outcome=refused}`), then authentication, then authorization;
 10. the rate limiter (see [Limits](#limits)), after authentication so a partition is the
-    principal's and before the tenant so a refusal reads the same for a missing tenant and a
-    refused one;
+    principal's: the limits that need no tenant, before one is resolved, so a refusal reads the same
+    for a missing tenant and any other;
 11. the request timeouts: `504 timeout` when nothing was written, otherwise the connection is
     aborted;
 12. output caching, which only the tenant-independent public documents name;
@@ -106,7 +106,11 @@ Installs the pipeline in this order and nothing else:
 15. the tenant middleware, which binds a tenant request's tenant and principal and hands the
     request's aborted token (linked to its timeout) to the scope's `DataCancellation`, so a client
     that goes away, or a request that outlives its timeout, cancels its reads, validations and retry
-    waits.
+    waits. The access guard behind it verifies the caller's membership first, then reads the tenant's
+    state, then takes the tenant's own permits, which the middleware gives back when the request
+    ends. A caller who is no active member is answered the `404 tenant-not-found` of a missing
+    tenant whatever the tenant's state or load, by the same status, headers and body, and never
+    spends or holds one of its permits.
 
 Every answer of a `Web`, `Api` or MCP endpoint that states no caching of its own carries
 `Cache-Control: no-store`, refusals included. A distribution's own middleware goes between
@@ -277,16 +281,17 @@ outside a tag's set counts as `other`, so no client string becomes a tag. The al
 
 ### Limits
 
-Every limit is per instance, in memory: no partition is shared across instances. The rate limiter's
-one global limiter runs, per endpoint, the chain of the policies its metadata names
-(`IRatePolicyMetadata`, which `RequireRatePolicy(policy)` and `[RatePolicy(policy)]` on an action's
-method add): the route's own policy first, then `tellma-user`, then `tellma-tenant`, so a request
-queued on its route policy holds no tenant permit, and a later refusal releases the permits taken
-before it. `tellma-blobs`, `tellma-telemetry`, `tellma-anonymous`, `tellma-login` and `tellma-mcp` stand alone:
-an endpoint under one runs under neither `tellma-user` nor `tellma-tenant`. Wherever `tellma-user`
-runs, an implied `tellma-user-across-tenants` runs just ahead of it, which no endpoint names: both
-per-tenant policies are keyed by the route's tenant id before membership is known, so the cap keeps
-one account that walks tenant ids to a bounded rate and a bounded number of partitions.
+Every limit is per instance, in memory: no partition is shared across instances. An endpoint's
+metadata names its policies (`IRatePolicyMetadata`, which `RequireRatePolicy(policy)` and
+`[RatePolicy(policy)]` on an action's method add), and they run in two stages. The framework's rate
+limiter runs the ones that need no tenant before one is resolved: the client address's, the
+telemetry's, and on every tenant endpoint an implied `tellma-user-across-tenants`, which no endpoint
+names and which holds an account that walks tenant ids to a bounded rate. The access guard runs the
+others once the caller is known to be a member of a tenant whose state serves the request
+(`TenantPermits`): the route's own policy first, then `tellma-user`, then `tellma-tenant`, so a
+request queued on its route policy holds no tenant permit, and a later refusal releases the permits
+taken before it. The hub's requests take the first stage alone. `tellma-blobs`, `tellma-telemetry`, `tellma-anonymous`, `tellma-login` and `tellma-mcp` stand alone:
+an endpoint under one runs under neither `tellma-user` nor `tellma-tenant`.
 
 | Policy | Partition | Limit (`Tellma:Api`, `Tellma:Mcp`) |
 |---|---|---|
@@ -309,8 +314,8 @@ request takes the interactive lane. Queues serve the oldest waiter first. A refu
 `429 rate-limited` with `Retry-After` (the window's own wait, or a second for a concurrency limit),
 counts on `tellma.api.requests.rejected{reason = rate_limited}` (with `lane` on the report policy)
 and logs `ApiRequestRejected` with reason `rate_limited`, the policy and lane in its scope
-(`RatePolicy`, `RateLane`). It is decided before the tenant is resolved, so it reads the same
-for a tenant that does not exist and one the caller may not open.
+(`RatePolicy`, `RateLane`). A refusal before the tenant reads the same for every tenant id, and a
+refusal inside it reaches the tenant's members alone.
 
 The timeout policies are `tellma-web` (`RequestTimeout` 30 s), `tellma-long` (`LongRequestTimeout`
 5 min, on every long action) and `tellma-mcp` (`Tellma:Mcp:ToolTimeout` 60 s). A request past its
@@ -320,7 +325,8 @@ had sent a persist, whose write runs to its end and may have committed (`persist
 writer had begun (`body`). A write's answer is never a 504, a 500 or a body cut short: its client
 sees the connection fail and the outcome as unknown. The request's data access is cancelled with
 it. A request body member no property of its type declares is skipped and counted on
-`tellma.api.unknown_members{type}`.
+`tellma.api.unknown_members{type}`. A wait in a permit's queue stops the timeout, which starts again,
+whole, when the wait ends (`RequestClock`), so a request that waited its turn still has its time.
 
 ### Problems
 

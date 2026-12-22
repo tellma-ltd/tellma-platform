@@ -68,6 +68,22 @@ namespace Tellma.Core.Abstractions.Access
         [Range(1, int.MaxValue)]
         public int MaxPreferenceValueBytes { get; set; } = 32768;
 
+        /// <summary>
+        ///     How long verifying that a caller is a member of a tenant may take, its wait for one of
+        ///     the <see cref="ConcurrentMembershipChecksPerTenant" /> included; ten seconds by default.
+        ///     A caller whose membership cannot be verified in time is refused. Keep it below the web
+        ///     request timeout, so the refusal is still the answer.
+        /// </summary>
+        public TimeSpan MembershipCheckTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+        /// <summary>
+        ///     The most round trips that only verify a caller's membership run together against one
+        ///     tenant's database on this instance; 16 by default. They run before the tenant's own
+        ///     limits, so this bound keeps callers who may be nobody there from taking its connections.
+        /// </summary>
+        [Range(1, int.MaxValue)]
+        public int ConcurrentMembershipChecksPerTenant { get; set; } = 16;
+
         /// <summary>How long a security write waits for the lock that serialises security writes; five seconds by default.</summary>
         public TimeSpan SecurityLockTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
@@ -83,6 +99,7 @@ namespace Tellma.Core.Abstractions.Access
             {
                 (nameof(PermissionsMaxAge), PermissionsMaxAge),
                 (nameof(FastDenyWindow), FastDenyWindow),
+                (nameof(MembershipCheckTimeout), MembershipCheckTimeout),
                 (nameof(SecurityLockTimeout), SecurityLockTimeout),
             })
             {

@@ -195,5 +195,35 @@ namespace Tellma.Core.Tenancy
             Level = LogLevel.Warning,
             Message = "{Records} membership hint(s) could not be recorded; the next reconciliation repairs them.")]
         public static partial void MembershipWriteFailed(ILogger logger, int records, Exception exception);
+
+        /// <summary>A caller nothing says is a member was refused as one, because their membership could not be verified.</summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="exception">Why it could not be verified.</param>
+        [LoggerMessage(
+            EventName = "MembershipUnverified",
+            Level = LogLevel.Warning,
+            Message = "A caller's membership of tenant {TenantId} could not be verified; the request was answered as if the tenant did not exist.")]
+        public static partial void MembershipUnverified(ILogger logger, int tenantId, Exception exception);
+
+        /// <summary>A connected caller was told that the tenant's schema is behind although their membership could not be read again.</summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="exception">Why it could not be read.</param>
+        [LoggerMessage(
+            EventName = "SchemaRefusalUnverified",
+            Level = LogLevel.Warning,
+            Message = "A caller's membership of tenant {TenantId} could not be read again before they were told that its schema is behind; their connection vouched for it.")]
+        public static partial void SchemaRefusalUnverified(ILogger logger, int tenantId, Exception exception);
+
+        /// <summary>The caller's tenant list could not be read while their membership was being verified.</summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="tenantId">The tenant whose membership was in question.</param>
+        /// <param name="exception">The failure.</param>
+        [LoggerMessage(
+            EventName = "MembershipHintsUnreadable",
+            Level = LogLevel.Warning,
+            Message = "The caller's tenant list could not be read while their membership of tenant {TenantId} was being verified.")]
+        public static partial void MembershipHintsUnreadable(ILogger logger, int tenantId, Exception exception);
     }
 }

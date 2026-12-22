@@ -502,7 +502,8 @@ into an `AsyncLocal`, a static or a singleton; a singleton that needs a tenant o
 | Piece | What it does |
 |---|---|
 | `IRequestContextHolder` / `IRequestContextAccessor` | One scoped instance behind both. Every service reads `Current`; until a writer binds one it is the tenantless context (English, Gregorian, UTC), stamped by the host's clock on the first read. A writer binds the tenant and the principal in one write. Once bound to a tenant, a scope refuses any other tenant, any other principal (kind or subject) and, once the connection bound one, any other user. |
-| `ITenantAccessGuard` | The request-side writer, called once by each tenant front door after the tenant and the principal are bound. In order: the tenant's state verdict (`tenant-suspended`; `tenant-frozen` for a mutation; `tenant-read-only` for a mutation the endpoint does not allow when read-only), every `IRequestContextInitializer` in `Order` (the user connection, which answers `tenant-not-found` for a non-member, then the locale negotiation), and the endpoint's assurance bar (`IndividualRequiredException` for a service account, `StepUpRequiredException` for a session below it). It opens no tenant database itself. When it returns, `UserId` is bound; an anonymous principal answers `tenant-not-found` before the state is looked at, and a composition whose initializers bind no user lets nobody through. |
+| `ITenantAccessGuard` | The request-side writer, called once by each tenant front door after the tenant and the principal are bound. In order: every `IRequestContextInitializer` in `Order` (the user connection, which answers `tenant-not-found` for a non-member, then the locale negotiation), the tenant's state verdict (`tenant-suspended`; `tenant-frozen` for a mutation; `tenant-read-only` for a mutation the endpoint does not allow when read-only), the permits the front door takes (its limits partitioned by tenant), and the endpoint's assurance bar (`IndividualRequiredException` for a service account, `StepUpRequiredException` for a session below it). So a caller who is no member gets the answer a missing tenant gives, whatever its state or load, and takes none of its permits. When it returns, `UserId` is bound; an anonymous principal answers `tenant-not-found`, and a composition whose initializers bind no user lets nobody through. |
+| `IMembershipVerifier` | What the guard asks before a refusal that would tell a stranger something. A connection the cache served is verified in one prologue-only round trip that stamps and flips nothing (a served request needs none: its first batch verifies it); after a refused permit or a missed bar, a verification within `FastDenyWindow` suffices. `tenant-schema-behind`, which refuses every batch, is told to a caller the users' table names as active, read on its own. Any other failure to verify is told only to a caller who already knows the tenant (a cached connection, or an active hint in their own tenant list); anyone else gets `tenant-not-found` and the log event `MembershipUnverified`. |
 | `ITenantScopeFactory` | The background-side writer. It looks the tenant up afresh, serves only `Active` and `ReadOnly` (also `Provisioning` and `Frozen` for a `System` snapshot passing `allowNonActive`; any other kind with the flag is refused before a scope exists), binds the snapshot's principal, client and trace parent, runs the initializers with empty inputs, and disposes the scope if any of that fails. A refused state throws `TenantUnavailableException` carrying the state, and a tenant the catalog no longer holds throws it with `tenant-not-found` and no state; `TenantNotFoundException` means one thing only, a run-as user who is not an active member. It starts no activity and opens no logger scope: both are the caller's. |
 | `TenantSandboxContext` | The `ISandboxContext` of a tenant host, scoped: the bound tenant's category, and `InvalidOperationException` when no tenant is bound. Registered by `AddTellma` over whatever a host registered before it. |
 | Instruments | `tellma.tenancy.resolutions` by `outcome` (the guard counts `served`, `read_only`, `frozen`, `suspended`, `not_member` and a `catalog_unavailable` raised under an initializer; the tenant middleware counts the rest) and `tellma.tenancy.scopes` by `kind` (the factory counts `background`). |
@@ -2508,6 +2509,8 @@ the locale negotiation at 200) connects the scope through `IUserConnector`: by s
 user, and as the system for a system scope. The connected user (`ConnectedUser`: id, kind, state,
 profile, permission set, the tenant's tags) comes from the process's connect cache when present, and
 otherwise from one prologue-only round trip that the concurrent first requests of one subject share.
+That round trip only verifies the membership: it stamps nothing and flips nothing, whatever the
+tenant's state, since the request may still be refused.
 Every guarded batch then carries the connect prologue as its first statement, one fixed text per
 variant (by subject, by id, the system), bound with the same parameters every time: it resolves the
 user, stamps the activity at most once per `ActivityStampInterval` (never under a `Frozen` tenant or
@@ -2613,6 +2616,12 @@ lowest id first, for a tenant's administrative notices; it checks no permission 
 `AccessOptions` binds from `Tellma:Access` and is judged by `core.options`: every count positive,
 `MaxFilterLength` within the 2048-character filter column, every span positive, `FastDenyWindow`
 within `PermissionsMaxAge`, and `ActivityStampInterval` at least 60 seconds.
+
+The round trips that only verify a membership (a cold connect, and the guard's own) run before any of
+the tenant's limits, for callers who may be nobody there, so `MembershipCheckGate` bounds them apart:
+`ConcurrentMembershipChecksPerTenant` (16) at once per tenant and instance, each within
+`MembershipCheckTimeout` (10 seconds) with its wait. They write nothing: the activity stamp and the
+`Invited` to `Joined` flip ride the first business batch.
 
 ## The access write side
 

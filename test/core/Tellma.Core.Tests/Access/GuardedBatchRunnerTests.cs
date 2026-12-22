@@ -26,6 +26,7 @@ using Tellma.Core.Queryex;
 using Tellma.Core.Tenancy;
 using Tellma.Core.Tests.Crud.Scripted;
 using Tellma.Core.Tests.Infrastructure;
+using Tellma.Core.Tests.Tenancy;
 
 namespace Tellma.Core.Tests.Access
 {
@@ -60,6 +61,9 @@ namespace Tellma.Core.Tests.Access
 
         /// <summary>The fake connection.</summary>
         private readonly FakeConnection _connection = new();
+
+        /// <summary>What reading the users' table finds.</summary>
+        private readonly MembershipScript _membership = new();
 
         /// <summary>The scope's context.</summary>
         private readonly Holder _holder = new();
@@ -362,6 +366,34 @@ namespace Tellma.Core.Tests.Access
             Assert.Equal(1, Thrashes());
         }
 
+        // --- A schema behind the application ---
+
+        [Theory]
+        [InlineData(true, false, true)]
+        [InlineData(false, false, false)]
+        // The table cannot be read: the connection still vouches for the caller.
+        [InlineData(false, true, true)]
+        public async Task A_schema_behind_the_application_is_told_to_an_active_member_alone(bool active, bool unreadable, bool told)
+        {
+            TenantUnavailableException behind = new(1, null, TenantProblemCodes.SchemaBehind, TimeSpan.FromSeconds(30));
+            _steps.Enqueue(_ => throw behind);
+            _holder.Set(_holder.Current with { Subject = "sub-1" });
+            _membership.Active = active;
+            _membership.ActiveFailure = unreadable ? new TimeoutException("Unreadable.") : null;
+
+            Exception refused = await Assert.ThrowsAnyAsync<Exception>(() => RunAsync(BatchPurpose.Read));
+
+            Assert.Equal(["active"], _membership.Calls);
+            if (told)
+            {
+                Assert.Same(behind, refused);
+            }
+            else
+            {
+                _ = Assert.IsType<TenantNotFoundException>(refused);
+            }
+        }
+
         // --- Helpers ---
 
         /// <summary>The connected user the fake connection starts with.</summary>
@@ -462,7 +494,8 @@ namespace Tellma.Core.Tests.Access
                 [_locale, _early],
                 new AccessMetrics(meters),
                 _loggers,
-                new VersionTagMetrics(meters, NullLogger<VersionTagMetrics>.Instance));
+                new VersionTagMetrics(meters, NullLogger<VersionTagMetrics>.Instance),
+                membership: new ScriptedMembership(_membership));
         }
 
         /// <summary>

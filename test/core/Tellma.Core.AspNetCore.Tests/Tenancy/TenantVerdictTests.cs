@@ -5,7 +5,9 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using System.Globalization;
 using System.Net;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.AspNetCore.Tests.Infrastructure;
 using Tellma.Core.Tests.Infrastructure;
@@ -102,7 +104,7 @@ namespace Tellma.Core.AspNetCore.Tests.Tenancy
         [InlineData("Retired", "member", 404, TenantProblemCodes.NotFound)]
         [InlineData("Unknown", "member", 404, TenantProblemCodes.NotFound)]
         [InlineData("Active", "anonymous", 401, "unauthenticated")]
-        [InlineData("Suspended", "stranger", 403, TenantProblemCodes.Suspended)]
+        [InlineData("Suspended", "stranger", 404, TenantProblemCodes.NotFound)]
         [InlineData("ReadOnly", "stranger", 404, TenantProblemCodes.NotFound)]
         [InlineData("Frozen", "stranger", 404, TenantProblemCodes.NotFound)]
         public async Task The_hub_front_door_answers_as_the_web_surface_does_for_a_read(string state, string caller, int status, string? code)
@@ -195,6 +197,71 @@ namespace Tellma.Core.AspNetCore.Tests.Tenancy
             {
                 Assert.Equal(code, (await Problem.ReadAsync(response)).Code);
             }
+        }
+
+        [Theory]
+        [InlineData("GET", "/{0}/api/web/probe")]
+        [InlineData("POST", "/{0}/api/web/probe")]
+        [InlineData("GET", "/{0}/blobs/probe/attachments/7")]
+        [InlineData("GET", "/{0}/api/v1/probe")]
+        [InlineData("POST", "/{0}/api/v1/probe")]
+        [InlineData("POST", "/{0}/hub/negotiate")]
+        public async Task A_stranger_and_a_member_since_deactivated_read_the_same_answer_from_every_tenant_as_from_a_missing_one(string method, string path)
+        {
+            // The deactivated member's connection still comes from the cache, as it does until the
+            // process hears of the change.
+            await using TellmaTestHost host = await StartAsync();
+            const string Gone = "sub-gone";
+            foreach (int id in Tenants.Values)
+            {
+                host.Users.Deactivated[(id, Gone)] = true;
+            }
+
+            string missing = await AnswerAsync(TellmaTestHost.Stranger, Tenants["Unknown"]);
+            Assert.StartsWith("404", missing, StringComparison.Ordinal);
+            foreach (int id in Tenants.Values)
+            {
+                Assert.Equal(missing, await AnswerAsync(TellmaTestHost.Stranger, id));
+            }
+
+            // --- A state that refuses the request verifies the cached connection before it answers ---
+            foreach (string state in method == "POST" && !path.Contains("hub", StringComparison.Ordinal) ? ["ReadOnly", "Frozen", "Suspended"] : new[] { "Suspended" })
+            {
+                Assert.Equal(missing, await AnswerAsync(Gone, Tenants[state]));
+            }
+
+            // The status, the headers and the body, but for the trace.
+            async Task<string> AnswerAsync(string subject, int tenantId)
+            {
+                string address = string.Format(CultureInfo.InvariantCulture, path, tenantId);
+                HttpMethod verb = new(method);
+                using HttpRequestMessage request = path.Contains("/api/v1/", StringComparison.Ordinal)
+                    ? TellmaTestHost.BearerRequest(verb, address, TellmaTestHost.UserToken(subject))
+                    : TellmaTestHost.SpaRequest(verb, address, host.Cookie(subject), verb == HttpMethod.Post ? "{}" : null);
+                using HttpResponseMessage response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+                IEnumerable<string> headers = response.Headers.Concat(response.Content.Headers)
+                    .Where(static header => header.Key is not (TellmaHeaders.TraceId or "Content-Length"))
+                    .Select(static header => $"{header.Key}: {string.Join(',', header.Value)}")
+                    .Order(StringComparer.Ordinal);
+                IEnumerable<string> members = (await Problem.ReadAsync(response)).Document.EnumerateObject()
+                    .Where(static member => member.Name != "instance")
+                    .Select(static member => member.ToString());
+                return string.Join(Environment.NewLine, [((int)response.StatusCode).ToString(CultureInfo.InvariantCulture), .. headers, .. members]);
+            }
+        }
+
+        [Fact]
+        public async Task A_served_request_asks_for_no_verification_of_its_own()
+        {
+            await using TellmaTestHost host = await StartAsync();
+
+            using HttpResponseMessage served = await host.Client.SendAsync(TellmaTestHost.SpaRequest(HttpMethod.Get, "/1/api/web/probe", host.Cookie()), TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, served.StatusCode);
+            Assert.Equal(0, host.Users.Confirmations);
+
+            using HttpResponseMessage refused = await host.Client.SendAsync(TellmaTestHost.SpaRequest(HttpMethod.Get, "/4/api/web/probe", host.Cookie()), TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+            Assert.Equal(1, host.Users.Confirmations);
         }
 
         [Fact]
@@ -290,13 +357,14 @@ namespace Tellma.Core.AspNetCore.Tests.Tenancy
         /// <returns>The status and problem code; no code for a served request.</returns>
         private static (int Status, string? Code) Expected(string state, string operation, string caller)
         {
-            // Absent, retired and provisioning tenants answer alike, member or not.
-            if (state is "Unknown" or "Retired" or "Provisioning")
+            // Absent, retired and provisioning tenants answer alike, member or not; and every
+            // tenant answers so to a stranger, whatever its state.
+            if (state is "Unknown" or "Retired" or "Provisioning" || caller == "stranger")
             {
                 return (404, TenantProblemCodes.NotFound);
             }
 
-            // The state verdict comes before the membership check.
+            // Only a member learns the state.
             (int Status, string? Code)? refused = (state, operation) switch
             {
                 ("Suspended", _) => (403, TenantProblemCodes.Suspended),
@@ -304,7 +372,7 @@ namespace Tellma.Core.AspNetCore.Tests.Tenancy
                 ("Frozen", "write" or "tolerant") => (403, TenantProblemCodes.Frozen),
                 _ => null,
             };
-            return refused ?? (caller == "stranger" ? (404, TenantProblemCodes.NotFound) : (200, null));
+            return refused ?? (200, null);
         }
 
         /// <summary>One host for the read-only rows of the matrix, which change nothing.</summary>

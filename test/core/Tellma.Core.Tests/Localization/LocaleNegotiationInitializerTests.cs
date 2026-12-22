@@ -150,7 +150,7 @@ namespace Tellma.Core.Tests.Localization
             await using AsyncServiceScope scope = harness.BindRequest(TenantContextHarness.Tenant());
             CultureInfo ambient = CultureInfo.CurrentCulture;
 
-            await scope.ServiceProvider.GetRequiredService<ITenantAccessGuard>().EnsureAccessAsync(new TenantAccessRequirement(false, null), RequestContextInputs.Empty, Token);
+            await scope.ServiceProvider.GetRequiredService<ITenantAccessGuard>().EnsureAccessAsync(new TenantAccessRequirement(false, null), RequestContextInputs.Empty, null, Token);
 
             RequestContext completed = Current(scope);
             Assert.Equal(InitializerRegistrations.UserId, completed.UserId);

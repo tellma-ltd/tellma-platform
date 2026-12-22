@@ -10,6 +10,7 @@ using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Composition;
 using Tellma.Core.Localization;
 using Tellma.Core.Provisioning;
+using Tellma.Core.Tenancy;
 
 namespace Tellma.Core.Access
 {
@@ -50,12 +51,14 @@ namespace Tellma.Core.Access
             services.TryAddSingleton<ConnectCache>();
             services.TryAddSingleton<PermissionsCache>();
             services.TryAddSingleton<ProfileCache>();
+            services.TryAddSingleton<MembershipCheckGate>();
             services.TryAddSingleton<ConnectorServices>();
 
             // --- The scope's connector, under its contract and the runner's seam, and the runner (§7.1) ---
             services.TryAddScoped<UserConnector>();
             services.TryAddScoped<IUserConnector>(static provider => provider.GetRequiredService<UserConnector>());
             services.TryAddScoped<IScopeConnection>(static provider => provider.GetRequiredService<UserConnector>());
+            services.TryAddScoped<IMembershipVerifier, MembershipVerifier>();
             services.TryAddScoped<RecomposeLog>();
             services.TryAddScoped<IGuardedBatchRunner, GuardedBatchRunner>();
 

@@ -10,6 +10,7 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.AspNetCore.Limits;
 using Tellma.Core.AspNetCore.Problems;
 using Tellma.Core.AspNetCore.Tenancy;
 using Tellma.Core.Tenancy;
@@ -63,6 +64,7 @@ namespace Tellma.Core.AspNetCore.Realtime
             await guard.EnsureAccessAsync(
                 new TenantAccessRequirement(IsMutation: false, Assurance: null),
                 RequestInputs.Of(context),
+                token => TenantPermits.TakeAsync(context, token),
                 context.RequestAborted).ConfigureAwait(false);
             accessor.Current.ApplyCultures();
 

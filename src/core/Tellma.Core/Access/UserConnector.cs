@@ -59,6 +59,9 @@ namespace Tellma.Core.Access
         /// <summary>How the scope connected; none until it did.</summary>
         private ConnectionMode _mode;
 
+        /// <summary>Whether a round trip, rather than the connect cache alone, says the scope's caller is an active member.</summary>
+        private bool _verified;
+
         /// <summary>How a scope connected, which selects the premises of its batches.</summary>
         private enum ConnectionMode
         {
@@ -119,11 +122,17 @@ namespace Tellma.Core.Access
                 return cached;
             }
 
-            // --- Otherwise one prologue-only round trip, shared by the subject's concurrent first requests ---
+            // --- Otherwise one prologue-only round trip, shared by the subject's concurrent first requests.
+            // It only verifies the membership: the request may still be refused, so the activity stamp and
+            // the join flip are left to its first business batch (spec 0014 §7.8). It runs before the
+            // tenant's own limits, so the gate bounds it ---
             ConnectedUser user = await services.Connections.ConnectOnceAsync(
                 tenant.Id,
                 subject,
-                token => RoundTripAsync(ConnectPremises.Cold(subject, ExpectedSettingsTag(context), StampAllowed(context, null), FlipAllowed(context)), token),
+                token => services.Gate.RunAsync(
+                    tenant.Id,
+                    bounded => RoundTripAsync(ConnectPremises.Cold(subject, ExpectedSettingsTag(context), stampActivity: false, allowStateFlip: false), bounded),
+                    token),
                 cancellationToken).ConfigureAwait(false);
 
             // A flight another scope started may resolve the subject to another user than this scope's.
@@ -132,8 +141,36 @@ namespace Tellma.Core.Access
                 throw Refused(tenant.Id, boundUser, AccessTelemetryNames.ResultUnknownSubject);
             }
 
+            // A flight joined midway is as good as this scope's own: it read the user during this request.
             Connected(ConnectionMode.Subject, user);
+            _verified = true;
             return user;
+        }
+
+        // Spec 0011 §4.3 step 2: a refused request sends no business batch, whose prologue would have
+        // verified the cached connection.
+        /// <summary>
+        ///     Verifies a connection by subject that came from the cache in one prologue-only round
+        ///     trip, which stamps nothing and flips nothing. It does nothing when a round trip of the
+        ///     scope already verified the caller, or the scope is not a request's.
+        /// </summary>
+        /// <param name="acceptRecent">Whether a validation of the caller's set within the fast-deny window suffices.</param>
+        /// <param name="cancellationToken">Cancels the round trip.</param>
+        /// <returns>A task that completes when the membership stands.</returns>
+        /// <exception cref="TenantNotFoundException">The caller is no longer an active user of the tenant.</exception>
+        public async Task ConfirmAsync(bool acceptRecent, CancellationToken cancellationToken)
+        {
+            if (_verified || _mode != ConnectionMode.Subject || Current is not ConnectedUser user
+                || (acceptRecent && services.Time.GetUtcNow() - user.Access.ValidatedAt <= Options.FastDenyWindow))
+            {
+                return;
+            }
+
+            // --- The scope's warm premises, less everything that writes or reloads for its own sake ---
+            var premises = (ConnectPremises.ForSubject)PremisesFor(user);
+            premises = premises with { StampActivity = false, AllowStateFlip = false, ReloadPermissions = false };
+            _ = await services.Gate.RunAsync(
+                accessor.Current.RequireTenant().Id, token => RoundTripAsync(premises, token), cancellationToken).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
@@ -487,13 +524,13 @@ namespace Tellma.Core.Access
         ///     stamp this instance made.
         /// </summary>
         /// <param name="context">The scope's context.</param>
-        /// <param name="user">The connected user, when one is cached.</param>
+        /// <param name="user">The connected user.</param>
         /// <returns>True when it may.</returns>
-        private bool StampAllowed(RequestContext context, ConnectedUser? user)
+        private bool StampAllowed(RequestContext context, ConnectedUser user)
         {
             return context.Tenant?.State != TenantState.Frozen
                 && !Inputs.SuppressActivityStamp
-                && (user?.LastActivityStampedAt is not DateTimeOffset stamped || services.Time.GetUtcNow() - stamped >= Options.ActivityStampInterval);
+                && (user.LastActivityStampedAt is not DateTimeOffset stamped || services.Time.GetUtcNow() - stamped >= Options.ActivityStampInterval);
         }
 
         /// <summary>Whether a set is older than the maximum age, so the next prologue reloads its rows.</summary>
@@ -717,6 +754,7 @@ namespace Tellma.Core.Access
                 if (_mode is ConnectionMode.None or ConnectionMode.Subject)
                 {
                     Connected(ConnectionMode.Subject, user);
+                    _verified = true;
                 }
             }
             else if (context.UserId == userId && _mode is ConnectionMode.None or ConnectionMode.User)
@@ -821,6 +859,7 @@ namespace Tellma.Core.Access
     /// <param name="SettingsStore">The settings store, whose current entry's tag the premises expect before the context carries settings.</param>
     /// <param name="Snapshots">The process's tenant tag snapshots.</param>
     /// <param name="UserSnapshots">The process's user tag snapshots.</param>
+    /// <param name="Gate">Bounds the round trips that only verify a caller's membership.</param>
     /// <param name="Metrics">The access instruments.</param>
     /// <param name="Time">The clock.</param>
     internal sealed record ConnectorServices(
@@ -832,6 +871,7 @@ namespace Tellma.Core.Access
         TenantSettingsStore SettingsStore,
         IVersionTagSnapshots Snapshots,
         IUserVersionTagSnapshots UserSnapshots,
+        MembershipCheckGate Gate,
         AccessMetrics Metrics,
         TimeProvider Time);
 }

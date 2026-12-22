@@ -18,9 +18,10 @@ namespace Tellma.Core.AspNetCore.Limits
     // Spec 0016 §8.2 and §7.5: every refusal is 429 rate-limited with Retry-After, counted on
     // tellma.api.requests.rejected{reason = rate_limited} with the lane on the report policy, logged
     // as §10.1's ApiRequestRejected(reason) with the policy and lane in its scope, and written by the
-    // problem writer, so its body and headers are those of every other refusal. The
-    // limiter runs before the tenant is resolved, so a refusal reads the same for a tenant that
-    // does not exist and one the caller is not a member of.
+    // problem writer, so its body and headers are those of every other refusal. Ahead of the tenant
+    // the refusal is written here, and reads the same for a tenant that does not exist and one the
+    // caller is not a member of; inside it, a member's refusal is thrown to the problem mapping, or
+    // to the agent tools' own.
 
     /// <summary>Answers a request a rate or concurrency policy refused.</summary>
     internal static class RateRejection
@@ -31,17 +32,39 @@ namespace Tellma.Core.AspNetCore.Limits
         /// <summary>The log scope's member naming the report lane that refused, or <c>none</c>.</summary>
         public const string LaneScopeKey = "RateLane";
 
+        /// <summary>Counts and logs a refusal inside the tenant, and builds the exception that carries it.</summary>
+        /// <param name="context">The refused request.</param>
+        /// <param name="lease">The lease that refused it.</param>
+        /// <returns>The exception to throw.</returns>
+        public static RateLimitedException Refuse(HttpContext context, RateLimitLease lease)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            ArgumentNullException.ThrowIfNull(lease);
+            Record(context, lease);
+            var refusal = lease as RefusedLease;
+            return new RateLimitedException(refusal?.Policy ?? "unknown", refusal?.Lane, RetryAfterOf(lease));
+        }
+
         /// <summary>Writes the refusal: the problem, its <c>Retry-After</c>, the count and the log line.</summary>
         /// <param name="rejected">The refused request and the lease that refused it.</param>
         /// <returns>A task that completes when the refusal is written.</returns>
         public static ValueTask OnRejectedAsync(OnRejectedContext rejected)
         {
             ArgumentNullException.ThrowIfNull(rejected);
-            HttpContext context = rejected.HttpContext;
-            var refusal = rejected.Lease as RefusedLease;
+            Record(rejected.HttpContext, rejected.Lease);
 
             // --- The wait: a window's own, or a moment for a concurrency limit, which names none ---
-            TimeSpan retryAfter = RetryAfterOf(rejected.Lease);
+            return new ValueTask(ProblemWriter.WriteAsync(
+                rejected.HttpContext,
+                ProblemMapper.Named(StatusCodes.Status429TooManyRequests, ProblemMapper.RateLimitedCode) with { RetryAfter = RetryAfterOf(rejected.Lease) }));
+        }
+
+        /// <summary>Counts and logs a refusal, wherever its answer is written.</summary>
+        /// <param name="context">The refused request.</param>
+        /// <param name="lease">The lease that refused it.</param>
+        private static void Record(HttpContext context, RateLimitLease lease)
+        {
+            var refusal = lease as RefusedLease;
 
             // --- Counted by reason and lane; logged as every refusal before the endpoint is, the policy and lane in its scope ---
             IServiceProvider services = context.RequestServices;
@@ -62,10 +85,6 @@ namespace Tellma.Core.AspNetCore.Limits
                         endpoint is RouteEndpoint route ? TellmaEndpointAudit.Describe(route) : endpoint?.DisplayName ?? "(unnamed endpoint)");
                 }
             }
-
-            return new ValueTask(ProblemWriter.WriteAsync(
-                context,
-                ProblemMapper.Named(StatusCodes.Status429TooManyRequests, ProblemMapper.RateLimitedCode) with { RetryAfter = retryAfter }));
         }
 
         /// <summary>The wait a refusal names: its lease's, at least a second, else a second.</summary>

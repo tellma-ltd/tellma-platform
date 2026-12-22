@@ -8,8 +8,10 @@ using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.AspNetCore.Api;
+using Tellma.Core.AspNetCore.Problems;
 using Tellma.Core.AspNetCore.Routing;
 using Tellma.Core.Crud.Actions;
 
@@ -26,13 +28,18 @@ namespace Tellma.Core.AspNetCore.Limits
     //  - a body writer that began may have advanced bytes the framework's clear cannot drop, which a
     //    length-declared 504 would then contradict.
 
+    // It also puts the restartable clock in the framework timer's place, and writes the 504 of a
+    // timer the clock restarted, which the framework's stage knows nothing of.
+
     /// <summary>
     ///     Aborts the connection of a request that ran past its timeout once its answer can no longer
-    ///     be a 504: its response started, a persist was sent, or a body writer began.
+    ///     be a 504: its response started, a persist was sent, or a body writer began. It also keeps
+    ///     the request's clock, which a wait for a permit stops and starts again.
     /// </summary>
     /// <param name="next">The rest of the pipeline.</param>
+    /// <param name="timeouts">The timeout policies.</param>
     /// <param name="loggerFactory">Creates the web API's logger.</param>
-    internal sealed class TimeoutAbortMiddleware(RequestDelegate next, ILoggerFactory loggerFactory)
+    internal sealed class TimeoutAbortMiddleware(RequestDelegate next, IOptions<RequestTimeoutOptions> timeouts, ILoggerFactory loggerFactory)
     {
         /// <summary>The web API's logger.</summary>
         private readonly ILogger _logger = (loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory))).CreateLogger(ApiLog.Category);
@@ -43,6 +50,7 @@ namespace Tellma.Core.AspNetCore.Limits
         public async Task InvokeAsync(HttpContext context)
         {
             ArgumentNullException.ThrowIfNull(context);
+            using RequestClock? clock = Clock(context);
             try
             {
                 await next(context).ConfigureAwait(false);
@@ -53,6 +61,13 @@ namespace Tellma.Core.AspNetCore.Limits
                 Abort(context, reason);
                 return;
             }
+            catch (Exception failure) when (clock is { RestartedTimedOut: true } && CommittedResults.IsCancellation(failure))
+            {
+                // Nothing begun: the 504 the framework's stage would write for its own timer.
+                context.Response.Clear();
+                await ProblemWriter.WriteAsync(context, StatusCodes.Status504GatewayTimeout, ProblemMapper.TimeoutCode).ConfigureAwait(false);
+                return;
+            }
 
             // --- A timed-out request that ended normally: a write's answer, or a body the writer cut short ---
             // A writer that swallows the cancellation ends a started body early, as though it were
@@ -61,6 +76,18 @@ namespace Tellma.Core.AspNetCore.Limits
             {
                 Abort(context, ended);
             }
+        }
+
+        /// <summary>The request's clock, over the framework's timer; none when no timer runs or its length is not the endpoint's to name.</summary>
+        /// <param name="context">The request.</param>
+        /// <returns>The clock, or null.</returns>
+        private RequestClock? Clock(HttpContext context)
+        {
+            return context.Features.Get<IHttpRequestTimeoutFeature>() is IHttpRequestTimeoutFeature running
+                && context.GetEndpoint()?.Metadata.GetMetadata<RequestTimeoutAttribute>() is RequestTimeoutAttribute attribute
+                && (attribute.Timeout ?? (attribute.PolicyName is string name && timeouts.Value.Policies.TryGetValue(name, out RequestTimeoutPolicy? policy) ? policy.Timeout : null)) is TimeSpan timeout
+                    ? new RequestClock(context, running, timeout)
+                    : null;
         }
 
         /// <summary>Why a timed-out request's answer can no longer be a 504, if it cannot.</summary>

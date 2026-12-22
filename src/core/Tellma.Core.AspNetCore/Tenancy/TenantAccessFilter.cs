@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.AspNetCore.Limits;
 using Tellma.Core.AspNetCore.Routing;
 using Tellma.Core.Tenancy;
 
@@ -86,7 +87,7 @@ namespace Tellma.Core.AspNetCore.Tenancy
             // --- The guard of the request's own scope: the filter itself is shared by every request ---
             IServiceProvider services = http.RequestServices;
             await services.GetRequiredService<ITenantAccessGuard>()
-                .EnsureAccessAsync(requirement, RequestInputs.Of(http), http.RequestAborted)
+                .EnsureAccessAsync(requirement, RequestInputs.Of(http), token => TenantPermits.TakeAsync(http, token), http.RequestAborted)
                 .ConfigureAwait(false);
             http.Items[GuardedKey] = true;
         }

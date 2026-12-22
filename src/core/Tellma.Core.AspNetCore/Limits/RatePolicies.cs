@@ -11,13 +11,13 @@ using Tellma.Core.AspNetCore.Routing;
 
 namespace Tellma.Core.AspNetCore.Limits
 {
-    // Spec 0016 §8.2: the policies, their partitions and the one chain an endpoint takes. ASP.NET
-    // Core applies one limiter per endpoint, so every policy an endpoint's metadata names is chained
-    // into one, in a fixed order: the route's own policy first (so a request queued there holds no
-    // tenant permit), then tellma-user, then tellma-tenant. Wherever tellma-user runs, an implied
-    // per-account cap across tenants runs just ahead of it: tellma-user and tellma-tenant are keyed by
-    // the route's tenant id before membership is known, so without it one account walking tenant ids
-    // would get a fresh bucket, and fresh partitions, per id.
+    // Spec 0016 §8.2: the policies, their partitions and the two chains an endpoint takes. The limits
+    // that need no tenant run ahead of it, in the framework's limiter: the client address's, the
+    // telemetry rate, and on every tenant endpoint an implied cap on one account's requests to all
+    // tenants together, which bounds an account that walks tenant ids. The others run inside the
+    // access guard, once the caller is known to be a member of a tenant whose state serves the
+    // request: the route's own policy first (so a request queued there holds no tenant permit), then
+    // tellma-user, then tellma-tenant.
 
     /// <summary>What a policy partitions its callers by.</summary>
     internal enum RatePartitionKind
@@ -35,6 +35,16 @@ namespace Tellma.Core.AspNetCore.Limits
         ClientAddress,
     }
 
+    /// <summary>When a policy's permit is taken.</summary>
+    internal enum RateStage
+    {
+        /// <summary>Ahead of the tenant, for every caller: the policy needs to know no tenant.</summary>
+        BeforeTenant,
+
+        /// <summary>Inside the tenant's access guard, for its members alone.</summary>
+        InTenant,
+    }
+
     /// <summary>One rate or concurrency policy: its name, its place in a chain and its partition.</summary>
     /// <param name="Name">The policy's name, one of <see cref="TellmaRatePolicies" />.</param>
     /// <param name="Order">Its place in a chain, lowest first.</param>
@@ -46,11 +56,16 @@ namespace Tellma.Core.AspNetCore.Limits
         /// <summary>Whether its partition names a tenant, so only a tenant route can take it.</summary>
         public bool NeedsTenant => Partition is RatePartitionKind.TenantSubject or RatePartitionKind.Tenant;
 
+        /// <summary>When its permit is taken. A route policy of a tenant's endpoint waits for the tenant even when its partition names none.</summary>
+        public RateStage Stage => Partition == RatePartitionKind.ClientAddress || Name is TellmaRatePolicies.Telemetry or RatePolicies.UserAcrossTenants
+            ? RateStage.BeforeTenant
+            : RateStage.InTenant;
+
         /// <summary>Whether it is a route's own policy rather than one the tenant groups stamp on every endpoint.</summary>
         public bool IsRoutePolicy => Name is not (TellmaRatePolicies.User or TellmaRatePolicies.Tenant or RatePolicies.UserAcrossTenants);
     }
 
-    /// <summary>The policies one endpoint chains, in order, and whether its report lane follows the priority.</summary>
+    /// <summary>The policies one endpoint chains in one stage, in order, and whether its report lane follows the priority.</summary>
     /// <param name="Policies">The policies, in chain order.</param>
     /// <param name="HonorsPriority">Whether <c>Tellma-Priority</c> chooses the report lane.</param>
     internal sealed record RateChainSpec(IReadOnlyList<RatePolicyDefinition> Policies, bool HonorsPriority)
@@ -67,11 +82,11 @@ namespace Tellma.Core.AspNetCore.Limits
     {
         /// <summary>
         ///     The name of the implied cap on one account's requests to every tenant together, which
-        ///     runs wherever <c>tellma-user</c> does and which no endpoint names.
+        ///     runs on every tenant endpoint and which no endpoint names.
         /// </summary>
         public const string UserAcrossTenants = "tellma-user-across-tenants";
 
-        /// <summary>The implied cap across tenants, ahead of the per-tenant user rate so a refusal there creates no per-tenant partition.</summary>
+        /// <summary>The implied cap across tenants, ahead of the tenant so a refusal there asks nothing of one and creates no per-tenant partition.</summary>
         public static readonly RatePolicyDefinition AcrossTenants = new(UserAcrossTenants, 9, RatePartitionKind.Subject, HasLanes: false, ReplacesUserAndTenant: false);
 
         /// <summary>Every policy, by name.</summary>
@@ -97,22 +112,18 @@ namespace Tellma.Core.AspNetCore.Limits
         public static IEnumerable<RatePolicyDefinition> Running => All.Values.Append(AcrossTenants);
 
         /// <summary>
-        ///     The chain an endpoint's metadata selects: each policy it names once, the per-user and
-        ///     per-tenant ones dropped under a route policy that replaces them, the cap across tenants
-        ///     added wherever the per-user one stays, in chain order.
+        ///     The chain an endpoint's metadata selects in one stage: each policy it names once, the
+        ///     per-user and per-tenant ones dropped under a route policy that replaces them, the cap
+        ///     across tenants added on every tenant endpoint, in chain order.
         /// </summary>
         /// <param name="metadata">The endpoint's metadata.</param>
-        /// <returns>The chain; <see cref="RateChainSpec.None" /> when the endpoint names no policy.</returns>
+        /// <param name="stage">The stage.</param>
+        /// <returns>The chain; <see cref="RateChainSpec.None" /> when no policy of the stage applies.</returns>
         /// <exception cref="InvalidOperationException">The metadata names a policy that does not exist, which the startup audit refuses.</exception>
-        public static RateChainSpec Resolve(EndpointMetadataCollection metadata)
+        public static RateChainSpec Resolve(EndpointMetadataCollection metadata, RateStage stage)
         {
             ArgumentNullException.ThrowIfNull(metadata);
             IReadOnlyList<IRatePolicyMetadata> named = metadata.GetOrderedMetadata<IRatePolicyMetadata>();
-            if (named.Count == 0)
-            {
-                return RateChainSpec.None;
-            }
-
             // --- Each named policy once; a priority is honored where any metadata of the report policy honors it ---
             Dictionary<string, RatePolicyDefinition> policies = new(StringComparer.Ordinal);
             bool honorsPriority = false;
@@ -131,13 +142,14 @@ namespace Tellma.Core.AspNetCore.Limits
                 _ = policies.Remove(TellmaRatePolicies.Tenant);
             }
 
-            // --- The per-tenant user rate brings the account's cap across tenants with it ---
-            if (policies.ContainsKey(TellmaRatePolicies.User))
+            // --- Every endpoint of a tenant brings the account's cap across tenants, whatever it names ---
+            if (metadata.GetMetadata<TenantEndpointMetadata>() is not null)
             {
                 policies[UserAcrossTenants] = AcrossTenants;
             }
 
-            return new RateChainSpec([.. policies.Values.OrderBy(static policy => policy.Order)], honorsPriority);
+            RatePolicyDefinition[] staged = [.. policies.Values.Where(policy => policy.Stage == stage).OrderBy(static policy => policy.Order)];
+            return staged.Length == 0 ? RateChainSpec.None : new RateChainSpec(staged, honorsPriority && staged.Any(static policy => policy.HasLanes));
         }
 
         /// <summary>

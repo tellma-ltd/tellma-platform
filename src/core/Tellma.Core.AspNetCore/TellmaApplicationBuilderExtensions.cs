@@ -144,9 +144,10 @@ namespace Tellma.Core.AspNetCore
             _ = app.UseAuthentication();
             _ = app.UseAuthorization();
 
-            // --- 10-12. The rate limiter, request timeouts and output caching ---
+            // --- 10-12. The limits that need no tenant, request timeouts and output caching ---
             // After authentication, so a partition is the principal's; before the tenant, so a
             // refusal reads the same for a tenant that does not exist and one the caller may not open.
+            // The limits partitioned by tenant are taken in the access guard, for members alone.
             LimitsComposition.UseLimits(app);
 
             // --- 13. CSRF, ahead of every tenant and every endpoint filter ---

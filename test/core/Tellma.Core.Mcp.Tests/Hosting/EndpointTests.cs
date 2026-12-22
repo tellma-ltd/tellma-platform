@@ -6,6 +6,7 @@
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using System.Net;
+using System.Text.Json;
 using System.Text;
 using Tellma.Testing.WebHost;
 
@@ -19,6 +20,16 @@ namespace Tellma.Core.Mcp.Tests.Hosting
     /// <param name="fixture">The host.</param>
     public sealed class EndpointTests(McpHost fixture) : IClassFixture<McpHost>
     {
+        /// <summary>An initialize request, as the SDK's client posts it.</summary>
+        private const string Initialize = /*lang=json,strict*/
+            """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"tests","version":"1.0"}}}""";
+
+        /// <summary>A request for the tools.</summary>
+        private const string ListTools = /*lang=json,strict*/ """{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""";
+
+        /// <summary>A tool call.</summary>
+        private const string CallDescribe = /*lang=json,strict*/ """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"describe","arguments":{}}}""";
+
         /// <summary>The test's cancellation.</summary>
         private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -86,16 +97,39 @@ namespace Tellma.Core.Mcp.Tests.Hosting
         }
 
         [Fact]
-        public async Task A_stranger_s_valid_token_learns_no_tenant_and_every_call_is_refused()
+        public async Task A_stranger_is_answered_for_every_request_as_by_a_tenant_that_does_not_exist()
         {
-            await using McpClient client = await fixture.ConnectAsync(1, McpHost.Token(McpHost.Resource(1), subject: TellmaTestHost.Stranger));
+            string[] requests = [Initialize, ListTools, CallDescribe];
+            foreach (string body in requests)
+            {
+                (HttpStatusCode Status, string Answer) missing = await AnswerAsync(99, body);
+                Assert.Equal(HttpStatusCode.NotFound, missing.Status);
+
+                // --- An active, a read-only and a suspended tenant alike ---
+                foreach (int tenantId in new[] { 1, McpHost.ReadOnlyTenant, McpHost.SuspendedTenant })
+                {
+                    Assert.Equal(missing, await AnswerAsync(tenantId, body));
+                }
+            }
+
+            // The status and the body, but for the trace.
+            async Task<(HttpStatusCode Status, string Answer)> AnswerAsync(int tenantId, string body)
+            {
+                using HttpResponseMessage response = await PostAsync(tenantId, McpHost.Token(McpHost.Resource(tenantId), subject: TellmaTestHost.Stranger), body);
+                using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Token));
+                return (response.StatusCode, string.Join('\n', document.RootElement.EnumerateObject().Where(static member => member.Name != "instance")));
+            }
+        }
+
+        [Fact]
+        public async Task A_member_of_a_suspended_tenant_is_told_so_by_a_call_and_never_the_tenant_s_name()
+        {
+            await using McpClient client = await fixture.ConnectAsync(McpHost.SuspendedTenant, McpHost.Token(McpHost.Resource(McpHost.SuspendedTenant)));
 
             Assert.Equal("Acme ERP", client.ServerInfo.Title);
-            Assert.DoesNotContain("Tenant 1", client.ServerInstructions, StringComparison.Ordinal);
             CallToolResult refused = await client.CallToolAsync(McpToolNames.Describe, cancellationToken: Token);
             Assert.True(refused.IsError);
-            Assert.Contains("\"status\":404", Text(refused), StringComparison.Ordinal);
-            Assert.DoesNotContain("Tenant 1", Text(refused), StringComparison.Ordinal);
+            Assert.Contains("\"code\":\"tenant-suspended\"", Text(refused), StringComparison.Ordinal);
         }
 
         [Fact]
@@ -149,13 +183,20 @@ namespace Tellma.Core.Mcp.Tests.Hosting
         /// <param name="tenantId">The tenant.</param>
         /// <param name="token">The bearer token.</param>
         /// <returns>The response.</returns>
-        private async Task<HttpResponseMessage> InitializeAsync(int tenantId, string token)
+        private Task<HttpResponseMessage> InitializeAsync(int tenantId, string token)
+        {
+            return PostAsync(tenantId, token, Initialize);
+        }
+
+        /// <summary>Posts a protocol request to a tenant's endpoint.</summary>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="token">The bearer token.</param>
+        /// <param name="body">The request.</param>
+        /// <returns>The response.</returns>
+        private async Task<HttpResponseMessage> PostAsync(int tenantId, string token, string body)
         {
             using HttpRequestMessage request = TellmaTestHost.BearerRequest(HttpMethod.Post, $"/{tenantId}/mcp", token);
-            request.Content = new StringContent(
-                /*lang=json,strict*/ """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"tests","version":"1.0"}}}""",
-                Encoding.UTF8,
-                "application/json");
+            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             request.Headers.Accept.ParseAdd("application/json");
             request.Headers.Accept.ParseAdd("text/event-stream");
             return await fixture.Host.Client.SendAsync(request, Token);

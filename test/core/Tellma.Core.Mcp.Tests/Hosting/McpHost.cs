@@ -29,6 +29,9 @@ namespace Tellma.Core.Mcp.Tests.Hosting
         /// <summary>The catalog's read-only tenant.</summary>
         internal const int ReadOnlyTenant = 2;
 
+        /// <summary>The suspended tenant.</summary>
+        public const int SuspendedTenant = 3;
+
         /// <summary>The member whose door takes longer than the SDK's default discover probe allows.</summary>
         internal const string ColdDoor = "sub-cold-door";
 
@@ -103,6 +106,7 @@ namespace Tellma.Core.Mcp.Tests.Hosting
                 // --- The server with one distribution tool type, and a probe on the public API's surface ---
                 options.MapProbes = false;
                 options.AddTenant(ReadOnlyTenant, "ReadOnly");
+                options.AddTenant(SuspendedTenant, "Suspended");
                 options.ComposeWeb = static tellma =>
                 {
                     _ = tellma.AddMcp(static mcp => mcp.ToolTypes.Add(typeof(FaultyTools)));

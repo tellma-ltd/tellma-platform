@@ -13,14 +13,16 @@ using Tellma.Core.AspNetCore.Hosting;
 
 namespace Tellma.Core.AspNetCore.Limits
 {
-    // Spec 0016 §8.2. The router is the rate-limiting middleware's global limiter: it reads the
-    // policies an endpoint's metadata names and runs that endpoint's one chain. Every partition lives
+    // Spec 0016 §8.2. The router is the rate-limiting middleware's global limiter, which runs an
+    // endpoint's chain ahead of the tenant, and it runs the endpoint's other chain for the access
+    // guard, over the same partitions. Every partition lives
     // in this instance's memory alone, and the partitioned limiters' own timer replenishes windows and
     // disposes partitions that have gone idle, which bounds memory for per-user keys.
 
     /// <summary>
-    ///     The global limiter of the web host: per endpoint, the chain of the rate and concurrency
-    ///     policies its metadata names, each over its own partitions.
+    ///     The limiter of the web host: per endpoint and stage, the chain of the rate and concurrency
+    ///     policies its metadata selects, each over its own partitions. As the framework's global
+    ///     limiter it runs the stage ahead of the tenant alone.
     /// </summary>
     internal sealed class RatePolicyRouter : PartitionedRateLimiter<HttpContext>
     {
@@ -35,7 +37,7 @@ namespace Tellma.Core.AspNetCore.Limits
 
         private readonly Dictionary<string, PartitionedRateLimiter<RatePartition>> _stores = new(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, PartitionedRateLimiter<HttpContext>> _chains = new(StringComparer.Ordinal);
-        private readonly ConditionalWeakTable<Endpoint, PartitionedRateLimiter<HttpContext>?> _endpoints = [];
+        private readonly ConditionalWeakTable<Endpoint, EndpointChains> _endpoints = [];
         private readonly IOptions<ApiOptions> _api;
         private readonly IOptions<McpLimitOptions> _mcp;
 
@@ -64,6 +66,21 @@ namespace Tellma.Core.AspNetCore.Limits
         }
 
         /// <summary>
+        ///     Takes the permits an endpoint owes inside its tenant, in the chain's order. A policy
+        ///     that refuses releases the ones already taken.
+        /// </summary>
+        /// <param name="context">The request, whose caller the access guard found to be a member.</param>
+        /// <param name="cancellationToken">Cancels a wait in a policy's queue.</param>
+        /// <returns>The lease over every permit, or the refusal.</returns>
+        public ValueTask<RateLimitLease> AcquireInTenantAsync(HttpContext context, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            return ChainsOf(context)?.InTenant is PartitionedRateLimiter<HttpContext> chain
+                ? chain.AcquireAsync(context, permitCount: 1, cancellationToken)
+                : ValueTask.FromResult(Leases.Granted);
+        }
+
+        /// <summary>
         ///     Defers to <see cref="AcquireAsyncCore" />: the middleware tries this first and then waits,
         ///     and a window charged here for a request a later policy refused would be charged again by
         ///     the wait.
@@ -74,14 +91,14 @@ namespace Tellma.Core.AspNetCore.Limits
         protected override RateLimitLease AttemptAcquireCore(HttpContext resource, int permitCount)
         {
             ArgumentNullException.ThrowIfNull(resource);
-            return ChainOf(resource) is null ? Leases.Granted : Leases.Deferred;
+            return ChainsOf(resource)?.BeforeTenant is null ? Leases.Granted : Leases.Deferred;
         }
 
         /// <inheritdoc />
         protected override ValueTask<RateLimitLease> AcquireAsyncCore(HttpContext resource, int permitCount, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(resource);
-            return ChainOf(resource) is PartitionedRateLimiter<HttpContext> chain
+            return ChainsOf(resource)?.BeforeTenant is PartitionedRateLimiter<HttpContext> chain
                 ? chain.AcquireAsync(resource, permitCount, cancellationToken)
                 : ValueTask.FromResult(Leases.Granted);
         }
@@ -105,13 +122,15 @@ namespace Tellma.Core.AspNetCore.Limits
             base.Dispose(disposing);
         }
 
-        /// <summary>The chain of a request's endpoint, built once per endpoint; null when the endpoint is not limited.</summary>
+        /// <summary>The chains of a request's endpoint, built once per endpoint; null when no endpoint matched.</summary>
         /// <param name="context">The request, past routing.</param>
-        /// <returns>The chain, or null.</returns>
-        private PartitionedRateLimiter<HttpContext>? ChainOf(HttpContext context)
+        /// <returns>The chains, or null.</returns>
+        private EndpointChains? ChainsOf(HttpContext context)
         {
             return context.GetEndpoint() is Endpoint endpoint
-                ? _endpoints.GetValue(endpoint, endpoint => Build(RatePolicies.Resolve(endpoint.Metadata)))
+                ? _endpoints.GetValue(endpoint, endpoint => new EndpointChains(
+                    Build(RatePolicies.Resolve(endpoint.Metadata, RateStage.BeforeTenant)),
+                    Build(RatePolicies.Resolve(endpoint.Metadata, RateStage.InTenant))))
                 : null;
         }
 
@@ -198,6 +217,11 @@ namespace Tellma.Core.AspNetCore.Limits
                 });
             }
         }
+
+        /// <summary>One endpoint's chains, each null when no policy of its stage applies.</summary>
+        /// <param name="BeforeTenant">The chain ahead of the tenant.</param>
+        /// <param name="InTenant">The chain inside the tenant.</param>
+        private sealed record EndpointChains(PartitionedRateLimiter<HttpContext>? BeforeTenant, PartitionedRateLimiter<HttpContext>? InTenant);
 
         /// <summary>
         ///     One link of a chain: a policy's partitioned limiter keyed by the request's partition,

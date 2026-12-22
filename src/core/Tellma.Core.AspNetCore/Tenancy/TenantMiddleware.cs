@@ -10,6 +10,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.AspNetCore.Authentication;
+using Tellma.Core.AspNetCore.Limits;
 using Tellma.Core.AspNetCore.Realtime;
 using Tellma.Core.AspNetCore.Routing;
 using Tellma.Core.Data;
@@ -21,7 +22,8 @@ namespace Tellma.Core.AspNetCore.Tenancy
     ///     Binds a tenant request's context: resolves the tenant the route names from the registry's
     ///     snapshot, refuses one that is absent, retired or still provisioning, and binds the tenant and
     ///     the authenticated principal in one write, and hands the request's aborted token to the
-    ///     scope's data access. On the hub it is also the access guard's front door. A request to an
+    ///     scope's data access. On the hub it is also the access guard's front door. When the request
+    ///     ends, however it ends, it releases the tenant's permits the guard took. A request to an
     ///     endpoint without tenant metadata proceeds tenantless.
     /// </summary>
     /// <param name="next">The rest of the pipeline.</param>
@@ -106,22 +108,30 @@ namespace Tellma.Core.AspNetCore.Tenancy
 
             using (logger.BeginScope(new TenantLogScope(holder)))
             {
-                // --- The hub's front door: no endpoint filter reaches a hub's connection endpoints ---
-                // The guard, the prologue and the hub claims (spec 0011 §4.3, spec 0021 §6.1).
-                if (hub)
+                try
                 {
-                    try
+                    // --- The hub's front door: no endpoint filter reaches a hub's connection endpoints ---
+                    // The guard, the prologue and the hub claims (spec 0011 §4.3, spec 0021 §6.1).
+                    if (hub)
                     {
-                        await HubFrontDoor.EnterAsync(context, holder, guard).ConfigureAwait(false);
+                        try
+                        {
+                            await HubFrontDoor.EnterAsync(context, holder, guard).ConfigureAwait(false);
+                        }
+                        catch (Exception exception)
+                        {
+                            hubDoor.Refused(exception, context);
+                            throw;
+                        }
                     }
-                    catch (Exception exception)
-                    {
-                        hubDoor.Refused(exception, context);
-                        throw;
-                    }
-                }
 
-                await next(context).ConfigureAwait(false);
+                    await next(context).ConfigureAwait(false);
+                }
+                finally
+                {
+                    // --- The permits the guard took, held until the answer is written or abandoned ---
+                    TenantPermits.Release(context);
+                }
             }
         }
 
