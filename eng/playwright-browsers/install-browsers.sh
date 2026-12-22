@@ -20,13 +20,20 @@ set -euo pipefail
 # before it gives up, so each attempt is cut short and only one retry is made: enough to ride out
 # a blip, and bounded at a little over five minutes when the outage lasts. A mirror that answers
 # slowly is another matter: WebKit's packages are 140 MB, which can take longer than that limit. Once
-# an attempt has shown that packages do arrive, the next one gets the long limit.
+# an attempt has shown packages arriving, the next one may use what is left of the budget. All the
+# attempts, delays and repairs share the budget, which leaves room in a 15-minute step for the
+# browser download and the launch probe.
 readonly deps_attempts=2
 readonly deps_attempt_timeout_seconds=150
-readonly deps_slow_attempt_timeout_seconds=480
 readonly deps_retry_delay_seconds=20
-# Finishing the packages that a stopped attempt left half installed takes seconds.
-readonly deps_repair_timeout_seconds=120
+readonly deps_budget_seconds=660
+# An attempt with less time than this is not worth starting.
+readonly deps_least_attempt_seconds=30
+# Finishing the packages that a stopped attempt left half installed takes seconds. Its dpkg can
+# outlive it for a moment, and holds the lock until it ends.
+readonly deps_repair_timeout_seconds=60
+readonly deps_repair_lock_tries=12
+readonly deps_repair_lock_delay_seconds=5
 # A headless launch and a screenshot of a blank page take a few seconds.
 readonly probe_timeout_seconds=120
 # Where the runner's extra apt sources live, and the suffix that sets one aside: apt reads only
@@ -75,6 +82,24 @@ packages_were_arriving() {
     announced && /^(Get:[0-9]+ https?:|Selecting previously unselected package |Unpacking |Setting up )/ { arriving = 1 }
     END { exit !arriving }
   ' "$1"
+}
+
+# Finishes the packages that a stopped attempt left half installed: apt refuses to do anything until
+# that is done, so without it a retry fails at once. Does nothing when there is nothing to finish.
+# Uses as_root, set in step 2. Nothing here may wait for an answer that nobody can give.
+finish_half_installed_packages() {
+  local as_dpkg=("${as_root[@]}" env DEBIAN_FRONTEND=noninteractive timeout --kill-after=15 "$deps_repair_timeout_seconds")
+  local try status
+  for ((try = 1; try <= deps_repair_lock_tries; try++)); do
+    status=0
+    "${as_dpkg[@]}" dpkg --configure -a </dev/null || status=$?
+    # 0 is done. 2 is dpkg's status for an error of its own, a lock held by the stopped attempt's
+    # dpkg among them, which ends by itself. Anything else is a package that cannot be configured.
+    ((status == 2)) || break
+    sleep "$deps_repair_lock_delay_seconds"
+  done
+  # A package unpacked before one it depends on cannot be configured: apt fetches what is missing.
+  ((status == 0)) || "${as_dpkg[@]}" apt-get -y --fix-broken install </dev/null
 }
 
 # Prints the files in the extra apt sources folder that define a source URI, leaving out any file
@@ -178,8 +203,9 @@ if [[ $(uname -s) == Linux ]]; then
     # it is not root itself), and a `timeout` running as the runner user is not allowed to signal
     # root processes: on expiry it would end the CLI but leave apt running, still holding the apt
     # lock against the retry and installing packages into the middle of the test steps. A root
-    # `timeout` owns the whole tree: the CLI, seeing uid 0, runs apt directly, in the process group
-    # that `timeout` signals and then kills. `sudo -n` never prompts: where sudo needs a password,
+    # `timeout` can end both: the CLI, seeing uid 0, runs apt directly, in the process group that
+    # `timeout` signals and then kills. Only a dpkg that apt has started survives for a moment,
+    # because apt gives it a session of its own; the repair before a retry waits for it. `sudo -n` never prompts: where sudo needs a password,
     # as on a developer's machine, it fails at once instead of hanging on a prompt it cannot show.
     # `env PATH=...` keeps the CLI's runtime (node, pwsh) resolvable past sudo's reset PATH; the
     # rest of the environment stays reset, which is why the CLI is never a package manager (above).
@@ -200,26 +226,30 @@ if [[ $(uname -s) == Linux ]]; then
       # reach and for whether packages were arriving.
       attempts=$deps_attempts
       attempt_timeout=$deps_attempt_timeout_seconds
+      deadline=$((SECONDS + deps_budget_seconds))
       for ((attempt = 1; ; attempt++)); do
-        echo "==> Installing the OS dependencies (attempt $attempt of $attempts)"
+        # --- Before a retry: the repair, then what the budget still allows ---
+        if ((attempt > 1)); then
+          finish_half_installed_packages ||
+            echo "::warning title=Playwright OS dependencies::The packages that attempt $((attempt - 1)) left half installed could not be finished, so the retry may fail for that reason."
+          # Packages were arriving, so the mirrors are slow rather than out. The retry goes on from the
+          # packages already downloaded, which apt keeps.
+          left=$((deadline - SECONDS))
+          if ((left < attempt_timeout)) || packages_were_arriving "$attempt_log"; then
+            attempt_timeout=$left
+          fi
+          if ((attempt_timeout < deps_least_attempt_seconds)); then
+            deps_status=unavailable
+            ((attempt -= 1))
+            break
+          fi
+        fi
+
+        echo "==> Installing the OS dependencies (attempt $attempt of $attempts, for at most ${attempt_timeout}s)"
         attempt_log="$work_dir/install-deps-$attempt.log"
         if "${as_root[@]}" timeout --kill-after=15 "$attempt_timeout" "${cli[@]}" install-deps "${browsers[@]}" 2>&1 | tee "$attempt_log"; then
           deps_status=installed
           break
-        fi
-
-        # A limit that falls while dpkg is unpacking leaves packages half installed, and apt then
-        # refuses to do anything until dpkg has finished them, so every retry would fail at once.
-        # With nothing to finish this does nothing. dpkg must not wait for an answer nobody can give.
-        if ((attempt < attempts)) && ! "${as_root[@]}" env DEBIAN_FRONTEND=noninteractive \
-          timeout --kill-after=15 "$deps_repair_timeout_seconds" dpkg --configure -a </dev/null; then
-          echo "::warning title=Playwright OS dependencies::dpkg could not finish the packages that attempt $attempt left half installed, so the retry may fail for that reason."
-        fi
-
-        # Packages were arriving, so the mirrors are slow rather than out: the next attempt gets the
-        # long limit. It goes on from the packages already downloaded, which apt keeps.
-        if packages_were_arriving "$attempt_log"; then
-          attempt_timeout=$deps_slow_attempt_timeout_seconds
         fi
 
         # `install-deps` runs `apt-get update` first, and one unreachable source fails the whole
@@ -266,7 +296,7 @@ if [[ $(uname -s) == Linux ]]; then
           deps_status=unavailable
           break
         fi
-        echo "Attempt $attempt failed; retrying in ${deps_retry_delay_seconds}s, for at most ${attempt_timeout}s."
+        echo "Attempt $attempt failed; retrying in ${deps_retry_delay_seconds}s."
         sleep "$deps_retry_delay_seconds"
       done
 
