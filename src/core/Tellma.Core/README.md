@@ -1706,7 +1706,11 @@ pipeline drives them:
   its owner's read for a child without a query surface and the step-up of a sensitive read);
   `Ancestors` reads a tree's ancestor ids. `ByValues` (internal) groups the rows
   holding each of a property's values, unique or not, as the collation meets them: the save's
-  uniqueness check reads through it. `Sql` is read-only: a statement declaring a write is refused when it is requested. A round
+  uniqueness check reads through it. `Sql` is read-only: a statement declaring a write is refused when it is requested. Its
+  lists of table-type rows are copied when it is requested (`CapturedRows`): the round sends the copy, and the request is
+  known by the rows in order, so the list a re-run builds anew is answered and one changed since is not. A validator whose
+  load differs between two runs is refused as stale, so rules load by stable inputs: the request's instant
+  (`context.Context.Now`), never the clock's. A round
   (`BeginRound`, `DispatchAsync`) appends every pending request to one batch and completes the refs
   once it executes; a round with nothing pending sends nothing.
 - **Scheduler.** `ValidationScheduler` runs the validators as tasks and dispatches one round each

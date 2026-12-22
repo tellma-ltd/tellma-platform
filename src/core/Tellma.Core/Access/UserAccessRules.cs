@@ -95,7 +95,9 @@ namespace Tellma.Core.Access
                     .Select(index => context.Entities[index].Id)
                     .Distinct()
                     .Order()];
-            ContextRef<RawResult>? standing = kept.Length > 0 ? StandingPairs(context.Loader, kept, now) : null;
+            // The load names the request's own instant, which a re-run of the rules in memory names again:
+            // under the clock's it would be another load, which no round served.
+            ContextRef<RawResult>? standing = kept.Length > 0 ? StandingPairs(context.Loader, kept, context.Context.Now) : null;
             if (standing is not null)
             {
                 await context.Loader.LoadAsync().ConfigureAwait(false);
@@ -210,7 +212,7 @@ namespace Tellma.Core.Access
         /// <summary>The pairs of every role a user holds a membership of that has not ended, for each of the users.</summary>
         /// <param name="loader">The save's loader.</param>
         /// <param name="userIds">The users, distinct and ordered.</param>
-        /// <param name="now">The save's instant, which a membership must not have ended by.</param>
+        /// <param name="now">The request's instant, which a membership must not have ended by.</param>
         /// <returns>The pending load: one row per user, role and pair.</returns>
         private static ContextRef<RawResult> StandingPairs(IContextLoader loader, int[] userIds, DateTimeOffset now)
         {
