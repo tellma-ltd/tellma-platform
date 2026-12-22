@@ -149,5 +149,21 @@ namespace Tellma.Core.Crud.Validation
             Level = LogLevel.Error,
             Message = "A task of {Operation} on {Resource} composed a write after awaiting PersistAsync, and the action committed without it, in trace {TraceId}; the refusal is raised.")]
         public static partial void ActionComposedAfterPersisted(ILogger logger, string resource, string operation, string? traceId, Exception exception);
+
+        /// <summary>
+        ///     An action whose method called another system ran past its limit before it committed: what
+        ///     the other system did is not recorded, so the action is to be run again.
+        /// </summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="resource">The stack's resource.</param>
+        /// <param name="operation">The operation, such as <c>action:invite</c>.</param>
+        /// <param name="limit">How long the action could take to finish once the call answered.</param>
+        /// <param name="traceId">The operation's trace id; null outside a trace.</param>
+        /// <param name="exception">The cancellation.</param>
+        [LoggerMessage(
+            EventName = "ActionWriteBackExpired",
+            Level = LogLevel.Error,
+            Message = "{Operation} on {Resource} called another system and did not commit within {Limit} of its answer, in trace {TraceId}; what the call did is not recorded here.")]
+        public static partial void ActionWriteBackExpired(ILogger logger, string resource, string operation, TimeSpan limit, string? traceId, Exception exception);
     }
 }

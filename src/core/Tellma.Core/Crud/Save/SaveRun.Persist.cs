@@ -250,6 +250,7 @@ namespace Tellma.Core.Crud.Save
                 Resource = _stack.Resource,
                 Notifier = _operation.Services.GetService<INotifier>(),
                 AssignmentsService = _operation.Services.GetService<IAssignments>(),
+                MaySkipRows = _enlisted?.Options.SkipIfGone is not null,
             };
 
             await ContributeAsync(_behavior, context).ConfigureAwait(false);

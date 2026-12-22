@@ -26,7 +26,14 @@ namespace Tellma.Core.Abstractions.Data
         SqlIdentifier SavedIds,
         SqlIdentifier NewIds,
         SqlIdentifier TouchedIds,
-        IReadOnlyList<ColumnCapture> Captures);
+        IReadOnlyList<ColumnCapture> Captures)
+    {
+        /// <summary>
+        ///     The ids of the new rows the save left out because a reference of theirs was gone,
+        ///     available after the batch executes; null for a save that writes every row.
+        /// </summary>
+        internal BatchResult<IReadOnlySet<long>>? Skipped { get; init; }
+    }
 
     /// <summary>
     ///     A batch-local table holding the old and new values a write statement saw in one column, such

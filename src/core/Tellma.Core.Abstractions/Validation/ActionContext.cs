@@ -46,6 +46,9 @@ namespace Tellma.Core.Abstractions.Validation
         /// <summary>Whether composing has closed: the persist batch is being assembled.</summary>
         private bool _closed;
 
+        /// <summary>Whether an external operation began, so <see cref="CancellationToken" /> is no longer the caller's.</summary>
+        private volatile bool _external;
+
         /// <summary>Initialises the view; private protected so the keyed context is its one kind.</summary>
         private protected ActionContext()
         {
@@ -120,8 +123,17 @@ namespace Tellma.Core.Abstractions.Validation
             init => field = value ?? throw new ArgumentNullException(nameof(Host));
         }
 
-        /// <summary>Cancels the action's reads and validation rounds when the caller goes away; a persist already sent completes regardless.</summary>
-        public CancellationToken CancellationToken { get; init; }
+        /// <summary>
+        ///     Cancels the action's reads and validation rounds when the caller goes away; a persist
+        ///     already sent completes regardless. After <see cref="BeginExternalOperation" /> it no longer
+        ///     follows the caller: the server's own time limit for finishing the action cancels it, and
+        ///     nothing does once the action committed. Read it again after that call rather than keep it.
+        /// </summary>
+        public CancellationToken CancellationToken
+        {
+            get => _external ? Running?.Invoke() ?? CancellationToken.None : field;
+            init;
+        }
 
         /// <summary>
         ///     Waits for the action's persist: awaiting the answer resumes once the persist committed,
@@ -204,6 +216,42 @@ namespace Tellma.Core.Abstractions.Validation
         }
 
         /// <summary>
+        ///     Says that the method is about to call a system outside the tenant's database, such as an
+        ///     identity server, whose work the action then records. From the call's answer on, the
+        ///     action's remaining rounds, enlistments and persist run under a time limit of the server's
+        ///     own and no longer stop when the caller goes away, so what the other system already did is
+        ///     recorded.
+        /// </summary>
+        /// <remarks>
+        ///     <para>
+        ///         Call it immediately before the call, once <see cref="ValidatedAsync" /> answered true.
+        ///         Read <see cref="CancellationToken" /> first and pass that token to the call, which the
+        ///         caller may still cancel; read the property again for whatever follows the answer:
+        ///     </para>
+        ///     <code>
+        ///         CancellationToken caller = context.CancellationToken;
+        ///         context.BeginExternalOperation();
+        ///         Answer answer = await client.CallAsync(request, caller);
+        ///         // Compose what the call did, then persist.
+        ///     </code>
+        ///     <para>
+        ///         The time spent in the call does not count towards the limit. A second call to another
+        ///         system is preceded by this again. A finish that runs past the limit ends the action
+        ///         as an unavailable dependency, with nothing written. Use it only when the write is
+        ///         worth keeping without a caller to answer: a method whose answer carries a secret
+        ///         shown once leaves the caller's cancellation in place and undoes its call instead.
+        ///     </para>
+        /// </remarks>
+        /// <exception cref="OperationCanceledException">The action was cancelled already: the call must not be made.</exception>
+        public void BeginExternalOperation()
+        {
+            // --- Cancelled before the call: as in any action, nothing is called and nothing is written ---
+            CancellationToken.ThrowIfCancellationRequested();
+            Detach?.Invoke();
+            _external = true;
+        }
+
+        /// <summary>
         ///     The assignments of rows of the stack, appended to <see cref="Batch" />.
         /// </summary>
         /// <exception cref="NotSupportedException">The host registers no assignments service.</exception>
@@ -232,6 +280,15 @@ namespace Tellma.Core.Abstractions.Validation
         ///     for <see cref="ValidatedAsync" />; set by the pipeline, null outside it.
         /// </summary>
         internal Func<Task<bool>>? Settle { get; init; }
+
+        /// <summary>
+        ///     Takes the action off its caller's cancellation, for <see cref="BeginExternalOperation" />;
+        ///     set by the pipeline, null outside it.
+        /// </summary>
+        internal Action? Detach { get; init; }
+
+        /// <summary>The token the action runs under once an external operation began; set by the pipeline, null outside it.</summary>
+        internal Func<CancellationToken>? Running { get; init; }
 
         /// <summary>The source the pipeline completes or faults the waits of <see cref="PersistAsync" /> through: once the persist committed, or with what ended the action.</summary>
         private TaskCompletionSource PersistedSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

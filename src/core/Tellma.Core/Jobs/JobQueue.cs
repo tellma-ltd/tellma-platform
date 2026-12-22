@@ -115,6 +115,13 @@ namespace Tellma.Core.Jobs
                     nameof(batch));
             }
 
+            // One statement enqueues the call, so whether it allows for a missing row is the call's.
+            bool skips = requests.Count > 0 && requests[0]?.SkipIfEntityGone == true;
+            if (requests.Any(request => request is not null && request.SkipIfEntityGone != skips))
+            {
+                throw new ArgumentException("Requests that allow for a missing row are enqueued in a call of their own.", nameof(requests));
+            }
+
             // --- Every request checked and shaped before anything is appended ---
             RequestContext context = _context.Current;
             string? traceParent = TraceParent();
@@ -148,15 +155,16 @@ namespace Tellma.Core.Jobs
             }
 
             // --- The statement, then what happens once the batch commits ---
-            BatchResult<IReadOnlyList<int>> result = JobStatements.Enqueue(data, rows, owner?.Table);
+            BatchResult<IReadOnlyList<int>> result = JobStatements.Enqueue(data, rows, owner?.Table, skips);
             data.OnCommitted(_ =>
             {
-                // The in-memory owners take the ids the statement gave their rows (spec 0020 §4.1).
+                // The in-memory owners take the ids the statement gave their rows (spec 0020 §4.1);
+                // a row the save left out has no job, and no id.
                 if (result.IsCompleted)
                 {
                     for (int ordinal = 0; ordinal < owners.Count; ordinal++)
                     {
-                        if (owners[ordinal] is IJobEntity entity)
+                        if (owners[ordinal] is IJobEntity entity && result.Value[ordinal] > 0)
                         {
                             entity.JobId = result.Value[ordinal];
                         }

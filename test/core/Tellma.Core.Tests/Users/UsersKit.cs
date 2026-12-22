@@ -607,14 +607,64 @@ namespace Tellma.Core.Tests.Users
         /// <param name="ids">The ids.</param>
         public void Complete(params int[] ids)
         {
+            Complete([("UserId", typeof(int))], [.. ids.Select(static id => new object?[] { id })]);
+        }
+
+        /// <summary>
+        ///     Completes the one statement as an invite's write-back: every row bound to it found
+        ///     active and written, except those the test says otherwise of.
+        /// </summary>
+        /// <param name="gone">The users whose row was deleted.</param>
+        /// <param name="inactive">The users deactivated since they were loaded.</param>
+        /// <param name="differs">The users whose row names another account.</param>
+        /// <param name="taken">The users whose answered account another user holds.</param>
+        public void CompleteWriteBack(int[]? gone = null, int[]? inactive = null, int[]? differs = null, int[]? taken = null)
+        {
+            Complete(
+                [("UserId", typeof(int)), ("IsActive", typeof(bool)), ("Differs", typeof(int)), ("Taken", typeof(int))],
+                [
+                    .. ((IEnumerable<UserInvitationOutcome>)Tables[0]).Select(row => new object?[]
+                    {
+                        row.UserId,
+                        gone?.Contains(row.UserId) == true ? null : inactive?.Contains(row.UserId) != true,
+                        differs?.Contains(row.UserId) == true ? 1 : 0,
+                        taken?.Contains(row.UserId) == true ? 1 : 0,
+                    }),
+                ]);
+        }
+
+        /// <summary>Completes the one statement with the accounts an activation or a deactivation read back.</summary>
+        /// <param name="users">The users as the update left them, each with an account.</param>
+        public void CompleteAccounts(params User[] users)
+        {
+            Complete(
+                [("Id", typeof(int)), ("Subject", typeof(string)), ("Kind", typeof(string))],
+                [.. users.Select(static user => new object?[] { user.Id, user.Subject, user.Kind.ToString() })]);
+        }
+
+        /// <summary>Completes the one statement with its first result set.</summary>
+        /// <param name="columns">The set's columns.</param>
+        /// <param name="rows">The set's rows, null cells included.</param>
+        private void Complete(IReadOnlyList<(string Name, Type Type)> columns, IReadOnlyList<object?[]> rows)
+        {
             using DataTable table = new();
-            _ = table.Columns.Add("UserId", typeof(int));
-            foreach (int id in ids)
+            foreach ((string name, Type type) in columns)
             {
-                _ = table.Rows.Add(id);
+                _ = table.Columns.Add(name, type);
             }
 
-            QueryRowSet.Builder builder = new([new QueryColumn("UserId", QueryexType.QxNumeric, null, null, false, null, false)], [typeof(int)], ids.Length);
+            foreach (object?[] row in rows)
+            {
+                _ = table.Rows.Add([.. row.Select(static cell => cell ?? DBNull.Value)]);
+            }
+
+            QueryRowSet.Builder builder = new(
+                [.. columns.Select(static column => new QueryColumn(
+                    column.Name,
+                    column.Type == typeof(bool) ? QueryexType.QxBool : column.Type == typeof(string) ? QueryexType.QxString : QueryexType.QxNumeric,
+                    null, null, true, null, false))],
+                [.. columns.Select(static column => column.Type)],
+                rows.Count);
             using DataTableReader reader = table.CreateDataReader();
             while (reader.Read())
             {

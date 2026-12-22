@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Entities;
@@ -24,6 +25,9 @@ namespace Tellma.Core.Data.Saves
     {
         /// <summary>The cached texts, without and with the recompile hint.</summary>
         private readonly string?[] _texts = new string?[2];
+
+        /// <summary>The cached texts that leave out a new root whose reference is gone, by the recompile hint and the reference's member.</summary>
+        private readonly ConcurrentDictionary<(bool Recompile, string Member), string> _skippingTexts = new();
 
         /// <summary>Builds the plan of a root entity.</summary>
         /// <param name="root">The root entity, top-level.</param>
@@ -94,20 +98,43 @@ namespace Tellma.Core.Data.Saves
         /// <summary>How many table-valued parameters the statement binds.</summary>
         public int TableCount { get; }
 
+        /// <summary>The root's reference a save may leave new rows out by.</summary>
+        /// <param name="member">The reference's foreign-key member.</param>
+        /// <returns>The reference.</returns>
+        /// <exception cref="ArgumentException">The root has no such foreign key, or it names a row of the root's own table, which the save itself may insert.</exception>
+        public ReferenceMetadata SkippingReference(string member)
+        {
+            ArgumentNullException.ThrowIfNull(member);
+            ReferenceMetadata reference = Root.Entity.References.FirstOrDefault(reference => string.Equals(reference.ForeignKey.Name, member, StringComparison.Ordinal))
+                ?? throw new ArgumentException($"{Root.Entity.Name} has no foreign key '{member}', so no row can be left out by it.", nameof(member));
+            return Root.Entity.Tree is null && reference.Target.Table != Root.Entity.Table
+                ? reference
+                : throw new ArgumentException($"{Root.Entity.Name}.{member} may name a row the same save inserts, so no row can be left out by it.", nameof(member));
+        }
+
         /// <summary>The cached text with a placeholder ordinal, or null before it was built.</summary>
         /// <param name="recompile">Whether the text carries the recompile hint.</param>
+        /// <param name="skipping">The reference new rows may be left out by; null when every row is written.</param>
         /// <returns>The text.</returns>
-        public string? CachedText(bool recompile)
+        public string? CachedText(bool recompile, ReferenceMetadata? skipping = null)
         {
-            return Volatile.Read(ref _texts[recompile ? 1 : 0]);
+            return skipping is null ? Volatile.Read(ref _texts[recompile ? 1 : 0]) : _skippingTexts.GetValueOrDefault((recompile, skipping.ForeignKey.Name));
         }
 
         /// <summary>Caches a built text.</summary>
         /// <param name="recompile">Whether the text carries the recompile hint.</param>
         /// <param name="text">The text.</param>
-        public void Cache(bool recompile, string text)
+        /// <param name="skipping">The reference new rows may be left out by; null when every row is written.</param>
+        public void Cache(bool recompile, string text, ReferenceMetadata? skipping = null)
         {
-            Volatile.Write(ref _texts[recompile ? 1 : 0], text);
+            if (skipping is null)
+            {
+                Volatile.Write(ref _texts[recompile ? 1 : 0], text);
+            }
+            else
+            {
+                _skippingTexts[(recompile, skipping.ForeignKey.Name)] = text;
+            }
         }
 
         /// <summary>Builds a node and its descendants.</summary>

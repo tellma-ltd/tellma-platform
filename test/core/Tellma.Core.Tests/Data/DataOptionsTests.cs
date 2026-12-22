@@ -28,6 +28,7 @@ namespace Tellma.Core.Tests.Data
             {
                 CommandTimeout = TimeSpan.Zero,
                 MaintenanceCommandTimeout = TimeSpan.FromSeconds(-1),
+                WriteBackTimeout = TimeSpan.Zero,
                 RetryBaseDelay = TimeSpan.Zero,
                 SlowRoundTripThreshold = TimeSpan.Zero,
                 RetryAttempts = -1,
@@ -40,6 +41,7 @@ namespace Tellma.Core.Tests.Data
                 [
                     nameof(DataOptions.CommandTimeout),
                     nameof(DataOptions.MaintenanceCommandTimeout),
+                    nameof(DataOptions.WriteBackTimeout),
                     nameof(DataOptions.RetryBaseDelay),
                     nameof(DataOptions.SlowRoundTripThreshold),
                     nameof(DataOptions.RetryAttempts),
@@ -48,6 +50,15 @@ namespace Tellma.Core.Tests.Data
                     nameof(DataOptions.ConflictIdsInMessage),
                 ],
                 Problems(options).SelectMany(static problem => problem.MemberNames));
+        }
+
+        [Fact]
+        public void A_write_back_may_take_an_hour_and_no_longer()
+        {
+            Assert.Empty(Problems(new DataOptions { WriteBackTimeout = TimeSpan.FromHours(1) }));
+
+            ValidationResult refused = Assert.Single(Problems(new DataOptions { WriteBackTimeout = TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1) }));
+            Assert.Equal([nameof(DataOptions.WriteBackTimeout)], refused.MemberNames);
         }
 
         [Fact]

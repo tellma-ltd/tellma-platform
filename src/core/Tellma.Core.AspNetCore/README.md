@@ -106,7 +106,8 @@ Installs the pipeline in this order and nothing else:
 15. the tenant middleware, which binds a tenant request's tenant and principal and hands the
     request's aborted token (linked to its timeout) to the scope's `DataCancellation`, so a client
     that goes away, or a request that outlives its timeout, cancels its reads, validations and retry
-    waits. The access guard behind it verifies the caller's membership first, then reads the tenant's
+    waits; an action whose method called another system switches the scope to its own limit until it
+    ends. The access guard behind it verifies the caller's membership first, then reads the tenant's
     state, then takes the tenant's own permits, which the middleware gives back when the request
     ends. A caller who is no active member is answered the `404 tenant-not-found` of a missing
     tenant whatever the tenant's state or load, by the same status, headers and body, and never

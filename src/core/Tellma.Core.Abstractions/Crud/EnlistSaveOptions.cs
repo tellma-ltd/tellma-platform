@@ -42,5 +42,13 @@ namespace Tellma.Core.Abstractions.Crud
 
         /// <summary>Who the save is recorded as coming from; null for the host's source.</summary>
         public SaveSource? Source { get; set; }
+
+        /// <summary>
+        ///     The foreign-key member of the root that decides whether a new row is written: a row whose
+        ///     reference is gone when the host persists is left out, instead of failing the persist on
+        ///     the key's constraint; null, the default, writes every row. The rows carry no child, and
+        ///     the target's persist hook must allow for a row that was left out.
+        /// </summary>
+        internal string? SkipIfGone { get; set; }
     }
 }

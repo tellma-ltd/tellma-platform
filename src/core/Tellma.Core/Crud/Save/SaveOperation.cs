@@ -149,6 +149,9 @@ namespace Tellma.Core.Crud.Save
         /// <summary>The data layer's large-batch threshold, which picks a save's lane.</summary>
         internal int LargeBatchThreshold => data.Value.LargeBatchThreshold;
 
+        /// <summary>How long an action may take to finish once a call its method made to another system answered.</summary>
+        internal TimeSpan WriteBackTimeout => data.Value.WriteBackTimeout;
+
         /// <summary>Saves a payload of a stack's rows: inserts the new ones, updates the others, synchronises their children.</summary>
         /// <typeparam name="TEntity">The stack's entity type.</typeparam>
         /// <typeparam name="TKey">The stack's key type.</typeparam>

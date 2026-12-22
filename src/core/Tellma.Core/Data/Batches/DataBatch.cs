@@ -35,7 +35,7 @@ namespace Tellma.Core.Data.Batches
     ///         its transaction.
     ///     </para>
     ///     <para>
-    ///         A persist batch that inserts root rows declares their ids (<see cref="DeclareInsertedRoots(TableName, IReadOnlyList{int})" />),
+    ///         A persist batch that inserts root rows declares their ids (<see cref="DeclareInsertedRoots(TableName, IReadOnlyList{int}, LeftOutRows)" />),
     ///         so a round trip that lost its connection can be probed for whether it committed.
     ///     </para>
     ///     <para>
@@ -257,6 +257,13 @@ namespace Tellma.Core.Data.Batches
 
         /// <summary>The commit probe of the root rows the batch inserts, when it declared them.</summary>
         internal CommitProbe? Probe { get; private set; }
+
+        /// <summary>
+        ///     Whether an earlier attempt was probed not committed, though the server may have been
+        ///     running it still, short of its insert. A re-run then commits only if it would collide
+        ///     with that attempt, should it have committed since. Set by the executor.
+        /// </summary>
+        internal bool FollowsNotCommitted { get; set; }
 
         /// <summary>The guard's verdict, as the connect prologue's reader reported it.</summary>
         internal bool? GuardPassed { get; private set; }
@@ -925,28 +932,30 @@ namespace Tellma.Core.Data.Batches
         /// </summary>
         /// <param name="table">The root table, whose primary key is <c>PK_&lt;table&gt;</c> on <c>[Id]</c>.</param>
         /// <param name="ids">The ids inserted.</param>
-        internal void DeclareInsertedRoots(TableName table, IReadOnlyList<int> ids)
+        /// <param name="leftOut">Why the batch may leave rows out; null when it writes them all.</param>
+        internal void DeclareInsertedRoots(TableName table, IReadOnlyList<int> ids, LeftOutRows? leftOut = null)
         {
             ArgumentNullException.ThrowIfNull(table);
             ArgumentNullException.ThrowIfNull(ids);
             EnsureComposing();
             if (Probe is null && ids.Count > 0)
             {
-                Probe = CommitProbe.ForIds(table, ids, _executor.Binder);
+                Probe = CommitProbe.ForIds(table, ids, _executor.Binder, leftOut);
             }
         }
 
-        /// <summary>Declares the <c>bigint</c> ids the batch inserts into a root table; see <see cref="DeclareInsertedRoots(TableName, IReadOnlyList{int})" />.</summary>
+        /// <summary>Declares the <c>bigint</c> ids the batch inserts into a root table; see <see cref="DeclareInsertedRoots(TableName, IReadOnlyList{int}, LeftOutRows)" />.</summary>
         /// <param name="table">The root table, whose primary key is <c>PK_&lt;table&gt;</c> on <c>[Id]</c>.</param>
         /// <param name="ids">The ids inserted.</param>
-        internal void DeclareInsertedRoots(TableName table, IReadOnlyList<long> ids)
+        /// <param name="leftOut">Why the batch may leave rows out; null when it writes them all.</param>
+        internal void DeclareInsertedRoots(TableName table, IReadOnlyList<long> ids, LeftOutRows? leftOut = null)
         {
             ArgumentNullException.ThrowIfNull(table);
             ArgumentNullException.ThrowIfNull(ids);
             EnsureComposing();
             if (Probe is null && ids.Count > 0)
             {
-                Probe = CommitProbe.ForIds(table, ids, _executor.Binder);
+                Probe = CommitProbe.ForIds(table, ids, _executor.Binder, leftOut);
             }
         }
 

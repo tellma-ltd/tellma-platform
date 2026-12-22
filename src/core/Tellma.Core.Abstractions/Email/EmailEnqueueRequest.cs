@@ -39,5 +39,13 @@ namespace Tellma.Core.Abstractions.Email
 
         /// <summary>The source of an email the email notification channel produced.</summary>
         public const string NotificationSource = "notification";
+
+        /// <summary>
+        ///     Whether the email is left out, with its sending job, when its recipient's row is gone by
+        ///     the time the frame persists, instead of failing the whole frame; false by default. For a
+        ///     producer that loaded the recipient before a wait another writer may delete them in. Such
+        ///     an email carries no attachment, and one call's requests all say the same.
+        /// </summary>
+        internal bool SkipIfRecipientGone { get; init; }
     }
 }
