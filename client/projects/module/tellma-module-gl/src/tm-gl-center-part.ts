@@ -11,11 +11,12 @@ import { tmEntity } from '@tellma/core';
 // chunk of its own.
 
 /**
- * The centers' lazy part: the search page's columns (code, name, type,
- * active) ordered by code, and the picker's description (code and type).
+ * The centers' lazy part: the search page's columns (name, code, type,
+ * active; the first one holds the tree) ordered by code, and the picker's
+ * description (code and type).
  */
 export default tmEntity('gl.Center', {
-  columns: ['Code', 'Name', 'CenterType', 'IsActive'],
+  columns: ['Name', 'Code', 'CenterType', 'IsActive'],
   orderBy: 'Code',
   picker: { description: ['Code', 'CenterType'] },
 });

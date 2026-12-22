@@ -300,23 +300,20 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
                 >
                   {{ text('save') }}
                 </button>
-                @if (wide()) {
-                  <button tmButton class="tm-details__cancel" type="button" [disabled]="controller.busy()" (click)="invoke(ids().cancel)">
-                    <tm-icon name="x" />{{ text('cancel') }}
-                  </button>
-                } @else {
-                  <button
-                    tmButton
-                    class="tm-details__cancel"
-                    type="button"
-                    [disabled]="controller.busy()"
-                    [attr.aria-label]="text('cancel')"
-                    [tmTooltip]="text('cancel')"
-                    (click)="invoke(ids().cancel)"
-                  >
-                    <tm-icon name="x" />
-                  </button>
-                }
+                <!-- Labelled from sm, as Edit is: in edit mode Save and Cancel have the row to themselves. -->
+                <button
+                  tmButton
+                  class="tm-details__cancel"
+                  type="button"
+                  [disabled]="controller.busy()"
+                  [attr.aria-label]="sm() ? null : text('cancel')"
+                  (click)="invoke(ids().cancel)"
+                >
+                  <tm-icon name="x" />
+                  @if (sm()) {
+                    {{ text('cancel') }}
+                  }
+                </button>
               }
             }
             <ng-container [ngTemplateOutlet]="recordActions" />
@@ -357,7 +354,7 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       }
     }
 
-    <!-- Row 3: the band, under the progress bar and the status strip, which overlay its top edge. -->
+    <!-- Row 3: the status strip, while it has a message, then the band; the progress bar overlays their top edge. -->
     <div class="tm-details__body">
       <!-- The bar runs over a held record, and from New's click until the create page replaces this one, so New
            changes the screen in its click's frame however long the router takes to get there. -->
@@ -512,13 +509,13 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       inset-inline: 0;
     }
 
-    /* The status strip: one row over the band's top, taking no space; empty, it is not drawn. */
+    /* The status strip: one row between the header and the band, so a message never covers a card; empty, it is not
+       drawn and takes no space. It stands over the band, for its shadow and for the error summary's open list. */
     .tm-details__strip {
-      position: absolute;
+      position: relative;
       z-index: 1;
-      inset-block-start: 0;
-      inset-inline: 0;
       display: flex;
+      flex: none;
       align-items: center;
       block-size: 36px;
       background: var(--surface-card);
@@ -539,12 +536,9 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       white-space: nowrap;
     }
 
-    /* The band: a size container, so the aside can be as tall as its visible height. Its top padding is the status
-       strip's height, so a notice or an error summary overlays only the padding, never the first card, and no box
-       moves when one shows. */
+    /* The band: a size container, so the aside can be as tall as its visible height. */
     .tm-details__band {
       --tm-details-band-padding: var(--page-header-padding-x);
-      --tm-details-strip-size: 36px;
 
       container: tm-details-band / size;
       /* The containing block of what the content hides from sight, such as a field's error region: without it those
@@ -556,11 +550,9 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       gap: 10px;
       min-block-size: 0;
       padding: var(--tm-details-band-padding);
-      padding-block-start: max(var(--tm-details-band-padding), var(--tm-details-strip-size));
       overflow: auto;
       border-block-start: var(--border-width) solid var(--border-subtle);
       background: var(--surface-subtle);
-      scroll-padding-block-start: var(--tm-details-strip-size);
       scrollbar-gutter: stable;
     }
 
@@ -579,7 +571,6 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
 
       .tm-details__band {
         --tm-details-band-padding: var(--page-header-padding-narrow);
-        --tm-details-strip-size: 44px;
       }
     }
 
@@ -587,8 +578,6 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
        height, and scrolls it when it is taller. */
     .tm-details__band.tm-details__band--hatch {
       --tm-details-band-padding: 0;
-
-      padding-block-start: 0;
     }
 
     .tm-details__hatch {
@@ -755,10 +744,10 @@ export class TmDetailsFrame implements OnInit {
   /** The header's width, which labels the buttons and which the record's actions lay theirs out by; wide until measured. */
   protected readonly width = signal(Number.POSITIVE_INFINITY);
 
-  /** Whether every button is labelled: the header reaches `xl`. */
+  /** Whether New and the promoted actions are labelled too: the header reaches `xl`. */
   protected readonly wide = computed(() => this.width() >= TM_BREAKPOINTS.xl);
 
-  /** Whether Edit is labelled and the pager drawn: the header reaches `sm`; below it, Edit is its icon alone. */
+  /** Whether Edit and Cancel are labelled and the pager drawn: the header reaches `sm`; below it, each is its icon alone. */
   protected readonly sm = computed(() => this.width() >= TM_BREAKPOINTS.sm);
 
   /** Whether New stays on the toolbar: the header reaches `lg`; below it, New is in the Actions menu. */

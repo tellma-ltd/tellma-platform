@@ -168,7 +168,7 @@ describe("Acme's centers override", () => {
   it("patches the GL module's centers with the manager column and Acme's layout, keeping the module's other members", async () => {
     const centers = TestBed.inject(TmEntities).declaration('gl.Center');
 
-    expect(centers?.['columns']).toEqual(['Code', 'Name', 'CenterType', 'Manager', 'IsActive']);
+    expect(centers?.['columns']).toEqual(['Name', 'Code', 'CenterType', 'Manager', 'IsActive']);
     expect(centers?.['orderBy']).toBe('Code');
     const loaded = (await (centers?.['details'] as () => Promise<{ readonly default: unknown }>)()).default;
     expect(loaded).toBe(MyCenterDetails);

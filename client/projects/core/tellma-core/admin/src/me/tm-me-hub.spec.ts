@@ -433,13 +433,13 @@ describe('the My settings hub', () => {
       expect(document.querySelector('tm-me-hub .tm-details__badge')).toBeNull();
     });
 
-    it("stands the scope line at the band's padding, with the card clear of the status strip's height", async () => {
+    it("stands the scope line at the band's padding, with the card one gap under it", async () => {
       await start({}, 2);
       await open('/17/me', 'Profile');
       await landed();
-      for (const { width, padding, strip } of [
-        { width: 1280, padding: 14, strip: 36 },
-        { width: 412, padding: 10, strip: 44 },
+      for (const { width, padding } of [
+        { width: 1280, padding: 14 },
+        { width: 412, padding: 10 },
       ]) {
         await page.viewport(width, 900);
         await tmSettle();
@@ -449,7 +449,7 @@ describe('the My settings hub', () => {
         const top = band.getBoundingClientRect().top;
         const line = document.querySelector('tm-me-profile-layout tm-scope-line')!.getBoundingClientRect();
         const card = document.querySelector('tm-me-profile-layout tm-details-card')!.getBoundingClientRect();
-        expect({ width, line: Math.abs(line.top - top - padding) <= 1, clear: card.top - top >= strip - 0.5 }).toEqual({ width, line: true, clear: true });
+        expect({ width, line: Math.abs(line.top - top - padding) <= 1, gap: Math.round(card.top - line.bottom) }).toEqual({ width, line: true, gap: 10 });
       }
     });
 
