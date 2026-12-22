@@ -34,7 +34,7 @@ namespace Tellma.Core.Tests.Crud.Query
         {
             SearchFilter search = _rig.Search(QueryModel.Accounts, "ab");
 
-            Assert.Equal("or(startsWith(Code, @search) | contains(Name, @search))", QueryRig.Render(search.Tree));
+            Assert.Equal("or(startsWith(Code, @search) | contains(Name1, @search))", QueryRig.Render(search.Tree));
             Assert.Equal("search:QxString=ab", Parameters(search));
         }
 
@@ -46,7 +46,7 @@ namespace Tellma.Core.Tests.Crud.Query
             SearchFilter search = _rig.Search(QueryModel.Accounts, "ab");
 
             Assert.Equal(
-                "or(startsWith(Code, @search) | contains(Name, @search) | contains(Name2, @search) | contains(Name3, @search))",
+                "or(startsWith(Code, @search) | contains(Name1, @search) | contains(Name2, @search) | contains(Name3, @search))",
                 QueryRig.Render(search.Tree));
         }
 
@@ -68,7 +68,7 @@ namespace Tellma.Core.Tests.Crud.Query
         {
             SearchFilter search = _rig.Search(QueryModel.Accounts, text);
 
-            Assert.Equal("or(startsWith(Code, @search) | contains(Name, @search) | Id = @searchId)", QueryRig.Render(search.Tree));
+            Assert.Equal("or(startsWith(Code, @search) | contains(Name1, @search) | Id = @searchId)", QueryRig.Render(search.Tree));
             Assert.Equal($"search:QxString={text}; searchId:QxNumeric=7", Parameters(search));
         }
 
@@ -94,8 +94,8 @@ namespace Tellma.Core.Tests.Crud.Query
             SearchFilter search = _rig.Search(QueryModel.Accounts, "1101 - Cash - Petty");
 
             Assert.Equal(
-                "or(startsWith(Code, @search) | contains(Name, @search) | contains(Name2, @search) | contains(Name3, @search) | "
-                + "Code = @left and (startsWith(Name, @right) or startsWith(Name2, @right) or startsWith(Name3, @right)))",
+                "or(startsWith(Code, @search) | contains(Name1, @search) | contains(Name2, @search) | contains(Name3, @search) | "
+                + "Code = @left and (startsWith(Name1, @right) or startsWith(Name2, @right) or startsWith(Name3, @right)))",
                 QueryRig.Render(search.Tree));
             Assert.Equal("search:QxString=1101 - Cash - Petty; left:QxString=1101; right:QxString=Cash - Petty", Parameters(search));
         }
@@ -154,9 +154,9 @@ namespace Tellma.Core.Tests.Crud.Query
         [Fact]
         public void A_services_branch_replaces_the_searchable_columns_and_keeps_the_id_and_display_name_branches()
         {
-            SearchFilter search = _rig.Search(QueryModel.Accounts, "7", FilterTree.Leaf("contains(Name, @search) and Price > 0"));
+            SearchFilter search = _rig.Search(QueryModel.Accounts, "7", FilterTree.Leaf("contains(Name1, @search) and Price > 0"));
 
-            Assert.Equal("or(contains(Name, @search) and Price > 0 | Id = @searchId | contains(Name, @search) | startsWith(Code, @search))", QueryRig.Render(search.Tree));
+            Assert.Equal("or(contains(Name1, @search) and Price > 0 | Id = @searchId | contains(Name1, @search) | startsWith(Code, @search))", QueryRig.Render(search.Tree));
             Assert.Equal("search:QxString=7; searchId:QxNumeric=7", Parameters(search));
         }
 

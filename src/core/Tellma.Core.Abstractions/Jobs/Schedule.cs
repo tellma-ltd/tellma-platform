@@ -21,7 +21,7 @@ namespace Tellma.Core.Abstractions.Jobs
     ///     <para>
     ///         A schedule is built in exactly when its id lies in the reserved band, at or below
     ///         <see cref="Access.WellKnownIds.ReservedIdBandEnd" />: the features declare those rows
-    ///         and the migrations seed them, with <see cref="Code" /> and <see cref="Name" /> equal to
+    ///         and the migrations seed them, with <see cref="Code" /> and <see cref="Name1" /> equal to
     ///         the handler key. A tenant may change a built-in's expression, time zone and names,
     ///         nothing else.
     ///     </para>
@@ -39,7 +39,7 @@ namespace Tellma.Core.Abstractions.Jobs
     [TableType]
     [Temporal]
     [Stack(Operations = StackOperations.All & ~StackOperations.DeleteByQuery)]
-    [DefaultSelect("Id,Code,Name,Name2,Name3,HandlerKey,CronExpression,TimeZoneId,MissedPolicy,OverlapPolicy,CatchUpWindowMinutes,RunAsUserId,PausedReason,IsActive,CreatedAt,CreatedById,ModifiedAt,ModifiedById")]
+    [DefaultSelect("Id,Code,Name1,Name2,Name3,HandlerKey,CronExpression,TimeZoneId,MissedPolicy,OverlapPolicy,CatchUpWindowMinutes,RunAsUserId,PausedReason,IsActive,CreatedAt,CreatedById,ModifiedAt,ModifiedById")]
     public class Schedule : TopLevelEntity, IActivatable
     {
         /// <summary>The schedule's code, <c>nvarchar(64)</c>, unique when set; the handler key on a built-in.</summary>
@@ -52,7 +52,7 @@ namespace Tellma.Core.Abstractions.Jobs
         [MaxLength(255)]
         [Multilingual]
         [Searchable]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the second content language.</summary>
         public string? Name2 { get; set; }

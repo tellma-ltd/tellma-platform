@@ -404,7 +404,7 @@ describe('tm-value-editor', () => {
       const { loader, rig, fixture } = await start((entities) => [
         { name: 'createdBy', property: entities.get('acme.Customer').navigation('CreatedBy')!, value: 42 },
       ]);
-      rig.names.remember('core.User', [{ id: 42, name: 'Farah' }]);
+      rig.names.remember('core.User', [{ id: 42, name1: 'Farah' }]);
       await fixture.whenStable();
       const user = await inField(loader, 'createdBy', TmInputHarness);
       expect(await user.isReadonly()).toBe(true);

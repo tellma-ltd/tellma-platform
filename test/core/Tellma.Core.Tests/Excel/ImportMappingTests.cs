@@ -47,7 +47,7 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal([2L, 2L, 2L, 0L], plan.Sheets.Select(static sheet => sheet.Rows));
 
             ImportPlanSheet parent = plan.Sheets[0];
-            Assert.Equal(["Id", "Stamp", "Code", "Kind", "Name", "Name2", "Subject", "Price", "OptionalKind", "DueOn"], parent.Columns.Select(static column => column.Path));
+            Assert.Equal(["Id", "Stamp", "Code", "Kind", "Name1", "Name2", "Subject", "Price", "OptionalKind", "DueOn"], parent.Columns.Select(static column => column.Path));
             Assert.Equal([null, null, null, null, "en", "ar", null, null, null, null], parent.Columns.Select(static column => column.Language));
             Assert.All(plan.Sheets.SelectMany(static sheet => sheet.Columns), static column => Assert.Equal(ImportColumnStatus.Mapped, column.Status));
             Assert.Equal(["Widget.Id", "Id", "Ordinal", "Notes"], plan.Sheets[1].Columns.Select(static column => column.Path));
@@ -73,7 +73,7 @@ namespace Tellma.Core.Tests.Excel
             ImportPlanColumn english = parent.Columns[4];
             ImportPlanColumn arabic = parent.Columns[5];
             Assert.Equal(("Name2", "en", ImportColumnStatus.Mapped), (english.Path, english.Language, english.Status));
-            Assert.Equal(("Name", "ar", ImportColumnStatus.Mapped), (arabic.Path, arabic.Language, arabic.Status));
+            Assert.Equal(("Name1", "ar", ImportColumnStatus.Mapped), (arabic.Path, arabic.Language, arabic.Status));
             Assert.Empty(plan.Warnings);
         }
 
@@ -165,7 +165,7 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal([ImportSheetStatus.Ignored, ImportSheetStatus.Parent], plan.Sheets.Select(static sheet => sheet.Status));
             ImportPlanSheet data = plan.Sheets[1];
             Assert.Equal(1, data.Rows);
-            Assert.Equal(["Id", "Code", "Name", "Name2", "Name2", "Price", "DueOn"], data.Columns.Select(static column => column.Path));
+            Assert.Equal(["Id", "Code", "Name1", "Name2", "Name2", "Price", "DueOn"], data.Columns.Select(static column => column.Path));
             Assert.Equal([null, null, "en", "ar", "ar", null, null], data.Columns.Select(static column => column.Language));
 
             // The Arabic title and the technical twin write one slot.
@@ -202,7 +202,7 @@ namespace Tellma.Core.Tests.Excel
             ImportPlan plan = await _kit.InspectAsync<Widget>(stripped.Build(), englishScope.Context);
             ImportPlan full = await _kit.InspectAsync<Widget>(workbook, englishScope.Context);
 
-            Assert.Equal(("Name", "en"), (plan.Sheets[0].Columns[1].Path, plan.Sheets[0].Columns[1].Language));
+            Assert.Equal(("Name1", "en"), (plan.Sheets[0].Columns[1].Path, plan.Sheets[0].Columns[1].Language));
             Assert.All(full.Sheets[0].Columns, static column => Assert.Equal(ImportColumnStatus.Mapped, column.Status));
         }
 
@@ -398,7 +398,7 @@ namespace Tellma.Core.Tests.Excel
         {
             // The fixture model has no multilingual natural key, so the widget is described again with its title as one.
             EntityMetadata widget = _kit.Entity<Widget>();
-            PropertyMetadata name = Assert.Single(widget.Properties, static property => property.Name == "Name");
+            PropertyMetadata name = Assert.Single(widget.Properties, static property => property.Name == "Name1");
             EntityMetadata keyed = new(
                 widget.ClrType,
                 widget.Name,
@@ -428,8 +428,8 @@ namespace Tellma.Core.Tests.Excel
             ImportPlan unkeyed = await _kit.InspectAsync(widget, workbook, scope.Context);
 
             Assert.Equal(("Name2", "ar"), (plan.Sheets[0].Columns[0].Path, plan.Sheets[0].Columns[0].Language));
-            Assert.Equal(["Name"], plan.RowKeyCandidates);
-            Assert.Equal("Name", plan.DefaultRowKey);
+            Assert.Equal(["Name1"], plan.RowKeyCandidates);
+            Assert.Equal("Name1", plan.DefaultRowKey);
             Assert.Empty(unkeyed.RowKeyCandidates);
         }
 

@@ -49,7 +49,7 @@ namespace Tellma.Core.Tests.Excel
                 [ExcelColumnRole.Id, ExcelColumnRole.Stamp, .. Enumerable.Repeat(ExcelColumnRole.Property, 8)],
                 sheet.Columns.Select(static column => column.Role));
             Assert.Equal([null, null, null, null, "en", "ar", null, null, null, null], sheet.Columns.Select(static column => column.Language));
-            Assert.Equal(["Id", "ModifiedAt", "Code", "Kind", "Name", "Name2", "Subject", "Price", "OptionalKind", "DueOn"], sheet.Query.SelectPaths);
+            Assert.Equal(["Id", "ModifiedAt", "Code", "Kind", "Name1", "Name2", "Subject", "Price", "OptionalKind", "DueOn"], sheet.Query.SelectPaths);
             Assert.Equal(QueryexType.QxString, sheet.Columns[1].Type);
         }
 
@@ -193,7 +193,7 @@ namespace Tellma.Core.Tests.Excel
             // blank cell; its name, a required natural key, names every role.
             ExcelColumnSpec role = Assert.Single(memberships.Columns, static column => column.Role == ExcelColumnRole.Reference);
             Assert.Equal(("Role.Name", ExcelKeyKind.Natural, "core.Role", "en"), (role.PathText, role.KeyKind, role.ReferenceEntity, role.Language));
-            Assert.Contains("Role.Name", memberships.Query.SelectPaths);
+            Assert.Contains("Role.Name1", memberships.Query.SelectPaths);
             Assert.DoesNotContain("Role.Code", memberships.Query.SelectPaths);
         }
 

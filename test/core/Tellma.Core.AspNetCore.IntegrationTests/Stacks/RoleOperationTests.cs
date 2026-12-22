@@ -32,7 +32,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             JsonNode saved = (await admin.PostAsync(Tenant, "roles/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
-                ["name"] = "Suite readers",
+                ["name1"] = "Suite readers",
                 ["code"] = "suite-readers",
                 ["permissions"] = new JsonArray(Permission("gl.Center", "Read")),
             }))).Expect(HttpStatusCode.OK);
@@ -40,7 +40,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             string byRole = string.Create(CultureInfo.InvariantCulture, $"RoleId = {id}");
 
             // --- Read every way, and its permissions through the child query surface ---
-            JsonNode query = (await admin.PostAsync(Tenant, "roles/query", Wire.Query("Code,Name", "Code = 'suite-readers'"))).Expect(HttpStatusCode.OK);
+            JsonNode query = (await admin.PostAsync(Tenant, "roles/query", Wire.Query("Code,Name1", "Code = 'suite-readers'"))).Expect(HttpStatusCode.OK);
             Assert.Equal("Suite readers", Assert.Single(Wire.Rows(query))[1]!.GetValue<string>());
             JsonObject details = Assert.Single(Wire.Entities((await admin.PostAsync(Tenant, "roles/get", new JsonObject { ["id"] = id })).Expect(HttpStatusCode.OK)));
             _ = Assert.Single(details["permissions"]!.AsArray());

@@ -170,7 +170,7 @@ namespace Tellma.Core.Tests.Reports
             string json = /*lang=json,strict*/ """
                 {
                   "formatVersion": 1,
-                  "parameters": [ { "key": "Unused", "type": "String" }, { "key": "on", "label": "From" } ],
+                  "parameters": [ { "key": "Unused", "type": "String" }, { "key": "on", "label1": "From" } ],
                   "filter": "Price > @Min and DueOn >= @On",
                   "list": { "columns": [ { "path": "Code" } ] }
                 }

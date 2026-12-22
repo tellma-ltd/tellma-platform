@@ -162,7 +162,7 @@ namespace Tellma.Core.IntegrationTests.Blobs
         /// <returns>The widget.</returns>
         private static Widget NewWidget(string code)
         {
-            return new Widget { Code = code, Kind = WidgetKind.Plain, Name = code, Subject = code };
+            return new Widget { Code = code, Kind = WidgetKind.Plain, Name1 = code, Subject = code };
         }
 
         /// <summary>A scope's widget service.</summary>

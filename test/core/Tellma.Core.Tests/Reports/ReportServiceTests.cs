@@ -39,7 +39,7 @@ namespace Tellma.Core.Tests.Reports
 
             await _kit.Hooks.PreprocessAsync(_kit.Save(system: false, (row, null)));
 
-            Assert.Equal("Users – list", row.Title);
+            Assert.Equal("Users – list", row.Title1);
             Assert.Equal("المستخدمون – قائمة", row.Title2);
             Assert.Null(row.Title3);
         }
@@ -57,7 +57,7 @@ namespace Tellma.Core.Tests.Reports
 
             await _kit.Hooks.PreprocessAsync(_kit.Save(system: false, (row, null)));
 
-            Assert.Equal((english, arabic), (row.Title, row.Title2));
+            Assert.Equal((english, arabic), (row.Title1, row.Title2));
         }
 
         [Fact]
@@ -69,8 +69,8 @@ namespace Tellma.Core.Tests.Reports
 
             await _kit.Hooks.PreprocessAsync(_kit.Save(system: false, (untitled, null), (titled, null)));
 
-            Assert.Equal(("Users – list", "مبيعات"), (untitled.Title, untitled.Title2));
-            Assert.Equal("Sales", titled.Title);
+            Assert.Equal(("Users – list", "مبيعات"), (untitled.Title1, untitled.Title2));
+            Assert.Equal("Sales", titled.Title1);
             Assert.Null(titled.Title2);
         }
 
@@ -82,7 +82,7 @@ namespace Tellma.Core.Tests.Reports
 
             await _kit.Hooks.PreprocessAsync(_kit.Save(system: false, (row, null)));
 
-            Assert.Equal("fx.Unknown – list", row.Title);
+            Assert.Equal("fx.Unknown – list", row.Title1);
         }
 
         [Fact]
@@ -110,7 +110,7 @@ namespace Tellma.Core.Tests.Reports
             await _kit.Hooks.PreprocessAsync(context);
             await _kit.Hooks.ValidateAsync(context);
 
-            Assert.Equal(("Roles – chart", "مستخدمون"), (row.Title, row.Title2));
+            Assert.Equal(("Roles – chart", "مستخدمون"), (row.Title1, row.Title2));
         }
 
         [Fact]
@@ -118,12 +118,12 @@ namespace Tellma.Core.Tests.Reports
         {
             Report before = SharingKit.Row(id: 5, title: "Users – list");
             Report row = SharingKit.Row(id: 5, title: "Users – list");
-            row.Description = "changed";
+            row.Description1 = "changed";
             SaveContext<Report> context = _kit.Save(system: false, (row, before));
 
             await _kit.Hooks.ValidateAsync(context);
 
-            Assert.Equal("Users – list", row.Title);
+            Assert.Equal("Users – list", row.Title1);
         }
 
         [Theory]
@@ -168,7 +168,7 @@ namespace Tellma.Core.Tests.Reports
         public async Task A_document_over_256_KiB_is_refused_before_it_is_read()
         {
             Report row = SharingKit.Row();
-            row.DefinitionJson = $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "label": "{{new string('a', 256 * 1024)}}" } ] } }""";
+            row.DefinitionJson = $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "label1": "{{new string('a', 256 * 1024)}}" } ] } }""";
             SaveContext<Report> context = _kit.Save(system: false, (row, null));
 
             await _kit.Hooks.ValidateAsync(context);
@@ -193,21 +193,21 @@ namespace Tellma.Core.Tests.Reports
         public async Task Save_stores_a_bare_path_expression_as_its_path()
         {
             Report row = SharingKit.Row();
-            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "expr": "Email", "label": "Who" } ] } }""";
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "expr": "Email", "label1": "Who" } ] } }""";
             SaveContext<Report> context = _kit.Save(system: false, (row, null));
 
             await _kit.Hooks.ValidateAsync(context);
 
             Assert.Empty(AccessRulesHarness.Errors(context.Errors));
             ReportTerm column = Assert.Single(JsonSerializer.Deserialize<ReportDocument>(row.DefinitionJson, TellmaJson.Options)!.List!.Columns);
-            Assert.Equal(("Email", null, "Who"), (column.Path, column.Expr, column.Label));
+            Assert.Equal(("Email", null, "Who"), (column.Path, column.Expr, column.Label1));
         }
 
         [Fact]
         public async Task Save_stores_each_referenced_parameter_with_its_inferred_type_and_entity()
         {
             Report row = SharingKit.Row();
-            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "Unused", "type": "String" } ], "filter": "Id = @Who and Name = @Name", "list": { "columns": [ { "path": "Name" } ] } }""";
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "Unused", "type": "String" } ], "filter": "Id = @Who and Name1 = @Name", "list": { "columns": [ { "path": "Name" } ] } }""";
             SaveContext<Report> context = _kit.Save(system: false, (row, null));
 
             await _kit.Hooks.ValidateAsync(context);
@@ -245,7 +245,7 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Theory]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "path": "Name", "label": "Renamed" } ] } }""", false)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "path": "Name", "label1": "Renamed" } ] } }""", false)]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 2", "list": { "columns": [ { "path": "Name" } ] } }""", true)]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "expr": "Id * 1" } ] } }""", true)]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "expr": "Email" } ] } }""", false)]

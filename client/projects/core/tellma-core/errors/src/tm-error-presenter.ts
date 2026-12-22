@@ -370,7 +370,7 @@ export class TmErrorPresenter {
     }
     const membership = launch.tenants()?.find((candidate) => candidate.id === tenantId);
     if (membership) {
-      return [membership.name, membership.name2, membership.name3][slot - 1] ?? membership.name;
+      return [membership.name1, membership.name2, membership.name3][slot - 1] ?? membership.name1;
     }
     return tenantId === null ? '' : String(tenantId);
   }

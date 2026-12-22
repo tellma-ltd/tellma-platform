@@ -12,7 +12,7 @@ namespace Tellma.Core.Abstractions.Api
     /// <param name="Id">The caller's user id.</param>
     /// <param name="Kind">Whether the caller is an individual or a service account.</param>
     /// <param name="State">How far the caller's invitation got.</param>
-    /// <param name="Name">The name in the tenant's first content language.</param>
+    /// <param name="Name1">The name in the tenant's first content language.</param>
     /// <param name="Name2">The name in the second content language; null for none.</param>
     /// <param name="Name3">The name in the third content language; null for none.</param>
     /// <param name="Email">The sign-in email; null for a service account.</param>
@@ -31,7 +31,7 @@ namespace Tellma.Core.Abstractions.Api
         int Id,
         UserKind Kind,
         UserState State,
-        string Name,
+        string Name1,
         string? Name2,
         string? Name3,
         string? Email,

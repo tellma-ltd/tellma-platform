@@ -75,7 +75,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             string inserted = await McpCalls.CallAsync(client, McpToolNames.Save, Save(Center(0, code, "Inserted by an agent")));
             JsonObject saved = Assert.IsType<JsonObject>(Assert.Single(McpCalls.Json(inserted)["saved"]!.AsArray()));
             long id = McpCalls.Id(saved["id"]);
-            Assert.Equal("Inserted by an agent", saved["name"]!.GetValue<string>());
+            Assert.Equal("Inserted by an agent", saved["name1"]!.GetValue<string>());
 
             // --- query and aggregate: the new center found by its code ---
             string table = await McpCalls.CallAsync(client, McpToolNames.Query, $$"""{"entity":"gl.Center","select":"Id, Code","filter":"Code = '{{code}}'"}""");
@@ -87,7 +87,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             JsonObject read = Entity(await McpCalls.CallAsync(client, McpToolNames.Get, $$"""{"entity":"gl.Center","ids":[{{id}}]}"""));
             string stamp = read["modifiedAt"]!.GetValue<string>();
             _ = await McpCalls.CallAsync(client, McpToolNames.Save, Save(Center(id, code, "Renamed by an agent", stamp)));
-            Assert.Equal("Renamed by an agent", Entity(await McpCalls.CallAsync(client, McpToolNames.Get, $$"""{"entity":"gl.Center","ids":[{{id}}]}"""))["name"]!.GetValue<string>());
+            Assert.Equal("Renamed by an agent", Entity(await McpCalls.CallAsync(client, McpToolNames.Get, $$"""{"entity":"gl.Center","ids":[{{id}}]}"""))["name1"]!.GetValue<string>());
 
             // --- the same update again, its stamp now stale: a conflict with the instruction to re-read ---
             JsonObject conflict = await McpCalls.RefusedAsync(client, McpToolNames.Save, Save(Center(id, code, "A stale edit", stamp)));
@@ -188,7 +188,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             // The second host caps a result far below a page of every center's names.
             await using McpClient client = await deployment.ConnectAsync(host: deployment.Second);
 
-            string text = await McpCalls.CallAsync(client, McpToolNames.Query, /*lang=json,strict*/ """{"entity":"gl.Center","select":"Id, Code, Name, Name2","orderBy":"Code","top":200,"includeInactive":true}""");
+            string text = await McpCalls.CallAsync(client, McpToolNames.Query, /*lang=json,strict*/ """{"entity":"gl.Center","select":"Id, Code, Name1, Name2","orderBy":"Code","top":200,"includeInactive":true}""");
 
             Assert.True(text.Length <= McpDeployment.SecondMaxToolResultChars, $"The result has {text.Length} characters.");
             Assert.Contains("truncated: true", text, StringComparison.Ordinal);
@@ -209,7 +209,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             // --- The role: its header, the first window of permissions, their total and truncated ---
             string get = await McpCalls.CallAsync(client, McpToolNames.Get, $$"""{"entity":"core.Role","ids":[{{deployment.WindowRole}}]}""");
             JsonObject role = Assert.IsType<JsonObject>(Assert.Single(McpCalls.Json(get)["entities"]!.AsArray()));
-            Assert.Equal("MCP Window", role["name"]!.GetValue<string>());
+            Assert.Equal("MCP Window", role["name1"]!.GetValue<string>());
             JsonObject permissions = role["$collections"]!["permissions"]!.AsObject();
             Assert.Equal(McpDeployment.WindowPermissions, permissions["total"]!.GetValue<int>());
             Assert.Equal(window, permissions["returned"]!.GetValue<int>());
@@ -240,7 +240,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             {
                 ["id"] = id,
                 ["code"] = code,
-                ["name"] = name,
+                ["name1"] = name,
                 ["centerType"] = "Sale",
                 ["parentId"] = deployment.RootCenter,
             };

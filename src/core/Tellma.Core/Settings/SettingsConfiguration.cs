@@ -59,7 +59,7 @@ namespace Tellma.Core.Settings
             {
                 Id = TypedSettings.SingleRowId,
                 TenantId = TypedSettings.PlaceholderTenantId,
-                Name = string.Empty,
+                Name1 = string.Empty,
                 PrimaryLanguage = TenantSettingsStore.DefaultLanguage,
                 PrimaryCalendar = CalendarCodes.Gregorian,
                 TimeZone = TenantSettingsStore.DefaultTimeZone,

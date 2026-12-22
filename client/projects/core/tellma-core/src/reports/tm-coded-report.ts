@@ -45,7 +45,7 @@ export interface TmReportChoice {
   /** The value the label applies to. */
   readonly value: string | number | boolean;
   /** The label in the first content language. */
-  readonly label?: string;
+  readonly label1?: string;
   /** The label in the second content language. */
   readonly label2?: string;
   /** The label in the third content language. */
@@ -75,7 +75,7 @@ export interface TmReportParameter {
   /** The parameter's key, such as `AsOf`. */
   readonly key: string;
   /** The label in the first content language. */
-  readonly label?: string;
+  readonly label1?: string;
   /** The label in the second content language. */
   readonly label2?: string;
   /** The label in the third content language. */

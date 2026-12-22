@@ -9,6 +9,7 @@ using System.Text;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Crud.Validation;
 using Tellma.Core.Crud.Save;
 
 namespace Tellma.Core.Excel
@@ -619,7 +620,7 @@ namespace Tellma.Core.Excel
                     if (converted is null && Nullable.GetUnderlyingType(property.ClrType) is null && property.ClrType.IsValueType)
                     {
                         // A blank cell is null, which a value of this type cannot hold: the save's own refusal, raised here.
-                        Raise(row, column, ValidationCodes.Required, new() { ["property"] = property.Name });
+                        Raise(row, column, ValidationCodes.Required, new() { ["property"] = PropertyArguments.NameOf(property) });
                         continue;
                     }
 

@@ -58,7 +58,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         [
             DataQueryDatabase.Stamped(
                 "[fixture].[Widgets]",
-                "[Id], [Code], [Kind], [Name], [Subject], [Price], [DueOn], [OptionalKind]",
+                "[Id], [Code], [Kind], [Name1], [Subject], [Price], [DueOn], [OptionalKind]",
                 "(1, 'W1', 'Plain', N'Alpha', N'r1', 10.5, '2026-01-15', 'Plain')",
                 "(2, 'W2', 'Fancy', N'Beta', N'r2', NULL, '2026-02-20', NULL)",
                 "(3, 'W3', 'Plain', N'Gamma', N'r3', 30, '2026-03-10', 'Fancy')",
@@ -83,7 +83,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         [
             DataQueryDatabase.Stamped(
                 "[fixture].[Widgets]",
-                "[Id], [Code], [Kind], [Name], [Subject], [Price], [DueOn], [OptionalKind]",
+                "[Id], [Code], [Kind], [Name1], [Subject], [Price], [DueOn], [OptionalKind]",
                 "(1, 'B1', 'Plain', N'Bravo', N'b1', 7, '2026-05-01', NULL)",
                 "(2, 'B2', 'Plain', N'Charlie', N'b2', 8, '2026-06-01', NULL)"),
         ];
@@ -178,7 +178,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             await using AsyncServiceScope scope = await Connect.ScopeAsync(subject);
             Report report = new()
             {
-                Title = "Run",
+                Title1 = "Run",
                 Root = root,
                 Kind = kind,
                 DefinitionJson = document,
@@ -208,7 +208,7 @@ namespace Tellma.Core.IntegrationTests.Reports
                 string.Create(
                     CultureInfo.InvariantCulture,
                     $"""
-                    INSERT INTO [core].[Reports] ([Id], [Title], [Root], [Kind], [DefinitionJson], [QueryexVersion], [OwnerId], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                    INSERT INTO [core].[Reports] ([Id], [Title1], [Root], [Kind], [DefinitionJson], [QueryexVersion], [OwnerId], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                     VALUES ({id}, N'Standard {id}', '{Widgets}', '{kind}', N'{definition}', {version}, NULL, 1, {modifiedAt}, {system}, {modifiedAt}, {system});
                     INSERT INTO [core].[ReportShares] ([Id], [ReportId], [UserId], [RoleId], [Access], [SharedById], [SharedAt])
                     VALUES (NEXT VALUE FOR [core].[sq_ReportShares], {id}, NULL, NULL, 'View', {system}, SYSDATETIMEOFFSET());

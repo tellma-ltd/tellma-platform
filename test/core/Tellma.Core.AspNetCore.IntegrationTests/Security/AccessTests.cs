@@ -103,9 +103,9 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Security
             // --- Renamed, and retyped into the filter: the after image of the second passes the
             // filter, so only the check of the stored row before the write can refuse it ---
             var renamed = (JsonObject)stored.DeepClone();
-            renamed["name"] = "Renamed by the editor";
+            renamed["name1"] = "Renamed by the editor";
             var retyped = (JsonObject)stored.DeepClone();
-            retyped["name"] = "Taken over by the editor";
+            retyped["name1"] = "Taken over by the editor";
             retyped["centerType"] = "Sale";
             foreach (JsonObject attempt in new[] { renamed, retyped })
             {
@@ -116,7 +116,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Security
             // --- The row is as the administrator stored it ---
             Assert.Equal(
                 "Stored service|Service",
-                await deployment.ScalarAsync<string>(Tenant, string.Create(CultureInfo.InvariantCulture, $"SELECT CONCAT([Name], N'|', [CenterType]) FROM [gl].[Centers] WHERE [Id] = {id};")));
+                await deployment.ScalarAsync<string>(Tenant, string.Create(CultureInfo.InvariantCulture, $"SELECT CONCAT([Name1], N'|', [CenterType]) FROM [gl].[Centers] WHERE [Id] = {id};")));
         }
 
         [Fact]
@@ -126,7 +126,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Security
             using SpaClient stale = new(deployment.Host, await WebSessions.SignInAsync(
                 deployment.Host, deployment.Administrator, "urn:tellma:acr:aal2", authenticatedAgo: TimeSpan.FromMinutes(20)));
             using SpaClient stepped = await deployment.SteppedUpAsync(deployment.Administrator);
-            JsonObject user = Wire.Save(new JsonObject { ["id"] = 0, ["email"] = "stepup@example.com", ["name"] = "Step Up" });
+            JsonObject user = Wire.Save(new JsonObject { ["id"] = 0, ["email"] = "stepup@example.com", ["name1"] = "Step Up" });
 
             // --- A sign-in below the bar, and one at the bar but too long ago ---
             foreach (SpaClient below in new[] { plain, stale })
@@ -201,7 +201,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Security
             }
 
             // --- Within it, the restricted member is served; the administrator reaches every column ---
-            _ = (await restricted.PostAsync(Tenant, "centers/query", new JsonObject { ["select"] = "Code,Parent.Name", ["filters"] = new JsonArray("Parent.Name is not null"), ["orderBy"] = "Parent.Name", ["take"] = 2 }))
+            _ = (await restricted.PostAsync(Tenant, "centers/query", new JsonObject { ["select"] = "Code,Parent.Name1", ["filters"] = new JsonArray("Parent.Name1 is not null"), ["orderBy"] = "Parent.Name1", ["take"] = 2 }))
                 .Expect(HttpStatusCode.OK);
             foreach (JsonObject query in beyond)
             {

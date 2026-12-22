@@ -23,7 +23,7 @@ namespace Tellma.Core.Tests.Reports
         private const string NameColumn = /*lang=json,strict*/ """{ "path": "Name" }""";
 
         [Theory]
-        [InlineData("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Price > 0", "list": { "columns": [ { "path": "Code" }, { "path": "Name" }, { "path": "Kind" }, { "path": "Image" }, { "path": "CreatedBy" }, { "expr": "Price * 2", "label": "Double", "display": "integer", "format": { "grouping": false } } ], "orderBy": [ { "term": 0, "desc": true }, { "expr": "Price" } ], "top": 10000 } }""")]
+        [InlineData("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Price > 0", "list": { "columns": [ { "path": "Code" }, { "path": "Name" }, { "path": "Kind" }, { "path": "Image" }, { "path": "CreatedBy" }, { "expr": "Price * 2", "label1": "Double", "display": "integer", "format": { "grouping": false } } ], "orderBy": [ { "term": 0, "desc": true }, { "expr": "Price" } ], "top": 10000 } }""")]
         [InlineData("fixture.Widget", ReportKind.Summary, /*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "path": "Kind" }, { "expr": "startOfMonth(DueOn, 'uq')" }, { "expr": "sum(Price)", "format": { "decimals": 0 } }, { "expr": "count()" } ], "orderBy": [ { "term": 2, "desc": true } ], "having": "sum(Price) > 0", "top": 1000, "totals": true }, "drillColumns": [ "Code", "Name", "Image", "CreatedBy.Name" ] }""")]
         [InlineData("fixture.Node", ReportKind.Pivot, /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Parent", "tree": true, "expand": false, "attributes": [ { "path": "Parent.Code" }, { "expr": "Parent.Id + 1" } ] } ], "columns": [ { "expr": "year(local(CreatedAt))", "order": "desc" } ], "measures": [ { "expr": "count()" } ], "rowTotals": true, "columnTotals": true } }""")]
         [InlineData("fixture.Widget", ReportKind.Chart, /*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "column", "dimensions": [ { "path": "Kind" }, { "expr": "month(DueOn)" } ], "measure": { "expr": "sum(Price)", "display": "percent" }, "top": 50, "orderBy": "measure", "order": "desc", "options": { "stack": "normalized", "legend": "bottom", "thresholds": [ { "value": 0.5, "tone": "warning" } ] } } }""")]
@@ -92,7 +92,7 @@ namespace Tellma.Core.Tests.Reports
 
         [Theory]
         [InlineData(/*lang=json,strict*/ """{ "path": "Name", "expr": "Name" }""", "/list/columns/0/expr", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json,strict*/ """{ "label": "Nothing" }""", "/list/columns/0", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "label1": "Nothing" }""", "/list/columns/0", ReportValidationCodes.UnknownMember)]
         [InlineData("null", "/list/columns/0", ReportValidationCodes.UnknownMember)]
         [InlineData(/*lang=json,strict*/ """{ "path": "Nope" }""", "/list/columns/0/path", ReportValidationCodes.UnknownPath)]
         [InlineData(/*lang=json,strict*/ """{ "path": "CreatedBy.Nope" }""", "/list/columns/0/path", ReportValidationCodes.UnknownPath)]
@@ -188,7 +188,7 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Theory]
-        [InlineData(/*lang=json,strict*/ """{ "expr": "max(Name)" }""", "/chart/measure", ReportValidationCodes.ChartMeasureNotNumeric)]
+        [InlineData(/*lang=json,strict*/ """{ "expr": "max(Name1)" }""", "/chart/measure", ReportValidationCodes.ChartMeasureNotNumeric)]
         [InlineData(/*lang=json,strict*/ """{ "expr": "max(DueOn)" }""", "/chart/measure", ReportValidationCodes.ChartMeasureNotNumeric)]
         [InlineData(/*lang=json,strict*/ """{ "expr": "month(max(DueOn))" }""", "/chart/measure", ReportValidationCodes.DisplayIncompatible)]
         [InlineData(/*lang=json,strict*/ """{ "expr": "count()", "display": "weekdayName" }""", "/chart/measure/display", ReportValidationCodes.DisplayIncompatible)]
@@ -243,11 +243,11 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(/*lang=json,strict*/ """{ "expr": "month(DueOn)", "format": { "calendar": "et" } }""")]
         [InlineData(/*lang=json,strict*/ """{ "expr": "Price", "display": "monthName", "format": { "calendar": "uq" } }""")]
         [InlineData(/*lang=json,strict*/ """{ "path": "Kind", "display": "text" }""")]
-        [InlineData(/*lang=json,strict*/ """{ "path": "Kind", "format": { "choices": [ { "value": "Plain", "label": "Ordinary" } ] } }""")]
+        [InlineData(/*lang=json,strict*/ """{ "path": "Kind", "format": { "choices": [ { "value": "Plain", "label1": "Ordinary" } ] } }""")]
         [InlineData(/*lang=json,strict*/ """{ "path": "Code", "display": "enum", "format": { "enum": "fixture.WidgetKind" } }""")]
         [InlineData(/*lang=json,strict*/ """{ "path": "CreatedBy.PreferredLanguage" }""")]
         [InlineData(/*lang=json,strict*/ """{ "path": "Code", "display": "enum", "format": { "enum": "core.Language" } }""")]
-        [InlineData(/*lang=json,strict*/ """{ "expr": "Price > 0", "display": "enum", "format": { "choices": [ { "value": true, "label": "Yes" }, { "value": false, "label": "No" } ] } }""")]
+        [InlineData(/*lang=json,strict*/ """{ "expr": "Price > 0", "display": "enum", "format": { "choices": [ { "value": true, "label1": "Yes" }, { "value": false, "label1": "No" } ] } }""")]
         public void A_display_and_format_that_suit_the_term_are_accepted(string term)
         {
             Assert.Empty(fixture.Problems("fixture.Widget", ReportKind.List, List(term)));
@@ -317,7 +317,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_terms_label_is_at_most_255_characters()
         {
-            string term = $$"""{ "path": "Name", "label": "ok", "label3": "{{new string('a', 256)}}" }""";
+            string term = $$"""{ "path": "Name", "label1": "ok", "label3": "{{new string('a', 256)}}" }""";
 
             Assert.Equal([("/list/columns/0/label3", ReportValidationCodes.UnknownMember)], fixture.Problems("fixture.Widget", ReportKind.List, List(term)));
         }
@@ -421,13 +421,13 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(/*lang=json,strict*/ """{ "key": "Kind", "type": "String", "format": { "enum": "fixture.WidgetKind" } }""", "/parameters/0/format/enum", ReportValidationCodes.EnumSourceInvalid)]
         [InlineData(/*lang=json,strict*/ """{ "key": "Kind", "type": "String", "display": "enum", "format": { "enum": "fixture.Nope" } }""", "/parameters/0/format/enum", ReportValidationCodes.UnknownEnum)]
         [InlineData(/*lang=json,strict*/ """{ "key": "Band", "type": "Numeric", "display": "enum", "format": { "choices": [ { "value": "x" } ] } }""", "/parameters/0/format/choices/0", ReportValidationCodes.ChoiceInvalid)]
-        [InlineData(/*lang=json,strict*/ """{ "key": "Label", "label": "ok", "label2": "ok", "label3": "x" }""", null, null)]
+        [InlineData(/*lang=json,strict*/ """{ "key": "Label1", "label1": "ok", "label2": "ok", "label3": "x" }""", null, null)]
         [InlineData(/*lang=json,strict*/ """{ "key": "Year", "type": "Numeric", "display": "integer", "format": { "grouping": false } }""", null, null)]
         [InlineData(/*lang=json,strict*/ """{ "key": "Who", "type": "Numeric", "entity": "fixture.Widget" }""", null, null)]
         [InlineData(/*lang=json,strict*/ """{ "key": "Who", "entity": "gl.Center" }""", null, null)]
         [InlineData(/*lang=json,strict*/ """{ "key": "On", "type": "Date", "display": "date", "format": { "calendar": "uq", "dateStyle": "long" } }""", null, null)]
         [InlineData(/*lang=json,strict*/ """{ "key": "Month", "type": "Numeric", "display": "monthName", "format": { "calendar": "et" } }""", null, null)]
-        [InlineData(/*lang=json,strict*/ """{ "key": "Flag", "type": "Bool", "display": "enum", "format": { "choices": [ { "value": true, "label": "On" } ] } }""", null, null)]
+        [InlineData(/*lang=json,strict*/ """{ "key": "Flag", "type": "Bool", "display": "enum", "format": { "choices": [ { "value": true, "label1": "On" } ] } }""", null, null)]
         [InlineData(/*lang=json,strict*/ """{ "key": "Lang", "type": "String", "display": "enum", "format": { "enum": "core.Language" } }""", null, null)]
         [InlineData(/*lang=json,strict*/ """{ "key": "Z_9", "type": "DateTimeOffset" }""", null, null)]
         public void A_parameters_key_type_entity_and_display_follow_the_parameter_rules(string parameter, string? pointer, string? code)
@@ -469,7 +469,7 @@ namespace Tellma.Core.Tests.Reports
                 {
                   "formatVersion": 1,
                   "parameters": [ { "key": "Min", "type": "numeric" } ],
-                  "summary": { "columns": [ { "expr": " ( Code ) ", "label": "Who" }, { "expr": "Price + 1" }, { "expr": "[DueOn]" }, { "expr": "Name" }, { "expr": "sum(Price)" }, { "expr": "Price" } ], "having": "sum(Price) > @Min" }
+                  "summary": { "columns": [ { "expr": " ( Code ) ", "label1": "Who" }, { "expr": "Price + 1" }, { "expr": "[DueOn]" }, { "expr": "upper(Name1)" }, { "expr": "sum(Price)" }, { "expr": "Price" } ], "having": "sum(Price) > @Min" }
                 }
                 """;
 
@@ -480,9 +480,9 @@ namespace Tellma.Core.Tests.Reports
             ReportDocument stored = JsonSerializer.Deserialize<ReportDocument>(validation.Rewritten, TellmaJson.Options)!;
             Assert.Equal("Numeric", stored.Parameters![0].Type);
             Assert.Equal(
-                [("Code", null), (null, "Price + 1"), ("DueOn", null), (null, "Name"), (null, "sum(Price)"), ("Price", null)],
+                [("Code", null), (null, "Price + 1"), ("DueOn", null), (null, "upper(Name1)"), (null, "sum(Price)"), ("Price", null)],
                 stored.Summary!.Columns.Select(static column => (column.Path, column.Expr)));
-            Assert.Equal("Who", stored.Summary.Columns[0].Label);
+            Assert.Equal("Who", stored.Summary.Columns[0].Label1);
             Assert.Equal(validation.Document, stored with { Parameters = validation.Document!.Parameters, Summary = validation.Document.Summary });
         }
 
@@ -502,14 +502,10 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Theory]
-        [InlineData(/*lang=json,strict*/ """{ "expr": "Name", "display": "enum", "format": { "choices": [ { "value": "a", "label": "A" } ] } }""")]
-        [InlineData(/*lang=json,strict*/ """{ "expr": "Name" }""")]
         [InlineData(/*lang=json,strict*/ """{ "expr": "Kind" }""")]
-        [InlineData(/*lang=json,strict*/ """{ "expr": "CreatedBy.Name" }""")]
         public void A_bare_path_expression_the_path_would_read_or_display_otherwise_stays_an_expression(string column)
         {
-            // A multilingual name reads slot 1 as an expression and the active slot as a column key;
-            // an enum property displays as text as an expression and by its labels as a path.
+            // An enum property displays as text as an expression and by its labels as a path.
             ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.List, List(column));
 
             Assert.Empty(validation.Problems);
@@ -533,7 +529,7 @@ namespace Tellma.Core.Tests.Reports
         {
             // The platform's encoder writes an apostrophe as six bytes, so the normalized text grows.
             string label = new('\'', ReportValidator.MaxLabelLength);
-            string column = $$"""{ "path": "Code", "label": "{{label}}", "label2": "{{label}}", "label3": "{{label}}" }""";
+            string column = $$"""{ "path": "Code", "label1": "{{label}}", "label2": "{{label}}", "label3": "{{label}}" }""";
             string json = List(string.Join(", ", Enumerable.Repeat(column, 99).Prepend(/*lang=json,strict*/ """{ "expr": "Code" }""")));
 
             ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.List, json);

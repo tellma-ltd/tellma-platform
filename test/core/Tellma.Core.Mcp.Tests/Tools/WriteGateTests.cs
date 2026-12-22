@@ -27,7 +27,7 @@ namespace Tellma.Core.Mcp.Tests.Tools
         [Fact]
         public async Task A_user_s_save_is_refused_as_a_web_app_operation()
         {
-            string refused = await RefusedAsync(1, McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.User","entities":[{"id":0,"name":"Agent made"}]}""");
+            string refused = await RefusedAsync(1, McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.User","entities":[{"id":0,"name1":"Agent made"}]}""");
 
             Assert.Contains("\"code\":\"sensitive-operation\"", refused, StringComparison.Ordinal);
             Assert.Contains("\"status\":403", refused, StringComparison.Ordinal);

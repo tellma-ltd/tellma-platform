@@ -80,7 +80,7 @@ namespace Tellma.Core.IntegrationTests.Reports
                 {
                   "formatVersion": 1,
                   "list": {
-                    "columns": [ { "path": "Code", "label": "Code" }, { "path": "Image", "label": "Image" }, { "path": "Price", "label": "Price" }, { "path": "CreatedBy", "label": "By" } ],
+                    "columns": [ { "path": "Code", "label1": "Code" }, { "path": "Image", "label1": "Image" }, { "path": "Price", "label1": "Price" }, { "path": "CreatedBy", "label1": "By" } ],
                     "orderBy": [ { "term": 0 } ]
                   }
                 }
@@ -105,7 +105,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             string subject = await CallerAsync("Summary layout", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "summary": { "columns": [ { "path": "Code", "label": "Code" }, { "expr": "sum(Price)", "label": "Sum" } ], "totals": true } }
+                { "formatVersion": 1, "summary": { "columns": [ { "path": "Code", "label1": "Code" }, { "expr": "sum(Price)", "label1": "Sum" } ], "totals": true } }
                 """;
 
             (ReportSheet sheet, List<ReportSheetRow> rows) = await LayoutAsync(subject, Run(ReportKind.Summary, Document), ReportSheetShape.Compact);
@@ -121,7 +121,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             string subject = await CallerAsync("Chart layout", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "chart": { "type": "bar", "dimensions": [ { "path": "Code", "label": "Code" } ], "measure": { "expr": "count()", "label": "Count" } } }
+                { "formatVersion": 1, "chart": { "type": "bar", "dimensions": [ { "path": "Code", "label1": "Code" } ], "measure": { "expr": "count()", "label1": "Count" } } }
                 """;
 
             (ReportSheet sheet, List<ReportSheetRow> rows) = await LayoutAsync(subject, Run(ReportKind.Chart, Document), ReportSheetShape.Compact);
@@ -182,7 +182,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             string subject = await CallerAsync("Tree pivot", ReadLinks, ReadNodes);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "pivot": { "rows": [ { "path": "Node", "label": "Node" } ], "columns": [], "measures": [ { "expr": "count()", "label": "Count" } ], "rowTotals": true, "columnTotals": true } }
+                { "formatVersion": 1, "pivot": { "rows": [ { "path": "Node", "label1": "Node" } ], "columns": [], "measures": [ { "expr": "count()", "label1": "Count" } ], "rowTotals": true, "columnTotals": true } }
                 """;
             ReportRunRequest request = Run(ReportKind.Pivot, Document, ReportRunDatabase.Links);
 
@@ -242,7 +242,7 @@ namespace Tellma.Core.IntegrationTests.Reports
                 {
                   "formatVersion": 1,
                   "summary": {
-                    "columns": [ { "path": "Code", "label": "Code" }, { "expr": "sum(Price)", "label": "Sum" }, { "expr": "count()", "label": "Count" }, { "expr": "sum(Price) / count()", "label": "Mean" } ],
+                    "columns": [ { "path": "Code", "label1": "Code" }, { "expr": "sum(Price)", "label1": "Sum" }, { "expr": "count()", "label1": "Count" }, { "expr": "sum(Price) / count()", "label1": "Mean" } ],
                     "totals": true
                   }
                 }
@@ -450,7 +450,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             string subject = await CallerAsync("Background progress", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "summary": { "columns": [ { "path": "Code", "label": "Code" }, { "expr": "sum(Price)", "label": "Sum" } ], "totals": true } }
+                { "formatVersion": 1, "summary": { "columns": [ { "path": "Code", "label1": "Code" }, { "expr": "sum(Price)", "label1": "Sum" } ], "totals": true } }
                 """;
 
             // --- The job's run, on an instance whose page holds two rows: three pages of five groups ---
@@ -515,7 +515,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             await using ServiceProvider instance = fixture.Connect.CreateInstance(configure: static services =>
                 services.PostConfigure<ExcelOptions>(static options => options.MaxSynchronousExportRows = 1));
             const string Chart = /*lang=json,strict*/ """
-                { "formatVersion": 1, "chart": { "type": "bar", "dimensions": [ { "path": "Code", "label": "Code" } ], "measure": { "expr": "count()", "label": "Count" } } }
+                { "formatVersion": 1, "chart": { "type": "bar", "dimensions": [ { "path": "Code", "label1": "Code" } ], "measure": { "expr": "count()", "label1": "Count" } } }
                 """;
 
             await using ExportOutcome outcome = await ExportAsync(subject, Export(ReportKind.Chart, Chart), instance);
@@ -583,7 +583,7 @@ namespace Tellma.Core.IntegrationTests.Reports
                 """));
             await fixture.Connect.ExecuteAsync(ConnectDatabase.TenantA, DataQueryDatabase.Stamped("[fixture].[BlobOwners]", "[Id], [Name], [FileId]", Invariant($"(1, N'Owner', {blob})")));
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "list": { "columns": [ { "path": "Name", "label": "Name" }, { "path": "File", "label": "File" } ] } }
+                { "formatVersion": 1, "list": { "columns": [ { "path": "Name", "label1": "Name" }, { "path": "File", "label1": "File" } ] } }
                 """;
 
             (ReportSheet sheet, List<ReportSheetRow> rows) = await LayoutAsync(subject, Run(ReportKind.List, Document, BlobOwners), ReportSheetShape.Compact);
@@ -597,9 +597,9 @@ namespace Tellma.Core.IntegrationTests.Reports
             {
               "formatVersion": 1,
               "pivot": {
-                "rows": [ { "path": "Kind", "label": "Kind" } ],
-                "columns": [ { "expr": "year(DueOn)", "label": "Year" } ],
-                "measures": [ { "expr": "count()", "label": "Count" } ],
+                "rows": [ { "path": "Kind", "label1": "Kind" } ],
+                "columns": [ { "expr": "year(DueOn)", "label1": "Year" } ],
+                "measures": [ { "expr": "count()", "label1": "Count" } ],
                 "rowTotals": true,
                 "columnTotals": true
               }

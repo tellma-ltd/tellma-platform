@@ -146,7 +146,7 @@ namespace Tellma.Core.Dashboards
             BatchResult<EntityQueryResult<Dashboard>>? readable = decision.IsAllowed
                 ? batch.Query(new EntityQuery<Dashboard>
                 {
-                    Select = titleColumn == nameof(Dashboard.Title) ? nameof(Dashboard.Title) : $"{nameof(Dashboard.Title)}, {titleColumn}",
+                    Select = titleColumn == nameof(Dashboard.Title1) ? nameof(Dashboard.Title1) : $"{nameof(Dashboard.Title1)}, {titleColumn}",
                     Filter = decision.Filter,
                     Restrictions = [new KeySetRestriction(nameof(Dashboard.Id), dashboards.Name)],
                 })
@@ -164,7 +164,7 @@ namespace Tellma.Core.Dashboards
             // A slot's twin left empty falls back to the first slot's title, as a display name does.
             Dictionary<int, string> titles = readable?.Entities.ToDictionary(
                 static dashboard => dashboard.Id,
-                dashboard => Slot(dashboard, titleColumn) is { Length: > 0 } text ? text : dashboard.Title) ?? [];
+                dashboard => Slot(dashboard, titleColumn) is { Length: > 0 } text ? text : dashboard.Title1) ?? [];
             QueryRowSet set = pairs.ResultSets[0];
             int[] reportIds = (int[])set.GetBuffer(0);
             int[] dashboardIds = (int[])set.GetBuffer(1);
@@ -187,7 +187,7 @@ namespace Tellma.Core.Dashboards
             {
                 nameof(Dashboard.Title2) => dashboard.Title2,
                 nameof(Dashboard.Title3) => dashboard.Title3,
-                _ => dashboard.Title,
+                _ => dashboard.Title1,
             };
         }
 

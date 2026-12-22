@@ -85,9 +85,9 @@ function centers(drill: Partial<TmReportDrill> = {}, columnDimension = 0): TmRep
     root: 'test.Center',
     title: 'Centers',
     columns: [
-      { kind: 'Navigation', path: 'Parent', entity: 'test.Center', label: 'Parent', dimension: 0, axis: 0 },
-      { path: 'CenterType', label: 'Type', dimension: columnDimension, axis: 1 },
-      { role: 'Measure', type: 'Numeric', label: 'Count', scale: 0 },
+      { kind: 'Navigation', path: 'Parent', entity: 'test.Center', label1: 'Parent', dimension: 0, axis: 0 },
+      { path: 'CenterType', label1: 'Type', dimension: columnDimension, axis: 1 },
+      { role: 'Measure', type: 'Numeric', label1: 'Count', scale: 0 },
     ],
     cube: {
       rowLevels: [
@@ -164,13 +164,13 @@ function ran(args: TmJsonObject, ids: readonly [number, number, number, number, 
  */
 function byName(): TmReportResult {
   const name = (id: number, english: string, arabic: string): TmReportCubeMember =>
-    member(id, undefined, 1, 'Member', 0, { key: english, display: { name: english, name2: arabic } });
+    member(id, undefined, 1, 'Member', 0, { key: english, display: { name1: english, name2: arabic } });
   return tmReportResultFixture('Pivot', {
     root: 'acme.Customer',
     title: 'Names',
     columns: [
-      { kind: 'Text', path: 'Name', label: 'Name', dimension: 0, axis: 0 },
-      { role: 'Measure', type: 'Numeric', label: 'Count', scale: 0 },
+      { kind: 'Text', path: 'Name', label1: 'Name', dimension: 0, axis: 0 },
+      { role: 'Measure', type: 'Numeric', label1: 'Count', scale: 0 },
     ],
     cube: {
       rowLevels: [{ dimension: 0, level: 0 }],
@@ -270,9 +270,9 @@ describe('the pivot renderer', () => {
       root: 'acme.Customer',
       title: 'Wide',
       columns: [
-        { kind: 'Text', path: 'Name', label: 'Name', dimension: 0, axis: 0 },
-        { path: 'Type', label: 'Type', dimension: 1, axis: 1 },
-        { role: 'Measure', type: 'Numeric', label: 'Count', scale: 0 },
+        { kind: 'Text', path: 'Name', label1: 'Name', dimension: 0, axis: 0 },
+        { path: 'Type', label1: 'Type', dimension: 1, axis: 1 },
+        { role: 'Measure', type: 'Numeric', label1: 'Count', scale: 0 },
       ],
       cube: {
         rowLevels: [{ dimension: 0, level: 0 }],
@@ -429,7 +429,7 @@ describe('the pivot renderer', () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     expect(await pivot.getRowLabels()).toContain('ض');
     await click(pivot, 'ض', 0);
-    expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('customers', { filter: "Name = null and Name2 = 'ض' and (Id > 0)" })]);
+    expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('customers', { filter: "Name1 = null and Name2 = 'ض' and (Id > 0)" })]);
   });
 
   it('sorts first-level members with no total by label, again on a language switch, and drills a text member by its slots', async () => {
@@ -442,7 +442,7 @@ describe('the pivot renderer', () => {
     expect(await pivot.getRowLabels()).toEqual(['أ', 'ب', 'ت']);
     // Each slot is read by its name.
     await click(pivot, 'أ', 0);
-    expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('customers', { filter: "Name = 'Gamma' and Name2 = 'أ' and (Id > 0)" })]);
+    expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('customers', { filter: "Name1 = 'Gamma' and Name2 = 'أ' and (Id > 0)" })]);
     expect(test.drilled[0]?.chips[0]).toEqual({ label: 'Name', value: 'أ' });
   });
 
@@ -468,7 +468,7 @@ describe('the pivot renderer', () => {
     const { chunk } = tmTestEntities();
     const customer = chunk.entities.find((entity) => entity.name === 'acme.Customer')!;
     const sku = (slot: 1 | 2, json: string): (typeof customer.properties)[number] => ({
-      ...customer.properties.find((property) => property.name === (slot === 1 ? 'Name' : 'Name2'))!,
+      ...customer.properties.find((property) => property.name === (slot === 1 ? 'Name1' : 'Name2'))!,
       name: slot === 1 ? 'SKUName' : 'SKUName2',
       json,
       multilingual: { group: 'SKUName', slot },
@@ -477,7 +477,7 @@ describe('the pivot renderer', () => {
     const base = byName();
     const result: TmReportResult = {
       ...base,
-      columns: [{ ...base.columns[0]!, path: 'SKUName', label: 'SKU' }, base.columns[1]!],
+      columns: [{ ...base.columns[0]!, path: 'SKUName', label1: 'SKU' }, base.columns[1]!],
       cube: { ...base.cube!, rowMembers: [member(1, undefined, 1, 'Member', 0, { key: 'A-1', display: { skuName: 'A-1', skuName2: 'أ-1' } })], cells: [[1, 0, '3']] },
     };
     const { pivot } = await render(result, { languages: 2, chunk: patched });

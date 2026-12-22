@@ -95,12 +95,12 @@ namespace Tellma.Core.IntegrationTests.Gl
 
             // --- A center whose name, a column that admits no null, is left null beside a named one ---
             Center nameless = New(-2, null, CenterType.Sale, p + "S2");
-            nameless.Name = null!;
+            nameless.Name1 = null!;
             ValidationException refused = await Assert.ThrowsAsync<ValidationException>(
                 () => SaveAsync(caller, [New(-1, null, CenterType.Sale, p + "S1"), nameless]));
 
             // --- A validation error at the path, naming the property, never the table's refusal ---
-            Assert.Equal(["[1].Name Required"], Lines(refused));
+            Assert.Equal(["[1].Name1 Required"], Lines(refused));
             Assert.Equal("Name", Assert.Single(refused.Errors).Arguments["property"]);
             Assert.Equal(0, await ScalarAsync<int>(Invariant($"SELECT COUNT(*) FROM [gl].[Centers] WHERE [Code] IN (N'{p}S1', N'{p}S2')")));
         }
@@ -236,7 +236,7 @@ namespace Tellma.Core.IntegrationTests.Gl
             StackConformanceCaller caller = await CallerAsync();
             int it = await ScalarAsync<int>("SELECT [Id] FROM [gl].[Centers] WHERE [Code] = N'SV-IT'");
             Center edited = await LoadAsync(caller, it);
-            edited.Name = "Edited";
+            edited.Name1 = "Edited";
             edited.CenterType = CenterType.Operation;
             edited.ParentId = await ScalarAsync<int>("SELECT [Id] FROM [gl].[Centers] WHERE [Code] = N'BU-TRD'");
             _ = await SaveAsync(caller, [edited]);
@@ -249,7 +249,7 @@ namespace Tellma.Core.IntegrationTests.Gl
             Assert.Equal(it, await ScalarAsync<int>("SELECT [Id] FROM [gl].[Centers] WHERE [Code] = N'SV-IT'"));
             Assert.Equal(
                 ("Information Technology", "Service"),
-                (await ScalarAsync<string>("SELECT [Name] FROM [gl].[Centers] WHERE [Code] = N'SV-IT'"), await ScalarAsync<string>("SELECT [CenterType] FROM [gl].[Centers] WHERE [Code] = N'SV-IT'")));
+                (await ScalarAsync<string>("SELECT [Name1] FROM [gl].[Centers] WHERE [Code] = N'SV-IT'"), await ScalarAsync<string>("SELECT [CenterType] FROM [gl].[Centers] WHERE [Code] = N'SV-IT'")));
             Assert.Equal("HQ", await ParentCodeAsync("SV-IT"));
             Assert.Equal(3, await CountOfAsync("BU-TRD", "SubtreeCount"));
         }
@@ -262,7 +262,7 @@ namespace Tellma.Core.IntegrationTests.Gl
         /// <returns>The center.</returns>
         private static Center New(int id, int? parentId, CenterType type, string code)
         {
-            return new Center { Id = id, ParentId = parentId, CenterType = type, Code = code, Name = code };
+            return new Center { Id = id, ParentId = parentId, CenterType = type, Code = code, Name1 = code };
         }
 
         /// <summary>A code prefix no other case of the run uses, so the cases share the tenant's unique codes.</summary>

@@ -42,7 +42,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
             Assert.Contains(result.Lines, static line => line.StartsWith("tenant 2: provisioned", StringComparison.Ordinal));
             Assert.Equal("Active", await acme.StateAsync(1));
             Assert.Equal("Active", await acme.StateAsync(2));
-            Assert.Equal("Acme", await SqlServerFixture.ScalarAsync<string>(acme.CatalogConnectionString, "SELECT [Name] FROM [catalog].[Tenants] WHERE [Id] = 1;"));
+            Assert.Equal("Acme", await SqlServerFixture.ScalarAsync<string>(acme.CatalogConnectionString, "SELECT [Name1] FROM [catalog].[Tenants] WHERE [Id] = 1;"));
             Assert.Equal("Sandbox", await SqlServerFixture.ScalarAsync<string>(acme.CatalogConnectionString, "SELECT [Category] FROM [catalog].[Tenants] WHERE [Id] = 2;"));
 
             // --- Each tenant's settings completed with its seed's languages and calendars, in order ---
@@ -123,7 +123,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 Assert.Contains($"provision: failed ({TenantProblemCodes.RegistrationRefused}: ", refused.Output, StringComparison.Ordinal);
             }
 
-            Assert.Equal("Acme Trading", await SqlServerFixture.ScalarAsync<string>(acme.CatalogConnectionString, "SELECT [Name] FROM [catalog].[Tenants] WHERE [Id] = 1000;"));
+            Assert.Equal("Acme Trading", await SqlServerFixture.ScalarAsync<string>(acme.CatalogConnectionString, "SELECT [Name1] FROM [catalog].[Tenants] WHERE [Id] = 1000;"));
             Assert.Null(await acme.StateAsync(1001));
         }
 

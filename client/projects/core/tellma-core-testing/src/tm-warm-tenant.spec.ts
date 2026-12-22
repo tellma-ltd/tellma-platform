@@ -25,7 +25,7 @@ const DOCS: TmLaunchDocs = {
     entries: {},
   },
   me: {
-    user: { id: 42, kind: 'Individual', state: 'Joined', name: 'Farah', modifiedAt: '2026-11-01T00:00:00.0000000+00:00' },
+    user: { id: 42, kind: 'Individual', state: 'Joined', name1: 'Farah', modifiedAt: '2026-11-01T00:00:00.0000000+00:00' },
     preferencesTag: 'P1',
     preferences: {},
     access: { tag: 'A1', formatVersion: 1, isSystem: false, securables: [], problems: [] },

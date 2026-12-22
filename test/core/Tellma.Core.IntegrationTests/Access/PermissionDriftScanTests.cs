@@ -27,7 +27,7 @@ namespace Tellma.Core.IntegrationTests.Access
         public async Task A_filter_over_a_language_the_tenant_does_not_hold_drifts_and_one_over_its_primary_does_not()
         {
             // The fixture's tenants hold their primary language alone, so the second name is not in their schema.
-            int role = await fixture.SeedRoleAsync((CoreResources.Role, AccessActions.Read, "Name2 = 'x'"), (CoreResources.Role, AccessActions.Save, "Name = 'x'"));
+            int role = await fixture.SeedRoleAsync((CoreResources.Role, AccessActions.Read, "Name2 = 'x'"), (CoreResources.Role, AccessActions.Save, "Name1 = 'x'"));
 
             IReadOnlyList<PermissionDriftItem> drifted = await ScanAsync(role);
 

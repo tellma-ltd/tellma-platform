@@ -87,7 +87,7 @@ export function ɵtmTileResolver(): ɵTmTileResolve {
         report: { ref, parameters: summary?.parameters, openable: summary?.readable === true },
         // The server decides a stored report's access (spec 0035 §6.2).
         denied: missing ? [missing.resource, missing.action] : null,
-        title: summary ? text([summary.title, summary.title2 ?? null, summary.title3 ?? null], undefined) : null,
+        title: summary ? text([summary.title1, summary.title2 ?? null, summary.title3 ?? null], undefined) : null,
       };
     }
     const coded = ref !== undefined && 'key' in ref ? declarations.reports.find((candidate) => candidate.key === ref.key) : undefined;

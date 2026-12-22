@@ -209,7 +209,7 @@ namespace Tellma.Core.Data.Saves
             Statement($"WHERE t.[Id] IS NULL OR ({Scalar(0)} = 0 AND t.[ModifiedAt] <> s.[ModifiedAt])");
             Line($"IF EXISTS (SELECT 1 FROM {conflicts})");
             Line("BEGIN");
-            Line("    SELECT c.[Id], c.[Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name], u.[Name2], u.[Name3]");
+            Line("    SELECT c.[Id], c.[Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name1], u.[Name2], u.[Name3]");
             Line($"    FROM {conflicts} AS c");
             Line($"    LEFT JOIN {root.Table} AS t ON t.[Id] = c.[Id]");
             Line("    LEFT JOIN [core].[Users] AS u ON u.[Id] = t.[ModifiedById];");

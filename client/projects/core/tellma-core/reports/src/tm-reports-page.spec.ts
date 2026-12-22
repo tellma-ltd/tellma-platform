@@ -26,8 +26,8 @@ type TmReportRow = Readonly<Record<string, string | number | null>>;
 
 /** Two stored reports: Ahmad's summary and a standard list. */
 const REPORTS: readonly TmReportRow[] = [
-  { Id: 5, Title: 'Sales by region', Kind: 'Summary', Root: 'acme.Customer', OwnerId: 1, 'Owner.Id': 1, 'Owner.Name': 'Ahmad', ModifiedAt: '2026-12-01T08:00:00Z' },
-  { Id: 6, Title: 'Customer list', Kind: 'List', Root: 'acme.Customer', OwnerId: null, 'Owner.Id': null, 'Owner.Name': null, ModifiedAt: '2026-11-01T08:00:00Z' },
+  { Id: 5, Title: 'Sales by region', Kind: 'Summary', Root: 'acme.Customer', OwnerId: 1, 'Owner.Id': 1, 'Owner.Name1': 'Ahmad', ModifiedAt: '2026-12-01T08:00:00Z' },
+  { Id: 6, Title: 'Customer list', Kind: 'List', Root: 'acme.Customer', OwnerId: null, 'Owner.Id': null, 'Owner.Name1': null, ModifiedAt: '2026-11-01T08:00:00Z' },
 ];
 
 /** The labels the page reads from the server. */

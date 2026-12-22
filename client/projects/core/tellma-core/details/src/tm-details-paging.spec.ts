@@ -47,7 +47,7 @@ const ALL = Array.from({ length: 293 }, (_, index) => ({ Id: index + 1, Code: `C
 /** A layout that shows the record's name, and keeps its latest instance for the test. */
 @Component({
   selector: 'tm-test-paging-layout',
-  template: `<p class="tm-test-paging__name">{{ details.entity()?.['name'] ?? '' }}</p>`,
+  template: `<p class="tm-test-paging__name">{{ details.entity()?.['name1'] ?? '' }}</p>`,
 })
 class TmTestPagingLayout {
   /** The latest instance. */
@@ -70,7 +70,7 @@ class TmTestPagingLayout {
  */
 function customer(id: number): TmJsonObject {
   return {
-    entities: [{ id, code: `C-${String(id).padStart(3, '0')}`, name: `Customer ${id}`, isActive: true, modifiedAt: '2026-11-20T08:00:00.0000000+00:00' }],
+    entities: [{ id, code: `C-${String(id).padStart(3, '0')}`, name1: `Customer ${id}`, isActive: true, modifiedAt: '2026-11-20T08:00:00.0000000+00:00' }],
     related: {},
     extras: { permissions: [] },
   };
@@ -646,6 +646,6 @@ describe('the details pager', () => {
       [3, true],
       [4, false],
     ]);
-    expect(TmTestPagingLayout.latest!.details.entity()?.['name']).toBe('Customer 4');
+    expect(TmTestPagingLayout.latest!.details.entity()?.['name1']).toBe('Customer 4');
   });
 });

@@ -255,7 +255,7 @@ test.describe('the Sales overview journeys', () => {
     await dashboardAction(page, 'dashboard.settings').click();
     const settings = page.locator('tm-dashboard-settings');
     await expect(settings).toBeVisible();
-    await settings.locator('[data-field="title"] input').fill(title);
+    await settings.locator('[data-field="title1"] input').fill(title);
     await declare(page, lang, { key: 'Customer', entity: text.customers, required: false });
     await declare(page, lang, { key: 'Year', required: true });
     await settings.getByRole('button', { name: DASHBOARD_TEXT[lang].done, exact: true }).click();
@@ -517,7 +517,7 @@ test.describe('the Sales overview journeys', () => {
 
     // --- Each parameter's label fields: "Label" with each language's symbol, as the title's read ---
     const titles = settings.locator(
-      '[data-field="title"] .tm-form-field__label, [data-field="title2"] .tm-form-field__label',
+      '[data-field="title1"] .tm-form-field__label, [data-field="title2"] .tm-form-field__label',
     );
     // A pattern meets the label's raw text, so it allows the template's surrounding spaces.
     await expect(titles).toHaveText([/\(E\)\s*$/, /\(ع\)\s*$/]);

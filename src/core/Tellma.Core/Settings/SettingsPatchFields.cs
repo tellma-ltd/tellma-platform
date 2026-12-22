@@ -18,7 +18,7 @@ namespace Tellma.Core.Settings
         /// <summary>The typed members a patch may list, as the typed row spells them.</summary>
         public static readonly FrozenSet<string> TypedMembers = new[]
         {
-            nameof(TenantSettingsPatch.Name),
+            nameof(TenantSettingsPatch.Name1),
             nameof(TenantSettingsPatch.Name2),
             nameof(TenantSettingsPatch.Name3),
             nameof(TenantSettingsPatch.PrimaryLanguage),

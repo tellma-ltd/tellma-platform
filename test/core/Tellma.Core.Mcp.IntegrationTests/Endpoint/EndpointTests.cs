@@ -151,7 +151,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
             JsonObject save = await McpCalls.RefusedAsync(
                 again,
                 McpToolNames.Save,
-                $$"""{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-DEACTIVATED","name":"Never saved","centerType":"Sale","parentId":{{deployment.RootCenter}}}]}""");
+                $$"""{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-DEACTIVATED","name1":"Never saved","centerType":"Sale","parentId":{{deployment.RootCenter}}}]}""");
             Assert.Equal(404, save["status"]!.GetValue<int>());
         }
 

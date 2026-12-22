@@ -267,7 +267,7 @@ export class ɵTmWidgetDialog {
 
   /** The title's and the description's controls, one per slot the tenant has. */
   protected readonly texts = computed(() =>
-    ['Title', 'Title2', 'Title3', 'Description', 'Description2', 'Description3'].flatMap((name) => {
+    ['Title1', 'Title2', 'Title3', 'Description1', 'Description2', 'Description3'].flatMap((name) => {
       // A member the row does not hold has no control.
       const property: TmPropertyDescriptor | undefined = this.#descriptor?.property(name);
       return property === undefined || !(property.json in this.#row()) ? [] : [{ json: property.json, label: property.label, maxLength: property.maxLength ?? null }];
@@ -428,7 +428,7 @@ export class ɵTmWidgetDialog {
    */
   protected labelOf(parameter: TmReportParameter | TmDashboardParameter): string {
     const slot = this.#l10n.contentSlot();
-    const own = [parameter.label, parameter.label2, parameter.label3][slot - 1] ?? parameter.label;
+    const own = [parameter.label1, parameter.label2, parameter.label3][slot - 1] ?? parameter.label1;
     return own?.trim() || (parameter.labelKey === undefined ? parameter.key : this.#l10n.ɵtext(parameter.labelKey)());
   }
 

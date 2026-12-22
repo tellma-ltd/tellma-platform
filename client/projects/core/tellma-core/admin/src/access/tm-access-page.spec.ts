@@ -78,8 +78,8 @@ function holders(patch: TmJsonObject = {}): TmJsonObject {
     problems: [{ permissionId: 42, roleId: 4, resource: 'acme.SalesInvoice', action: 'Save', code: 'UnknownAction', diagnostics: [] }],
     related: {
       'core.User': [
-        { id: 7, name: 'Huda', imageId: null },
-        { id: 8, name: 'Omar', imageId: null },
+        { id: 7, name1: 'Huda', imageId: null },
+        { id: 8, name1: 'Omar', imageId: null },
       ],
     },
     ...patch,
@@ -108,12 +108,12 @@ describe('the access page', () => {
       ...options,
     });
     rig.names.remember('core.User', [
-      { id: 7, name: 'Huda' },
-      { id: 9, name: 'Billing clerk' },
+      { id: 7, name1: 'Huda' },
+      { id: 9, name1: 'Billing clerk' },
     ]);
     rig.names.remember('core.Role', [
-      { id: 3, name: 'Clerk' },
-      { id: 4, name: 'Auditor' },
+      { id: 3, name1: 'Clerk' },
+      { id: 4, name1: 'Auditor' },
     ]);
   }
 

@@ -80,7 +80,7 @@ const setup = { refresh: false, extra: false, band: true, aside: false, edit: fa
   imports: [TmDetailsKit],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <p class="tm-test-hatch">{{ details.entity()?.['name'] ?? '' }}|{{ root() ?? '' }}</p>
+    <p class="tm-test-hatch">{{ details.entity()?.['name1'] ?? '' }}|{{ root() ?? '' }}</p>
     @if (band) {
       <ng-template tmDetailsHeaderBand><span class="tm-test-band">Parameters</span></ng-template>
     }
@@ -191,7 +191,7 @@ class TmTestCreateHatch {
 @Component({
   selector: 'tm-test-studio-layout',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<p class="tm-test-studio">{{ details.entity()?.['name'] ?? '' }}</p>`,
+  template: `<p class="tm-test-studio">{{ details.entity()?.['name1'] ?? '' }}</p>`,
 })
 class TmTestStudioLayout {
   /** The latest instance. */
@@ -367,7 +367,7 @@ function customer(id: number, active = true): TmJsonObject {
       {
         id,
         code: `C-00${id}`,
-        name: `Customer ${id}`,
+        name1: `Customer ${id}`,
         customerType: 'Retail',
         creditLimit: '0',
         isActive: active,
@@ -958,7 +958,7 @@ describe("the details page's hatch", () => {
       await start({ edit: 'page' });
       const drafts = TestBed.inject(TmDrafts);
       const key = drafts.key(17, 'acme.Customer', 5);
-      const draft = { v: 1, mode: 'edit', contract: 'studio', model: { id: 5, name: 'Draft' }, baseModifiedAt: null, tabs: {} };
+      const draft = { v: 1, mode: 'edit', contract: 'studio', model: { id: 5, name1: 'Draft' }, baseModifiedAt: null, tabs: {} };
       drafts.save(key, draft);
       const page = await open('/17/customers/5');
       await tmSettleUntil(() => document.querySelector('tm-details-actions') !== null, "the record's actions load");
@@ -968,7 +968,7 @@ describe("the details page's hatch", () => {
       const details = TmTestReportHatch.latest!.details;
       details.edit();
       await tmSettle();
-      expect([details.mode(), details.can.edit(), details.model()['name']]).toEqual(['view', true, 'Customer 5']);
+      expect([details.mode(), details.can.edit(), details.model()['name1']]).toEqual(['view', true, 'Customer 5']);
       expect(drafts.load(key)).toEqual(draft);
     });
 
@@ -985,7 +985,7 @@ describe("the details page's hatch", () => {
     it('moves focus to the title after a create saves, with no Edit to land on', async () => {
       await start({ edit: 'page' });
       await open('/17/customers/new');
-      TmTestReportHatch.latest!.details.update((model) => ({ ...model, code: 'C-009', name: 'Customer 9', customerType: 'Retail', creditLimit: '0' }));
+      TmTestReportHatch.latest!.details.update((model) => ({ ...model, code: 'C-009', name1: 'Customer 9', customerType: 'Retail', creditLimit: '0' }));
       rig.api.respond('customers/save', () => customer(9));
       const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmDetailsPageHarness);
 

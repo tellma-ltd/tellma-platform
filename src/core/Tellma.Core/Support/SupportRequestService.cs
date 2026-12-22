@@ -51,7 +51,7 @@ namespace Tellma.Core.Support
         private static readonly FilterTree SentSince = FilterTree.Leaf($"{nameof(SupportRequest.CreatedById)} = @sender and {nameof(SupportRequest.CreatedAt)} >= @since");
 
         /// <summary>The users' select a submit loads the sender with: the name in one content language.</summary>
-        private static readonly string SenderSelect = string.Join(",", nameof(User.Id), nameof(User.Name));
+        private static readonly string SenderSelect = string.Join(",", nameof(User.Id), nameof(User.Name1));
 
         /// <summary>The users' select a submit loads the sender with: the name in two content languages.</summary>
         private static readonly string SenderSelect2 = string.Join(",", SenderSelect, nameof(User.Name2));

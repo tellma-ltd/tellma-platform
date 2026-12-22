@@ -428,9 +428,9 @@ namespace Tellma.Core.Analyzers.Tests
         {
             return Verify("""
                 SqlIdentifier users = batch.DeclareIdTable();
-                batch.Sql({|TELLMA0003:$"UPDATE [core].[Users] SET [Name] = N'x' WHERE [Id] = 1;"|}, new SqlOptions(writes: new HashSet<TableName> { new("core", "Users") }));
-                batch.Sql($"UPDATE [core].[Users] SET [Name] = N'x' WHERE [Id] = 1;", new SqlOptions(writes: new HashSet<TableName> { new("core", "Users") }, userIds: users));
-                batch.Sql($"UPDATE [core].[Users] SET [Name] = N'x' WHERE [Id] = 1;", SqlOptions.ForCaller(new HashSet<TableName> { new("core", "Users") }));
+                batch.Sql({|TELLMA0003:$"UPDATE [core].[Users] SET [Name1] = N'x' WHERE [Id] = 1;"|}, new SqlOptions(writes: new HashSet<TableName> { new("core", "Users") }));
+                batch.Sql($"UPDATE [core].[Users] SET [Name1] = N'x' WHERE [Id] = 1;", new SqlOptions(writes: new HashSet<TableName> { new("core", "Users") }, userIds: users));
+                batch.Sql($"UPDATE [core].[Users] SET [Name1] = N'x' WHERE [Id] = 1;", SqlOptions.ForCaller(new HashSet<TableName> { new("core", "Users") }));
                 """, "Tellma.Core");
         }
 

@@ -104,7 +104,7 @@ namespace Tellma.Core.IntegrationTests.Access
                 await step.RunAsync(new TenantProvisioningContext(ConnectDatabase.Descriptor(ConnectDatabase.TenantA), scope.ServiceProvider, IsNew: true, null, null));
             }
 
-            Assert.Equal("Step.Owner", await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, "SELECT [Name] FROM [core].[Users] WHERE [Email] = N'step.owner@example.com';"));
+            Assert.Equal("Step.Owner", await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, "SELECT [Name1] FROM [core].[Users] WHERE [Email] = N'step.owner@example.com';"));
         }
 
         // --- Fixtures ---

@@ -208,9 +208,12 @@ unsound model.
   reach the class); else as `[ServerOwned]`, `[WriteOnce]` or `[Derived]` says; else editable.
   `ResetServerOwned` and `ResetDerived` copy those members from a fresh instance.
 - **Natural keys**: the declared ones by `Order`, then the ones inferred over strings backed by a
-  single-column unique index (on a child, one scoped to the parent): the multilingual `Name`, then
+  single-column unique index (on a child, one scoped to the parent): the multilingual group `Name`'s first slot (`Name1`), then
   `Code`, then the required ones and the nullable ones in declaration order.
-- **Display name**: `[DisplayNameSource]`, else the multilingual `Name` group, else the first
+- **Multilingual groups**: `[Multilingual]` on the first slot, `Name1`, declares the group `Name`,
+  whose twins are `Name2` and `Name3`. The group's name is not a column: it stands for the text in the
+  reader's language, so no member and no navigation takes it.
+- **Display name**: `[DisplayNameSource]`, which names a group or a property, else the multilingual `Name` group, else the first
   natural key, else the key.
 - **References** are every many-to-one foreign key, named by the model's navigation or the
   property's name without `Id`; **children** pair each `[NotMapped]` list with the child's
@@ -229,7 +232,8 @@ leaf declares; one class per table, no replaced default or derived type in the m
 two leaves share, unique entity names; children pair with exactly one parent key, belong to a
 top-level root and are temporal only under a temporal one; top-level and child entities have a
 table type that holds every capability column and no shadow column; trees are 2 to 32 deep and
-keep `UX_<Table>_Node`; multilingual twins exist and match their anchor; display-name sources,
+keep `UX_<Table>_Node`; a multilingual anchor is its group's name and a `1`, its twins exist, match
+it and keep no white space, and nothing else has the group's name; display-name sources,
 prefixes and `[RelatedSelect]` projections render; unique and natural keys sit on a backed scalar
 that is not JSON or binary, natural keys on a key-list type; navigation names collide with nothing;
 blob references are `int?` with a valid kind declared once; enums are stored by name in a sized
@@ -447,7 +451,7 @@ the schema of the tenant's multilingual shape. `QueryexSchemaProvider` (also
 model: every entity under its metadata name, each mapped scalar with its store type, references
 and parent keys as navigations, a sibling as an optional navigation on the owner's id (a left
 join), and a tree's node; JSON, period and platform-secret columns are withheld, and only the
-group twins the shape admits are properties. A column's own `[Collation]` rides on its property,
+group slots the shape admits are properties. A column's own `[Collation]` rides on its property,
 so a key-set restriction converts the table's keys to it, and the language refuses text of two
 collations in one operation; the attribute is the only source, since the runtime model keeps no
 collation, so `CollationConvention` refuses a fluent `UseCollation` on a tenant column. A table
@@ -922,11 +926,11 @@ the conventional keys walk too), the first declared key wins, then falls back to
 |---|---|
 | Entity | `P_Plural`, `P` (plural); `P` (singular); a missing plural reads the singular label |
 | Create | `P_New`, `Entity_New` |
-| Property | `P_<property>`, `<property>`; a multilingual twin reads its primary's |
+| Property | `P_<property>`, `<property>`; a multilingual group, and each of its slots, read `P_<group>`, then `<group>` |
 | Navigation | `P_<navigation>`, `P_<foreign key>`, `<foreign key>`, `<navigation>`; a sibling has no foreign key of its own |
 | Collection | `P_<collection>`, the child's `P_Plural`, the child's `P` |
 | Action | `P_Action_<Action>`, `Action_<Action>` |
-| Action field | `P_Action_<Action>_<field>`, `P_<field>`, `<field>`; an `[EntityRef]` field drops its `Id` (`AssigneeId` reads `Assignee`), and a multilingual twin reads its anchor's |
+| Action field | `P_Action_<Action>_<field>`, `P_<field>`, `<field>`; an `[EntityRef]` field drops its `Id` (`AssigneeId` reads `Assignee`), and a multilingual slot reads its group's |
 | Enum value | `S_<enum>_<value>` over every schema whose entities, setting keys or action arguments carry the enum, in that order |
 | Setting | the setting's label key |
 | Value-set value | the value's literal label, else its label key, else the value |
@@ -939,13 +943,13 @@ a platform action riding another feature's stack (the import's `ImportMode`) eve
 are labelled under every schema that carries it, the home schema's key first. The client metadata,
 the setting descriptors and the labels all use that name.
 
-A multilingual twin (`Name2`, `Name3`) reads its primary's label: alone when the tenant has one
+A multilingual slot (`Name1`, `Name2`, `Name3`) reads its group's label: alone when the tenant has one
 content language, followed by the language's symbol in parentheses (`Name (ع)`) when it has more,
-and the twin's humanized name beyond the tenant's shape. The key-resolving twins
-(`PropertyLabelKey`, …) return the first key of the chain that English declares, a twin's being its
-primary's, and null when none is. An action's arguments form a group as an entity's properties do: a
-`[property: Multilingual]` anchor and its `P2`/`P3` twins, found by name, which must be nullable
-strings the wire carries (`MeSaveRequest`'s `Name`). Each member of the group carries its slot in the
+and the slot's humanized name beyond the tenant's shape. The key-resolving twins
+(`PropertyLabelKey`, …) return the first key of the chain that English declares, a slot's being its
+group's, and null when none is. An action's arguments form a group as an entity's properties do: a
+`[property: Multilingual]` anchor `P1` and its `P2`/`P3` twins, found by name, which must be nullable
+strings the wire carries (`MeSaveRequest`'s `Name1`). Each member of the group carries its slot in the
 client metadata, and the twins take the anchor's key, so no twin has a key of its own.
 
 `ConventionalStringKeys.Of(services)` lists every key a composed model derives by convention
@@ -3491,7 +3495,7 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
 | `Crud/ExcelRows/` | Internally: [the Excel row source](#the-excel-row-source): the operation, the admitted query tree, one round trip's composition and its chunks, and the row source with its pages and lookups. |
 | `Crud/Details/` | Internally: the details reads of [Entity stacks](#the-entity-pipeline-and-the-query-path): the projections, the planner and its composition with the extras' name rules and the record permissions, and the details operation with the cached list. |
 | `Crud/Checks/` | The stack checks of [Entity stacks](#entity-stacks). |
-| `Api/` | `IRouteContracts` and `RouteContract`; internally the route model, the contract describer and fingerprint, and the contracts chunk's client-asset contributor ([The route model](#the-route-model)), and the Queryex discovery service with its admission ([Queryex discovery](#queryex-discovery)). |
+| `Api/` | `IRouteContracts` and `RouteContract`; internally the route model, the contract describer and fingerprint, the refusal of a payload that names a multilingual group instead of its slots (`LocalizedMembers`), and the contracts chunk's client-asset contributor ([The route model](#the-route-model)), and the Queryex discovery service with its admission ([Queryex discovery](#queryex-discovery)). |
 | `Crud/Validation/` | Internally: the validation stage of [Entity stacks](#the-validation-stage): the context loader, the scheduler, the confirmations, the attribute walker, the save shape and their instruments. |
 | `Crud/Save/` | Internally: [the save pipeline](#the-save-pipeline) up to its persist step: the operation, one save's run (its steps, its rounds and its ordered checks), the per-entity row rules, the payload's rows, the uniqueness probes the write host, and the run every write shares. |
 | `Crud/Delete/` | Internally: [the deletes](#the-delete-and-action-pipelines): the operation and one delete's run (its round trip 1, its rounds and its persist). |

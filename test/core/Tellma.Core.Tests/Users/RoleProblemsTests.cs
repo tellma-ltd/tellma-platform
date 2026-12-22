@@ -106,7 +106,7 @@ namespace Tellma.Core.Tests.Users
         {
             PermissionClassifier classifier = new(Registry, new QueryexEngine());
 
-            Assert.Empty(RoleProblems.Of(classifier, [new Role { Id = 1, Name = "Empty" }], Schema));
+            Assert.Empty(RoleProblems.Of(classifier, [new Role { Id = 1, Name1 = "Empty" }], Schema));
             Assert.Empty(RoleProblems.Of<Role>(classifier, [], Schema));
         }
 
@@ -116,7 +116,7 @@ namespace Tellma.Core.Tests.Users
         /// <returns>The role.</returns>
         private static Role RoleOf(bool isPublic, params Permission[] permissions)
         {
-            return new Role { Id = 1, Name = "Role", IsPublic = isPublic, Permissions = permissions };
+            return new Role { Id = 1, Name1 = "Role", IsPublic = isPublic, Permissions = permissions };
         }
 
         /// <summary>A stored permission.</summary>

@@ -495,7 +495,7 @@ test.describe('report keyboard', () => {
       kind: 'Summary',
       document: {
         formatVersion: 1,
-        summary: { columns: [{ expr: 'Center.Name' }, { expr: 'sum(Amount)' }] },
+        summary: { columns: [{ expr: 'Center.Name1' }, { expr: 'sum(Amount)' }] },
       },
     });
     const chart = await saveReport(page, client, {
@@ -506,7 +506,7 @@ test.describe('report keyboard', () => {
         formatVersion: 1,
         chart: {
           type: 'bar',
-          dimensions: [{ expr: 'Center.Name' }],
+          dimensions: [{ expr: 'Center.Name1' }],
           measure: { expr: 'sum(Amount)' },
         },
       },

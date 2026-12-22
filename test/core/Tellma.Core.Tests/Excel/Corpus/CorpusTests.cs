@@ -44,7 +44,7 @@ namespace Tellma.Core.Tests.Excel.Corpus
             ImportPlan plan = await _kit.InspectAsync<Widget>(workbook.Build(), scope.Context);
 
             Assert.Equal([ImportSheetStatus.Parent, ImportSheetStatus.Child], plan.Sheets.Select(static sheet => sheet.Status));
-            Assert.Equal(["Code", "Name", "Price", "DueOn"], plan.Sheets[0].Columns.Select(static column => column.Path));
+            Assert.Equal(["Code", "Name1", "Price", "DueOn"], plan.Sheets[0].Columns.Select(static column => column.Path));
             Assert.All(plan.Sheets.SelectMany(static sheet => sheet.Columns), static column => Assert.Equal(ImportColumnStatus.Mapped, column.Status));
 
             // A dimension counts every row to its end; a producer without one has its non-blank rows counted.

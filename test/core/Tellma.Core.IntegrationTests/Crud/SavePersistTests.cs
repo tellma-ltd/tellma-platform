@@ -107,11 +107,11 @@ namespace Tellma.Core.IntegrationTests.Crud
             await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
             Widget stored = Assert.Single((await WidgetService(scope).GetByIdAsync(4, new DetailsRequest(), Token)).Entities);
             DateTimeOffset createdAt = stored.CreatedAt;
-            (stored.Name, stored.IsActive, stored.CreatedAt, stored.CreatedById) = ("Delta 2", false, createdAt.AddDays(-1), 999);
+            (stored.Name1, stored.IsActive, stored.CreatedAt, stored.CreatedById) = ("Delta 2", false, createdAt.AddDays(-1), 999);
 
             Widget committed = Assert.Single((await WidgetService(scope).SaveAsync([stored], new SaveOptions(), Token)).Entities);
 
-            Assert.Equal(("Delta 2", true, createdAt, WellKnownIds.SystemUserId), (committed.Name, committed.IsActive, committed.CreatedAt, committed.CreatedById));
+            Assert.Equal(("Delta 2", true, createdAt, WellKnownIds.SystemUserId), (committed.Name1, committed.IsActive, committed.CreatedAt, committed.CreatedById));
             Assert.True(await fixture.Connect.ScalarAsync<bool>(ConnectDatabase.TenantA, "SELECT [IsActive] FROM [fixture].[Widgets] WHERE [Id] = 4;"));
         }
 
@@ -157,8 +157,8 @@ namespace Tellma.Core.IntegrationTests.Crud
             // --- Another connection commits a widget with the code the validators found free: one 422, never a 500 ---
             await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))
             {
-                Widget racing = new() { Code = "W-race", Kind = WidgetKind.Plain, Name = "Mine", Subject = "s-race-mine" };
-                SaveOptions options = new() { OnPersist = Meanwhile(DataQueryDatabase.Stamped("[fixture].[Widgets]", "[Id], [Code], [Kind], [Name], [Subject]", "(900, 'W-race', 'Plain', N'Theirs', N's-race-theirs')")) };
+                Widget racing = new() { Code = "W-race", Kind = WidgetKind.Plain, Name1 = "Mine", Subject = "s-race-mine" };
+                SaveOptions options = new() { OnPersist = Meanwhile(DataQueryDatabase.Stamped("[fixture].[Widgets]", "[Id], [Code], [Kind], [Name1], [Subject]", "(900, 'W-race', 'Plain', N'Theirs', N's-race-theirs')")) };
 
                 ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => WidgetService(scope).SaveAsync([racing], options, Token));
 
@@ -641,7 +641,7 @@ namespace Tellma.Core.IntegrationTests.Crud
         {
             await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
             string warm = Guid.NewGuid().ToString("N");
-            _ = await WidgetService(scope).SaveAsync([new Widget { Code = $"W-{warm[..12]}", Kind = WidgetKind.Plain, Name = "Warm", Subject = $"s-{warm}" }], new SaveOptions { ReturnEntities = false }, Token);
+            _ = await WidgetService(scope).SaveAsync([new Widget { Code = $"W-{warm[..12]}", Kind = WidgetKind.Plain, Name1 = "Warm", Subject = $"s-{warm}" }], new SaveOptions { ReturnEntities = false }, Token);
         }
 
         /// <summary>A new widget whose code the probe may be armed for.</summary>
@@ -649,7 +649,7 @@ namespace Tellma.Core.IntegrationTests.Crud
         /// <returns>The widget.</returns>
         private static Widget StaleWidget(int number)
         {
-            return new Widget { Code = Invariant($"W-stale-{number}"), Kind = WidgetKind.Plain, Name = Invariant($"Stale {number}"), Subject = Invariant($"s-stale-{number}") };
+            return new Widget { Code = Invariant($"W-stale-{number}"), Kind = WidgetKind.Plain, Name1 = Invariant($"Stale {number}"), Subject = Invariant($"s-stale-{number}") };
         }
 
         /// <summary>A range of nodes, each as its id, node, parent, subtree count and active subtree count, ordered by id.</summary>

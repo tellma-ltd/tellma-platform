@@ -45,9 +45,9 @@ namespace Tellma.Core.Tests.Settings
         [Fact]
         public void The_mask_sorts_typed_members_without_regard_to_case_and_entries_by_key_once_each()
         {
-            var fields = SettingsPatchFields.Of(Patch(["name", "TimeZone", "entries.acme.period", "Entries.acme.period", "entries.", "bogus"]));
+            var fields = SettingsPatchFields.Of(Patch(["name1", "TimeZone", "entries.acme.period", "Entries.acme.period", "entries.", "bogus"]));
 
-            Assert.Equal(["Name", "TimeZone"], fields.Typed.Order(StringComparer.Ordinal));
+            Assert.Equal(["Name1", "TimeZone"], fields.Typed.Order(StringComparer.Ordinal));
             Assert.Equal(["acme.period"], fields.Keys);
             Assert.Equal([4, 5], fields.Unknown);
         }
@@ -55,7 +55,7 @@ namespace Tellma.Core.Tests.Settings
         [Fact]
         public void A_field_naming_nothing_is_refused_at_its_position()
         {
-            ValidationException refused = Assert.Throws<ValidationException>(() => Merge(Patch(["Name", "Nmae"]) with { Name = "Acme" }));
+            ValidationException refused = Assert.Throws<ValidationException>(() => Merge(Patch(["Name1", "Nmae"]) with { Name1 = "Acme" }));
 
             ValidationError error = Assert.Single(refused.Errors);
             Assert.Equal(SettingsValidationCodes.FieldUnknown, error.Code);
@@ -66,7 +66,7 @@ namespace Tellma.Core.Tests.Settings
         // --- The typed members, each on its own ---
 
         [Theory]
-        [InlineData(nameof(TenantSettingsPatch.Name))]
+        [InlineData(nameof(TenantSettingsPatch.Name1))]
         [InlineData(nameof(TenantSettingsPatch.PrimaryLanguage))]
         [InlineData(nameof(TenantSettingsPatch.PrimaryCalendar))]
         [InlineData(nameof(TenantSettingsPatch.TimeZone))]
@@ -75,7 +75,7 @@ namespace Tellma.Core.Tests.Settings
             TenantSettingsPatch patch = Patch([member]);
             TenantSettingsPatch cleared = member switch
             {
-                nameof(TenantSettingsPatch.Name) => patch with { Name = "  " },
+                nameof(TenantSettingsPatch.Name1) => patch with { Name1 = "  " },
                 nameof(TenantSettingsPatch.PrimaryLanguage) => patch with { PrimaryLanguage = null },
                 nameof(TenantSettingsPatch.PrimaryCalendar) => patch with { PrimaryCalendar = " " },
                 _ => patch with { TimeZone = null },
@@ -86,22 +86,23 @@ namespace Tellma.Core.Tests.Settings
             ValidationError error = Assert.Single(refused.Errors);
             Assert.Equal(ValidationCodes.Required, error.Code);
             Assert.Equal(member, error.Path.ToString());
-            Assert.Equal(member, error.Arguments["property"]);
+            // The error names the slot; its text, the group the slot belongs to.
+            Assert.Equal(member == nameof(TenantSettingsPatch.Name1) ? "Name" : member, error.Arguments["property"]);
         }
 
         [Fact]
         public void Names_are_trimmed_and_a_blank_later_name_is_cleared()
         {
-            SettingsMerge merge = Merge(Patch(["Name", "Name2", "SecondaryLanguage"]) with { Name = "  Acme Ltd ", Name2 = " ", SecondaryLanguage = "ar" });
+            SettingsMerge merge = Merge(Patch(["Name1", "Name2", "SecondaryLanguage"]) with { Name1 = "  Acme Ltd ", Name2 = " ", SecondaryLanguage = "ar" });
 
-            Assert.Equal("Acme Ltd", merge.Typed!.Name);
+            Assert.Equal("Acme Ltd", merge.Typed!.Name1);
             Assert.Null(merge.Typed.Name2);
         }
 
         [Fact]
         public void A_name_longer_than_its_column_is_refused()
         {
-            ValidationException refused = Assert.Throws<ValidationException>(() => Merge(Patch(["Name"]) with { Name = new string('a', SettingsPatchMerger.MaxNameLength + 1) }));
+            ValidationException refused = Assert.Throws<ValidationException>(() => Merge(Patch(["Name1"]) with { Name1 = new string('a', SettingsPatchMerger.MaxNameLength + 1) }));
 
             ValidationError error = Assert.Single(refused.Errors);
             Assert.Equal(ValidationCodes.MaxLength, error.Code);
@@ -234,7 +235,7 @@ namespace Tellma.Core.Tests.Settings
         public void Every_refusal_is_reported_at_once()
         {
             ValidationException refused = Assert.Throws<ValidationException>(() => Merge(
-                Patch(["Name", "SecondaryLanguage", "TimeZone", "entries.acme.nowhere"]) with { Name = null, SecondaryLanguage = "xx", TimeZone = "Nowhere" }));
+                Patch(["Name1", "SecondaryLanguage", "TimeZone", "entries.acme.nowhere"]) with { Name1 = null, SecondaryLanguage = "xx", TimeZone = "Nowhere" }));
 
             Assert.Equal(
                 [ValidationCodes.Required, SettingsValidationCodes.LanguageNotOffered, SettingsValidationCodes.TimeZoneUnknown, SettingsValidationCodes.KeyUndeclared],
@@ -261,11 +262,11 @@ namespace Tellma.Core.Tests.Settings
         [Fact]
         public void A_name_change_mirrors_one_name_per_language_the_primary_standing_in_for_an_unset_one()
         {
-            SettingsMerge merge = Merge(Patch(["Name", "Name2", "SecondaryLanguage"]) with { Name = "Acme Ltd", Name2 = null, SecondaryLanguage = "ar" });
+            SettingsMerge merge = Merge(Patch(["Name1", "Name2", "SecondaryLanguage"]) with { Name1 = "Acme Ltd", Name2 = null, SecondaryLanguage = "ar" });
 
             Assert.True(merge.LanguagesChanged);
             TenantDisplayNames mirror = Assert.IsType<TenantDisplayNames>(merge.Mirror);
-            Assert.Equal("Acme Ltd", mirror.Name);
+            Assert.Equal("Acme Ltd", mirror.Name1);
             Assert.Equal("Acme Ltd", mirror.Name2);
             Assert.Equal(["en", "ar"], mirror.Languages);
         }
@@ -494,7 +495,7 @@ namespace Tellma.Core.Tests.Settings
             SettingsRow row = Row();
             return new TenantSettingsPatch(
                 fields,
-                Name: row.Name,
+                Name1: row.Name1,
                 Name2: row.Name2,
                 Name3: row.Name3,
                 PrimaryLanguage: row.PrimaryLanguage,

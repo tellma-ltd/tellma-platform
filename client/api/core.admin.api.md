@@ -287,7 +287,7 @@ export interface TmSettingsModel {
     readonly entries: Readonly<Record<string, TmJson>>;
     readonly entryStamps: Readonly<Record<string, string>>;
     readonly modifiedAt?: string | null;
-    readonly name?: string | null;
+    readonly name1?: string | null;
     readonly name2?: string | null;
     readonly name3?: string | null;
     readonly primaryCalendar?: string | null;

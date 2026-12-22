@@ -28,7 +28,7 @@ const PREFIX_STAMP = '2026-11-01T08:00:00.0000000+00:00';
 
 /** A server copy: English, Riyadh, the prefix stored as `SI-`, every other key at its default. */
 const BASE: TmSettingsModel = {
-  name: 'Acme Trading',
+  name1: 'Acme Trading',
   name2: null,
   primaryLanguage: 'en',
   secondaryLanguage: null,

@@ -282,7 +282,7 @@ namespace Tellma.Core.Users
         {
             ArgumentNullException.ThrowIfNull(row);
             ArgumentNullException.ThrowIfNull(request);
-            row.Name = request.Name;
+            row.Name1 = request.Name1;
             row.Name2 = request.Name2;
             row.Name3 = request.Name3;
             row.ImageId = request.ImageId;
@@ -375,7 +375,7 @@ namespace Tellma.Core.Users
             });
             BatchResult<RawResult> modifier = batch.Sql(
                 $"""
-                SELECT [m].[Name], [m].[Name2], [m].[Name3] FROM [core].[Users] AS [u]
+                SELECT [m].[Name1], [m].[Name2], [m].[Name3] FROM [core].[Users] AS [u]
                 INNER JOIN [core].[Users] AS [m] ON [m].[Id] = [u].[ModifiedById]
                 WHERE [u].[Id] = @tm_UserId;
                 """,

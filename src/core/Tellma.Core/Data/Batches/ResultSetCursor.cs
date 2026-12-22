@@ -151,7 +151,7 @@ namespace Tellma.Core.Data.Batches
             int reason = set.GetOrdinal("Reason");
             int modifiedAt = set.GetOrdinal("ModifiedAt");
             int modifiedById = set.GetOrdinal("ModifiedById");
-            int name = set.GetOrdinal("Name");
+            int name = set.GetOrdinal("Name1");
             int name2 = set.GetOrdinal("Name2");
             int name3 = set.GetOrdinal("Name3");
 

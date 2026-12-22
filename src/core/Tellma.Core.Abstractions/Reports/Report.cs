@@ -34,7 +34,7 @@ namespace Tellma.Core.Abstractions.Reports
     [TableIndex(nameof(Root))]
     [ApiResource(Segment = "reports", Description = "Stored reports")]
     [Stack(Operations = StackOperations.Query | StackOperations.Details | StackOperations.Save | StackOperations.Delete | StackOperations.Enlist)]
-    [DisplayNameSource(nameof(Title))]
+    [DisplayNameSource("Title")]
     public class Report : TopLevelEntity, IActivatable, IShareable
     {
         /// <summary>The natural key seeds find the report by, <c>nvarchar(50)</c>, unique when present; a feature's prefix is reserved to its seeds.</summary>
@@ -47,7 +47,7 @@ namespace Tellma.Core.Abstractions.Reports
         [Multilingual]
         [Searchable]
         [Defaulted]
-        public string Title { get; set; } = null!;
+        public string Title1 { get; set; } = null!;
 
         /// <summary>The title in the tenant's secondary language.</summary>
         public string? Title2 { get; set; }
@@ -58,7 +58,7 @@ namespace Tellma.Core.Abstractions.Reports
         /// <summary>The description in the tenant's primary language, <c>nvarchar(1024)</c>.</summary>
         [MaxLength(1024)]
         [Multilingual]
-        public string? Description { get; set; }
+        public string? Description1 { get; set; }
 
         /// <summary>The description in the tenant's secondary language.</summary>
         public string? Description2 { get; set; }

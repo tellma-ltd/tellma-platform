@@ -14,7 +14,7 @@ namespace Tellma.Core.Abstractions.Access
     ///     treated. The locale members change through a request of their own. The name and its twins
     ///     form a multilingual group, as on the user, so the twins carry the name's label.
     /// </summary>
-    /// <param name="Name">The name in the tenant's first content language.</param>
+    /// <param name="Name1">The name in the tenant's first content language.</param>
     /// <param name="Name2">The name in the second content language; null for none.</param>
     /// <param name="Name3">The name in the third content language; null for none.</param>
     /// <param name="ImageId">The profile picture's blob; null for none.</param>
@@ -29,7 +29,7 @@ namespace Tellma.Core.Abstractions.Access
     ///     to overwrite that change.
     /// </param>
     public sealed record MeSaveRequest(
-        [property: Multilingual] string Name,
+        [property: Multilingual] string Name1,
         string? Name2,
         string? Name3,
         int? ImageId,

@@ -147,14 +147,14 @@ namespace Tellma.Core.Tests.Assignments
                 new() { Id = 1, AssigneeId = 13, AssignedById = 11, ClosedById = 13 },
             ];
             RelatedEntities related = new();
-            related.Add("core.User", [new User { Id = 10 }, new User { Id = 11 }, new User { Id = 12 }, new User { Id = 13 }], new HashSet<string> { "Id", "Name" });
+            related.Add("core.User", [new User { Id = 10 }, new User { Id = 11 }, new User { Id = 12 }, new User { Id = 13 }], new HashSet<string> { "Id", "Name1" });
 
             AssignmentTrail trimmed = AssignmentTrailContributor<AsTask>.Trail(rows, related, cap: 2);
             AssignmentTrail whole = AssignmentTrailContributor<AsTask>.Trail(rows, related, cap: 3);
 
             RelatedEntitySet users = Assert.Single(trimmed.Related.Sets, static set => set.Key == "core.User").Value;
             Assert.Equal([10, 11, 12], users.Entities.Cast<User>().Select(static user => user.Id));
-            Assert.Equal((typeof(User), true), (users.EntityType, users.Projection.SetEquals(["Id", "Name"])));
+            Assert.Equal((typeof(User), true), (users.EntityType, users.Projection.SetEquals(["Id", "Name1"])));
             Assert.Same(related, whole.Related);
         }
 

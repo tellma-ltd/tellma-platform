@@ -96,16 +96,16 @@ namespace Tellma.Core.Abstractions.Localization
         /// <exception cref="ArgumentException">The anchor or a twin is missing, is not a string, or the anchor is not multilingual.</exception>
         private static PropertyInfo[] ResolveGroup(Type type, string property)
         {
-            PropertyInfo anchor = StringProperty(type, MultilingualSlots.NameOf(property, 1));
+            PropertyInfo? anchor = type.GetProperty(MultilingualSlots.NameOf(property, 1), BindingFlags.Public | BindingFlags.Instance);
 
             // Read through Attribute.GetCustomAttribute, which walks overridden properties.
-            return Attribute.GetCustomAttribute(anchor, typeof(MultilingualAttribute), inherit: true) is null
+            return anchor is null || Attribute.GetCustomAttribute(anchor, typeof(MultilingualAttribute), inherit: true) is null
                 ? throw new ArgumentException(
-                    $"The property {type.Name}.{anchor.Name} is not declared [Multilingual], so it has no group to copy.",
+                    $"The type {type.Name} declares no multilingual group {property}: it has no {MultilingualSlots.NameOf(property, 1)} with [Multilingual], so there is nothing to copy.",
                     nameof(property))
                 :
                 [
-                    anchor,
+                    StringProperty(type, anchor.Name),
                     StringProperty(type, MultilingualSlots.NameOf(property, 2)),
                     StringProperty(type, MultilingualSlots.NameOf(property, 3)),
                 ];

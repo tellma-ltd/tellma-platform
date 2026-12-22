@@ -265,8 +265,8 @@ namespace Tellma.Core.Client
         /// <param name="properties">The members the wire carries.</param>
         /// <returns>The group and slot of each member of a group, by property name.</returns>
         /// <exception cref="InvalidOperationException">
-        ///     An anchor is no string, lacks a twin the wire carries as a nullable string, or shares a
-        ///     twin with another group.
+        ///     An anchor is no string, is not named as a group's first slot, or lacks a twin the wire
+        ///     carries as a nullable string; or a member has a group's name.
         /// </exception>
         private static Dictionary<string, ClientMultilingualSlot> SlotsOf(Type type, PropertyInfo[] properties)
         {
@@ -280,6 +280,11 @@ namespace Tellma.Core.Client
                     throw new InvalidOperationException($"The argument {anchor.Name} of {type.Name} is marked multilingual but is no string.");
                 }
 
+                if (!MultilingualSlots.IsAnchor(anchor.Name))
+                {
+                    throw new InvalidOperationException($"The argument {anchor.Name} of {type.Name} is marked multilingual, but its name is not a group's name and a 1, as Title1 is.");
+                }
+
                 // --- Its twins: nullable strings the wire carries, which a tenant with fewer languages leaves empty ---
                 string group = MultilingualSlots.GroupOf(anchor.Name);
                 string[] members = MultilingualSlots.NamesOf(group);
@@ -291,12 +296,15 @@ namespace Tellma.Core.Client
                     }
                 }
 
+                // --- The group's name stands for the text in the reader's language, so no member takes it ---
+                if (properties.FirstOrDefault(property => string.Equals(property.Name, group, StringComparison.OrdinalIgnoreCase)) is PropertyInfo taken)
+                {
+                    throw new InvalidOperationException($"The argument {taken.Name} of {type.Name} has the name of the multilingual group {anchor.Name} belongs to.");
+                }
+
                 foreach ((int index, string name) in members.Index())
                 {
-                    if (!slots.TryAdd(name, new ClientMultilingualSlot(group, index + 1)))
-                    {
-                        throw new InvalidOperationException($"The argument {name} of {type.Name} belongs to two multilingual groups.");
-                    }
+                    slots.Add(name, new ClientMultilingualSlot(group, index + 1));
                 }
             }
 

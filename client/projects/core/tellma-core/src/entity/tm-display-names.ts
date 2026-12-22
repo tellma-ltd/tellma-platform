@@ -136,7 +136,7 @@ export function ɵtmDisplayNamePlanOf(
       names.push({ name: twin.name, json: twin.json, type: twin.type });
     }
   } else {
-    names = [1, 2, 3].slice(0, shape).map((slot) => term(slot === 1 ? rule.source : `${rule.source}${slot}`));
+    names = [1, 2, 3].slice(0, shape).map((slot) => term(`${rule.source}${slot}`));
   }
   return ɵtmDisplayNamePlan(term(descriptor?.key.property ?? 'Id'), names, rule.prefix === undefined ? null : term(rule.prefix));
 }

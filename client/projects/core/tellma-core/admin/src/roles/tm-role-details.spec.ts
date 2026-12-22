@@ -96,7 +96,7 @@ const BAD_FILTER = 'Nmae = 1';
 function role(patch: TmJsonObject = {}): TmJsonObject {
   return {
     id: 5,
-    name: 'Sales',
+    name1: 'Sales',
     code: 'S',
     isPublic: false,
     isActive: true,
@@ -136,7 +136,7 @@ interface TmTestMember {
  * @returns The extra.
  */
 function members(members: readonly TmTestMember[]): TmJson {
-  const columns = ['Id', 'RoleId', 'UserId', 'User.Name', 'User.Email', 'User.ImageId', 'User.IsActive', 'User.State', 'StartsAt', 'EndsAt', 'Notes'];
+  const columns = ['Id', 'RoleId', 'UserId', 'User.Name1', 'User.Email', 'User.ImageId', 'User.IsActive', 'User.State', 'StartsAt', 'EndsAt', 'Notes'];
   return {
     columns: columns.map((name) => ({ name })),
     rows: members.map((member) => [
@@ -230,8 +230,8 @@ describe('the role page', () => {
       ...options,
     });
     rig.names.remember('core.User', [
-      { id: 7, name: 'Huda' },
-      { id: 8, name: 'Omar' },
+      { id: 7, name1: 'Huda' },
+      { id: 8, name1: 'Omar' },
     ]);
     discover = TestBed.inject(TmFakeDiscover);
     const problem: TmQueryexWireDiagnostic = { clause: 'filters[0]', code: 'QX2001', start: 0, length: 4, arguments: { name: 'Nmae' } };
@@ -362,7 +362,7 @@ describe('the role page', () => {
       await start();
       const administrator = role({
         id: 1,
-        name: 'Administrator',
+        name1: 'Administrator',
         permissions: [
           { id: 11, roleId: 1, resource: '*', action: '*', filter: null, filterQueryexVersion: null, notes: null },
           { id: 12, roleId: 1, resource: 'acme.Customer', action: 'Read', filter: null, filterQueryexVersion: null, notes: null },
@@ -545,14 +545,14 @@ describe('the role page', () => {
       await tmSettle();
       expect(discover.requests().at(-1)).toEqual(expect.objectContaining({ root: 'acme.Customer', profile: 'Permission' }));
       expect(await editor.getStatusText()).toBe('Line 1: No field is named Nmae');
-      await editor.setValue('Name = 1');
-      await tmSettleUntil(() => discover.requests().some((request) => request.filters?.[0] === 'Name = 1'), 'the check of the fixed filter');
+      await editor.setValue('Name1 = 1');
+      await tmSettleUntil(() => discover.requests().some((request) => request.filters?.[0] === 'Name1 = 1'), 'the check of the fixed filter');
       await tmSettle();
       expect(await editor.getStatusText()).toBe('No problems');
       await grid.commitFilter();
       await tmSettle();
       expect(await grid.getFilterPane()).toBeNull();
-      expect(permissions(rendered)[0]!['filter']).toBe('Name = 1');
+      expect(permissions(rendered)[0]!['filter']).toBe('Name1 = 1');
     });
 
     it("opens the last row's Filter pane in the top layer, hosted by its cell, so it spills past the grid's edge", async () => {
@@ -636,10 +636,10 @@ describe('the role page', () => {
       expect(await grid.getDriftBanner()).toBe("1 permission isn't in effect. Fix or remove it.");
       await edit(rendered);
       await grid.openFilter(0);
-      await (await grid.getFilterEditor()).setValue('Name = 1');
+      await (await grid.getFilterEditor()).setValue('Name1 = 1');
       await grid.commitFilter();
       await tmSettle();
-      expect(permissions(rendered)[0]!['filter']).toBe('Name = 1');
+      expect(permissions(rendered)[0]!['filter']).toBe('Name1 = 1');
       expect(await grid.getDriftBanner()).toBeNull();
       expect(await grid.getStatus(0)).toBeNull();
     });

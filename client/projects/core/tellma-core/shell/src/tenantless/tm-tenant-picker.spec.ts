@@ -33,20 +33,20 @@ import {
 // the state it produces, never on a count of turns.
 
 /** Tenant 17, warm in the rig, in English and Arabic. */
-const ACME = tmTestMembership(17, { name: 'Acme', name2: 'أكمي', languages: ['en', 'ar'] });
+const ACME = tmTestMembership(17, { name1: 'Acme', name2: 'أكمي', languages: ['en', 'ar'] });
 
 /** Tenant 17's sandbox. */
-const ACME_SANDBOX = tmTestMembership(18, { name: 'Acme Training', category: 'Sandbox', liveTenantId: 17 });
+const ACME_SANDBOX = tmTestMembership(18, { name1: 'Acme Training', category: 'Sandbox', liveTenantId: 17 });
 
 /** Seven memberships, from which the search shows. */
 const SEVEN: readonly TmMembership[] = [
   ACME,
   ACME_SANDBOX,
-  tmTestMembership(3, { name: 'Zeta' }),
-  tmTestMembership(4, { name: 'Beta' }),
-  tmTestMembership(5, { name: 'Gamma', state: 'Suspended' }),
-  tmTestMembership(6, { name: 'Gamma Two' }),
-  tmTestMembership(7, { name: 'Delta' }),
+  tmTestMembership(3, { name1: 'Zeta' }),
+  tmTestMembership(4, { name1: 'Beta' }),
+  tmTestMembership(5, { name1: 'Gamma', state: 'Suspended' }),
+  tmTestMembership(6, { name1: 'Gamma Two' }),
+  tmTestMembership(7, { name1: 'Delta' }),
 ];
 
 describe('the tenant picker', () => {
@@ -114,11 +114,11 @@ describe('the tenant picker', () => {
   it('lists live tenants by name with their sandboxes indented beneath, then the unattached sandboxes', async () => {
     await start({
       tenants: [
-        tmTestMembership(9, { name: 'Alpha Orphan', category: 'Sandbox', liveTenantId: 99 }),
-        tmTestMembership(3, { name: 'Zeta' }),
+        tmTestMembership(9, { name1: 'Alpha Orphan', category: 'Sandbox', liveTenantId: 99 }),
+        tmTestMembership(3, { name1: 'Zeta' }),
         ACME_SANDBOX,
         ACME,
-        tmTestMembership(5, { name: 'Old', state: 'Retired' }),
+        tmTestMembership(5, { name1: 'Old', state: 'Retired' }),
       ],
     });
     const rows = await (await open()).getRows();
@@ -139,11 +139,11 @@ describe('the tenant picker', () => {
       tenants: [
         ACME,
         ACME_SANDBOX,
-        tmTestMembership(2, { name: 'Read', state: 'ReadOnly' }),
-        tmTestMembership(3, { name: 'Maintenance', state: 'Frozen' }),
-        tmTestMembership(4, { name: 'Stopped', state: 'Suspended' }),
-        tmTestMembership(5, { name: 'New', state: 'Provisioning' }),
-        tmTestMembership(6, { name: 'Removed', isActive: false }),
+        tmTestMembership(2, { name1: 'Read', state: 'ReadOnly' }),
+        tmTestMembership(3, { name1: 'Maintenance', state: 'Frozen' }),
+        tmTestMembership(4, { name1: 'Stopped', state: 'Suspended' }),
+        tmTestMembership(5, { name1: 'New', state: 'Provisioning' }),
+        tmTestMembership(6, { name1: 'Removed', isActive: false }),
       ],
     });
     TestBed.inject(TmClientStore).boot.patch({ lastTenantId: 17 });

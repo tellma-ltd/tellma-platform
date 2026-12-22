@@ -248,7 +248,7 @@ namespace Tellma.Core.Reports
                 column.Kind,
                 first.Type,
                 scale,
-                Label: null,
+                Label1: null,
                 Label2: null,
                 Label3: null,
                 column.LabelKey,

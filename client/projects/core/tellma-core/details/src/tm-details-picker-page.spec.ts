@@ -38,7 +38,7 @@ import { TmDetailsKit } from './tm-details-kit';
   template: `
     <label>
       Name
-      <input #name class="tm-test-picker__name" [readOnly]="details.mode() === 'view'" [value]="details.model()['name'] ?? ''" (input)="write($event)" />
+      <input #name class="tm-test-picker__name" [readOnly]="details.mode() === 'view'" [value]="details.model()['name1'] ?? ''" (input)="write($event)" />
     </label>
     <tm-details-card><tm-field path="Code" /><tm-field path="CreditLimit" readonly /></tm-details-card>
     <tm-details-card><tm-child-grid collection="Contacts" [columns]="['Name']" /></tm-details-card>
@@ -111,7 +111,7 @@ function customer(id: number): TmJsonObject {
       {
         id,
         code: `C-00${id}`,
-        name: `Customer ${id}`,
+        name1: `Customer ${id}`,
         customerType: 'Retail',
         creditLimit: '0',
         centerId: null,
@@ -233,7 +233,7 @@ describe('the details picker page', () => {
    * @param id - The customer's id.
    */
   async function edit(id: number): Promise<void> {
-    rig.names.remember('acme.Customer', [{ id, code: `C-00${id}`, name: `Customer ${id}` }]);
+    rig.names.remember('acme.Customer', [{ id, code: `C-00${id}`, name1: `Customer ${id}` }]);
     routed().chosen.set(id);
     await tmSettle();
     const picker = await parentPicker();
@@ -314,7 +314,7 @@ describe('the details picker page', () => {
     expect(await (await root().getHarness(TmModalHarness)).getTitle()).toBe('New customer');
     // The page shows no header of its own, and the typed text is a default, not a change.
     expect(document.querySelector('tm-details-picker-page tm-page-header')).toBeNull();
-    expect([picked()!.details.model()['name'], picked()!.details.dirty()]).toEqual(['Zed Trading', false]);
+    expect([picked()!.details.model()['name1'], picked()!.details.dirty()]).toEqual(['Zed Trading', false]);
     expect(document.querySelector<HTMLInputElement>('tm-details-picker-page .tm-test-picker__name')!.value).toBe('Zed Trading');
 
     picked()!.details.update((model) => ({ ...model, code: 'C-900', customerType: 'Retail', creditLimit: '0' }));
@@ -322,7 +322,7 @@ describe('the details picker page', () => {
     document.querySelector<HTMLButtonElement>('.tm-details-picker-page__save')!.click();
     await tmSettleUntil(() => !modalOpen(), 'the modal closes');
 
-    expect(saves()).toEqual([{ entities: [expect.objectContaining({ code: 'C-900', name: 'Zed Trading' })] }].map((body) => expect.objectContaining(body)));
+    expect(saves()).toEqual([{ entities: [expect.objectContaining({ code: 'C-900', name1: 'Zed Trading' })] }].map((body) => expect.objectContaining(body)));
     expect(routed().parent()).toBe(900);
     // The routed page underneath stays as it was.
     expect([TestBed.inject(Location).path(), routed().details.mode()]).toEqual(['/17/customers/5', 'view']);
@@ -340,7 +340,7 @@ describe('the details picker page', () => {
     await openCustomer();
     await create('Zed');
 
-    expect([picked()!.details.model()['name2'], picked()!.details.model()['name'] ?? null, picked()!.details.dirty()]).toEqual(['Zed', null, false]);
+    expect([picked()!.details.model()['name2'], picked()!.details.model()['name1'] ?? null, picked()!.details.dirty()]).toEqual(['Zed', null, false]);
   });
 
   it('prefixes a nested picker page’s child grids with its depth', async () => {
@@ -359,7 +359,7 @@ describe('the details picker page', () => {
     await tmSettleUntil(() => gridIds().length === 3, 'every grid renders');
 
     expect(gridIds()).toEqual(['details:acme.Customer:Contacts', 'picker.details:acme.Customer:Contacts', 'picker.2.details:acme.Customer:Contacts']);
-    expect(picked()!.details.model()['name']).toBe('Yara');
+    expect(picked()!.details.model()['name1']).toBe('Yara');
   });
 
   it('never hands its lost layout module to the recovery reload, since the page beneath may hold unsaved changes', async () => {
@@ -389,7 +389,7 @@ describe('the details picker page', () => {
     document.querySelector<HTMLButtonElement>('.tm-details-picker-page__save')!.click();
     await tmSettleUntil(() => !modalOpen(), 'the modal closes');
 
-    expect(saves()).toEqual([expect.objectContaining({ entities: [expect.objectContaining({ id: 7, name: 'Renamed 7' })] })]);
+    expect(saves()).toEqual([expect.objectContaining({ entities: [expect.objectContaining({ id: 7, name1: 'Renamed 7' })] })]);
     expect(routed().parent()).toBe(7);
   });
 
@@ -409,7 +409,7 @@ describe('the details picker page', () => {
 
     await (await root().getHarness(TmModalHarness)).close();
     await leave('Stay');
-    expect([modalOpen(), picked()!.details.model()['name']]).toEqual([true, 'Zed Trading']);
+    expect([modalOpen(), picked()!.details.model()['name1']]).toEqual([true, 'Zed Trading']);
 
     document.querySelector<HTMLButtonElement>('.tm-details-picker-page__cancel')!.click();
     await leave('Discard changes');

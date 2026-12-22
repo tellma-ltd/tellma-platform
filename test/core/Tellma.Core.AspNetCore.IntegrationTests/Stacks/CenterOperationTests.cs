@@ -65,19 +65,19 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             // --- The details payload, one property changed, saved back unchanged otherwise ---
             JsonObject before = Assert.Single(Wire.Entities((await admin.PostAsync(Tenant, "centers/get", new JsonObject { ["id"] = id })).Expect(HttpStatusCode.OK)));
             JsonObject edited = before.DeepClone().AsObject();
-            edited["name"] = "After the edit";
+            edited["name1"] = "After the edit";
             JsonNode saved = (await admin.PostAsync(Tenant, "centers/save", Wire.Save(edited))).Expect(HttpStatusCode.OK);
             JsonObject after = Assert.Single(Wire.Entities(saved));
-            Assert.Equal("After the edit", after["name"]!.GetValue<string>());
+            Assert.Equal("After the edit", after["name1"]!.GetValue<string>());
             Assert.NotEqual(before["modifiedAt"]!.GetValue<string>(), after["modifiedAt"]!.GetValue<string>());
 
             // --- The same page resent with the stamp it read: a conflict naming who changed the row ---
             JsonObject stale = before.DeepClone().AsObject();
-            stale["name"] = "A stale tab's edit";
+            stale["name1"] = "A stale tab's edit";
             JsonNode conflict = (await admin.PostAsync(Tenant, "centers/save", Wire.Save(stale))).ExpectProblem(HttpStatusCode.Conflict, "concurrency-conflict");
             Assert.Contains(deployment.Administrator.Name, conflict.ToJsonString(), StringComparison.Ordinal);
             JsonObject unchanged = Assert.Single(Wire.Entities((await admin.PostAsync(Tenant, "centers/get", new JsonObject { ["id"] = id })).Expect(HttpStatusCode.OK)));
-            Assert.Equal("After the edit", unchanged["name"]!.GetValue<string>());
+            Assert.Equal("After the edit", unchanged["name1"]!.GetValue<string>());
         }
 
         [Fact]
@@ -121,7 +121,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
         /// <returns>The entity.</returns>
         internal static JsonObject Center(int id, string code, string name, string type, int? parentId)
         {
-            return new JsonObject { ["id"] = id, ["code"] = code, ["name"] = name, ["centerType"] = type, ["parentId"] = parentId };
+            return new JsonObject { ["id"] = id, ["code"] = code, ["name1"] = name, ["centerType"] = type, ["parentId"] = parentId };
         }
 
         /// <summary>Saves a new sale center under a parent.</summary>

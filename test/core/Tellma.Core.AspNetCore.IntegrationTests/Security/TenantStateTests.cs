@@ -83,7 +83,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Security
             string code = "TS-" + Guid.NewGuid().ToString("N")[..8];
             Assert.Multiple(
                 await VerdictAsync(admin.PostAsync(tenant, "centers/query", new JsonObject { ["select"] = "Code", ["take"] = 1 }), read, "read"),
-                await VerdictAsync(admin.PostAsync(tenant, "centers/save", Wire.Save(new JsonObject { ["id"] = 0, ["code"] = code, ["name"] = code, ["centerType"] = "Sale" })), save, "save"),
+                await VerdictAsync(admin.PostAsync(tenant, "centers/save", Wire.Save(new JsonObject { ["id"] = 0, ["code"] = code, ["name1"] = code, ["centerType"] = "Sale" })), save, "save"),
                 await VerdictAsync(admin.PostAsync(tenant, "users/me/locale", new JsonObject { ["timeZone"] = "Africa/Addis_Ababa" }), locale, "locale"),
                 await VerdictAsync(admin.PostAsync(tenant, "support-requests/submit", SupportRequest()), save, "support request"),
                 await VerdictAsync(admin.UploadAsync(tenant, "support-screenshot", Png, "image/png", "screen.png"), save, "screenshot upload", HttpStatusCode.Created));

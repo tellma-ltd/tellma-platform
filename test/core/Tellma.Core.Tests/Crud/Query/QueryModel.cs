@@ -61,7 +61,7 @@ namespace Tellma.Core.Tests.Crud.Query
     /// </summary>
     [Table("Accounts", Schema = "qm")]
     [TableType]
-    [DisplayNameSource(nameof(Name), Prefix = nameof(Code))]
+    [DisplayNameSource("Name", Prefix = nameof(Code))]
     [Stack(MaxTake = 100, MaxSkipWindow = 1_000, MaxSearchLength = 20, CountCap = 500, DefaultOrderBy = "Code")]
     public class QmAccount : TopLevelEntity, IActivatable
     {
@@ -74,7 +74,7 @@ namespace Tellma.Core.Tests.Crud.Query
         [MaxLength(255)]
         [Multilingual]
         [Searchable]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the second language.</summary>
         public string? Name2 { get; set; }

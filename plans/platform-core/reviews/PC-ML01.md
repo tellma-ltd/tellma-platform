@@ -155,6 +155,31 @@ and its own expected line is among the unreviewed test lines.
 
 **Stays the group's.** `StringKeyConventions.cs:43`, and every line the ledger calls logical.
 
+**What stage 2 found beyond this list.** After a merge, run the scripts again and look for new code of
+these kinds. The tests reported each one.
+
+- **The property an error names is its group.** `PropertyArguments` has the rule. `AttributeWalker`,
+  `SaveRun`, `PersistFailures`, `SettingsPatchMerger` and the pack's checks use it. The path keeps the
+  slot.
+- **A body that names a group is refused**, 400 `bad-request`, at any depth, with
+  `reason: "localized-member"` and the member's `path`. `LocalizedMembers` adds it to the contracts of
+  the save, action and settings bodies, and to the MCP tools' payloads.
+- **Startup refuses** an anchor whose name does not end in `1`, a group whose name is empty or ends in
+  a digit, twins of another type, length or collation, `[PreserveWhitespace]` on a slot, a property,
+  navigation or child collection with a group's name, and a `[DisplayNameSource]` that names one slot.
+- **Excel import**: a header in a language the tenant does not have is ignored with a warning. It
+  never fills another language's slot.
+- **The scripts cannot see**: anonymous objects in seeds, JSON a test builds with an indexer, wire
+  names built from a member's text, and rows read by ordinal. These were changed by hand in
+  `RoleConfiguration`, `UserConfiguration`, `SettingsConfiguration`, `MeEnvelope`, the client's test
+  models and about 60 test files.
+- **`NumberedMetadata` is gone.** Its tests run over the real model. The few that need a model with an
+  odd shape use `EntityMetadataCopies`.
+- **The last lines the sweep left**, in suites that do not run here, were read one by one. Four were
+  wrong: a conflict row in `DataBatchTests`, a header in `ReportExportTests`, a saved row in
+  `EndpointTests` and two selectors in `dashboard-journeys.spec.ts`. The ledger now holds a verdict
+  for every line, so a line that is new after a merge stands out.
+
 ### PC-F302
 
 - **The recording** moved, byte for byte, to

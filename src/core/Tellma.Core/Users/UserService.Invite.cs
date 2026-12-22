@@ -103,7 +103,7 @@ namespace Tellma.Core.Users
                 // are the cached settings, so neither costs a load.
                 ConnectedUser caller = await _dependencies.Connection.CurrentAsync(context.CancellationToken).ConfigureAwait(false);
                 LocalizedText tenantName = OutgoingEmailText.TenantName(settings, request.RequireTenant());
-                LocalizedText actorName = new(caller.Profile.Name, caller.Profile.Name2, caller.Profile.Name3);
+                LocalizedText actorName = new(caller.Profile.Name1, caller.Profile.Name2, caller.Profile.Name3);
                 NotifyAdded(context, [.. added.Select(static pair => pair.User.Id)], request.IsSystem ? null : caller.UserId, tenantName, actorName);
                 await EnqueueWelcomeAsync(context, added, settings, tenantName, actorName, returnUrl).ConfigureAwait(false);
             }

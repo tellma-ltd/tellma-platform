@@ -13,8 +13,8 @@ cost centers and revenue centers. It is an `ActivatableTreeEntity`, so `ParentId
 `ActiveSubtreeCount` and `IsActive` come from the platform, and its annotations alone produce the
 `gl.Centers` table through the platform's conventions: the `gl.sq_Centers` sequence from 1000, the
 `CentersList` table type, `CenterType` stored by name as `varchar(12)`, the tree's hierarchy column
-and foreign key, the unique `Code` natural key and the `(IsActive, Name)` listing index. `Name` is
-multilingual (`Name2`, `Name3`), and both `Name` and `Code` are searchable. A distribution extends it
+and foreign key, the unique `Code` natural key and the `(IsActive, Name1)` listing index. `Name` is
+multilingual (`Name1`, `Name2`, `Name3`), and both `Name` and `Code` are searchable. A distribution extends it
 by plain inheritance and registers its class as the leaf; the class has no navigation property, since
 the query language derives `Parent` from `ParentId`.
 

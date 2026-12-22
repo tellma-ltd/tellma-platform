@@ -117,7 +117,7 @@ interface TmTestRendered {
  */
 async function render(row: TmJsonObject, options: TmEntityRigOptions = {}): Promise<TmTestRendered> {
   const rig = await tmEntityRig({ access: { isSystem: true }, labels: { en: LABELS }, ...options });
-  rig.names.remember('acme.Customer', [{ id: 5, name: 'Acme Trading' }]);
+  rig.names.remember('acme.Customer', [{ id: 5, name1: 'Acme Trading' }]);
   rig.api.respond(TestBed.inject(TmUrls).blob('email-attachment', 51), { status: 200, blob: new Blob([PNG], { type: 'image/png' }), etag: null });
   const details = TestBed.runInInjectionContext(() =>
     tmFakeDetails<TmJsonObject>({
@@ -212,7 +212,7 @@ describe('the outgoing email page', () => {
    */
   async function badgesOf(row: TmJsonObject): Promise<(string | undefined)[][]> {
     const rig = await tmEntityRig({ access: { isSystem: true }, labels: { en: LABELS } });
-    rig.names.remember('acme.Customer', [{ id: 5, name: 'Acme Trading' }]);
+    rig.names.remember('acme.Customer', [{ id: 5, name1: 'Acme Trading' }]);
     rig.api.respond(TestBed.inject(TmUrls).blob('email-attachment', 51), { status: 200, blob: new Blob([PNG], { type: 'image/png' }), etag: null });
     rig.api.respond('outgoing-emails/get', { entities: [row], related: {}, extras: { permissions: [] } });
     await rig.router.navigateByUrl('/17/outgoing-emails/12');
@@ -234,7 +234,7 @@ describe('the outgoing email page', () => {
 
   it("holds the body's place while the email is read, then reports its HTML view once", async () => {
     const rig = await tmEntityRig({ access: { isSystem: true }, labels: { en: LABELS } });
-    rig.names.remember('acme.Customer', [{ id: 5, name: 'Acme Trading' }]);
+    rig.names.remember('acme.Customer', [{ id: 5, name1: 'Acme Trading' }]);
     rig.api.respond(TestBed.inject(TmUrls).blob('email-attachment', 51), { status: 200, blob: new Blob([PNG], { type: 'image/png' }), etag: null });
     // The read holds until the test lets it land.
     let land: () => void = () => undefined;

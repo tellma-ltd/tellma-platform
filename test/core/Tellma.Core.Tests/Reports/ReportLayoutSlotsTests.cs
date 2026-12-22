@@ -24,37 +24,35 @@ using Tellma.Testing.Entities;
 namespace Tellma.Core.Tests.Reports
 {
     /// <summary>
-    ///     A report's sheet reads and names a multilingual text through its group: over the fixture
-    ///     model as it is, and with every first slot numbered too, so no property has the group's name.
+    ///     A report's sheet reads and names a multilingual text through its group: no property of the
+    ///     fixture model has the group's name.
     /// </summary>
     /// <param name="composition">The fixture model with its labels, composed once for the class.</param>
     public sealed class ReportLayoutSlotsTests(FixtureLabelsComposition composition) : IClassFixture<FixtureLabelsComposition>
     {
+        /// <summary>The fixture model's metadata.</summary>
+        private IEntityMetadataProvider Model => composition.Services.GetRequiredService<IEntityMetadataProvider>();
+
         [Theory]
         // The first slot, over a member with both texts and one with the first alone.
-        [InlineData(false, "en", "Riyadh|Main", "Jeddah|Spare")]
-        [InlineData(true, "en", "Riyadh|Main", "Jeddah|Spare")]
+        [InlineData("en", "Riyadh|Main", "Jeddah|Spare")]
         // The second slot, falling back to the first where it holds no text.
-        [InlineData(false, "ar", "الرياض|رئيسي", "Jeddah|Spare")]
-        [InlineData(true, "ar", "الرياض|رئيسي", "Jeddah|Spare")]
-        public async Task A_pivots_texts_are_read_from_their_groups_slots(bool numbered, string language, string first, string second)
+        [InlineData("ar", "الرياض|رئيسي", "Jeddah|Spare")]
+        public async Task A_pivots_texts_are_read_from_their_groups_slots(string language, string first, string second)
         {
             using ExportScope scope = new(composition.Services, language, "en", "ar");
-            string slot = numbered ? "name1" : "name";
             ReportResult result = Pivot(
                 [Column(ReportColumnRole.Dimension, "CreatedBy.Name", 0), Column(ReportColumnRole.Attribute, "name", 0)],
-                Member(1, "Riyadh", Row((slot, "Riyadh"), ("name2", "الرياض")), Row((slot, "Main"), ("name2", "رئيسي"))),
-                Member(2, "Jeddah", Row((slot, "Jeddah")), Row((slot, "Spare"))));
+                Member(1, "Riyadh", Row(("name1", "Riyadh"), ("name2", "الرياض")), Row(("name1", "Main"), ("name2", "رئيسي"))),
+                Member(2, "Jeddah", Row(("name1", "Jeddah")), Row(("name1", "Spare"))));
 
             Assert.All(
-                await Texts(Layout(Model(numbered)), result),
+                await Texts(Layout(Model), result),
                 rows => Assert.Equal([first, second], rows));
         }
 
-        [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public async Task A_text_through_a_siblings_navigation_is_read_from_its_group(bool numbered)
+        [Fact]
+        public async Task A_text_through_a_siblings_navigation_is_read_from_its_group()
         {
             using ExportScope scope = new(composition.Services, "en", "en");
             ReportResult result = Pivot(
@@ -62,50 +60,37 @@ namespace Tellma.Core.Tests.Reports
                 Member(1, "key", Row(("note", "Fragile")), Row(("note", "Fragile"))));
 
             Assert.All(
-                await Texts(Layout(new TextSiblingMetadata(Model(numbered))), result),
+                await Texts(Layout(new TextSiblingMetadata(Model)), result),
                 static rows => Assert.Equal(["Fragile|Fragile"], rows));
         }
 
         [Theory]
-        // The group's own name takes a language only while it is also its first slot's.
-        [InlineData(false, "Name", "العنوان ({en})")]
-        [InlineData(true, "Name", "العنوان")]
-        [InlineData(true, "name", "العنوان")]
-        [InlineData(false, "Name2", "العنوان ({ar})")]
-        [InlineData(true, "Name1", "العنوان ({en})")]
-        public void An_unlabelled_text_is_headed_by_its_groups_label(bool numbered, string path, string header)
+        // The group's own name takes no language; a slot's takes its own.
+        [InlineData("Name", "العنوان")]
+        [InlineData("name", "العنوان")]
+        [InlineData("Name1", "العنوان ({en})")]
+        [InlineData("Name2", "العنوان ({ar})")]
+        public void An_unlabelled_text_is_headed_by_its_groups_label(string path, string header)
         {
             using ExportScope scope = new(composition.Services, "ar", "en", "ar");
-            ReportLayout layout = Layout(Model(numbered));
+            ReportLayout layout = Layout(Model);
 
             string actual = layout.Header(Column(ReportColumnRole.Column, path, null), "fixture.Widget", layout.Culture);
 
             Assert.Equal(header.Replace("{ar}", scope.Symbol("ar"), StringComparison.Ordinal).Replace("{en}", scope.Symbol("en"), StringComparison.Ordinal), actual);
         }
 
-        [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void An_unlabelled_text_through_a_navigation_is_headed_by_both_labels(bool numbered)
+        [Fact]
+        public void An_unlabelled_text_through_a_navigation_is_headed_by_both_labels()
         {
             using ExportScope scope = new(composition.Services, "ar", "en", "ar");
-            IEntityMetadataProvider model = Model(numbered);
-            ReportLayout layout = Layout(model);
-            LabelProvider labels = Labels(model);
+            ReportLayout layout = Layout(Model);
+            LabelProvider labels = Labels(Model);
 
             string header = layout.Header(Column(ReportColumnRole.Column, "CreatedBy.Name", null), "fixture.Widget", layout.Culture);
 
             Assert.Equal($"{labels.NavigationLabel(typeof(Widget), "CreatedBy")} / {labels.PropertyLabel(typeof(User), "Name")}", header);
             Assert.StartsWith("أنشأه / الاسم", header, StringComparison.Ordinal);
-        }
-
-        /// <summary>The fixture model, or its numbered copy.</summary>
-        /// <param name="numbered">Whether the first slots are numbered.</param>
-        /// <returns>The model.</returns>
-        private IEntityMetadataProvider Model(bool numbered)
-        {
-            IEntityMetadataProvider metadata = composition.Services.GetRequiredService<IEntityMetadataProvider>();
-            return numbered ? new NumberedMetadata(metadata) : metadata;
         }
 
         /// <summary>The labels over a model.</summary>
@@ -167,7 +152,7 @@ namespace Tellma.Core.Tests.Reports
         private static ReportColumn Column(ReportColumnRole role, string path, int? axis)
         {
             return new ReportColumn(
-                role, ReportColumnKind.Text, QueryexType.QxString, Scale: null, Label: null, Label2: null, Label3: null, LabelKey: null,
+                role, ReportColumnKind.Text, QueryexType.QxString, Scale: null, Label1: null, Label2: null, Label3: null, LabelKey: null,
                 path, Expression: null, Entity: null, Display: null, Format: null, BlobKind: null, Dimension: axis is null ? null : 0, axis, Expand: null);
         }
 
@@ -224,7 +209,7 @@ namespace Tellma.Core.Tests.Reports
             /// <returns>The entity.</returns>
             private static EntityMetadata WithText(EntityMetadata entity)
             {
-                return entity.ClrType != typeof(WidgetExtra) ? entity : NumberedMetadata.Copy(
+                return entity.ClrType != typeof(WidgetExtra) ? entity : EntityMetadataCopies.Copy(
                     entity,
                     static property => property,
                     groups: [new MultilingualGroup("Note", entity.Properties.Single(static property => property.Name == "Note"), Secondary: null, Tertiary: null)]);

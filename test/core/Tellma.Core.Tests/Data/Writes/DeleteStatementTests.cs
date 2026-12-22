@@ -76,7 +76,7 @@ namespace Tellma.Core.Tests.Data.Writes
                 INSERT INTO @tb1_conflicts ([Id]) SELECT t.[Id] FROM [sv].[Crates] AS t JOIN @tb0_t0 AS s ON s.[Id] = t.[Id] WHERE t.[ModifiedAt] <> s.[ModifiedAt];
                 IF EXISTS (SELECT 1 FROM @tb1_conflicts)
                 BEGIN
-                    SELECT c.[Id], 'C' AS [Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name], u.[Name2], u.[Name3]
+                    SELECT c.[Id], 'C' AS [Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name1], u.[Name2], u.[Name3]
                     FROM @tb1_conflicts AS c JOIN [sv].[Crates] AS t ON t.[Id] = c.[Id] LEFT JOIN [core].[Users] AS u ON u.[Id] = t.[ModifiedById];
                     DECLARE @tb1_msg nvarchar(2048) = N'{"count":' + CAST((SELECT COUNT(*) FROM @tb1_conflicts) AS nvarchar(10))
                         + N',"conflicts":[' + ISNULL((SELECT STRING_AGG(CAST([Id] AS nvarchar(20)), ',') WITHIN GROUP (ORDER BY [Id]) FROM (SELECT TOP (90) [Id] FROM @tb1_conflicts ORDER BY [Id]) AS c), N'')
@@ -367,7 +367,7 @@ namespace Tellma.Core.Tests.Data.Writes
             _ = conflicts.Columns.Add("Reason", typeof(string));
             _ = conflicts.Columns.Add("ModifiedAt", typeof(DateTimeOffset));
             _ = conflicts.Columns.Add("ModifiedById", typeof(int));
-            _ = conflicts.Columns.Add("Name", typeof(string));
+            _ = conflicts.Columns.Add("Name1", typeof(string));
             _ = conflicts.Columns.Add("Name2", typeof(string));
             _ = conflicts.Columns.Add("Name3", typeof(string));
             _ = conflicts.Rows.Add(7, "C", DateTimeOffset.UnixEpoch, 3, "Someone", DBNull.Value, DBNull.Value);

@@ -1573,7 +1573,7 @@ twin's label carries its language's symbol ("Name (ع)") and its `contentDir` it
 action's argument fields are gated and labelled the same way, so the generated dialog never shows a
 twin the tenant has no language for.
 `enum` labels a named enum's values, and `resolve` reads a column key or path: a scalar or twin
-(`value`), a group anchor (`text`), a navigation, or a blob navigation (`image`, `file`), with a
+(`value`), a multilingual group by its own name, `Name` (`text`), a navigation, or a blob navigation (`image`, `file`), with a
 slash label and the foreign key's path. Before the load a development app throws; a production
 app gets a descriptor of the summary alone.
 
@@ -1614,7 +1614,7 @@ takes its type from the response.
 
 ```ts
 const plan = tmSelectPlan(entities.get('gl.Center'), ['Code', 'Name', 'Parent']);
-// plan.select === 'Id,Code,Name,Name2,Parent.Id,Parent.Code' in a two-language tenant
+// plan.select === 'Id,Code,Name1,Name2,Parent.Id,Parent.Code' in a two-language tenant
 const rows = plan.rows(result); // result: the query's row set
 ```
 

@@ -412,7 +412,7 @@ namespace Tellma.Core.AspNetCore.Tests.Bff
             LandingVector vector = Load().Single(vector => vector.Name == name);
             await using TellmaTestHost host = await TellmaTestHost.StartAsync();
             host.Memberships.Memberships["sub-1"] = [.. vector.Tenants.Select(static tenant => new TenantMembership(
-                new TenantDescriptor(tenant.Id, tenant.Name, tenant.Name2, tenant.Name3, tenant.Languages, tenant.Category, tenant.State, tenant.LiveTenantId),
+                new TenantDescriptor(tenant.Id, tenant.Name1, tenant.Name2, tenant.Name3, tenant.Languages, tenant.Category, tenant.State, tenant.LiveTenantId),
                 tenant.IsActive,
                 DateTimeOffset.UnixEpoch))];
 
@@ -472,8 +472,8 @@ namespace Tellma.Core.AspNetCore.Tests.Bff
             string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             Assert.Equal(
                 """{"sub":"sub-1","name":"Jane Doe","email":"jane@example.com","locale":"en","acr":"urn:tellma:acr:pwd","tenants":[""" +
-                """{"id":17,"name":"Acme","name2":"أكمي","name3":null,"languages":["en","ar"],"category":"Live","state":"Active","liveTenantId":null,"isActive":true},""" +
-                """{"id":18,"name":"Acme Training","name2":null,"name3":null,"languages":["en"],"category":"Sandbox","state":"ReadOnly","liveTenantId":17,"isActive":false}]}""",
+                """{"id":17,"name1":"Acme","name2":"أكمي","name3":null,"languages":["en","ar"],"category":"Live","state":"Active","liveTenantId":null,"isActive":true},""" +
+                """{"id":18,"name1":"Acme Training","name2":null,"name3":null,"languages":["en"],"category":"Sandbox","state":"ReadOnly","liveTenantId":17,"isActive":false}]}""",
                 body);
         }
 
@@ -753,7 +753,7 @@ namespace Tellma.Core.AspNetCore.Tests.Bff
 
         /// <summary>One membership of a vector, in the user document's shape.</summary>
         /// <param name="Id">The tenant id.</param>
-        /// <param name="Name">The first name.</param>
+        /// <param name="Name1">The first name.</param>
         /// <param name="Name2">The second name.</param>
         /// <param name="Name3">The third name.</param>
         /// <param name="Languages">The language codes.</param>
@@ -763,7 +763,7 @@ namespace Tellma.Core.AspNetCore.Tests.Bff
         /// <param name="IsActive">Whether the membership is active.</param>
         private sealed record VectorTenant(
             int Id,
-            string Name,
+            string Name1,
             string? Name2,
             string? Name3,
             IReadOnlyList<string> Languages,

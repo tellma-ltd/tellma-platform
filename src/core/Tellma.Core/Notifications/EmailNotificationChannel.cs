@@ -266,7 +266,7 @@ namespace Tellma.Core.Notifications
             int slot = localization.ContentLanguageIndex;
 
             // --- The mailbox; an address no transport could parse is no contact address ---
-            EmailAddress mailbox = OutgoingEmailText.Mailbox(address, new LocalizedText(profile.Name, profile.Name2, profile.Name3).In(slot));
+            EmailAddress mailbox = OutgoingEmailText.Mailbox(address, new LocalizedText(profile.Name1, profile.Name2, profile.Name3).In(slot));
             if (!EmailAddressList.IsWellFormed(mailbox))
             {
                 return TestNotificationResult.NoContactAddress;

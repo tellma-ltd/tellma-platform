@@ -18,7 +18,7 @@ namespace Tellma.Core.IntegrationTests.Access
     public class AccessSchemaTests(AccessDatabase database) : IClassFixture<AccessDatabase>
     {
         /// <summary>The columns every user row the tests insert names, in order.</summary>
-        private const string UserColumns = "[Id], [Kind], [Subject], [Email], [InvitedAt], [InviteStatus], [JoinedAt], [Name], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]";
+        private const string UserColumns = "[Id], [Kind], [Subject], [Email], [InvitedAt], [InviteStatus], [JoinedAt], [Name1], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]";
 
         /// <summary>The SQL Server error number of a constraint violation.</summary>
         private const int ConstraintViolation = 547;
@@ -26,8 +26,8 @@ namespace Tellma.Core.IntegrationTests.Access
         // --- The schema ---
 
         [Theory]
-        [InlineData("Users", "CK_Users_Id CK_Users_IndividualEvidence CK_Users_KindEmail CK_Users_ServiceEvidence CK_Users_SystemHasNoSubject CK_Users_SystemIsRowOne DF_Users_IsActive DF_Users_Kind FK_Users_CreatedById FK_Users_ImageId FK_Users_ModifiedById FK_Users_SignatureId IX_Users_IsActive_Name PK_Users UX_Users_Email UX_Users_ImageId UX_Users_SignatureId UX_Users_Subject")]
-        [InlineData("Roles", "CK_Roles_Id DF_Roles_IsActive DF_Roles_IsPublic FK_Roles_CreatedById FK_Roles_ModifiedById IX_Roles_IsPublic PK_Roles UX_Roles_Code UX_Roles_Name UX_Roles_Name2 UX_Roles_Name3")]
+        [InlineData("Users", "CK_Users_Id CK_Users_IndividualEvidence CK_Users_KindEmail CK_Users_ServiceEvidence CK_Users_SystemHasNoSubject CK_Users_SystemIsRowOne DF_Users_IsActive DF_Users_Kind FK_Users_CreatedById FK_Users_ImageId FK_Users_ModifiedById FK_Users_SignatureId IX_Users_IsActive_Name1 PK_Users UX_Users_Email UX_Users_ImageId UX_Users_SignatureId UX_Users_Subject")]
+        [InlineData("Roles", "CK_Roles_Id DF_Roles_IsActive DF_Roles_IsPublic FK_Roles_CreatedById FK_Roles_ModifiedById IX_Roles_IsPublic PK_Roles UX_Roles_Code UX_Roles_Name1 UX_Roles_Name2 UX_Roles_Name3")]
         [InlineData("RoleMemberships", "CK_RoleMemberships_Id CK_RoleMemberships_Window FK_RoleMemberships_RoleId FK_RoleMemberships_UserId IX_RoleMemberships_RoleId_UserId IX_RoleMemberships_UserId_RoleId PK_RoleMemberships")]
         [InlineData("Permissions", "CK_Permissions_FilterVersion CK_Permissions_Id CK_Permissions_WildcardHasNoFilter FK_Permissions_RoleId IX_Permissions_RoleId PK_Permissions")]
         [InlineData("UserStamps", "DF_UserStamps_InboxVersion DF_UserStamps_PermissionsTag DF_UserStamps_PreferencesTag FK_UserStamps_UserId PK_UserStamps")]
@@ -116,10 +116,10 @@ namespace Tellma.Core.IntegrationTests.Access
         {
             Assert.Equal(
                 ["1|System|NULL|NULL|System|Joined|1|1|1|1|1"],
-                await database.ColumnAsync("SELECT CONCAT_WS(N'|', [Id], [Kind], ISNULL([Subject] COLLATE DATABASE_DEFAULT, N'NULL'), ISNULL([Email], N'NULL'), [Name], [State], IIF([JoinedAt] = '2000-01-01T00:00:00+00:00', 1, 0), IIF([CreatedAt] = [JoinedAt], 1, 0), CAST([IsActive] AS int), [CreatedById], [ModifiedById]) FROM [core].[Users];"));
+                await database.ColumnAsync("SELECT CONCAT_WS(N'|', [Id], [Kind], ISNULL([Subject] COLLATE DATABASE_DEFAULT, N'NULL'), ISNULL([Email], N'NULL'), [Name1], [State], IIF([JoinedAt] = '2000-01-01T00:00:00+00:00', 1, 0), IIF([CreatedAt] = [JoinedAt], 1, 0), CAST([IsActive] AS int), [CreatedById], [ModifiedById]) FROM [core].[Users];"));
             Assert.Equal(
                 ["1|Administrator|Administrator|0|1|1"],
-                await database.ColumnAsync("SELECT CONCAT_WS(N'|', [Id], [Name], [Code], CAST([IsPublic] AS int), CAST([IsActive] AS int), [CreatedById]) FROM [core].[Roles];"));
+                await database.ColumnAsync("SELECT CONCAT_WS(N'|', [Id], [Name1], [Code], CAST([IsPublic] AS int), CAST([IsActive] AS int), [CreatedById]) FROM [core].[Roles];"));
             Assert.Equal(
                 ["1|1|*|*|NULL|NULL"],
                 await database.ColumnAsync("SELECT CONCAT_WS(N'|', [Id], [RoleId], [Resource], [Action], ISNULL([Filter], N'NULL'), ISNULL(CAST([FilterQueryexVersion] AS nvarchar(8)), N'NULL')) FROM [core].[Permissions];"));
@@ -159,7 +159,7 @@ namespace Tellma.Core.IntegrationTests.Access
                 {InsertUser("Individual", "'sub-joined'", "'joined@example.com'", invited: true, joined: true, "Joined individual")}
                 {InsertUser("Service", null, null, invited: false, joined: false, "New service")}
                 {InsertUser("Service", "'sub-service'", null, invited: false, joined: true, "Joined service")}
-                SELECT [Name] + N'=' + [State] FROM [core].[Users] ORDER BY [Id];
+                SELECT [Name1] + N'=' + [State] FROM [core].[Users] ORDER BY [Id];
                 ROLLBACK TRANSACTION;
                 """);
 
@@ -176,9 +176,9 @@ namespace Tellma.Core.IntegrationTests.Access
                 SET XACT_ABORT ON;
                 BEGIN TRANSACTION;
                 {InsertUser("Individual", "'sub-joining'", "'joining@example.com'", invited: true, joined: false, "Joining")}
-                DECLARE @before varchar(8) = (SELECT [State] FROM [core].[Users] WHERE [Name] = N'Joining');
-                UPDATE [core].[Users] SET [JoinedAt] = SYSDATETIMEOFFSET() WHERE [Name] = N'Joining';
-                SELECT @before + '>' + [State] FROM [core].[Users] WHERE [Name] = N'Joining';
+                DECLARE @before varchar(8) = (SELECT [State] FROM [core].[Users] WHERE [Name1] = N'Joining');
+                UPDATE [core].[Users] SET [JoinedAt] = SYSDATETIMEOFFSET() WHERE [Name1] = N'Joining';
+                SELECT @before + '>' + [State] FROM [core].[Users] WHERE [Name1] = N'Joining';
                 ROLLBACK TRANSACTION;
                 """));
         }
@@ -273,33 +273,33 @@ namespace Tellma.Core.IntegrationTests.Access
             {
                 await SqlServerFixture.ExecuteAsync(
                     database.ConnectionString,
-                    "INSERT INTO [core].[Roles] ([Id], [Name], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (NEXT VALUE FOR [core].[sq_Roles], N'History', SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1);",
-                    "INSERT INTO [core].[Permissions] ([Id], [RoleId], [Resource], [Action]) SELECT NEXT VALUE FOR [core].[sq_Permissions], [Id], 'core.Users', 'Read' FROM [core].[Roles] WHERE [Name] = N'History';",
-                    "INSERT INTO [core].[RoleMemberships] ([Id], [UserId], [RoleId]) SELECT NEXT VALUE FOR [core].[sq_RoleMemberships], 1, [Id] FROM [core].[Roles] WHERE [Name] = N'History';",
-                    "UPDATE [core].[Roles] SET [Name2] = N'History 2' WHERE [Name] = N'History';",
-                    "UPDATE [core].[Roles] SET [Name3] = N'History 3' WHERE [Name] = N'History';",
-                    "UPDATE p SET [Action] = 'Update' FROM [core].[Permissions] AS p JOIN [core].[Roles] AS r ON r.[Id] = p.[RoleId] WHERE r.[Name] = N'History';",
-                    "UPDATE m SET [Notes] = N'Noted' FROM [core].[RoleMemberships] AS m JOIN [core].[Roles] AS r ON r.[Id] = m.[RoleId] WHERE r.[Name] = N'History';",
+                    "INSERT INTO [core].[Roles] ([Id], [Name1], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (NEXT VALUE FOR [core].[sq_Roles], N'History', SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1);",
+                    "INSERT INTO [core].[Permissions] ([Id], [RoleId], [Resource], [Action]) SELECT NEXT VALUE FOR [core].[sq_Permissions], [Id], 'core.Users', 'Read' FROM [core].[Roles] WHERE [Name1] = N'History';",
+                    "INSERT INTO [core].[RoleMemberships] ([Id], [UserId], [RoleId]) SELECT NEXT VALUE FOR [core].[sq_RoleMemberships], 1, [Id] FROM [core].[Roles] WHERE [Name1] = N'History';",
+                    "UPDATE [core].[Roles] SET [Name2] = N'History 2' WHERE [Name1] = N'History';",
+                    "UPDATE [core].[Roles] SET [Name3] = N'History 3' WHERE [Name1] = N'History';",
+                    "UPDATE p SET [Action] = 'Update' FROM [core].[Permissions] AS p JOIN [core].[Roles] AS r ON r.[Id] = p.[RoleId] WHERE r.[Name1] = N'History';",
+                    "UPDATE m SET [Notes] = N'Noted' FROM [core].[RoleMemberships] AS m JOIN [core].[Roles] AS r ON r.[Id] = m.[RoleId] WHERE r.[Name1] = N'History';",
                     InsertUser("Individual", "'sub-history'", "'history@example.com'", invited: true, joined: false, "History user"),
-                    "UPDATE [core].[Users] SET [JoinedAt] = SYSDATETIMEOFFSET(), [InviteStatus] = 'Active' WHERE [Name] = N'History user';");
+                    "UPDATE [core].[Users] SET [JoinedAt] = SYSDATETIMEOFFSET(), [InviteStatus] = 'Active' WHERE [Name1] = N'History user';");
 
                 // An insert writes no history; each update writes the row as it was.
-                Assert.Equal(["2"], await database.ColumnAsync("SELECT COUNT(*) FROM [core].[RolesHistory] WHERE [Name] = N'History';"));
+                Assert.Equal(["2"], await database.ColumnAsync("SELECT COUNT(*) FROM [core].[RolesHistory] WHERE [Name1] = N'History';"));
                 Assert.Equal(["1"], await database.ColumnAsync("SELECT COUNT(*) FROM [core].[PermissionsHistory] WHERE [Action] = 'Read' AND [Resource] = 'core.Users';"));
                 Assert.Equal(["1"], await database.ColumnAsync("SELECT COUNT(*) FROM [core].[RoleMembershipsHistory] WHERE [UserId] = 1 AND [RoleId] >= 1000;"));
 
                 // The user's history row keeps the derived state it had before the join.
-                Assert.Equal(["Invited|Invited"], await database.ColumnAsync("SELECT CONCAT_WS(N'|', [State], [InviteStatus]) FROM [core].[UsersHistory] WHERE [Name] = N'History user';"));
-                Assert.Equal(["Joined"], await database.ColumnAsync("SELECT [State] FROM [core].[Users] WHERE [Name] = N'History user';"));
+                Assert.Equal(["Invited|Invited"], await database.ColumnAsync("SELECT CONCAT_WS(N'|', [State], [InviteStatus]) FROM [core].[UsersHistory] WHERE [Name1] = N'History user';"));
+                Assert.Equal(["Joined"], await database.ColumnAsync("SELECT [State] FROM [core].[Users] WHERE [Name1] = N'History user';"));
             }
             finally
             {
                 await SqlServerFixture.ExecuteAsync(
                     database.ConnectionString,
-                    "DELETE FROM [core].[Users] WHERE [Name] = N'History user';",
-                    "DELETE m FROM [core].[RoleMemberships] AS m JOIN [core].[Roles] AS r ON r.[Id] = m.[RoleId] WHERE r.[Name] = N'History';",
-                    "DELETE p FROM [core].[Permissions] AS p JOIN [core].[Roles] AS r ON r.[Id] = p.[RoleId] WHERE r.[Name] = N'History';",
-                    "DELETE FROM [core].[Roles] WHERE [Name] = N'History';");
+                    "DELETE FROM [core].[Users] WHERE [Name1] = N'History user';",
+                    "DELETE m FROM [core].[RoleMemberships] AS m JOIN [core].[Roles] AS r ON r.[Id] = m.[RoleId] WHERE r.[Name1] = N'History';",
+                    "DELETE p FROM [core].[Permissions] AS p JOIN [core].[Roles] AS r ON r.[Id] = p.[RoleId] WHERE r.[Name1] = N'History';",
+                    "DELETE FROM [core].[Roles] WHERE [Name1] = N'History';");
             }
         }
 
@@ -310,9 +310,9 @@ namespace Tellma.Core.IntegrationTests.Access
                 SET XACT_ABORT ON;
                 BEGIN TRANSACTION;
                 {InsertUser("Service", null, null, invited: false, joined: false, "Cascaded")}
-                INSERT INTO [core].[UserStamps] ([UserId]) SELECT [Id] FROM [core].[Users] WHERE [Name] = N'Cascaded';
-                INSERT INTO [core].[UserPreferences] ([UserId], [Key], [Value]) SELECT [Id], 'theme', N'"dark"' FROM [core].[Users] WHERE [Name] = N'Cascaded';
-                DELETE FROM [core].[Users] WHERE [Name] = N'Cascaded';
+                INSERT INTO [core].[UserStamps] ([UserId]) SELECT [Id] FROM [core].[Users] WHERE [Name1] = N'Cascaded';
+                INSERT INTO [core].[UserPreferences] ([UserId], [Key], [Value]) SELECT [Id], 'theme', N'"dark"' FROM [core].[Users] WHERE [Name1] = N'Cascaded';
+                DELETE FROM [core].[Users] WHERE [Name1] = N'Cascaded';
                 SELECT CONCAT((SELECT COUNT(*) FROM [core].[UserStamps] WHERE [UserId] >= 1000), N'|', (SELECT COUNT(*) FROM [core].[UserPreferences]));
                 ROLLBACK TRANSACTION;
                 """));
@@ -325,9 +325,9 @@ namespace Tellma.Core.IntegrationTests.Access
                 SET XACT_ABORT ON;
                 BEGIN TRANSACTION;
                 {InsertUser("Service", null, null, invited: false, joined: false, "Stamped")}
-                INSERT INTO [core].[UserStamps] ([UserId]) SELECT [Id] FROM [core].[Users] WHERE [Name] = N'Stamped';
+                INSERT INTO [core].[UserStamps] ([UserId]) SELECT [Id] FROM [core].[Users] WHERE [Name1] = N'Stamped';
                 SELECT CONCAT_WS(N'|', IIF(s.[PermissionsTag] <> '00000000-0000-0000-0000-000000000001', 1, 0), IIF(s.[PermissionsTag] <> s.[PreferencesTag], 1, 0), s.[InboxVersion])
-                FROM [core].[UserStamps] AS s JOIN [core].[Users] AS u ON u.[Id] = s.[UserId] WHERE u.[Name] = N'Stamped';
+                FROM [core].[UserStamps] AS s JOIN [core].[Users] AS u ON u.[Id] = s.[UserId] WHERE u.[Name1] = N'Stamped';
                 ROLLBACK TRANSACTION;
                 """));
         }

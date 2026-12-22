@@ -129,7 +129,7 @@ namespace Tellma.Core.Tests.Client
             Assert.Equal(["Code"], Strings(currency.GetProperty("prefixSearchable")));
 
             JsonElement customer = composition.Entity(ClientModel.Customers);
-            Assert.Equal(["Name"], Strings(customer.GetProperty("searchable")));
+            Assert.Equal(["Name1"], Strings(customer.GetProperty("searchable")));
             Assert.Empty(Strings(customer.GetProperty("prefixSearchable")));
             Assert.Empty(Strings(composition.Entity("core.UserStamp").GetProperty("prefixSearchable")));
         }
@@ -237,8 +237,8 @@ namespace Tellma.Core.Tests.Client
         public void An_action_fields_multilingual_twins_carry_their_group_and_slot_and_the_anchors_label()
         {
             JsonElement save = ClientEntityModelComposition.Member(composition.Entity("core.User"), "actions", "me/save");
-            string anchor = ClientEntityModelComposition.Member(save, "fields", "name").GetProperty("labelKey").GetString()!;
-            foreach ((string name, int slot) in new[] { ("name", 1), ("name2", 2), ("name3", 3) })
+            string anchor = ClientEntityModelComposition.Member(save, "fields", "name1").GetProperty("labelKey").GetString()!;
+            foreach ((string name, int slot) in new[] { ("name1", 1), ("name2", 2), ("name3", 3) })
             {
                 JsonElement twin = ClientEntityModelComposition.Member(save, "fields", name);
                 AssertJson("""{"group":"Name","slot":""" + slot + "}", twin.GetProperty("multilingual"));
@@ -296,7 +296,7 @@ namespace Tellma.Core.Tests.Client
         public void An_arguments_types_multilingual_group_is_found_by_its_anchor_and_its_twins_names()
         {
             Assert.Equal(
-                [("Title", 1), ("Title2", 2), ("Title3", 3)],
+                [("Title1", 1), ("Title2", 2), ("Title3", 3)],
                 ActionArguments.Members(typeof(Retitle))
                     .Where(static member => member.Multilingual is not null)
                     .Select(static member => (member.Property.Name, member.Multilingual!.Slot)));
@@ -312,7 +312,8 @@ namespace Tellma.Core.Tests.Client
         [InlineData(typeof(NumberAnchor), "is marked multilingual but is no string")]
         [InlineData(typeof(MissingTwin), "has no twin Title3 that the wire carries as a nullable string")]
         [InlineData(typeof(RequiredTwin), "has no twin Title2 that the wire carries as a nullable string")]
-        [InlineData(typeof(TwinAnchor), "belongs to two multilingual groups")]
+        [InlineData(typeof(PlainAnchor), "its name is not a group's name and a 1")]
+        [InlineData(typeof(TakenGroup), "has the name of the multilingual group Title1 belongs to")]
         public void An_arguments_types_malformed_multilingual_group_is_refused(Type type, string message)
         {
             InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => ActionArguments.Members(type));
@@ -326,7 +327,7 @@ namespace Tellma.Core.Tests.Client
         public void Multilingual_twins_carry_their_group_and_slot_and_the_anchors_label()
         {
             JsonElement customer = composition.Entity(ClientModel.Customers);
-            foreach ((string name, int slot) in new[] { ("Name", 1), ("Name2", 2), ("Name3", 3) })
+            foreach ((string name, int slot) in new[] { ("Name1", 1), ("Name2", 2), ("Name3", 3) })
             {
                 JsonElement twin = ClientEntityModelComposition.Member(customer, "properties", name);
                 AssertJson("""{"group":"Name","slot":""" + slot + "}", twin.GetProperty("multilingual"));
@@ -596,11 +597,11 @@ namespace Tellma.Core.Tests.Client
         }
 
         /// <summary>Arguments with a multilingual group and a member named like a twin that has no anchor.</summary>
-        /// <param name="Title">The group's anchor.</param>
+        /// <param name="Title1">The group's anchor.</param>
         /// <param name="Title2">The second slot.</param>
         /// <param name="Title3">The third slot.</param>
         /// <param name="Address2">An ordinary member.</param>
-        private sealed record Retitle([property: Multilingual] string Title, string? Title2, string? Title3, string? Address2);
+        private sealed record Retitle([property: Multilingual] string Title1, string? Title2, string? Title3, string? Address2);
 
         /// <summary>Arguments whose anchor is no string.</summary>
         /// <param name="Title">The anchor.</param>
@@ -609,22 +610,27 @@ namespace Tellma.Core.Tests.Client
         private sealed record NumberAnchor([property: Multilingual] int Title, string? Title2, string? Title3);
 
         /// <summary>Arguments whose group lacks its third slot.</summary>
-        /// <param name="Title">The anchor.</param>
+        /// <param name="Title1">The anchor.</param>
         /// <param name="Title2">The second slot.</param>
-        private sealed record MissingTwin([property: Multilingual] string Title, string? Title2);
+        private sealed record MissingTwin([property: Multilingual] string Title1, string? Title2);
 
         /// <summary>Arguments whose second slot may not be empty.</summary>
+        /// <param name="Title1">The anchor.</param>
+        /// <param name="Title2">The second slot.</param>
+        /// <param name="Title3">The third slot.</param>
+        private sealed record RequiredTwin([property: Multilingual] string Title1, string Title2, string? Title3);
+
+        /// <summary>Arguments whose anchor has no number.</summary>
         /// <param name="Title">The anchor.</param>
         /// <param name="Title2">The second slot.</param>
         /// <param name="Title3">The third slot.</param>
-        private sealed record RequiredTwin([property: Multilingual] string Title, string Title2, string? Title3);
+        private sealed record PlainAnchor([property: Multilingual] string Title, string? Title2, string? Title3);
 
-        /// <summary>Arguments whose twin anchors a group of its own.</summary>
-        /// <param name="Title">The anchor.</param>
-        /// <param name="Title2">The second slot, also an anchor.</param>
+        /// <summary>Arguments with a member named as their group.</summary>
+        /// <param name="Title1">The anchor.</param>
+        /// <param name="Title2">The second slot.</param>
         /// <param name="Title3">The third slot.</param>
-        /// <param name="Title22">The second anchor's second slot.</param>
-        /// <param name="Title23">The second anchor's third slot.</param>
-        private sealed record TwinAnchor([property: Multilingual] string Title, [property: Multilingual] string? Title2, string? Title3, string? Title22, string? Title23);
+        /// <param name="Title">The member.</param>
+        private sealed record TakenGroup([property: Multilingual] string Title1, string? Title2, string? Title3, string? Title);
     }
 }

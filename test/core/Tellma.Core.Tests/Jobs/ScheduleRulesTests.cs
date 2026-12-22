@@ -137,7 +137,7 @@ namespace Tellma.Core.Tests.Jobs
             IReadOnlyList<(string Path, string Code)> errors = await SaveAsync(
                 (Changed(before, static row =>
                     {
-                        row.Name = "Renamed";
+                        row.Name1 = "Renamed";
                         row.OverlapPolicy = OverlapPolicy.Allow;
                         row.CatchUpWindowMinutes = 60;
                     }), before),
@@ -182,7 +182,7 @@ namespace Tellma.Core.Tests.Jobs
             IReadOnlyList<(string Path, string Code)> errors = await SaveAsync(
                 (Changed(before, static row =>
                     {
-                        row.Name = "Renamed";
+                        row.Name1 = "Renamed";
                         row.Name2 = "Second";
                         row.CronExpression = "0 4 * * *";
                         row.TimeZoneId = "Etc/UTC";
@@ -289,7 +289,7 @@ namespace Tellma.Core.Tests.Jobs
             string key = Schedulable,
             string? arguments = null)
         {
-            return new Schedule { Name = "New", HandlerKey = key, CronExpression = cron, MissedPolicy = missed, OverlapPolicy = overlap, ArgumentsJson = arguments };
+            return new Schedule { Name1 = "New", HandlerKey = key, CronExpression = cron, MissedPolicy = missed, OverlapPolicy = overlap, ArgumentsJson = arguments };
         }
 
         /// <summary>A stored schedule, as its before image or an action's target.</summary>
@@ -304,7 +304,7 @@ namespace Tellma.Core.Tests.Jobs
             {
                 Id = id,
                 Code = "stored",
-                Name = "Stored",
+                Name1 = "Stored",
                 HandlerKey = key,
                 CronExpression = cron,
                 TimeZoneId = "Asia/Riyadh",
@@ -323,7 +323,7 @@ namespace Tellma.Core.Tests.Jobs
             {
                 Id = before.Id,
                 Code = before.Code,
-                Name = before.Name,
+                Name1 = before.Name1,
                 HandlerKey = before.HandlerKey,
                 ArgumentsJson = before.ArgumentsJson,
                 CronExpression = before.CronExpression,

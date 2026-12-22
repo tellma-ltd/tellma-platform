@@ -43,7 +43,7 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal(DisplayNames.Columns("core.User", MultilingualShape.PrimaryAndSecondary, "CreatedBy"), columns.SelectPaths);
             ExcelColumnSpec spec = Assert.Single(columns.Specs);
             Assert.Equal((QueryexType.QxString, ExcelColumnRole.Reference, "core.User"), (spec.Type, spec.Role, spec.ReferenceEntity));
-            Assert.Equal("أحمد", Fold(columns, new() { ["CreatedBy.Id"] = 5, ["CreatedBy.Name"] = "Ahmad", ["CreatedBy.Name2"] = "أحمد" })[0]);
+            Assert.Equal("أحمد", Fold(columns, new() { ["CreatedBy.Id"] = 5, ["CreatedBy.Name1"] = "Ahmad", ["CreatedBy.Name2"] = "أحمد" })[0]);
         }
 
         [Fact]
@@ -53,8 +53,8 @@ namespace Tellma.Core.Tests.Excel
 
             DisplayColumns columns = Expand<Widget>(scope, "CreatedBy");
 
-            Assert.Equal("Ahmad", Fold(columns, new() { ["CreatedBy.Id"] = 5, ["CreatedBy.Name"] = "Ahmad" })[0]);
-            Assert.Null(Fold(columns, new() { ["CreatedBy.Name"] = "Ahmad" })[0]);
+            Assert.Equal("Ahmad", Fold(columns, new() { ["CreatedBy.Id"] = 5, ["CreatedBy.Name1"] = "Ahmad" })[0]);
+            Assert.Null(Fold(columns, new() { ["CreatedBy.Name1"] = "Ahmad" })[0]);
         }
 
         [Fact]
@@ -63,7 +63,7 @@ namespace Tellma.Core.Tests.Excel
             using ExportScope scope = new(composition.Services, "am", "en", "ar");
 
             Assert.Equal(1, DisplayColumns.ContentSlot(scope.Context));
-            Assert.Equal("Ahmad", Fold(Expand<Widget>(scope, "CreatedBy"), new() { ["CreatedBy.Id"] = 5, ["CreatedBy.Name"] = "Ahmad", ["CreatedBy.Name2"] = "أحمد" })[0]);
+            Assert.Equal("Ahmad", Fold(Expand<Widget>(scope, "CreatedBy"), new() { ["CreatedBy.Id"] = 5, ["CreatedBy.Name1"] = "Ahmad", ["CreatedBy.Name2"] = "أحمد" })[0]);
         }
 
         [Fact]
@@ -73,10 +73,10 @@ namespace Tellma.Core.Tests.Excel
 
             DisplayColumns columns = Expand<Widget>(scope, "Name");
 
-            Assert.Equal(["Name2", "Name"], columns.SelectPaths);
+            Assert.Equal(["Name2", "Name1"], columns.SelectPaths);
             Assert.Equal("العنوان", Assert.Single(columns.Specs).Header);
-            Assert.Equal("لوحة", Fold(columns, new() { ["Name"] = "Board", ["Name2"] = "لوحة" })[0]);
-            Assert.Equal("Board", Fold(columns, new() { ["Name"] = "Board", ["Name2"] = " " })[0]);
+            Assert.Equal("لوحة", Fold(columns, new() { ["Name1"] = "Board", ["Name2"] = "لوحة" })[0]);
+            Assert.Equal("Board", Fold(columns, new() { ["Name1"] = "Board", ["Name2"] = " " })[0]);
         }
 
         [Fact]
@@ -86,7 +86,7 @@ namespace Tellma.Core.Tests.Excel
 
             DisplayColumns columns = Expand<Widget>(scope, "CreatedBy.Name");
 
-            Assert.Equal(["CreatedBy.Name2", "CreatedBy.Name"], columns.SelectPaths);
+            Assert.Equal(["CreatedBy.Name2", "CreatedBy.Name1"], columns.SelectPaths);
             Assert.StartsWith(Label(scope, typeof(Widget), "CreatedBy") + " / ", Assert.Single(columns.Specs).Header, StringComparison.Ordinal);
         }
 
@@ -108,7 +108,7 @@ namespace Tellma.Core.Tests.Excel
 
             Assert.Equal(columns.SelectPaths.Distinct(StringComparer.Ordinal), columns.SelectPaths);
             Assert.Equal(5, columns.Specs.Count);
-            Assert.Equal(["Ahmad", "Ahmad", "W-1", "W-1", 5], Fold(columns, new() { ["CreatedBy.Id"] = 5, ["CreatedBy.Name"] = "Ahmad", ["Code"] = "W-1" }));
+            Assert.Equal(["Ahmad", "Ahmad", "W-1", "W-1", 5], Fold(columns, new() { ["CreatedBy.Id"] = 5, ["CreatedBy.Name1"] = "Ahmad", ["Code"] = "W-1" }));
         }
 
         [Fact]

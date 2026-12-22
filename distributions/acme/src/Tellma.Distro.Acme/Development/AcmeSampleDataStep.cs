@@ -286,7 +286,7 @@ namespace Tellma.Distro.Acme.Development
             foreach (SampleCurrency currency in AcmeSampleData.Currencies.Where(currency => !ids.ContainsKey(currency.Code)))
             {
                 (string name, string? name2, string? name3) = Names(currency.English, currency.Arabic, languages);
-                rows.Add(new Currency { Code = currency.Code, Name = name, Name2 = name2, Name3 = name3 });
+                rows.Add(new Currency { Code = currency.Code, Name1 = name, Name2 = name2, Name3 = name3 });
             }
 
             if (rows.Count > 0)
@@ -331,7 +331,7 @@ namespace Tellma.Distro.Acme.Development
                 rows.Add(new Customer
                 {
                     Code = customer.Code,
-                    Name = name,
+                    Name1 = name,
                     Name2 = name2,
                     Name3 = name3,
                     CustomerType = customer.Type,
@@ -393,7 +393,7 @@ namespace Tellma.Distro.Acme.Development
                 rows.Add(new Role
                 {
                     Code = AcmeSampleData.SalesRoleCode,
-                    Name = name,
+                    Name1 = name,
                     Name2 = name2,
                     Name3 = name3,
                     Permissions =
@@ -415,7 +415,7 @@ namespace Tellma.Distro.Acme.Development
                 rows.Add(new Role
                 {
                     Code = AcmeSampleData.CenterReadersRoleCode,
-                    Name = name,
+                    Name1 = name,
                     Name2 = name2,
                     Name3 = name3,
                     Permissions = [Grant(GlResources.Center, AccessActions.Read, AcmeSampleData.CenterReadersFilter)],
@@ -428,7 +428,7 @@ namespace Tellma.Distro.Acme.Development
                 rows.Add(new Role
                 {
                     Code = AcmeSampleData.CustomerEditorsRoleCode,
-                    Name = name,
+                    Name1 = name,
                     Name2 = name2,
                     Name3 = name3,
                     Permissions =
@@ -446,7 +446,7 @@ namespace Tellma.Distro.Acme.Development
                 rows.Add(new Role
                 {
                     Code = AcmeSampleData.InvoiceApproversRoleCode,
-                    Name = name,
+                    Name1 = name,
                     Name2 = name2,
                     Name3 = name3,
                     Permissions =
@@ -469,7 +469,7 @@ namespace Tellma.Distro.Acme.Development
                 rows.Add(new Role
                 {
                     Code = AcmeSampleData.UserReadersRoleCode,
-                    Name = name,
+                    Name1 = name,
                     Name2 = name2,
                     Name3 = name3,
                     Permissions = [Grant(CoreResources.User, AccessActions.Read)],
@@ -482,7 +482,7 @@ namespace Tellma.Distro.Acme.Development
                 rows.Add(new Role
                 {
                     Code = AcmeSampleData.AuditorsRoleCode,
-                    Name = name,
+                    Name1 = name,
                     Name2 = name2,
                     Name3 = name3,
                     Permissions =
@@ -588,7 +588,7 @@ namespace Tellma.Distro.Acme.Development
                 {
                     Kind = UserKind.Individual,
                     Email = principal.Email,
-                    Name = name,
+                    Name1 = name,
                     Name2 = name2,
                     Name3 = name3,
                     RoleMemberships = [new RoleMembership { RoleId = roleId }],
@@ -599,13 +599,13 @@ namespace Tellma.Distro.Acme.Development
             // --- The service account, found by its name among the service accounts; no credentials ---
             (string serviceName, string? serviceName2, string? serviceName3) = Names(
                 AcmeDevelopmentPrincipals.ServiceAccountName, AcmeDevelopmentPrincipals.ServiceAccountName2, languages);
-            Dictionary<string, int> accounts = await FindAsync(service, nameof(User.Name), [serviceName], $"{nameof(User.Kind)} = '{nameof(UserKind.Service)}'").ConfigureAwait(false);
+            Dictionary<string, int> accounts = await FindAsync(service, nameof(User.Name1), [serviceName], $"{nameof(User.Kind)} = '{nameof(UserKind.Service)}'").ConfigureAwait(false);
             if (accounts.Count == 0)
             {
                 rows.Add(new User
                 {
                     Kind = UserKind.Service,
-                    Name = serviceName,
+                    Name1 = serviceName,
                     Name2 = serviceName2,
                     Name3 = serviceName3,
                     RoleMemberships = [new RoleMembership { RoleId = sales }],
@@ -672,7 +672,7 @@ namespace Tellma.Distro.Acme.Development
                 {
                     Kind = UserKind.Individual,
                     Email = AcmeSampleData.NewUserEmail,
-                    Name = name,
+                    Name1 = name,
                     Name2 = name2,
                     Name3 = name3,
                     RoleMemberships =
@@ -696,7 +696,7 @@ namespace Tellma.Distro.Acme.Development
                 {
                     Kind = UserKind.Individual,
                     Email = AcmeSampleData.InvitedUserEmail,
-                    Name = name,
+                    Name1 = name,
                     Name2 = name2,
                     Name3 = name3,
                     RoleMemberships = [new RoleMembership { RoleId = roles[AcmeSampleData.SalesRoleCode] }],

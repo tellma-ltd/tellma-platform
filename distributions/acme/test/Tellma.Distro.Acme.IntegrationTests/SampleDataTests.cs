@@ -260,7 +260,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
                         $"SELECT [Subject] FROM [catalog].[TenantMemberships] WHERE [TenantId] = {tenant} AND [IsActive] = 1 AND [Subject] LIKE '00000000-0000-0000-0000-0000000000[0-9][0-9]' AND [Subject] <> '00000000-0000-0000-0000-000000000001';"))).Order(StringComparer.Ordinal));
 
                 // --- The service account: no subject until it is issued credentials ---
-                Assert.Equal(1, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [core].[Users] WHERE [Kind] = 'Service' AND [Name] = N'{AcmeDevelopmentPrincipals.ServiceAccountName}' AND [Subject] IS NULL;"));
+                Assert.Equal(1, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [core].[Users] WHERE [Kind] = 'Service' AND [Name1] = N'{AcmeDevelopmentPrincipals.ServiceAccountName}' AND [Subject] IS NULL;"));
 
                 // --- The sample outgoing email: one, pending until its send-after instant, to its recipient, its inline image an attachment whose file committed with it ---
                 string sample = $"[core].[OutgoingEmails] WHERE [Subject] = N'{AcmeSampleData.SampleEmailSubject}'";
@@ -667,7 +667,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
             decimal high = CustomerService.HighCreditLimit + 0.5m;
 
             // --- A new customer above the threshold: a 409 naming the warning and its threshold; nothing written ---
-            JsonObject created = new() { ["code"] = "C-HIGH", ["name"] = "High limit", ["customerType"] = nameof(CustomerType.Retail), ["creditLimit"] = high };
+            JsonObject created = new() { ["code"] = "C-HIGH", ["name1"] = "High limit", ["customerType"] = nameof(CustomerType.Retail), ["creditLimit"] = high };
             using (HttpResponseMessage waits = await SaveCustomerAsync(flow.Browser, created, confirm: null))
             {
                 string body = await waits.Content.ReadAsStringAsync(Token);
@@ -759,7 +759,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
             int[] targets = [.. await IdsAsync(invoices, "SerialNumber", 16, 17)];
             string db = development.Acme.TenantConnectionString(Sandbox);
             int member = await ScalarAsync<int>(db, $"SELECT [Id] FROM [core].[Users] WHERE [Email] = N'{AcmeDevelopmentPrincipals.SalesMember.Email}';");
-            int service = await ScalarAsync<int>(db, $"SELECT [Id] FROM [core].[Users] WHERE [Kind] = 'Service' AND [Name] = N'{AcmeDevelopmentPrincipals.ServiceAccountName}';");
+            int service = await ScalarAsync<int>(db, $"SELECT [Id] FROM [core].[Users] WHERE [Kind] = 'Service' AND [Name1] = N'{AcmeDevelopmentPrincipals.ServiceAccountName}';");
             string rows = string.Create(CultureInfo.InvariantCulture, $"""
                 SELECT CONCAT(I.[SerialNumber], '|', A.[State], '|', A.[AssigneeId], '|', A.[Comment], '|', A.[CaptionJson]) FROM [core].[Assignments] AS A
                 JOIN [acme].[SalesInvoices] AS I ON I.[Id] = A.[TargetId] WHERE A.[Resource] = 'acme.SalesInvoice' AND A.[TargetId] IN ({targets[0]}, {targets[1]}) ORDER BY A.[Id];
@@ -1179,7 +1179,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 ],
                 await ColumnAsync(db, $"""
                     SELECT ISNULL([Text], N'(none)') FROM [core].[Reports]
-                    CROSS APPLY (VALUES (1, [Title]), (2, [Title2]), (3, [Title3]), (4, [Description]), (5, [Description2]), (6, [Description3])) AS [T]([Slot], [Text])
+                    CROSS APPLY (VALUES (1, [Title1]), (2, [Title2]), (3, [Title3]), (4, [Description1]), (5, [Description2]), (6, [Description3])) AS [T]([Slot], [Text])
                     WHERE [Code] = N'{AcmeReportSeeds.SalesByCenterCode}' ORDER BY [Slot];
                     """));
             int reportId = await ScalarAsync<int>(db, $"SELECT [Id] FROM [core].[Reports] WHERE [Code] = N'{AcmeReportSeeds.SalesByCenterCode}';");
@@ -1197,7 +1197,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
             {
                 int sales = await ScalarAsync<int>(db, $"SELECT [Id] FROM [core].[Roles] WHERE [Code] = N'{AcmeSampleData.SalesRoleCode}';");
                 EntitiesResult<User> user = await system.Services.GetRequiredService<EntityService<User, int>>().SaveAsync(
-                    [new User { Kind = UserKind.Individual, Email = "sales.viewer@example.com", Name = "Sales viewer", RoleMemberships = [new RoleMembership { RoleId = sales }] }],
+                    [new User { Kind = UserKind.Individual, Email = "sales.viewer@example.com", Name1 = "Sales viewer", RoleMemberships = [new RoleMembership { RoleId = sales }] }],
                     new SaveOptions { ReturnEntities = false },
                     Token);
                 member = checked((int)Assert.Single(user.Ids));
@@ -1276,7 +1276,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 // --- The report, saved by its owner ---
                 string title = "Customers " + kind.ToString().ToLowerInvariant();
                 EntitiesResult<Report> saved = await scope.Services.GetRequiredService<EntityService<Report, int>>().SaveAsync(
-                    [new Report { Title = title, Root = "acme.Customer", Kind = kind, DefinitionJson = document }],
+                    [new Report { Title1 = title, Root = "acme.Customer", Kind = kind, DefinitionJson = document }],
                     new SaveOptions { ReturnEntities = false },
                     Token);
                 ReportExportRequest request = new(checked((int)Assert.Single(saved.Ids)), null, null, null);
@@ -1445,9 +1445,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
         private static async Task<int> MemberAsync(TenantScope system, string code, string email, params Permission[] grants)
         {
             EntitiesResult<Role> role = await system.Services.GetRequiredService<EntityService<Role, int>>().SaveAsync(
-                [new Role { Code = code, Name = code, Permissions = [.. grants] }], new SaveOptions { ReturnEntities = false }, Token);
+                [new Role { Code = code, Name1 = code, Permissions = [.. grants] }], new SaveOptions { ReturnEntities = false }, Token);
             EntitiesResult<User> user = await system.Services.GetRequiredService<EntityService<User, int>>().SaveAsync(
-                [new User { Kind = UserKind.Individual, Email = email, Name = code, RoleMemberships = [new RoleMembership { RoleId = checked((int)Assert.Single(role.Ids)) }] }],
+                [new User { Kind = UserKind.Individual, Email = email, Name1 = code, RoleMemberships = [new RoleMembership { RoleId = checked((int)Assert.Single(role.Ids)) }] }],
                 new SaveOptions { ReturnEntities = false },
                 Token);
             return checked((int)Assert.Single(user.Ids));

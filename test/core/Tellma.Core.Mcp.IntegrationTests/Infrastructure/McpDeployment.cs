@@ -294,7 +294,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
             StringBuilder sql = new();
             _ = sql.AppendLine("SET NOCOUNT ON;")
                 .AppendLine("DECLARE @role int = NEXT VALUE FOR [core].[sq_Roles];")
-                .AppendLine(CultureInfo.InvariantCulture, $"INSERT INTO [core].[Roles] ([Id], [Name], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (@role, N'{name}', SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});");
+                .AppendLine(CultureInfo.InvariantCulture, $"INSERT INTO [core].[Roles] ([Id], [Name1], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (@role, N'{name}', SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});");
             foreach (string action in actions)
             {
                 _ = sql.AppendLine(CultureInfo.InvariantCulture, $"INSERT INTO [core].[Permissions] ([Id], [RoleId], [Resource], [Action]) VALUES (NEXT VALUE FOR [core].[sq_Permissions], @role, '{GlResources.Center}', '{action}');");
@@ -303,7 +303,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
             // --- The user, joined and bound to the subject, with its stamps row and its one membership ---
             string preferred = language is null ? "NULL" : $"'{language}'";
             _ = sql.AppendLine("DECLARE @user int = NEXT VALUE FOR [core].[sq_Users];")
-                .AppendLine("INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name], [PreferredLanguage], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])")
+                .AppendLine("INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name1], [PreferredLanguage], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])")
                 .AppendLine(CultureInfo.InvariantCulture, $"VALUES (@user, 'Individual', '{subject}', N'{email}', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), N'{name}', {preferred}, 1, SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});")
                 .AppendLine("INSERT INTO [core].[UserStamps] ([UserId]) VALUES (@user);")
                 .AppendLine("INSERT INTO [core].[RoleMemberships] ([Id], [UserId], [RoleId]) VALUES (NEXT VALUE FOR [core].[sq_RoleMemberships], @user, @role);");
@@ -319,7 +319,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
             StringBuilder sql = new();
             _ = sql.AppendLine("SET NOCOUNT ON;")
                 .AppendLine("DECLARE @role int = NEXT VALUE FOR [core].[sq_Roles];")
-                .AppendLine(CultureInfo.InvariantCulture, $"INSERT INTO [core].[Roles] ([Id], [Name], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (@role, N'MCP Window', SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});")
+                .AppendLine(CultureInfo.InvariantCulture, $"INSERT INTO [core].[Roles] ([Id], [Name1], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (@role, N'MCP Window', SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});")
                 .AppendLine("DECLARE @n int = 1;")
                 .AppendLine(CultureInfo.InvariantCulture, $"WHILE @n <= {WindowPermissions}")
                 .AppendLine("BEGIN")

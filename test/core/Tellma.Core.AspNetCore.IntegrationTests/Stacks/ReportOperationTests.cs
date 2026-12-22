@@ -42,29 +42,29 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             JsonNode saved = (await admin.PostAsync(Tenant, "reports/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
-                ["title"] = "",
+                ["title1"] = "",
                 ["root"] = "gl.Center",
                 ["kind"] = "List",
                 ["definitionJson"] = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""",
             }))).Expect(HttpStatusCode.OK);
             int id = Assert.Single(Wire.IdsOf(saved));
             JsonObject report = Assert.Single(Wire.Entities(saved));
-            Assert.False(string.IsNullOrWhiteSpace(report["title"]!.GetValue<string>()));
+            Assert.False(string.IsNullOrWhiteSpace(report["title1"]!.GetValue<string>()));
             Assert.Equal(administrator, report["ownerId"]!.GetValue<int>());
             string byId = string.Create(CultureInfo.InvariantCulture, $"Id = {id}");
 
             // --- Read every way; the editor and the restricted member see nothing yet ---
-            Assert.Single(Wire.Rows((await admin.PostAsync(Tenant, "reports/query", Wire.Query("Title", byId))).Expect(HttpStatusCode.OK)));
+            Assert.Single(Wire.Rows((await admin.PostAsync(Tenant, "reports/query", Wire.Query("Title1", byId))).Expect(HttpStatusCode.OK)));
             JsonObject details = Assert.Single(Wire.Entities((await admin.PostAsync(Tenant, "reports/get", new JsonObject { ["id"] = id })).Expect(HttpStatusCode.OK)));
             Assert.Equal([id], Wire.IdsOf((await admin.PostAsync(Tenant, "reports/get-by-ids", Wire.Ids(id))).Expect(HttpStatusCode.OK)));
-            Assert.Empty(Wire.Rows((await editor.PostAsync(Tenant, "reports/query", Wire.Query("Title", byId))).Expect(HttpStatusCode.OK)));
+            Assert.Empty(Wire.Rows((await editor.PostAsync(Tenant, "reports/query", Wire.Query("Title1", byId))).Expect(HttpStatusCode.OK)));
 
             // --- Shared with the editor to view, then renamed by its owner ---
             _ = (await admin.PostAsync(Tenant, "reports/share", Arguments(id, new JsonObject
             {
                 ["set"] = new JsonArray(new JsonObject { ["userId"] = editorId, ["access"] = "View" }),
             }))).Expect(HttpStatusCode.OK);
-            Assert.Single(Wire.Rows((await editor.PostAsync(Tenant, "reports/query", Wire.Query("Title", byId))).Expect(HttpStatusCode.OK)));
+            Assert.Single(Wire.Rows((await editor.PostAsync(Tenant, "reports/query", Wire.Query("Title1", byId))).Expect(HttpStatusCode.OK)));
 
             // --- Its audience: the owner's and the editor's grants, each with its members and who cannot read the root ---
             JsonNode audience = (await admin.PostAsync(Tenant, "reports/audience", new JsonObject { ["id"] = id })).Expect(HttpStatusCode.OK);
@@ -74,14 +74,14 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                 grants.Select(static grant => (grant!["kind"]!.GetValue<string>(), grant["userId"]!.GetValue<int>(), grant["access"]!.GetValue<string>(), grant["members"]!.GetValue<int>())));
             Assert.All(grants, static grant => Assert.Single(grant!["cannotRead"]!.AsArray()));
             Assert.True(audience["total"]!.GetValue<int>() >= 2);
-            details["title"] = "Centers by name";
+            details["title1"] = "Centers by name";
             JsonObject renamed = Assert.Single(Wire.Entities((await admin.PostAsync(Tenant, "reports/save", Wire.Save(details))).Expect(HttpStatusCode.OK)));
-            Assert.Equal(("Centers by name", administrator), (renamed["title"]!.GetValue<string>(), renamed["ownerId"]!.GetValue<int>()));
+            Assert.Equal(("Centers by name", administrator), (renamed["title1"]!.GetValue<string>(), renamed["ownerId"]!.GetValue<int>()));
 
             // --- Published to everyone: the restricted member reads it ---
-            Assert.Empty(Wire.Rows((await restricted.PostAsync(Tenant, "reports/query", Wire.Query("Title", byId))).Expect(HttpStatusCode.OK)));
+            Assert.Empty(Wire.Rows((await restricted.PostAsync(Tenant, "reports/query", Wire.Query("Title1", byId))).Expect(HttpStatusCode.OK)));
             _ = (await admin.PostAsync(Tenant, "reports/publish", Arguments(id, new JsonObject { ["everyone"] = true }))).Expect(HttpStatusCode.OK);
-            Assert.Single(Wire.Rows((await restricted.PostAsync(Tenant, "reports/query", Wire.Query("Title", byId))).Expect(HttpStatusCode.OK)));
+            Assert.Single(Wire.Rows((await restricted.PostAsync(Tenant, "reports/query", Wire.Query("Title1", byId))).Expect(HttpStatusCode.OK)));
 
             // --- Handed to the editor, who deactivates, reactivates and deletes it ---
             _ = (await admin.PostAsync(Tenant, "reports/transfer", Arguments(id, new JsonObject { ["ownerId"] = editorId }))).Expect(HttpStatusCode.OK);
@@ -105,7 +105,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             JsonNode saved = (await admin.PostAsync(Tenant, "reports/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
-                ["title"] = "Centers to run",
+                ["title1"] = "Centers to run",
                 ["root"] = "gl.Center",
                 ["kind"] = "List",
                 ["definitionJson"] = /*lang=json,strict*/ """
@@ -177,7 +177,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             JsonNode saved = (await admin.PostAsync(Tenant, "reports/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
-                ["title"] = "Centers that will break",
+                ["title1"] = "Centers that will break",
                 ["root"] = "gl.Center",
                 ["kind"] = "List",
                 ["definitionJson"] = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }""",
@@ -220,7 +220,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             JsonNode saved = (await admin.PostAsync(Tenant, "reports/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
-                ["title"] = "Centers to export",
+                ["title1"] = "Centers to export",
                 ["root"] = "gl.Center",
                 ["kind"] = "List",
                 ["definitionJson"] = /*lang=json,strict*/ """

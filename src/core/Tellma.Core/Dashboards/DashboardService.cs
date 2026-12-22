@@ -143,7 +143,7 @@ namespace Tellma.Core.Dashboards
             foreach (Dashboard row in context.Entities)
             {
                 row.ParametersJson = DashboardRules.CanonicalParameters(row.ParametersJson);
-                if (!string.IsNullOrWhiteSpace(row.Title))
+                if (!string.IsNullOrWhiteSpace(row.Title1))
                 {
                     continue;
                 }
@@ -217,7 +217,7 @@ namespace Tellma.Core.Dashboards
         {
             return slot switch
             {
-                0 => row.Title,
+                0 => row.Title1,
                 1 => row.Title2,
                 _ => row.Title3,
             };
@@ -232,7 +232,7 @@ namespace Tellma.Core.Dashboards
             switch (slot)
             {
                 case 0:
-                    row.Title = text;
+                    row.Title1 = text;
                     break;
                 case 1:
                     row.Title2 = text;

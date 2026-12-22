@@ -331,7 +331,7 @@ namespace Tellma.Core.Tests.Data.Metadata.Malformed
     {
         [MaxLength(100)]
         [Multilingual]
-        public string Title { get; set; } = null!;
+        public string Title1 { get; set; } = null!;
 
         public string? Title2 { get; set; }
     }
@@ -343,7 +343,7 @@ namespace Tellma.Core.Tests.Data.Metadata.Malformed
     {
         [MaxLength(100)]
         [Multilingual]
-        public string Title { get; set; } = null!;
+        public string Title1 { get; set; } = null!;
 
         [MaxLength(50)]
         public string? Title2 { get; set; }
@@ -358,7 +358,7 @@ namespace Tellma.Core.Tests.Data.Metadata.Malformed
     {
         [MaxLength(100)]
         [Multilingual]
-        public string Title { get; set; } = null!;
+        public string Title1 { get; set; } = null!;
 
         public string? Title2 { get; set; }
 
@@ -366,7 +366,125 @@ namespace Tellma.Core.Tests.Data.Metadata.Malformed
         public string Title3 { get; set; } = null!;
     }
 
+    /// <summary>A group whose first slot has the group's name, not a numbered one.</summary>
+    [Table("Unnumbered", Schema = "fixture")]
+    [TableType]
+    public class Unnumbered : TopLevelEntity
+    {
+        [MaxLength(100)]
+        [Multilingual]
+        public string Title { get; set; } = null!;
+
+        [MaxLength(100)]
+        public string? Title2 { get; set; }
+
+        [MaxLength(100)]
+        public string? Title3 { get; set; }
+    }
+
+    /// <summary>A group whose name would end in a digit.</summary>
+    [Table("DigitEnded", Schema = "fixture")]
+    [TableType]
+    public class DigitEnded : TopLevelEntity
+    {
+        [MaxLength(100)]
+        [Multilingual]
+        public string Line21 { get; set; } = null!;
+
+        [MaxLength(100)]
+        public string? Line22 { get; set; }
+
+        [MaxLength(100)]
+        public string? Line23 { get; set; }
+    }
+
+    /// <summary>A group whose second twin compares otherwise than its anchor.</summary>
+    [Table("Collated", Schema = "fixture")]
+    [TableType]
+    public class Collated : TopLevelEntity
+    {
+        [MaxLength(100)]
+        [Multilingual]
+        public string Title1 { get; set; } = null!;
+
+        [Collation("Latin1_General_100_BIN2")]
+        public string? Title2 { get; set; }
+
+        public string? Title3 { get; set; }
+    }
+
+    /// <summary>A group whose second twin keeps white space.</summary>
+    [Table("Spaced", Schema = "fixture")]
+    [TableType]
+    public class Spaced : TopLevelEntity
+    {
+        [MaxLength(100)]
+        [Multilingual]
+        public string Title1 { get; set; } = null!;
+
+        [PreserveWhitespace]
+        public string? Title2 { get; set; }
+
+        public string? Title3 { get; set; }
+    }
+
+    /// <summary>A group whose name a property has too, in another case.</summary>
+    [Table("Overnamed", Schema = "fixture")]
+    [TableType]
+    public class Overnamed : TopLevelEntity
+    {
+        [MaxLength(100)]
+        [Multilingual]
+        public string Title1 { get; set; } = null!;
+
+        public string? Title2 { get; set; }
+
+        public string? Title3 { get; set; }
+
+        [MaxLength(20)]
+        public string? TITLE { get; set; }
+    }
+
+    /// <summary>A group whose name a navigation has too.</summary>
+    [Table("Overnavigated", Schema = "fixture")]
+    [TableType]
+    public class Overnavigated : TopLevelEntity
+    {
+        [MaxLength(100)]
+        [Multilingual]
+        public string Parent1 { get; set; } = null!;
+
+        public string? Parent2 { get; set; }
+
+        public string? Parent3 { get; set; }
+
+        [ForeignKey(nameof(Parent))]
+        public int? ParentId { get; set; }
+
+        public NamedTarget? Parent { get; set; }
+    }
+
+    /// <summary>What <see cref="Overnavigated" /> points at.</summary>
+    [Table("NamedTargets", Schema = "fixture")]
+    [TableType]
+    public class NamedTarget : TopLevelEntity;
+
     // --- Display names ---
+
+    /// <summary>Names one slot of its group as its display name.</summary>
+    [Table("SlotSourced", Schema = "fixture")]
+    [TableType]
+    [DisplayNameSource(nameof(Title1))]
+    public class SlotSourced : TopLevelEntity
+    {
+        [MaxLength(100)]
+        [Multilingual]
+        public string Title1 { get; set; } = null!;
+
+        public string? Title2 { get; set; }
+
+        public string? Title3 { get; set; }
+    }
 
     /// <summary>Names a display-name source it does not have.</summary>
     [Table("Unsourced", Schema = "fixture")]
@@ -410,12 +528,12 @@ namespace Tellma.Core.Tests.Data.Metadata.Malformed
     /// <summary>A related projection that drops the code and the group's twins.</summary>
     [Table("Projected", Schema = "fixture")]
     [TableType]
-    [RelatedSelect("Id,Name")]
+    [RelatedSelect("Id,Name1")]
     public class Projected : TopLevelEntity
     {
         [MaxLength(100)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         public string? Name2 { get; set; }
 
@@ -428,12 +546,12 @@ namespace Tellma.Core.Tests.Data.Metadata.Malformed
     /// <summary>A related projection with every column it must keep.</summary>
     [Table("FullyProjected", Schema = "fixture")]
     [TableType]
-    [RelatedSelect("Id, Name, Name2, Name3, Code, Extra")]
+    [RelatedSelect("Id, Name1, Name2, Name3, Code, Extra")]
     public class FullyProjected : TopLevelEntity
     {
         [MaxLength(100)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         public string? Name2 { get; set; }
 
@@ -905,7 +1023,7 @@ namespace Tellma.Core.Tests.Data.Metadata.Malformed
     {
         public void Configure(EntityTypeBuilder<User> builder)
         {
-            _ = builder.HasIndex(static user => user.Name).HasDatabaseName("IX_Users_Name");
+            _ = builder.HasIndex(static user => user.Name1).HasDatabaseName("IX_Users_Name");
         }
     }
 

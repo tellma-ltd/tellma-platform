@@ -21,13 +21,13 @@ interface TmTestCustomer {
   /** The code. */
   readonly code?: string;
   /** The name; absent from a new customer until written. */
-  readonly name: string;
+  readonly name1: string;
   /** The contacts. */
   readonly contacts?: readonly { readonly id: number; readonly name: string }[];
 }
 
 /** A customer as `customers/get` returns it. */
-const CUSTOMER: TmTestCustomer = { id: 5, code: 'C-005', name: 'Al Noor Trading', contacts: [{ id: 11, name: 'Huda' }] };
+const CUSTOMER: TmTestCustomer = { id: 5, code: 'C-005', name1: 'Al Noor Trading', contacts: [{ id: 11, name: 'Huda' }] };
 
 /**
  * A fake context over the customer, in view mode.
@@ -50,7 +50,7 @@ describe("a details record's state", () => {
       record.edit();
 
       expect(record.model()).toBe(record.entity());
-      expect(record.model()).toEqual(expect.objectContaining({ id: 5, code: 'C-005', name: 'Al Noor Trading' }));
+      expect(record.model()).toEqual(expect.objectContaining({ id: 5, code: 'C-005', name1: 'Al Noor Trading' }));
       expect(record.dirty()).toBe(false);
     });
 
@@ -58,20 +58,20 @@ describe("a details record's state", () => {
       const record = details();
       record.edit();
       const server = record.entity()!;
-      record.form.name().value.set('Al Noor');
+      record.form.name1().value.set('Al Noor');
 
       expect(record.dirty()).toBe(true);
       expect(record.model()).not.toBe(server);
       expect(record.model().contacts).toBe(server.contacts);
-      expect(server.name).toBe('Al Noor Trading');
-      expect(CUSTOMER.name).toBe('Al Noor Trading');
+      expect(server.name1).toBe('Al Noor Trading');
+      expect(CUSTOMER.name1).toBe('Al Noor Trading');
     });
 
     it('stays dirty when a write puts the old value back: the working copy is another object', () => {
       const record = details();
       record.edit();
-      record.form.name().value.set('Al Noor');
-      record.form.name().value.set('Al Noor Trading');
+      record.form.name1().value.set('Al Noor');
+      record.form.name1().value.set('Al Noor Trading');
 
       expect(record.dirty()).toBe(true);
     });
@@ -85,7 +85,7 @@ describe("a details record's state", () => {
       record.update((model) => ({ ...model, code: 'C-006' }));
       expect(record.dirty()).toBe(true);
       await record.cancel();
-      expect([record.mode(), record.dirty(), record.model()]).toEqual(['view', false, expect.objectContaining({ id: 5, code: 'C-005', name: 'Al Noor Trading' })]);
+      expect([record.mode(), record.dirty(), record.model()]).toEqual(['view', false, expect.objectContaining({ id: 5, code: 'C-005', name1: 'Al Noor Trading' })]);
     });
 
     it('is never dirty in view mode', () => {
@@ -109,9 +109,9 @@ describe("a details record's state", () => {
     );
 
     expect([record.mode(), record.status(), record.dirty()]).toEqual(['edit', 'ready', false]);
-    expect(record.entity()).toEqual(expect.objectContaining({ id: 5, code: 'C-005', name: 'Al Noor Trading' }));
+    expect(record.entity()).toEqual(expect.objectContaining({ id: 5, code: 'C-005', name1: 'Al Noor Trading' }));
     expect(record.model()).toBe(record.entity());
-    record.form.name().value.set('Al Noor');
+    record.form.name1().value.set('Al Noor');
     expect(record.dirty()).toBe(true);
   });
 

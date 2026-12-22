@@ -67,13 +67,13 @@ namespace Tellma.Core.Tenancy
         /// </summary>
         public const string Reload = """
             SELECT [Version] FROM [catalog].[CatalogState] WHERE [Id] = 1;
-            SELECT [Id], [Name], [Name2], [Name3], [Language1], [Language2], [Language3], [Category], [LiveTenantId], [State], [Server], [Database], [CredentialProfile], [Properties], [Version]
+            SELECT [Id], [Name1], [Name2], [Name3], [Language1], [Language2], [Language3], [Category], [LiveTenantId], [State], [Server], [Database], [CredentialProfile], [Properties], [Version]
             FROM [catalog].[Tenants];
             """;
 
         /// <summary>One row, in the reload's column order, read before a write validates it.</summary>
         public const string SelectTenant = """
-            SELECT [Id], [Name], [Name2], [Name3], [Language1], [Language2], [Language3], [Category], [LiveTenantId], [State], [Server], [Database], [CredentialProfile], [Properties], [Version]
+            SELECT [Id], [Name1], [Name2], [Name3], [Language1], [Language2], [Language3], [Category], [LiveTenantId], [State], [Server], [Database], [CredentialProfile], [Properties], [Version]
             FROM [catalog].[Tenants] WHERE [Id] = @tenantId;
             """;
 
@@ -100,7 +100,7 @@ namespace Tellma.Core.Tenancy
             DECLARE @id int = @requestedId;
             IF @id IS NULL SET @id = NEXT VALUE FOR [catalog].[sq_Tenants];
             DECLARE @database nvarchar(128) = COALESCE(@requestedDatabase, CONCAT(@databasePrefix, N'.', @id));
-            INSERT INTO [catalog].[Tenants] ([Id], [Name], [Language1], [Category], [LiveTenantId], [State], [StateChangedAt], [StateChangedBy],
+            INSERT INTO [catalog].[Tenants] ([Id], [Name1], [Language1], [Category], [LiveTenantId], [State], [StateChangedAt], [StateChangedBy],
                 [Server], [Database], [CredentialProfile], [Properties], [Version], [CreatedAt], [ModifiedAt])
             VALUES (@id, @name, @language1, @category, @liveTenantId, N'Provisioning', SYSUTCDATETIME(), @actor,
                 @server, @database, @profile, NULL, NEWID(), SYSUTCDATETIME(), SYSUTCDATETIME());
@@ -125,7 +125,7 @@ namespace Tellma.Core.Tenancy
         public const string Rename = """
             SET XACT_ABORT ON; BEGIN TRAN;
             UPDATE [catalog].[Tenants]
-               SET [Name] = @name, [Name2] = @name2, [Name3] = @name3,
+               SET [Name1] = @name, [Name2] = @name2, [Name3] = @name3,
                    [Language1] = @language1, [Language2] = @language2, [Language3] = @language3,
                    [Version] = NEWID(), [ModifiedAt] = SYSUTCDATETIME()
              WHERE [Id] = @tenantId;
@@ -148,7 +148,7 @@ namespace Tellma.Core.Tenancy
 
         /// <summary>A subject's membership list, retired tenants excluded.</summary>
         public const string Memberships = """
-            SELECT t.[Id], t.[Name], t.[Name2], t.[Name3], t.[Language1], t.[Language2], t.[Language3], t.[Category], t.[State], t.[LiveTenantId], m.[IsActive], m.[UpdatedAt]
+            SELECT t.[Id], t.[Name1], t.[Name2], t.[Name3], t.[Language1], t.[Language2], t.[Language3], t.[Category], t.[State], t.[LiveTenantId], m.[IsActive], m.[UpdatedAt]
               FROM [catalog].[TenantMemberships] AS m JOIN [catalog].[Tenants] AS t ON t.[Id] = m.[TenantId]
              WHERE m.[Subject] = @subject AND t.[State] <> N'Retired';
             """;

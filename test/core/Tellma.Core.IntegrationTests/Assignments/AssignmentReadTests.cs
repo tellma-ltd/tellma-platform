@@ -92,7 +92,7 @@ namespace Tellma.Core.IntegrationTests.Assignments
             // --- The users the lists name: the assigners of the rows to the caller and the assignees of theirs ---
             RelatedEntitySet users = Assert.Single(summary.Related.Sets).Value;
             Assert.Equal([caller, ada, dee], users.Entities.Cast<User>().Select(static user => user.Id).Order());
-            Assert.Contains(nameof(User.Name), users.Projection);
+            Assert.Contains(nameof(User.Name1), users.Projection);
         }
 
         [Fact]

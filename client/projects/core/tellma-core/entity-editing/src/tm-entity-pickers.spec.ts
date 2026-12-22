@@ -139,7 +139,7 @@ function pickers(): TmEntityPickers {
 
 /** Customers named `1001 - Customer 1` and on, as many as asked. */
 function customers(count: number): TmJsonObject[] {
-  return Array.from({ length: count }, (_, index) => ({ id: index + 1, code: String(1001 + index), name: `Customer ${index + 1}` }));
+  return Array.from({ length: count }, (_, index) => ({ id: index + 1, code: String(1001 + index), name1: `Customer ${index + 1}` }));
 }
 
 /** The picker-search timings recorded so far. */
@@ -257,7 +257,7 @@ describe('TmEntityPickers', () => {
 
       const result = (await binding.search(`  ${RLI}Customer${PDI}  `, new AbortController().signal)) as TmSearchPage;
       const [body] = bodies(rig, 'customers/query');
-      expect(body).toEqual({ select: 'Id,Name,Name2,Code', search: 'Customer', orderBy: 'Code, Name', take: 21 });
+      expect(body).toEqual({ select: 'Id,Name1,Name2,Code', search: 'Customer', orderBy: 'Code, Name1', take: 21 });
       expect([result.items.length, result.hasMore]).toEqual([20, true]);
 
       // Each row is remembered by name, so a chosen one shows at once.
@@ -319,7 +319,7 @@ describe('TmEntityPickers', () => {
       rig.api.respond('customers/query', serve(customers(1)));
       const binding = pickers().binding('acme.Customer');
       const result = (await binding.search('', new AbortController().signal)) as TmSearchPage;
-      expect(result.items).toEqual([{ id: 1, code: '1001', name: 'Customer 1' }]);
+      expect(result.items).toEqual([{ id: 1, code: '1001', name1: 'Customer 1' }]);
     });
 
     it('refuses an entity the metadata does not list', async () => {
@@ -384,9 +384,9 @@ describe('TmEntityPickers', () => {
     it('labels a row by its display name, and its parts apart', async () => {
       await tmEntityRig(SYSTEM);
       const customer = pickers().binding('acme.Customer');
-      expect(customer.itemId({ id: 7, code: '1101', name: 'Cash' })).toBe(7);
-      expect(customer.itemLabel({ id: 7, code: '1101', name: 'Cash' })).toBe('1101 - Cash');
-      expect(customer.itemLabelParts({ id: 7, code: '1101', name: 'Cash' })).toEqual(['1101', 'Cash']);
+      expect(customer.itemId({ id: 7, code: '1101', name1: 'Cash' })).toBe(7);
+      expect(customer.itemLabel({ id: 7, code: '1101', name1: 'Cash' })).toBe('1101 - Cash');
+      expect(customer.itemLabelParts({ id: 7, code: '1101', name1: 'Cash' })).toEqual(['1101', 'Cash']);
       expect(pickers().binding('acme.Currency').itemLabelParts({ id: 1, code: 'USD' })).toEqual(['USD']);
     });
 
@@ -411,7 +411,7 @@ describe('TmEntityPickers', () => {
 
     it('names a chosen id once its row is read, reading an unknown one', async () => {
       const rig = await tmEntityRig(SYSTEM);
-      rig.api.respond('customers/query', serve([{ id: 9, code: '1109', name: 'Bank' }]));
+      rig.api.respond('customers/query', serve([{ id: 9, code: '1109', name1: 'Bank' }]));
       const binding = pickers().binding('acme.Customer');
       expect(binding.displayWith(9)).toBeNull();
       // The read flushes on a frame and its code is in the entity model's chunk, which each read loads first.
@@ -460,10 +460,10 @@ describe('TmEntityPickers', () => {
       rig.api.respond(
         'customers/query',
         serve([
-          { id: 7, code: '1101', name: 'Cash', name2: 'النقد' },
-          { id: 8, code: '1102', name: 'Bank' },
-          { id: 9, code: '2001', name: 'Twin' },
-          { id: 10, code: '2002', name: 'Twin' },
+          { id: 7, code: '1101', name1: 'Cash', name2: 'النقد' },
+          { id: 8, code: '1102', name1: 'Bank' },
+          { id: 9, code: '2001', name1: 'Twin' },
+          { id: 10, code: '2002', name1: 'Twin' },
         ]),
       );
       const resolve = pickers().ɵpasteResolver('acme.Customer', signal(" IsActive = true "));
@@ -485,8 +485,8 @@ describe('TmEntityPickers', () => {
       expect(more).toEqual([]);
       const names = "('1101 - Cash', 'cash', 'النقد', 'Bank', '2002', 'Nope', 'Twin', 'O''Brien')";
       expect(body).toEqual({
-        select: 'Id,Name,Name2,Code',
-        filters: ['IsActive = true', `Name in ${names} or Name2 in ${names} or Code in ${names} or (Code in ('1101') and (Name in ('Cash') or Name2 in ('Cash')))`],
+        select: 'Id,Name1,Name2,Code',
+        filters: ['IsActive = true', `Name1 in ${names} or Name2 in ${names} or Code in ${names} or (Code in ('1101') and (Name1 in ('Cash') or Name2 in ('Cash')))`],
         take: 10000,
       });
     });
@@ -506,7 +506,7 @@ describe('TmEntityPickers', () => {
     it('splits many prefixed names over several queries within the server’s ceilings, and resolves each', async () => {
       const rig = await tmEntityRig({ ...SYSTEM, languages: 2 });
       rig.api.respond('customers/query', servePaste(customers(300)));
-      const labels = customers(300).map((row) => `${row['code']} - ${row['name']}`);
+      const labels = customers(300).map((row) => `${row['code']} - ${row['name1']}`);
       const resolved = await pickers().ɵpasteResolver('acme.Customer', signal(null))(labels, { locale: 'en', signal: new AbortController().signal });
 
       const leaves = bodies(rig, 'customers/query').map((body) => (body['filters'] as string[])[0]!);
@@ -517,7 +517,7 @@ describe('TmEntityPickers', () => {
 
     it('splits more short codes than one list holds over several queries, and resolves each', async () => {
       const rig = await tmEntityRig(SYSTEM);
-      const table = Array.from({ length: 600 }, (_, index) => ({ id: index + 1, code: `C${index}`, name: `Customer ${index}` }));
+      const table = Array.from({ length: 600 }, (_, index) => ({ id: index + 1, code: `C${index}`, name1: `Customer ${index}` }));
       rig.api.respond('customers/query', servePaste(table));
       const labels = table.map((row) => row.code);
       const resolved = await pickers().ɵpasteResolver('acme.Customer', signal(null))(labels, { locale: 'en', signal: new AbortController().signal });
@@ -531,13 +531,13 @@ describe('TmEntityPickers', () => {
     it('writes one leaf for a paste of every kind: names, integers, ids and halves, each half in one list', () => {
       const plan: ɵTmFindablePlan = {
         key: { name: 'Id', json: 'id', type: 'integer' },
-        slots: [{ name: 'Name', json: 'name', type: 'string' }],
+        slots: [{ name: 'Name1', json: 'name1', type: 'string' }],
         prefix: { name: 'Number', json: 'number', type: 'integer' },
       };
       expect(ɵtmPasteLeaf(plan, ['١١٠١ - Cash', '1102 - Bank', '#7', '42', "O'Brien"])).toEqual({
         text:
-          "Name in ('١١٠١ - Cash', '1102 - Bank', '#7', '42', 'O''Brien') or Number in (42) or Id in (7) " +
-          "or (Number in (1101, 1102) and (Name in ('Cash', 'Bank')))",
+          "Name1 in ('١١٠١ - Cash', '1102 - Bank', '#7', '42', 'O''Brien') or Number in (42) or Id in (7) " +
+          "or (Number in (1101, 1102) and (Name1 in ('Cash', 'Bank')))",
         literals: 11,
       });
     });
@@ -545,7 +545,7 @@ describe('TmEntityPickers', () => {
     it('leaves out a number longer than the server reads: no integer column holds it', () => {
       const plan: ɵTmFindablePlan = {
         key: { name: 'Id', json: 'id', type: 'integer' },
-        slots: [{ name: 'Name', json: 'name', type: 'string' }],
+        slots: [{ name: 'Name1', json: 'name1', type: 'string' }],
         prefix: { name: 'Number', json: 'number', type: 'integer' },
       };
       const longest = '9'.repeat(ɵTM_PIPELINE_LIMITS.maxNumberDigits);
@@ -574,10 +574,10 @@ describe('TmEntityPickers', () => {
       const key: ɵTmPickerTerm = { name: 'Id', json: 'id', type: 'integer' };
       const named: ɵTmFindablePlan = {
         key,
-        slots: ['Name', 'Name2', 'Name3'].map((name) => ({ name, json: name.toLowerCase(), type: 'string' as const })),
+        slots: ['Name1', 'Name2', 'Name3'].map((name) => ({ name, json: name.toLowerCase(), type: 'string' as const })),
         prefix: { name: 'Code', json: 'code', type: 'string' },
       };
-      const numbered: ɵTmFindablePlan = { key, slots: [{ name: 'Name', json: 'name', type: 'string' }], prefix: { name: 'Number', json: 'number', type: 'integer' } };
+      const numbered: ɵTmFindablePlan = { key, slots: [{ name: 'Name1', json: 'name1', type: 'string' }], prefix: { name: 'Number', json: 'number', type: 'integer' } };
       // Labels of every kind and uneven lengths: codes, halves, integers, ids, quotes, and integers
       // written with a leading zero, whose literal another label's already holds.
       const kind = (index: number): string =>
@@ -609,7 +609,7 @@ describe('TmEntityPickers', () => {
 
     it('settles each query apart: a label no filter carries is not found, and a failed query leaves only its own labels to a retry', async () => {
       const rig = await tmEntityRig(SYSTEM);
-      const table = Array.from({ length: 600 }, (_, index) => ({ id: index + 1, code: `C${index}`, name: `Customer ${index}` }));
+      const table = Array.from({ length: 600 }, (_, index) => ({ id: index + 1, code: `C${index}`, name1: `Customer ${index}` }));
       // The query holding the first code fails; every other one answers.
       rig.api.respond('customers/query', (call: TmFakeApiCall) => {
         if ((call.body as { filters: string[] }).filters[0]!.includes("'C0'")) {
@@ -635,7 +635,7 @@ describe('TmEntityPickers', () => {
 
     it('keeps at most four queries in flight however many a paste needs', async () => {
       const rig = await tmEntityRig(SYSTEM);
-      const table = Array.from({ length: 3000 }, (_, index) => ({ id: index + 1, code: `C${index}`, name: `Customer ${index}` }));
+      const table = Array.from({ length: 3000 }, (_, index) => ({ id: index + 1, code: `C${index}`, name1: `Customer ${index}` }));
       // Every query is held until released, so the ones in flight pile up.
       const held: (() => void)[] = [];
       let flying = 0;
@@ -678,20 +678,20 @@ describe('TmEntityPickers', () => {
     it('trusts a full page only about the labels it shows ambiguous, and reads the others again', async () => {
       const plan: ɵTmFindablePlan = {
         key: { name: 'Id', json: 'id', type: 'integer' },
-        slots: [{ name: 'Name', json: 'name', type: 'string' }],
+        slots: [{ name: 'Name1', json: 'name1', type: 'string' }],
         prefix: null,
       };
       const table: readonly TmJsonObject[] = [
-        { id: 1, name: 'Twin' },
-        { id: 2, name: 'Twin' },
-        { id: 3, name: 'Solo' },
-        { id: 4, name: 'Many' },
-        { id: 5, name: 'Many' },
-        { id: 6, name: 'Many' },
-        { id: 7, name: 'Many' },
-        { id: 8, name: 'Résumé' },
-        { id: 9, name: 'Resume' },
-        { id: 10, name: 'Resumé' },
+        { id: 1, name1: 'Twin' },
+        { id: 2, name1: 'Twin' },
+        { id: 3, name1: 'Solo' },
+        { id: 4, name1: 'Many' },
+        { id: 5, name1: 'Many' },
+        { id: 6, name1: 'Many' },
+        { id: 7, name1: 'Many' },
+        { id: 8, name1: 'Résumé' },
+        { id: 9, name1: 'Resume' },
+        { id: 10, name1: 'Resumé' },
       ];
       const labels = ['Twin', 'Solo', 'Many', 'Gone', 'Resume'];
       // The server's page: the rows equal to a label of the leaf, ignoring case and accents, cut at three.
@@ -700,7 +700,7 @@ describe('TmEntityPickers', () => {
       const read = (leaf: string): Promise<readonly TmJsonObject[]> => {
         const asked = labels.filter((label) => leaf.includes(`'${label}'`));
         reads.push(asked);
-        return Promise.resolve(table.filter((row) => asked.some((label) => loose(String(row['name'])) === loose(label))).slice(0, 3));
+        return Promise.resolve(table.filter((row) => asked.some((label) => loose(String(row['name1'])) === loose(label))).slice(0, 3));
       };
       const resolved = await ɵtmResolveLabels(plan, labels, 8192, 3, 'en', read);
 

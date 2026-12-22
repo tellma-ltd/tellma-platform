@@ -19,7 +19,7 @@ namespace Tellma.Core.Tenancy.Catalog
         public int Id { get; set; }
 
         /// <summary>The display name in the first content language.</summary>
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The display name in the second content language.</summary>
         public string? Name2 { get; set; }

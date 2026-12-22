@@ -846,7 +846,7 @@ namespace Tellma.Core.IntegrationTests.Users
                 ConnectDatabase.TenantA,
                 Invariant(
                     $"""
-                    INSERT INTO [core].[Users] ([Id], [Kind], [Email], [Name], [LastInviteError], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                    INSERT INTO [core].[Users] ([Id], [Kind], [Email], [Name1], [LastInviteError], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                     VALUES ({id}, '{kind}', {email}, N'{name}', {lastError}, 1, SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
                     INSERT INTO [core].[UserStamps] ([UserId]) VALUES ({id});
                     """));

@@ -306,7 +306,7 @@ describe('the tenant home', () => {
 
   it("names the user by the name in the active content slot, else the record's first", async () => {
     // The tenant's second content language is the user's: the name is the record's second.
-    const user = { ...TM_T17_DOCS.me.user, name: 'فرح', name2: 'Farah Second' };
+    const user = { ...TM_T17_DOCS.me.user, name1: 'فرح', name2: 'Farah Second' };
     await start({ docs: { ...TM_T17_DOCS, me: { ...TM_T17_DOCS.me, user } } });
     const slot = vi.spyOn(TestBed.inject(TmLocalization), 'contentSlot').mockReturnValue(2);
     const harness = await tmNavigate('/17');
@@ -316,7 +316,7 @@ describe('the tenant home', () => {
   });
 
   it("names the user by the record's first name when the active slot's is blank", async () => {
-    const user = { ...TM_T17_DOCS.me.user, name: 'Farah', name2: '  ' };
+    const user = { ...TM_T17_DOCS.me.user, name1: 'Farah', name2: '  ' };
     await start({ docs: { ...TM_T17_DOCS, me: { ...TM_T17_DOCS.me, user } } });
     vi.spyOn(TestBed.inject(TmLocalization), 'contentSlot').mockReturnValue(2);
     const harness = await tmNavigate('/17');

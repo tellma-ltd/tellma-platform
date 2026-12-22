@@ -137,9 +137,9 @@ describe('tmFilterLeaf', () => {
     it('reads every admitted slot of a group: either slot matches, and neither equals for ne', async () => {
       await tmEntityRig({ ...SYSTEM, languages: 2 });
       const { Name } = columns('Name');
-      expect(leaf(Name, 'contains:jed')).toBe("contains(Name, 'jed') or contains(Name2, 'jed')");
-      expect(leaf(Name, 'eq:x')).toBe("Name = 'x' or Name2 = 'x'");
-      expect(leaf(Name, 'ne:x')).toBe("Name != 'x' and Name2 != 'x'");
+      expect(leaf(Name, 'contains:jed')).toBe("contains(Name1, 'jed') or contains(Name2, 'jed')");
+      expect(leaf(Name, 'eq:x')).toBe("Name1 = 'x' or Name2 = 'x'");
+      expect(leaf(Name, 'ne:x')).toBe("Name1 != 'x' and Name2 != 'x'");
     });
 
     it('takes no operator of another kind', async () => {

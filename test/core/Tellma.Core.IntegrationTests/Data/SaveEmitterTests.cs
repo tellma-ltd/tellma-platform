@@ -62,11 +62,11 @@ namespace Tellma.Core.IntegrationTests.Data
             _ = await CreateAsync(widget);
             DateTimeOffset before = widget.ModifiedAt;
 
-            widget.Name = "Widget";
+            widget.Name1 = "Widget";
             SaveReceipt receipt = await SaveAsync([widget]);
 
             Assert.Equal(1, receipt.Updated);
-            Assert.Equal("Widget", await ScalarAsync<string>($"SELECT [Name] FROM [fixture].[Widgets] WHERE [Id] = {widget.Id};"));
+            Assert.Equal("Widget", await ScalarAsync<string>($"SELECT [Name1] FROM [fixture].[Widgets] WHERE [Id] = {widget.Id};"));
             Assert.Equal(receipt.Stamp, await StoredStampAsync(widget.Id));
             Assert.Equal((receipt.Stamp, WellKnownIds.SystemUserId), (widget.ModifiedAt, widget.ModifiedById));
             Assert.True(receipt.Stamp > before);
@@ -146,7 +146,7 @@ namespace Tellma.Core.IntegrationTests.Data
             _ = await CreateAsync(widget);
             await SqlServerFixture.ExecuteAsync(fixture.ConnectionString, "DELETE FROM [fixture].[WidgetParts];", "DELETE FROM [fixture].[Widgets];");
 
-            widget.Name = "changed";
+            widget.Name1 = "changed";
             foreach (ConcurrencyMode mode in new[] { ConcurrencyMode.Check, ConcurrencyMode.Override })
             {
                 ConcurrencyConflictException conflict = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => SaveAsync([widget], mode));
@@ -165,21 +165,21 @@ namespace Tellma.Core.IntegrationTests.Data
             Widget widget = NewWidget("w1", "widget");
             _ = await CreateAsync(widget);
             Widget stale = Copy(widget);
-            widget.Name = "first";
+            widget.Name1 = "first";
             SaveReceipt first = await SaveAsync([widget]);
 
             // --- Under Check: the stored stamp moved, so nothing is written ---
-            stale.Name = "second";
+            stale.Name1 = "second";
             ConcurrencyConflictException conflict = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => SaveAsync([stale]));
             ConflictRow row = Assert.Single(conflict.Conflicts);
             Assert.Equal((stale.Id, false, first.Stamp, WellKnownIds.SystemUserId), (row.Id, row.IsMissing, row.ModifiedAt, row.ModifiedById));
-            Assert.NotNull(row.Name);
-            Assert.Equal("first", await ScalarAsync<string>($"SELECT [Name] FROM [fixture].[Widgets] WHERE [Id] = {widget.Id};"));
+            Assert.NotNull(row.Name1);
+            Assert.Equal("first", await ScalarAsync<string>($"SELECT [Name1] FROM [fixture].[Widgets] WHERE [Id] = {widget.Id};"));
 
             // --- Under Override the stale copy wins ---
             SaveReceipt overridden = await SaveAsync([stale], ConcurrencyMode.Override);
             Assert.Equal(1, overridden.Updated);
-            Assert.Equal("second", await ScalarAsync<string>($"SELECT [Name] FROM [fixture].[Widgets] WHERE [Id] = {widget.Id};"));
+            Assert.Equal("second", await ScalarAsync<string>($"SELECT [Name1] FROM [fixture].[Widgets] WHERE [Id] = {widget.Id};"));
         }
 
         [Fact]
@@ -194,14 +194,14 @@ namespace Tellma.Core.IntegrationTests.Data
             await gate.OpenAsync(Token);
             await ExecuteOnAsync(gate, "EXEC sp_getapplock @Resource = N'fx-race', @LockMode = 'Exclusive', @LockOwner = 'Session';");
 
-            widget.Name = "first";
+            widget.Name1 = "first";
             Task<SaveReceipt> held = SaveAsync([widget], gated: true);
             // Only this database's wait on the gate counts: on the shared server, other
             // classes' sessions wait on application locks of their own meanwhile.
             await WaitForAsync("SELECT COUNT(*) FROM sys.dm_tran_locks WHERE [resource_type] = 'APPLICATION' AND [request_status] = 'WAIT' AND [resource_database_id] = DB_ID() AND [resource_description] LIKE N'%fx-race%';");
 
             // --- The second save's guard waits on the row the first one updated ---
-            racer.Name = "second";
+            racer.Name1 = "second";
             Task<SaveReceipt> blocked = SaveAsync([racer]);
             await WaitForAsync("SELECT COUNT(*) FROM sys.dm_tran_locks WHERE [resource_type] <> 'APPLICATION' AND [request_status] = 'WAIT' AND [resource_database_id] = DB_ID();");
 
@@ -212,7 +212,7 @@ namespace Tellma.Core.IntegrationTests.Data
             ConcurrencyConflictException conflict = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => blocked);
             ConflictRow row = Assert.Single(conflict.Conflicts);
             Assert.Equal((widget.Id, false, receipt.Stamp), (row.Id, row.IsMissing, row.ModifiedAt));
-            Assert.Equal("first", await ScalarAsync<string>($"SELECT [Name] FROM [fixture].[Widgets] WHERE [Id] = {widget.Id};"));
+            Assert.Equal("first", await ScalarAsync<string>($"SELECT [Name1] FROM [fixture].[Widgets] WHERE [Id] = {widget.Id};"));
         }
 
         [Fact]
@@ -233,13 +233,13 @@ namespace Tellma.Core.IntegrationTests.Data
             widget.IsActive = false;
             widget.CreatedAt = DateTimeOffset.UnixEpoch;
             widget.CreatedById = 42;
-            widget.Name = "edited";
+            widget.Name1 = "edited";
             SaveReceipt updated = await SaveAsync([widget]);
 
             Assert.Equal(1, updated.Updated);
             Assert.Equal(
                 "w1|1|edited",
-                await ScalarAsync<string>($"SELECT CONCAT([Subject], '|', CAST([IsActive] AS int), '|', [Name]) FROM [fixture].[Widgets] WHERE [Id] = {widget.Id};"));
+                await ScalarAsync<string>($"SELECT CONCAT([Subject], '|', CAST([IsActive] AS int), '|', [Name1]) FROM [fixture].[Widgets] WHERE [Id] = {widget.Id};"));
             Assert.Equal(created.Stamp, await ScalarAsync<DateTimeOffset>($"SELECT [CreatedAt] FROM [fixture].[Widgets] WHERE [Id] = {widget.Id} AND [CreatedById] = 1;"));
         }
 
@@ -299,7 +299,7 @@ namespace Tellma.Core.IntegrationTests.Data
         /// <returns>The widget.</returns>
         private static Widget NewWidget(string subject, string name, params WidgetPart[] parts)
         {
-            return new Widget { Subject = subject, Name = name, Parts = [.. parts] };
+            return new Widget { Subject = subject, Name1 = name, Parts = [.. parts] };
         }
 
         /// <summary>A new part.</summary>
@@ -320,7 +320,7 @@ namespace Tellma.Core.IntegrationTests.Data
             {
                 Id = widget.Id,
                 Subject = widget.Subject,
-                Name = widget.Name,
+                Name1 = widget.Name1,
                 CreatedAt = widget.CreatedAt,
                 CreatedById = widget.CreatedById,
                 ModifiedAt = widget.ModifiedAt,

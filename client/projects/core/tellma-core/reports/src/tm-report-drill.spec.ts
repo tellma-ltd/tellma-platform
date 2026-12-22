@@ -25,8 +25,8 @@ import { ɵtmReportDrillFilter, ɵtmReportDrillRowMembers, type ɵTmReportDrillM
 const RESOLUTIONS: Readonly<Record<string, Partial<TmPathResolution>>> = {
   Currency: { fkPath: 'CurrencyId', end: { kind: 'navigation' } as TmPathResolution['end'] },
   'Customer.Currency': { fkPath: 'Customer.CurrencyId', end: { kind: 'navigation' } as TmPathResolution['end'] },
-  Name: { end: { kind: 'text', slots: [{ name: 'Name' }, { name: 'Name2' }, { name: 'Name3' }] } as unknown as TmPathResolution['end'] },
-  'Customer.Name': { end: { kind: 'text', slots: [{ name: 'Name' }, { name: 'Name2' }] } as unknown as TmPathResolution['end'] },
+  Name: { end: { kind: 'text', slots: [{ name: 'Name1' }, { name: 'Name2' }, { name: 'Name3' }] } as unknown as TmPathResolution['end'] },
+  'Customer.Name': { end: { kind: 'text', slots: [{ name: 'Name1' }, { name: 'Name2' }] } as unknown as TmPathResolution['end'] },
 };
 
 /**
@@ -50,7 +50,7 @@ function resolve(path: string): TmPathResolution | null {
 function summary(dimensions: readonly TmReportFixtureColumn[], drill: Partial<TmReportDrill> = {}): TmReportResult {
   return tmReportResultFixture('Summary', {
     root: 'acme.Customer',
-    columns: [...dimensions, { role: 'Measure', type: 'Numeric', label: 'Amount' }],
+    columns: [...dimensions, { role: 'Measure', type: 'Numeric', label1: 'Amount' }],
     drill: { segment: 'customers', terms: [...dimensions.map(() => null), 'Amount > 0'], columns: [], leavesOnly: false, ...drill },
   });
 }
@@ -197,17 +197,17 @@ describe('the drill-through filter', () => {
 
   it("compares a text term's every slot, an empty one with null, under the path's prefix", () => {
     const own = summary([{ kind: 'Text', path: 'Name', cells: 3 }]);
-    expect(ɵtmReportDrillFilter(own, [member(['Acme', '', null])], [], resolve)).toBe("Name = 'Acme' and Name2 = null and Name3 = null");
+    expect(ɵtmReportDrillFilter(own, [member(['Acme', '', null])], [], resolve)).toBe("Name1 = 'Acme' and Name2 = null and Name3 = null");
     const related = summary([{ kind: 'Text', path: 'Customer.Name', cells: 2 }]);
-    expect(ɵtmReportDrillFilter(related, [member(['Acme', 'أكمي'])], [], resolve)).toBe("Customer.Name = 'Acme' and Customer.Name2 = 'أكمي'");
+    expect(ɵtmReportDrillFilter(related, [member(['Acme', 'أكمي'])], [], resolve)).toBe("Customer.Name1 = 'Acme' and Customer.Name2 = 'أكمي'");
   });
 
   it("names a text term's slots from the term's own path when it does not resolve, as many as the member holds", () => {
     const related = summary([{ kind: 'Text', path: 'Supplier.Name', cells: 3 }]);
     expect(ɵtmReportDrillFilter(related, [member(['Acme', '', 'أكمي'])], [], resolve)).toBe(
-      "Supplier.Name = 'Acme' and Supplier.Name2 = null and Supplier.Name3 = 'أكمي'",
+      "Supplier.Name1 = 'Acme' and Supplier.Name2 = null and Supplier.Name3 = 'أكمي'",
     );
-    expect(ɵtmReportDrillFilter(summary([{ kind: 'Text', path: 'Supplier.Name', cells: 1 }]), [member(['Acme'])], [], resolve)).toBe("Supplier.Name = 'Acme'");
+    expect(ɵtmReportDrillFilter(summary([{ kind: 'Text', path: 'Supplier.Name', cells: 1 }]), [member(['Acme'])], [], resolve)).toBe("Supplier.Name1 = 'Acme'");
   });
 
   it("compares a text term with the slots the metadata names, whatever the first one's name", () => {
@@ -229,9 +229,9 @@ describe('the drill-through filter', () => {
       columns: [
         { kind: 'Navigation', path: 'Currency', entity: 'acme.Currency' },
         { path: 'Region' },
-        { role: 'Measure', type: 'Numeric', label: 'Debit' },
-        { role: 'Measure', type: 'Numeric', label: 'Credit' },
-        { role: 'Measure', type: 'Numeric', label: 'Count' },
+        { role: 'Measure', type: 'Numeric', label1: 'Debit' },
+        { role: 'Measure', type: 'Numeric', label1: 'Credit' },
+        { role: 'Measure', type: 'Numeric', label1: 'Count' },
       ],
       drill: { segment: 'customers', filter: 'IsActive = true', terms: [null, null, 'Direction = 1', 'Direction = -1', null], columns: [], leavesOnly: false },
     });

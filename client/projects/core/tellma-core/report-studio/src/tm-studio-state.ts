@@ -414,7 +414,7 @@ export class ɵTmStudioState {
    */
   labelOf(term: TmReportTerm): string {
     const slot = this.#l10n.contentSlot();
-    const own = (slot === 2 ? term.label2 : slot === 3 ? term.label3 : term.label) || term.label;
+    const own = (slot === 2 ? term.label2 : slot === 3 ? term.label3 : term.label1) || term.label1;
     if (own !== undefined && own !== '') {
       return own;
     }

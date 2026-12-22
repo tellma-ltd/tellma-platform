@@ -51,7 +51,7 @@ const HOUR = 3_600_000;
 function user(patch: TmJsonObject = {}): TmJsonObject {
   return {
     id: 7,
-    name: 'Huda',
+    name1: 'Huda',
     kind: 'Individual',
     email: 'huda@example.com',
     state: 'Joined',
@@ -137,13 +137,13 @@ describe('the user page', () => {
   async function start(options: TmEntityRigOptions = {}, now: () => number = () => NOW): Promise<void> {
     rig = await tmEntityRig({ access: { isSystem: true }, providers: [{ provide: TM_NOW, useValue: now }], ...options });
     rig.names.remember('core.User', [
-      { id: 7, name: 'Huda' },
-      { id: 8, name: 'Omar' },
-      { id: 9, name: 'Billing bot' },
+      { id: 7, name1: 'Huda' },
+      { id: 8, name1: 'Omar' },
+      { id: 9, name1: 'Billing bot' },
     ]);
     rig.names.remember('core.Role', [
-      { id: 3, name: 'Clerk' },
-      { id: 4, name: 'Auditor' },
+      { id: 3, name1: 'Clerk' },
+      { id: 4, name1: 'Auditor' },
     ]);
   }
 
@@ -911,7 +911,7 @@ describe('the user page', () => {
      * @returns The dialog's end.
      */
     async function issue(): Promise<{ readonly closed: Promise<TmEntityActionOutcome | null> }> {
-      rig.api.respond('users/get', { entities: [{ id: 9, kind: 'Service', name: 'Billing bot', subject: 'svc-9' }], related: {}, extras: {} });
+      rig.api.respond('users/get', { entities: [{ id: 9, kind: 'Service', name1: 'Billing bot', subject: 'svc-9' }], related: {}, extras: {} });
       rig.api.respond('users/issue-credentials', { id: 9, clientId: 'svc-9', clientSecret: SECRET });
       const closed = TestBed.inject(TmEntityActions).dialog('core.User', 'issue-credentials', [9]);
       await tmSettleUntil(() => document.querySelector('tm-modal-shell tm-credentials-dialog') !== null, 'the dialog opens');

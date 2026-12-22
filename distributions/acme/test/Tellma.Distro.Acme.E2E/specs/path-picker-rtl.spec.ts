@@ -132,7 +132,7 @@ test.describe('path picker rtl', () => {
   }) => {
     await settleSearch(page, 'customers', () => page.goto('/1/customers'));
     const parts = expressionEditor(await openFilters(page));
-    await parts.textarea.fill("Name = 'النور'");
+    await parts.textarea.fill("Name1 = 'النور'");
 
     expect(await parts.textarea.evaluate((element) => getComputedStyle(element).direction)).toBe(
       'ltr',

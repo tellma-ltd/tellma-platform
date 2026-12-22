@@ -153,7 +153,7 @@ namespace Tellma.Core.AspNetCore.Tests.OpenApi
             Assert.False(component.TryGetProperty("readOnly", out _));
 
             // --- What a navigation's related entity carries, and no trace of the unknown-member count ---
-            Assert.Equal(["id", "name", "name2", "name3", "imageId"], ledger.GetProperty(WebOpenApi.RelatedSelectExtension).GetProperty("createdBy").EnumerateArray().Select(static name => name.GetString()));
+            Assert.Equal(["id", "name1", "name2", "name3", "imageId"], ledger.GetProperty(WebOpenApi.RelatedSelectExtension).GetProperty("createdBy").EnumerateArray().Select(static name => name.GetString()));
             Assert.DoesNotContain(properties.EnumerateObject(), static property => property.Name.StartsWith('$'));
             Assert.False(ledger.TryGetProperty("additionalProperties", out _));
         }

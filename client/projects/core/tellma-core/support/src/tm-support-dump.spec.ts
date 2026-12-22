@@ -286,7 +286,7 @@ describe('tmBuildSupportDump', () => {
         'tm-test-cookie',
         'test.user@example.com',
         'Test User',
-        TM_T17_DOCS.me.user.name,
+        TM_T17_DOCS.me.user.name1,
         'preferencesTag',
       ]) {
         expect(text, secret).not.toContain(secret);

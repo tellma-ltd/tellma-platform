@@ -87,7 +87,7 @@ namespace Tellma.Core.IntegrationTests.Users
             var me = (MeResult)(await InvokeAsync(scope, "me", null))!;
 
             Assert.Equal(1, access.RoundTrips - start);
-            Assert.Equal((ann, "Ann", UserState.Joined), (me.User.Id, me.User.Name, me.User.State));
+            Assert.Equal((ann, "Ann", UserState.Joined), (me.User.Id, me.User.Name1, me.User.State));
             Assert.Equal(new Dictionary<string, string> { ["nav.pinned"] = "[1]", ["theme"] = "dark" }, me.Preferences);
 
             // --- The four tags, the preferences one the caller's stamped tag, the access summary under the permissions one ---
@@ -146,7 +146,7 @@ namespace Tellma.Core.IntegrationTests.Users
             Assert.NotEqual(preferences, moved);
 
             // --- The envelope over the saved row and the persist's tags ---
-            Assert.Equal(("Dee L.", after.ModifiedAt, "Asia/Dubai"), (saved.User.Name, saved.User.ModifiedAt, saved.User.PreferredTimeZone));
+            Assert.Equal(("Dee L.", after.ModifiedAt, "Asia/Dubai"), (saved.User.Name1, saved.User.ModifiedAt, saved.User.PreferredTimeZone));
             Assert.Equal(VersionTagWire.Preferences(new VersionTag(moved!.Value)), saved.PreferencesTag);
         }
 
@@ -157,7 +157,7 @@ namespace Tellma.Core.IntegrationTests.Users
 
             await using AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(member, Instance);
             User row = await scope.LoadUserAsync(dee);
-            row.Name = "Dee L.";
+            row.Name1 = "Dee L.";
             row.RoleMemberships = null;
             ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => scope.SaveUsersAsync(row));
 
@@ -386,7 +386,7 @@ namespace Tellma.Core.IntegrationTests.Users
 
             // --- The role save committed: a deadlock victim or a lock timeout would fault it here ---
             await writers[0];
-            Assert.Equal(Invariant($"Racing {role}"), await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, Invariant($"SELECT [Name] FROM [core].[Roles] WHERE [Id] = {role};")));
+            Assert.Equal(Invariant($"Racing {role}"), await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, Invariant($"SELECT [Name1] FROM [core].[Roles] WHERE [Id] = {role};")));
 
             // --- The locale change committed, or saw the permissions move twice and was refused
             // unwritten; never a deadlock or a lock timeout. A refusal by the guard names the
@@ -481,7 +481,7 @@ namespace Tellma.Core.IntegrationTests.Users
             (int vis, _) = await fixture.SeedCallerAsync("Vis");
             (int hid, _) = await fixture.SeedCallerAsync("Hid");
             (int carer, string subject) = await fixture.SeedCallerAsync("Carer");
-            int role = await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Preferences, "Name = 'Vis'"));
+            int role = await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Preferences, "Name1 = 'Vis'"));
             await fixture.SeedMembershipAsync(carer, role);
 
             // A user's action is a security write, held to the last-administrator invariant: the
@@ -588,7 +588,7 @@ namespace Tellma.Core.IntegrationTests.Users
             (int vis, _) = await fixture.SeedCallerAsync("Vis");
             (int hid, _) = await fixture.SeedCallerAsync("Hid");
             (int carer, string subject) = await fixture.SeedCallerAsync("Carer");
-            int role = await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Preferences, "Name = 'Vis'"));
+            int role = await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Preferences, "Name1 = 'Vis'"));
             await fixture.SeedMembershipAsync(carer, role);
 
             // A user's action is a security write, held to the last-administrator invariant: the
@@ -711,7 +711,7 @@ namespace Tellma.Core.IntegrationTests.Users
             (int vis, _) = await fixture.SeedCallerAsync("Vis");
             (int hid, _) = await fixture.SeedCallerAsync("Hid");
             (int reader, string subject) = await fixture.SeedCallerAsync("Reader");
-            int role = await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Read, "Name = 'Vis'"));
+            int role = await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Read, "Name1 = 'Vis'"));
             await fixture.SeedMembershipAsync(reader, role);
             DateTimeOffset active = new(2026, 11, 20, 8, 15, 0, TimeSpan.Zero);
             await fixture.ExecuteAsync(ConnectDatabase.TenantA, Invariant($"UPDATE [core].[UserStamps] SET [LastActiveAt] = '2026-11-20T08:15:00+00:00' WHERE [UserId] IN ({vis}, {hid});"));
@@ -737,7 +737,7 @@ namespace Tellma.Core.IntegrationTests.Users
         {
             await using AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(subject, instance);
             Role loaded = Assert.Single((await scope.Roles().GetByIdAsync(role, DetailsRequest.None, Token)).Entities);
-            loaded.Name = Invariant($"Racing {role}");
+            loaded.Name1 = Invariant($"Racing {role}");
             _ = await scope.Roles().SaveAsync([loaded], new SaveOptions { ReturnEntities = false }, Token);
         }
 
@@ -970,7 +970,7 @@ namespace Tellma.Core.IntegrationTests.Users
             await using SqlCommand command = connection.CreateCommand();
             command.CommandText = Invariant(
                 $"""
-                SELECT [Name], [Email], [ContactMobile], [Gender], [SignatureId], [PreferredLanguage], [PreferredCalendar], [PreferredTimeZone], [PreferredRegion], [PreferredDigits], [State], [ModifiedAt], [ModifiedById]
+                SELECT [Name1], [Email], [ContactMobile], [Gender], [SignatureId], [PreferredLanguage], [PreferredCalendar], [PreferredTimeZone], [PreferredRegion], [PreferredDigits], [State], [ModifiedAt], [ModifiedById]
                 FROM [core].[Users] WHERE [Id] = {id};
                 """);
             await using SqlDataReader reader = await command.ExecuteReaderAsync(Token);

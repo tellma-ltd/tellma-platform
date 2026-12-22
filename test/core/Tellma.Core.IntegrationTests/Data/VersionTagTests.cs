@@ -258,7 +258,7 @@ namespace Tellma.Core.IntegrationTests.Data
             (Guid permissions, _) = await StampsAsync(member);
 
             User user = await StoredUserAsync(member);
-            user.Name = "Renamed";
+            user.Name1 = "Renamed";
             Guid saved = await SaveAsync(user);
 
             Assert.Equal((permissions, saved), await StampsAsync(member));
@@ -384,7 +384,7 @@ namespace Tellma.Core.IntegrationTests.Data
                 fixture.Tenant.ConnectionString,
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"INSERT INTO [core].[Roles] ([Id], [Name], [IsPublic], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES ({role}, N'Clerks', 0, 1, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId}, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId});"));
+                    $"INSERT INTO [core].[Roles] ([Id], [Name1], [IsPublic], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES ({role}, N'Clerks', 0, 1, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId}, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId});"));
             return role;
         }
 
@@ -409,7 +409,7 @@ namespace Tellma.Core.IntegrationTests.Data
                 Id = userId,
                 Kind = UserKind.Individual,
                 Email = await SqlServerFixture.ScalarAsync<string>(fixture.Tenant.ConnectionString, "SELECT [Email]" + where),
-                Name = await SqlServerFixture.ScalarAsync<string>(fixture.Tenant.ConnectionString, "SELECT [Name]" + where) ?? string.Empty,
+                Name1 = await SqlServerFixture.ScalarAsync<string>(fixture.Tenant.ConnectionString, "SELECT [Name1]" + where) ?? string.Empty,
                 IsActive = true,
                 CreatedAt = await SqlServerFixture.ScalarAsync<DateTimeOffset>(fixture.Tenant.ConnectionString, "SELECT [CreatedAt]" + where),
                 CreatedById = WellKnownIds.SystemUserId,

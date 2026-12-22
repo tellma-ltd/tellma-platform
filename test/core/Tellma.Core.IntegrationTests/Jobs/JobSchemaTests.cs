@@ -67,7 +67,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
         {
             await SqlServerFixture.ExecuteAsync(
                 fixture.ConnectionString,
-                "INSERT INTO [core].[Schedules] ([Id], [Name], [HandlerKey], [CronExpression], [RunAsUserId], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (501, N'Nightly', N'fixture.probe', N'0 1 * * *', 1, SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1);",
+                "INSERT INTO [core].[Schedules] ([Id], [Name1], [HandlerKey], [CronExpression], [RunAsUserId], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (501, N'Nightly', N'fixture.probe', N'0 1 * * *', 1, SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1);",
                 $"INSERT INTO [core].[Jobs] ({JobColumns}, [Status], [ScheduleId]) VALUES ({JobValues}, 'Pending', 501);",
                 "INSERT INTO [core].[ScheduleStates] ([ScheduleId], [LastJobId]) VALUES (501, 1);",
                 "DELETE FROM [core].[Schedules] WHERE [Id] = 501;");
@@ -81,7 +81,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
         {
             await SqlServerFixture.ExecuteAsync(
                 fixture.ConnectionString,
-                "INSERT INTO [core].[Schedules] ([Id], [Name], [HandlerKey], [CronExpression], [RunAsUserId], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (501, N'Nightly', N'fixture.probe', N'0 1 * * *', 1, SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1);",
+                "INSERT INTO [core].[Schedules] ([Id], [Name1], [HandlerKey], [CronExpression], [RunAsUserId], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (501, N'Nightly', N'fixture.probe', N'0 1 * * *', 1, SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1);",
                 $"INSERT INTO [core].[Jobs] ({JobColumns}, [Status]) VALUES ({JobValues}, 'Pending');",
                 "INSERT INTO [core].[ScheduleStates] ([ScheduleId], [LastJobId]) VALUES (501, 1);",
                 "INSERT INTO [fixture].[Shipments] ([Id], [State], [JobId], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (9, 'Pending', 1, SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1);",
@@ -133,7 +133,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
             await connection.OpenAsync(Token);
             await using SqlCommand command = connection.CreateCommand();
             command.CommandText = """
-                SELECT [s].[HandlerKey], [s].[Code], [s].[Name], [s].[CronExpression], [s].[ArgumentsJson], [s].[TimeZoneId],
+                SELECT [s].[HandlerKey], [s].[Code], [s].[Name1], [s].[CronExpression], [s].[ArgumentsJson], [s].[TimeZoneId],
                     [s].[RunAsUserId], [s].[CreatedById], [s].[ModifiedById], [s].[IsActive], [s].[PausedReason],
                     [s].[MissedPolicy], [s].[OverlapPolicy], [s].[CatchUpWindowMinutes],
                     [t].[ScheduleId], [t].[NextDueAt], [t].[LastJobId], [t].[LeaseToken]

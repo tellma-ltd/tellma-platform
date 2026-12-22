@@ -81,7 +81,7 @@ function customers(count: number): readonly TmCustomerRow[] {
     return {
       Id: id,
       Code: `C-${String(id).padStart(3, '0')}`,
-      Name: `Customer ${id}`,
+      Name1: `Customer ${id}`,
       Name2: `عميل ${id}`,
       'Currency.Id': 'SAR',
       'Currency.Code': 'SAR',
@@ -425,7 +425,7 @@ function invalid(clause: string, start: number, length: number): TmApiError {
 function searched(all: readonly TmCustomerRow[]): (call: TmFakeApiCall) => TmJsonObject {
   return (call) => {
     const text = String((call.body as TmJsonObject)['search'] ?? '').toLowerCase();
-    return answer(all.filter((row) => String(row['Name']).toLowerCase().includes(text)))(call);
+    return answer(all.filter((row) => String(row['Name1']).toLowerCase().includes(text)))(call);
   };
 }
 
@@ -611,7 +611,7 @@ describe('TmSearchHost', () => {
       ]);
       expect(reads(rig.api)).toEqual([
         expect.objectContaining({
-          select: 'Id,Code,Name,Currency.Id,Currency.Code,ImageId,Image.Variants,IsActive',
+          select: 'Id,Code,Name1,Currency.Id,Currency.Code,ImageId,Image.Variants,IsActive',
           orderBy: 'Code',
           skip: 0,
           take: 50,
@@ -729,7 +729,7 @@ describe('TmSearchHost', () => {
       await grid.clickColumnHeader(name);
       await resettle();
       expect(address()).toBe('/17/customers');
-      expect(reads(api).map((body) => body['orderBy'])).toEqual(['Code', 'Name', 'Name desc', 'Code']);
+      expect(reads(api).map((body) => body['orderBy'])).toEqual(['Code', 'Name1', 'Name1 desc', 'Code']);
     });
   });
 
@@ -2292,7 +2292,7 @@ describe('TmSearchHost', () => {
       await leave(rig);
       await rig.router.navigateByUrl('/17/customers?order=Name');
       await tmSettleUntil(() => settled() && reads(api).length === 2, 'the page reads the other order');
-      expect(reads(api)[1]).toEqual(expect.objectContaining({ orderBy: 'Name' }));
+      expect(reads(api)[1]).toEqual(expect.objectContaining({ orderBy: 'Name1' }));
       expect(events(rig, 'tm.search.restored')).toHaveLength(0);
     });
 

@@ -61,14 +61,14 @@ namespace Tellma.Core.IntegrationTests.Sharing
                 ConnectDatabase.TenantA,
                 $$"""
                 DECLARE @id int = NEXT VALUE FOR [core].[sq_Reports];
-                INSERT INTO [core].[Reports] ([Id], [Code], [Title], [Root], [Kind], [DefinitionJson], [QueryexVersion], [OwnerId], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                INSERT INTO [core].[Reports] ([Id], [Code], [Title1], [Root], [Kind], [DefinitionJson], [QueryexVersion], [OwnerId], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                 VALUES (@id, N'core.legacy', N'Legacy', 'core.User', 'List', N'{{Definition}}', {{version}}, {{owner}}, 1, SYSDATETIMEOFFSET(), {{owner}}, SYSDATETIMEOFFSET(), {{owner}});
                 SELECT @id;
                 """);
 
             _ = await SaveAsync(subject, id, "core.legacy", "Renamed");
 
-            Assert.Equal("Renamed", await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, $"SELECT [Title] FROM [core].[Reports] WHERE [Id] = {id} AND [Code] = N'core.legacy'"));
+            Assert.Equal("Renamed", await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, $"SELECT [Title1] FROM [core].[Reports] WHERE [Id] = {id} AND [Code] = N'core.legacy'"));
         }
 
         /// <summary>Saves a report over the users as a caller: an insert, or an update that echoes the stored stamp.</summary>
@@ -85,7 +85,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
             {
                 Id = id,
                 Code = code,
-                Title = title,
+                Title1 = title,
                 Root = "core.User",
                 Kind = ReportKind.List,
                 DefinitionJson = Definition,

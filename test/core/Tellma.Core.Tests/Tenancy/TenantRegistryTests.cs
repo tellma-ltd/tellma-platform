@@ -33,7 +33,7 @@ namespace Tellma.Core.Tests.Tenancy
             Assert.True(harness.Registry.IsAvailable);
             Assert.Equal(harness.Catalog.Version, harness.Registry.SnapshotVersion);
             Assert.Equal(harness.Time.GetUtcNow(), harness.Registry.SnapshotLoadedAt);
-            Assert.Equal("Tenant 1", harness.Registry.Get(1).Descriptor.Name);
+            Assert.Equal("Tenant 1", harness.Registry.Get(1).Descriptor.Name1);
             Assert.Null(harness.Registry.Find(3));
             Assert.Equal(3, Assert.Throws<TenantNotFoundException>(() => harness.Registry.Get(3)).TenantId);
         }

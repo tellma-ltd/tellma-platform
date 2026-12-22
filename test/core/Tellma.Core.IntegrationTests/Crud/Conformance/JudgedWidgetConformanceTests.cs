@@ -35,7 +35,7 @@ namespace Tellma.Core.IntegrationTests.Crud.Conformance
             {
                 Code = Invariant($"WJ-{ordinal}"),
                 Kind = WidgetKind.Plain,
-                Name = Invariant($"Judged {ordinal}"),
+                Name1 = Invariant($"Judged {ordinal}"),
                 Subject = Invariant($"wj-{ordinal}"),
                 Price = ordinal,
                 Parts = [Part(ordinal, 1), Part(ordinal, 2)],

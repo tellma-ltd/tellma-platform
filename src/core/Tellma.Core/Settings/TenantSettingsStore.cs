@@ -182,7 +182,7 @@ namespace Tellma.Core.Settings
             {
                 TenantId = tenantId,
                 Tag = tag,
-                Names = [row.Name, row.Name2, row.Name3],
+                Names = [row.Name1, row.Name2, row.Name3],
                 Languages = languages,
                 Shape = (MultilingualShape)languages.Count,
                 Calendars = calendars,

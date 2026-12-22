@@ -62,7 +62,7 @@ namespace Tellma.Core.Migrator.Migrations
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "int", nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Language1 = table.Column<string>(type: "varchar(35)", unicode: false, maxLength: 35, nullable: false),

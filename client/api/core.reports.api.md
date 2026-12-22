@@ -177,7 +177,7 @@ export interface TmReportOverlay {
         readonly type: TmReportChartType;
         readonly options?: TmReportChartOptions;
     };
-    readonly terms: readonly Partial<Pick<TmReportDimension, 'display' | 'expand' | 'format' | 'label' | 'label2' | 'label3' | 'labelKey'>>[];
+    readonly terms: readonly Partial<Pick<TmReportDimension, 'display' | 'expand' | 'format' | 'label1' | 'label2' | 'label3' | 'labelKey'>>[];
 }
 
 // @public

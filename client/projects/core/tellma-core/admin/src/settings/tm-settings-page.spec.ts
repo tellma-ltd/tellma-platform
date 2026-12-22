@@ -66,7 +66,7 @@ const ROW_STAMP = '2026-11-01T08:00:00.0000000+00:00';
 const GENERAL: TmJsonObject = {
   id: 1,
   tenantId: 17,
-  name: 'Acme Trading',
+  name1: 'Acme Trading',
   name2: null,
   name3: null,
   primaryLanguage: 'en',
@@ -324,7 +324,7 @@ describe('the settings page', () => {
     await tmSettle();
     const name = await field(harness, 'core.general.shortCompanyName');
     expect([await name.isEditing(), await name.isLocked()]).toEqual([false, true]);
-    expect(form()['name']!().readonly()).toBe(true);
+    expect(form()['name1']!().readonly()).toBe(true);
   });
 
   it('names a first tab click from the bare route in place, keeping the host, the edit and its working copy', async () => {
@@ -432,7 +432,7 @@ describe('the settings page', () => {
     await tmSettle();
     expect(await page.getNotice()).toBeNull();
 
-    form()['name']!().value.set('Acme Holdings');
+    form()['name1']!().value.set('Acme Holdings');
     await tmSettle();
     expect(await page.getNotice()).toBe("Saving asks you to confirm it's you.");
   });
@@ -697,8 +697,8 @@ describe('the settings page', () => {
     expect(Object.keys(stored.draft['model'] as TmJsonObject).sort()).toEqual(['entries', 'entryStamps']);
 
     const resumed = await resumeOverRename(granted, stored);
-    expect(context()!.details.model()['name']).toBe('Acme Holdings');
-    expect(form()['name']!().value()).toBe('Acme Holdings');
+    expect(context()!.details.model()['name1']).toBe('Acme Holdings');
+    expect(form()['name1']!().value()).toBe('Acme Holdings');
     expect(await (await resumed.getDetailsPage())!.getNotice()).toBe('Your unsaved changes were restored.');
     expect(context()!.details.source.saveSecurable!()).toBeNull();
 
@@ -712,8 +712,8 @@ describe('the settings page', () => {
   it("saves a resumed draft of a user who may save Invoicing alone, after a colleague's rename", async () => {
     const granted = [...grants(['General']), ...grants(['invoicing'], ['Read', 'Save'])];
     const resumed = await resumeOverRename(granted, await draftOfPrefix(granted));
-    expect(form()['name']!().readonly()).toBe(true);
-    expect(context()!.details.model()['name']).toBe('Acme Holdings');
+    expect(form()['name1']!().readonly()).toBe(true);
+    expect(context()!.details.model()['name1']).toBe('Acme Holdings');
 
     rig.api.respond('settings/save', () => saved(details({ values: { 'acme.invoicing.prefix': 'SI-' }, setKeys: ['acme.invoicing.prefix'] }), {}, 'S2'));
     await save(resumed);
@@ -726,10 +726,10 @@ describe('the settings page', () => {
     await start(granted);
     const harness = await open('/17/settings/invoicing');
     await edit(harness);
-    form()['name']!().value.set('Acme Trading Co');
+    form()['name1']!().value.set('Acme Trading Co');
     const drafts = TestBed.inject(TmDrafts);
     const draftKey = context()!.details.source.draftKey()!;
-    await tmSettleUntil(() => ((drafts.load(draftKey) as TmJsonObject | null)?.['model'] as TmJsonObject | undefined)?.['name'] !== undefined, 'the draft is written');
+    await tmSettleUntil(() => ((drafts.load(draftKey) as TmJsonObject | null)?.['model'] as TmJsonObject | undefined)?.['name1'] !== undefined, 'the draft is written');
     await tmSettle();
     const draft = drafts.load(draftKey) as TmJsonObject;
     expect(draft['model']).toEqual({ name: 'Acme Trading Co', modifiedAt: STAMP, entries: {}, entryStamps: {} });
@@ -744,14 +744,14 @@ describe('the settings page', () => {
     await tmSettle();
     const resumed = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
     expect(await (await resumed.getDetailsPage())!.getNotice()).toBe('This record changed since you started editing. Saving will ask how to resolve it.');
-    expect([context()!.details.model()['name'], context()!.details.model()['region']]).toEqual(['Acme Trading Co', 'GB']);
+    expect([context()!.details.model()['name1'], context()!.details.model()['region']]).toEqual(['Acme Trading Co', 'GB']);
 
     rig.api.respond('settings/save', () => {
       throw conflict();
     });
     await (await resumed.getDetailsPage())!.click('save');
     await tmSettleUntil(() => writes().length === 1, 'the save leaves');
-    expect(writes()[0]!.body).toEqual({ fields: ['Name'], name: 'Acme Trading Co', expectedModifiedAt: STAMP, concurrency: 'Check' });
+    expect(writes()[0]!.body).toEqual({ fields: ['Name1'], name1: 'Acme Trading Co', expectedModifiedAt: STAMP, concurrency: 'Check' });
   });
 
   // --- The General tab ---
@@ -844,10 +844,10 @@ describe('the settings page', () => {
     await tmSettleUntil(() => document.querySelector('tm-setting-field') === null, 'the fields leave');
     await rig.router.navigateByUrl('/17/settings/general');
     await tmSettle();
-    form()['name']!().value.set('Acme Holdings');
+    form()['name1']!().value.set('Acme Holdings');
     const drafts = TestBed.inject(TmDrafts);
     const draftKey = context()!.details.source.draftKey()!;
-    await tmSettleUntil(() => ((drafts.load(draftKey) as TmJsonObject | null)?.['model'] as TmJsonObject | undefined)?.['name'] === 'Acme Holdings', 'the draft is written');
+    await tmSettleUntil(() => ((drafts.load(draftKey) as TmJsonObject | null)?.['model'] as TmJsonObject | undefined)?.['name1'] === 'Acme Holdings', 'the draft is written');
 
     expect(context()!.details.model().entries[secret]).toBe('sk-new');
     expect(JSON.stringify(drafts.load(draftKey))).not.toContain('sk-new');

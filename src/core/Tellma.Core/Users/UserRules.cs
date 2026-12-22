@@ -31,7 +31,7 @@ namespace Tellma.Core.Users
             user.ContactEmail = Email(user.ContactEmail);
 
             // --- The names and the mobile: trimmed only; the required name stays as the caller sent it when empty ---
-            user.Name = user.Name?.Trim()!;
+            user.Name1 = user.Name1?.Trim()!;
             user.Name2 = user.Name2?.Trim();
             user.Name3 = user.Name3?.Trim();
             user.ContactMobile = user.ContactMobile?.Trim();
@@ -167,9 +167,9 @@ namespace Tellma.Core.Users
             ArgumentNullException.ThrowIfNull(user);
             return slot switch
             {
-                1 => user.Name2 ?? user.Name,
-                2 => user.Name3 ?? user.Name,
-                _ => user.Name,
+                1 => user.Name2 ?? user.Name1,
+                2 => user.Name3 ?? user.Name1,
+                _ => user.Name1,
             };
         }
 

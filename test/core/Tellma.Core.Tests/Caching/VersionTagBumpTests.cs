@@ -187,11 +187,11 @@ namespace Tellma.Core.Tests.Caching
             Assert.All(events, static clientEvent => Assert.Equal(VersionTagBumpContributor.CacheChangedEvent, clientEvent.Name));
             Assert.Equal(
                 [
-                    ("", new CacheChangedPayload("entity:vt.VtList", "1.0000000a000000000000000000000000")),
+                    ("", new CacheChangedPayload("entity:vt.VtList", "2.0000000a000000000000000000000000")),
                     ("", new CacheChangedPayload("permissions", null)),
                     ("", new CacheChangedPayload("settings", "1.0000000a000000000000000000000000")),
-                    ("7", new CacheChangedPayload("permissions", "1.0000000b0000000000000000000000000000000a000000000000000000000000")),
-                    ("8", new CacheChangedPayload("preferences", "1.0000000a000000000000000000000000")),
+                    ("7", new CacheChangedPayload("permissions", "2.0000000b0000000000000000000000000000000a000000000000000000000000")),
+                    ("8", new CacheChangedPayload("preferences", "2.0000000a000000000000000000000000")),
                 ],
                 events.Select(static clientEvent => (string.Join(",", clientEvent.UserIds), (CacheChangedPayload)clientEvent.Payload!)));
         }

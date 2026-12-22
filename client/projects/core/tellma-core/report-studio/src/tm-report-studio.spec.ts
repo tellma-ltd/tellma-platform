@@ -82,7 +82,7 @@ const DOCUMENT = {
 /** The stored report. */
 const REPORT: TmJsonObject = {
   id: 5,
-  title: 'Credit by customer',
+  title1: 'Credit by customer',
   kind: 'Summary',
   root: 'acme.Customer',
   ownerId: 1,
@@ -109,7 +109,7 @@ function read(record: TmJsonObject = {}, refused: Readonly<Record<string, string
   const id = (record['id'] as number | undefined) ?? 5;
   return {
     entities: [{ ...REPORT, ...record }],
-    related: { 'core.User': [{ id: 1, name: 'Ahmad' }] },
+    related: { 'core.User': [{ id: 1, name1: 'Ahmad' }] },
     extras: { shares: [{ id, grants: [] }], permissions: [{ id, refused }] },
   } as unknown as TmJsonObject;
 }
@@ -1432,7 +1432,7 @@ describe('the report studio', () => {
 
       // --- General: a title and a description per language, each under its member ---
       const general = (member: string): HTMLInputElement => document.querySelector<HTMLInputElement>(`[data-section="general"] [data-member="${member}"]`)!;
-      for (const member of ['title', 'title2', 'description', 'description2']) {
+      for (const member of ['title1', 'title2', 'description1', 'description2']) {
         type(general(member), `The ${member}`);
       }
       expect(document.querySelectorAll('[data-section="general"] [data-member^="title"], [data-section="general"] [data-member^="description"]')).toHaveLength(4);
@@ -1463,18 +1463,18 @@ describe('the report studio', () => {
       await tmSettleUntil(() => calls('reports/save').length === 1, 'the save goes');
       const call = calls('reports/save')[0]!;
       expect((call.body as { readonly entities: readonly TmJsonObject[] }).entities[0]).toMatchObject({
-        title: 'The title',
+        title1: 'The title',
         title2: 'The title2',
-        description: 'The description',
+        description1: 'The description',
         description2: 'The description2',
       });
       const document_ = written(call);
-      expect(document_.parameters).toEqual([{ key: 'Who', label: 'Who', label2: 'من' }]);
+      expect(document_.parameters).toEqual([{ key: 'Who', label1: 'Who', label2: 'من' }]);
       expect(document_.summary?.columns[0]).toMatchObject({
         path: 'CustomerType',
-        label: 'Type',
+        label1: 'Type',
         label2: 'النوع',
-        format: { choices: [{ value: 'Retail', label: 'Shops', label2: 'متاجر' }] },
+        format: { choices: [{ value: 'Retail', label1: 'Shops', label2: 'متاجر' }] },
       });
     });
 
@@ -1827,7 +1827,7 @@ describe('the report studio', () => {
       rig.api.respond('reports/save', () =>
         Promise.reject(
           invalid([
-            { code: 'Unique', path: 'entities[0].title', message: 'This title is taken.' },
+            { code: 'Unique', path: 'entities[0].title1', message: 'This title is taken.' },
             { code: 'Report.TermCount', path: 'entities[0].definitionJson', message: 'Too many columns.', arguments: { pointer: '/list/columns', count: 101, min: 1, max: 100 } },
           ]),
         ),
@@ -1839,7 +1839,7 @@ describe('the report studio', () => {
       expect(await Promise.all(items.map((item) => item.isLink()))).toEqual([true, true]);
 
       await items[0]!.activate();
-      await tmSettleUntil(() => document.activeElement?.closest('[data-member="title"]') != null, 'the title takes focus');
+      await tmSettleUntil(() => document.activeElement?.closest('[data-member="title1"]') != null, 'the title takes focus');
       // The item collapses the list; opened again, the definition's item shows its first problem.
       await summary.toggle();
       await (await summary.getItems())[1]!.activate();

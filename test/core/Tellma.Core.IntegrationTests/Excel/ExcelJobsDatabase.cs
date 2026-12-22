@@ -157,7 +157,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             string tags = string.Join(", ", Tenant.Services.GetRequiredService<IVersionTagRegistry>().Names.Select(static name => $"(N'{name}')"));
             await SqlServerFixture.ExecuteAsync(
                 ConnectionString,
-                string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Settings] SET [TenantId] = {FixtureTenant.TenantId}, [Name] = N'Fixture';"),
+                string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Settings] SET [TenantId] = {FixtureTenant.TenantId}, [Name1] = N'Fixture';"),
                 $"INSERT INTO [core].[VersionTags] ([Name], [Tag]) SELECT n.[Name], NEWID() FROM (VALUES {tags}) AS n ([Name]) WHERE NOT EXISTS (SELECT 1 FROM [core].[VersionTags] AS t WHERE t.[Name] = n.[Name]);",
                 UserInsert(ImporterId),
                 UserInsert(ReaderId),
@@ -393,7 +393,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             return string.Create(
                 CultureInfo.InvariantCulture,
                 $"""
-                INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name1], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                 VALUES ({id}, '{UserKind.Individual}', '{subject}', N'{subject}@example.com', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), N'{subject}', 1, SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
                 INSERT INTO [core].[UserStamps] ([UserId]) VALUES ({id});
                 """);
@@ -414,7 +414,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             StringBuilder sql = new();
             _ = sql.Append(CultureInfo.InvariantCulture, $"""
                 DECLARE @role int = NEXT VALUE FOR [core].[sq_Roles];
-                INSERT INTO [core].[Roles] ([Id], [Name], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (@role, N'{name}', SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
+                INSERT INTO [core].[Roles] ([Id], [Name1], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (@role, N'{name}', SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
 
                 """);
 
@@ -480,7 +480,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             public Task ValidateAsync(SaveContext<Widget> context)
             {
                 ArgumentNullException.ThrowIfNull(context);
-                long[] warned = [.. context.Entities.Where(static widget => widget.Name == WarnedName).Select(static widget => (long)widget.Id)];
+                long[] warned = [.. context.Entities.Where(static widget => widget.Name1 == WarnedName).Select(static widget => (long)widget.Id)];
                 if (warned.Length > 0)
                 {
                     context.Host.Confirmations.Require(WarningKey, warned, new Dictionary<string, object?>(StringComparer.Ordinal) { ["count"] = warned.Length });

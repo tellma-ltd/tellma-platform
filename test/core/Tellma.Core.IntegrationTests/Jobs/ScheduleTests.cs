@@ -441,7 +441,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
             await SqlServerFixture.ExecuteAsync(
                 fixture.ConnectionString,
                 Sql($"""
-                    INSERT INTO [core].[Schedules] ([Id], [Name], [HandlerKey], [CronExpression], [MissedPolicy], [OverlapPolicy], [CatchUpWindowMinutes], [RunAsUserId], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                    INSERT INTO [core].[Schedules] ([Id], [Name1], [HandlerKey], [CronExpression], [MissedPolicy], [OverlapPolicy], [CatchUpWindowMinutes], [RunAsUserId], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                     SELECT 100000 + [n].[N], CONCAT(N'Bulk ', [n].[N]), N'{FixtureJobKeys.Probe}', N'0 3 * * *', 'Coalesce', 'Skip', 1440, {ActiveUserId}, 1, SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1
                     FROM (SELECT TOP (20000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS [N] FROM sys.all_columns AS [a] CROSS JOIN sys.all_columns AS [b]) AS [n];
                     """),
@@ -545,7 +545,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
                 Schedule update = new()
                 {
                     Id = edited,
-                    Name = "Scheduled",
+                    Name1 = "Scheduled",
                     HandlerKey = FixtureJobKeys.Probe,
                     CronExpression = EveryMinute,
                     OverlapPolicy = OverlapPolicy.Allow,
@@ -832,7 +832,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
         /// <returns>The schedule.</returns>
         private static Schedule New(string code, string key, string cron, string? zone = null)
         {
-            return new Schedule { Code = code, Name = code, HandlerKey = key, CronExpression = cron, TimeZoneId = zone };
+            return new Schedule { Code = code, Name1 = code, HandlerKey = key, CronExpression = cron, TimeZoneId = zone };
         }
 
         // --- Helpers: the rows ---
@@ -866,7 +866,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
                 fixture.ConnectionString,
                 Sql($"""
                     DECLARE @id int = NEXT VALUE FOR [core].[sq_Schedules];
-                    INSERT INTO [core].[Schedules] ([Id], [Code], [Name], [HandlerKey], [CronExpression], [TimeZoneId], [MissedPolicy], [OverlapPolicy], [CatchUpWindowMinutes], [RunAsUserId], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                    INSERT INTO [core].[Schedules] ([Id], [Code], [Name1], [HandlerKey], [CronExpression], [TimeZoneId], [MissedPolicy], [OverlapPolicy], [CatchUpWindowMinutes], [RunAsUserId], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                     VALUES (@id, {JobRunDatabase.Literal(code)}, {JobRunDatabase.Literal(name)}, N'{key}', N'{cron}', {JobRunDatabase.Literal(zone)}, '{missed}', '{overlap}', {catchUpWindowMinutes}, {runAs}, 1, SYSDATETIMEOFFSET(), {runAs}, SYSDATETIMEOFFSET(), {runAs});
                     INSERT INTO [core].[ScheduleStates] ([ScheduleId], [NextDueAt]) VALUES (@id, {due});
                     SELECT @id;

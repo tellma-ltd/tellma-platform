@@ -117,7 +117,7 @@ describe('provideTellma', () => {
       { name: 'inbox', route: 'inbox/summary' },
       { name: 'assignments', route: 'assignments/summary' },
     ]);
-    expect(TestBed.inject(TM_STORE_EXTRA_FORMATS)).toEqual({ inbox: 1, assignments: 1 });
+    expect(TestBed.inject(TM_STORE_EXTRA_FORMATS)).toEqual({ inbox: 2, assignments: 2 });
   });
 
   it('starts the offline banner, which shows once the server has been unreachable for 5 s', async () => {

@@ -122,8 +122,8 @@ describe("the studio's rules", () => {
 
   describe('terms', () => {
     it('stores a bare path as a path and anything else as an expression, keeping the other members', () => {
-      expect(ɵtmStudioWithText({ expr: 'x', label: 'L' }, 'Currency.Name')).toEqual({ path: 'Currency.Name', label: 'L' });
-      expect(ɵtmStudioWithText({ path: 'Name', label: 'L' }, 'upper(Name)')).toEqual({ expr: 'upper(Name)', label: 'L' });
+      expect(ɵtmStudioWithText({ expr: 'x', label1: 'L' }, 'Currency.Name')).toEqual({ path: 'Currency.Name', label1: 'L' });
+      expect(ɵtmStudioWithText({ path: 'Name', label1: 'L' }, 'upper(Name)')).toEqual({ expr: 'upper(Name)', label1: 'L' });
     });
 
     it('finds an aggregation anywhere in an expression', () => {
@@ -244,7 +244,7 @@ describe("the studio's rules", () => {
     });
 
     it('fills a row per new value, up to the 100 a report keeps', () => {
-      const filled = ɵtmStudioFill([{ value: 'retail', label: 'R' }], ['Retail', 'Wholesale']);
+      const filled = ɵtmStudioFill([{ value: 'retail', label1: 'R' }], ['Retail', 'Wholesale']);
       expect(filled).toEqual({ choices: [{ value: 'retail', label: 'R' }, { value: 'Wholesale' }], capped: false, added: 1 });
       const many = Array.from({ length: 120 }, (_, index) => index);
       const capped = ɵtmStudioFill([{ value: 1000 }], many);

@@ -64,7 +64,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
             int id = await CreateAsync(ownerSubject, title: "");
 
             // --- Stamped with its owner and its default title ---
-            Assert.Equal((owner, "Users – list"), (await ScalarAsync<int>($"SELECT [OwnerId] FROM [core].[Reports] WHERE [Id] = {id}"), await ScalarAsync<string>($"SELECT [Title] FROM [core].[Reports] WHERE [Id] = {id}")));
+            Assert.Equal((owner, "Users – list"), (await ScalarAsync<int>($"SELECT [OwnerId] FROM [core].[Reports] WHERE [Id] = {id}"), await ScalarAsync<string>($"SELECT [Title1] FROM [core].[Reports] WHERE [Id] = {id}")));
 
             // --- The owner reads and saves; another member sees nothing ---
             Assert.Equal([id], await VisibleAsync(ownerSubject, id));
@@ -98,7 +98,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
             ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => RenameAsync(viewerSubject, id, "By viewer"));
             Assert.Equal((AccessActions.Save, ForbiddenReason.OutsideFilter), (refused.Action, refused.Reason));
             await RenameAsync(editorSubject, id, "By editor");
-            Assert.Equal("By editor", await ScalarAsync<string>($"SELECT [Title] FROM [core].[Reports] WHERE [Id] = {id}"));
+            Assert.Equal("By editor", await ScalarAsync<string>($"SELECT [Title1] FROM [core].[Reports] WHERE [Id] = {id}"));
             Assert.Equal(owner, await ScalarAsync<int>($"SELECT [OwnerId] FROM [core].[Reports] WHERE [Id] = {id}"));
 
             // --- Edit confers neither delete nor re-sharing ---
@@ -237,7 +237,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
 
             ValidationException transfer = await Assert.ThrowsAsync<ValidationException>(() => TransferAsync(adminSubject, [id], new TransferArguments(admin)));
             Assert.Equal(("Ids[0]", SharingValidationCodes.StandardReadOnly), Only(transfer));
-            Assert.Equal(("Standard six", true, null), (await ScalarAsync<string>($"SELECT [Title] FROM [core].[Reports] WHERE [Id] = {id}"), await ScalarAsync<bool>($"SELECT [IsActive] FROM [core].[Reports] WHERE [Id] = {id}"), await ScalarAsync<int?>($"SELECT [OwnerId] FROM [core].[Reports] WHERE [Id] = {id}")));
+            Assert.Equal(("Standard six", true, null), (await ScalarAsync<string>($"SELECT [Title1] FROM [core].[Reports] WHERE [Id] = {id}"), await ScalarAsync<bool>($"SELECT [IsActive] FROM [core].[Reports] WHERE [Id] = {id}"), await ScalarAsync<int?>($"SELECT [OwnerId] FROM [core].[Reports] WHERE [Id] = {id}")));
 
             // --- The permissions extra says so per ability ---
             await using (AsyncServiceScope scope = await fixture.ScopeAsync(adminSubject))
@@ -439,7 +439,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
             {
                 Report report = new()
                 {
-                    Title = "Sales",
+                    Title1 = "Sales",
                     Title2 = "مبيعات",
                     Root = "core.User",
                     Kind = ReportKind.List,
@@ -576,7 +576,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
             await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
             Report report = new()
             {
-                Title = title,
+                Title1 = title,
                 Root = "core.User",
                 Kind = ReportKind.List,
                 DefinitionJson = Definition,
@@ -598,7 +598,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
             Report report = new()
             {
                 Id = id,
-                Title = title,
+                Title1 = title,
                 Root = "core.User",
                 Kind = ReportKind.List,
                 DefinitionJson = Definition,
@@ -617,7 +617,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
             return ScalarAsync<int>(
                 $$"""
                 DECLARE @id int = NEXT VALUE FOR [core].[sq_Reports];
-                INSERT INTO [core].[Reports] ([Id], [Title], [Root], [Kind], [DefinitionJson], [QueryexVersion], [OwnerId], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                INSERT INTO [core].[Reports] ([Id], [Title1], [Root], [Kind], [DefinitionJson], [QueryexVersion], [OwnerId], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                 VALUES (@id, N'{{title}}', 'core.User', 'List', N'{{Definition}}', {{version}}, NULL, 1, SYSDATETIMEOFFSET(), {{system}}, SYSDATETIMEOFFSET(), {{system}});
                 SELECT @id;
                 """);
@@ -648,7 +648,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
             await fixture.ExecuteAsync(
                 ConnectDatabase.TenantA,
                 $"""
-                INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name1], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                 VALUES {users};
                 INSERT INTO [core].[UserStamps] ([UserId]) VALUES {stamps};
                 """);

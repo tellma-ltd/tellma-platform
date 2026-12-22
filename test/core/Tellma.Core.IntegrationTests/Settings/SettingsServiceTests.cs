@@ -66,12 +66,12 @@ namespace Tellma.Core.IntegrationTests.Settings
             await StaleTypedRowAsync();
 
             ConcurrencyException conflict = await Assert.ThrowsAsync<ConcurrencyException>(
-                () => InvokeAsync<SettingsSaveResult>(admin, "save", Typed(["Name"]) with { Name = "Acme", ExpectedModifiedAt = details.General!.ModifiedAt }));
+                () => InvokeAsync<SettingsSaveResult>(admin, "save", Typed(["Name1"]) with { Name1 = "Acme", ExpectedModifiedAt = details.General!.ModifiedAt }));
 
             ConcurrencyConflict row = Assert.Single(conflict.Conflicts);
             Assert.Equal((Abstractions.Settings.Settings.SingleRowId, false), (row.Id, row.IsMissing));
             Assert.NotNull(row.ModifiedAt);
-            Assert.Equal("Tenant 1", await fixture.Connect.ScalarAsync<string>(ConnectDatabase.TenantA, "SELECT [Name] FROM [core].[Settings];"));
+            Assert.Equal("Tenant 1", await fixture.Connect.ScalarAsync<string>(ConnectDatabase.TenantA, "SELECT [Name1] FROM [core].[Settings];"));
         }
 
         [Fact]
@@ -100,17 +100,17 @@ namespace Tellma.Core.IntegrationTests.Settings
 
             // --- Another save of the row, uncommitted until this save's persist waits on the row's lock ---
             IReadOnlyList<Task> work = await fixture.Connect.HoldWhileAsync(
-                string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Settings] SET [Name] = N'Raced', [ModifiedAt] = DATEADD(SECOND, 5, [ModifiedAt]), [ModifiedById] = {saraId};"),
+                string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Settings] SET [Name1] = N'Raced', [ModifiedAt] = DATEADD(SECOND, 5, [ModifiedAt]), [ModifiedById] = {saraId};"),
                 waiters: 1,
                 resourceType: "KEY",
-                () => [InvokeAsync<SettingsSaveResult>(admin, "save", Typed(["Name"]) with { Name = "Acme", ExpectedModifiedAt = details.General!.ModifiedAt })]);
+                () => [InvokeAsync<SettingsSaveResult>(admin, "save", Typed(["Name1"]) with { Name1 = "Acme", ExpectedModifiedAt = details.General!.ModifiedAt })]);
 
             ConcurrencyException conflict = await Assert.ThrowsAsync<ConcurrencyException>(() => work[0]);
 
             ConcurrencyConflict row = Assert.Single(conflict.Conflicts);
             Assert.Equal((Abstractions.Settings.Settings.SingleRowId, false, saraId, "Sara"), (row.Id, row.IsMissing, row.ModifiedById, row.ModifiedByName));
             Assert.NotNull(row.ModifiedAt);
-            Assert.Equal("Raced", await fixture.Connect.ScalarAsync<string>(ConnectDatabase.TenantA, "SELECT [Name] FROM [core].[Settings];"));
+            Assert.Equal("Raced", await fixture.Connect.ScalarAsync<string>(ConnectDatabase.TenantA, "SELECT [Name1] FROM [core].[Settings];"));
         }
 
         [Fact]
@@ -236,15 +236,15 @@ namespace Tellma.Core.IntegrationTests.Settings
             await StaleTypedRowAsync();
             await fixture.Connect.ExecuteAsync(ConnectDatabase.TenantA, "UPDATE [core].[SettingEntries] SET [ModifiedAt] = DATEADD(SECOND, 5, [ModifiedAt]);");
 
-            TenantSettingsPatch patch = Typed(["Name", Entry(SettingsSuiteKeys.Width.Name)]) with
+            TenantSettingsPatch patch = Typed(["Name1", Entry(SettingsSuiteKeys.Width.Name)]) with
             {
-                Name = "Acme",
+                Name1 = "Acme",
                 Entries = new Dictionary<string, JsonElement?> { [SettingsSuiteKeys.Width.Name] = Json("9") },
                 Concurrency = ConcurrencyMode.Override,
             };
             SettingsSaveResult saved = await InvokeAsync<SettingsSaveResult>(admin, "save", patch);
 
-            Assert.Equal("Acme", saved.Details.General!.Name);
+            Assert.Equal("Acme", saved.Details.General!.Name1);
             Assert.Equal("9", await StoredAsync(SettingsSuiteKeys.Width.Name));
         }
 
@@ -304,7 +304,7 @@ namespace Tellma.Core.IntegrationTests.Settings
             string admin = await AdminAsync();
             TenantSettingsDetails details = await InvokeAsync<TenantSettingsDetails>(admin, "details");
 
-            _ = await InvokeAsync<SettingsSaveResult>(admin, "save", Typed(["Name"]) with { Name = "Acme", ExpectedModifiedAt = details.General!.ModifiedAt });
+            _ = await InvokeAsync<SettingsSaveResult>(admin, "save", Typed(["Name1"]) with { Name1 = "Acme", ExpectedModifiedAt = details.General!.ModifiedAt });
 
             (int tenantId, TenantDisplayNames names) = Assert.Single(fixture.Catalog.Renames);
             Assert.Equal(ConnectDatabase.TenantA, tenantId);
@@ -328,10 +328,10 @@ namespace Tellma.Core.IntegrationTests.Settings
             TenantSettingsDetails details = await InvokeAsync<TenantSettingsDetails>(admin, "details");
             fixture.Catalog.Fails = true;
 
-            SettingsSaveResult saved = await InvokeAsync<SettingsSaveResult>(admin, "save", Typed(["Name"]) with { Name = "Acme", ExpectedModifiedAt = details.General!.ModifiedAt });
+            SettingsSaveResult saved = await InvokeAsync<SettingsSaveResult>(admin, "save", Typed(["Name1"]) with { Name1 = "Acme", ExpectedModifiedAt = details.General!.ModifiedAt });
 
-            Assert.Equal("Acme", saved.Details.General!.Name);
-            Assert.Equal("Acme", await fixture.Connect.ScalarAsync<string>(ConnectDatabase.TenantA, "SELECT [Name] FROM [core].[Settings];"));
+            Assert.Equal("Acme", saved.Details.General!.Name1);
+            Assert.Equal("Acme", await fixture.Connect.ScalarAsync<string>(ConnectDatabase.TenantA, "SELECT [Name1] FROM [core].[Settings];"));
             Assert.Contains(fixture.Logs.GetSnapshot(), static record => record.Id.Name == "SettingsNamesMirrorFailed");
         }
 
@@ -368,7 +368,7 @@ namespace Tellma.Core.IntegrationTests.Settings
 
             _ = await Assert.ThrowsAsync<ForbiddenException>(() => InvokeAsync<TenantSettingsDetails>(member, "details"));
             _ = await Assert.ThrowsAsync<ForbiddenException>(() => InvokeAsync<SettingsSaveResult>(member, "save", Entries((SettingsSuiteKeys.Width.Name, "8", null))));
-            _ = await Assert.ThrowsAsync<ForbiddenException>(() => InvokeAsync<SettingsSaveResult>(member, "save", Typed(["Name"]) with { Name = "Acme", Concurrency = ConcurrencyMode.Override }));
+            _ = await Assert.ThrowsAsync<ForbiddenException>(() => InvokeAsync<SettingsSaveResult>(member, "save", Typed(["Name1"]) with { Name1 = "Acme", Concurrency = ConcurrencyMode.Override }));
 
             // --- A mask that names nothing, or nothing declared, is refused before any batch ---
             _ = await Assert.ThrowsAsync<ForbiddenException>(() => InvokeAsync<SettingsSaveResult>(member, "save", Typed([])));
@@ -411,9 +411,9 @@ namespace Tellma.Core.IntegrationTests.Settings
             _ = await Assert.ThrowsAsync<ForbiddenException>(
                 () => InvokeAsync<SettingsSaveResult>(admin, "save", Entries((SettingsSuiteKeys.Width.Name, "8", null))));
             _ = await Assert.ThrowsAsync<ForbiddenException>(
-                () => InvokeAsync<SettingsSaveResult>(admin, "save", Typed(["Name"]) with { Name = "Revoked", Concurrency = ConcurrencyMode.Override }));
+                () => InvokeAsync<SettingsSaveResult>(admin, "save", Typed(["Name1"]) with { Name1 = "Revoked", Concurrency = ConcurrencyMode.Override }));
             Assert.Null(await StoredAsync(SettingsSuiteKeys.Width.Name));
-            Assert.Equal("Tenant 1", await fixture.Connect.ScalarAsync<string>(ConnectDatabase.TenantA, "SELECT [Name] FROM [core].[Settings];"));
+            Assert.Equal("Tenant 1", await fixture.Connect.ScalarAsync<string>(ConnectDatabase.TenantA, "SELECT [Name1] FROM [core].[Settings];"));
         }
 
         [Fact]

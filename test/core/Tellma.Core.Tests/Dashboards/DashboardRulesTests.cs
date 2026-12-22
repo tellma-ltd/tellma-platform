@@ -118,7 +118,7 @@ namespace Tellma.Core.Tests.Dashboards
         [Fact]
         public void A_parameters_document_over_its_size_is_refused_as_a_whole()
         {
-            string json = $$"""[ { "key": "Note", "type": "String", "label": "{{new string('a', DashboardRules.MaxParametersBytes)}}" } ]""";
+            string json = $$"""[ { "key": "Note", "type": "String", "label1": "{{new string('a', DashboardRules.MaxParametersBytes)}}" } ]""";
 
             Assert.Equal([("[0].ParametersJson", DashboardValidationCodes.ParametersInvalid)], Codes(Check(Row(parameters: json))));
         }
@@ -205,12 +205,12 @@ namespace Tellma.Core.Tests.Dashboards
                   { "key": "N3", "type": "Numeric", "display": "percent", "format": { "decimals": 0, "grouping": false } },
                   { "key": "N4", "type": "Numeric", "display": "monthName", "format": { "calendar": "uq" } },
                   { "key": "N5", "type": "Numeric", "display": "weekdayName" },
-                  { "key": "N6", "type": "Numeric", "display": "enum", "format": { "choices": [ { "value": 1, "label": "One" } ] } },
+                  { "key": "N6", "type": "Numeric", "display": "enum", "format": { "choices": [ { "value": 1, "label1": "One" } ] } },
                   { "key": "N7", "type": "Numeric", "entity": "fixture.Widget" },
                   { "key": "S1", "type": "String", "display": "text" },
-                  { "key": "S2", "type": "String", "display": "enum", "format": { "choices": [ { "value": "open", "label": "Open" } ] } },
+                  { "key": "S2", "type": "String", "display": "enum", "format": { "choices": [ { "value": "open", "label1": "Open" } ] } },
                   { "key": "B1", "type": "Bool", "display": "bool" },
-                  { "key": "B2", "type": "Bool", "display": "enum", "format": { "choices": [ { "value": true, "label": "Yes" } ] } },
+                  { "key": "B2", "type": "Bool", "display": "enum", "format": { "choices": [ { "value": true, "label1": "Yes" } ] } },
                   { "key": "D1", "type": "Date", "display": "date", "format": { "dateStyle": "long", "calendar": "et" } },
                   { "key": "T1", "type": "DateTime" },
                   { "key": "T2", "type": "DateTimeOffset" },
@@ -226,11 +226,11 @@ namespace Tellma.Core.Tests.Dashboards
         {
             string json = /*lang=json,strict*/ """
                 [
-                  { "key": "AsOf", "type": "date", "required": true, "label": "As of", "display": "date" },
+                  { "key": "AsOf", "type": "date", "required": true, "label1": "As of", "display": "date" },
                   { "key": "Who", "type": "Numeric", "entity": "fixture.Widget" },
                   { "key": "Share", "type": "Numeric", "display": "percent", "format": { "decimals": 1 } },
                   { "key": "Kind", "type": "String", "display": "enum", "format": { "enum": "fixture.WidgetKind" } },
-                  { "key": "State", "type": "String", "display": "enum", "format": { "choices": [ { "value": "open", "label": "Open" } ] } }
+                  { "key": "State", "type": "String", "display": "enum", "format": { "choices": [ { "value": "open", "label1": "Open" } ] } }
                 ]
                 """;
 
@@ -729,7 +729,7 @@ namespace Tellma.Core.Tests.Dashboards
         {
             DashboardWidget fed = Widget(ReportType, id: 3, reportId: OverdueId, settings: Bound("AsOf", /*lang=json,strict*/ """{ "parameter": "Period" }"""));
             DashboardWidget list = Widget(ListType, id: 4, x: 4);
-            Dashboard row = new() { Title = "Board", ParametersJson = /*lang=json,strict*/ """[ { "key": "Period", "type": "Date" } ]""" };
+            Dashboard row = new() { Title1 = "Board", ParametersJson = /*lang=json,strict*/ """[ { "key": "Period", "type": "Date" } ]""" };
 
             // --- The parameter made optional: the stored tile's required parameter is fed nothing, though the saver reads the report only through the dashboard ---
             ValidationError error = Assert.Single(Check(row, readable: new HashSet<int>(), stored: [fed, list]));
@@ -757,7 +757,7 @@ namespace Tellma.Core.Tests.Dashboards
             Dictionary<int, Report> reports = new()
             {
                 // AsOf is required with no default; Since is required with a default; Who is a widget.
-                [OverdueId] = Stored(/*lang=json,strict*/ """[ { "key": "AsOf", "type": "Date", "required": true, "label": "As of" }, { "key": "Since", "type": "Date", "required": true, "default": "today()" }, { "key": "Who", "type": "Numeric", "entity": "fixture.Widget" } ]"""),
+                [OverdueId] = Stored(/*lang=json,strict*/ """[ { "key": "AsOf", "type": "Date", "required": true, "label1": "As of" }, { "key": "Since", "type": "Date", "required": true, "default": "today()" }, { "key": "Who", "type": "Numeric", "entity": "fixture.Widget" } ]"""),
                 [DefaultedId] = Stored(/*lang=json,strict*/ """[ { "key": "AsOf", "type": "Date", "required": true, "default": "today()" } ]"""),
             };
             DashboardFacts facts = new(
@@ -793,7 +793,7 @@ namespace Tellma.Core.Tests.Dashboards
         /// <returns>The row.</returns>
         private static Dashboard Row(params DashboardWidget[] widgets)
         {
-            return new Dashboard { Title = "Board", Widgets = widgets };
+            return new Dashboard { Title1 = "Board", Widgets = widgets };
         }
 
         /// <summary>A dashboard row with a refresh and parameters.</summary>
@@ -803,7 +803,7 @@ namespace Tellma.Core.Tests.Dashboards
         /// <returns>The row.</returns>
         private static Dashboard Row(DashboardWidget? widget = null, int? refreshMinutes = null, string? parameters = null)
         {
-            return new Dashboard { Title = "Board", RefreshMinutes = refreshMinutes, ParametersJson = parameters, Widgets = widget is null ? [] : [widget] };
+            return new Dashboard { Title1 = "Board", RefreshMinutes = refreshMinutes, ParametersJson = parameters, Widgets = widget is null ? [] : [widget] };
         }
 
         /// <summary>A widget.</summary>
@@ -857,7 +857,7 @@ namespace Tellma.Core.Tests.Dashboards
         {
             return new Report
             {
-                Title = "Overdue",
+                Title1 = "Overdue",
                 Root = "fixture.Widget",
                 Kind = ReportKind.List,
                 DefinitionJson = $$"""{ "formatVersion": 1, "parameters": {{parameters}}, "list": { "columns": [ { "path": "Name" } ] } }""",

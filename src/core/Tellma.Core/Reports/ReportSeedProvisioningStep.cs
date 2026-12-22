@@ -152,10 +152,10 @@ namespace Tellma.Core.Reports
             {
                 Id = id,
                 Code = definition.Code,
-                Title = title[0]!,
+                Title1 = title[0]!,
                 Title2 = title[1],
                 Title3 = title[2],
-                Description = description[0],
+                Description1 = description[0],
                 Description2 = description[1],
                 Description3 = description[2],
                 Root = definition.Root,

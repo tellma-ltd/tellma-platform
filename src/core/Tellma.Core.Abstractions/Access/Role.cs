@@ -44,7 +44,7 @@ namespace Tellma.Core.Abstractions.Access
         [Multilingual]
         [Unique]
         [Searchable]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the tenant's secondary language, unique when present.</summary>
         [Unique]

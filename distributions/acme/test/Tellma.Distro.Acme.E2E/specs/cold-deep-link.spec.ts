@@ -48,7 +48,7 @@ async function customerByCode(page: Page, client: string, code: string): Promise
         method: 'POST',
         headers: { 'Tellma-Client': client, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          select: 'Id,Name,Name2',
+          select: 'Id,Name1,Name2',
           filters: [`Code = '${code}'`],
           take: 1,
           includeInactive: true,

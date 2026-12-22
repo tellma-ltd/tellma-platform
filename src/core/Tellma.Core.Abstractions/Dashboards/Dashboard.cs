@@ -34,7 +34,7 @@ namespace Tellma.Core.Abstractions.Dashboards
     [Temporal]
     [ApiResource(Segment = "dashboards", Description = "Stored dashboards")]
     [Stack(Operations = StackOperations.Query | StackOperations.Details | StackOperations.Save | StackOperations.Delete)]
-    [DisplayNameSource(nameof(Title))]
+    [DisplayNameSource("Title")]
     public class Dashboard : TopLevelEntity, IActivatable, IShareable
     {
         /// <summary>The most widgets a dashboard holds.</summary>
@@ -50,7 +50,7 @@ namespace Tellma.Core.Abstractions.Dashboards
         [Multilingual]
         [Searchable]
         [Defaulted]
-        public string Title { get; set; } = null!;
+        public string Title1 { get; set; } = null!;
 
         /// <summary>The title in the tenant's secondary language.</summary>
         public string? Title2 { get; set; }

@@ -56,7 +56,7 @@ export interface TmReportColumn {
   /** The digits after the point of a numeric column. */
   readonly scale?: number;
   /** The label in the first content language, as stored. */
-  readonly label?: string;
+  readonly label1?: string;
   /** The label in the second content language, as stored. */
   readonly label2?: string;
   /** The label in the third content language, as stored. */

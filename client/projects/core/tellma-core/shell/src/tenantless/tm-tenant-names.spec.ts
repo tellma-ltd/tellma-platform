@@ -12,7 +12,7 @@ import { tmTenantNames } from './tm-tenant-names';
 
 /** A tenant with three content languages and a name in each. */
 const TRILINGUAL: TmMembership = tmTestMembership(1, {
-  name: 'Acme',
+  name1: 'Acme',
   name2: 'أكمي',
   name3: 'Acmé',
   languages: ['en', 'ar-SA', 'fr'],
@@ -37,12 +37,12 @@ describe('tmTenantNames', () => {
 
   it('shows the first name without a match, and when the matching name is empty', () => {
     expect(tmTenantNames(TRILINGUAL, 'am').name.text).toBe('Acme');
-    const blank = tmTestMembership(2, { name: 'Beta', name2: '  ', languages: ['en', 'ar'] });
+    const blank = tmTestMembership(2, { name1: 'Beta', name2: '  ', languages: ['en', 'ar'] });
     expect(tmTenantNames(blank, 'ar')).toEqual({ name: { text: 'Beta', lang: 'en' }, others: [] });
   });
 
   it('leaves the language unmarked for a name the tenant lists no language for', () => {
-    expect(tmTenantNames(tmTestMembership(3, { name: 'Gamma', languages: [] }), 'en')).toEqual({
+    expect(tmTenantNames(tmTestMembership(3, { name1: 'Gamma', languages: [] }), 'en')).toEqual({
       name: { text: 'Gamma', lang: null },
       others: [],
     });

@@ -77,7 +77,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
             ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => RenameAsync(viewerSubject, id, "By viewer"));
             Assert.Equal((AccessActions.Save, ForbiddenReason.OutsideFilter), (refused.Action, refused.Reason));
             await RenameAsync(editorSubject, id, "By editor");
-            Assert.Equal("By editor", await ScalarAsync<string>($"SELECT [Title] FROM [core].[Dashboards] WHERE [Id] = {id}"));
+            Assert.Equal("By editor", await ScalarAsync<string>($"SELECT [Title1] FROM [core].[Dashboards] WHERE [Id] = {id}"));
 
             await using (AsyncServiceScope scope = await fixture.ScopeAsync(editorSubject))
             {
@@ -255,7 +255,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
         private async Task<int> CreateAsync(string subject)
         {
             await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
-            EntitiesResult<Dashboard> saved = await Dashboards(scope).SaveAsync([new Dashboard { Title = "Sales", Widgets = [] }], new SaveOptions { ReturnEntities = false }, Token);
+            EntitiesResult<Dashboard> saved = await Dashboards(scope).SaveAsync([new Dashboard { Title1 = "Sales", Widgets = [] }], new SaveOptions { ReturnEntities = false }, Token);
             return checked((int)Assert.Single(saved.Ids));
         }
 
@@ -268,7 +268,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
         {
             DateTimeOffset stamp = await fixture.ScalarAsync<DateTimeOffset>(ConnectDatabase.TenantA, $"SELECT [ModifiedAt] FROM [core].[Dashboards] WHERE [Id] = {id}");
             await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
-            _ = await Dashboards(scope).SaveAsync([new Dashboard { Id = id, Title = title, ModifiedAt = stamp }], new SaveOptions { ReturnEntities = false }, Token);
+            _ = await Dashboards(scope).SaveAsync([new Dashboard { Id = id, Title1 = title, ModifiedAt = stamp }], new SaveOptions { ReturnEntities = false }, Token);
         }
 
         /// <summary>Gives a caller a role that publishes dashboards, and any other actions named, over every dashboard.</summary>

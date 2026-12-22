@@ -110,7 +110,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             ImportOutcome outcome = await ImportAsync(subject, Widgets, new ImportRequest { FileId = await StageAsync(userId, workbook), Mode = ImportMode.Upsert, RowKey = "Code" });
 
             Assert.Equal((1, 1), (outcome.Inserted, outcome.Updated));
-            Assert.Equal("Upserted", await fixture.Connect.ScalarAsync<string>(TenantA, $"SELECT [Name] FROM [fixture].[Widgets] WHERE [Id] = {fifth};"));
+            Assert.Equal("Upserted", await fixture.Connect.ScalarAsync<string>(TenantA, $"SELECT [Name1] FROM [fixture].[Widgets] WHERE [Id] = {fifth};"));
             Assert.Equal(1, await CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] = 'U-1';"));
         }
 
@@ -210,7 +210,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             ImportError error = Assert.Single(refused.Errors);
             Assert.Equal((ExcelErrorCodes.ImportWriteOnceChanged, plan.Sheets[0].Sheet, 2, Letter(plan, 0, "Subject")), (error.Code, error.Sheet, error.Row, error.Column));
             Assert.Empty(refused.CommittedRowRanges);
-            Assert.Equal($"Widget {sixth}", await fixture.Connect.ScalarAsync<string>(TenantA, $"SELECT [Name] FROM [fixture].[Widgets] WHERE [Id] = {sixth};"));
+            Assert.Equal($"Widget {sixth}", await fixture.Connect.ScalarAsync<string>(TenantA, $"SELECT [Name1] FROM [fixture].[Widgets] WHERE [Id] = {sixth};"));
         }
 
         [Fact]
@@ -223,7 +223,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             byte[] workbook = WorkbookEdits.WithRows(
                 exported,
                 plan,
-                (plan.Sheets[0].Sheet, [Row(("Id", sixth), ("Code", ExcelImportDatabase.CodeOf(sixth)), ("Kind", nameof(WidgetKind.Plain)), ("Name", null), ("Subject", $"s{sixth}"))]));
+                (plan.Sheets[0].Sheet, [Row(("Id", sixth), ("Code", ExcelImportDatabase.CodeOf(sixth)), ("Kind", nameof(WidgetKind.Plain)), ("Name1", null), ("Subject", $"s{sixth}"))]));
 
             int fileId = await StageAsync(userId, workbook);
 
@@ -231,9 +231,9 @@ namespace Tellma.Core.IntegrationTests.Excel
             ImportException refused = await Assert.ThrowsAsync<ImportException>(() => ImportAsync(subject, Widgets, new ImportRequest { FileId = fileId, Mode = ImportMode.Update }));
 
             ImportError error = Assert.Single(refused.Errors);
-            Assert.Equal((ValidationCodes.Required, plan.Sheets[0].Sheet, 2, Letter(plan, 0, "Name")), (error.Code, error.Sheet, error.Row, error.Column));
+            Assert.Equal((ValidationCodes.Required, plan.Sheets[0].Sheet, 2, Letter(plan, 0, "Name1")), (error.Code, error.Sheet, error.Row, error.Column));
             Assert.Empty(refused.CommittedRowRanges);
-            Assert.Equal($"Widget {sixth}", await fixture.Connect.ScalarAsync<string>(TenantA, $"SELECT [Name] FROM [fixture].[Widgets] WHERE [Id] = {sixth};"));
+            Assert.Equal($"Widget {sixth}", await fixture.Connect.ScalarAsync<string>(TenantA, $"SELECT [Name1] FROM [fixture].[Widgets] WHERE [Id] = {sixth};"));
         }
 
         [Fact]
@@ -538,7 +538,7 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <returns>The row.</returns>
         private static Dictionary<string, object?> RoleRow(string code, object isPublic)
         {
-            return Row(("Code", code), ("Name", $"Role {code}"), ("IsPublic", isPublic));
+            return Row(("Code", code), ("Name1", $"Role {code}"), ("IsPublic", isPublic));
         }
 
         /// <summary>Sets the first tenant's secondary language and moves the settings tag, so every instance reads it.</summary>
@@ -560,7 +560,7 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <returns>The row.</returns>
         private static Dictionary<string, object?> Widget(long? id, string code, string subject, string? name = null)
         {
-            return Row(("Id", id), ("Code", code), ("Kind", nameof(WidgetKind.Plain)), ("Name", name ?? code), ("Subject", subject));
+            return Row(("Id", id), ("Code", code), ("Kind", nameof(WidgetKind.Plain)), ("Name1", name ?? code), ("Subject", subject));
         }
 
         /// <summary>A row by path.</summary>

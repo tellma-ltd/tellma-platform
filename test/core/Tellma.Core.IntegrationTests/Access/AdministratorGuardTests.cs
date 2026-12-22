@@ -96,7 +96,7 @@ namespace Tellma.Core.IntegrationTests.Access
             await using (AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(clerk))
             {
                 User user = await scope.LoadUserAsync(ann);
-                user.Name = "Renamed";
+                user.Name1 = "Renamed";
                 user.RoleMemberships = [.. user.RoleMemberships!.Where(static membership => membership.RoleId != WriteSideRig.Administrators)];
 
                 ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => scope.SaveUsersAsync(user));
@@ -104,7 +104,7 @@ namespace Tellma.Core.IntegrationTests.Access
             }
 
             // --- Neither change, nor either tag the save would have moved ---
-            Assert.Equal("Ann", await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, string.Create(CultureInfo.InvariantCulture, $"SELECT [Name] FROM [core].[Users] WHERE [Id] = {ann};")));
+            Assert.Equal("Ann", await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, string.Create(CultureInfo.InvariantCulture, $"SELECT [Name1] FROM [core].[Users] WHERE [Id] = {ann};")));
             Assert.Equal(1, await fixture.AdministratorsAsync());
             Assert.Equal((permissions, preferences), await fixture.UserTagsAsync(ann));
             Assert.Equal([AccessTelemetryNames.GuardLastAdministrator], Tags(_guards));

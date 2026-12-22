@@ -58,7 +58,7 @@ namespace Tellma.Core.Abstractions.Settings
         /// <summary>The tenant's display name in its primary language, <c>nvarchar(255)</c>.</summary>
         [MaxLength(255)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The tenant's display name in its secondary language.</summary>
         public string? Name2 { get; set; }

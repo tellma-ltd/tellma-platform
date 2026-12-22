@@ -91,7 +91,7 @@ namespace Tellma.Core.Mcp.Hosting
                 3 => tenant.Name3,
                 _ => null,
             };
-            return string.IsNullOrWhiteSpace(localized) ? tenant.Name : localized;
+            return string.IsNullOrWhiteSpace(localized) ? tenant.Name1 : localized;
         }
     }
 }

@@ -16,6 +16,6 @@ namespace Tellma.Core.Tenancy
         ///     The id of the last catalog migration in <c>Tellma.Core.Migrator</c>. A test keeps it equal
         ///     to that assembly's last migration, so a new migration must move it.
         /// </summary>
-        public const string Latest = "20261109071357_Initial";
+        public const string Latest = "20261222074506_Initial";
     }
 }

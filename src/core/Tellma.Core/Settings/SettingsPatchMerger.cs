@@ -38,6 +38,9 @@ namespace Tellma.Core.Settings
         /// <summary>The longest a name may be, as its <c>nvarchar(255)</c> column allows.</summary>
         public const int MaxNameLength = 255;
 
+        /// <summary>The group the company's names belong to, which a refusal of any of them names.</summary>
+        private const string NameGroup = "Name";
+
         /// <summary>The path of the entries' values.</summary>
         private static readonly ValidationPath EntriesPath = ValidationPath.Root.Property(nameof(TenantSettingsPatch.Entries));
 
@@ -249,9 +252,9 @@ namespace Tellma.Core.Settings
             }
 
             return new TenantDisplayNames(
-                merged.Name,
-                codes.Count > 1 ? merged.Name2 ?? merged.Name : null,
-                codes.Count > 2 ? merged.Name3 ?? merged.Name : null,
+                merged.Name1,
+                codes.Count > 1 ? merged.Name2 ?? merged.Name1 : null,
+                codes.Count > 2 ? merged.Name3 ?? merged.Name1 : null,
                 codes);
         }
 
@@ -337,7 +340,7 @@ namespace Tellma.Core.Settings
             }
 
             // --- Each listed member, normalized and checked on its own; a refused one keeps its stored value ---
-            string name = Listed(nameof(TenantSettingsPatch.Name)) ? RequiredName(nameof(TenantSettingsPatch.Name), patch.Name, errors) ?? stored.Name : stored.Name;
+            string name = Listed(nameof(TenantSettingsPatch.Name1)) ? RequiredName(nameof(TenantSettingsPatch.Name1), patch.Name1, errors) ?? stored.Name1 : stored.Name1;
             string? name2 = Listed(nameof(TenantSettingsPatch.Name2)) ? OptionalName(nameof(TenantSettingsPatch.Name2), patch.Name2, stored.Name2, errors) : stored.Name2;
             string? name3 = Listed(nameof(TenantSettingsPatch.Name3)) ? OptionalName(nameof(TenantSettingsPatch.Name3), patch.Name3, stored.Name3, errors) : stored.Name3;
             string primary = Listed(nameof(TenantSettingsPatch.PrimaryLanguage))
@@ -409,7 +412,7 @@ namespace Tellma.Core.Settings
             {
                 Id = stored.Id,
                 TenantId = stored.TenantId,
-                Name = name,
+                Name1 = name,
                 Name2 = count > 1 ? name2 : null,
                 Name3 = count > 2 ? name3 : null,
                 PrimaryLanguage = primary,
@@ -437,7 +440,7 @@ namespace Tellma.Core.Settings
             string? name = Trimmed(value);
             if (name is null)
             {
-                errors.Add(Error(ValidationPath.Root.Property(member), ValidationCodes.Required, ("property", member)));
+                errors.Add(Error(ValidationPath.Root.Property(member), ValidationCodes.Required, ("property", NameGroup)));
                 return null;
             }
 
@@ -468,7 +471,7 @@ namespace Tellma.Core.Settings
                 return name;
             }
 
-            errors.Add(Error(ValidationPath.Root.Property(member), ValidationCodes.MaxLength, ("property", member), ("maxLength", MaxNameLength)));
+            errors.Add(Error(ValidationPath.Root.Property(member), ValidationCodes.MaxLength, ("property", NameGroup), ("maxLength", MaxNameLength)));
             return null;
         }
 

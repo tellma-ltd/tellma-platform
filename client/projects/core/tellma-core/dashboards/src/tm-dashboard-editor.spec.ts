@@ -66,10 +66,10 @@ function widget(id: number, reportId: number, x: number, y: number, settingsJson
     type: 'core.report',
     reportId,
     reportKey: null,
-    title: null,
+    title1: null,
     title2: null,
     title3: null,
-    description: null,
+    description1: null,
     description2: null,
     description3: null,
     x,
@@ -95,7 +95,7 @@ function read(): TmJsonObject {
       {
         id: 3,
         code: null,
-        title: 'Sales overview',
+        title1: 'Sales overview',
         refreshMinutes: null,
         parametersJson: JSON.stringify([CUSTOMER]),
         ownerId: 1,
@@ -104,7 +104,7 @@ function read(): TmJsonObject {
         widgets: [widget(41, 9, 0, 0), widget(42, 10, 6, 0)],
       },
     ],
-    related: { 'core.User': [{ id: 1, name: 'Ahmad' }] },
+    related: { 'core.User': [{ id: 1, name1: 'Ahmad' }] },
     extras: {
       view: {
         widgets: [
@@ -126,7 +126,7 @@ function read(): TmJsonObject {
  */
 function ran(call: TmFakeApiCall): unknown {
   const id = (call.body as { readonly id: number }).id;
-  return { ...(tmReportResultFixture('Summary', { id, root: 'acme.Customer', columns: [{ path: 'Name', label: 'Name' }], rows: [['Acme']] }) as object), executedAt: '2026-12-10T08:00:00Z' };
+  return { ...(tmReportResultFixture('Summary', { id, root: 'acme.Customer', columns: [{ path: 'Name', label1: 'Name' }], rows: [['Acme']] }) as object), executedAt: '2026-12-10T08:00:00Z' };
 }
 
 /**
@@ -242,7 +242,7 @@ describe('the dashboard editor', () => {
       rows: {
         columns: [
           { name: 'Id', type: 'Numeric', nullable: false, path: ['Id'], groupingKey: false },
-          { name: 'Title', type: 'String', nullable: false, path: ['Title'], groupingKey: false },
+          { name: 'Title1', type: 'String', nullable: false, path: ['Title1'], groupingKey: false },
         ],
         rows: [[12, 'Open orders']],
       },
@@ -572,7 +572,7 @@ describe('the dashboard editor', () => {
       },
     }));
     rig.api.respond('reports/get', () => ({
-      entities: [{ id: 12, title: 'Open orders', kind: 'List', root: 'acme.Customer', isActive: true, definitionJson: JSON.stringify({ parameters: [] }) }],
+      entities: [{ id: 12, title1: 'Open orders', kind: 'List', root: 'acme.Customer', isActive: true, definitionJson: JSON.stringify({ parameters: [] }) }],
     }));
     await edit();
 
@@ -608,7 +608,7 @@ describe('the dashboard editor', () => {
     await tmSettle();
 
     // A tenant's schema has only the title slots its languages use.
-    expect(calls('reports/query').map((call) => call.body)).toEqual([{ select: 'Id,Title', orderBy: 'Title', take: 50 }]);
+    expect(calls('reports/query').map((call) => call.body)).toEqual([{ select: 'Id,Title1', orderBy: 'Title1', take: 50 }]);
     // No grid has rendered on a new dashboard, and the Other list still reads its types' titles.
     const gallery = await documentLoader().getHarness(TmDashboardGalleryHarness);
     await gallery.showKind('Other');
@@ -622,7 +622,7 @@ describe('the dashboard editor', () => {
     await start(undefined, 2, 'ar');
     rig.api.respond('reports/query', () => ({
       rows: {
-        columns: ['Id', 'Title', 'Title2'].map((name) => ({ name, type: name === 'Id' ? 'Numeric' : 'String', nullable: name === 'Title2', path: [name], groupingKey: false })),
+        columns: ['Id', 'Title1', 'Title2'].map((name) => ({ name, type: name === 'Id' ? 'Numeric' : 'String', nullable: name === 'Title2', path: [name], groupingKey: false })),
         rows: [
           [12, 'Open orders', 'الطلبات المفتوحة'],
           [13, 'Closed orders', null],
@@ -634,7 +634,7 @@ describe('the dashboard editor', () => {
     await tmSettle();
     await invoke('dashboard.add-widget');
     await tmSettleUntil(() => document.querySelector('[data-group="saved"] .tm-dashboard-gallery__title') !== null, 'the saved reports show');
-    expect(calls('reports/query').map((call) => call.body)).toEqual([{ select: 'Id,Title,Title2', orderBy: 'Title', take: 50 }]);
+    expect(calls('reports/query').map((call) => call.body)).toEqual([{ select: 'Id,Title1,Title2', orderBy: 'Title1', take: 50 }]);
     expect(await (await documentLoader().getHarness(TmDashboardGalleryHarness)).getEntries('saved')).toEqual(['الطلبات المفتوحة', 'Closed orders']);
   });
 
@@ -931,10 +931,10 @@ describe('the dashboard editor', () => {
     const summaryHarness = await refuse(
       { path: 'entities[0].widgets[0].type', code: 'Dashboard.WidgetTypeUnknown', message: 'Unknown widget type.' },
       { path: 'entities[0].widgets[0].reportKey', code: 'Dashboard.ReportKeyInvalid', message: 'Unknown report.' },
-      { path: 'entities[0].widgets[0].title', code: 'MaxLength', message: 'Too long.' },
+      { path: 'entities[0].widgets[0].title1', code: 'MaxLength', message: 'Too long.' },
       { path: 'entities[0].widgets[0].refreshMinutes', code: 'Dashboard.RefreshOutOfRange', message: 'Out of range.' },
       { path: 'entities[0].widgets[1].settingsJson', code: 'Dashboard.SettingsInvalid', message: 'Invalid settings.' },
-      { path: 'entities[0].title', code: 'Required', message: 'Required.' },
+      { path: 'entities[0].title1', code: 'Required', message: 'Required.' },
       { path: 'entities[0].parametersJson', code: 'Dashboard.ParametersInvalid', message: 'Invalid parameters.' },
     );
     expect(await summaryHarness.getItemTexts()).toHaveLength(7);
@@ -958,10 +958,10 @@ describe('the dashboard editor', () => {
     };
     await go(0, '[data-grip="w41"]');
     await go(1, '[data-grip="w41"]');
-    await go(2, 'tm-widget-dialog [data-field="title"]');
+    await go(2, 'tm-widget-dialog [data-field="title1"]');
     await go(3, 'tm-widget-dialog [data-field="refreshMinutes"]');
     await go(4, 'tm-widget-dialog .tm-widget-dialog__error');
-    await go(5, 'tm-dashboard-settings [data-field="title"]');
+    await go(5, 'tm-dashboard-settings [data-field="title1"]');
     await go(6, 'tm-dashboard-settings [data-field="parametersJson"]');
   });
 
@@ -1046,7 +1046,7 @@ describe('the dashboard editor', () => {
     const credit = await (await canvas()).getTile({ key: 'w42' });
     await credit.pressKey('ArrowDown', { shift: true });
     await tmSettle();
-    await refuse({ path: 'entities[0].widgets[0].title', code: 'MaxLength', message: 'Too long.' });
+    await refuse({ path: 'entities[0].widgets[0].title1', code: 'MaxLength', message: 'Too long.' });
     const sales = await (await canvas()).getTile({ key: 'w41' });
     expect(await sales.getProblem()).toBe('Too long.');
 

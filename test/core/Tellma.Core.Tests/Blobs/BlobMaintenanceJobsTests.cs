@@ -55,7 +55,7 @@ namespace Tellma.Core.Tests.Blobs
             foreach ((int id, string key, string cron) in new[] { (4, "core.blob-sweep", "*/15 * * * *"), (5, "core.blob-reconcile", "0 2 * * 6") })
             {
                 IDictionary<string, object?> row = Assert.Single(schedules, row => Equals(row["Id"], id));
-                Assert.Equal((key, key, key, cron), (row["HandlerKey"], row["Code"], row["Name"], row["CronExpression"]));
+                Assert.Equal((key, key, key, cron), (row["HandlerKey"], row["Code"], row["Name1"], row["CronExpression"]));
                 Assert.Equal((MissedPolicy.Coalesce, OverlapPolicy.Skip, WellKnownIds.SystemUserId, true), (row["MissedPolicy"], row["OverlapPolicy"], row["RunAsUserId"], row["IsActive"]));
                 _ = Assert.Single(model.Table("ScheduleStates").GetSeedData(), state => Equals(state["ScheduleId"], id));
             }

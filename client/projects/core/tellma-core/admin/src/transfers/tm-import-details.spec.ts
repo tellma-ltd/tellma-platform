@@ -35,8 +35,8 @@ const SARA = 7;
 
 /** The users the reads' related rows carry. */
 const USERS: readonly TmJsonObject[] = [
-  { id: ME, name: 'Ahmad Akra', name2: null, name3: null },
-  { id: SARA, name: 'Sara Haddad', name2: null, name3: null },
+  { id: ME, name1: 'Ahmad Akra', name2: null, name3: null },
+  { id: SARA, name1: 'Sara Haddad', name2: null, name3: null },
 ];
 
 /** Renders a layout in a details record's injector, as the page's frame does. */

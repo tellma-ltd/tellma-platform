@@ -89,14 +89,14 @@ function grant(resource: string, action: string): TmAccessSummary['securables'][
 }
 
 /** A customer row as the wire carries it. */
-const CASH: TmJsonObject = { id: 7, code: '1101', name: 'Cash', name2: 'النقد' };
+const CASH: TmJsonObject = { id: 7, code: '1101', name1: 'Cash', name2: 'النقد' };
 
 /** A query's row set of customers, the display name's columns only, under one language. */
 function customerRows(...rows: readonly (readonly [number, string, string])[]): TmQueryRowSet {
   return {
     columns: [
       { name: 'Id', type: 'Numeric', nullable: false, path: ['Id'], groupingKey: false },
-      { name: 'Name', type: 'String', nullable: true, path: ['Name'], groupingKey: false },
+      { name: 'Name1', type: 'String', nullable: true, path: ['Name1'], groupingKey: false },
       { name: 'Code', type: 'String', nullable: true, path: ['Code'], groupingKey: false },
     ],
     rows: rows.map(([id, name, code]) => [id, name, code]),
@@ -176,14 +176,14 @@ describe('display names', () => {
     describe('select', () => {
       it('reads the key, the admitted twins and the prefix', async () => {
         const two = await start({ languages: 2 });
-        expect(two.names.select('acme.Customer')).toEqual(['Id', 'Name', 'Name2', 'Code']);
-        expect(two.names.select('acme.Customer', 'Customer')).toEqual(['Customer.Id', 'Customer.Name', 'Customer.Name2', 'Customer.Code']);
+        expect(two.names.select('acme.Customer')).toEqual(['Id', 'Name1', 'Name2', 'Code']);
+        expect(two.names.select('acme.Customer', 'Customer')).toEqual(['Customer.Id', 'Customer.Name1', 'Customer.Name2', 'Customer.Code']);
         expect(two.names.select('test.Center', 'Parent')).toEqual(['Parent.Id', 'Parent.Code']);
         expect(two.names.select('core.Job')).toEqual(['Id']);
         TestBed.resetTestingModule();
 
         const three = await start({ languages: 3 });
-        expect(three.names.select('acme.Customer')).toEqual(['Id', 'Name', 'Name2', 'Name3', 'Code']);
+        expect(three.names.select('acme.Customer')).toEqual(['Id', 'Name1', 'Name2', 'Name3', 'Code']);
       });
 
       it('needs the Entities chunk in development', async () => {
@@ -252,12 +252,12 @@ describe('display names', () => {
 
       it('holds at most 5,000 rows per entity, the least recently used going first', async () => {
         const { names } = await start();
-        const rows = Array.from({ length: 5000 }, (_, index) => ({ id: index + 1, code: `C${index + 1}`, name: null }));
+        const rows = Array.from({ length: 5000 }, (_, index) => ({ id: index + 1, code: `C${index + 1}`, name1: null }));
         names.remember('acme.Customer', rows);
 
         // Reading the first row makes the second the least recently used.
         expect(names.label('acme.Customer', 1)()).toBe('C1');
-        names.remember('acme.Customer', [{ id: 5001, code: 'C5001', name: null }]);
+        names.remember('acme.Customer', [{ id: 5001, code: 'C5001', name1: null }]);
         expect(names.label('acme.Customer', 1)()).toBe('C1');
         expect(names.label('acme.Customer', 2)()).toBeNull();
         expect(names.label('acme.Customer', 5001)()).toBe('C5001');
@@ -294,7 +294,7 @@ describe('display names', () => {
         const { names, api, telemetry } = await start();
         // A query answers with a page of rows.
         api.respond('customers/query', { rows: customerRows([7, 'Cash', '1101'], [8, 'Bank', '1102']) });
-        names.remember('acme.Customer', [{ id: 6, code: 'Known', name: null }]);
+        names.remember('acme.Customer', [{ id: 6, code: 'Known', name1: null }]);
 
         names.resolve('acme.Customer', [7, 8, 6]);
         names.resolve('acme.Customer', ['9' as TmDecimal, 7]);
@@ -304,7 +304,7 @@ describe('display names', () => {
 
         const queries = api.calls().filter((call) => call.route === 'customers/query');
         expect(queries).toHaveLength(1);
-        expect(queries[0]?.body).toEqual({ select: 'Id,Name,Code', filters: ['Id in (7, 8, 9)'], take: 3, includeInactive: true });
+        expect(queries[0]?.body).toEqual({ select: 'Id,Name1,Code', filters: ['Id in (7, 8, 9)'], take: 3, includeInactive: true });
         const options = queries[0]?.options as { readonly background?: boolean; readonly tenantId?: number; readonly signal?: AbortSignal };
         expect([options.background, options.tenantId]).toEqual([true, 17]);
         // The signal the tenant's background reads abort with when the tab leaves it.

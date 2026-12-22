@@ -73,7 +73,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
 
             // --- A center's display row on the wire: its id and display-name columns, named camelCase like every wire name ---
             JsonNode office = cube["rowMembers"]!.AsArray().Single(member => member!["kind"]!.GetValue<string>() == "Member" && member["key"]!.GetValue<int>() == centers["PV-HQ"])!;
-            Assert.Equal(string.Create(CultureInfo.InvariantCulture, $$"""{"id":{{centers["PV-HQ"]}},"name":"Head office"}"""), office["display"]!.ToJsonString());
+            Assert.Equal(string.Create(CultureInfo.InvariantCulture, $$"""{"id":{{centers["PV-HQ"]}},"name1":"Head office"}"""), office["display"]!.ToJsonString());
             Assert.Equal(
                 [
                     "Total: 52000.0000 7 | 11000.0000 2 | 11000.0000 2 | 23000.0000 2 | 7000.0000 1",

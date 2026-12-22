@@ -124,7 +124,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Child exporter", ReadPlainWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "list": { "columns": [ { "path": "Notes", "label": "Notes" }, { "path": "Widget.Code", "label": "Widget" } ], "orderBy": [ { "term": 0 } ] } }
+                { "formatVersion": 1, "list": { "columns": [ { "path": "Notes", "label1": "Notes" }, { "path": "Widget.Code", "label1": "Widget" } ], "orderBy": [ { "term": 0 } ] } }
                 """;
 
             await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);

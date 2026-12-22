@@ -39,10 +39,10 @@ describe('search request', () => {
     expect(request.route).toBe('customers/query');
     expect(request.tree).toBeNull();
     expect(request.body).toEqual({
-      select: 'Id,Code,Name,Name2,CustomerType,Currency.Id,Currency.Code,CreditLimit,IsActive,ImageId,Image.Variants',
+      select: 'Id,Code,Name1,Name2,CustomerType,Currency.Id,Currency.Code,CreditLimit,IsActive,ImageId,Image.Variants',
       search: 'al',
       filters: ['CreditLimit > 100000', 'CreatedById = me()', "CustomerType in ('Retail')"],
-      orderBy: 'coalesce(Name2, Name)',
+      orderBy: 'coalesce(Name2, Name1)',
       skip: 0,
       take: 50,
       includeCount: true,
@@ -134,7 +134,7 @@ describe('search request', () => {
       const declared = tmSearchTestSetting('acme.Customer', TM_TEST_CUSTOMERS);
       expect(requestAt(declared, '/17/customers?order=Currency:desc').body['orderBy']).toBe('Currency.Code desc');
       expect(requestAt(declared, '/17/customers').body['orderBy']).toBe('Code');
-      expect(requestAt(tmSearchTestSetting('acme.Customer', { orderBy: 'Name:desc' }), '/17/customers').body['orderBy']).toBe('Name desc');
+      expect(requestAt(tmSearchTestSetting('acme.Customer', { orderBy: 'Name:desc' }), '/17/customers').body['orderBy']).toBe('Name1 desc');
       expect(requestAt(tmSearchTestSetting('acme.Customer'), '/17/customers').body['orderBy']).toBe('Id desc');
     });
 

@@ -44,7 +44,7 @@ export async function acmeSearchInvoices(
   // Normalized, the query's digits are ASCII whatever the keyboard typed them in.
   const normalized = tmSearchNormalize(query);
   const slot = untracked(injector.get(TmLocalization).contentSlot);
-  const names = slot === 1 ? ['Customer.Name'] : ['Customer.Name', `Customer.Name${slot}`];
+  const names = slot === 1 ? ['Customer.Name1'] : ['Customer.Name1', `Customer.Name${slot}`];
 
   // --- The filter: the serial number, or either name holding the text as typed, a quoted literal ---
   const text = `'${query.trim().replaceAll("'", "''")}'`;

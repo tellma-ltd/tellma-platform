@@ -68,7 +68,7 @@ function me(patch: { preferencesTag?: string; permissions?: string; validUntil?:
       id: 42,
       kind: 'Individual',
       state: 'Joined',
-      name: 'Farah',
+      name1: 'Farah',
       preferredLanguage: 'ar',
       preferredCalendar: 'uq',
       modifiedAt: '2026-11-01T00:00:00.0000000+00:00',

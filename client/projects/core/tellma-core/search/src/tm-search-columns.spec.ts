@@ -81,7 +81,7 @@ function customers(count: number): readonly TmCustomerRow[] {
     return {
       Id: id,
       Code: `C-${id}`,
-      Name: `Customer ${id}`,
+      Name1: `Customer ${id}`,
       Name2: `عميل ${id}`,
       'Currency.Id': 'SAR',
       'Currency.Code': 'SAR',

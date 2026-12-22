@@ -63,7 +63,7 @@ namespace Tellma.Core.Mcp.Tests.Describe
         {
             string text = Describe(CoreResources.Role, shape);
 
-            Assert.Contains("\n| Name |", text, StringComparison.Ordinal);
+            Assert.Contains("\n| Name1 |", text, StringComparison.Ordinal);
             Assert.Equal(secondary, text.Contains("\n| Name2 |", StringComparison.Ordinal));
             Assert.Equal(tertiary, text.Contains("\n| Name3 |", StringComparison.Ordinal));
         }

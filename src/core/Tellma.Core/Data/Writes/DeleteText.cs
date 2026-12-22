@@ -106,7 +106,7 @@ namespace Tellma.Core.Data.Writes
             Statement($"INSERT INTO {conflicts} ([Id]) SELECT t.[Id] FROM {table} AS t JOIN {stamps} AS s ON s.[Id] = t.[Id] WHERE t.[ModifiedAt] <> s.[ModifiedAt]");
             Line($"IF EXISTS (SELECT 1 FROM {conflicts})");
             Line("BEGIN");
-            Line("    SELECT c.[Id], 'C' AS [Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name], u.[Name2], u.[Name3]");
+            Line("    SELECT c.[Id], 'C' AS [Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name1], u.[Name2], u.[Name3]");
             Line($"    FROM {conflicts} AS c JOIN {table} AS t ON t.[Id] = c.[Id] LEFT JOIN [core].[Users] AS u ON u.[Id] = t.[ModifiedById];");
             Line($"    DECLARE {message} nvarchar(2048) = N'{{\"count\":' + CAST((SELECT COUNT(*) FROM {conflicts}) AS nvarchar(10))");
             Line(string.Create(

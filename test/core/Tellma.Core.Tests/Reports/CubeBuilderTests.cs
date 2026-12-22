@@ -49,10 +49,10 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal(
                 [
                     "0 ^- d0 Total 0.0 -",
-                    "1 ^0 d1 Member 0.1 10 {\"id\":10,\"name\":\"Head office\"}",
-                    "2 ^1 d2 Phantom 0.2 10 {\"id\":10,\"name\":\"Head office\"}",
-                    "3 ^1 d2 Member 0.2 12 {\"id\":12,\"name\":\"Jeddah\"}",
-                    "4 ^1 d2 Member 0.2 11 {\"id\":11,\"name\":\"Riyadh\"}",
+                    "1 ^0 d1 Member 0.1 10 {\"id\":10,\"name1\":\"Head office\"}",
+                    "2 ^1 d2 Phantom 0.2 10 {\"id\":10,\"name1\":\"Head office\"}",
+                    "3 ^1 d2 Member 0.2 12 {\"id\":12,\"name1\":\"Jeddah\"}",
+                    "4 ^1 d2 Member 0.2 11 {\"id\":11,\"name1\":\"Riyadh\"}",
                 ],
                 Members(cube.RowMembers));
             Assert.Equal(["0 ^- d0 Total 0.0 -"], Members(cube.ColumnMembers));
@@ -106,8 +106,8 @@ namespace Tellma.Core.Tests.Reports
                 [
                     "0 ^- d0 Total 0.0 -",
                     "1 ^0 d1 Member 0.1 99 {\"id\":99}",
-                    "2 ^0 d1 Member 0.1 10 {\"id\":10,\"name\":\"Head office\"}",
-                    "3 ^2 d2 Member 0.2 11 {\"id\":11,\"name\":\"Riyadh\"}",
+                    "2 ^0 d1 Member 0.1 10 {\"id\":10,\"name1\":\"Head office\"}",
+                    "3 ^2 d2 Member 0.2 11 {\"id\":11,\"name1\":\"Riyadh\"}",
                     "4 ^0 d1 None 0.1 -",
                 ],
                 Members(cube.RowMembers));
@@ -243,18 +243,18 @@ namespace Tellma.Core.Tests.Reports
         {
             Harness harness = new(fixture, keys: 2, "count()");
             QueryRowSet leaf = harness.Leaf(
-                [Key("Customer"), Key("Name", QueryexType.QxString)],
+                [Key("Customer"), Key("Name1", QueryexType.QxString)],
                 Row(7, "Item 10", 1L),
                 Row(5, "Same", 1L),
                 Row(8, "item 2", 1L),
                 Row(3, "Same", 1L),
                 Row(9, "Item 1", 1L));
-            CubeDimension customers = new(ReportTermKind.Navigation, [0], new CubeDisplay("fixture.Customer", ["Id", "Name"], [0, 1]), Tree: null, Descending: false, []);
+            CubeDimension customers = new(ReportTermKind.Navigation, [0], new CubeDisplay("fixture.Customer", ["Id", "Name1"], [0, 1]), Tree: null, Descending: false, []);
 
             ReportCube cube = harness.Build(new CubeLayout([customers], [], RowTotals: false, ColumnTotals: false), leaf, []);
 
             Assert.Equal("9,8,7,3,5", string.Join(',', cube.RowMembers.Select(static member => member.Key?.GetRawText())));
-            Assert.Equal(/*lang=json,strict*/ """{"id":8,"name":"item 2"}""", cube.RowMembers[1].Display!.Value.GetRawText());
+            Assert.Equal(/*lang=json,strict*/ """{"id":8,"name1":"item 2"}""", cube.RowMembers[1].Display!.Value.GetRawText());
         }
 
         [Fact]
@@ -267,7 +267,7 @@ namespace Tellma.Core.Tests.Reports
                 Row("Jeddah", "z", 1L),
                 Row("Riyadh", "x", 1L),
                 Row(null, "w", 1L));
-            CubeDimension names = new(ReportTermKind.Text, [0, 1], new CubeDisplay(null, ["Name", "Name2"], [0, 1]), Tree: null, Descending: false, []);
+            CubeDimension names = new(ReportTermKind.Text, [0, 1], new CubeDisplay(null, ["Name1", "Name2"], [0, 1]), Tree: null, Descending: false, []);
 
             ReportCube first = harness.Build(new CubeLayout([names], [], RowTotals: false, ColumnTotals: false), leaf, []);
             ReportCube second = harness.Build(new CubeLayout([names], [], RowTotals: false, ColumnTotals: false), leaf, [], slot: 2);
@@ -276,7 +276,7 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal("Jeddah,Riyadh,Riyadh,w", string.Join(',', first.RowMembers.Select(static member => member.Key!.Value.GetString())));
             Assert.Equal(/*lang=json,strict*/ """{"name2":"w"}""", first.RowMembers[3].Display!.Value.GetRawText());
             Assert.Equal("w,Riyadh,Riyadh,Jeddah", string.Join(',', second.RowMembers.Select(static member => member.Key!.Value.GetString())));
-            Assert.Equal(/*lang=json,strict*/ """{"name":"Riyadh","name2":"x"}""", second.RowMembers[1].Display!.Value.GetRawText());
+            Assert.Equal(/*lang=json,strict*/ """{"name1":"Riyadh","name2":"x"}""", second.RowMembers[1].Display!.Value.GetRawText());
         }
 
         [Fact]
@@ -507,7 +507,7 @@ namespace Tellma.Core.Tests.Reports
             return new CubeDimension(
                 ReportTermKind.Navigation,
                 [ordinal],
-                new CubeDisplay("fixture.Center", ["Id", "Name"], [0, 2]),
+                new CubeDisplay("fixture.Center", ["Id", "Name1"], [0, 2]),
                 new CubeTree(statement, 0, 1),
                 Descending: false,
                 []);
@@ -537,13 +537,13 @@ namespace Tellma.Core.Tests.Reports
             using DataTable table = new();
             _ = table.Columns.Add("Id", typeof(int));
             _ = table.Columns.Add("ParentId", typeof(int));
-            _ = table.Columns.Add("Name", typeof(string));
+            _ = table.Columns.Add("Name1", typeof(string));
             foreach ((int id, int? parent, string name) in reversed ? Enumerable.Reverse(centers) : centers)
             {
                 _ = table.Rows.Add(id, parent is int known ? known : DBNull.Value, name);
             }
 
-            return Read(table, [Key("Id"), Key("ParentId"), Key("Name", QueryexType.QxString)]);
+            return Read(table, [Key("Id"), Key("ParentId"), Key("Name1", QueryexType.QxString)]);
         }
 
         /// <summary>Reads a table into a row set, as the batch's reader does.</summary>

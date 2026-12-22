@@ -266,9 +266,9 @@ namespace Tellma.Core.Reports
                 {
                     2 => row.Title2,
                     3 => row.Title3,
-                    _ => row.Title,
+                    _ => row.Title1,
                 };
-                return string.IsNullOrWhiteSpace(slotted) ? row.Title : slotted;
+                return string.IsNullOrWhiteSpace(slotted) ? row.Title1 : slotted;
             }
 
             /// <summary>

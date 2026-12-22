@@ -51,8 +51,8 @@ const LIST_DOCUMENT: TmReportDocument = { formatVersion: 1, list: { columns: [{ 
 /** A summary's document, with a ratio measure the calculation errors name. */
 const SUMMARY_DOCUMENT: TmReportDocument = {
   formatVersion: 1,
-  parameters: [{ key: 'From', type: 'Date', label: 'From date', required: true }],
-  summary: { columns: [{ path: 'Name' }, { expr: 'sum(Amount) / sum(Qty)', label: 'Unit price' }], totals: true },
+  parameters: [{ key: 'From', type: 'Date', label1: 'From date', required: true }],
+  summary: { columns: [{ path: 'Name' }, { expr: 'sum(Amount) / sum(Qty)', label1: 'Unit price' }], totals: true },
 };
 
 /** A named inline summary. */
@@ -62,7 +62,7 @@ const SALES = tmInlineReport('acme.sales', { root: 'acme.Customer', kind: 'Summa
 const LIST = tmReportResultFixture('List', {
   id: 42,
   root: 'acme.Customer',
-  columns: [{ path: 'Name', label: 'Name' }],
+  columns: [{ path: 'Name', label1: 'Name' }],
   rows: [['Acme'], ['Zeta']],
 });
 
@@ -70,7 +70,7 @@ const LIST = tmReportResultFixture('List', {
 const LIST_2 = tmReportResultFixture('List', {
   id: 42,
   root: 'acme.Customer',
-  columns: [{ path: 'Name', label: 'Name' }],
+  columns: [{ path: 'Name', label1: 'Name' }],
   rows: [['Beta']],
   executedAt: '2026-11-26T07:00:00Z',
 });
@@ -455,7 +455,7 @@ describe('TmReportHost', () => {
     });
 
     it("calls a coded report's route with its arguments in camelCase, and shows its one page whole with the count and no pager", async () => {
-      const coded = tmReportResultFixture('List', { columns: [{ path: 'Name', label: 'Name' }], rows: [['Acme'], ['Zeta']], count: 2 });
+      const coded = tmReportResultFixture('List', { columns: [{ path: 'Name', label1: 'Name' }], rows: [['Acme'], ['Zeta']], count: 2 });
       const { calls, harness: harnessOf } = await mount(
         (page, rig) => {
           rig.api.respond('acme-reports/credit-exposure', coded);
@@ -496,8 +496,8 @@ describe('TmReportHost', () => {
     it("runs a stored report whose kind is unknown with a summary's page and the count, so its totals show, then pages a list by its own size once an argument changes", async () => {
       const summary = tmReportResultFixture('Summary', {
         columns: [
-          { path: 'Region', label: 'Region' },
-          { role: 'Measure', type: 'Numeric', scale: 0, label: 'Amount' },
+          { path: 'Region', label1: 'Region' },
+          { role: 'Measure', type: 'Numeric', scale: 0, label1: 'Amount' },
         ],
         rows: [
           ['East', '200'],
@@ -526,7 +526,7 @@ describe('TmReportHost', () => {
 
     it("counts a list's first run of an unknown kind, shows its range and pages by the size it showed", async () => {
       const first = tmReportResultFixture('List', {
-        columns: [{ path: 'Name', label: 'Name' }],
+        columns: [{ path: 'Name', label1: 'Name' }],
         rows: Array.from({ length: 1000 }, (_, index): TmJson[] => [`Row ${index}`]),
         count: 1214,
       });
@@ -549,7 +549,7 @@ describe('TmReportHost', () => {
     });
 
     it('refreshes a first run of an unknown kind at the page it shows, its size held until an argument changes', async () => {
-      const first = tmReportResultFixture('List', { columns: [{ path: 'Name', label: 'Name' }], rows: [['A'], ['B']], count: 1214 });
+      const first = tmReportResultFixture('List', { columns: [{ path: 'Name', label1: 'Name' }], rows: [['A'], ['B']], count: 1214 });
       const { calls, page, harness: harnessOf } = await mount((page, rig) => {
         rig.api.respond('reports/run', first);
         page.document.set(undefined);
@@ -572,7 +572,7 @@ describe('TmReportHost', () => {
       const { calls, page } = await mount((page, rig) => {
         rig.api.respond('reports/run', LIST);
         page.mode.set('card');
-        page.declarations.set([{ key: 'CustomerId', type: 'Numeric', label: 'Customer', required: true }]);
+        page.declarations.set([{ key: 'CustomerId', type: 'Numeric', label1: 'Customer', required: true }]);
         page.parameters.set({ customerId: 7 });
       });
       expect(page.host().status()).toBe('ready');
@@ -587,7 +587,7 @@ describe('TmReportHost', () => {
       const shown = tmReportResultFixture('List', {
         id: 42,
         root: 'acme.Customer',
-        columns: [{ path: 'Name', label: 'Name' }],
+        columns: [{ path: 'Name', label1: 'Name' }],
         rows: [['Acme']],
         arguments: [
           { key: 'From', value: '2026-01-01', source: 'Supplied' },
@@ -895,7 +895,7 @@ describe('TmReportHost', () => {
     it('waits for a required parameter with neither a value nor a default, naming it, and sends no run', async () => {
       const { calls, page, harness: harnessOf } = await mount((page, rig) => {
         rig.api.respond('reports/run', LIST);
-        page.declarations.set([{ key: 'From', type: 'Date', label: 'From date', required: true }, { key: 'To', type: 'Date', required: true, default: 'today()' }]);
+        page.declarations.set([{ key: 'From', type: 'Date', label1: 'From date', required: true }, { key: 'To', type: 'Date', required: true, default: 'today()' }]);
       });
       const harness = await harnessOf();
       expect(calls()).toEqual([]);
@@ -916,7 +916,7 @@ describe('TmReportHost', () => {
     it('waits on a 422 Report.ArgumentRequired, naming the parameter', async () => {
       const { harness: harnessOf } = await mount((page, rig) => {
         rig.api.respond('reports/run', () => Promise.reject(invalid({ code: 'Report.ArgumentRequired', path: 'arguments.From' })));
-        page.declarations.set([{ key: 'From', type: 'Date', label: 'From date' }]);
+        page.declarations.set([{ key: 'From', type: 'Date', label1: 'From date' }]);
       });
       const harness = await harnessOf();
       expect(await harness.getState()).toBe('waiting');
@@ -931,7 +931,7 @@ describe('TmReportHost', () => {
           call++ === 0 ? Promise.reject(invalid({ code: 'Report.ArgumentInvalid', path: 'arguments.From' })) : answer.promise,
         );
         page.mode.set('widget');
-        page.declarations.set([{ key: 'From', type: 'Date', label: 'From date' }]);
+        page.declarations.set([{ key: 'From', type: 'Date', label1: 'From date' }]);
         page.parameters.set({ From: 'soon' });
       });
       expect(await (await harnessOf()).getState()).toBe('waiting');
@@ -1071,7 +1071,7 @@ describe('TmReportHost', () => {
           (page, rig) => {
             rig.api.respond('reports/run', LIST);
             page.mode.set(mode);
-            page.declarations.set([{ key: 'From', type: 'Date', label: 'From date' }]);
+            page.declarations.set([{ key: 'From', type: 'Date', label1: 'From date' }]);
           },
           [],
           { rig: { deferBlocks: DeferBlockBehavior.Manual } },
@@ -1116,7 +1116,7 @@ describe('TmReportHost', () => {
       const { page, harness: harnessOf } = await mount((page, rig) => {
         rig.api.respond('reports/run', LIST);
         page.showParameters.set(false);
-        page.declarations.set([{ key: 'From', type: 'Date', label: 'From date', required: true }]);
+        page.declarations.set([{ key: 'From', type: 'Date', label1: 'From date', required: true }]);
       });
       const harness = await harnessOf();
       const action = (): string | null => document.querySelector('tm-report-host tm-empty-state[data-state] button')?.textContent.trim() ?? null;
@@ -1176,7 +1176,7 @@ describe('TmReportHost', () => {
     it("labels a pivot's measure by its pointer into the document's measures", async () => {
       const pivot: TmReportDocument = {
         formatVersion: 1,
-        pivot: { rows: [{ path: 'Name' }], columns: [], measures: [{ expr: 'sum(Amount)', label: 'Sales' }, { expr: 'sum(Amount) / sum(Qty)', label: 'Margin' }] },
+        pivot: { rows: [{ path: 'Name' }], columns: [], measures: [{ expr: 'sum(Amount)', label1: 'Sales' }, { expr: 'sum(Amount) / sum(Qty)', label1: 'Margin' }] },
       };
       const harness = await failing({ reason: 'divide-by-zero', pointer: '/pivot/measures/1', row: ['Riyadh'], column: [] }, { id: 42 }, pivot);
       expect(await harness.getStateMessage()).toBe('Margin divides by zero at Riyadh × Total. Guard it with if(…).');
@@ -1184,7 +1184,7 @@ describe('TmReportHost', () => {
 
     it("labels a measure from the held result's columns when no document is at hand", async () => {
       const held = tmReportResultFixture('Summary', {
-        columns: [{ path: 'Name', label: 'Name' }, { role: 'Measure', type: 'Numeric', label: 'Unit price' }],
+        columns: [{ path: 'Name', label1: 'Name' }, { role: 'Measure', type: 'Numeric', label1: 'Unit price' }],
         rows: [['Acme', '3']],
       });
       const { page, harness: harnessOf } = await mount((page, rig) => {
@@ -1208,7 +1208,7 @@ describe('TmReportHost', () => {
   describe('footer', () => {
     it("reads the row range, the time and a summary's omitted totals in a page, and pages without history", async () => {
       const big = tmReportResultFixture('Summary', {
-        columns: [{ path: 'Name', label: 'Name' }],
+        columns: [{ path: 'Name', label1: 'Name' }],
         rows: Array.from({ length: 3 }, (_, index): TmJson[] => [`Row ${index}`]),
         count: 2500,
         totalsOmitted: true,
@@ -1234,7 +1234,7 @@ describe('TmReportHost', () => {
     });
 
     it("writes '{count}+' for a capped count, only the time in a card, and nothing in a widget", async () => {
-      const capped = tmReportResultFixture('List', { columns: [{ path: 'Name', label: 'Name' }], rows: [['A']], count: 10000, countCapped: true });
+      const capped = tmReportResultFixture('List', { columns: [{ path: 'Name', label1: 'Name' }], rows: [['A']], count: 10000, countCapped: true });
       const { harness: harnessOf, page } = await mount((_, rig) => rig.api.respond('reports/run', capped));
       const harness = await harnessOf();
       expect((await harness.getFooter())?.rows).toBe('1–1 of 10,000+ rows');
@@ -1268,7 +1268,7 @@ describe('TmReportHost', () => {
         expect(failed.skeleton).toBe(false);
 
         answers[1]!.resolve(tmReportResultFixture('Summary', {
-          columns: [{ path: 'Name', label: 'Name' }],
+          columns: [{ path: 'Name', label1: 'Name' }],
           rows: [['A']],
           count: 2500,
           totalsOmitted: true,
@@ -1293,7 +1293,7 @@ describe('TmReportHost', () => {
       const next = pending();
       const { fixture, page, peek, calls, harness: harnessOf } = await mount((page, rig) => {
         let call = 0;
-        rig.api.respond('reports/run', () => (call++ === 0 ? Promise.resolve(tmReportResultFixture('List', { columns: [{ path: 'Name', label: 'Name' }], rows: [['A']], count: 500 })) : next.promise));
+        rig.api.respond('reports/run', () => (call++ === 0 ? Promise.resolve(tmReportResultFixture('List', { columns: [{ path: 'Name', label1: 'Name' }], rows: [['A']], count: 500 })) : next.promise));
       });
       // A click, not the pager's harness, which would wait for the run in flight.
       (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.tm-pager__next')!.click();

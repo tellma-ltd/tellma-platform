@@ -73,7 +73,7 @@ namespace Tellma.Core.IntegrationTests.Access
         {
             (int vis, _) = await fixture.SeedCallerAsync("Vis to check");
             (int hid, _) = await fixture.SeedCallerAsync("Hid from check");
-            (_, string reader) = await RoleReaderAsync("Filtered checker", usersFilter: "Name = 'Vis to check'");
+            (_, string reader) = await RoleReaderAsync("Filtered checker", usersFilter: "Name1 = 'Vis to check'");
             (_, string stranger) = await fixture.SeedCallerAsync("Checker without roles");
 
             // --- No roles grant: 403, whoever is named ---
@@ -104,7 +104,7 @@ namespace Tellma.Core.IntegrationTests.Access
             int deleters = await fixture.SeedRoleAsync((CoreResources.OutgoingEmail, AccessActions.Delete, null));
             await fixture.SeedMembershipAsync(vis, deleters);
             await fixture.SeedMembershipAsync(hid, deleters);
-            (_, string subject) = await RoleReaderAsync("Holders reader", usersFilter: "Name = 'Vis holder'");
+            (_, string subject) = await RoleReaderAsync("Holders reader", usersFilter: "Name1 = 'Vis holder'");
             await WarmAsync(subject);
 
             await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);

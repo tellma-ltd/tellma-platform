@@ -93,7 +93,7 @@ namespace Tellma.Core.Access
             {
                 Kind = UserKind.Individual,
                 Email = email,
-                Name = request.Name.Trim(),
+                Name1 = request.Name.Trim(),
                 PreferredLanguage = request.PreferredLanguage,
                 RoleMemberships = [new RoleMembership { RoleId = WellKnownIds.AdministratorRoleId }],
             };

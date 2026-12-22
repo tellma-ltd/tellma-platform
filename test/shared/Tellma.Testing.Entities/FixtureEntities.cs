@@ -61,7 +61,7 @@ namespace Tellma.Testing.Entities
         /// <summary>The name in the first content language.</summary>
         [MaxLength(255)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the second content language.</summary>
         public string? Name2 { get; set; }

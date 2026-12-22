@@ -54,7 +54,7 @@ namespace Tellma.Core.Abstractions.Dashboards
         /// <summary>The title in the tenant's primary language, <c>nvarchar(255)</c>; null for the report's or the type's.</summary>
         [MaxLength(255)]
         [Multilingual]
-        public string? Title { get; set; }
+        public string? Title1 { get; set; }
 
         /// <summary>The title in the tenant's secondary language.</summary>
         public string? Title2 { get; set; }
@@ -65,7 +65,7 @@ namespace Tellma.Core.Abstractions.Dashboards
         /// <summary>The description in the tenant's primary language, <c>nvarchar(1024)</c>; null for none.</summary>
         [MaxLength(1024)]
         [Multilingual]
-        public string? Description { get; set; }
+        public string? Description1 { get; set; }
 
         /// <summary>The description in the tenant's secondary language.</summary>
         public string? Description2 { get; set; }

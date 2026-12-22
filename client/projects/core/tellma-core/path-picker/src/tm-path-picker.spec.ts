@@ -23,7 +23,7 @@ import Type from 'lucide/dist/esm/icons/type.mjs';
 import { TM_STRINGS_AR } from '@tellma/locale-ar/platform-strings';
 import { TM_QUERYEX_STRINGS_AR } from '@tellma/locale-ar/queryex-strings';
 
-import { tmEntityRig, tmNumberedSlots, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { TmPathPicker } from './tm-path-picker';
 import type { TmPathNode } from './tm-path-tree';
@@ -230,7 +230,7 @@ describe('TmPathPicker', () => {
       const { harness } = await picker(system({ languages: 3 }));
       const keys = await harness.getKeys();
       expect(keys).toEqual(expect.arrayContaining(['Code', 'Name', 'CreditLimit', 'DueDate', 'Currency', 'Image', 'Attachment', 'Extra', 'CreatedBy']));
-      for (const hidden of ['CurrencyId', 'ImageId', 'AttachmentId', 'CreatedById', 'Notes', 'Name2', 'Name3']) {
+      for (const hidden of ['CurrencyId', 'ImageId', 'AttachmentId', 'CreatedById', 'Notes', 'Name1', 'Name2', 'Name3']) {
         expect(keys).not.toContain(hidden);
       }
       expect(await harness.getKind('Name')).toBe('text');
@@ -243,7 +243,7 @@ describe('TmPathPicker', () => {
     });
 
     it('offers a group by its name when no property has that name, here and under a navigation', async () => {
-      const { harness } = await picker(system({ languages: 2, chunk: tmNumberedSlots(chunk()) }));
+      const { harness } = await picker(system({ languages: 2 }));
       expect(await harness.getKind('Name')).toBe('text');
       await (await harness.getNode('CreatedBy')).expand();
       const keys = await harness.getKeys();
@@ -316,7 +316,7 @@ describe('TmPathPicker', () => {
     it("branches a multilingual group into its twins, and keeps images and files as leaves", async () => {
       const { harness } = await picker(system({ languages: 3 }), (host) => host.mode.set('columns'));
       await (await harness.getNode('Name')).expand();
-      expect(await harness.getKeys()).toEqual(expect.arrayContaining(['Name', 'Name2', 'Name3']));
+      expect(await harness.getKeys()).toEqual(expect.arrayContaining(['Name', 'Name1', 'Name2', 'Name3']));
       expect(await (await harness.getNode('Image')).isExpandable()).toBe(false);
       expect(await (await harness.getNode('Attachment')).isExpandable()).toBe(false);
     });

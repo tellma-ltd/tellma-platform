@@ -420,7 +420,7 @@ export class ɵTmDashboardSettings {
 
   /** The dashboard's own fields: the title per slot, the code and the refresh interval. */
   protected readonly fields = computed(() =>
-    ['Title', 'Title2', 'Title3', 'Code', 'RefreshMinutes'].flatMap((name) => {
+    ['Title1', 'Title2', 'Title3', 'Code', 'RefreshMinutes'].flatMap((name) => {
       const property = this.#details.descriptor.property(name);
       return property === undefined
         ? []
@@ -436,7 +436,7 @@ export class ɵTmDashboardSettings {
   protected readonly slots = computed(() => {
     const slots = (
       [
-        [1, 'Title', 'label'],
+        [1, 'Title1', 'label1'],
         [2, 'Title2', 'label2'],
         [3, 'Title3', 'label3'],
       ] as const
@@ -546,7 +546,7 @@ export class ɵTmDashboardSettings {
    * @returns The label.
    */
   protected labelOf(parameter: TmDashboardParameter): string {
-    const own = [parameter.label, parameter.label2, parameter.label3][this.#l10n.contentSlot() - 1] ?? parameter.label;
+    const own = [parameter.label1, parameter.label2, parameter.label3][this.#l10n.contentSlot() - 1] ?? parameter.label1;
     return own?.trim() || parameter.key;
   }
 

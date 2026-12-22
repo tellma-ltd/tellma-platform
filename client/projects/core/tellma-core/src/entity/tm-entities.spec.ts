@@ -4,11 +4,10 @@
 // LICENSE file in the root directory of this source tree.
 
 import { TestBed } from '@angular/core/testing';
-import { tmTestEntities } from '@tellma/core-testing';
 
 import { tmFeature } from '../declarations/tm-feature';
 import { tmEntity } from './tm-entity-declaration';
-import { tmEntityDocs, tmEntityRig, tmNumberedSlots } from './tm-entity.testing.util';
+import { tmEntityDocs, tmEntityRig } from './tm-entity.testing.util';
 
 // The entity registry over the server's recorded model: descriptors gated by
 // the tenant's languages and labelled in the user's, named enums, and paths
@@ -20,9 +19,9 @@ describe('TmEntities', () => {
 
   describe('descriptors', () => {
     it.each([
-      [1, ['Name'], ['Id', 'Name', 'Code', 'ImageId']],
-      [2, ['Name', 'Name2'], ['Id', 'Name', 'Name2', 'Code', 'ImageId']],
-      [3, ['Name', 'Name2', 'Name3'], ['Id', 'Name', 'Name2', 'Name3', 'Code', 'ImageId']],
+      [1, ['Name1'], ['Id', 'Name1', 'Code', 'ImageId']],
+      [2, ['Name1', 'Name2'], ['Id', 'Name1', 'Name2', 'Code', 'ImageId']],
+      [3, ['Name1', 'Name2', 'Name3'], ['Id', 'Name1', 'Name2', 'Name3', 'Code', 'ImageId']],
     ] as const)('admit only the twins of the tenant’s %i languages', async (languages, twins, related) => {
       const { entities } = await tmEntityRig({ languages });
       const customer = entities.get('acme.Customer');
@@ -35,12 +34,12 @@ describe('TmEntities', () => {
 
     it('label a twin with its language’s symbol once the tenant has two languages', async () => {
       const one = await tmEntityRig({ languages: 1 });
-      expect(one.entities.get('acme.Customer').property('Name')?.label()).toBe('Name');
+      expect(one.entities.get('acme.Customer').property('Name1')?.label()).toBe('Name');
       TestBed.resetTestingModule();
 
       const three = await tmEntityRig({ languages: 3 });
       const customer = three.entities.get('acme.Customer');
-      expect(['Name', 'Name2', 'Name3'].map((name) => customer.property(name)?.label())).toEqual(['Name (En)', 'Name (ع)', 'Name (Fr)']);
+      expect(['Name1', 'Name2', 'Name3'].map((name) => customer.property(name)?.label())).toEqual(['Name (En)', 'Name (ع)', 'Name (Fr)']);
     });
 
     it('label members in the user’s language', async () => {
@@ -56,7 +55,7 @@ describe('TmEntities', () => {
     it('give each twin its language’s direction, following the tenant’s settings', async () => {
       const rig = await tmEntityRig({ languages: 2 });
       const customer = rig.entities.get('acme.Customer');
-      expect(customer.property('Name')?.contentDir).toBe('ltr');
+      expect(customer.property('Name1')?.contentDir).toBe('ltr');
       expect(customer.property('Name2')?.contentDir).toBe('rtl');
       expect(customer.property('Code')?.contentDir).toBeUndefined();
 
@@ -64,14 +63,14 @@ describe('TmEntities', () => {
       const docs = tmEntityDocs({ languages: 2 });
       const [english, arabic] = docs.settings.languages;
       await rig.move({ ...docs, settings: { ...docs.settings, languages: [arabic!, english!] } });
-      expect(customer.property('Name')?.contentDir).toBe('rtl');
-      expect(customer.property('Name')?.label()).toBe('Name (ع)');
+      expect(customer.property('Name1')?.contentDir).toBe('rtl');
+      expect(customer.property('Name1')?.label()).toBe('Name (ع)');
     });
 
     it.each([
-      [1, ['name'], ['Name']],
-      [2, ['name', 'name2'], ['Name (En)', 'Name (ع)']],
-      [3, ['name', 'name2', 'name3'], ['Name (En)', 'Name (ع)', 'Name (Fr)']],
+      [1, ['name1'], ['Name']],
+      [2, ['name1', 'name2'], ['Name (En)', 'Name (ع)']],
+      [3, ['name1', 'name2', 'name3'], ['Name (En)', 'Name (ع)', 'Name (Fr)']],
     ] as const)('admit and label an action’s twins as the properties’ under the tenant’s %i languages', async (languages, twins, labels) => {
       const { entities } = await tmEntityRig({ languages });
       const fields = entities.get('core.User').actions.find((action) => action.name === 'me/save')?.fields ?? [];
@@ -213,7 +212,7 @@ describe('TmEntities', () => {
   });
 
   describe('resolve', () => {
-    it('reads a scalar, a twin, a group anchor and a navigation', async () => {
+    it('reads a scalar, a twin, a group and a navigation', async () => {
       const { entities } = await tmEntityRig({ languages: 2 });
 
       const code = entities.resolve('acme.Customer', 'code');
@@ -226,7 +225,7 @@ describe('TmEntities', () => {
 
       const group = entities.resolve('acme.Customer', 'Name');
       expect(group?.end.kind).toBe('text');
-      expect(group?.end.kind === 'text' && group.end.slots.map((slot) => slot.name)).toEqual(['Name', 'Name2']);
+      expect(group?.end.kind === 'text' && group.end.slots.map((slot) => slot.name)).toEqual(['Name1', 'Name2']);
       expect(group?.label()).toBe('Name');
 
       const currency = entities.resolve('acme.Customer', 'Currency');
@@ -235,7 +234,7 @@ describe('TmEntities', () => {
     });
 
     it('reads a group by its name when no property has that name, and each slot by its own', async () => {
-      const { entities } = await tmEntityRig({ languages: 2, chunk: tmNumberedSlots(tmTestEntities().chunk) });
+      const { entities } = await tmEntityRig({ languages: 2 });
 
       for (const key of ['Name', 'name', 'CreatedBy.Name']) {
         const group = entities.resolve('acme.Customer', key)!;

@@ -101,7 +101,7 @@ async function render(row: TmJsonObject): Promise<ComponentFixture<TmTestExportH
         entity: row,
         related: {
           'core.Blob': [{ id: 51, kind: 'export-file', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', fileName: 'Customers.xlsx', size: 20_480 }],
-          'core.User': [{ id: 42, name: 'Farah', name2: null, name3: null }],
+          'core.User': [{ id: 42, name1: 'Farah', name2: null, name3: null }],
         },
         extras: {},
       },

@@ -179,7 +179,7 @@ namespace Tellma.Core.Tests.Data.Metadata
         [Fact]
         public void A_twin_of_another_length_is_refused()
         {
-            Assert.Contains("maps the twin Title2 as nvarchar(50), but its anchor Title is nvarchar(100)", MetadataModels.SingleProblem(typeof(Mismatched)), StringComparison.Ordinal);
+            Assert.Contains("maps the twin Title2 as nvarchar(50), but its anchor Title1 is nvarchar(100)", MetadataModels.SingleProblem(typeof(Mismatched)), StringComparison.Ordinal);
         }
 
         [Fact]
@@ -188,7 +188,32 @@ namespace Tellma.Core.Tests.Data.Metadata
             Assert.Contains("maps the twin Title3 as nvarchar(100) NOT NULL", MetadataModels.SingleProblem(typeof(RequiredTwin)), StringComparison.Ordinal);
         }
 
+        [Theory]
+        [InlineData(typeof(Unnumbered), "declares [Multilingual] on Title, whose name is not a group's name and a 1")]
+        [InlineData(typeof(DigitEnded), "declares [Multilingual] on Line21, whose name is not a group's name and a 1")]
+        [InlineData(typeof(Collated), "a twin is a nullable string of its anchor's length, unicode and collation")]
+        [InlineData(typeof(Spaced), "declares [PreserveWhitespace] on Title2, a slot of the multilingual group Title")]
+        [InlineData(typeof(Overnamed), "has a member TITLE, but Title is the multilingual group of Title1")]
+        public void A_slot_named_or_declared_against_its_group_is_refused(Type entity, string problem)
+        {
+            Assert.Contains(problem, MetadataModels.SingleProblem(entity), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void A_navigation_with_a_groups_name_is_refused()
+        {
+            EntityMetadataBuild build = MetadataModels.Build(typeof(Overnavigated), typeof(NamedTarget));
+
+            Assert.Contains("has a member Parent, but Parent is the multilingual group of Parent1", Assert.Single(build.Problems).Problem, StringComparison.Ordinal);
+        }
+
         // --- Display names ---
+
+        [Fact]
+        public void A_display_name_source_that_is_one_slot_of_a_group_is_refused()
+        {
+            Assert.Contains("declares [DisplayNameSource(\"Title1\")], one slot of the multilingual group Title", MetadataModels.SingleProblem(typeof(SlotSourced)), StringComparison.Ordinal);
+        }
 
         [Fact]
         public void A_display_name_source_the_entity_lacks_is_refused()
@@ -220,7 +245,7 @@ namespace Tellma.Core.Tests.Data.Metadata
         [Fact]
         public void A_related_projection_that_drops_display_name_columns_or_the_code_is_refused()
         {
-            Assert.Contains("[RelatedSelect(\"Id,Name\")], which leaves out Name2, Name3, Code", MetadataModels.SingleProblem(typeof(Projected)), StringComparison.Ordinal);
+            Assert.Contains("[RelatedSelect(\"Id,Name1\")], which leaves out Name2, Name3, Code", MetadataModels.SingleProblem(typeof(Projected)), StringComparison.Ordinal);
         }
 
         [Fact]

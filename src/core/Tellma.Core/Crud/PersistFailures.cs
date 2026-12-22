@@ -8,6 +8,7 @@ using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Crud.Validation;
 using Tellma.Core.Data;
 using Tellma.Core.Data.Conventions;
 using Tellma.Core.Data.Ids;
@@ -98,9 +99,9 @@ namespace Tellma.Core.Crud
             {
                 2 => row.Name2,
                 3 => row.Name3,
-                _ => row.Name,
+                _ => row.Name1,
             };
-            return string.IsNullOrEmpty(localized) ? row.Name : localized;
+            return string.IsNullOrEmpty(localized) ? row.Name1 : localized;
         }
 
         /// <summary>Translates a failed assertion of the platform's bands or of the distribution's.</summary>
@@ -173,7 +174,7 @@ namespace Tellma.Core.Crud
                 ValidationPath? path = OnlyCarrier(context, entity, property, out _);
                 return path is ValidationPath at
                     ? new ValidationException([new ValidationError(at, code, blob ? Arguments(("reason", PersistReason)) : Arguments())])
-                    : AtRoot(code, blob ? Arguments(("reason", PersistReason), ("property", property.Name)) : Arguments(("property", property.Name)));
+                    : AtRoot(code, blob ? Arguments(("reason", PersistReason), ("property", PropertyArguments.NameOf(property))) : Arguments(("property", PropertyArguments.NameOf(property))));
             }
 
             return null;

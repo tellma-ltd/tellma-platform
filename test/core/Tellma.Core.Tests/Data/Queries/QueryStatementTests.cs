@@ -29,13 +29,13 @@ namespace Tellma.Core.Tests.Data.Queries
         {
             DataBatch batch = _harness.Batch();
 
-            _ = batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name, Price", Filter = FilterTree.Leaf("Price > 5"), OrderBy = "Name", Take = 20 }, null, null);
+            _ = batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name1, Price", Filter = FilterTree.Leaf("Price > 5"), OrderBy = "Name1", Take = 20 }, null, null);
 
             BatchStatement statement = Assert.Single(batch.Statements);
             Assert.Equal(
                 """
                 SELECT
-                    [T].[Name] AS [c0],
+                    [T].[Name1] AS [c0],
                     [T].[Price] AS [c1]
                 FROM [qx].[Gadgets] AS [T]
                 WHERE (([T].[Price] IS NOT NULL) AND ([T].[Price] > @qx0_p0))
@@ -57,7 +57,7 @@ namespace Tellma.Core.Tests.Data.Queries
             DataBatch batch = _harness.Batch();
 
             BatchResult<RowPage> page = batch.Rows(
-                new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name, Price", Filter = FilterTree.Leaf("Price > 5 and DueOn < today()"), OrderBy = "Name", Skip = 10, Take = 20 },
+                new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name1, Price", Filter = FilterTree.Leaf("Price > 5 and DueOn < today()"), OrderBy = "Name1", Skip = 10, Take = 20 },
                 null,
                 new RowQueryOptions { CountCap = 100, CaptureKeys = true });
 
@@ -70,7 +70,7 @@ namespace Tellma.Core.Tests.Data.Queries
                     [T].[Id] AS [c0]
                 FROM [qx].[Gadgets] AS [T]
                 WHERE ((([T].[Price] IS NOT NULL) AND ([T].[Price] > @qx0_p0)) AND (([T].[DueOn] IS NOT NULL) AND ([T].[DueOn] < @qx0_p1)))
-                ORDER BY [T].[Name] ASC, [c0] ASC
+                ORDER BY [T].[Name1] ASC, [c0] ASC
                 OFFSET @qx0_skip ROWS FETCH NEXT @qx0_take ROWS ONLY
                 ;
 
@@ -80,7 +80,7 @@ namespace Tellma.Core.Tests.Data.Queries
             Assert.Equal(
                 """
                 SELECT
-                    [T].[Name] AS [c0],
+                    [T].[Name1] AS [c0],
                     [T].[Price] AS [c1]
                 FROM [qx].[Gadgets] AS [T]
                 WHERE ([T].[Id] IN (SELECT [Id] FROM @tb0_keys))
@@ -118,7 +118,7 @@ namespace Tellma.Core.Tests.Data.Queries
         public void A_later_statement_restricts_on_captured_keys_and_its_own_twin_carries_the_restriction()
         {
             DataBatch batch = _harness.Batch();
-            BatchResult<RowPage> roots = batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name" }, null, new RowQueryOptions { CaptureKeys = true });
+            BatchResult<RowPage> roots = batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name1" }, null, new RowQueryOptions { CaptureKeys = true });
             SqlIdentifier keys = Assert.IsType<SqlIdentifier>(batch.KeysOf(roots));
 
             BatchResult<RowPage> parts = batch.Rows(
@@ -154,7 +154,7 @@ namespace Tellma.Core.Tests.Data.Queries
             DataBatch batch = _harness.Batch();
 
             _ = batch.Rows(
-                new QuerySpec { Root = Entity("qx.Zone"), Select = "Code, Name", Filter = FilterTree.Leaf("Code = 'x'"), OrderBy = "Code", Take = 20 },
+                new QuerySpec { Root = Entity("qx.Zone"), Select = "Code, Name1", Filter = FilterTree.Leaf("Code = 'x'"), OrderBy = "Code", Take = 20 },
                 null,
                 new RowQueryOptions { IncludeAncestors = true, AncestorsFilter = FilterTree.Leaf("IsActive") });
 
@@ -169,7 +169,7 @@ namespace Tellma.Core.Tests.Data.Queries
                               WHERE [p].[Node].IsDescendantOf([a].[Node]) = 1 AND [p].[Id] <> [a].[Id]);
                 SELECT
                     [T].[Code] AS [c0],
-                    [T].[Name] AS [c1]
+                    [T].[Name1] AS [c1]
                 FROM [qx].[Zones] AS [T]
                 WHERE (([T].[IsActive] = 1) AND ([T].[Id] IN (SELECT [Id] FROM @tb2_anc)))
                 ORDER BY [c0] ASC, [T].[Id] ASC
@@ -193,21 +193,21 @@ namespace Tellma.Core.Tests.Data.Queries
             // The key first, then another column: the capture's page, a tree's ancestors and an
             // entity query's root page each compile with the key ordered once, as the paged spec.
             _ = batch.Rows(
-                new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name", OrderBy = "Id desc, Name", Take = 5 }, null, new RowQueryOptions { CaptureKeys = true });
+                new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name1", OrderBy = "Id desc, Name1", Take = 5 }, null, new RowQueryOptions { CaptureKeys = true });
             _ = batch.Rows(
                 new QuerySpec { Root = Entity("qx.Zone"), Select = "Code", OrderBy = "Id, Code", Take = 5 }, null, new RowQueryOptions { IncludeAncestors = true });
-            _ = batch.Query(new EntityQuery<Gadget> { Select = "Name", OrderBy = "Name, Id\tdesc", Take = 5, Children = ["Parts"] });
+            _ = batch.Query(new EntityQuery<Gadget> { Select = "Name1", OrderBy = "Name1, Id\tdesc", Take = 5, Children = ["Parts"] });
             _ = batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Price" }, null, new RowQueryOptions { CaptureKeys = true });
 
             Assert.Equal(10, batch.Statements.Count);
 
             // The capture: the twin keeps "Id desc" where the author put it and breaks no tie
             // after it, and so does the page that reads the captured keys.
-            Assert.Contains("ORDER BY [c0] DESC, [T].[Name] ASC\nOFFSET 0 ROWS FETCH NEXT @qx0_take ROWS ONLY\n", Text(batch, 0), StringComparison.Ordinal);
+            Assert.Contains("ORDER BY [c0] DESC, [T].[Name1] ASC\nOFFSET 0 ROWS FETCH NEXT @qx0_take ROWS ONLY\n", Text(batch, 0), StringComparison.Ordinal);
             Assert.Equal(
                 """
                 SELECT
-                    [T].[Name] AS [c0]
+                    [T].[Name1] AS [c0]
                 FROM [qx].[Gadgets] AS [T]
                 WHERE ([T].[Id] IN (SELECT [Id] FROM @tb0_keys))
                 ORDER BY [T].[Id] DESC, [c0] ASC
@@ -236,7 +236,7 @@ namespace Tellma.Core.Tests.Data.Queries
 
             // The entity query: the key last, descending and spelled with a tab, still counts as
             // the key; the root page and the children it loads are each ordered once.
-            Assert.Contains("ORDER BY [T].[Name] ASC, [c0] DESC\nOFFSET 0 ROWS FETCH NEXT @qx5_take ROWS ONLY\n", Text(batch, 5), StringComparison.Ordinal);
+            Assert.Contains("ORDER BY [T].[Name1] ASC, [c0] DESC\nOFFSET 0 ROWS FETCH NEXT @qx5_take ROWS ONLY\n", Text(batch, 5), StringComparison.Ordinal);
             Assert.EndsWith(
                 """
                 WHERE ([T].[Id] IN (SELECT [Id] FROM @tb5_keys))
@@ -314,7 +314,7 @@ namespace Tellma.Core.Tests.Data.Queries
         [Fact]
         public void A_recompiled_filter_keeps_its_hint_on_each_statement_that_reads_the_body()
         {
-            QuerySpec spec = new() { Root = Entity("qx.Gadget"), Select = "Name", Filter = FilterTree.Leaf("DueOn >= startOfMonth(today(), 'uq')"), OrderBy = "Name", Take = 20 };
+            QuerySpec spec = new() { Root = Entity("qx.Gadget"), Select = "Name1", Filter = FilterTree.Leaf("DueOn >= startOfMonth(today(), 'uq')"), OrderBy = "Name1", Take = 20 };
 
             DataBatch rows = _harness.Batch();
             _ = rows.Rows(spec, null, new RowQueryOptions { CaptureKeys = true, CountCap = 100 });
@@ -329,7 +329,7 @@ namespace Tellma.Core.Tests.Data.Queries
                     [T].[Id] AS [c0]
                 FROM [qx].[Gadgets] AS [T]
                 WHERE (([T].[DueOn] IS NOT NULL) AND (@qx0_v0 IS NOT NULL) AND ([T].[DueOn] >= @qx0_v0))
-                ORDER BY [T].[Name] ASC, [c0] ASC
+                ORDER BY [T].[Name1] ASC, [c0] ASC
                 OFFSET 0 ROWS FETCH NEXT @qx0_take ROWS ONLY
                 OPTION (RECOMPILE)
                 ;
@@ -365,7 +365,7 @@ namespace Tellma.Core.Tests.Data.Queries
 
                 SELECT @tb0_count = COUNT(*) FROM (
                 SELECT
-                    [T].[Name] AS [c0]
+                    [T].[Name1] AS [c0]
                 FROM [qx].[Gadgets] AS [T]
                 WHERE (([T].[DueOn] IS NOT NULL) AND (@qx0_v0 IS NOT NULL) AND ([T].[DueOn] >= @qx0_v0))
                 ORDER BY [c0] ASC, [T].[Id] ASC
@@ -387,7 +387,7 @@ namespace Tellma.Core.Tests.Data.Queries
             SqlIdentifier codes = batch.Tvp<StringList>([new() { Id = "b" }]);
 
             _ = batch.Rows(
-                new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name", Restrictions = [new KeySetRestriction("Serial", serials.Name), new KeySetRestriction("Code", codes.Name)] },
+                new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name1", Restrictions = [new KeySetRestriction("Serial", serials.Name), new KeySetRestriction("Code", codes.Name)] },
                 null,
                 null);
 
@@ -406,9 +406,9 @@ namespace Tellma.Core.Tests.Data.Queries
                 return new()
                 {
                     Root = Entity("qx.Gadget"),
-                    Select = "Name",
+                    Select = "Name1",
                     Filter = FilterTree.Leaf($"Id in ({string.Join(", ", Enumerable.Range(1, count))})"),
-                    OrderBy = "Name",
+                    OrderBy = "Name1",
                     Take = 20,
                 };
             }
@@ -426,7 +426,7 @@ namespace Tellma.Core.Tests.Data.Queries
         {
             DataBatch batch = _harness.Batch();
 
-            _ = batch.Count(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name", Filter = FilterTree.Leaf("Name = 'x'"), OrderBy = "Name", Skip = 5 }, null, 50);
+            _ = batch.Count(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name1", Filter = FilterTree.Leaf("Name1 = 'x'"), OrderBy = "Name1", Skip = 5 }, null, 50);
 
             BatchStatement statement = Assert.Single(batch.Statements);
             Assert.Equal(
@@ -435,7 +435,7 @@ namespace Tellma.Core.Tests.Data.Queries
                 SELECT
                     [T].[Id] AS [c0]
                 FROM [qx].[Gadgets] AS [T]
-                WHERE ([T].[Name] = @qx0_p0)
+                WHERE ([T].[Name1] = @qx0_p0)
                 ORDER BY [c0] ASC
                 OFFSET 0 ROWS FETCH NEXT @qx0_take ROWS ONLY
                 ) AS [q]
@@ -454,7 +454,7 @@ namespace Tellma.Core.Tests.Data.Queries
         {
             DataBatch batch = _harness.Batch();
 
-            batch.Assert(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Id", OrderBy = "Name" }, null, 3, 50404, "Entity.NotFound");
+            batch.Assert(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Id", OrderBy = "Name1" }, null, 3, 50404, "Entity.NotFound");
 
             BatchStatement statement = Assert.Single(batch.Statements);
             Assert.Equal(
@@ -501,7 +501,7 @@ namespace Tellma.Core.Tests.Data.Queries
         {
             DataBatch batch = _harness.Batch();
 
-            _ = batch.Query(new EntityQuery<Gadget> { Select = "Name, Zone.Name, CreatedBy.Name, Extra.Note", Children = ["Parts.PartNotes"], AllProperties = true });
+            _ = batch.Query(new EntityQuery<Gadget> { Select = "Name1, Zone.Name1, CreatedBy.Name1, Extra.Note", Children = ["Parts.PartNotes"], AllProperties = true });
 
             Assert.Equal(
                 [
@@ -516,9 +516,9 @@ namespace Tellma.Core.Tests.Data.Queries
                     """,
                     """
                     SELECT
-                        [T].[Name] AS [c0],
-                        [P2].[Name] AS [c1],
-                        [P1].[Name] AS [c2],
+                        [T].[Name1] AS [c0],
+                        [P2].[Name1] AS [c1],
+                        [P1].[Name1] AS [c2],
                         [P3].[Note] AS [c3],
                         [T].[Id] AS [c4],
                         [T].[ZoneId] AS [c5],
@@ -610,7 +610,7 @@ namespace Tellma.Core.Tests.Data.Queries
         public void An_omitted_parameter_folds_out_and_a_typed_null_binds_sql_null()
         {
             QueryexParameterDeclaration minimum = new("Min", QueryexType.QxNumeric, IsNotNull: false);
-            QuerySpec spec = new() { Root = Entity("qx.Gadget"), Select = "Name", Filter = FilterTree.Leaf("Price >= @Min") };
+            QuerySpec spec = new() { Root = Entity("qx.Gadget"), Select = "Name1", Filter = FilterTree.Leaf("Price >= @Min") };
 
             DataBatch omitted = _harness.Batch();
             _ = omitted.Rows(spec, new QueryArguments().Omit(minimum), null);
@@ -633,7 +633,7 @@ namespace Tellma.Core.Tests.Data.Queries
             QuerySpec spec = new()
             {
                 Root = Entity("qx.Gadget"),
-                Select = "Name",
+                Select = "Name1",
                 Filter = FilterTree.Leaf($"Id in ({string.Join(", ", Enumerable.Range(1, 200))})"),
             };
 
@@ -651,7 +651,7 @@ namespace Tellma.Core.Tests.Data.Queries
         public void A_rows_query_compiles_under_the_version_its_options_name_and_refuses_one_this_engine_does_not_compile()
         {
             DataBatch batch = _harness.Batch();
-            QuerySpec spec = new() { Root = Entity("qx.Gadget"), Select = "Name, sum(Price)", Aggregate = true, Measures = "sum(Price) / count()", OrderBy = "Name" };
+            QuerySpec spec = new() { Root = Entity("qx.Gadget"), Select = "Name1, sum(Price)", Aggregate = true, Measures = "sum(Price) / count()", OrderBy = "Name1" };
 
             // --- The version this engine writes, named or not, is one statement: one compile, one handle ---
             BatchResult<RowPage> named = batch.Rows(spec, null, new RowQueryOptions { QueryexVersion = QueryexLanguage.Version });
@@ -670,7 +670,7 @@ namespace Tellma.Core.Tests.Data.Queries
         public void An_identical_query_shares_its_handle_until_a_declared_write()
         {
             DataBatch batch = _harness.Batch();
-            QuerySpec spec = new() { Root = Entity("qx.Gadget"), Select = "Name", Filter = FilterTree.Leaf("Price > @Min") };
+            QuerySpec spec = new() { Root = Entity("qx.Gadget"), Select = "Name1", Filter = FilterTree.Leaf("Price > @Min") };
             QueryexParameterDeclaration minimum = new("Min", QueryexType.QxNumeric, IsNotNull: false);
 
             BatchResult<RowPage> first = batch.Rows(spec, new QueryArguments().Add(minimum, 5m), null);
@@ -679,14 +679,14 @@ namespace Tellma.Core.Tests.Data.Queries
             Assert.NotSame(first, batch.Rows(spec, new QueryArguments().Add(minimum, 5m), new RowQueryOptions { CountCap = 10 }));
             BatchResult<int> count = batch.Count(spec, new QueryArguments().Add(minimum, 5m));
             Assert.Same(count, batch.Count(spec, new QueryArguments().Add(minimum, 5m)));
-            BatchResult<EntityQueryResult<Gadget>> entities = batch.Query(new EntityQuery<Gadget> { Select = "Name" });
-            Assert.Same(entities, batch.Query(new EntityQuery<Gadget> { Select = "Name" }));
+            BatchResult<EntityQueryResult<Gadget>> entities = batch.Query(new EntityQuery<Gadget> { Select = "Name1" });
+            Assert.Same(entities, batch.Query(new EntityQuery<Gadget> { Select = "Name1" }));
             int appended = batch.Statements.Count;
 
             _ = batch.Sql($"UPDATE [qx].[Gadgets] SET [Price] = 1;", new SqlOptions(writes: new HashSet<TableName> { new("qx", "Gadgets") }));
 
             Assert.NotSame(first, batch.Rows(spec, new QueryArguments().Add(minimum, 5m), null));
-            Assert.NotSame(entities, batch.Query(new EntityQuery<Gadget> { Select = "Name" }));
+            Assert.NotSame(entities, batch.Query(new EntityQuery<Gadget> { Select = "Name1" }));
             Assert.Equal(appended + 3, batch.Statements.Count);
         }
 
@@ -696,14 +696,14 @@ namespace Tellma.Core.Tests.Data.Queries
             DataBatch batch = _harness.Batch();
 
             // The twin compiles; the ancestors of a flat entity cannot, so neither is appended.
-            _ = Assert.Throws<ArgumentException>(() => batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name" }, null, new RowQueryOptions { IncludeAncestors = true }));
+            _ = Assert.Throws<ArgumentException>(() => batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name1" }, null, new RowQueryOptions { IncludeAncestors = true }));
             _ = Assert.Throws<ArgumentException>(() => batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Nope" }, null, null));
-            _ = Assert.Throws<ArgumentException>(() => batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name", Filter = FilterTree.Leaf("Price > @Undeclared") }, null, null));
+            _ = Assert.Throws<ArgumentException>(() => batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name1", Filter = FilterTree.Leaf("Price > @Undeclared") }, null, null));
             _ = Assert.Throws<ArgumentException>(() => batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Kind", Aggregate = true }, null, new RowQueryOptions { CaptureKeys = true }));
             Assert.Empty(batch.Statements);
 
             // The next statement takes the first ordinal.
-            _ = batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name" }, null, null);
+            _ = batch.Rows(new QuerySpec { Root = Entity("qx.Gadget"), Select = "Name1" }, null, null);
             Assert.Equal(0, Assert.Single(batch.Statements).Ordinal);
         }
 
@@ -712,10 +712,10 @@ namespace Tellma.Core.Tests.Data.Queries
         {
             DataBatch batch = _harness.Batch();
 
-            ArgumentException computed = Assert.Throws<ArgumentException>(() => batch.Query(new EntityQuery<Gadget> { Select = "Name, Price * 2" }));
+            ArgumentException computed = Assert.Throws<ArgumentException>(() => batch.Query(new EntityQuery<Gadget> { Select = "Name1, Price * 2" }));
             Assert.Contains("Price * 2", computed.Message, StringComparison.Ordinal);
-            _ = Assert.Throws<ArgumentException>(() => batch.Query(new EntityQuery<Gadget> { Select = "Name", Children = ["Parts.Nope"] }));
-            _ = Assert.Throws<ArgumentException>(() => batch.Query(new EntityQuery<Gadget> { Select = "Name", IncludeAncestors = true }));
+            _ = Assert.Throws<ArgumentException>(() => batch.Query(new EntityQuery<Gadget> { Select = "Name1", Children = ["Parts.Nope"] }));
+            _ = Assert.Throws<ArgumentException>(() => batch.Query(new EntityQuery<Gadget> { Select = "Name1", IncludeAncestors = true }));
             _ = Assert.Throws<ArgumentException>(() => batch.Query(new EntityQuery<Gadget> { Select = "Nope" }));
             Assert.Empty(batch.Statements);
         }
@@ -728,7 +728,7 @@ namespace Tellma.Core.Tests.Data.Queries
             // The tree's node is a column of the schema, never a property of the class.
             ArgumentException node = Assert.Throws<ArgumentException>(() => batch.Query(new EntityQuery<Zone> { Select = "Code, Node" }));
             Assert.Contains("'Node'", node.Message, StringComparison.Ordinal);
-            _ = Assert.Throws<ArgumentException>(() => batch.Query(new EntityQuery<Gadget> { Select = "Name, Zone.Node" }));
+            _ = Assert.Throws<ArgumentException>(() => batch.Query(new EntityQuery<Gadget> { Select = "Name1, Zone.Node" }));
             _ = Assert.Throws<ArgumentException>(() => batch.Query(new EntityQuery<Zone> { Select = "Parent.Node" }));
             Assert.Empty(batch.Statements);
 

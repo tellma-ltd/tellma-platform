@@ -31,7 +31,7 @@ import { ɵtmFieldEditorLoader } from './tm-field';
 const CUSTOMER: TmJsonObject = {
   id: 5,
   code: 'C-005',
-  name: 'Al Noor Trading',
+  name1: 'Al Noor Trading',
   name2: 'النور للتجارة',
   customerType: 'Retail',
   creditLimit: '1500.0000',
@@ -51,7 +51,7 @@ const CUSTOMER: TmJsonObject = {
 /** The rows the read relates to the customer. */
 const RELATED: Readonly<Record<string, readonly TmJsonObject[]>> = {
   'acme.Currency': [{ id: 3, code: 'AED', name: 'UAE Dirham' }],
-  'core.User': [{ id: 1, name: 'Admin' }],
+  'core.User': [{ id: 1, name1: 'Admin' }],
 };
 
 /** Renders a layout in a details record's injector, as the page's frame does. */

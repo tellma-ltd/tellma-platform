@@ -554,7 +554,7 @@ namespace Tellma.Core.IntegrationTests.Excel
         public async Task A_background_import_whose_save_asks_for_a_recent_sign_in_fails_once_with_the_refusal_on_its_row()
         {
             (byte[] template, ImportPlan plan) = await TemplateAsync(CoreResources.Role);
-            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Row(("Name", "Imported role"), ("Code", "IMP-1"), ("IsPublic", false))]));
+            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Row(("Name1", "Imported role"), ("Code", "IMP-1"), ("IsPublic", false))]));
 
             // --- The start passes its step-up bar; the job's scope has no sign-in to show the role's save ---
             JobAccepted accepted = await StartImportAsync(workbook, new StartImportRequest(), CoreResources.Role);
@@ -846,7 +846,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             // --- Rows of text that compresses poorly, so the workbook passes the narrowed size ---
             await SqlServerFixture.ExecuteAsync(fixture.ConnectionString, Invariant($"""
                 WITH [n] AS (SELECT TOP (2000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS [i] FROM sys.all_objects AS [a] CROSS JOIN sys.all_objects AS [b])
-                INSERT INTO [fixture].[Widgets] ([Id], [Code], [Kind], [Name], [Subject], [Price], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                INSERT INTO [fixture].[Widgets] ([Id], [Code], [Kind], [Name1], [Subject], [Price], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                 SELECT 20000 + [i], CONCAT('T', [i]), 'Plain', CONCAT(NEWID(), NEWID(), NEWID(), NEWID(), NEWID(), NEWID()), CONCAT('t', [i]), 1, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId}, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId} FROM [n];
                 """));
 
@@ -932,7 +932,7 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <returns>The row by path.</returns>
         private static Dictionary<string, object?> Widget(long? id, string code, string? name = null, string? subject = null)
         {
-            return Row(("Id", id), ("Code", code), ("Kind", nameof(WidgetKind.Plain)), ("Name", name ?? code), ("Subject", subject ?? $"s-{code}"));
+            return Row(("Id", id), ("Code", code), ("Kind", nameof(WidgetKind.Plain)), ("Name1", name ?? code), ("Subject", subject ?? $"s-{code}"));
         }
 
         /// <summary>A node row of the parent sheet.</summary>
@@ -985,7 +985,7 @@ namespace Tellma.Core.IntegrationTests.Excel
                 fixture.ConnectionString,
                 DataQueryDatabase.Stamped(
                     "[fixture].[Widgets]",
-                    "[Id], [Code], [Kind], [Name], [Subject], [Price]",
+                    "[Id], [Code], [Kind], [Name1], [Subject], [Price]",
                     [.. Enumerable.Range(FirstWidget, count).Select(static id => Invariant($"({id}, '{CodeOf(id)}', 'Plain', N'Widget {id}', N's{id}', 1)"))]));
         }
 

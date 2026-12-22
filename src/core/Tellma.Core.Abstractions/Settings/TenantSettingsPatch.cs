@@ -29,7 +29,7 @@ namespace Tellma.Core.Abstractions.Settings
     ///     The members set: typed members by name (<c>Name2</c>, <c>PrimaryLanguage</c>), and entries
     ///     as <c>entries.</c> followed by the key (<c>entries.gl.posting.autoNumberOnPost</c>).
     /// </param>
-    /// <param name="Name">The tenant's name in its primary language.</param>
+    /// <param name="Name1">The tenant's name in its primary language.</param>
     /// <param name="Name2">The tenant's name in its secondary language.</param>
     /// <param name="Name3">The tenant's name in its tertiary language.</param>
     /// <param name="PrimaryLanguage">The primary content language.</param>
@@ -49,7 +49,7 @@ namespace Tellma.Core.Abstractions.Settings
     /// <param name="Concurrency">Whether the stamps are compared; <c>Override</c> skips every comparison.</param>
     public sealed record TenantSettingsPatch(
         IReadOnlyList<string> Fields,
-        string? Name = null,
+        string? Name1 = null,
         string? Name2 = null,
         string? Name3 = null,
         string? PrimaryLanguage = null,

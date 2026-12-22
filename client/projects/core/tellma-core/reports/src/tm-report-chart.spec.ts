@@ -54,9 +54,9 @@ function credit(type: TmReportChartType): TmReportResult {
     root: 'acme.Customer',
     title: 'Credit',
     columns: [
-      { kind: 'Navigation', path: 'Currency', entity: 'acme.Currency', label: 'Currency' },
-      { path: 'Region', label: 'Region' },
-      { role: 'Measure', type: 'Numeric', label: 'Credit', scale: 2 },
+      { kind: 'Navigation', path: 'Currency', entity: 'acme.Currency', label1: 'Currency' },
+      { path: 'Region', label1: 'Region' },
+      { role: 'Measure', type: 'Numeric', label1: 'Credit', scale: 2 },
     ],
     rows: [
       [3, 'USD', 'East', '1200.5'],
@@ -71,7 +71,7 @@ function credit(type: TmReportChartType): TmReportResult {
 /** A card: one measure, no dimension. */
 const CARD: TmReportResult = tmReportResultFixture('Chart', {
   root: 'acme.Customer',
-  columns: [{ role: 'Measure', type: 'Numeric', label: 'Credit', scale: 0 }],
+  columns: [{ role: 'Measure', type: 'Numeric', label1: 'Credit', scale: 0 }],
   rows: [['1204']],
   chart: { type: 'card' },
   drill: { segment: 'customers', terms: ['CreditLimit > 0'], columns: [], leavesOnly: false },

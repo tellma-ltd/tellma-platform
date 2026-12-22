@@ -191,7 +191,7 @@ namespace Tellma.Core.Tests.Data.Queries
 
             Assert.Equal(DatabaseCollations.Binary, Property(gadget, "Serial").Collation);
             Assert.Null(Property(gadget, "Code").Collation);
-            Assert.Null(Property(gadget, "Name").Collation);
+            Assert.Null(Property(gadget, "Name1").Collation);
         }
 
         [Theory]

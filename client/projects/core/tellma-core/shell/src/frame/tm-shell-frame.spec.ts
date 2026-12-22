@@ -94,7 +94,7 @@ describe('the shell frame', () => {
   });
 
   it("writes the tenant shell's rows after a navigation from the picker, and the picker's again on the way back", async () => {
-    await tmAppRig({ tenants: [tmTestMembership(17, { name: 'Acme' })] });
+    await tmAppRig({ tenants: [tmTestMembership(17, { name1: 'Acme' })] });
     await tmNavigate('/tenants');
     await tmSettleUntil(() => document.querySelector('tm-tenant-picker tm-shell-frame') !== null, 'the picker renders');
     expect(rows()).toEqual(['40px', '0px', '0px']);

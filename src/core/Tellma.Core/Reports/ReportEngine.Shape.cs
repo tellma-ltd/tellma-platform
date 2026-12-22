@@ -508,7 +508,7 @@ namespace Tellma.Core.Reports
                     kind,
                     type,
                     scale,
-                    term.Label,
+                    term.Label1,
                     term.Label2,
                     term.Label3,
                     term.LabelKey,

@@ -20,7 +20,7 @@
             "type": "string",
             "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
           },
-          "label": {
+          "label1": {
             "type": [
               "string",
               "null"
@@ -161,7 +161,7 @@
                         "boolean"
                       ]
                     },
-                    "label": {
+                    "label1": {
                       "type": [
                         "string",
                         "null"
@@ -237,7 +237,7 @@
                   "null"
                 ]
               },
-              "label": {
+              "label1": {
                 "type": [
                   "string",
                   "null"
@@ -488,7 +488,7 @@
                   "null"
                 ]
               },
-              "label": {
+              "label1": {
                 "type": [
                   "string",
                   "null"
@@ -673,7 +673,7 @@
                 "null"
               ]
             },
-            "label": {
+            "label1": {
               "type": [
                 "string",
                 "null"

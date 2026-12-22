@@ -79,7 +79,7 @@ describe('ɵTmReportFormat', () => {
       const service = await format({ languages: 2, language: 'ar' });
       const status = column({
         display: 'enum',
-        format: { choices: [{ value: 'A', label: 'Active', label2: 'نشط' }, { value: 'C', label: 'Closed' }] },
+        format: { choices: [{ value: 'A', label1: 'Active', label2: 'نشط' }, { value: 'C', label1: 'Closed' }] },
       });
       expect(service.value(status, 'A')).toBe('نشط');
       expect(service.value(status, 'C')).toBe('Closed');
@@ -90,19 +90,19 @@ describe('ɵTmReportFormat', () => {
       const service = await format();
       const status = column({
         display: 'enum',
-        format: { choices: [{ value: 'Open', label: 'Open orders' }, { value: 'resume', label: 'Resumed' }] },
+        format: { choices: [{ value: 'Open', label1: 'Open orders' }, { value: 'resume', label1: 'Resumed' }] },
       });
       expect(service.value(status, 'OPEN')).toBe('Open orders');
       expect(service.value(status, 'open')).toBe('Open orders');
       expect(service.value(status, 'RESUME')).toBe('Resumed');
       expect(service.value(status, 'résumé')).toBe('résumé');
-      const level = column({ type: 'Numeric', display: 'enum', format: { choices: [{ value: 3, label: 'High' }] } });
+      const level = column({ type: 'Numeric', display: 'enum', format: { choices: [{ value: 3, label1: 'High' }] } });
       expect(service.value(level, '3.00')).toBe('High');
     });
 
     it("reads a named enum's labels, else the choices", async () => {
       const service = await format({ labels: { en: { Test_CustomerType_Retail: 'Retail customer' } } });
-      const type = column({ display: 'enum', format: { enum: 'acme.CustomerType', choices: [{ value: 'Other', label: 'Something else' }] } });
+      const type = column({ display: 'enum', format: { enum: 'acme.CustomerType', choices: [{ value: 'Other', label1: 'Something else' }] } });
       expect(service.value(type, 'Retail')).toBe('Retail customer');
       expect(service.value(type, 'Other')).toBe('Something else');
     });
@@ -142,7 +142,7 @@ describe('ɵTmReportFormat', () => {
     it("writes a named enum's value by the choices before the metadata loads, and by the enum's label once it does", async () => {
       await tmEntityRig({ ...SYSTEM, load: false, labels: { en: { Test_CustomerType_Retail: 'Retail customer' } } });
       const service = TestBed.inject(ɵTmReportFormat);
-      const type = column({ display: 'enum', format: { enum: 'acme.CustomerType', choices: [{ value: 'Retail', label: 'Retail (choice)' }] } });
+      const type = column({ display: 'enum', format: { enum: 'acme.CustomerType', choices: [{ value: 'Retail', label1: 'Retail (choice)' }] } });
       const text = computed(() => service.value(type, 'Retail'));
       expect(text()).toBe('Retail (choice)');
       await TestBed.inject(TmEntities).load();
@@ -151,12 +151,12 @@ describe('ɵTmReportFormat', () => {
 
     it("heads a column by its label, its path's labels from the root, and else its expression, as code", async () => {
       const service = await format();
-      expect(service.label(column({ label: 'Customer', path: 'Name' }), 'acme.Customer')).toBe('Customer');
+      expect(service.label(column({ label1: 'Customer', path: 'Name' }), 'acme.Customer')).toBe('Customer');
       expect(service.label(column({ path: 'Nope.Name' }), 'acme.Customer')).toBe('Nope / Name');
       const expression = column({ kind: 'Expression', expression: 'sum(Amount) / sum(Qty)' });
       expect(service.label(expression, 'acme.Customer')).toBe('sum(Amount) / sum(Qty)');
       expect(service.headedByExpression(expression)).toBe(true);
-      expect(service.headedByExpression({ ...expression, label: 'Unit price' })).toBe(false);
+      expect(service.headedByExpression({ ...expression, label1: 'Unit price' })).toBe(false);
     });
   });
 

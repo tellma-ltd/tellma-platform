@@ -229,11 +229,11 @@ namespace Tellma.Core.Tests.Localization
         private sealed record ReassignArguments(string Assignee);
 
         /// <summary>An action's arguments with a multilingual group and a member named like a twin that has no anchor.</summary>
-        /// <param name="Title">The group's anchor, whose label its twins take.</param>
+        /// <param name="Title1">The group's anchor, whose label its twins take.</param>
         /// <param name="Title2">The second slot.</param>
         /// <param name="Title3">The third slot.</param>
         /// <param name="Address2">An ordinary member, with labels of its own.</param>
-        private sealed record RetitleArguments([property: Multilingual] string Title, string? Title2, string? Title3, string? Address2);
+        private sealed record RetitleArguments([property: Multilingual] string Title1, string? Title2, string? Title3, string? Address2);
 
         /// <summary>The fixture composition's services, with one more service answered.</summary>
         /// <param name="inner">The fixture composition's services.</param>

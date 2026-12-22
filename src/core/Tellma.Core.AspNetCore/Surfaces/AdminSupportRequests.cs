@@ -78,7 +78,7 @@ namespace Tellma.Core.AspNetCore.Surfaces
                         page = before is int cursor
                             ? batch.Sql(
                                 $"""
-                                SELECT TOP ({take}) R.[Id], R.[CreatedAt], U.[Name], U.[Email], R.[Message], R.[UiVersion], R.[ServerVersion],
+                                SELECT TOP ({take}) R.[Id], R.[CreatedAt], U.[Name1], U.[Email], R.[Message], R.[UiVersion], R.[ServerVersion],
                                     R.[RouteTemplate], R.[PageUrl], R.[TraceIds], R.[UserAgent], R.[IncludesPageData],
                                     CAST(IIF(R.[ScreenshotId] IS NULL, 0, 1) AS bit), CAST(DATALENGTH(R.[DumpJson]) AS bigint), R.[ExpiresAt]
                                 FROM [core].[SupportRequests] AS C
@@ -92,7 +92,7 @@ namespace Tellma.Core.AspNetCore.Surfaces
                                 new SqlOptions(resultSets: 2))
                             : batch.Sql(
                                 $"""
-                                SELECT TOP ({take}) R.[Id], R.[CreatedAt], U.[Name], U.[Email], R.[Message], R.[UiVersion], R.[ServerVersion],
+                                SELECT TOP ({take}) R.[Id], R.[CreatedAt], U.[Name1], U.[Email], R.[Message], R.[UiVersion], R.[ServerVersion],
                                     R.[RouteTemplate], R.[PageUrl], R.[TraceIds], R.[UserAgent], R.[IncludesPageData],
                                     CAST(IIF(R.[ScreenshotId] IS NULL, 0, 1) AS bit), CAST(DATALENGTH(R.[DumpJson]) AS bigint), R.[ExpiresAt]
                                 FROM [core].[SupportRequests] AS R INNER JOIN [core].[Users] AS U ON U.[Id] = R.[CreatedById]

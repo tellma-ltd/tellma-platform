@@ -61,7 +61,7 @@ namespace Tellma.Core.IntegrationTests.Data
             BatchAssertionFailedException absent = await Assert.ThrowsAsync<BatchAssertionFailedException>(
                 () => RunAsync(batch => batch.Delete(new DeleteSpec<Widget>.ByIds([shown.Id, 999_999], null, null))));
             BatchAssertionFailedException concealed = await Assert.ThrowsAsync<BatchAssertionFailedException>(
-                () => RunAsync(batch => batch.Delete(new DeleteSpec<Widget>.ByIds([shown.Id, hidden.Id], FilterTree.Leaf("Name != 'hidden'"), null))));
+                () => RunAsync(batch => batch.Delete(new DeleteSpec<Widget>.ByIds([shown.Id, hidden.Id], FilterTree.Leaf("Name1 != 'hidden'"), null))));
 
             Assert.Equal((TellmaSqlErrors.NotFound, TellmaSqlErrors.NotFoundCode), (absent.Number, absent.Code));
             Assert.Equal([999_999L], absent.MissingIds);
@@ -77,7 +77,7 @@ namespace Tellma.Core.IntegrationTests.Data
             _ = await CreateAsync(granted, other);
 
             RowSecurityException refusal = await Assert.ThrowsAsync<RowSecurityException>(
-                () => RunAsync(batch => batch.Delete(new DeleteSpec<Widget>.ByIds([granted.Id, other.Id], null, FilterTree.Leaf("Name = 'granted'")))));
+                () => RunAsync(batch => batch.Delete(new DeleteSpec<Widget>.ByIds([granted.Id, other.Id], null, FilterTree.Leaf("Name1 = 'granted'")))));
 
             Assert.NotNull(refusal.StatementOrdinal);
             Assert.Equal(2, await CountAsync("[fixture].[Widgets]"));
@@ -90,7 +90,7 @@ namespace Tellma.Core.IntegrationTests.Data
             _ = await CreateAsync(widget);
             DateTimeOffset read = widget.ModifiedAt;
             BatchResult<UpdateReceipt>? renamed = null;
-            _ = await RunAsync(batch => renamed = batch.Update(new UpdateSpec<Widget>.ByIds([widget.Id], null, null, new Dictionary<string, object?> { ["Name"] = "renamed" })));
+            _ = await RunAsync(batch => renamed = batch.Update(new UpdateSpec<Widget>.ByIds([widget.Id], null, null, new Dictionary<string, object?> { ["Name1"] = "renamed" })));
             DateTimeOffset stored = await StampAsync(widget.Id);
 
             ConcurrencyConflictException conflict = await Assert.ThrowsAsync<ConcurrencyConflictException>(
@@ -137,7 +137,7 @@ namespace Tellma.Core.IntegrationTests.Data
         public async Task A_delete_by_query_past_its_cap_or_of_another_count_is_refused_and_one_that_matches_deletes_its_rows()
         {
             _ = await CreateAsync(NewWidget("w1", "x"), NewWidget("w2", "x"), NewWidget("w3", "x"), NewWidget("w4", "y"));
-            var named = FilterTree.Leaf("Name = 'x'");
+            var named = FilterTree.Leaf("Name1 = 'x'");
 
             BatchAssertionFailedException capped = await Assert.ThrowsAsync<BatchAssertionFailedException>(
                 () => RunAsync(batch => batch.Delete(new DeleteSpec<Widget>.ByQuery(named, null, Cap: 2, ExpectedCount: 3))));
@@ -180,22 +180,22 @@ namespace Tellma.Core.IntegrationTests.Data
             Widget first = NewWidget("w1", "a");
             Widget second = NewWidget("w2", "b");
             _ = await CreateAsync(first, second);
-            Dictionary<string, object?> rename = new() { ["Name"] = "c" };
+            Dictionary<string, object?> rename = new() { ["Name1"] = "c" };
 
             BatchAssertionFailedException missing = await Assert.ThrowsAsync<BatchAssertionFailedException>(
                 () => RunAsync(batch => batch.Update(new UpdateSpec<Widget>.ByIds([first.Id, 999_999], null, null, rename, AllOrNothing: true))));
             _ = await Assert.ThrowsAsync<RowSecurityException>(
-                () => RunAsync(batch => batch.Update(new UpdateSpec<Widget>.ByIds([first.Id, second.Id], null, FilterTree.Leaf("Name = 'a'"), rename, AllOrNothing: true))));
+                () => RunAsync(batch => batch.Update(new UpdateSpec<Widget>.ByIds([first.Id, second.Id], null, FilterTree.Leaf("Name1 = 'a'"), rename, AllOrNothing: true))));
             BatchAssertionFailedException capped = await Assert.ThrowsAsync<BatchAssertionFailedException>(
-                () => RunAsync(batch => batch.Update(new UpdateSpec<Widget>.ByQuery(FilterTree.Leaf("Name != 'z'"), null, rename, Cap: 1, ExpectedCount: 2))));
+                () => RunAsync(batch => batch.Update(new UpdateSpec<Widget>.ByQuery(FilterTree.Leaf("Name1 != 'z'"), null, rename, Cap: 1, ExpectedCount: 2))));
 
             Assert.Equal([999_999L], missing.MissingIds);
             Assert.Equal(TellmaSqlErrors.UpdateCapExceededCode, capped.Code);
-            Assert.Equal(0, await ScalarAsync<int>("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Name] = 'c';"));
+            Assert.Equal(0, await ScalarAsync<int>("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Name1] = 'c';"));
 
             // --- Without all-or-nothing, the rows outside the grant are skipped ---
             BatchResult<UpdateReceipt>? receipt = null;
-            _ = await RunAsync(batch => receipt = batch.Update(new UpdateSpec<Widget>.ByIds([first.Id, second.Id], null, FilterTree.Leaf("Name = 'a'"), rename)));
+            _ = await RunAsync(batch => receipt = batch.Update(new UpdateSpec<Widget>.ByIds([first.Id, second.Id], null, FilterTree.Leaf("Name1 = 'a'"), rename)));
             Assert.Equal([first.Id], receipt!.Value.UpdatedIds);
         }
 
@@ -274,20 +274,20 @@ namespace Tellma.Core.IntegrationTests.Data
             Widget second = NewWidget("w2", "b");
             Widget third = NewWidget("w3", "z");
             _ = await CreateAsync(first, second, third);
-            Dictionary<string, object?> rename = new() { ["Name"] = "c" };
-            var query = FilterTree.Leaf("Name != 'z'");
+            Dictionary<string, object?> rename = new() { ["Name1"] = "c" };
+            var query = FilterTree.Leaf("Name1 != 'z'");
 
             // --- Another count than expected, under the cap: refused, nothing written ---
             BatchAssertionFailedException mismatch = await Assert.ThrowsAsync<BatchAssertionFailedException>(
                 () => RunAsync(batch => batch.Update(new UpdateSpec<Widget>.ByQuery(query, null, rename, Cap: 5, ExpectedCount: 3))));
             Assert.Equal(TellmaSqlErrors.UpdateCountMismatchCode, mismatch.Code);
-            Assert.Equal(0, await ScalarAsync<int>("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Name] = 'c';"));
+            Assert.Equal(0, await ScalarAsync<int>("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Name1] = 'c';"));
 
             // --- The expected count, stamped: the matching rows take the value, the others keep theirs ---
             BatchResult<UpdateReceipt>? receipt = null;
             _ = await RunAsync(batch => receipt = batch.Update(new UpdateSpec<Widget>.ByQuery(query, null, rename, Cap: 2, ExpectedCount: 2)));
             Assert.Equal([first.Id, second.Id], receipt!.Value.UpdatedIds.Order());
-            Assert.Equal("w1:c|w2:c|w3:z", await ScalarAsync<string>("SELECT STRING_AGG(CONCAT([Subject], ':', [Name]), '|') WITHIN GROUP (ORDER BY [Subject]) FROM [fixture].[Widgets];"));
+            Assert.Equal("w1:c|w2:c|w3:z", await ScalarAsync<string>("SELECT STRING_AGG(CONCAT([Subject], ':', [Name1]), '|') WITHIN GROUP (ORDER BY [Subject]) FROM [fixture].[Widgets];"));
             Assert.NotEqual(first.ModifiedAt, await StampAsync(first.Id));
         }
 
@@ -492,7 +492,7 @@ namespace Tellma.Core.IntegrationTests.Data
         /// <returns>The widget.</returns>
         private static Widget NewWidget(string subject, string name, params WidgetPart[] parts)
         {
-            return new Widget { Subject = subject, Name = name, Parts = [.. parts] };
+            return new Widget { Subject = subject, Name1 = name, Parts = [.. parts] };
         }
 
         /// <summary>A new node.</summary>

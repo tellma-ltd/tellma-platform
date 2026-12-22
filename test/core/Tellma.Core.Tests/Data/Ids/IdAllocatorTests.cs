@@ -367,7 +367,7 @@ namespace Tellma.Core.Tests.Data.Ids
             TenantDescriptor tenant = new(Tenant, "Fixture", null, null, ["en"], TenantCategory.Live, TenantState.Active, null);
 
             // --- A name change keeps the buffers; the freeze for a restore forgets them ---
-            await listener.OnStateChangedAsync(tenant with { Name = "Renamed" }, TenantState.Active);
+            await listener.OnStateChangedAsync(tenant with { Name1 = "Renamed" }, TenantState.Active);
             Assert.Equal(9, Allocator.Buffered(Tenant, typeof(Crate)));
             await listener.OnStateChangedAsync(tenant with { State = TenantState.Frozen }, TenantState.Active);
 

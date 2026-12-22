@@ -118,7 +118,7 @@ namespace Tellma.Core.Abstractions.Tests.Entities
             Assert.Null(new DisplayNameSourceAttribute("Name").Prefix);
             Assert.Null(new TableTypeAttribute().Name);
             Assert.Null(new TableTypeAttribute().Schema);
-            Assert.Equal(("2", "3"), (MultilingualAttribute.SecondarySuffix, MultilingualAttribute.TertiarySuffix));
+            Assert.Equal(("1", "2", "3"), (MultilingualAttribute.PrimarySuffix, MultilingualAttribute.SecondarySuffix, MultilingualAttribute.TertiarySuffix));
         }
 
         [Fact]

@@ -15,7 +15,7 @@ namespace Tellma.Core.Tests.Data.Metadata
     /// <param name="model">The sound model, built once for the class.</param>
     public class EntityMetadataTests(SoundMetadataModel model) : IClassFixture<SoundMetadataModel>
     {
-        private static readonly string[] MultilingualNames = ["Name", "Name2", "Name3"];
+        private static readonly string[] MultilingualNames = ["Name1", "Name2", "Name3"];
 
         private readonly IEntityMetadataProvider _provider = model.Provider;
 
@@ -88,10 +88,10 @@ namespace Tellma.Core.Tests.Data.Metadata
         public void Properties_are_the_mapped_scalars_in_declaration_order_bases_first_without_shadow_columns()
         {
             Assert.Equal(
-                ["Id", "CreatedAt", "CreatedById", "ModifiedAt", "ModifiedById", "Number", "Ref", "Name", "Name2", "Name3", "Code", "Subject", "Alias", "Evidence", "Origin", "Total", "Normalized", "Tag", "Note", "Label", "Kind", "IsActive", "ParentAccountId", "ImageId"],
+                ["Id", "CreatedAt", "CreatedById", "ModifiedAt", "ModifiedById", "Number", "Ref", "Name1", "Name2", "Name3", "Code", "Subject", "Alias", "Evidence", "Origin", "Total", "Normalized", "Tag", "Note", "Label", "Kind", "IsActive", "ParentAccountId", "ImageId"],
                 _provider.Get(typeof(Account)).Properties.Select(static property => property.Name));
             Assert.Equal(
-                ["Id", "CreatedAt", "CreatedById", "ModifiedAt", "ModifiedById", "ParentId", "SubtreeCount", "IsActive", "ActiveSubtreeCount", "Code", "Name", "Name2", "Name3", "Zone"],
+                ["Id", "CreatedAt", "CreatedById", "ModifiedAt", "ModifiedById", "ParentId", "SubtreeCount", "IsActive", "ActiveSubtreeCount", "Code", "Name1", "Name2", "Name3", "Zone"],
                 _provider.Get(typeof(MyRegion)).Properties.Select(static property => property.Name));
         }
 
@@ -138,7 +138,7 @@ namespace Tellma.Core.Tests.Data.Metadata
             Assert.Equal(9, kind.MaxLength);
             Assert.False(kind.IsUnique);
 
-            PropertyMetadata name = Property(typeof(Account), "Name");
+            PropertyMetadata name = Property(typeof(Account), "Name1");
             Assert.Equal((true, SearchKind.Prefix), (name.IsSearchable, name.SearchKind));
             Assert.All(MultilingualNames, twin => Assert.Equal("Name", Property(typeof(Account), twin).MultilingualGroup));
             Assert.Null(code.MultilingualGroup);
@@ -267,7 +267,7 @@ namespace Tellma.Core.Tests.Data.Metadata
             IReadOnlyList<NaturalKeyMetadata> keys = _provider.Get(typeof(Account)).NaturalKeys;
 
             Assert.Equal(
-                [("Ref", true, 0), ("Number", true, 1), ("Name", false, 2), ("Code", false, 3), ("Subject", false, 4), ("Alias", false, 5)],
+                [("Ref", true, 0), ("Number", true, 1), ("Name1", false, 2), ("Code", false, 3), ("Subject", false, 4), ("Alias", false, 5)],
                 keys.Select(static key => (key.Property.Name, key.IsDeclared, key.Order)));
             Assert.Same(keys[0].Property, _provider.Get(typeof(Account)).NaturalKey);
         }
@@ -301,14 +301,14 @@ namespace Tellma.Core.Tests.Data.Metadata
         {
             MultilingualGroup group = Assert.Single(_provider.Get(typeof(MyRegion)).MultilingualGroups);
 
-            Assert.Equal(("Name", "Name", "Name2", "Name3"), (group.Name, group.Primary.Name, group.Secondary!.Name, group.Tertiary!.Name));
+            Assert.Equal(("Name", "Name1", "Name2", "Name3"), (group.Name, group.Primary.Name, group.Secondary!.Name, group.Tertiary!.Name));
         }
 
         [Fact]
         public void Unique_indexes_are_listed_by_name_with_their_properties_and_the_node_index_is_left_out()
         {
             Assert.Equal(
-                ["UX_Accounts_Alias", "UX_Accounts_Code", "UX_Accounts_ImageId", "UX_Accounts_Name", "UX_Accounts_Number", "UX_Accounts_Ref", "UX_Accounts_Subject"],
+                ["UX_Accounts_Alias", "UX_Accounts_Code", "UX_Accounts_ImageId", "UX_Accounts_Name1", "UX_Accounts_Number", "UX_Accounts_Ref", "UX_Accounts_Subject"],
                 _provider.Get(typeof(Account)).UniqueIndexes.Select(static index => index.IndexName));
             Assert.Equal(["UX_Regions_Code"], _provider.Get(typeof(MyRegion)).UniqueIndexes.Select(static index => index.IndexName));
 
@@ -355,13 +355,13 @@ namespace Tellma.Core.Tests.Data.Metadata
         {
             DisplayNameMetadata displayName = _provider.Get(typeof(Account)).DisplayName;
 
-            Assert.Equal(("Name", "Name", "Code"), (displayName.Source.Name, displayName.Group!.Name, displayName.Prefix!.Name));
+            Assert.Equal(("Name1", "Name", "Code"), (displayName.Source.Name, displayName.Group!.Name, displayName.Prefix!.Name));
             Assert.Equal(" - ", DisplayNameMetadata.Separator);
         }
 
         [Theory]
-        [InlineData(typeof(MyRegion), "Name", true)]
-        [InlineData(typeof(MyMdUser), "Name", true)]
+        [InlineData(typeof(MyRegion), "Name1", true)]
+        [InlineData(typeof(MyMdUser), "Name1", true)]
         [InlineData(typeof(AccountLine), "Label", false)]
         [InlineData(typeof(Carrier), "Id", false)]
         [InlineData(typeof(Shipment), "Id", false)]

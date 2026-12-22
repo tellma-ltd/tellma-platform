@@ -273,7 +273,7 @@ namespace Tellma.Core.Tests.Access
             Assert.Equal(profileStale, result.ProfileStale);
             Assert.Equal(settingsStale, result.SettingsStale);
             Assert.Equal(permissionsStale ? 2 : null, result.PermissionRows?.Count);
-            Assert.Equal(profileStale ? "Ada" : null, result.Profile?.Name);
+            Assert.Equal(profileStale ? "Ada" : null, result.Profile?.Name1);
             Assert.Equal(PermissionsTag, result.TenantTags[VersionTagNames.Permissions]);
             Assert.Equal(new VersionTag(PermissionsTag), batch.ReadVersionTags![VersionTagNames.Permissions]);
             UserVersionTagSnapshot userTags = Assert.IsType<UserVersionTagSnapshot>(batch.ReadUserVersionTags);
@@ -554,7 +554,7 @@ namespace Tellma.Core.Tests.Access
             DataTable table = new();
             _ = table.Columns.Add("Id", typeof(int));
             _ = table.Columns.Add("RoleId", typeof(int));
-            _ = table.Columns.Add("Name", typeof(string));
+            _ = table.Columns.Add("Name1", typeof(string));
             _ = table.Columns.Add("IsPublic", typeof(bool));
             _ = table.Columns.Add("Resource", typeof(string));
             _ = table.Columns.Add("Action", typeof(string));
@@ -572,7 +572,7 @@ namespace Tellma.Core.Tests.Access
         private static DataTable Profile()
         {
             DataTable table = new();
-            foreach (string column in new[] { "Name", "Name2", "Name3", "Email", "ContactEmail", "ContactMobile" })
+            foreach (string column in new[] { "Name1", "Name2", "Name3", "Email", "ContactEmail", "ContactMobile" })
             {
                 _ = table.Columns.Add(column, typeof(string));
             }
@@ -596,7 +596,7 @@ namespace Tellma.Core.Tests.Access
             DataTable row = new();
             _ = row.Columns.Add("Id", typeof(int));
             _ = row.Columns.Add("TenantId", typeof(int));
-            foreach (string column in new[] { "Name", "Name2", "Name3", "PrimaryLanguage", "SecondaryLanguage", "TertiaryLanguage", "PrimaryCalendar", "SecondaryCalendar", "TimeZone", "Region", "Digits" })
+            foreach (string column in new[] { "Name1", "Name2", "Name3", "PrimaryLanguage", "SecondaryLanguage", "TertiaryLanguage", "PrimaryCalendar", "SecondaryCalendar", "TimeZone", "Region", "Digits" })
             {
                 _ = row.Columns.Add(column, typeof(string));
             }

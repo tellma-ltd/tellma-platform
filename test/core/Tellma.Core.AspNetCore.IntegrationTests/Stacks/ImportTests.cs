@@ -40,14 +40,14 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             int role = Assert.Single(Wire.IdsOf((await admin.PostAsync(Tenant, "roles/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
-                ["name"] = "Imported role",
+                ["name1"] = "Imported role",
                 ["permissions"] = new JsonArray(new JsonObject { ["id"] = 0, ["resource"] = "gl.Center", ["action"] = "Read" }),
             }))).Expect(HttpStatusCode.OK)));
             int user = Assert.Single(Wire.IdsOf((await admin.PostAsync(Tenant, "users/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
                 ["email"] = "imported@example.com",
-                ["name"] = "Imported User",
+                ["name1"] = "Imported User",
                 ["roleMemberships"] = new JsonArray(new JsonObject { ["id"] = 0, ["roleId"] = role }),
             }))).Expect(HttpStatusCode.OK)));
 
@@ -87,14 +87,14 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             int role = Assert.Single(Wire.IdsOf((await admin.PostAsync(Tenant, "roles/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
-                ["name"] = "Updated role",
+                ["name1"] = "Updated role",
                 ["permissions"] = new JsonArray(new JsonObject { ["id"] = 0, ["resource"] = "gl.Center", ["action"] = "Read" }),
             }))).Expect(HttpStatusCode.OK)));
             int user = Assert.Single(Wire.IdsOf((await admin.PostAsync(Tenant, "users/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
                 ["email"] = "updated@example.com",
-                ["name"] = "Updated User",
+                ["name1"] = "Updated User",
                 ["roleMemberships"] = new JsonArray(new JsonObject { ["id"] = 0, ["roleId"] = role }),
             }))).Expect(HttpStatusCode.OK)));
 

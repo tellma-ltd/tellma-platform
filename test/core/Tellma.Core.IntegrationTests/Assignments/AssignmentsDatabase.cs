@@ -74,7 +74,7 @@ namespace Tellma.Core.IntegrationTests.Assignments
                 [
                     .. Enumerable.Range(FirstUserId, ActiveUsers).Select(static id => IndividualInsert(id, active: true)),
                     IndividualInsert(InactiveUserId, active: false),
-                    Invariant($"INSERT INTO [core].[Users] ([Id], [Kind], [Name], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES ({ServiceUserId}, '{UserKind.Service}', N'fx-assign-service', 1, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId}, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId});"),
+                    Invariant($"INSERT INTO [core].[Users] ([Id], [Kind], [Name1], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES ({ServiceUserId}, '{UserKind.Service}', N'fx-assign-service', 1, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId}, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId});"),
                 ]);
         }
 
@@ -121,7 +121,7 @@ namespace Tellma.Core.IntegrationTests.Assignments
         {
             string subject = Invariant($"fx-assign-{id}");
             return Invariant(
-                $"INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES ({id}, '{UserKind.Individual}', '{subject}', N'{subject}@example.com', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), N'{subject}', {(active ? 1 : 0)}, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId}, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId});");
+                $"INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name1], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES ({id}, '{UserKind.Individual}', '{subject}', N'{subject}@example.com', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), N'{subject}', {(active ? 1 : 0)}, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId}, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId});");
         }
 
         /// <summary>Formats text in the invariant culture.</summary>

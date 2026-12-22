@@ -54,7 +54,7 @@ const LABELS: Readonly<Record<string, string>> = {
 };
 
 /** The users the reads' related rows carry. */
-const USERS: readonly TmJsonObject[] = [{ id: 7, name: 'Huda', name2: null, name3: null }];
+const USERS: readonly TmJsonObject[] = [{ id: 7, name1: 'Huda', name2: null, name3: null }];
 
 /**
  * A schedule, as `schedules/get` returns it.
@@ -66,7 +66,7 @@ function schedule(patch: TmJsonObject = {}): TmJsonObject {
   return {
     id: 2,
     code: 'digest',
-    name: 'Daily digest',
+    name1: 'Daily digest',
     name2: null,
     name3: null,
     handlerKey: 'acme.digest',

@@ -77,7 +77,7 @@ namespace Tellma.Core.Tests.Jobs
             // --- The schedule, authored by the system user, its key standing in for its code and name ---
             IDictionary<string, object?> schedule = Assert.Single(model.Table("Schedules").GetSeedData(), static row => Equals(row["Id"], 500));
             Assert.Equal(500, schedule["Id"]);
-            Assert.Equal(("acme.recompute-balances", "acme.recompute-balances", "acme.recompute-balances"), (schedule["HandlerKey"], schedule["Code"], schedule["Name"]));
+            Assert.Equal(("acme.recompute-balances", "acme.recompute-balances", "acme.recompute-balances"), (schedule["HandlerKey"], schedule["Code"], schedule["Name1"]));
             Assert.Equal(("0 1 * * *", "Asia/Kolkata", /*lang=json,strict*/ """{"depth":2}"""), (schedule["CronExpression"], schedule["TimeZoneId"], schedule["ArgumentsJson"]));
             Assert.Equal((MissedPolicy.Coalesce, OverlapPolicy.Skip, 1440), (schedule["MissedPolicy"], schedule["OverlapPolicy"], schedule["CatchUpWindowMinutes"]));
             Assert.Equal((WellKnownIds.SystemUserId, true), (schedule["RunAsUserId"], schedule["IsActive"]));

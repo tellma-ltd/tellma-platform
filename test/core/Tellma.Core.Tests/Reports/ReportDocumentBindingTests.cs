@@ -69,7 +69,7 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "display": 1 } ] } }""", "/list/columns/0/display", ReportValidationCodes.DisplayIncompatible)]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ], "having": "count() > 0" } }""", "/list/having", ReportValidationCodes.HavingNotAllowed)]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [], "columns": [] } }""", "/pivot/measures", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "label": "No key" } ], "list": { "columns": [] } }""", "/parameters/0/key", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "label1": "No key" } ], "list": { "columns": [] } }""", "/parameters/0/key", ReportValidationCodes.UnknownMember)]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "bar", "dimensions": [], "measure": { "path": "Id" }, "options": { "thresholds": [ { "value": 1 } ] } } }""", "/chart/options/thresholds/0/tone", ReportValidationCodes.UnknownMember)]
         [InlineData(/*lang=json,strict*/ """{ "list": { "columns": [] } }""", "/formatVersion", ReportValidationCodes.UnknownMember)]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": "one" }""", "/formatVersion", ReportValidationCodes.UnknownMember)]
@@ -118,7 +118,7 @@ namespace Tellma.Core.Tests.Reports
         {
             // Two-byte characters: under the limit in characters, over it in bytes.
             string label = new('ع', 130 * 1024);
-            string json = $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "label": "{{label}}" } ] } }""";
+            string json = $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "label1": "{{label}}" } ] } }""";
 
             Assert.False(ReportDocuments.TryParse(json, out _, out ReportProblem? problem));
 

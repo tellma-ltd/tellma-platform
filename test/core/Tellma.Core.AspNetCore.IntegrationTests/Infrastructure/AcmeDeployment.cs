@@ -242,7 +242,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Infrastructure
                 ["entities"] = new JsonArray(new JsonObject
                 {
                     ["id"] = 0,
-                    ["name"] = EditorsRoleName,
+                    ["name1"] = EditorsRoleName,
                     ["code"] = "center-editors",
                     ["permissions"] = new JsonArray(
                         new JsonObject { ["id"] = 0, ["resource"] = "gl.Center", ["action"] = "Read" },
@@ -274,7 +274,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Infrastructure
                 {
                     ["id"] = 0,
                     ["email"] = email,
-                    ["name"] = name,
+                    ["name1"] = name,
                     ["roleMemberships"] = new JsonArray(new JsonObject { ["id"] = 0, ["roleId"] = EditorsRoleId }),
                 };
             }
@@ -288,7 +288,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Infrastructure
         {
             string row = await ScalarAsync<string>(
                 tenantId,
-                $"SELECT CONCAT([Id], '|', [Subject] COLLATE DATABASE_DEFAULT, '|', [Name]) FROM [core].[Users] WHERE [Email] = N'{email}';")
+                $"SELECT CONCAT([Id], '|', [Subject] COLLATE DATABASE_DEFAULT, '|', [Name1]) FROM [core].[Users] WHERE [Email] = N'{email}';")
                 ?? throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Tenant {tenantId} has no user {email}."));
             string[] parts = row.Split('|', 3);
             Assert.False(string.IsNullOrEmpty(parts[1]), $"Tenant {tenantId}'s user {email} is bound to no subject.");

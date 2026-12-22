@@ -34,7 +34,7 @@ namespace Tellma.Module.Gl
     ///         never duplicates.
     ///     </para>
     ///     <para>
-    ///         A center's <see cref="Center.Name" /> is its name in the tenant's primary language, else
+    ///         A center's <see cref="Center.Name1" /> is its name in the tenant's primary language, else
     ///         its first name; <see cref="Center.Name2" /> and <see cref="Center.Name3" /> are its names
     ///         in the second and third languages, else null.
     ///     </para>
@@ -300,7 +300,7 @@ namespace Tellma.Module.Gl
                     ParentId = center.ParentCode is string parentCode ? IdOf(positions[parentCode]) : null,
                     CenterType = center.CenterType,
                     Code = center.Code,
-                    Name = name,
+                    Name1 = name,
                     Name2 = name2,
                     Name3 = name3,
                 });

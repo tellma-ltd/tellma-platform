@@ -6,7 +6,6 @@
 import { tmEntity, type TmEntityDeclaration, type TmLazyComponent } from '@tellma/core';
 import { tmTestEntities } from '@tellma/core-testing';
 
-import { tmNumberedSlots } from '../../src/entity/tm-entity.testing.util';
 import { tmCheckEntityDeclaration, TmPathResolver } from './tm-entity-checks';
 
 // One entity declaration against the server's recorded Entities chunk, by
@@ -40,7 +39,7 @@ describe('tmCheckEntityDeclaration', () => {
   });
 
   it('resolves a multilingual group by its name when no property has that name', () => {
-    const paths = new TmPathResolver(tmNumberedSlots(tmTestEntities().chunk));
+    const paths = new TmPathResolver(tmTestEntities().chunk);
 
     for (const path of ['Name', 'name', 'Name1', 'Name2', 'CreatedBy.Name']) {
       expect(paths.resolves('acme.Customer', path), path).toBe(true);

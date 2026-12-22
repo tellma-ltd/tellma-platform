@@ -19,7 +19,7 @@ namespace Tellma.Core.Settings
     {
         /// <summary>The two statements: the typed row's columns in a fixed order, then every entry's key and value.</summary>
         public const string Text = """
-            SELECT [Id], [TenantId], [Name], [Name2], [Name3], [PrimaryLanguage], [SecondaryLanguage], [TertiaryLanguage],
+            SELECT [Id], [TenantId], [Name1], [Name2], [Name3], [PrimaryLanguage], [SecondaryLanguage], [TertiaryLanguage],
                    [PrimaryCalendar], [SecondaryCalendar], [TimeZone], [Region], [Digits], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]
               FROM [core].[Settings];
             SELECT [Key], [Value] FROM [core].[SettingEntries];
@@ -96,7 +96,7 @@ namespace Tellma.Core.Settings
     /// <summary>The typed row of <c>core.Settings</c> as the cold load reads it.</summary>
     /// <param name="Id">The row's id.</param>
     /// <param name="TenantId">The tenant the database belongs to; zero for the placeholder.</param>
-    /// <param name="Name">The display name in the primary language.</param>
+    /// <param name="Name1">The display name in the primary language.</param>
     /// <param name="Name2">The display name in the secondary language.</param>
     /// <param name="Name3">The display name in the tertiary language.</param>
     /// <param name="PrimaryLanguage">The primary language's code.</param>
@@ -114,7 +114,7 @@ namespace Tellma.Core.Settings
     internal sealed record SettingsRow(
         int Id,
         int TenantId,
-        string Name,
+        string Name1,
         string? Name2,
         string? Name3,
         string PrimaryLanguage,

@@ -74,7 +74,7 @@ describe('the draft rules', () => {
       const { model, dropped } = tmDetailsReconcile(draft(), fresh(), customer, child, values);
 
       expect(dropped).toBe(0);
-      expect(model).toMatchObject({ name: 'Al Noor Trading LLC', code: 'C-005', isActive: true, modifiedAt: '2026-11-03T08:00:00.0000000+00:00' });
+      expect(model).toMatchObject({ name1: 'Al Noor Trading LLC', code: 'C-005', isActive: true, modifiedAt: '2026-11-03T08:00:00.0000000+00:00' });
       expect(model['contacts']).toEqual([
         { id: 11, customerId: 5, name: 'Huda Saleh', email: 'huda@example.com' },
         { id: 12, customerId: 5, name: 'Omar', email: null },
@@ -83,11 +83,11 @@ describe('the draft rules', () => {
     });
 
     it('takes a member a draft does not carry from the fill, counting nothing dropped', () => {
-      const partial = Object.fromEntries(Object.entries(draft()).filter(([member]) => member !== 'name'));
+      const partial = Object.fromEntries(Object.entries(draft()).filter(([member]) => member !== 'name1'));
 
-      const { model, dropped } = tmDetailsReconcile(partial, { ...fresh(), name: 'Al Noor Holdings' }, customer, child, values);
+      const { model, dropped } = tmDetailsReconcile(partial, { ...fresh(), name1: 'Al Noor Holdings' }, customer, child, values);
 
-      expect([model['name'], model['code'], dropped]).toEqual(['Al Noor Holdings', 'C-005', 0]);
+      expect([model['name1'], model['code'], dropped]).toEqual(['Al Noor Holdings', 'C-005', 0]);
     });
 
     it('drops a member the running build renamed, and takes the new one from the fill', () => {

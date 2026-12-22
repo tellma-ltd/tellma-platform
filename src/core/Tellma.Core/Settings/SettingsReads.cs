@@ -28,9 +28,9 @@ namespace Tellma.Core.Settings
             ArgumentNullException.ThrowIfNull(batch);
             return batch.Sql(
                 $"""
-                SELECT S.[Id], S.[TenantId], S.[Name], S.[Name2], S.[Name3], S.[PrimaryLanguage], S.[SecondaryLanguage], S.[TertiaryLanguage],
+                SELECT S.[Id], S.[TenantId], S.[Name1], S.[Name2], S.[Name3], S.[PrimaryLanguage], S.[SecondaryLanguage], S.[TertiaryLanguage],
                        S.[PrimaryCalendar], S.[SecondaryCalendar], S.[TimeZone], S.[Region], S.[Digits], S.[CreatedAt], S.[CreatedById], S.[ModifiedAt], S.[ModifiedById],
-                       U.[Name], U.[Name2], U.[Name3]
+                       U.[Name1], U.[Name2], U.[Name3]
                   FROM [core].[Settings] AS S LEFT JOIN [core].[Users] AS U ON U.[Id] = S.[ModifiedById];
                 """,
                 new SqlOptions(resultSets: 1));
@@ -48,7 +48,7 @@ namespace Tellma.Core.Settings
             {
                 return batch.Sql(
                     $"""
-                    SELECT E.[Id], E.[Key], E.[Value], E.[ModifiedAt], E.[ModifiedById], U.[Name], U.[Name2], U.[Name3]
+                    SELECT E.[Id], E.[Key], E.[Value], E.[ModifiedAt], E.[ModifiedById], U.[Name1], U.[Name2], U.[Name3]
                       FROM [core].[SettingEntries] AS E LEFT JOIN [core].[Users] AS U ON U.[Id] = E.[ModifiedById];
                     """,
                     options);
@@ -58,7 +58,7 @@ namespace Tellma.Core.Settings
             SqlIdentifier listed = batch.Tvp([.. keys.Select(static key => new StringList { Id = key })]);
             return batch.Sql(
                 $"""
-                SELECT E.[Id], E.[Key], E.[Value], E.[ModifiedAt], E.[ModifiedById], U.[Name], U.[Name2], U.[Name3]
+                SELECT E.[Id], E.[Key], E.[Value], E.[ModifiedAt], E.[ModifiedById], U.[Name1], U.[Name2], U.[Name3]
                   FROM [core].[SettingEntries] AS E
                   JOIN {listed} AS K ON K.[Id] = E.[Key]
                   LEFT JOIN [core].[Users] AS U ON U.[Id] = E.[ModifiedById];
@@ -145,7 +145,7 @@ namespace Tellma.Core.Settings
             {
                 Id = row.Id,
                 TenantId = row.TenantId,
-                Name = row.Name,
+                Name1 = row.Name1,
                 Name2 = row.Name2,
                 Name3 = row.Name3,
                 PrimaryLanguage = row.PrimaryLanguage,
@@ -227,10 +227,10 @@ namespace Tellma.Core.Settings
     internal sealed record StoredEntry(int Id, string Key, string Value, DateTimeOffset ModifiedAt, int ModifiedById, StoredModifier? Modifier);
 
     /// <summary>A modifier's name in each content language, as stored.</summary>
-    /// <param name="Name">The name in the first language.</param>
+    /// <param name="Name1">The name in the first language.</param>
     /// <param name="Name2">The name in the second; null when unset.</param>
     /// <param name="Name3">The name in the third; null when unset.</param>
-    internal sealed record StoredModifier(string Name, string? Name2, string? Name3)
+    internal sealed record StoredModifier(string Name1, string? Name2, string? Name3)
     {
         /// <summary>The name in a content language, else in the first.</summary>
         /// <param name="language">The content language's position, 1 to 3.</param>
@@ -241,10 +241,10 @@ namespace Tellma.Core.Settings
             {
                 2 => Name2,
                 3 => Name3,
-                _ => Name,
+                _ => Name1,
             };
 
-            return string.IsNullOrEmpty(localized) ? Name : localized;
+            return string.IsNullOrEmpty(localized) ? Name1 : localized;
         }
     }
 }

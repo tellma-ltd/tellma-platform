@@ -1,5 +1,6 @@
 using System;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.SqlServer.Types;
 using Tellma.Core.EntityFrameworkCore.TableTypes;
 using Tellma.Core.EntityFrameworkCore.TableTypes.Operations;
 
@@ -7,10 +8,10 @@ using Tellma.Core.EntityFrameworkCore.TableTypes.Operations;
 
 #pragma warning disable CA1814 // Prefer jagged arrays over multidimensional
 
-namespace Tellma.Core.Migrator.TestDistribution.Migrations
+namespace Tellma.Distro.Acme.Migrator.Migrations.Tenant
 {
     /// <inheritdoc />
-    public partial class Initial : Migration
+    public partial class InitialTenant : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -22,7 +23,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 name: "core");
 
             migrationBuilder.EnsureSchema(
-                name: "probe");
+                name: "gl");
+
+            migrationBuilder.EnsureSchema(
+                name: "acme");
 
             migrationBuilder.CreateSequence<int>(
                 name: "sq_Assignments",
@@ -32,6 +36,26 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
             migrationBuilder.CreateSequence<int>(
                 name: "sq_Blobs",
                 schema: "core",
+                startValue: 1000L);
+
+            migrationBuilder.CreateSequence<int>(
+                name: "sq_Centers",
+                schema: "gl",
+                startValue: 1000L);
+
+            migrationBuilder.CreateSequence<int>(
+                name: "sq_Currencies",
+                schema: "acme",
+                startValue: 1000L);
+
+            migrationBuilder.CreateSequence<int>(
+                name: "sq_CustomerContacts",
+                schema: "acme",
+                startValue: 1000L);
+
+            migrationBuilder.CreateSequence<int>(
+                name: "sq_Customers",
+                schema: "acme",
                 startValue: 1000L);
 
             migrationBuilder.CreateSequence<int>(
@@ -52,11 +76,6 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
             migrationBuilder.CreateSequence<int>(
                 name: "sq_Exports",
                 schema: "core",
-                startValue: 1000L);
-
-            migrationBuilder.CreateSequence<int>(
-                name: "sq_Gadgets",
-                schema: "probe",
                 startValue: 1000L);
 
             migrationBuilder.CreateSequence<int>(
@@ -107,6 +126,21 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
             migrationBuilder.CreateSequence<int>(
                 name: "sq_Roles",
                 schema: "core",
+                startValue: 1000L);
+
+            migrationBuilder.CreateSequence<int>(
+                name: "sq_SalesInvoiceAttachments",
+                schema: "acme",
+                startValue: 1000L);
+
+            migrationBuilder.CreateSequence<int>(
+                name: "sq_SalesInvoiceLines",
+                schema: "acme",
+                startValue: 1000L);
+
+            migrationBuilder.CreateSequence<int>(
+                name: "sq_SalesInvoices",
+                schema: "acme",
                 startValue: 1000L);
 
             migrationBuilder.CreateSequence<int>(
@@ -278,7 +312,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                     InviteStatus = table.Column<string>(type: "varchar(9)", unicode: false, maxLength: 9, nullable: true),
                     LastInviteError = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     JoinedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(3)", precision: 3, nullable: true),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     ImageId = table.Column<int>(type: "int", nullable: true),
@@ -343,13 +377,101 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
 
             migrationBuilder.CreateTable(
+                name: "Centers",
+                schema: "gl",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false),
+                    ManagerId = table.Column<int>(type: "int", nullable: true),
+                    Node = table.Column<SqlHierarchyId>(type: "hierarchyid", nullable: false),
+                    CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
+                    CreatedById = table.Column<int>(type: "int", nullable: false),
+                    ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
+                    ModifiedById = table.Column<int>(type: "int", nullable: false),
+                    ParentId = table.Column<int>(type: "int", nullable: true),
+                    SubtreeCount = table.Column<int>(type: "int", nullable: false, defaultValue: 1)
+                        .Annotation("Relational:DefaultConstraintName", "DF_Centers_SubtreeCount"),
+                    IsActive = table.Column<bool>(type: "bit", nullable: false, defaultValue: true)
+                        .Annotation("Relational:DefaultConstraintName", "DF_Centers_IsActive"),
+                    ActiveSubtreeCount = table.Column<int>(type: "int", nullable: false, defaultValue: 1)
+                        .Annotation("Relational:DefaultConstraintName", "DF_Centers_ActiveSubtreeCount"),
+                    CenterType = table.Column<string>(type: "varchar(12)", unicode: false, maxLength: 12, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Code = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Centers", x => x.Id);
+                    table.CheckConstraint("CK_Centers_Id", "[Id] > 0");
+                    table.ForeignKey(
+                        name: "FK_Centers_CreatedById",
+                        column: x => x.CreatedById,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Centers_ManagerId",
+                        column: x => x.ManagerId,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Centers_ModifiedById",
+                        column: x => x.ModifiedById,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Centers_ParentId",
+                        column: x => x.ParentId,
+                        principalSchema: "gl",
+                        principalTable: "Centers",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Currencies",
+                schema: "acme",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false),
+                    Code = table.Column<string>(type: "nvarchar(3)", maxLength: 3, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
+                    CreatedById = table.Column<int>(type: "int", nullable: false),
+                    ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
+                    ModifiedById = table.Column<int>(type: "int", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Currencies", x => x.Id);
+                    table.CheckConstraint("CK_Currencies_Id", "[Id] > 0");
+                    table.ForeignKey(
+                        name: "FK_Currencies_CreatedById",
+                        column: x => x.CreatedById,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Currencies_ModifiedById",
+                        column: x => x.ModifiedById,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "Dashboards",
                 schema: "core",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "int", nullable: false),
                     Code = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
-                    Title = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Title1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Title2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Title3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     RefreshMinutes = table.Column<int>(type: "int", nullable: true),
@@ -396,36 +518,6 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .Annotation("SqlServer:TemporalHistoryTableSchema", "core")
                 .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
                 .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
-
-            migrationBuilder.CreateTable(
-                name: "Gadgets",
-                schema: "probe",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
-                    CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    CreatedById = table.Column<int>(type: "int", nullable: false),
-                    ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    ModifiedById = table.Column<int>(type: "int", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_Gadgets", x => x.Id);
-                    table.CheckConstraint("CK_Gadgets_Id", "[Id] > 0");
-                    table.ForeignKey(
-                        name: "FK_Gadgets_CreatedById",
-                        column: x => x.CreatedById,
-                        principalSchema: "core",
-                        principalTable: "Users",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_Gadgets_ModifiedById",
-                        column: x => x.ModifiedById,
-                        principalSchema: "core",
-                        principalTable: "Users",
-                        principalColumn: "Id");
-                });
 
             migrationBuilder.CreateTable(
                 name: "NotificationPreferences",
@@ -492,10 +584,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 {
                     Id = table.Column<int>(type: "int", nullable: false),
                     Code = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
-                    Title = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Title1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Title2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Title3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
-                    Description = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
+                    Description1 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     Description2 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     Description3 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     Root = table.Column<string>(type: "varchar(128)", maxLength: 128, nullable: false),
@@ -550,7 +642,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "int", nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Code = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
@@ -597,7 +689,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 {
                     Id = table.Column<int>(type: "int", nullable: false),
                     Code = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: true),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     HandlerKey = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: false),
@@ -700,7 +792,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 {
                     Id = table.Column<int>(type: "int", nullable: false),
                     TenantId = table.Column<int>(type: "int", nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     PrimaryLanguage = table.Column<string>(type: "varchar(35)", nullable: false),
@@ -843,6 +935,57 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "Customers",
+                schema: "acme",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false),
+                    Code = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    CustomerType = table.Column<string>(type: "varchar(10)", unicode: false, maxLength: 10, nullable: false),
+                    CurrencyId = table.Column<int>(type: "int", nullable: true),
+                    CreditLimit = table.Column<decimal>(type: "decimal(19,4)", nullable: false),
+                    ImageId = table.Column<int>(type: "int", nullable: true),
+                    IsActive = table.Column<bool>(type: "bit", nullable: false, defaultValue: true)
+                        .Annotation("Relational:DefaultConstraintName", "DF_Customers_IsActive"),
+                    CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
+                    CreatedById = table.Column<int>(type: "int", nullable: false),
+                    ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
+                    ModifiedById = table.Column<int>(type: "int", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Customers", x => x.Id);
+                    table.CheckConstraint("CK_Customers_Id", "[Id] > 0");
+                    table.ForeignKey(
+                        name: "FK_Customers_CreatedById",
+                        column: x => x.CreatedById,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Customers_CurrencyId",
+                        column: x => x.CurrencyId,
+                        principalSchema: "acme",
+                        principalTable: "Currencies",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Customers_ImageId",
+                        column: x => x.ImageId,
+                        principalSchema: "core",
+                        principalTable: "Blobs",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Customers_ModifiedById",
+                        column: x => x.ModifiedById,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "DashboardWidgets",
                 schema: "core",
                 columns: table => new
@@ -852,10 +995,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                     Type = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false),
                     ReportId = table.Column<int>(type: "int", nullable: true),
                     ReportKey = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: true),
-                    Title = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Title1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Title2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Title3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
-                    Description = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
+                    Description1 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     Description2 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     Description3 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     X = table.Column<int>(type: "int", nullable: false),
@@ -1147,6 +1290,69 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .Annotation("Tellma:LockEscalation", "DISABLE");
 
             migrationBuilder.CreateTable(
+                name: "CustomerContacts",
+                schema: "acme",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false),
+                    CustomerId = table.Column<int>(type: "int", nullable: false),
+                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Email = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Mobile = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_CustomerContacts", x => x.Id);
+                    table.CheckConstraint("CK_CustomerContacts_Id", "[Id] > 0");
+                    table.ForeignKey(
+                        name: "FK_CustomerContacts_CustomerId",
+                        column: x => x.CustomerId,
+                        principalSchema: "acme",
+                        principalTable: "Customers",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
+                name: "SalesInvoices",
+                schema: "acme",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false),
+                    SerialNumber = table.Column<int>(type: "int", nullable: false),
+                    PostingDate = table.Column<DateOnly>(type: "date", nullable: false),
+                    CustomerId = table.Column<int>(type: "int", nullable: false),
+                    IsClosed = table.Column<bool>(type: "bit", nullable: false),
+                    IsPosted = table.Column<bool>(type: "bit", nullable: false),
+                    CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
+                    CreatedById = table.Column<int>(type: "int", nullable: false),
+                    ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
+                    ModifiedById = table.Column<int>(type: "int", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_SalesInvoices", x => x.Id);
+                    table.CheckConstraint("CK_SalesInvoices_Id", "[Id] > 0");
+                    table.ForeignKey(
+                        name: "FK_SalesInvoices_CreatedById",
+                        column: x => x.CreatedById,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_SalesInvoices_CustomerId",
+                        column: x => x.CustomerId,
+                        principalSchema: "acme",
+                        principalTable: "Customers",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_SalesInvoices_ModifiedById",
+                        column: x => x.ModifiedById,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "Exports",
                 schema: "core",
                 columns: table => new
@@ -1348,6 +1554,62 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         principalTable: "Schedules",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "SalesInvoiceAttachments",
+                schema: "acme",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false),
+                    InvoiceId = table.Column<int>(type: "int", nullable: false),
+                    FileId = table.Column<int>(type: "int", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_SalesInvoiceAttachments", x => x.Id);
+                    table.CheckConstraint("CK_SalesInvoiceAttachments_Id", "[Id] > 0");
+                    table.ForeignKey(
+                        name: "FK_SalesInvoiceAttachments_FileId",
+                        column: x => x.FileId,
+                        principalSchema: "core",
+                        principalTable: "Blobs",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_SalesInvoiceAttachments_InvoiceId",
+                        column: x => x.InvoiceId,
+                        principalSchema: "acme",
+                        principalTable: "SalesInvoices",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
+                name: "SalesInvoiceLines",
+                schema: "acme",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false),
+                    InvoiceId = table.Column<int>(type: "int", nullable: false),
+                    CenterId = table.Column<int>(type: "int", nullable: false),
+                    Description = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Amount = table.Column<decimal>(type: "decimal(19,4)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_SalesInvoiceLines", x => x.Id);
+                    table.CheckConstraint("CK_SalesInvoiceLines_Id", "[Id] > 0");
+                    table.ForeignKey(
+                        name: "FK_SalesInvoiceLines_CenterId",
+                        column: x => x.CenterId,
+                        principalSchema: "gl",
+                        principalTable: "Centers",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_SalesInvoiceLines_InvoiceId",
+                        column: x => x.InvoiceId,
+                        principalSchema: "acme",
+                        principalTable: "SalesInvoices",
+                        principalColumn: "Id");
                 });
 
             migrationBuilder.CreateTable(
@@ -3592,19 +3854,19 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
             migrationBuilder.InsertData(
                 schema: "core",
                 table: "Users",
-                columns: new[] { "Id", "ContactEmail", "ContactMobile", "CreatedAt", "CreatedById", "Email", "Gender", "ImageId", "InviteStatus", "InvitedAt", "IsActive", "JoinedAt", "Kind", "LastInviteError", "ModifiedAt", "ModifiedById", "Name", "Name2", "Name3", "PreferredCalendar", "PreferredDigits", "PreferredLanguage", "PreferredRegion", "PreferredTimeZone", "SignatureId", "Subject" },
+                columns: new[] { "Id", "ContactEmail", "ContactMobile", "CreatedAt", "CreatedById", "Email", "Gender", "ImageId", "InviteStatus", "InvitedAt", "IsActive", "JoinedAt", "Kind", "LastInviteError", "ModifiedAt", "ModifiedById", "Name1", "Name2", "Name3", "PreferredCalendar", "PreferredDigits", "PreferredLanguage", "PreferredRegion", "PreferredTimeZone", "SignatureId", "Subject" },
                 values: new object[] { 1, null, null, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, null, null, null, null, null, true, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), "System", null, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "System", null, null, null, null, null, null, null, null, null });
 
             migrationBuilder.InsertData(
                 schema: "core",
                 table: "Roles",
-                columns: new[] { "Id", "Code", "CreatedAt", "CreatedById", "IsActive", "ModifiedAt", "ModifiedById", "Name", "Name2", "Name3" },
+                columns: new[] { "Id", "Code", "CreatedAt", "CreatedById", "IsActive", "ModifiedAt", "ModifiedById", "Name1", "Name2", "Name3" },
                 values: new object[] { 1, "Administrator", new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, true, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "Administrator", null, null });
 
             migrationBuilder.InsertData(
                 schema: "core",
                 table: "Schedules",
-                columns: new[] { "Id", "ArgumentsJson", "CatchUpWindowMinutes", "Code", "CreatedAt", "CreatedById", "CronExpression", "HandlerKey", "IsActive", "ModifiedAt", "ModifiedById", "Name", "Name2", "Name3", "PausedReason", "RunAsUserId", "TimeZoneId" },
+                columns: new[] { "Id", "ArgumentsJson", "CatchUpWindowMinutes", "Code", "CreatedAt", "CreatedById", "CronExpression", "HandlerKey", "IsActive", "ModifiedAt", "ModifiedById", "Name1", "Name2", "Name3", "PausedReason", "RunAsUserId", "TimeZoneId" },
                 values: new object[,]
                 {
                     { 1, null, 1440, "core.job-retention", new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "0 3 * * *", "core.job-retention", true, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "core.job-retention", null, null, null, 1, null },
@@ -3619,7 +3881,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
             migrationBuilder.InsertData(
                 schema: "core",
                 table: "Settings",
-                columns: new[] { "Id", "CreatedAt", "CreatedById", "Digits", "ModifiedAt", "ModifiedById", "Name", "Name2", "Name3", "PrimaryCalendar", "PrimaryLanguage", "Region", "SecondaryCalendar", "SecondaryLanguage", "TenantId", "TertiaryLanguage", "TimeZone" },
+                columns: new[] { "Id", "CreatedAt", "CreatedById", "Digits", "ModifiedAt", "ModifiedById", "Name1", "Name2", "Name3", "PrimaryCalendar", "PrimaryLanguage", "Region", "SecondaryCalendar", "SecondaryLanguage", "TenantId", "TertiaryLanguage", "TimeZone" },
                 values: new object[] { 1, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, null, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "", null, null, "gc", "en", null, null, null, 0, null, "UTC" });
 
             migrationBuilder.InsertData(
@@ -3734,6 +3996,79 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 table: "CalendarMonths",
                 columns: new[] { "Calendar", "StartDate" },
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Centers_IsActive_Name1",
+                schema: "gl",
+                table: "Centers",
+                columns: new[] { "IsActive", "Name1" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Centers_ManagerId",
+                schema: "gl",
+                table: "Centers",
+                column: "ManagerId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Centers_ParentId",
+                schema: "gl",
+                table: "Centers",
+                column: "ParentId");
+
+            migrationBuilder.CreateIndex(
+                name: "UX_Centers_Code",
+                schema: "gl",
+                table: "Centers",
+                column: "Code",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "UX_Centers_Node",
+                schema: "gl",
+                table: "Centers",
+                column: "Node",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "UX_Currencies_Code",
+                schema: "acme",
+                table: "Currencies",
+                column: "Code",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CustomerContacts_CustomerId",
+                schema: "acme",
+                table: "CustomerContacts",
+                column: "CustomerId")
+                .Annotation("SqlServer:Include", new[] { "Id" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Customers_CurrencyId",
+                schema: "acme",
+                table: "Customers",
+                column: "CurrencyId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Customers_IsActive_Name1",
+                schema: "acme",
+                table: "Customers",
+                columns: new[] { "IsActive", "Name1" });
+
+            migrationBuilder.CreateIndex(
+                name: "UX_Customers_Code",
+                schema: "acme",
+                table: "Customers",
+                column: "Code",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "UX_Customers_ImageId",
+                schema: "acme",
+                table: "Customers",
+                column: "ImageId",
+                unique: true,
+                filter: "[ImageId] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Dashboards_OwnerId",
@@ -4112,10 +4447,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 filter: "[Code] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
-                name: "UX_Roles_Name",
+                name: "UX_Roles_Name1",
                 schema: "core",
                 table: "Roles",
-                column: "Name",
+                column: "Name1",
                 unique: true);
 
             migrationBuilder.CreateIndex(
@@ -4133,6 +4468,53 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 column: "Name3",
                 unique: true,
                 filter: "[Name3] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SalesInvoiceAttachments_InvoiceId",
+                schema: "acme",
+                table: "SalesInvoiceAttachments",
+                column: "InvoiceId")
+                .Annotation("SqlServer:Include", new[] { "Id" });
+
+            migrationBuilder.CreateIndex(
+                name: "UX_SalesInvoiceAttachments_FileId",
+                schema: "acme",
+                table: "SalesInvoiceAttachments",
+                column: "FileId",
+                unique: true,
+                filter: "[FileId] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SalesInvoiceLines_CenterId",
+                schema: "acme",
+                table: "SalesInvoiceLines",
+                column: "CenterId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SalesInvoiceLines_InvoiceId",
+                schema: "acme",
+                table: "SalesInvoiceLines",
+                column: "InvoiceId")
+                .Annotation("SqlServer:Include", new[] { "Id" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SalesInvoices_CustomerId",
+                schema: "acme",
+                table: "SalesInvoices",
+                column: "CustomerId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SalesInvoices_CustomerId_PostingDate",
+                schema: "acme",
+                table: "SalesInvoices",
+                columns: new[] { "CustomerId", "PostingDate" });
+
+            migrationBuilder.CreateIndex(
+                name: "UX_SalesInvoices_SerialNumber",
+                schema: "acme",
+                table: "SalesInvoices",
+                column: "SerialNumber",
+                unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Schedules_HandlerKey",
@@ -4198,10 +4580,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 filter: "[ScreenshotId] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
-                name: "IX_Users_IsActive_Name",
+                name: "IX_Users_IsActive_Name1",
                 schema: "core",
                 table: "Users",
-                columns: new[] { "IsActive", "Name" });
+                columns: new[] { "IsActive", "Name1" });
 
             migrationBuilder.CreateIndex(
                 name: "UX_Users_Email",
@@ -4273,6 +4655,124 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 principalColumn: "Id");
 
             migrationBuilder.CreateTableType(
+                name: "CurrenciesList",
+                physicalName: "CurrenciesList_e0222bc4",
+                schema: "acme",
+                scope: "tellma.tenant",
+                definitionHash: "e0222bc4357215ca8d421e6e37d05e2424b16f3326ceab0e6047cd3d09ea7d14",
+                columns: new[]
+                {
+                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(3)", MaxLength = 3 },
+                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "CreatedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
+                    new TableTypeColumnDefinition { Name = "CreatedById", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
+                    new TableTypeColumnDefinition { Name = "ModifiedById", StoreType = "int" },
+                },
+                primaryKey: new[] { "Id" },
+                grants: new[] { "tellma_app" });
+
+            migrationBuilder.CreateTableType(
+                name: "CustomerContactsList",
+                physicalName: "CustomerContactsList_73c322d9",
+                schema: "acme",
+                scope: "tellma.tenant",
+                definitionHash: "73c322d93a78c8ca29379ffb4f80b525dc78124c35b32e54a1300fc8c3ca345f",
+                columns: new[]
+                {
+                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "CustomerId", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Email", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Mobile", StoreType = "nvarchar(50)", IsNullable = true, MaxLength = 50 },
+                },
+                primaryKey: new[] { "Id" },
+                grants: new[] { "tellma_app" });
+
+            migrationBuilder.CreateTableType(
+                name: "CustomersList",
+                physicalName: "CustomersList_73ca2575",
+                schema: "acme",
+                scope: "tellma.tenant",
+                definitionHash: "73ca257566ddb56a7d0490b738a24ae0d75cf6a3efc3f8f7b2c037dccdf6b907",
+                columns: new[]
+                {
+                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(50)", MaxLength = 50 },
+                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "CustomerType", StoreType = "varchar(10)", MaxLength = 10 },
+                    new TableTypeColumnDefinition { Name = "CurrencyId", StoreType = "int", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "CreditLimit", StoreType = "decimal(19,4)" },
+                    new TableTypeColumnDefinition { Name = "ImageId", StoreType = "int", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "IsActive", StoreType = "bit" },
+                    new TableTypeColumnDefinition { Name = "CreatedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
+                    new TableTypeColumnDefinition { Name = "CreatedById", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
+                    new TableTypeColumnDefinition { Name = "ModifiedById", StoreType = "int" },
+                },
+                primaryKey: new[] { "Id" },
+                grants: new[] { "tellma_app" });
+
+            migrationBuilder.CreateTableType(
+                name: "SalesInvoiceAttachmentsList",
+                physicalName: "SalesInvoiceAttachmentsList_a344ee6f",
+                schema: "acme",
+                scope: "tellma.tenant",
+                definitionHash: "a344ee6f3e92ccaa5cdf72417e88689d2647e40372db15b80b95c149531bd081",
+                columns: new[]
+                {
+                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "InvoiceId", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "FileId", StoreType = "int", IsNullable = true },
+                },
+                primaryKey: new[] { "Id" },
+                grants: new[] { "tellma_app" });
+
+            migrationBuilder.CreateTableType(
+                name: "SalesInvoiceLinesList",
+                physicalName: "SalesInvoiceLinesList_b31ccfc4",
+                schema: "acme",
+                scope: "tellma.tenant",
+                definitionHash: "b31ccfc498a688e3cb27dd99fd2fff04d114d2c7beb91bfd2d9c7f2bd694626e",
+                columns: new[]
+                {
+                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "InvoiceId", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "CenterId", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "Description", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Amount", StoreType = "decimal(19,4)" },
+                },
+                primaryKey: new[] { "Id" },
+                grants: new[] { "tellma_app" });
+
+            migrationBuilder.CreateTableType(
+                name: "SalesInvoicesList",
+                physicalName: "SalesInvoicesList_9c312b7f",
+                schema: "acme",
+                scope: "tellma.tenant",
+                definitionHash: "9c312b7f3626668ef2400a9dbc658a44f263319a79eb747b6138727c5fd0202b",
+                columns: new[]
+                {
+                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "SerialNumber", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "PostingDate", StoreType = "date" },
+                    new TableTypeColumnDefinition { Name = "CustomerId", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "IsClosed", StoreType = "bit" },
+                    new TableTypeColumnDefinition { Name = "IsPosted", StoreType = "bit" },
+                    new TableTypeColumnDefinition { Name = "CreatedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
+                    new TableTypeColumnDefinition { Name = "CreatedById", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
+                    new TableTypeColumnDefinition { Name = "ModifiedById", StoreType = "int" },
+                },
+                primaryKey: new[] { "Id" },
+                grants: new[] { "tellma_app" });
+
+            migrationBuilder.CreateTableType(
                 name: "AssignmentsList",
                 physicalName: "AssignmentsList_6194a486",
                 schema: "core",
@@ -4317,10 +4817,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "DashboardWidgetsList",
-                physicalName: "DashboardWidgetsList_4d3fa103",
+                physicalName: "DashboardWidgetsList_e7b998df",
                 schema: "core",
                 scope: "tellma.tenant",
-                definitionHash: "4d3fa103e501fe2f7e719163f23019c088232404712eed8cb18fbc70d8e0ad8f",
+                definitionHash: "e7b998df3555fe00e70822d4e82a8bd9cf019a574679052e4c617bf2ea808852",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
@@ -4328,10 +4828,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                     new TableTypeColumnDefinition { Name = "Type", StoreType = "varchar(64)", MaxLength = 64 },
                     new TableTypeColumnDefinition { Name = "ReportId", StoreType = "int", IsNullable = true },
                     new TableTypeColumnDefinition { Name = "ReportKey", StoreType = "varchar(64)", IsNullable = true, MaxLength = 64 },
-                    new TableTypeColumnDefinition { Name = "Title", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Title1", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Title2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Title3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "Description", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
+                    new TableTypeColumnDefinition { Name = "Description1", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "Description2", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "Description3", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "X", StoreType = "int" },
@@ -4346,15 +4846,15 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "DashboardsList",
-                physicalName: "DashboardsList_60ceffbd",
+                physicalName: "DashboardsList_d0198e7d",
                 schema: "core",
                 scope: "tellma.tenant",
-                definitionHash: "60ceffbd0e5c24ef4b0f4f33e6bfffba1ee4480d3b283a045e933ab2c36c931d",
+                definitionHash: "d0198e7daceafde45be14feff262e93103595c1c4ee757f990861687fb44b4ba",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(50)", IsNullable = true, MaxLength = 50 },
-                    new TableTypeColumnDefinition { Name = "Title", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Title1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Title2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Title3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "RefreshMinutes", StoreType = "int", IsNullable = true },
@@ -4582,18 +5082,18 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "ReportsList",
-                physicalName: "ReportsList_61213b20",
+                physicalName: "ReportsList_e6b7b69d",
                 schema: "core",
                 scope: "tellma.tenant",
-                definitionHash: "61213b20b349268634572bd88e159204693e61a2e4fc897a4489c9785b765735",
+                definitionHash: "e6b7b69dfd842c44b2f13de8d87e23d1b1a4a96ea1d161806368415f5af2c512",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(50)", IsNullable = true, MaxLength = 50 },
-                    new TableTypeColumnDefinition { Name = "Title", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Title1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Title2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Title3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "Description", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
+                    new TableTypeColumnDefinition { Name = "Description1", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "Description2", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "Description3", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "Root", StoreType = "varchar(128)", MaxLength = 128 },
@@ -4631,14 +5131,14 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "RolesList",
-                physicalName: "RolesList_77bed563",
+                physicalName: "RolesList_1c112254",
                 schema: "core",
                 scope: "tellma.tenant",
-                definitionHash: "77bed56318fe7519a3e1d8fc5fc6cae3bd36fb57a18186f1d045d4761f893158",
+                definitionHash: "1c1122548effef5995aa19073504189436f8fdb01ff7eda0f5ca38ee295cfdf4",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(50)", IsNullable = true, MaxLength = 50 },
@@ -4654,15 +5154,15 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "SchedulesList",
-                physicalName: "SchedulesList_5acfe7bf",
+                physicalName: "SchedulesList_d3b566e0",
                 schema: "core",
                 scope: "tellma.tenant",
-                definitionHash: "5acfe7bf822ea1309c777630a40fb11770b76f6663b608946098200811187c11",
+                definitionHash: "d3b566e0ca20d1e80953d340866e3f559cb980ddd73e1c7979863194c3af4876",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(64)", IsNullable = true, MaxLength = 64 },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "HandlerKey", StoreType = "nvarchar(64)", MaxLength = 64 },
@@ -4704,15 +5204,15 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "SettingsList",
-                physicalName: "SettingsList_254adc5a",
+                physicalName: "SettingsList_546e3508",
                 schema: "core",
                 scope: "tellma.tenant",
-                definitionHash: "254adc5a393f26340e5e17f105641917a10626c328fcbb74187c4dc6f8545395",
+                definitionHash: "546e3508ba6fd3921bd8501332df010358088755f97dd65eb699317e798d10eb",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "TenantId", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "PrimaryLanguage", StoreType = "varchar(35)" },
@@ -4761,10 +5261,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "UsersList",
-                physicalName: "UsersList_860a025a",
+                physicalName: "UsersList_cd4bd58d",
                 schema: "core",
                 scope: "tellma.tenant",
-                definitionHash: "860a025ad78c27c2ed4301feaa147b354e0063c7147d5460efb6b5478ed0b8d5",
+                definitionHash: "cd4bd58d0b76113210548d7c8389a5044341196f8996dd502f1745cbc4fb1d57",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
@@ -4775,7 +5275,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                     new TableTypeColumnDefinition { Name = "InviteStatus", StoreType = "varchar(9)", IsNullable = true, MaxLength = 9 },
                     new TableTypeColumnDefinition { Name = "LastInviteError", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "JoinedAt", StoreType = "datetimeoffset(3)", IsNullable = true, Precision = 3 },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "ImageId", StoreType = "int", IsNullable = true },
@@ -5151,24 +5651,33 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 grants: new[] { "tellma_app" });
 
             migrationBuilder.CreateTableType(
-                name: "GadgetsList",
-                physicalName: "GadgetsList_d6f3f00e",
-                schema: "probe",
+                name: "CentersList",
+                physicalName: "CentersList_dc863b3d",
+                schema: "gl",
                 scope: "tellma.tenant",
-                definitionHash: "d6f3f00ec247077f105e1b5a730546399a9b7d5c2e7f96907f0e6dbae6e4a011",
+                definitionHash: "dc863b3d2504dfd4a1589b130fa9d53c7328064202e775ffef9cbe7c9374af5a",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "ManagerId", StoreType = "int", IsNullable = true },
                     new TableTypeColumnDefinition { Name = "CreatedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
                     new TableTypeColumnDefinition { Name = "CreatedById", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
                     new TableTypeColumnDefinition { Name = "ModifiedById", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "ParentId", StoreType = "int", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "SubtreeCount", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "IsActive", StoreType = "bit" },
+                    new TableTypeColumnDefinition { Name = "ActiveSubtreeCount", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "CenterType", StoreType = "varchar(12)", MaxLength = 12 },
+                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(50)", MaxLength = 50 },
                 },
                 primaryKey: new[] { "Id" },
                 grants: new[] { "tellma_app" });
 
-            migrationBuilder.CleanupTableTypes(scope: "tellma.tenant", keepList: new[] { "AssignmentsList_6194a486", "DashboardSharesList_b6944ebc", "DashboardWidgetsList_4d3fa103", "DashboardsList_60ceffbd", "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_a90a5696", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_61213b20", "RoleMembershipsList_fd20e92d", "RolesList_77bed563", "SchedulesList_5acfe7bf", "SettingEntriesList_609d1ba0", "SettingsList_254adc5a", "SupportRequestsList_6f034c58", "UsersList_860a025a", "AssignmentRequestList_5bd62995", "BigIdList_7629c0a3", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_6165fff7", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRequestList_ce85c577", "NotificationRowList_09a87408", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "GadgetsList_d6f3f00e" });
+            migrationBuilder.CleanupTableTypes(scope: "tellma.tenant", keepList: new[] { "CurrenciesList_e0222bc4", "CustomerContactsList_73c322d9", "CustomersList_73ca2575", "SalesInvoiceAttachmentsList_a344ee6f", "SalesInvoiceLinesList_b31ccfc4", "SalesInvoicesList_9c312b7f", "AssignmentsList_6194a486", "DashboardSharesList_b6944ebc", "DashboardWidgetsList_e7b998df", "DashboardsList_d0198e7d", "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_a90a5696", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_e6b7b69d", "RoleMembershipsList_fd20e92d", "RolesList_1c112254", "SchedulesList_d3b566e0", "SettingEntriesList_609d1ba0", "SettingsList_546e3508", "SupportRequestsList_6f034c58", "UsersList_cd4bd58d", "AssignmentRequestList_5bd62995", "BigIdList_7629c0a3", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_6165fff7", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRequestList_ce85c577", "NotificationRowList_09a87408", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "CentersList_dc863b3d" });
         }
 
         /// <inheritdoc />
@@ -5196,6 +5705,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 schema: "core");
 
             migrationBuilder.DropTable(
+                name: "CustomerContacts",
+                schema: "acme");
+
+            migrationBuilder.DropTable(
                 name: "DashboardShares",
                 schema: "core")
                 .Annotation("SqlServer:IsTemporal", true)
@@ -5216,10 +5729,6 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
             migrationBuilder.DropTable(
                 name: "Exports",
                 schema: "core");
-
-            migrationBuilder.DropTable(
-                name: "Gadgets",
-                schema: "probe");
 
             migrationBuilder.DropTable(
                 name: "Imports",
@@ -5268,6 +5777,14 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .Annotation("SqlServer:TemporalHistoryTableSchema", "core")
                 .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
                 .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
+
+            migrationBuilder.DropTable(
+                name: "SalesInvoiceAttachments",
+                schema: "acme");
+
+            migrationBuilder.DropTable(
+                name: "SalesInvoiceLines",
+                schema: "acme");
 
             migrationBuilder.DropTable(
                 name: "ScheduleStates",
@@ -5339,9 +5856,21 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
 
             migrationBuilder.DropTable(
+                name: "Centers",
+                schema: "gl");
+
+            migrationBuilder.DropTable(
+                name: "SalesInvoices",
+                schema: "acme");
+
+            migrationBuilder.DropTable(
                 name: "Jobs",
                 schema: "core")
                 .Annotation("Tellma:LockEscalation", "DISABLE");
+
+            migrationBuilder.DropTable(
+                name: "Customers",
+                schema: "acme");
 
             migrationBuilder.DropTable(
                 name: "Schedules",
@@ -5351,6 +5880,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .Annotation("SqlServer:TemporalHistoryTableSchema", "core")
                 .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
                 .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
+
+            migrationBuilder.DropTable(
+                name: "Currencies",
+                schema: "acme");
 
             migrationBuilder.DropTable(
                 name: "Users",
@@ -5374,6 +5907,22 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 schema: "core");
 
             migrationBuilder.DropSequence(
+                name: "sq_Centers",
+                schema: "gl");
+
+            migrationBuilder.DropSequence(
+                name: "sq_Currencies",
+                schema: "acme");
+
+            migrationBuilder.DropSequence(
+                name: "sq_CustomerContacts",
+                schema: "acme");
+
+            migrationBuilder.DropSequence(
+                name: "sq_Customers",
+                schema: "acme");
+
+            migrationBuilder.DropSequence(
                 name: "sq_Dashboards",
                 schema: "core");
 
@@ -5388,10 +5937,6 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
             migrationBuilder.DropSequence(
                 name: "sq_Exports",
                 schema: "core");
-
-            migrationBuilder.DropSequence(
-                name: "sq_Gadgets",
-                schema: "probe");
 
             migrationBuilder.DropSequence(
                 name: "sq_Imports",
@@ -5432,6 +5977,18 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
             migrationBuilder.DropSequence(
                 name: "sq_Roles",
                 schema: "core");
+
+            migrationBuilder.DropSequence(
+                name: "sq_SalesInvoiceAttachments",
+                schema: "acme");
+
+            migrationBuilder.DropSequence(
+                name: "sq_SalesInvoiceLines",
+                schema: "acme");
+
+            migrationBuilder.DropSequence(
+                name: "sq_SalesInvoices",
+                schema: "acme");
 
             migrationBuilder.DropSequence(
                 name: "sq_Schedules",

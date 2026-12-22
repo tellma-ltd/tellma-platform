@@ -98,7 +98,7 @@ namespace Tellma.Core.IntegrationTests.Crud
             [
                 DataQueryDatabase.Stamped(
                     "fixture.Widgets",
-                    "[Id], [Code], [Kind], [Name], [Subject], [Price]",
+                    "[Id], [Code], [Kind], [Name1], [Subject], [Price]",
                     [.. widgets.Select(static id => string.Create(CultureInfo.InvariantCulture, $"({id}, 'X{id:000}', 'Plain', N'Widget {id}', N'x{id}', {id})"))]),
                 $"UPDATE [fixture].[Widgets] SET [IsActive] = 0 WHERE [Id] IN ({inactive});",
 

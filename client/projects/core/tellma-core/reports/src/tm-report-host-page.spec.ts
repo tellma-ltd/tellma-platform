@@ -92,7 +92,7 @@ function echoing(rows: readonly (readonly string[])[] = [['Acme']]): (call: TmFa
     if (!Object.keys(sent).some((key) => key.toLowerCase() === 'from')) {
       echo.push({ key: 'From', value: '2026-01-01', source: 'Default' });
     }
-    return tmReportResultFixture('Summary', { id: 42, root: 'acme.Customer', columns: [{ path: 'Name', label: 'Name' }], rows, arguments: echo });
+    return tmReportResultFixture('Summary', { id: 42, root: 'acme.Customer', columns: [{ path: 'Name', label1: 'Name' }], rows, arguments: echo });
   };
 }
 

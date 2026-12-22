@@ -64,8 +64,8 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
             {
                 ["entity"] = "gl.Center",
                 ["entities"] = new JsonArray(
-                    new JsonObject { ["id"] = -1, ["code"] = code, ["name"] = "Tree parent", ["centerType"] = "Abstract", ["parentId"] = deployment.RootCenter },
-                    new JsonObject { ["id"] = -2, ["code"] = code + "-1", ["name"] = "Tree child", ["centerType"] = "Sale", ["parentId"] = -1 }),
+                    new JsonObject { ["id"] = -1, ["code"] = code, ["name1"] = "Tree parent", ["centerType"] = "Abstract", ["parentId"] = deployment.RootCenter },
+                    new JsonObject { ["id"] = -2, ["code"] = code + "-1", ["name1"] = "Tree child", ["centerType"] = "Sale", ["parentId"] = -1 }),
             }.ToJsonString()));
             long parent = McpCalls.Id(saved["saved"]![0]!["id"]);
 
@@ -173,7 +173,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
                 {
                     ["id"] = 0,
                     ["code"] = $"{prefix}-{run}-{index}",
-                    ["name"] = $"{prefix} {index}",
+                    ["name1"] = $"{prefix} {index}",
                     ["centerType"] = "Sale",
                     ["parentId"] = parentId,
                 });

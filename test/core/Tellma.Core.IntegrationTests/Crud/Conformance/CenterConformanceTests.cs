@@ -30,7 +30,7 @@ namespace Tellma.Core.IntegrationTests.Crud.Conformance
             return new Center
             {
                 Code = Invariant($"CC-{ordinal}"),
-                Name = Invariant($"Center {ordinal}"),
+                Name1 = Invariant($"Center {ordinal}"),
                 CenterType = ordinal % 2 == 0 ? CenterType.Abstract : CenterType.BusinessUnit,
             };
         }

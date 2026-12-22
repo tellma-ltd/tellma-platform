@@ -79,7 +79,7 @@ namespace Tellma.Core.Tests.Crud.Save
     /// <summary>The model's document, activatable.</summary>
     [Table("Documents", Schema = "ps")]
     [TableType]
-    [DisplayNameSource(nameof(Name), Prefix = nameof(Prefix))]
+    [DisplayNameSource("Name", Prefix = nameof(Prefix))]
     public class PsDocument : TopLevelEntity, IActivatable
     {
         /// <summary>The code, unique on its own.</summary>
@@ -90,7 +90,7 @@ namespace Tellma.Core.Tests.Crud.Save
         /// <summary>The name in the primary language.</summary>
         [MaxLength(50)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the secondary language.</summary>
         public string? Name2 { get; set; }

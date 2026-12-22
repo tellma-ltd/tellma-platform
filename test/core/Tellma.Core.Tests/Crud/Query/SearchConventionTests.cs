@@ -26,21 +26,15 @@ namespace Tellma.Core.Tests.Crud.Query
         [Fact]
         public void The_name_groups_slots_and_the_code_are_searched()
         {
-            Assert.Equal(["Name", "Name2", "Name3", "Code"], Searched(_metadata.Get(typeof(Widget))));
-        }
-
-        [Fact]
-        public void A_first_slot_with_a_number_is_searched_by_its_own_name()
-        {
-            Assert.Equal(["Name1", "Name2", "Name3", "Code"], Searched(new NumberedMetadata(_metadata).Get(typeof(Widget))));
+            Assert.Equal(["Name1", "Name2", "Name3", "Code"], Searched(_metadata.Get(typeof(Widget))));
         }
 
         [Fact]
         public void An_ordinary_column_named_like_a_slot_is_not_searched()
         {
-            EntityMetadata ungrouped = NumberedMetadata.Copy(_metadata.Get(typeof(Widget)), static property => property, groups: []);
+            EntityMetadata ungrouped = EntityMetadataCopies.Copy(_metadata.Get(typeof(Widget)), static property => property, groups: []);
 
-            Assert.Equal(["Name", "Code"], Searched(ungrouped));
+            Assert.Equal(["Code"], Searched(ungrouped));
         }
 
         /// <summary>The columns the convention searches, each of which it matches anywhere.</summary>

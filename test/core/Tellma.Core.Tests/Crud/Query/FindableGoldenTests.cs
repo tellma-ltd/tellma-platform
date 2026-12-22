@@ -403,7 +403,7 @@ namespace Tellma.Core.Tests.Crud.Query
     /// <summary>An account: a multilingual name behind a string code prefix.</summary>
     [Table("Accounts", Schema = "fd")]
     [TableType]
-    [DisplayNameSource(nameof(Name), Prefix = nameof(Code))]
+    [DisplayNameSource("Name", Prefix = nameof(Code))]
     public class FdAccount : TopLevelEntity
     {
         /// <summary>The code, the display name's prefix.</summary>
@@ -413,7 +413,7 @@ namespace Tellma.Core.Tests.Crud.Query
         /// <summary>The name.</summary>
         [MaxLength(255)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the second language.</summary>
         public string? Name2 { get; set; }
@@ -425,7 +425,7 @@ namespace Tellma.Core.Tests.Crud.Query
     /// <summary>A numbered account: a multilingual name behind an integer prefix.</summary>
     [Table("NumberedAccounts", Schema = "fd")]
     [TableType]
-    [DisplayNameSource(nameof(Name), Prefix = nameof(Number))]
+    [DisplayNameSource("Name", Prefix = nameof(Number))]
     public class FdNumbered : TopLevelEntity
     {
         /// <summary>The number, the display name's prefix.</summary>
@@ -434,7 +434,7 @@ namespace Tellma.Core.Tests.Crud.Query
         /// <summary>The name.</summary>
         [MaxLength(255)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the second language.</summary>
         public string? Name2 { get; set; }
@@ -446,7 +446,7 @@ namespace Tellma.Core.Tests.Crud.Query
     /// <summary>A coded account: a multilingual name behind a code, which search matches from its start.</summary>
     [Table("CodedAccounts", Schema = "fd")]
     [TableType]
-    [DisplayNameSource(nameof(Name), Prefix = nameof(Code))]
+    [DisplayNameSource("Name", Prefix = nameof(Code))]
     public class FdCoded : TopLevelEntity
     {
         /// <summary>The code, the display name's prefix, which search matches from its start.</summary>
@@ -458,7 +458,7 @@ namespace Tellma.Core.Tests.Crud.Query
         [MaxLength(255)]
         [Multilingual]
         [Searchable]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the second language.</summary>
         public string? Name2 { get; set; }

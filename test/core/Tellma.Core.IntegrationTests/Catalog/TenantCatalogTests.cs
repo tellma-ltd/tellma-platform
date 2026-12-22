@@ -304,7 +304,7 @@ namespace Tellma.Core.IntegrationTests.Catalog
 
             // A row written behind the platform's back, naming a host the deployment does not allow.
             await SqlServerFixture.ExecuteAsync(host.ConnectionString, """
-                INSERT INTO [catalog].[Tenants] ([Id], [Name], [Language1], [Category], [State], [StateChangedAt], [Server], [Database], [CredentialProfile], [Version], [CreatedAt], [ModifiedAt])
+                INSERT INTO [catalog].[Tenants] ([Id], [Name1], [Language1], [Category], [State], [StateChangedAt], [Server], [Database], [CredentialProfile], [Version], [CreatedAt], [ModifiedAt])
                 VALUES (5, N'Rogue', 'en', N'Live', N'Active', SYSUTCDATETIME(), N'attacker.example.com', N'rogue', N'default', NEWID(), SYSUTCDATETIME(), SYSUTCDATETIME());
                 UPDATE [catalog].[CatalogState] SET [Version] = NEWID() WHERE [Id] = 1;
                 """);

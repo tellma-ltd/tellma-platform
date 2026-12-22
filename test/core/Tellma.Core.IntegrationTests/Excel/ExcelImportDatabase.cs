@@ -152,7 +152,7 @@ namespace Tellma.Core.IntegrationTests.Excel
                 // --- The widgets ---
                 DataQueryDatabase.Stamped(
                     "fixture.Widgets",
-                    "[Id], [Code], [Kind], [Name], [Subject], [Price]",
+                    "[Id], [Code], [Kind], [Name1], [Subject], [Price]",
                     [.. widgets.Select(static id => string.Create(CultureInfo.InvariantCulture, $"({id}, '{CodeOf(id)}', 'Plain', N'Widget {id}', N's{id}', {id - FirstWidget + 1})"))]),
 
                 // --- Two parts of the first widget, each with two notes; one of the second and of the seventh, each with one;
@@ -208,7 +208,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             public Task ValidateAsync(SaveContext<Widget> context)
             {
                 ArgumentNullException.ThrowIfNull(context);
-                long[] warned = [.. context.Entities.Where(static widget => widget.Name == WarnedName).Select(static widget => (long)widget.Id)];
+                long[] warned = [.. context.Entities.Where(static widget => widget.Name1 == WarnedName).Select(static widget => (long)widget.Id)];
                 if (warned.Length > 0)
                 {
                     context.Host.Confirmations.Require(WarningKey, warned, new Dictionary<string, object?>(StringComparer.Ordinal) { ["count"] = warned.Length });

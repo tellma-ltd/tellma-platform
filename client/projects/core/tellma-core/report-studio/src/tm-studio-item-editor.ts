@@ -579,8 +579,8 @@ export class TmStudioItemEditor {
    */
   protected placeholderIn(slot: 1 | 2 | 3): string {
     const term = this.term();
-    if (slot !== 1 && term.label !== undefined) {
-      return term.label;
+    if (slot !== 1 && term.label1 !== undefined) {
+      return term.label1;
     }
     return this.state.labelOf({ path: term.path, expr: term.expr });
   }

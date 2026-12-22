@@ -128,10 +128,10 @@ function contacts(identity: TmReportRowIdentity): TmReportResult {
   return tmReportResultFixture('List', {
     root: 'acme.Customer',
     columns: [
-      { path: 'Id', label: 'Id', type: 'Numeric' },
-      { path: 'Customer.Id', label: 'Customer', type: 'Numeric' },
-      { path: 'Contact.Id', label: 'Contact', type: 'Numeric' },
-      { path: 'Name', label: 'Name' },
+      { path: 'Id', label1: 'Id', type: 'Numeric' },
+      { path: 'Customer.Id', label1: 'Customer', type: 'Numeric' },
+      { path: 'Contact.Id', label1: 'Contact', type: 'Numeric' },
+      { path: 'Name', label1: 'Name' },
     ],
     rows: [
       [3, 7, 11, 'Phone'],
@@ -150,8 +150,8 @@ describe('the report table', () => {
       tmReportResultFixture('Summary', {
         root: 'acme.Customer',
         columns: [
-          { path: 'Region', label: 'Region' },
-          { role: 'Measure', type: 'Numeric', scale: 2, label: 'Amount' },
+          { path: 'Region', label1: 'Region' },
+          { role: 'Measure', type: 'Numeric', scale: 2, label1: 'Amount' },
         ],
         rows: [
           ['East', '1200.50'],
@@ -176,7 +176,7 @@ describe('the report table', () => {
     const { root, harness } = await render(
       tmReportResultFixture('Summary', {
         columns: [
-          { path: 'Region', label: 'Region' },
+          { path: 'Region', label1: 'Region' },
           { role: 'Measure', kind: 'Expression', type: 'Numeric', expression: 'sum(Amount) / sum(Qty)' },
         ],
         rows: [['East', '3']],
@@ -191,8 +191,8 @@ describe('the report table', () => {
       tmReportResultFixture('List', {
         root: 'acme.Customer',
         columns: [
-          { kind: 'Image', blobKind: 'image', label: 'Logo' },
-          { path: 'Name', label: 'Name' },
+          { kind: 'Image', blobKind: 'image', label1: 'Logo' },
+          { path: 'Name', label1: 'Name' },
         ],
         rows: [
           [51, 'thumb', 'Acme'],
@@ -215,8 +215,8 @@ describe('the report table', () => {
     const { root, rig } = await render(
       tmReportResultFixture('List', {
         columns: [
-          { kind: 'Image', blobKind: 'image', label: 'Logo' },
-          { path: 'Name', label: 'Name' },
+          { kind: 'Image', blobKind: 'image', label1: 'Logo' },
+          { path: 'Name', label1: 'Name' },
         ],
         rows: [
           [61, 'small', 'Beta'],
@@ -240,8 +240,8 @@ describe('the report table', () => {
     const { root, harness } = await render(
       tmReportResultFixture('List', {
         columns: [
-          { kind: 'Image', blobKind: 'image', label: 'Logo' },
-          { kind: 'File', label: 'Attachment' },
+          { kind: 'Image', blobKind: 'image', label1: 'Logo' },
+          { kind: 'File', label1: 'Attachment' },
         ],
         rows: [[63, 'thumb', 9, 'invoice.pdf']],
       }),
@@ -267,7 +267,7 @@ describe('the report table', () => {
     function customers(kind: 'List' | 'Summary', role?: TmReportColumnRole): TmReportResult {
       return tmReportResultFixture(kind, {
         root: 'acme.Customer',
-        columns: [{ kind: 'Navigation', entity: 'acme.Customer', path: 'Customer', label: 'Customer', ...(role !== undefined && { role }) }],
+        columns: [{ kind: 'Navigation', entity: 'acme.Customer', path: 'Customer', label1: 'Customer', ...(role !== undefined && { role }) }],
         rows: [[1, 'Acme']],
       });
     }
@@ -356,7 +356,7 @@ describe('the report table', () => {
     it("never opens a summary's totals row", async () => {
       const { root } = await render(
         tmReportResultFixture('Summary', {
-          columns: [{ path: 'Region', label: 'Region' }, { role: 'Measure', type: 'Numeric', label: 'Amount' }],
+          columns: [{ path: 'Region', label1: 'Region' }, { role: 'Measure', type: 'Numeric', label1: 'Amount' }],
           rows: [['East', '1']],
           totals: [null, '1'],
           identity: { idOrdinal: 0, entity: 'acme.Customer' },

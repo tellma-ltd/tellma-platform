@@ -38,7 +38,7 @@
             "choices": [
               {
                 "value": 1,
-                "label": "One"
+                "label1": "One"
               },
               {
                 "value": "one"

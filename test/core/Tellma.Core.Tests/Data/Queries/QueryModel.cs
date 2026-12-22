@@ -53,7 +53,7 @@ namespace Tellma.Core.Tests.Data.Queries
     [Table("Gadgets", Schema = "qx")]
     [Temporal]
     [TableType]
-    [DisplayNameSource(nameof(Name), Prefix = nameof(Code))]
+    [DisplayNameSource("Name", Prefix = nameof(Code))]
     public class Gadget : TopLevelEntity
     {
         /// <summary>The code, the display name's prefix.</summary>
@@ -64,7 +64,7 @@ namespace Tellma.Core.Tests.Data.Queries
         /// <summary>The name.</summary>
         [MaxLength(255)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name's second twin.</summary>
         public string? Name2 { get; set; }
@@ -176,7 +176,7 @@ namespace Tellma.Core.Tests.Data.Queries
         /// <summary>The name.</summary>
         [MaxLength(255)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name's second twin.</summary>
         public string? Name2 { get; set; }

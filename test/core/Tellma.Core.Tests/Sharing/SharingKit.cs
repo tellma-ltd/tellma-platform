@@ -182,7 +182,7 @@ namespace Tellma.Core.Tests.Sharing
             return new Report
             {
                 Id = id,
-                Title = title,
+                Title1 = title,
                 Root = "core.User",
                 Kind = ReportKind.List,
                 DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""",

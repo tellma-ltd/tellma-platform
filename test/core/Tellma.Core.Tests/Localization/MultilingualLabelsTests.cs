@@ -25,7 +25,7 @@ namespace Tellma.Core.Tests.Localization
         private static readonly string[] ContentLanguages = FixtureLabelsComposition.Languages;
 
         /// <summary>The group's columns, in position order.</summary>
-        private static readonly string[] Columns = ["Name", "Name2", "Name3"];
+        private static readonly string[] Columns = ["Name1", "Name2", "Name3"];
 
         private readonly ServiceProvider _provider = composition.Services;
 
@@ -73,7 +73,8 @@ namespace Tellma.Core.Tests.Localization
             using IDisposable scope = LocalizationScope.Enter(new LocalizationContext(
                 NegotiatedCultures.Get("en", "GB"), new GregorianCalendarSystem(), TimeZoneInfo.Utc, 1, [catalog.Find("en")!, catalog.Find("ar")!], "en", "en-GB"));
 
-            Assert.Equal("Title (E)", labels.PropertyLabel(typeof(Widget), "Name"));
+            Assert.Equal("Title", labels.PropertyLabel(typeof(Widget), "Name"));
+            Assert.Equal("Title (E)", labels.PropertyLabel(typeof(Widget), "Name1"));
             Assert.Equal("Title (ع)", labels.PropertyLabel(typeof(Widget), "Name2"));
         }
 

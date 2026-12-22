@@ -494,8 +494,8 @@ describe('the search picker page', () => {
   it('edits a multi-picker’s whole selection: its ids show checked, and Done closes with a removal, an addition and an off-page id kept', async () => {
     await start({}, customers(60));
     rig.names.remember('acme.Customer', [
-      { id: 1, code: 'C-001', name: 'Customer 1' },
-      { id: 50, code: 'C-050', name: 'Customer 50' },
+      { id: 1, code: 'C-001', name1: 'Customer 1' },
+      { id: 50, code: 'C-050', name1: 'Customer 50' },
     ]);
     testFields().ids.set([1, 50]);
     await tmSettle();
@@ -590,7 +590,7 @@ describe('the search picker page', () => {
 
   it('shows a multi-picker’s selection on its tiles: its ids checked, and a tile’s activation or its check toggling it', async () => {
     await start();
-    rig.names.remember('acme.Customer', [{ id: 1, code: 'C-001', name: 'Customer 1' }]);
+    rig.names.remember('acme.Customer', [{ id: 1, code: 'C-001', name1: 'Customer 1' }]);
     testFields().ids.set([1]);
     await tmSettle();
     await openAdvanced('multi');

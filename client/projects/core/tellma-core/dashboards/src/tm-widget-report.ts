@@ -31,7 +31,7 @@ export function ɵtmReportSummary(row: TmJsonObject): TmWidgetReportSummary {
   const text = (name: string): string | null => (typeof row[name] === 'string' ? row[name] : null);
   return {
     id: Number(row['id']),
-    title: text('title') ?? '',
+    title1: text('title1') ?? '',
     title2: text('title2'),
     title3: text('title3'),
     kind: (text('kind') ?? 'List') as TmReportKind,

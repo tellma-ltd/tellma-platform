@@ -1,14 +1,14 @@
 POST /{tenantId}/api/web/users/query | query | core.User | - | QueryRequest | RowPage | core.User:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/users/get | get | core.User | - | GetRequest | EntitiesResult<User> | core.User:Read | idempotent | qdmEUL6HUjw8
-POST /{tenantId}/api/web/users/get-by-ids | get-by-ids | core.User | - | GetByIdsRequest | EntitiesResult<User> | core.User:Read | idempotent | 016CNBOTi-m_
-POST /{tenantId}/api/web/users/save | save | core.User | - | SaveRequest<User> | EntitiesResult<User> | core.User:Save | mutation | U_dw-KdBaB56
+POST /{tenantId}/api/web/users/get | get | core.User | - | GetRequest | EntitiesResult<User> | core.User:Read | idempotent | ZTXObPWjlUyU
+POST /{tenantId}/api/web/users/get-by-ids | get-by-ids | core.User | - | GetByIdsRequest | EntitiesResult<User> | core.User:Read | idempotent | hBzKKhCK44Jj
+POST /{tenantId}/api/web/users/save | save | core.User | - | SaveRequest<User> | EntitiesResult<User> | core.User:Save | mutation | X_oypVdfYwp3
 POST /{tenantId}/api/web/users/delete | delete | core.User | - | IdsRequest | AffectedResult | core.User:Delete | mutation | lisU15N3Oj5S
-POST /{tenantId}/api/web/users/activate | activate | core.User | entity | EntityActionRequest | EntitiesResult<User> | core.User:Activate | mutation, idempotent | pc2DaU7k4Sg0
-POST /{tenantId}/api/web/users/deactivate | deactivate | core.User | entity | EntityActionRequest | EntitiesResult<User> | core.User:Activate | mutation, idempotent | pc2DaU7k4Sg0
+POST /{tenantId}/api/web/users/activate | activate | core.User | entity | EntityActionRequest | EntitiesResult<User> | core.User:Activate | mutation, idempotent | X1LjMRY3a0U2
+POST /{tenantId}/api/web/users/deactivate | deactivate | core.User | entity | EntityActionRequest | EntitiesResult<User> | core.User:Activate | mutation, idempotent | X1LjMRY3a0U2
 POST /{tenantId}/api/web/users/issue-credentials | issue-credentials | core.User | entity | IdRequest | CredentialsResult | core.User:Credentials | mutation | XNBArSvfta01
 POST /{tenantId}/api/web/users/invite | invite | core.User | entity | IdsRequest | IReadOnlyList<InviteResult> | core.User:Invite | mutation | PgGi61D6gu1m
-POST /{tenantId}/api/web/users/me | me | core.User | api | - | MeResult | member-only | idempotent | IH8_utI43bnm
-POST /{tenantId}/api/web/users/me/save | me/save | core.User | api | MeSaveRequest | MeResult | member-only | mutation | CYPfnhdrbYmY
+POST /{tenantId}/api/web/users/me | me | core.User | api | - | MeResult | member-only | idempotent | 24-jV_DmUcEI
+POST /{tenantId}/api/web/users/me/save | me/save | core.User | api | MeSaveRequest | MeResult | member-only | mutation | zzKLs8bSLwOs
 POST /{tenantId}/api/web/users/me/locale | me/locale | core.User | api | MeLocaleRequest | MeLocaleResult | member-only | mutation, read-only | L02Kb4ZV7bKr
 POST /{tenantId}/api/web/users/me/test-notification | me/test-notification | core.User | api | TestNotificationRequest | TestNotificationResult | member-only | mutation | RlMiPTM0An2o
 POST /{tenantId}/api/web/users/notification-preferences/get | notification-preferences/get | core.User | api | UserPreferencesRequest | IReadOnlyList<NotificationPreference> | core.User:Preferences | idempotent | -rX0DQqaFail
@@ -27,12 +27,12 @@ POST /{tenantId}/api/web/users/inspect-import | inspect-import | core.User | api
 POST /{tenantId}/api/web/users/import | import | core.User | api | ImportRequest | ImportOutcome | core.User:Save | mutation, long | yhjc1_H5L8Ze
 POST /{tenantId}/api/web/users/import/start | import/start | core.User | api | StartImportRequest | JobAccepted | core.User:Save | mutation | Pp5CYvApzFCj
 POST /{tenantId}/api/web/roles/query | query | core.Role | - | QueryRequest | RowPage | core.Role:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/roles/get | get | core.Role | - | GetRequest | EntitiesResult<Role> | core.Role:Read | idempotent | UrE0C_S3Q0wA
-POST /{tenantId}/api/web/roles/get-by-ids | get-by-ids | core.Role | - | GetByIdsRequest | EntitiesResult<Role> | core.Role:Read | idempotent | _R-z6oPzKA_H
-POST /{tenantId}/api/web/roles/save | save | core.Role | - | SaveRequest<Role> | EntitiesResult<Role> | core.Role:Save | mutation | KsDT7P_A94QM
+POST /{tenantId}/api/web/roles/get | get | core.Role | - | GetRequest | EntitiesResult<Role> | core.Role:Read | idempotent | 3s5o63ZqHiYF
+POST /{tenantId}/api/web/roles/get-by-ids | get-by-ids | core.Role | - | GetByIdsRequest | EntitiesResult<Role> | core.Role:Read | idempotent | 7jq4KjxdXmfR
+POST /{tenantId}/api/web/roles/save | save | core.Role | - | SaveRequest<Role> | EntitiesResult<Role> | core.Role:Save | mutation | TYWYUY2cG-OU
 POST /{tenantId}/api/web/roles/delete | delete | core.Role | - | IdsRequest | AffectedResult | core.Role:Delete | mutation | lisU15N3Oj5S
-POST /{tenantId}/api/web/roles/activate | activate | core.Role | entity | EntityActionRequest | EntitiesResult<Role> | core.Role:Activate | mutation, idempotent | hSb5PbA2pzpR
-POST /{tenantId}/api/web/roles/deactivate | deactivate | core.Role | entity | EntityActionRequest | EntitiesResult<Role> | core.Role:Activate | mutation, idempotent | hSb5PbA2pzpR
+POST /{tenantId}/api/web/roles/activate | activate | core.Role | entity | EntityActionRequest | EntitiesResult<Role> | core.Role:Activate | mutation, idempotent | uI23RyP7qqYP
+POST /{tenantId}/api/web/roles/deactivate | deactivate | core.Role | entity | EntityActionRequest | EntitiesResult<Role> | core.Role:Activate | mutation, idempotent | uI23RyP7qqYP
 POST /{tenantId}/api/web/roles/export | export | core.Role | api | ExportRequest | ExportOutcome | core.Role:Read | long, idempotent | Fy5vEZu1-Mqy
 POST /{tenantId}/api/web/roles/export/start | export/start | core.Role | api | ExportRequest | JobAccepted | core.Role:Read | mutation, read-only | kc_m_3azZi7D
 POST /{tenantId}/api/web/roles/export-for-import | export-for-import | core.Role | api | ExportForImportRequest | ExportOutcome | core.Role:Read | long, idempotent | EaMkiCeHi04-
@@ -41,47 +41,47 @@ POST /{tenantId}/api/web/roles/inspect-import | inspect-import | core.Role | api
 POST /{tenantId}/api/web/roles/import | import | core.Role | api | ImportRequest | ImportOutcome | core.Role:Save | mutation, long | yhjc1_H5L8Ze
 POST /{tenantId}/api/web/roles/import/start | import/start | core.Role | api | StartImportRequest | JobAccepted | core.Role:Save | mutation | Pp5CYvApzFCj
 POST /{tenantId}/api/web/notifications/query | query | core.Notification | - | QueryRequest | RowPage | core.Notification:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/notifications/get | get | core.Notification | - | GetRequest | EntitiesResult<Notification> | core.Notification:Read | idempotent | X-lsgUqE_iPC
-POST /{tenantId}/api/web/notifications/get-by-ids | get-by-ids | core.Notification | - | GetByIdsRequest | EntitiesResult<Notification> | core.Notification:Read | idempotent | W3AaofMQvkDC
+POST /{tenantId}/api/web/notifications/get | get | core.Notification | - | GetRequest | EntitiesResult<Notification> | core.Notification:Read | idempotent | xwPW6GUEBakw
+POST /{tenantId}/api/web/notifications/get-by-ids | get-by-ids | core.Notification | - | GetByIdsRequest | EntitiesResult<Notification> | core.Notification:Read | idempotent | KtWh3_GP2qTy
 POST /{tenantId}/api/web/assignments/query | query | core.Assignment | - | QueryRequest | RowPage | core.Assignment:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/assignments/get | get | core.Assignment | - | GetRequest | EntitiesResult<Assignment> | core.Assignment:Read | idempotent | q1TFkem6jzc2
-POST /{tenantId}/api/web/assignments/get-by-ids | get-by-ids | core.Assignment | - | GetByIdsRequest | EntitiesResult<Assignment> | core.Assignment:Read | idempotent | utE_UigoGXOO
+POST /{tenantId}/api/web/assignments/get | get | core.Assignment | - | GetRequest | EntitiesResult<Assignment> | core.Assignment:Read | idempotent | rb3Kkto_uTOm
+POST /{tenantId}/api/web/assignments/get-by-ids | get-by-ids | core.Assignment | - | GetByIdsRequest | EntitiesResult<Assignment> | core.Assignment:Read | idempotent | bSUUwt2_qNH1
 POST /{tenantId}/api/web/assignments/summary | summary | core.Assignment | api | - | AssignmentsSummary | member-only | idempotent | rLBR7znpe3IE
 POST /{tenantId}/api/web/assignments/seen | seen | core.Assignment | api | - | AssignmentsSeenResult | member-only | mutation, read-only, idempotent | uaJdnTsS8OJQ
 POST /{tenantId}/api/web/outgoing-emails/query | query | core.OutgoingEmail | - | QueryRequest | RowPage | core.OutgoingEmail:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/outgoing-emails/get | get | core.OutgoingEmail | - | GetRequest | EntitiesResult<OutgoingEmail> | core.OutgoingEmail:Read | idempotent | 55wqT2jEWaFQ
-POST /{tenantId}/api/web/outgoing-emails/get-by-ids | get-by-ids | core.OutgoingEmail | - | GetByIdsRequest | EntitiesResult<OutgoingEmail> | core.OutgoingEmail:Read | idempotent | gKbNur9DjZV-
+POST /{tenantId}/api/web/outgoing-emails/get | get | core.OutgoingEmail | - | GetRequest | EntitiesResult<OutgoingEmail> | core.OutgoingEmail:Read | idempotent | g3h7q9DqypIm
+POST /{tenantId}/api/web/outgoing-emails/get-by-ids | get-by-ids | core.OutgoingEmail | - | GetByIdsRequest | EntitiesResult<OutgoingEmail> | core.OutgoingEmail:Read | idempotent | vJ8ryC67_HVB
 POST /{tenantId}/api/web/outgoing-emails/delete | delete | core.OutgoingEmail | - | IdsRequest | AffectedResult | core.OutgoingEmail:Delete | mutation | lisU15N3Oj5S
-POST /{tenantId}/api/web/outgoing-emails/retry | retry | core.OutgoingEmail | entity | EntityActionRequest | EntitiesResult<OutgoingEmail> | core.OutgoingEmail:Retry | mutation | tFKwacIESP2v
-POST /{tenantId}/api/web/outgoing-emails/cancel | cancel | core.OutgoingEmail | entity | EntityActionRequest | EntitiesResult<OutgoingEmail> | core.OutgoingEmail:Cancel | mutation, read-only | tFKwacIESP2v
+POST /{tenantId}/api/web/outgoing-emails/retry | retry | core.OutgoingEmail | entity | EntityActionRequest | EntitiesResult<OutgoingEmail> | core.OutgoingEmail:Retry | mutation | rARvYGv-uD-H
+POST /{tenantId}/api/web/outgoing-emails/cancel | cancel | core.OutgoingEmail | entity | EntityActionRequest | EntitiesResult<OutgoingEmail> | core.OutgoingEmail:Cancel | mutation, read-only | rARvYGv-uD-H
 POST /{tenantId}/api/web/exports/query | query | core.Export | - | QueryRequest | RowPage | core.Export:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/exports/get | get | core.Export | - | GetRequest | EntitiesResult<Export> | core.Export:Read | idempotent | IcbcKxHaleCo
-POST /{tenantId}/api/web/exports/get-by-ids | get-by-ids | core.Export | - | GetByIdsRequest | EntitiesResult<Export> | core.Export:Read | idempotent | 7m5atSM1ggcs
+POST /{tenantId}/api/web/exports/get | get | core.Export | - | GetRequest | EntitiesResult<Export> | core.Export:Read | idempotent | O4ZSxvSReTKx
+POST /{tenantId}/api/web/exports/get-by-ids | get-by-ids | core.Export | - | GetByIdsRequest | EntitiesResult<Export> | core.Export:Read | idempotent | QYZSbc6NQrUE
 POST /{tenantId}/api/web/exports/delete | delete | core.Export | - | IdsRequest | AffectedResult | core.Export:Delete | mutation | lisU15N3Oj5S
 POST /{tenantId}/api/web/imports/query | query | core.Import | - | QueryRequest | RowPage | core.Import:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/imports/get | get | core.Import | - | GetRequest | EntitiesResult<Import> | core.Import:Read | idempotent | fCRFAs2kCnD5
-POST /{tenantId}/api/web/imports/get-by-ids | get-by-ids | core.Import | - | GetByIdsRequest | EntitiesResult<Import> | core.Import:Read | idempotent | 6qwqhSRw1EFA
+POST /{tenantId}/api/web/imports/get | get | core.Import | - | GetRequest | EntitiesResult<Import> | core.Import:Read | idempotent | pbDVOWvNzNdV
+POST /{tenantId}/api/web/imports/get-by-ids | get-by-ids | core.Import | - | GetByIdsRequest | EntitiesResult<Import> | core.Import:Read | idempotent | XixWEwnr3TtT
 POST /{tenantId}/api/web/imports/delete | delete | core.Import | - | IdsRequest | AffectedResult | core.Import:Delete | mutation | lisU15N3Oj5S
 POST /{tenantId}/api/web/support-requests/query | query | core.SupportRequest | - | QueryRequest | RowPage | core.SupportRequest:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/support-requests/get | get | core.SupportRequest | - | GetRequest | EntitiesResult<SupportRequest> | core.SupportRequest:Read | idempotent | 5gZcBBHfHXQJ
-POST /{tenantId}/api/web/support-requests/get-by-ids | get-by-ids | core.SupportRequest | - | GetByIdsRequest | EntitiesResult<SupportRequest> | core.SupportRequest:Read | idempotent | hCnhbAY7sX-I
+POST /{tenantId}/api/web/support-requests/get | get | core.SupportRequest | - | GetRequest | EntitiesResult<SupportRequest> | core.SupportRequest:Read | idempotent | rDYzALvJo1bl
+POST /{tenantId}/api/web/support-requests/get-by-ids | get-by-ids | core.SupportRequest | - | GetByIdsRequest | EntitiesResult<SupportRequest> | core.SupportRequest:Read | idempotent | sEMrCUS5nZsd
 POST /{tenantId}/api/web/support-requests/delete | delete | core.SupportRequest | - | IdsRequest | AffectedResult | core.SupportRequest:Delete | mutation | lisU15N3Oj5S
 POST /{tenantId}/api/web/support-requests/submit | submit | core.SupportRequest | api | SupportRequestSubmission | SupportRequestReceipt | member-only | mutation | fOCSw_OIK69c
 POST /{tenantId}/api/web/jobs/query | query | core.Job | - | QueryRequest | RowPage | core.Job:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/jobs/get | get | core.Job | - | GetRequest | EntitiesResult<Job> | core.Job:Read | idempotent | -MjFr5wa1iWK
-POST /{tenantId}/api/web/jobs/get-by-ids | get-by-ids | core.Job | - | GetByIdsRequest | EntitiesResult<Job> | core.Job:Read | idempotent | BX5mwxCckWCS
-POST /{tenantId}/api/web/jobs/retry | retry | core.Job | entity | EntityActionRequest | EntitiesResult<Job> | core.Job:Retry | mutation | VJh7iQbqT19B
-POST /{tenantId}/api/web/jobs/cancel | cancel | core.Job | entity | EntityActionRequest | EntitiesResult<Job> | core.Job:Cancel | mutation, read-only | VJh7iQbqT19B
-POST /{tenantId}/api/web/jobs/resume | resume | core.Job | entity | EntityActionRequest | EntitiesResult<Job> | core.Job:Resume | mutation | VJh7iQbqT19B
-POST /{tenantId}/api/web/jobs/confirm | confirm | core.Job | entity | EntityActionRequest<ConfirmJobArguments> | EntitiesResult<Job> | core.Job:Confirm | mutation | wflrl-DymBMr
+POST /{tenantId}/api/web/jobs/get | get | core.Job | - | GetRequest | EntitiesResult<Job> | core.Job:Read | idempotent | WIzOdwutoOS_
+POST /{tenantId}/api/web/jobs/get-by-ids | get-by-ids | core.Job | - | GetByIdsRequest | EntitiesResult<Job> | core.Job:Read | idempotent | Qs8exsFQoIe5
+POST /{tenantId}/api/web/jobs/retry | retry | core.Job | entity | EntityActionRequest | EntitiesResult<Job> | core.Job:Retry | mutation | dBQugtSnotRP
+POST /{tenantId}/api/web/jobs/cancel | cancel | core.Job | entity | EntityActionRequest | EntitiesResult<Job> | core.Job:Cancel | mutation, read-only | dBQugtSnotRP
+POST /{tenantId}/api/web/jobs/resume | resume | core.Job | entity | EntityActionRequest | EntitiesResult<Job> | core.Job:Resume | mutation | dBQugtSnotRP
+POST /{tenantId}/api/web/jobs/confirm | confirm | core.Job | entity | EntityActionRequest<ConfirmJobArguments> | EntitiesResult<Job> | core.Job:Confirm | mutation | DwZONhAYmL7o
 POST /{tenantId}/api/web/schedules/query | query | core.Schedule | - | QueryRequest | RowPage | core.Schedule:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/schedules/get | get | core.Schedule | - | GetRequest | EntitiesResult<Schedule> | core.Schedule:Read | idempotent | KfYa4FX3b7MQ
-POST /{tenantId}/api/web/schedules/get-by-ids | get-by-ids | core.Schedule | - | GetByIdsRequest | EntitiesResult<Schedule> | core.Schedule:Read | idempotent | C4X4fvQar2bZ
-POST /{tenantId}/api/web/schedules/save | save | core.Schedule | - | SaveRequest<Schedule> | EntitiesResult<Schedule> | core.Schedule:Save | mutation | aDlEWVFMLFUU
+POST /{tenantId}/api/web/schedules/get | get | core.Schedule | - | GetRequest | EntitiesResult<Schedule> | core.Schedule:Read | idempotent | CGuaAxP2ngEP
+POST /{tenantId}/api/web/schedules/get-by-ids | get-by-ids | core.Schedule | - | GetByIdsRequest | EntitiesResult<Schedule> | core.Schedule:Read | idempotent | sNvQ5cBhqAl1
+POST /{tenantId}/api/web/schedules/save | save | core.Schedule | - | SaveRequest<Schedule> | EntitiesResult<Schedule> | core.Schedule:Save | mutation | RxERDq9dh-7W
 POST /{tenantId}/api/web/schedules/delete | delete | core.Schedule | - | IdsRequest | AffectedResult | core.Schedule:Delete | mutation | lisU15N3Oj5S
-POST /{tenantId}/api/web/schedules/activate | activate | core.Schedule | entity | EntityActionRequest | EntitiesResult<Schedule> | core.Schedule:Activate | mutation, idempotent | RL2-78MQ-xmq
-POST /{tenantId}/api/web/schedules/deactivate | deactivate | core.Schedule | entity | EntityActionRequest | EntitiesResult<Schedule> | core.Schedule:Activate | mutation, idempotent | RL2-78MQ-xmq
-POST /{tenantId}/api/web/schedules/take-over | take-over | core.Schedule | entity | EntityActionRequest | EntitiesResult<Schedule> | core.Schedule:Save | mutation | RL2-78MQ-xmq
+POST /{tenantId}/api/web/schedules/activate | activate | core.Schedule | entity | EntityActionRequest | EntitiesResult<Schedule> | core.Schedule:Activate | mutation, idempotent | nyZK3Ps6UxKG
+POST /{tenantId}/api/web/schedules/deactivate | deactivate | core.Schedule | entity | EntityActionRequest | EntitiesResult<Schedule> | core.Schedule:Activate | mutation, idempotent | nyZK3Ps6UxKG
+POST /{tenantId}/api/web/schedules/take-over | take-over | core.Schedule | entity | EntityActionRequest | EntitiesResult<Schedule> | core.Schedule:Save | mutation | nyZK3Ps6UxKG
 POST /{tenantId}/api/web/schedules/run-now | run-now | core.Schedule | entity | IdRequest | JobAccepted | core.Schedule:Save | mutation | WKivSNmxCXQw
 POST /{tenantId}/api/web/schedules/export | export | core.Schedule | api | ExportRequest | ExportOutcome | core.Schedule:Read | long, idempotent | Fy5vEZu1-Mqy
 POST /{tenantId}/api/web/schedules/export/start | export/start | core.Schedule | api | ExportRequest | JobAccepted | core.Schedule:Read | mutation, read-only | kc_m_3azZi7D
@@ -91,38 +91,38 @@ POST /{tenantId}/api/web/schedules/inspect-import | inspect-import | core.Schedu
 POST /{tenantId}/api/web/schedules/import | import | core.Schedule | api | ImportRequest | ImportOutcome | core.Schedule:Save | mutation, long | yhjc1_H5L8Ze
 POST /{tenantId}/api/web/schedules/import/start | import/start | core.Schedule | api | StartImportRequest | JobAccepted | core.Schedule:Save | mutation | Pp5CYvApzFCj
 POST /{tenantId}/api/web/reports/query | query | core.Report | - | QueryRequest | RowPage | core.Report:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/reports/get | get | core.Report | - | GetRequest | EntitiesResult<Report> | core.Report:Read | idempotent | yUeb6aXiKiUT
-POST /{tenantId}/api/web/reports/get-by-ids | get-by-ids | core.Report | - | GetByIdsRequest | EntitiesResult<Report> | core.Report:Read | idempotent | TqNhUYS1mnI9
-POST /{tenantId}/api/web/reports/save | save | core.Report | - | SaveRequest<Report> | EntitiesResult<Report> | core.Report:Save | mutation | iBW4tWiwNMG5
+POST /{tenantId}/api/web/reports/get | get | core.Report | - | GetRequest | EntitiesResult<Report> | core.Report:Read | idempotent | vSzI6pAH1Rxf
+POST /{tenantId}/api/web/reports/get-by-ids | get-by-ids | core.Report | - | GetByIdsRequest | EntitiesResult<Report> | core.Report:Read | idempotent | hw8d5T2VxlFG
+POST /{tenantId}/api/web/reports/save | save | core.Report | - | SaveRequest<Report> | EntitiesResult<Report> | core.Report:Save | mutation | 32MXlFZaWRM8
 POST /{tenantId}/api/web/reports/delete | delete | core.Report | - | IdsRequest | AffectedResult | core.Report:Delete | mutation | lisU15N3Oj5S
-POST /{tenantId}/api/web/reports/activate | activate | core.Report | entity | EntityActionRequest | EntitiesResult<Report> | core.Report:Activate | mutation, idempotent | Iwkgekpd7t-9
-POST /{tenantId}/api/web/reports/deactivate | deactivate | core.Report | entity | EntityActionRequest | EntitiesResult<Report> | core.Report:Activate | mutation, idempotent | Iwkgekpd7t-9
-POST /{tenantId}/api/web/reports/share | share | core.Report | entity | EntityActionRequest<ShareArguments> | EntitiesResult<Report> | core.Report:Share | mutation | fuSY7nB-9A1e
-POST /{tenantId}/api/web/reports/publish | publish | core.Report | entity | EntityActionRequest<PublishArguments> | EntitiesResult<Report> | core.Report:Publish | mutation | ZiORrXV-G841
-POST /{tenantId}/api/web/reports/transfer | transfer | core.Report | entity | EntityActionRequest<TransferArguments> | EntitiesResult<Report> | core.Report:Transfer | mutation | bq570jZlNC8X
+POST /{tenantId}/api/web/reports/activate | activate | core.Report | entity | EntityActionRequest | EntitiesResult<Report> | core.Report:Activate | mutation, idempotent | KWsTL6GWEz_M
+POST /{tenantId}/api/web/reports/deactivate | deactivate | core.Report | entity | EntityActionRequest | EntitiesResult<Report> | core.Report:Activate | mutation, idempotent | KWsTL6GWEz_M
+POST /{tenantId}/api/web/reports/share | share | core.Report | entity | EntityActionRequest<ShareArguments> | EntitiesResult<Report> | core.Report:Share | mutation | MMdD5-q7o0jV
+POST /{tenantId}/api/web/reports/publish | publish | core.Report | entity | EntityActionRequest<PublishArguments> | EntitiesResult<Report> | core.Report:Publish | mutation | _MJ4kRN3i-PP
+POST /{tenantId}/api/web/reports/transfer | transfer | core.Report | entity | EntityActionRequest<TransferArguments> | EntitiesResult<Report> | core.Report:Transfer | mutation | vLwUVRmBqOV4
 POST /{tenantId}/api/web/reports/audience | audience | core.Report | api | IdRequest | ShareAudience | core.Report:Share | long, idempotent | Rf24f8eUWfbD
-POST /{tenantId}/api/web/reports/run | run | core.Report | api | ReportRunRequest | ReportResult | core.Report:Read | long, idempotent | WajLq3ssRbtf
+POST /{tenantId}/api/web/reports/run | run | core.Report | api | ReportRunRequest | ReportResult | core.Report:Read | long, idempotent | T4hqrq0Vf5Le
 POST /{tenantId}/api/web/reports/export | export | core.Report | api | ReportExportRequest | ExportOutcome | core.Report:Read | long, idempotent | I4kHIbUc37KS
 POST /{tenantId}/api/web/reports/export/start | export/start | core.Report | api | ReportExportRequest | JobAccepted | core.Report:Read | mutation, read-only | Th1-ZJWohpg1
 POST /{tenantId}/api/web/dashboards/query | query | core.Dashboard | - | QueryRequest | RowPage | core.Dashboard:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/dashboards/get | get | core.Dashboard | - | GetRequest | EntitiesResult<Dashboard> | core.Dashboard:Read | idempotent | Z7PRuBt1nNG2
-POST /{tenantId}/api/web/dashboards/get-by-ids | get-by-ids | core.Dashboard | - | GetByIdsRequest | EntitiesResult<Dashboard> | core.Dashboard:Read | idempotent | k7c57U-V1VvR
-POST /{tenantId}/api/web/dashboards/save | save | core.Dashboard | - | SaveRequest<Dashboard> | EntitiesResult<Dashboard> | core.Dashboard:Save | mutation | hMjvLhIXG4Ug
+POST /{tenantId}/api/web/dashboards/get | get | core.Dashboard | - | GetRequest | EntitiesResult<Dashboard> | core.Dashboard:Read | idempotent | IFuymNatzNgE
+POST /{tenantId}/api/web/dashboards/get-by-ids | get-by-ids | core.Dashboard | - | GetByIdsRequest | EntitiesResult<Dashboard> | core.Dashboard:Read | idempotent | d_oSzK6UmUV-
+POST /{tenantId}/api/web/dashboards/save | save | core.Dashboard | - | SaveRequest<Dashboard> | EntitiesResult<Dashboard> | core.Dashboard:Save | mutation | Ozo2t0qcrOt1
 POST /{tenantId}/api/web/dashboards/delete | delete | core.Dashboard | - | IdsRequest | AffectedResult | core.Dashboard:Delete | mutation | lisU15N3Oj5S
-POST /{tenantId}/api/web/dashboards/activate | activate | core.Dashboard | entity | EntityActionRequest | EntitiesResult<Dashboard> | core.Dashboard:Activate | mutation, idempotent | r33yumsf4rys
-POST /{tenantId}/api/web/dashboards/deactivate | deactivate | core.Dashboard | entity | EntityActionRequest | EntitiesResult<Dashboard> | core.Dashboard:Activate | mutation, idempotent | r33yumsf4rys
-POST /{tenantId}/api/web/dashboards/share | share | core.Dashboard | entity | EntityActionRequest<ShareArguments> | EntitiesResult<Dashboard> | core.Dashboard:Share | mutation | S33rd-Zl7zph
-POST /{tenantId}/api/web/dashboards/publish | publish | core.Dashboard | entity | EntityActionRequest<PublishArguments> | EntitiesResult<Dashboard> | core.Dashboard:Publish | mutation | tPAgjSkUNyra
-POST /{tenantId}/api/web/dashboards/transfer | transfer | core.Dashboard | entity | EntityActionRequest<TransferArguments> | EntitiesResult<Dashboard> | core.Dashboard:Transfer | mutation | xE4fl3uRsStF
+POST /{tenantId}/api/web/dashboards/activate | activate | core.Dashboard | entity | EntityActionRequest | EntitiesResult<Dashboard> | core.Dashboard:Activate | mutation, idempotent | XJHXRH6pHBCD
+POST /{tenantId}/api/web/dashboards/deactivate | deactivate | core.Dashboard | entity | EntityActionRequest | EntitiesResult<Dashboard> | core.Dashboard:Activate | mutation, idempotent | XJHXRH6pHBCD
+POST /{tenantId}/api/web/dashboards/share | share | core.Dashboard | entity | EntityActionRequest<ShareArguments> | EntitiesResult<Dashboard> | core.Dashboard:Share | mutation | dJqDJTJOTE1v
+POST /{tenantId}/api/web/dashboards/publish | publish | core.Dashboard | entity | EntityActionRequest<PublishArguments> | EntitiesResult<Dashboard> | core.Dashboard:Publish | mutation | Wl_n2HvPKl5e
+POST /{tenantId}/api/web/dashboards/transfer | transfer | core.Dashboard | entity | EntityActionRequest<TransferArguments> | EntitiesResult<Dashboard> | core.Dashboard:Transfer | mutation | L969DiLSRFrY
 POST /{tenantId}/api/web/dashboards/audience | audience | core.Dashboard | api | IdRequest | ShareAudience | core.Dashboard:Share | long, idempotent | Rf24f8eUWfbD
 POST /{tenantId}/api/web/widgets/query | query | fixture.Widget | - | QueryRequest | RowPage | fixture.Widget:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/widgets/get | get | fixture.Widget | - | GetRequest | EntitiesResult<Widget> | fixture.Widget:Read | idempotent | 3dOZYmvbGZ23
-POST /{tenantId}/api/web/widgets/get-by-ids | get-by-ids | fixture.Widget | - | GetByIdsRequest | EntitiesResult<Widget> | fixture.Widget:Read | idempotent | UlcZ--uZYDvm
-POST /{tenantId}/api/web/widgets/save | save | fixture.Widget | - | SaveRequest<Widget> | EntitiesResult<Widget> | fixture.Widget:Save | mutation | hE3YtFpqZpNi
+POST /{tenantId}/api/web/widgets/get | get | fixture.Widget | - | GetRequest | EntitiesResult<Widget> | fixture.Widget:Read | idempotent | _EkZHvdvcSSq
+POST /{tenantId}/api/web/widgets/get-by-ids | get-by-ids | fixture.Widget | - | GetByIdsRequest | EntitiesResult<Widget> | fixture.Widget:Read | idempotent | ZED5hqEEH8qZ
+POST /{tenantId}/api/web/widgets/save | save | fixture.Widget | - | SaveRequest<Widget> | EntitiesResult<Widget> | fixture.Widget:Save | mutation | 0JyzjzEfBVNV
 POST /{tenantId}/api/web/widgets/delete | delete | fixture.Widget | - | IdsRequest | AffectedResult | fixture.Widget:Delete | mutation | lisU15N3Oj5S
 POST /{tenantId}/api/web/widgets/delete-by-query | delete-by-query | fixture.Widget | - | DeleteByQueryRequest | AffectedResult | fixture.Widget:Delete | mutation | qslFj3HofcDO
-POST /{tenantId}/api/web/widgets/activate | activate | fixture.Widget | entity | EntityActionRequest | EntitiesResult<Widget> | fixture.Widget:Activate | mutation, idempotent | XiiWwv7VjKs2
-POST /{tenantId}/api/web/widgets/deactivate | deactivate | fixture.Widget | entity | EntityActionRequest | EntitiesResult<Widget> | fixture.Widget:Activate | mutation, idempotent | XiiWwv7VjKs2
+POST /{tenantId}/api/web/widgets/activate | activate | fixture.Widget | entity | EntityActionRequest | EntitiesResult<Widget> | fixture.Widget:Activate | mutation, idempotent | _9uc1re0B5_t
+POST /{tenantId}/api/web/widgets/deactivate | deactivate | fixture.Widget | entity | EntityActionRequest | EntitiesResult<Widget> | fixture.Widget:Activate | mutation, idempotent | _9uc1re0B5_t
 POST /{tenantId}/api/web/widgets/export | export | fixture.Widget | api | ExportRequest | ExportOutcome | fixture.Widget:Read | long, idempotent | Fy5vEZu1-Mqy
 POST /{tenantId}/api/web/widgets/export/start | export/start | fixture.Widget | api | ExportRequest | JobAccepted | fixture.Widget:Read | mutation, read-only | kc_m_3azZi7D
 POST /{tenantId}/api/web/widgets/export-for-import | export-for-import | fixture.Widget | api | ExportForImportRequest | ExportOutcome | fixture.Widget:Read | long, idempotent | EaMkiCeHi04-
@@ -145,14 +145,14 @@ POST /{tenantId}/api/web/widget-extras/import | import | fixture.WidgetExtra | a
 POST /{tenantId}/api/web/widget-extras/import/start | import/start | fixture.WidgetExtra | api | StartImportRequest | JobAccepted | fixture.WidgetExtra:Save | mutation | Pp5CYvApzFCj
 POST /{tenantId}/api/web/nodes/query | query | fixture.Node | - | QueryRequest | RowPage | fixture.Node:Read | idempotent | PqV1-faRenCx
 POST /{tenantId}/api/web/nodes/get-by-parent-ids | get-by-parent-ids | fixture.Node | - | ParentIdsRequest | RowPage | fixture.Node:Read | idempotent | cl9JkVt-Dxju
-POST /{tenantId}/api/web/nodes/get | get | fixture.Node | - | GetRequest | EntitiesResult<Node> | fixture.Node:Read | idempotent | ag77MLyKoLfi
-POST /{tenantId}/api/web/nodes/get-by-ids | get-by-ids | fixture.Node | - | GetByIdsRequest | EntitiesResult<Node> | fixture.Node:Read | idempotent | k-oNxIG7DMz3
-POST /{tenantId}/api/web/nodes/save | save | fixture.Node | - | SaveRequest<Node> | EntitiesResult<Node> | fixture.Node:Save | mutation | sckeF-UhPsuK
+POST /{tenantId}/api/web/nodes/get | get | fixture.Node | - | GetRequest | EntitiesResult<Node> | fixture.Node:Read | idempotent | 42Le7ZVfGzBM
+POST /{tenantId}/api/web/nodes/get-by-ids | get-by-ids | fixture.Node | - | GetByIdsRequest | EntitiesResult<Node> | fixture.Node:Read | idempotent | xDzCJQi3KbFn
+POST /{tenantId}/api/web/nodes/save | save | fixture.Node | - | SaveRequest<Node> | EntitiesResult<Node> | fixture.Node:Save | mutation | jr8-62AY3gj1
 POST /{tenantId}/api/web/nodes/delete | delete | fixture.Node | - | IdsRequest | AffectedResult | fixture.Node:Delete | mutation | lisU15N3Oj5S
 POST /{tenantId}/api/web/nodes/delete-by-query | delete-by-query | fixture.Node | - | DeleteByQueryRequest | AffectedResult | fixture.Node:Delete | mutation | qslFj3HofcDO
 POST /{tenantId}/api/web/nodes/delete-with-descendants | delete-with-descendants | fixture.Node | - | IdsRequest | AffectedResult | fixture.Node:Delete | mutation | lisU15N3Oj5S
-POST /{tenantId}/api/web/nodes/activate | activate | fixture.Node | entity | EntityActionRequest | EntitiesResult<Node> | fixture.Node:Activate | mutation, idempotent | peswFRNzbNaM
-POST /{tenantId}/api/web/nodes/deactivate | deactivate | fixture.Node | entity | EntityActionRequest | EntitiesResult<Node> | fixture.Node:Activate | mutation, idempotent | peswFRNzbNaM
+POST /{tenantId}/api/web/nodes/activate | activate | fixture.Node | entity | EntityActionRequest | EntitiesResult<Node> | fixture.Node:Activate | mutation, idempotent | Dl4iVFqCgta8
+POST /{tenantId}/api/web/nodes/deactivate | deactivate | fixture.Node | entity | EntityActionRequest | EntitiesResult<Node> | fixture.Node:Activate | mutation, idempotent | Dl4iVFqCgta8
 POST /{tenantId}/api/web/nodes/export | export | fixture.Node | api | ExportRequest | ExportOutcome | fixture.Node:Read | long, idempotent | Fy5vEZu1-Mqy
 POST /{tenantId}/api/web/nodes/export/start | export/start | fixture.Node | api | ExportRequest | JobAccepted | fixture.Node:Read | mutation, read-only | kc_m_3azZi7D
 POST /{tenantId}/api/web/nodes/export-for-import | export-for-import | fixture.Node | api | ExportForImportRequest | ExportOutcome | fixture.Node:Read | long, idempotent | EaMkiCeHi04-
@@ -161,9 +161,9 @@ POST /{tenantId}/api/web/nodes/inspect-import | inspect-import | fixture.Node | 
 POST /{tenantId}/api/web/nodes/import | import | fixture.Node | api | ImportRequest | ImportOutcome | fixture.Node:Save | mutation, long | yhjc1_H5L8Ze
 POST /{tenantId}/api/web/nodes/import/start | import/start | fixture.Node | api | StartImportRequest | JobAccepted | fixture.Node:Save | mutation | Pp5CYvApzFCj
 POST /{tenantId}/api/web/shipments/query | query | fixture.Shipment | - | QueryRequest | RowPage | fixture.Shipment:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/shipments/get | get | fixture.Shipment | - | GetRequest | EntitiesResult<Shipment> | fixture.Shipment:Read | idempotent | pOttzqWOqBFp
-POST /{tenantId}/api/web/shipments/get-by-ids | get-by-ids | fixture.Shipment | - | GetByIdsRequest | EntitiesResult<Shipment> | fixture.Shipment:Read | idempotent | f6AA3xXYNZiz
-POST /{tenantId}/api/web/shipments/save | save | fixture.Shipment | - | SaveRequest<Shipment> | EntitiesResult<Shipment> | fixture.Shipment:Save | mutation | kO11U5UJ7s-a
+POST /{tenantId}/api/web/shipments/get | get | fixture.Shipment | - | GetRequest | EntitiesResult<Shipment> | fixture.Shipment:Read | idempotent | j1aEy6ff7GDq
+POST /{tenantId}/api/web/shipments/get-by-ids | get-by-ids | fixture.Shipment | - | GetByIdsRequest | EntitiesResult<Shipment> | fixture.Shipment:Read | idempotent | _ld9pUBXBeTJ
+POST /{tenantId}/api/web/shipments/save | save | fixture.Shipment | - | SaveRequest<Shipment> | EntitiesResult<Shipment> | fixture.Shipment:Save | mutation | 2Fvg8PXn7lKB
 POST /{tenantId}/api/web/shipments/delete | delete | fixture.Shipment | - | IdsRequest | AffectedResult | fixture.Shipment:Delete | mutation | lisU15N3Oj5S
 POST /{tenantId}/api/web/shipments/delete-by-query | delete-by-query | fixture.Shipment | - | DeleteByQueryRequest | AffectedResult | fixture.Shipment:Delete | mutation | qslFj3HofcDO
 POST /{tenantId}/api/web/shipments/export | export | fixture.Shipment | api | ExportRequest | ExportOutcome | fixture.Shipment:Read | long, idempotent | Fy5vEZu1-Mqy
@@ -174,9 +174,9 @@ POST /{tenantId}/api/web/shipments/inspect-import | inspect-import | fixture.Shi
 POST /{tenantId}/api/web/shipments/import | import | fixture.Shipment | api | ImportRequest | ImportOutcome | fixture.Shipment:Save | mutation, long | yhjc1_H5L8Ze
 POST /{tenantId}/api/web/shipments/import/start | import/start | fixture.Shipment | api | StartImportRequest | JobAccepted | fixture.Shipment:Save | mutation | Pp5CYvApzFCj
 POST /{tenantId}/api/web/parcels/query | query | fixture.Parcel | - | QueryRequest | RowPage | fixture.Parcel:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/parcels/get | get | fixture.Parcel | - | GetRequest | EntitiesResult<Parcel> | fixture.Parcel:Read | idempotent | XBiQ0UF1W6EJ
-POST /{tenantId}/api/web/parcels/get-by-ids | get-by-ids | fixture.Parcel | - | GetByIdsRequest | EntitiesResult<Parcel> | fixture.Parcel:Read | idempotent | YVTPy0EP4DJe
-POST /{tenantId}/api/web/parcels/save | save | fixture.Parcel | - | SaveRequest<Parcel> | EntitiesResult<Parcel> | fixture.Parcel:Save | mutation | yFQinpu9m9Dq
+POST /{tenantId}/api/web/parcels/get | get | fixture.Parcel | - | GetRequest | EntitiesResult<Parcel> | fixture.Parcel:Read | idempotent | XT9h-a_-DOOu
+POST /{tenantId}/api/web/parcels/get-by-ids | get-by-ids | fixture.Parcel | - | GetByIdsRequest | EntitiesResult<Parcel> | fixture.Parcel:Read | idempotent | iotL3oNkqWwm
+POST /{tenantId}/api/web/parcels/save | save | fixture.Parcel | - | SaveRequest<Parcel> | EntitiesResult<Parcel> | fixture.Parcel:Save | mutation | wCuBJRhBCWsQ
 POST /{tenantId}/api/web/parcels/delete | delete | fixture.Parcel | - | IdsRequest | AffectedResult | fixture.Parcel:Delete | mutation | lisU15N3Oj5S
 POST /{tenantId}/api/web/parcels/delete-by-query | delete-by-query | fixture.Parcel | - | DeleteByQueryRequest | AffectedResult | fixture.Parcel:Delete | mutation | qslFj3HofcDO
 POST /{tenantId}/api/web/parcels/export | export | fixture.Parcel | api | ExportRequest | ExportOutcome | fixture.Parcel:Read | long, idempotent | Fy5vEZu1-Mqy
@@ -187,14 +187,14 @@ POST /{tenantId}/api/web/parcels/inspect-import | inspect-import | fixture.Parce
 POST /{tenantId}/api/web/parcels/import | import | fixture.Parcel | api | ImportRequest | ImportOutcome | fixture.Parcel:Save | mutation, long | yhjc1_H5L8Ze
 POST /{tenantId}/api/web/parcels/import/start | import/start | fixture.Parcel | api | StartImportRequest | JobAccepted | fixture.Parcel:Save | mutation | Pp5CYvApzFCj
 POST /{tenantId}/api/web/lookups/query | query | fixture.Lookup | - | QueryRequest | RowPage | fixture.Lookup:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/lookups/get | get | fixture.Lookup | - | GetRequest | EntitiesResult<Lookup> | fixture.Lookup:Read | idempotent | Y_eWXBH3S9wn
-POST /{tenantId}/api/web/lookups/get-by-ids | get-by-ids | fixture.Lookup | - | GetByIdsRequest | EntitiesResult<Lookup> | fixture.Lookup:Read | idempotent | ja9_NFJs7XaB
-POST /{tenantId}/api/web/lookups/all | all | fixture.Lookup | - | AllRequest | EntitiesResult<Lookup> | fixture.Lookup:Read | idempotent | bacuvtak1ha7
-POST /{tenantId}/api/web/lookups/save | save | fixture.Lookup | - | SaveRequest<Lookup> | EntitiesResult<Lookup> | fixture.Lookup:Save | mutation | i8kcOjOcx6nX
+POST /{tenantId}/api/web/lookups/get | get | fixture.Lookup | - | GetRequest | EntitiesResult<Lookup> | fixture.Lookup:Read | idempotent | I5X67yXg7kxp
+POST /{tenantId}/api/web/lookups/get-by-ids | get-by-ids | fixture.Lookup | - | GetByIdsRequest | EntitiesResult<Lookup> | fixture.Lookup:Read | idempotent | qlOcv95pkFxZ
+POST /{tenantId}/api/web/lookups/all | all | fixture.Lookup | - | AllRequest | EntitiesResult<Lookup> | fixture.Lookup:Read | idempotent | MR5OWBw17g5e
+POST /{tenantId}/api/web/lookups/save | save | fixture.Lookup | - | SaveRequest<Lookup> | EntitiesResult<Lookup> | fixture.Lookup:Save | mutation | xFgapl-3In38
 POST /{tenantId}/api/web/lookups/delete | delete | fixture.Lookup | - | IdsRequest | AffectedResult | fixture.Lookup:Delete | mutation | lisU15N3Oj5S
 POST /{tenantId}/api/web/lookups/delete-by-query | delete-by-query | fixture.Lookup | - | DeleteByQueryRequest | AffectedResult | fixture.Lookup:Delete | mutation | qslFj3HofcDO
-POST /{tenantId}/api/web/lookups/activate | activate | fixture.Lookup | entity | EntityActionRequest | EntitiesResult<Lookup> | fixture.Lookup:Activate | mutation, idempotent | lMelvPCW1qZy
-POST /{tenantId}/api/web/lookups/deactivate | deactivate | fixture.Lookup | entity | EntityActionRequest | EntitiesResult<Lookup> | fixture.Lookup:Activate | mutation, idempotent | lMelvPCW1qZy
+POST /{tenantId}/api/web/lookups/activate | activate | fixture.Lookup | entity | EntityActionRequest | EntitiesResult<Lookup> | fixture.Lookup:Activate | mutation, idempotent | 6safTd5nU52O
+POST /{tenantId}/api/web/lookups/deactivate | deactivate | fixture.Lookup | entity | EntityActionRequest | EntitiesResult<Lookup> | fixture.Lookup:Activate | mutation, idempotent | 6safTd5nU52O
 POST /{tenantId}/api/web/lookups/export | export | fixture.Lookup | api | ExportRequest | ExportOutcome | fixture.Lookup:Read | long, idempotent | Fy5vEZu1-Mqy
 POST /{tenantId}/api/web/lookups/export/start | export/start | fixture.Lookup | api | ExportRequest | JobAccepted | fixture.Lookup:Read | mutation, read-only | kc_m_3azZi7D
 POST /{tenantId}/api/web/lookups/export-for-import | export-for-import | fixture.Lookup | api | ExportForImportRequest | ExportOutcome | fixture.Lookup:Read | long, idempotent | EaMkiCeHi04-
@@ -203,9 +203,9 @@ POST /{tenantId}/api/web/lookups/inspect-import | inspect-import | fixture.Looku
 POST /{tenantId}/api/web/lookups/import | import | fixture.Lookup | api | ImportRequest | ImportOutcome | fixture.Lookup:Save | mutation, long | yhjc1_H5L8Ze
 POST /{tenantId}/api/web/lookups/import/start | import/start | fixture.Lookup | api | StartImportRequest | JobAccepted | fixture.Lookup:Save | mutation | Pp5CYvApzFCj
 POST /{tenantId}/api/web/blob-owners/query | query | fixture.BlobOwner | - | QueryRequest | RowPage | fixture.BlobOwner:Read | idempotent | PqV1-faRenCx
-POST /{tenantId}/api/web/blob-owners/get | get | fixture.BlobOwner | - | GetRequest | EntitiesResult<BlobOwner> | fixture.BlobOwner:Read | idempotent | LjL_RoVFuLGD
-POST /{tenantId}/api/web/blob-owners/get-by-ids | get-by-ids | fixture.BlobOwner | - | GetByIdsRequest | EntitiesResult<BlobOwner> | fixture.BlobOwner:Read | idempotent | 5GNLSjYB8HOc
-POST /{tenantId}/api/web/blob-owners/save | save | fixture.BlobOwner | - | SaveRequest<BlobOwner> | EntitiesResult<BlobOwner> | fixture.BlobOwner:Save | mutation | 45AYk5kzEnhE
+POST /{tenantId}/api/web/blob-owners/get | get | fixture.BlobOwner | - | GetRequest | EntitiesResult<BlobOwner> | fixture.BlobOwner:Read | idempotent | Muh5OhaPGrlv
+POST /{tenantId}/api/web/blob-owners/get-by-ids | get-by-ids | fixture.BlobOwner | - | GetByIdsRequest | EntitiesResult<BlobOwner> | fixture.BlobOwner:Read | idempotent | 92Oq0YDntjak
+POST /{tenantId}/api/web/blob-owners/save | save | fixture.BlobOwner | - | SaveRequest<BlobOwner> | EntitiesResult<BlobOwner> | fixture.BlobOwner:Save | mutation | F3hMulZI4axR
 POST /{tenantId}/api/web/blob-owners/delete | delete | fixture.BlobOwner | - | IdsRequest | AffectedResult | fixture.BlobOwner:Delete | mutation | lisU15N3Oj5S
 POST /{tenantId}/api/web/blob-owners/delete-by-query | delete-by-query | fixture.BlobOwner | - | DeleteByQueryRequest | AffectedResult | fixture.BlobOwner:Delete | mutation | qslFj3HofcDO
 POST /{tenantId}/api/web/blob-owners/export | export | fixture.BlobOwner | api | ExportRequest | ExportOutcome | fixture.BlobOwner:Read | long, idempotent | Fy5vEZu1-Mqy
@@ -217,9 +217,9 @@ POST /{tenantId}/api/web/blob-owners/import | import | fixture.BlobOwner | api |
 POST /{tenantId}/api/web/blob-owners/import/start | import/start | fixture.BlobOwner | api | StartImportRequest | JobAccepted | fixture.BlobOwner:Save | mutation | Pp5CYvApzFCj
 POST /{tenantId}/api/web/blob-folders/query | query | fixture.BlobFolder | - | QueryRequest | RowPage | fixture.BlobFolder:Read | idempotent | PqV1-faRenCx
 POST /{tenantId}/api/web/blob-folders/get-by-parent-ids | get-by-parent-ids | fixture.BlobFolder | - | ParentIdsRequest | RowPage | fixture.BlobFolder:Read | idempotent | cl9JkVt-Dxju
-POST /{tenantId}/api/web/blob-folders/get | get | fixture.BlobFolder | - | GetRequest | EntitiesResult<BlobFolder> | fixture.BlobFolder:Read | idempotent | zoQAD2QjAbBY
-POST /{tenantId}/api/web/blob-folders/get-by-ids | get-by-ids | fixture.BlobFolder | - | GetByIdsRequest | EntitiesResult<BlobFolder> | fixture.BlobFolder:Read | idempotent | 5il8jDNDWRsh
-POST /{tenantId}/api/web/blob-folders/save | save | fixture.BlobFolder | - | SaveRequest<BlobFolder> | EntitiesResult<BlobFolder> | fixture.BlobFolder:Save | mutation | u8H_RlPSMXhB
+POST /{tenantId}/api/web/blob-folders/get | get | fixture.BlobFolder | - | GetRequest | EntitiesResult<BlobFolder> | fixture.BlobFolder:Read | idempotent | X7rrAoBj72Iy
+POST /{tenantId}/api/web/blob-folders/get-by-ids | get-by-ids | fixture.BlobFolder | - | GetByIdsRequest | EntitiesResult<BlobFolder> | fixture.BlobFolder:Read | idempotent | JbcCNtBIm60w
+POST /{tenantId}/api/web/blob-folders/save | save | fixture.BlobFolder | - | SaveRequest<BlobFolder> | EntitiesResult<BlobFolder> | fixture.BlobFolder:Save | mutation | nAkwWlgUVy4y
 POST /{tenantId}/api/web/blob-folders/delete | delete | fixture.BlobFolder | - | IdsRequest | AffectedResult | fixture.BlobFolder:Delete | mutation | lisU15N3Oj5S
 POST /{tenantId}/api/web/blob-folders/delete-by-query | delete-by-query | fixture.BlobFolder | - | DeleteByQueryRequest | AffectedResult | fixture.BlobFolder:Delete | mutation | qslFj3HofcDO
 POST /{tenantId}/api/web/blob-folders/delete-with-descendants | delete-with-descendants | fixture.BlobFolder | - | IdsRequest | AffectedResult | fixture.BlobFolder:Delete | mutation | lisU15N3Oj5S
@@ -232,13 +232,13 @@ POST /{tenantId}/api/web/blob-folders/import | import | fixture.BlobFolder | api
 POST /{tenantId}/api/web/blob-folders/import/start | import/start | fixture.BlobFolder | api | StartImportRequest | JobAccepted | fixture.BlobFolder:Save | mutation | Pp5CYvApzFCj
 POST /{tenantId}/api/web/centers/query | query | gl.Center | - | QueryRequest | RowPage | gl.Center:Read | idempotent | PqV1-faRenCx
 POST /{tenantId}/api/web/centers/get-by-parent-ids | get-by-parent-ids | gl.Center | - | ParentIdsRequest | RowPage | gl.Center:Read | idempotent | cl9JkVt-Dxju
-POST /{tenantId}/api/web/centers/get | get | gl.Center | - | GetRequest | EntitiesResult<Center> | gl.Center:Read | idempotent | 2ASVCvneJUib
-POST /{tenantId}/api/web/centers/get-by-ids | get-by-ids | gl.Center | - | GetByIdsRequest | EntitiesResult<Center> | gl.Center:Read | idempotent | zq7UOHjfSSsN
-POST /{tenantId}/api/web/centers/save | save | gl.Center | - | SaveRequest<Center> | EntitiesResult<Center> | gl.Center:Save | mutation | 7gowNUh7edM8
+POST /{tenantId}/api/web/centers/get | get | gl.Center | - | GetRequest | EntitiesResult<Center> | gl.Center:Read | idempotent | jgKfEozhSAEj
+POST /{tenantId}/api/web/centers/get-by-ids | get-by-ids | gl.Center | - | GetByIdsRequest | EntitiesResult<Center> | gl.Center:Read | idempotent | rGZCiKYB6Cm9
+POST /{tenantId}/api/web/centers/save | save | gl.Center | - | SaveRequest<Center> | EntitiesResult<Center> | gl.Center:Save | mutation | EQGYhwnPRWAq
 POST /{tenantId}/api/web/centers/delete | delete | gl.Center | - | IdsRequest | AffectedResult | gl.Center:Delete | mutation | lisU15N3Oj5S
 POST /{tenantId}/api/web/centers/delete-with-descendants | delete-with-descendants | gl.Center | - | IdsRequest | AffectedResult | gl.Center:Delete | mutation | lisU15N3Oj5S
-POST /{tenantId}/api/web/centers/activate | activate | gl.Center | entity | EntityActionRequest | EntitiesResult<Center> | gl.Center:Activate | mutation, idempotent | 0IZj7NH1IR9n
-POST /{tenantId}/api/web/centers/deactivate | deactivate | gl.Center | entity | EntityActionRequest | EntitiesResult<Center> | gl.Center:Activate | mutation, idempotent | 0IZj7NH1IR9n
+POST /{tenantId}/api/web/centers/activate | activate | gl.Center | entity | EntityActionRequest | EntitiesResult<Center> | gl.Center:Activate | mutation, idempotent | YoeYOC_zr4n1
+POST /{tenantId}/api/web/centers/deactivate | deactivate | gl.Center | entity | EntityActionRequest | EntitiesResult<Center> | gl.Center:Activate | mutation, idempotent | YoeYOC_zr4n1
 POST /{tenantId}/api/web/centers/export | export | gl.Center | api | ExportRequest | ExportOutcome | gl.Center:Read | long, idempotent | Fy5vEZu1-Mqy
 POST /{tenantId}/api/web/centers/export/start | export/start | gl.Center | api | ExportRequest | JobAccepted | gl.Center:Read | mutation, read-only | kc_m_3azZi7D
 POST /{tenantId}/api/web/centers/export-for-import | export-for-import | gl.Center | api | ExportForImportRequest | ExportOutcome | gl.Center:Read | long, idempotent | EaMkiCeHi04-
@@ -267,10 +267,10 @@ POST /{tenantId}/api/web/access/check | check | - | api | AccessCheckRequest | I
 POST /{tenantId}/api/web/access/holders | holders | - | api | AccessHoldersRequest | AccessHolders | member-only | idempotent | 2outbY8RcBPf
 POST /{tenantId}/api/web/settings/client | client | - | api | - | ValueTuple<byte[], string> | member-only | idempotent | JjXeFFL8XHtK
 POST /{tenantId}/api/web/settings/entity-tags | entity-tags | - | api | - | IReadOnlyDictionary<string, string> | member-only | idempotent | mtZdmhBQ5vWx
-POST /{tenantId}/api/web/settings/details | details | - | api | - | TenantSettingsDetails | member-only | idempotent | Ue6a3BcH7zii
+POST /{tenantId}/api/web/settings/details | details | - | api | - | TenantSettingsDetails | member-only | idempotent | oLcgDHgXg5IT
 POST /{tenantId}/api/web/settings/refresh-caches | refresh-caches | - | api | - | void | core.Settings.General:Save | mutation, idempotent | lYZxNIK2Qbw7
-POST /{tenantId}/api/web/settings/save | save | - | api | TenantSettingsPatch | SettingsSaveResult | member-only | mutation | 2FgBFQi1n4Jw
-POST /{tenantId}/api/web/client/sync | sync | - | api | ClientSyncRequest | ClientSyncResult | member-only | idempotent | 1UjYUCJx3WE2
+POST /{tenantId}/api/web/settings/save | save | - | api | TenantSettingsPatch | SettingsSaveResult | member-only | mutation | pfZViNzmBLqe
+POST /{tenantId}/api/web/client/sync | sync | - | api | ClientSyncRequest | ClientSyncResult | member-only | idempotent | QWvsiYdMI5Xx
 POST /{tenantId}/api/web/queryex/discover | discover | - | api | QueryexDiscoverRequest | QueryexDiscoverResult | member-only | idempotent | Q9rAN9qhOkVv
 POST /{tenantId}/api/web/inbox/summary | summary | - | api | - | InboxSummary | member-only | idempotent | o9p0wbvTAosb
 POST /{tenantId}/api/web/inbox/seen | seen | - | api | - | InboxVerbResult | member-only | mutation, read-only, idempotent | pXR_mrC6LMxV

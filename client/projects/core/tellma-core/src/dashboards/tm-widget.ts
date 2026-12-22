@@ -111,13 +111,13 @@ export interface TmWidgetReportSummary {
   /** The report's id. */
   readonly id: number;
   /** The title in content slot 1. */
-  readonly title: string;
+  readonly title1: string;
   /** The title in content slot 2. */
   readonly title2?: string | null;
   /** The title in content slot 3. */
   readonly title3?: string | null;
   /** The description in content slot 1. */
-  readonly description?: string | null;
+  readonly description1?: string | null;
   /** The description in content slot 2. */
   readonly description2?: string | null;
   /** The description in content slot 3. */

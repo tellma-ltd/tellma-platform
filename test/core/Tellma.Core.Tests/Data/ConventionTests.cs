@@ -185,7 +185,7 @@ namespace Tellma.Core.Tests.Data
 
             Assert.Equal("Latin1_General_100_BIN2", widget.FindProperty(nameof(Widget.Subject))!.GetCollation());
             Assert.Equal("Latin1_General_100_BIN2", widget.GetTableType()!.Columns.Single(static column => column.Name == nameof(Widget.Subject)).Collation);
-            Assert.Null(widget.FindProperty(nameof(Widget.Name))!.GetCollation());
+            Assert.Null(widget.FindProperty(nameof(Widget.Name1))!.GetCollation());
         }
 
         [Fact]
@@ -547,7 +547,7 @@ namespace Tellma.Core.Tests.Data
                 Assert.Equal(("nvarchar(255)", true), (property.GetColumnType(), property.IsNullable));
             }
 
-            Assert.False(widget.FindProperty(nameof(Widget.Name))!.IsNullable);
+            Assert.False(widget.FindProperty(nameof(Widget.Name1))!.IsNullable);
         }
 
         [Fact]

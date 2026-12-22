@@ -335,7 +335,7 @@
       "paths": {
         "Customer": { "fkPath": "CustomerId", "kind": "navigation" },
         "Center": { "fkPath": "CenterId", "kind": "navigation" },
-        "Name": { "kind": "text", "slots": ["Name", "Name2"] }
+        "Name": { "kind": "text", "slots": ["Name1", "Name2"] }
       },
       "columns": [
         { "kind": "Navigation", "path": "Customer", "entity": "fixture.Customer" },
@@ -384,12 +384,12 @@
         {
           "members": [{ "column": 4, "values": ["Jeddah", "جدة"] }],
           "measures": [],
-          "filter": "Name = 'Jeddah' and Name2 = 'جدة'"
+          "filter": "Name1 = 'Jeddah' and Name2 = 'جدة'"
         },
         {
           "members": [{ "column": 4, "values": ["Jeddah", ""] }],
           "measures": [],
-          "filter": "Name = 'Jeddah' and Name2 = null"
+          "filter": "Name1 = 'Jeddah' and Name2 = null"
         },
         {
           "members": [{ "column": 5, "values": ["3"] }],

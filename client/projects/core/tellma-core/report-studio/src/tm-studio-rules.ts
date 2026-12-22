@@ -127,7 +127,7 @@ const PARAMETER_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 // Spec 0034 §12.8.
 /** The presentation members of a term: an overlay re-renders them with no request. */
-const PRESENTATION = ['label', 'label2', 'label3', 'labelKey', 'display', 'format', 'expand'] as const;
+const PRESENTATION = ['label1', 'label2', 'label3', 'labelKey', 'display', 'format', 'expand'] as const;
 
 /** The document member of each term list, under its block. */
 const MEMBERS: Readonly<Record<ɵTmStudioList, string>> = {

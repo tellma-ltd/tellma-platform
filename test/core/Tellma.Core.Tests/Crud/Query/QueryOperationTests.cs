@@ -66,7 +66,7 @@ namespace Tellma.Core.Tests.Crud.Query
 
             FilterTree.AndNode filter = Assert.IsType<FilterTree.AndNode>(Spec(statement).Filter);
             Assert.Equal(
-                ["Code != ''", "Price < 100", QmAccountFilters.Priced, QueryPlanner.ActiveOnly, "or(startsWith(Code, @search) | contains(Name, @search))"],
+                ["Code != ''", "Price < 100", QmAccountFilters.Priced, QueryPlanner.ActiveOnly, "or(startsWith(Code, @search) | contains(Name1, @search))"],
                 filter.Children.Take(5).Select(QueryRig.Render));
             Assert.Contains("Price > 10", QueryRig.Render(Assert.Single(filter.Children.Skip(5))), StringComparison.Ordinal);
             Assert.Equal(["search"], statement.Arguments!.Declarations.Select(static declaration => declaration.Name));
@@ -106,7 +106,7 @@ namespace Tellma.Core.Tests.Crud.Query
             _rig.Grant(("*", AccessActions.Read, null));
             _ = _rig.Script.OnRows(static _ => QueryRig.Page());
 
-            Assert.Equal("Name", Spec(await RowsAsync(QueryModel.Accounts, new QueryRequest { OrderBy = "Name" })).OrderBy);
+            Assert.Equal("Name1", Spec(await RowsAsync(QueryModel.Accounts, new QueryRequest { OrderBy = "Name1" })).OrderBy);
             Assert.Equal("Code", Spec(await RowsAsync(QueryModel.Accounts, new QueryRequest())).OrderBy);
             Assert.Equal("Id desc", Spec(await RowsAsync(QueryModel.Tickets, new QueryRequest())).OrderBy);
             Assert.Equal("Id desc", Spec(await RowsAsync(QueryModel.Lines, new QueryRequest())).OrderBy);
@@ -123,8 +123,8 @@ namespace Tellma.Core.Tests.Crud.Query
             _rig.Shape = MultilingualShape.All;
             string all = Spec(await RowsAsync(QueryModel.Accounts, new QueryRequest())).Select;
 
-            Assert.Equal("Id, Name, Code, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById", primary);
-            Assert.Equal("Id, Name, Name2, Name3, Code, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById", all);
+            Assert.Equal("Id, Name1, Code, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById", primary);
+            Assert.Equal("Id, Name1, Name2, Name3, Code, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById", all);
         }
 
         [Fact]
@@ -256,7 +256,7 @@ namespace Tellma.Core.Tests.Crud.Query
 
             ScriptedStatement bound = await RowsAsync(QueryModel.Accounts, new QueryRequest
             {
-                Filters = ["Price > @min and (Code = @code or @code = null) and Name != @name"],
+                Filters = ["Price > @min and (Code = @code or @code = null) and Name1 != @name"],
                 Arguments = Arguments("""{ "MIN": "12.5", "code": null }"""),
             });
             BadRequestException refused = await Assert.ThrowsAsync<BadRequestException>(() => RowsAsync(QueryModel.Accounts, new QueryRequest
@@ -322,7 +322,7 @@ namespace Tellma.Core.Tests.Crud.Query
             _rig.Grant((QueryModel.Accounts, AccessActions.Read, null));
             _ = _rig.Script.OnRows(static _ => QueryRig.Page());
 
-            _ = await RowsAsync(QueryModel.Accounts, new QueryRequest { Select = "Id, CreatedBy.Name", Filters = ["CreatedBy.Id > 0"], OrderBy = "CreatedBy.Name" });
+            _ = await RowsAsync(QueryModel.Accounts, new QueryRequest { Select = "Id, CreatedBy.Name1", Filters = ["CreatedBy.Id > 0"], OrderBy = "CreatedBy.Name1" });
             ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => RowsAsync(QueryModel.Accounts, new QueryRequest { Select = "Id, CreatedBy.Email" }));
 
             Assert.Equal((ForbiddenReason.RestrictedPath, CoreResources.User, AccessActions.Read, "CreatedBy.Email"), (refused.Reason, refused.Resource, refused.Action, refused.Path));

@@ -33,7 +33,7 @@ namespace Tellma.Core.Access
             _ = builder.HasData(new
             {
                 Id = WellKnownIds.AdministratorRoleId,
-                Name = AccessSeeds.AdministratorRoleName,
+                Name1 = AccessSeeds.AdministratorRoleName,
                 Code = AccessSeeds.AdministratorRoleName,
                 IsPublic = false,
                 IsActive = true,

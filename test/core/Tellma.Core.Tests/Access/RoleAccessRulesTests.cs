@@ -250,7 +250,7 @@ namespace Tellma.Core.Tests.Access
             Role narrowed = Administrators(isPublic: false, Permission(Widget, AccessActions.Read, id: WellKnownIds.AdministratorPermissionId));
             Role filtered = Administrators(isPublic: false, Permission("*", Any, Valid, id: WellKnownIds.AdministratorPermissionId), Permission("*", Any));
             Role renamed = Administrators(isPublic: false, Permission("*", Any, id: WellKnownIds.AdministratorPermissionId), Permission(Widget, AccessActions.Read));
-            Role headerOnly = new() { Id = WellKnownIds.AdministratorRoleId, Name = "Administrators" };
+            Role headerOnly = new() { Id = WellKnownIds.AdministratorRoleId, Name1 = "Administrators" };
 
             // Made public, its wildcard grant would reach every user, which the public-role rule refuses too.
             Assert.Equal(
@@ -371,7 +371,7 @@ namespace Tellma.Core.Tests.Access
         /// <returns>The role.</returns>
         private static Role Private(int id, params Permission[] permissions)
         {
-            return new Role { Id = id, Name = "Role", Permissions = permissions };
+            return new Role { Id = id, Name1 = "Role", Permissions = permissions };
         }
 
         /// <summary>A public role.</summary>
@@ -380,7 +380,7 @@ namespace Tellma.Core.Tests.Access
         /// <returns>The role.</returns>
         private static Role Public(int id, params Permission[] permissions)
         {
-            return new Role { Id = id, Name = "Everyone", IsPublic = true, Permissions = permissions };
+            return new Role { Id = id, Name1 = "Everyone", IsPublic = true, Permissions = permissions };
         }
 
         /// <summary>The administrator role.</summary>
@@ -389,7 +389,7 @@ namespace Tellma.Core.Tests.Access
         /// <returns>The role.</returns>
         private static Role Administrators(bool isPublic, params Permission[] permissions)
         {
-            return new Role { Id = WellKnownIds.AdministratorRoleId, Name = "Administrators", IsPublic = isPublic, Permissions = permissions };
+            return new Role { Id = WellKnownIds.AdministratorRoleId, Name1 = "Administrators", IsPublic = isPublic, Permissions = permissions };
         }
 
         /// <summary>The rules under a caller's set, recording what they ask of the engine.</summary>

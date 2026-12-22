@@ -164,7 +164,7 @@ export class ɵTmReportWidget {
     }
     const parameter = this.dashboard?.dashboardParameters().find((candidate) => candidate.key === key);
     const slot = this.#l10n.contentSlot();
-    const own = parameter && ([parameter.label, parameter.label2, parameter.label3][slot - 1] || parameter.label);
+    const own = parameter && ([parameter.label1, parameter.label2, parameter.label3][slot - 1] || parameter.label1);
     return own || (parameter?.labelKey ? this.#l10n.ɵtext(parameter.labelKey)() : key);
   });
 

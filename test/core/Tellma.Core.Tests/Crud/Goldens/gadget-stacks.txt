@@ -6,15 +6,15 @@ stack core.User
   description: -
   operations: Save, Delete, Import, Read, Enlist
   capabilities: activatable, temporal, multilingual, blobs, searchable, excel
-  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Kind:WriteOnce, Subject:ServerOwned, Email:Editable, State:DatabaseOwned, InvitedAt:ServerOwned, InviteStatus:ServerOwned, LastInviteError:ServerOwned, JoinedAt:ServerOwned, Name:Editable, Name2:Editable, Name3:Editable, ImageId:Editable, SignatureId:Editable, PreferredLanguage:Editable, PreferredCalendar:Editable, PreferredTimeZone:Editable, PreferredRegion:Editable, PreferredDigits:Editable, Gender:Editable, ContactEmail:Editable, ContactMobile:Editable, IsActive:ServerOwned
+  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Kind:WriteOnce, Subject:ServerOwned, Email:Editable, State:DatabaseOwned, InvitedAt:ServerOwned, InviteStatus:ServerOwned, LastInviteError:ServerOwned, JoinedAt:ServerOwned, Name1:Editable, Name2:Editable, Name3:Editable, ImageId:Editable, SignatureId:Editable, PreferredLanguage:Editable, PreferredCalendar:Editable, PreferredTimeZone:Editable, PreferredRegion:Editable, PreferredDigits:Editable, Gender:Editable, ContactEmail:Editable, ContactMobile:Editable, IsActive:ServerOwned
   children: RoleMemberships(RoleMembership by UserId, max 10000)
-  searchable: Email:Contains, Name:Contains
+  searchable: Email:Contains, Name1:Contains
   natural-keys: Email, Subject
-  default-select: Id, Email, Subject, Name, Name2, Name3, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById
-  related-select: Id, Name, Name2, Name3, ImageId
+  default-select: Id, Email, Subject, Name1, Name2, Name3, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById
+  related-select: Id, Name1, Name2, Name3, ImageId
   details-expand: CreatedBy, ModifiedBy, Image, Signature, RoleMemberships.Role
   default-order-by: -
-  display-name: Name group Name prefix -
+  display-name: Name1 group Name prefix -
   extras: activity, permissions
   named-filters: -
   limits: default
@@ -51,15 +51,15 @@ stack core.Role
   description: -
   operations: Save, Delete, Import, Read
   capabilities: activatable, temporal, multilingual, searchable, excel
-  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Name:Editable, Name2:Editable, Name3:Editable, Code:Editable, IsPublic:Editable, IsActive:ServerOwned
+  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Name1:Editable, Name2:Editable, Name3:Editable, Code:Editable, IsPublic:Editable, IsActive:ServerOwned
   children: Permissions(Permission by RoleId, max 10000)
-  searchable: Name:Contains
-  natural-keys: Code, Name, Name2, Name3
-  default-select: Id, Code, Name, Name2, Name3, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById
-  related-select: Id, Name, Name2, Name3, Code
+  searchable: Name1:Contains
+  natural-keys: Code, Name1, Name2, Name3
+  default-select: Id, Code, Name1, Name2, Name3, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById
+  related-select: Id, Name1, Name2, Name3, Code
   details-expand: CreatedBy, ModifiedBy
   default-order-by: -
-  display-name: Name group Name prefix -
+  display-name: Name1 group Name prefix -
   extras: members, problems, permissions
   named-filters: -
   limits: default
@@ -245,15 +245,15 @@ stack core.Schedule
   description: -
   operations: Save, Delete, Import, Read
   capabilities: activatable, temporal, multilingual, searchable, excel
-  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Code:Editable, Name:Editable, Name2:Editable, Name3:Editable, HandlerKey:WriteOnce, ArgumentsJson:Editable, CronExpression:Editable, TimeZoneId:Editable, MissedPolicy:Editable, OverlapPolicy:Editable, CatchUpWindowMinutes:Editable, RunAsUserId:ServerOwned, PausedReason:ServerOwned, IsActive:ServerOwned
+  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Code:Editable, Name1:Editable, Name2:Editable, Name3:Editable, HandlerKey:WriteOnce, ArgumentsJson:Editable, CronExpression:Editable, TimeZoneId:Editable, MissedPolicy:Editable, OverlapPolicy:Editable, CatchUpWindowMinutes:Editable, RunAsUserId:ServerOwned, PausedReason:ServerOwned, IsActive:ServerOwned
   children: -
-  searchable: Code:Contains, Name:Contains
+  searchable: Code:Contains, Name1:Contains
   natural-keys: Code
-  default-select: Id,Code,Name,Name2,Name3,HandlerKey,CronExpression,TimeZoneId,MissedPolicy,OverlapPolicy,CatchUpWindowMinutes,RunAsUserId,PausedReason,IsActive,CreatedAt,CreatedById,ModifiedAt,ModifiedById
-  related-select: Id, Name, Name2, Name3, Code
+  default-select: Id,Code,Name1,Name2,Name3,HandlerKey,CronExpression,TimeZoneId,MissedPolicy,OverlapPolicy,CatchUpWindowMinutes,RunAsUserId,PausedReason,IsActive,CreatedAt,CreatedById,ModifiedAt,ModifiedById
+  related-select: Id, Name1, Name2, Name3, Code
   details-expand: CreatedBy, ModifiedBy, RunAsUser
   default-order-by: -
-  display-name: Name group Name prefix -
+  display-name: Name1 group Name prefix -
   extras: state, permissions
   named-filters: -
   limits: default
@@ -278,15 +278,15 @@ stack core.Report
   description: Stored reports
   operations: Query, Details, Save, Delete, Enlist
   capabilities: activatable, temporal, multilingual, searchable
-  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Code:Editable, Title:Editable, Title2:Editable, Title3:Editable, Description:Editable, Description2:Editable, Description3:Editable, Root:Editable, Kind:Editable, DefinitionJson:Editable, QueryexVersion:Derived, OwnerId:ServerOwned, BasedOnId:WriteOnce, IsActive:ServerOwned
+  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Code:Editable, Title1:Editable, Title2:Editable, Title3:Editable, Description1:Editable, Description2:Editable, Description3:Editable, Root:Editable, Kind:Editable, DefinitionJson:Editable, QueryexVersion:Derived, OwnerId:ServerOwned, BasedOnId:WriteOnce, IsActive:ServerOwned
   children: -
-  searchable: Title:Contains
+  searchable: Title1:Contains
   natural-keys: Code
   default-select: Id, Code, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById
-  related-select: Id, Title, Title2, Title3, Code
+  related-select: Id, Title1, Title2, Title3, Code
   details-expand: CreatedBy, ModifiedBy, Owner
   default-order-by: -
-  display-name: Title group Title prefix -
+  display-name: Title1 group Title prefix -
   extras: shares, permissions
   named-filters: shared-with-me=and[or[(OwnerId is null), (OwnerId != me())], exists core.ReportShare.Report or[(UserId is null and RoleId is null), (UserId = me()), via Role and[(IsActive = true), or[(IsPublic = true), exists core.RoleMembership.Role and[(UserId = me()), ((StartsAt is null or StartsAt <= now()) and (EndsAt is null or EndsAt > now()))]]]]]
   limits: default
@@ -309,15 +309,15 @@ stack core.Dashboard
   description: Stored dashboards
   operations: Query, Details, Save, Delete
   capabilities: activatable, temporal, multilingual, searchable
-  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Code:Editable, Title:Editable, Title2:Editable, Title3:Editable, RefreshMinutes:Editable, ParametersJson:Editable, OwnerId:ServerOwned, BasedOnId:WriteOnce, IsActive:ServerOwned
+  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Code:Editable, Title1:Editable, Title2:Editable, Title3:Editable, RefreshMinutes:Editable, ParametersJson:Editable, OwnerId:ServerOwned, BasedOnId:WriteOnce, IsActive:ServerOwned
   children: Widgets(DashboardWidget by DashboardId, max 24)
-  searchable: Title:Contains
+  searchable: Title1:Contains
   natural-keys: Code
   default-select: Id, Code, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById
-  related-select: Id, Title, Title2, Title3, Code
+  related-select: Id, Title1, Title2, Title3, Code
   details-expand: CreatedBy, ModifiedBy, Owner, Widgets.Report
   default-order-by: -
-  display-name: Title group Title prefix -
+  display-name: Title1 group Title prefix -
   extras: shares, view, permissions
   named-filters: shared-with-me=and[or[(OwnerId is null), (OwnerId != me())], exists core.DashboardShare.Dashboard or[(UserId is null and RoleId is null), (UserId = me()), via Role and[(IsActive = true), or[(IsPublic = true), exists core.RoleMembership.Role and[(UserId = me()), ((StartsAt is null or StartsAt <= now()) and (EndsAt is null or EndsAt > now()))]]]]]
   limits: default
@@ -337,15 +337,15 @@ stack sm.SmGadget
   description: -
   operations: All
   capabilities: activatable, multilingual, searchable, excel
-  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Code:Editable, Name:Editable, Name2:Editable, Name3:Editable, GizmoId:Editable, IsActive:ServerOwned
+  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Code:Editable, Name1:Editable, Name2:Editable, Name3:Editable, GizmoId:Editable, IsActive:ServerOwned
   children: Parts(SmGadgetPart by GadgetId, max 10000)
-  searchable: Name:Contains
+  searchable: Name1:Contains
   natural-keys: Code
-  default-select: Id, Code, Name, Name2, Name3, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById
-  related-select: Id, Name, Name2, Name3, Code
+  default-select: Id, Code, Name1, Name2, Name3, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById
+  related-select: Id, Name1, Name2, Name3, Code
   details-expand: CreatedBy, ModifiedBy, Gizmo, Parts.Gizmo
   default-order-by: -
-  display-name: Name group Name prefix -
+  display-name: Name1 group Name prefix -
   extras: history, lineage, permissions
   named-filters: active=(IsActive), on-gizmo=via Gizmo (Name != ''), with-parts=exists sm.SmGadgetPart.Gadget (Name != '')
   limits: default

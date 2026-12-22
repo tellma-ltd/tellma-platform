@@ -208,7 +208,7 @@ namespace Tellma.Core.Tests.Localization
             // The request's localization, as a front door applies it, carries the tenant's languages.
             using IDisposable request = LocalizationScope.ApplyRequest(Context("ar", "en", "ar"));
 
-            Assert.Equal($"Title ({Symbol("en")})", WithUiCulture("en-GB", () => Labels.PropertyLabel(typeof(Widget), "Name")));
+            Assert.Equal($"Title ({Symbol("en")})", WithUiCulture("en-GB", () => Labels.PropertyLabel(typeof(Widget), "Name1")));
             Assert.Equal($"العنوان ({Symbol("ar")})", WithUiCulture("ar-SA", () => Labels.PropertyLabel(typeof(Widget), "Name2")));
         }
 

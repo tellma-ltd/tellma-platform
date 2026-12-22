@@ -166,7 +166,7 @@ const COLUMNS: readonly number[] = Array.from({ length: 12 }, (_, index) => inde
 
 /** The dashboard's members the settings dialog edits, by their paths. */
 const SETTINGS_PATHS: readonly (readonly [string, string])[] = [
-  ['Title', 'title'],
+  ['Title1', 'title1'],
   ['Title2', 'title2'],
   ['Title3', 'title3'],
   ['Code', 'code'],
@@ -176,10 +176,10 @@ const SETTINGS_PATHS: readonly (readonly [string, string])[] = [
 
 /** A widget's members its dialog edits, by their names. */
 const WIDGET_PATHS: readonly (readonly [string, string])[] = [
-  ['Title', 'title'],
+  ['Title1', 'title1'],
   ['Title2', 'title2'],
   ['Title3', 'title3'],
-  ['Description', 'description'],
+  ['Description1', 'description1'],
   ['Description2', 'description2'],
   ['Description3', 'description3'],
   ['RefreshMinutes', 'refreshMinutes'],

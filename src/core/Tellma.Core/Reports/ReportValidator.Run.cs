@@ -463,7 +463,7 @@ namespace Tellma.Core.Reports
                     return null;
                 }
 
-                CheckLabels(pointer, term.Label, term.Label2, term.Label3);
+                CheckLabels(pointer, term.Label1, term.Label2, term.Label3);
 
                 // --- Exactly one of a path and an expression ---
                 if (term.Path is not null && term.Expr is not null)
@@ -739,7 +739,7 @@ namespace Tellma.Core.Reports
                     }
 
                     // A value is a scalar whatever the type, so one that is not yet known still takes none other.
-                    bool valid = Fits(choice.Label) && Fits(choice.Label2) && Fits(choice.Label3)
+                    bool valid = Fits(choice.Label1) && Fits(choice.Label2) && Fits(choice.Label3)
                         && choice.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False
                         && type switch
                         {
@@ -945,7 +945,7 @@ namespace Tellma.Core.Reports
                         declarable = true;
                     }
 
-                    CheckLabels(pointer, parameter.Label, parameter.Label2, parameter.Label3);
+                    CheckLabels(pointer, parameter.Label1, parameter.Label2, parameter.Label3);
 
                     // --- The stated type, spelled as a parameter type ---
                     QueryexType? type = null;

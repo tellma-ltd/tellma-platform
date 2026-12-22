@@ -341,7 +341,7 @@ namespace Tellma.Core.Tests.Crud.Save
             _preprocess = context =>
             {
                 PsDocument row = context.Entities[0];
-                seen = [row.Name, row.Memo, row.Raw, row.Color, row.Name2, row.Name3, row.Total, row.Audit, row.Title, row.Prefix, row.Handler];
+                seen = [row.Name1, row.Memo, row.Raw, row.Color, row.Name2, row.Name3, row.Total, row.Audit, row.Title, row.Prefix, row.Handler];
                 row.Title = "Filled";
                 return Task.CompletedTask;
             };
@@ -373,29 +373,36 @@ namespace Tellma.Core.Tests.Crud.Save
             Warm();
             int before = _rig.Script.Batches.Count;
             PsDocument nameless = New(-2, "B");
-            nameless.Name = null!;
+            nameless.Name1 = null!;
 
             // --- Refused at its path, naming the property, and never persisted ---
             ValidationException refused = await RefusedAsync(New(-1, "A"), nameless);
 
-            Assert.Equal(["[1].Name Required"], Lines(refused));
+            Assert.Equal(["[1].Name1 Required"], Lines(refused));
             Assert.Equal("Name", Assert.Single(refused.Errors).Arguments["property"]);
             Assert.DoesNotContain(_rig.Script.Batches.Skip(before), static batch => batch.Purpose == BatchPurpose.Persist);
+
+            // --- A slot too long is refused at its own path too, by the group's name ---
+            PsDocument wordy = New(-3, "C");
+            wordy.Name1 = new string('n', 51);
+            ValidationException tooLong = await RefusedAsync(wordy);
+            Assert.Equal(["[0].Name1 MaxLength"], Lines(tooLong));
+            Assert.Equal("Name", Assert.Single(tooLong.Errors).Arguments["property"]);
 
             // --- A hook that fills it saves it ---
             _preprocess = static context =>
             {
                 foreach (PsDocument document in context.Entities)
                 {
-                    document.Name ??= "Filled";
+                    document.Name1 ??= "Filled";
                 }
 
                 return Task.CompletedTask;
             };
             PsDocument filled = New(-1, "C");
-            filled.Name = null!;
+            filled.Name1 = null!;
             await ValidatedAsync(filled);
-            Assert.Equal("Filled", filled.Name);
+            Assert.Equal("Filled", filled.Name1);
         }
 
         [Fact]
@@ -444,7 +451,7 @@ namespace Tellma.Core.Tests.Crud.Save
         [Fact]
         public async Task The_before_images_load_under_the_read_filter_with_the_collections_the_payload_carries_and_the_save_grant_counts_them()
         {
-            Grant(categories: null, read: "Code != 'hidden'", save: "Name != 'locked'");
+            Grant(categories: null, read: "Code != 'hidden'", save: "Name1 != 'locked'");
             Store(5, lines: [Line(11, subLines: [21]), Line(12)]);
             Store(6, lines: [Line(13)]);
             _saveCount = 2;
@@ -467,7 +474,7 @@ namespace Tellma.Core.Tests.Crud.Save
 
             ScriptedStatement count = Assert.Single(batch.Of(ScriptedKind.Count));
             Assert.Equal((PipelineSaveModel.Documents, 2), (count.Spec.Root.Name, count.Cap));
-            Assert.Contains("Name != 'locked'", QueryRig.Render(count.Spec.Filter), StringComparison.Ordinal);
+            Assert.Contains("Name1 != 'locked'", QueryRig.Render(count.Spec.Filter), StringComparison.Ordinal);
         }
 
         [Fact]
@@ -480,7 +487,7 @@ namespace Tellma.Core.Tests.Crud.Save
             Assert.Equal(PipelineSaveModel.Documents, missing.Resource);
             Assert.Equal(["6", "8"], missing.Ids);
 
-            Grant(categories: null, save: "Name != 'locked'");
+            Grant(categories: null, save: "Name1 != 'locked'");
             _saveCount = 0;
             ForbiddenException outside = await Assert.ThrowsAsync<ForbiddenException>(() => SaveAsync(Update(5, "A")));
             Assert.Equal((PipelineSaveModel.Documents, AccessActions.Save, ForbiddenReason.OutsideFilter), (outside.Resource, outside.Action, outside.Reason));
@@ -546,7 +553,7 @@ namespace Tellma.Core.Tests.Crud.Save
         [Fact]
         public async Task An_update_keeps_what_the_server_owns_a_write_once_value_may_not_change_and_a_prefix_may_not_hold_the_separator()
         {
-            Store(5, configure: static stored => (stored.Name, stored.Handler) = ("Old", "h1"));
+            Store(5, configure: static stored => (stored.Name1, stored.Handler) = ("Old", "h1"));
             Store(6, configure: static stored => stored.Handler = "h2");
             PsDocument kept = Update(5, "New");
             (kept.Audit, kept.CreatedById, kept.Prefix) = ("client", 99, "A - B");
@@ -557,7 +564,7 @@ namespace Tellma.Core.Tests.Crud.Save
             {
                 await AfterRoundTripAsync(context);
                 PsDocument row = context.Entities[0];
-                seen = [row.Audit, row.Handler, row.CreatedById, row.ModifiedById, context.Before(0)?.Name, context.Changed(0, static document => document.Name)];
+                seen = [row.Audit, row.Handler, row.CreatedById, row.ModifiedById, context.Before(0)?.Name1, context.Changed(0, static document => document.Name1)];
             };
 
             ValidationException refused = await RefusedAsync(kept, changed);
@@ -715,7 +722,7 @@ namespace Tellma.Core.Tests.Crud.Save
         public async Task A_reference_to_a_child_row_is_read_under_its_owners_filter_seen_through_the_navigation_to_the_owners_row()
         {
             Warm();
-            Grant(categories: null, read: "Name != 'secret'", save: "Name != 'secret'");
+            Grant(categories: null, read: "Name1 != 'secret'", save: "Name1 != 'secret'");
             _visible[PipelineSaveModel.Lines] = [12];
             _visible[PipelineSaveModel.SubLines] = [31];
             PsDocument document = New(-1, "A");
@@ -731,7 +738,7 @@ namespace Tellma.Core.Tests.Crud.Save
             QuerySpec lines = Assert.Single(reads, static read => read.Spec.Root.Name == PipelineSaveModel.Lines).Spec;
             QuerySpec subLines = Assert.Single(reads, static read => read.Spec.Root.Name == PipelineSaveModel.SubLines).Spec;
             Assert.Contains("via Document(", QueryRig.Render(lines.Filter), StringComparison.Ordinal);
-            Assert.Contains("Name != 'secret'", QueryRig.Render(lines.Filter), StringComparison.Ordinal);
+            Assert.Contains("Name1 != 'secret'", QueryRig.Render(lines.Filter), StringComparison.Ordinal);
             Assert.StartsWith("via Line(", QueryRig.Render(subLines.Filter), StringComparison.Ordinal);
             Assert.Contains("via Document(", QueryRig.Render(subLines.Filter), StringComparison.Ordinal);
 
@@ -750,7 +757,7 @@ namespace Tellma.Core.Tests.Crud.Save
         public async Task A_visible_load_of_a_child_without_a_query_surface_is_read_under_its_owners_filter_through_its_navigation()
         {
             Warm();
-            Grant(categories: null, read: "Name != 'secret'", save: "Name != 'secret'");
+            Grant(categories: null, read: "Name1 != 'secret'", save: "Name1 != 'secret'");
             IReadOnlyList<PsSubLine>? loaded = null;
             _validation.Validate = async context =>
             {
@@ -768,7 +775,7 @@ namespace Tellma.Core.Tests.Crud.Save
             Assert.Contains("Note != 'x'", filter, StringComparison.Ordinal);
             Assert.Contains("via Line(", filter, StringComparison.Ordinal);
             Assert.Contains("via Document(", filter, StringComparison.Ordinal);
-            Assert.Contains("Name != 'secret'", filter, StringComparison.Ordinal);
+            Assert.Contains("Name1 != 'secret'", filter, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -841,7 +848,7 @@ namespace Tellma.Core.Tests.Crud.Save
             Warm();
             Store(5, configure: static stored => (stored.Code, stored.Serial) = ("A", "S1"), lines: [Line(12, code: "L1")]);
             _codes.Add(Code(5, "A"));
-            _serials.Add(new PsDocument { Id = 5, Serial = "S1", Name = "Stored", Title = "T" });
+            _serials.Add(new PsDocument { Id = 5, Serial = "S1", Name1 = "Stored", Title = "T" });
             _lineCodes.Add(Line(12, code: "L1", documentId: 5)());
 
             // Document 5 gives its code up and keeps its write-once serial, which it does not send;
@@ -945,7 +952,7 @@ namespace Tellma.Core.Tests.Crud.Save
                 context.Host.Confirmations.Require(PipelineSaveModel.Recost, [context.Entities[0].Id]);
                 if (invalid)
                 {
-                    context.Errors.Add(ValidationPath.Root.Index(0).Property(nameof(PsDocument.Name)), ValidationCodes.Required);
+                    context.Errors.Add(ValidationPath.Root.Index(0).Property(nameof(PsDocument.Name1)), ValidationCodes.Required);
                 }
 
                 return Task.CompletedTask;
@@ -960,7 +967,7 @@ namespace Tellma.Core.Tests.Crud.Save
             // --- An error wins over the warning ---
             invalid = true;
             ValidationException refused = await RefusedAsync(New(-1, "A"));
-            Assert.Equal(["[0].Name Required"], Lines(refused));
+            Assert.Equal(["[0].Name1 Required"], Lines(refused));
 
             // --- Confirmed, the save validates ---
             invalid = false;
@@ -1036,7 +1043,7 @@ namespace Tellma.Core.Tests.Crud.Save
                 PsDocument stored = new()
                 {
                     Id = id,
-                    Name = "Stored",
+                    Name1 = "Stored",
                     Title = "T",
                     Audit = "kept",
                     CreatedAt = Stamp,
@@ -1075,7 +1082,7 @@ namespace Tellma.Core.Tests.Crud.Save
         /// <returns>The document.</returns>
         private static PsDocument Code(int id, string code)
         {
-            return new PsDocument { Id = id, Code = code, Name = "Stored", Title = "T" };
+            return new PsDocument { Id = id, Code = code, Name1 = "Stored", Title = "T" };
         }
 
         /// <summary>A new document.</summary>
@@ -1086,7 +1093,7 @@ namespace Tellma.Core.Tests.Crud.Save
         /// <returns>The document.</returns>
         private static PsDocument New(int id, string name, int? categoryId = null, string? code = null)
         {
-            return new PsDocument { Id = id, Name = name, Title = "T", CategoryId = categoryId, Code = code };
+            return new PsDocument { Id = id, Name1 = name, Title = "T", CategoryId = categoryId, Code = code };
         }
 
         /// <summary>An update of a stored document, echoing its stamp.</summary>
@@ -1096,7 +1103,7 @@ namespace Tellma.Core.Tests.Crud.Save
         /// <returns>The document.</returns>
         private static PsDocument Update(int id, string name, string? code = null)
         {
-            return new PsDocument { Id = id, Name = name, Title = "T", Code = code, ModifiedAt = Stamp };
+            return new PsDocument { Id = id, Name1 = name, Title = "T", Code = code, ModifiedAt = Stamp };
         }
 
         /// <summary>Saves documents with the default options, as the test's hooks set.</summary>

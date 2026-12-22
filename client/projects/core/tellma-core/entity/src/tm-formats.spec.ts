@@ -230,7 +230,7 @@ describe('TmFormats', () => {
       const { entities } = await tmEntityRig({ ...SYSTEM, languages: 2, language: 'ar' });
       const formats = TestBed.inject(TmFormats);
       const customers = TestBed.runInInjectionContext(() => tmSelectPlan(entities.get('acme.Customer'), ['Name', 'Currency', 'Image', 'CreditLimit']));
-      expect(customers.select).toBe('Id,Name,Name2,Currency.Id,Currency.Code,ImageId,Image.Variants,CreditLimit');
+      expect(customers.select).toBe('Id,Name1,Name2,Currency.Id,Currency.Code,ImageId,Image.Variants,CreditLimit');
       const [customer] = customers.rows({
         columns: customers.select.split(',').map((term) => ({ name: term, type: 'String', nullable: true, path: term.split('.'), groupingKey: false })),
         rows: [[1, 'Acme', 'أكمي', 3, 'SAR', 88, 'thumb', '1500.5000']],

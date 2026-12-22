@@ -60,10 +60,10 @@ namespace Tellma.Core.IntegrationTests.Migrator
             string tenant = migrator.TenantConnectionString(1);
             await SqlServerFixture.ExecuteAsync(
                 tenant,
-                Stamped("[core].[Roles]", "[Id], [Name], [Code]", "(NEXT VALUE FOR [core].[sq_Roles], N'Readers', N'Readers')"),
+                Stamped("[core].[Roles]", "[Id], [Name1], [Code]", "(NEXT VALUE FOR [core].[sq_Roles], N'Readers', N'Readers')"),
                 Stamped(
                     "[core].[Reports]",
-                    "[Id], [Code], [Title], [Root], [Kind], [DefinitionJson], [QueryexVersion], [OwnerId]",
+                    "[Id], [Code], [Title1], [Root], [Kind], [DefinitionJson], [QueryexVersion], [OwnerId]",
                     $"(NEXT VALUE FOR [core].[sq_Reports], N'{Taken}', N'Mine', 'probe.Gadget', 'List', N'{UserDocument}', 1, 1)"));
             int readers = await SqlServerFixture.ScalarAsync<int>(tenant, "SELECT [Id] FROM [core].[Roles] WHERE [Code] = N'Readers';");
             int taken = await IdAsync(tenant, Taken);
@@ -77,7 +77,7 @@ namespace Tellma.Core.IntegrationTests.Migrator
 
             // A new seed: no owner, titled and described from its keys in the tenant's one language.
             ReportRow first = await RowAsync(tenant, First);
-            Assert.Equal((null, "List", null, "Reports", "probe.Gadget", "List", true), (first.OwnerId, first.Title, first.Title2, first.Description, first.Root, first.Kind, first.IsActive));
+            Assert.Equal((null, "List", null, "Reports", "probe.Gadget", "List", true), (first.OwnerId, first.Title1, first.Title2, first.Description, first.Root, first.Kind, first.IsActive));
             Assert.Equal("Name", JsonDocument.Parse(first.Document).RootElement.GetProperty("list").GetProperty("columns")[0].GetProperty("path").GetString());
 
             // Its grant to the role the tenant has, by the system user; the role it lacks skipped with a warning.
@@ -88,7 +88,7 @@ namespace Tellma.Core.IntegrationTests.Migrator
 
             // The user's report holding a seed's code: untouched, ungranted, and warned about.
             ReportRow mine = await RowAsync(tenant, Taken);
-            Assert.Equal((taken, 1, "Mine", UserDocument), (mine.Id, mine.OwnerId, mine.Title, mine.Document));
+            Assert.Equal((taken, 1, "Mine", UserDocument), (mine.Id, mine.OwnerId, mine.Title1, mine.Document));
             Assert.Empty(await GrantsAsync(tenant, taken));
             CapturedLogEntry adopted = Assert.Single(logs.Entries, static entry => entry.EventId.Id == ReportEvents.SeedCodeTaken);
             Assert.Equal(LogLevel.Warning, adopted.Level);
@@ -98,7 +98,7 @@ namespace Tellma.Core.IntegrationTests.Migrator
             // --- An administrator retitles the seeds and removes the first's grant ---
             await SqlServerFixture.ExecuteAsync(
                 tenant,
-                $"UPDATE [core].[Reports] SET [Title] = N'Retitled', [DefinitionJson] = N'{UserDocument}' WHERE [Code] IN (N'{First}', N'{Second}', N'{Removed}');",
+                $"UPDATE [core].[Reports] SET [Title1] = N'Retitled', [DefinitionJson] = N'{UserDocument}' WHERE [Code] IN (N'{First}', N'{Second}', N'{Removed}');",
                 $"DELETE FROM [core].[ReportShares] WHERE [ReportId] = {first.Id};");
 
             // --- The third run raises the first's version and drops a seed: the first's step alone runs ---
@@ -108,13 +108,13 @@ namespace Tellma.Core.IntegrationTests.Migrator
 
             // The first is rewritten in place, its document and title restored, its grants left as the administrator left them.
             ReportRow rewritten = await RowAsync(tenant, First);
-            Assert.Equal((first.Id, null, "List", first.Document), (rewritten.Id, rewritten.OwnerId, rewritten.Title, rewritten.Document));
+            Assert.Equal((first.Id, null, "List", first.Document), (rewritten.Id, rewritten.OwnerId, rewritten.Title1, rewritten.Document));
             Assert.Empty(await GrantsAsync(tenant, first.Id));
             Assert.Equal(2, await SqlServerFixture.ScalarAsync<int>(tenant, $"SELECT [Version] FROM [dbo].[__TellmaProvisioning] WHERE [Step] = N'core.report-seeds/{First}';"));
 
             // The second did not run, and the dropped seed keeps its row as it stands.
-            Assert.Equal("Retitled", (await RowAsync(tenant, Second)).Title);
-            Assert.Equal("Retitled", (await RowAsync(tenant, Removed)).Title);
+            Assert.Equal("Retitled", (await RowAsync(tenant, Second)).Title1);
+            Assert.Equal("Retitled", (await RowAsync(tenant, Removed)).Title1);
             Assert.Equal(1, await SqlServerFixture.ScalarAsync<int>(tenant, $"SELECT COUNT(*) FROM [core].[Reports] WHERE [Code] = N'{First}';"));
         }
 
@@ -147,7 +147,7 @@ namespace Tellma.Core.IntegrationTests.Migrator
             await using SqlConnection connection = new(tenant);
             await connection.OpenAsync(Token);
             await using SqlCommand command = new(
-                "SELECT [Id], [OwnerId], [Title], [Title2], [Description], [Root], [Kind], [DefinitionJson], [IsActive] FROM [core].[Reports] WHERE [Code] = @code;",
+                "SELECT [Id], [OwnerId], [Title1], [Title2], [Description1], [Root], [Kind], [DefinitionJson], [IsActive] FROM [core].[Reports] WHERE [Code] = @code;",
                 connection);
             _ = command.Parameters.AddWithValue("@code", code);
             await using SqlDataReader reader = await command.ExecuteReaderAsync(Token);
@@ -187,14 +187,14 @@ namespace Tellma.Core.IntegrationTests.Migrator
         /// <summary>A report's stored fields.</summary>
         /// <param name="Id">The id.</param>
         /// <param name="OwnerId">The owner; null for a standard report.</param>
-        /// <param name="Title">The title.</param>
+        /// <param name="Title1">The title.</param>
         /// <param name="Title2">The second title.</param>
         /// <param name="Description">The description.</param>
         /// <param name="Root">The root.</param>
         /// <param name="Kind">The kind.</param>
         /// <param name="Document">The definition document.</param>
         /// <param name="IsActive">Whether it is active.</param>
-        private sealed record ReportRow(int Id, int? OwnerId, string Title, string? Title2, string? Description, string Root, string Kind, string Document, bool IsActive);
+        private sealed record ReportRow(int Id, int? OwnerId, string Title1, string? Title2, string? Description, string Root, string Kind, string Document, bool IsActive);
 
         /// <summary>
         ///     The seeds' feature: four gadget lists, the first published to a role the tenant has and

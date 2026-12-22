@@ -120,7 +120,7 @@ function keys(map: object): string[] {
 
 // --- Key maps the compiler holds to each mirror: a missing or extra member fails to build ---
 
-const TERM = { path: true, expr: true, label: true, label2: true, label3: true, labelKey: true, display: true, format: true } satisfies Record<keyof Required<TmReportTerm>, true>;
+const TERM = { path: true, expr: true, label1: true, label2: true, label3: true, labelKey: true, display: true, format: true } satisfies Record<keyof Required<TmReportTerm>, true>;
 const DIMENSION = { ...TERM, order: true, expand: true, tree: true, attributes: true } satisfies Record<keyof Required<TmReportDimension>, true>;
 const ORDER = { term: true, expr: true, desc: true } satisfies Record<keyof Required<TmReportOrder>, true>;
 const LIST = { columns: true, orderBy: true, top: true } satisfies Record<keyof Required<TmReportList>, true>;
@@ -143,7 +143,7 @@ const DOCUMENT = { formatVersion: true, parameters: true, filter: true, list: tr
 type CodedOnly = 'hasDefault' | 'integer';
 const PARAMETER = {
   key: true,
-  label: true,
+  label1: true,
   label2: true,
   label3: true,
   labelKey: true,
@@ -155,7 +155,7 @@ const PARAMETER = {
   format: true,
 } satisfies Record<keyof Required<Omit<TmReportParameter, CodedOnly>>, true>;
 const FORMAT = { decimals: true, grouping: true, dateStyle: true, calendar: true, enum: true, choices: true } satisfies Record<keyof Required<TmReportFormat>, true>;
-const CHOICE = { value: true, label: true, label2: true, label3: true, labelKey: true } satisfies Record<keyof Required<TmReportChoice>, true>;
+const CHOICE = { value: true, label1: true, label2: true, label3: true, labelKey: true } satisfies Record<keyof Required<TmReportChoice>, true>;
 
 // --- Unions as maps, held to the union the same way ---
 

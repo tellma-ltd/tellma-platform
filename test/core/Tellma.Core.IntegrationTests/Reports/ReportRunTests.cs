@@ -397,7 +397,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("List", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "list": { "columns": [ { "path": "Code" }, { "path": "Price" }, { "path": "CreatedBy", "label": "Author" } ], "orderBy": [ { "term": 0 } ] } }
+                { "formatVersion": 1, "list": { "columns": [ { "path": "Code" }, { "path": "Price" }, { "path": "CreatedBy", "label1": "Author" } ], "orderBy": [ { "term": 0 } ] } }
                 """;
 
             ReportResult result = await fixture.RunAsync(subject, Inline(ReportKind.List, Document, take: 2, includeCount: true));
@@ -419,7 +419,7 @@ namespace Tellma.Core.IntegrationTests.Reports
                     (ReportColumnRole.Column, ReportColumnKind.Value, QueryexType.QxNumeric, 4, "Price", null, null),
                     (ReportColumnRole.Column, ReportColumnKind.Navigation, QueryexType.QxNumeric, null, "CreatedBy", "core.User", "Author"),
                 ],
-                result.Columns.Select(static column => (column.Role, column.Kind, column.Type, column.Scale, column.Path, column.Entity, column.Label)));
+                result.Columns.Select(static column => (column.Role, column.Kind, column.Type, column.Scale, column.Path, column.Entity, column.Label1)));
             Assert.Null(result.Drill);
             Assert.Null(result.Id);
             Assert.Equal((ReportKind.List, Widgets), (result.Kind, result.Root));

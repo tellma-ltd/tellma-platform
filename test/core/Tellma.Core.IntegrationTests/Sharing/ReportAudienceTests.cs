@@ -248,7 +248,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
         {
             (_, string ownerSubject) = await OwnerAsync("Owner eight");
             (int holder, _) = await fixture.SeedCallerAsync("Holder eight");
-            int role = await fixture.SeedRoleAsync((Resource, AccessActions.Save, "Title = 'Alpha eight'"));
+            int role = await fixture.SeedRoleAsync((Resource, AccessActions.Save, "Title1 = 'Alpha eight'"));
             await fixture.SeedMembershipAsync(holder, role);
             int alpha = await CreateAsync(ownerSubject, "Alpha eight");
             int beta = await CreateAsync(ownerSubject, "Beta eight");
@@ -406,7 +406,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
             await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
             Report report = new()
             {
-                Title = title,
+                Title1 = title,
                 Root = "core.User",
                 Kind = ReportKind.List,
                 DefinitionJson = Definition,
@@ -507,7 +507,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
             await fixture.ExecuteAsync(
                 ConnectDatabase.TenantA,
                 $"""
-                INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name1], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                 VALUES {users};
                 INSERT INTO [core].[UserStamps] ([UserId]) VALUES {stamps};
                 """);

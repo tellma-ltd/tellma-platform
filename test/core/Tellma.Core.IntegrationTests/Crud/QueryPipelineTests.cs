@@ -140,7 +140,7 @@ namespace Tellma.Core.IntegrationTests.Crud
             (_, string subject) = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null));
 
             await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);
-            RowPage projected = await WidgetService(scope).QueryAsync(new QueryRequest { Select = "Code, CreatedBy.Name", Filters = ["Id = 1"] }, Token);
+            RowPage projected = await WidgetService(scope).QueryAsync(new QueryRequest { Select = "Code, CreatedBy.Name1", Filters = ["Id = 1"] }, Token);
             ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(
                 () => WidgetService(scope).QueryAsync(new QueryRequest { Select = "Code", Filters = ["CreatedBy.Email != ''"] }, Token));
 

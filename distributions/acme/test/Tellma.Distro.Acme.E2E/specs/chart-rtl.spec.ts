@@ -114,7 +114,7 @@ test.describe('chart rtl', () => {
         formatVersion: 1,
         chart: {
           type,
-          dimensions: [{ expr: 'Center.Name' }],
+          dimensions: [{ expr: 'Center.Name1' }],
           measure: { expr: 'sum(Amount)' },
           orderBy: 'measure',
           order: 'desc',

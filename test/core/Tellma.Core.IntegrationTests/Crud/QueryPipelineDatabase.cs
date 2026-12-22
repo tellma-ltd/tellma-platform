@@ -26,7 +26,7 @@ namespace Tellma.Core.IntegrationTests.Crud
         [
             DataQueryDatabase.Stamped(
                 "fixture.Widgets",
-                "[Id], [Code], [Kind], [Name], [Subject], [Price]",
+                "[Id], [Code], [Kind], [Name1], [Subject], [Price]",
                 "(1, 'W1', 'Plain', N'Alpha', N's1', 10.5)",
                 "(2, 'W2', 'Fancy', N'Beta', N's2', NULL)",
                 "(3, 'W3', 'Plain', N'Gamma', N's3', 30)",

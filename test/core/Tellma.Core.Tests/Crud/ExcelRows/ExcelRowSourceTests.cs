@@ -73,7 +73,7 @@ namespace Tellma.Core.Tests.Crud.ExcelRows
 
             FilterTree.AndNode filter = Assert.IsType<FilterTree.AndNode>(statement.Spec.Filter);
             Assert.Equal(
-                ["Code != ''", QmAccountFilters.Priced, QueryPlanner.ActiveOnly, "or(startsWith(Code, @search) | contains(Name, @search))"],
+                ["Code != ''", QmAccountFilters.Priced, QueryPlanner.ActiveOnly, "or(startsWith(Code, @search) | contains(Name1, @search))"],
                 filter.Children.Take(4).Select(QueryRig.Render));
             Assert.Contains("Price > 10", QueryRig.Render(Assert.Single(filter.Children.Skip(4))), StringComparison.Ordinal);
             Assert.Equal(("Id", 0, MaxTake), (statement.Spec.OrderBy, statement.Spec.Skip, statement.Spec.Take));
@@ -88,10 +88,10 @@ namespace Tellma.Core.Tests.Crud.ExcelRows
             ExportSource source = new ExportSource.ByQuery(null, null, null, "Code desc", null, IncludeInactive: true);
 
             ScriptedStatement sourceOrdered = await SingleRowsAsync(source, Root("Id"));
-            ScriptedStatement queryOrdered = await SingleRowsAsync(source, Root("Id") with { OrderBy = "Name" });
+            ScriptedStatement queryOrdered = await SingleRowsAsync(source, Root("Id") with { OrderBy = "Name1" });
 
             Assert.Null(sourceOrdered.Spec.Filter);
-            Assert.Equal(("Code desc, Id", "Name, Id"), (sourceOrdered.Spec.OrderBy, queryOrdered.Spec.OrderBy));
+            Assert.Equal(("Code desc, Id", "Name1, Id"), (sourceOrdered.Spec.OrderBy, queryOrdered.Spec.OrderBy));
         }
 
         [Fact]
@@ -99,22 +99,22 @@ namespace Tellma.Core.Tests.Crud.ExcelRows
         {
             _rig.Grant((QueryModel.Accounts, AccessActions.Read, null));
             _ = _rig.Script.OnRows(static _ => QueryRig.Page());
-            ExportSource source = new ExportSource.ByQuery(null, null, null, "Name", null, IncludeInactive: false);
+            ExportSource source = new ExportSource.ByQuery(null, null, null, "Name1", null, IncludeInactive: false);
             ExcelQuery lines = new(QueryModel.Lines, ["Id"], "Name", null, null, null, null, null);
 
             await using AsyncServiceScope scope = _rig.Scope();
             _ = await PagesAsync(Accounts(scope).ExcelRowSource(source), Root("Id") with { Dependents = [lines] });
 
             ScriptedStatement[] reads = [.. Assert.Single(_rig.Script.Batches).Of(ScriptedKind.Rows)];
-            Assert.Equal(["Name, Id", "Name, Id"], reads.Select(static read => read.Spec.OrderBy));
+            Assert.Equal(["Name1, Id", "Name, Id"], reads.Select(static read => read.Spec.OrderBy));
         }
 
         [Theory]
-        [InlineData("Name", "Name, Id")]
+        [InlineData("Name1", "Name1, Id")]
         [InlineData("Id", "Id")]
         [InlineData("Id desc", "Id desc")]
-        [InlineData("Name desc, id ASC", "Name desc, id ASC")]
-        [InlineData("Id, Name", "Id, Name, Id")]
+        [InlineData("Name1 desc, id ASC", "Name1 desc, id ASC")]
+        [InlineData("Id, Name1", "Id, Name1, Id")]
         [InlineData("coalesce(Code, Id)", "coalesce(Code, Id), Id")]
         [InlineData("Code = 'x, Id'", "Code = 'x, Id', Id")]
         public void An_ordering_that_does_not_end_with_the_key_is_ended_by_it(string orderBy, string expected)

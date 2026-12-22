@@ -40,7 +40,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             {
                 ["id"] = 0,
                 ["code"] = code,
-                ["name"] = new string('x', NameMaxLength + 1),
+                ["name1"] = new string('x', NameMaxLength + 1),
                 ["name2"] = ArabicName,
                 ["centerType"] = "Sale",
                 ["parentId"] = deployment.RootCenter,
@@ -59,14 +59,14 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             {
                 ["id"] = 0,
                 ["code"] = code,
-                ["name"] = EnglishName,
+                ["name1"] = EnglishName,
                 ["name2"] = ArabicName,
                 ["centerType"] = "Sale",
                 ["parentId"] = deployment.RootCenter,
             })));
             long id = McpCalls.Id(saved["saved"]![0]!["id"]);
             JsonObject preview = McpCalls.Json(await McpCalls.CallAsync(client, McpToolNames.Delete, $$"""{"entity":"gl.Center","ids":[{{id}}]}"""));
-            string name = preview["records"]![0]!["name"]!.GetValue<string>();
+            string name = preview["records"]![0]!["name1"]!.GetValue<string>();
             Assert.Contains(ArabicName, name, StringComparison.Ordinal);
             Assert.DoesNotContain(EnglishName, name, StringComparison.Ordinal);
 

@@ -146,7 +146,7 @@ namespace Tellma.Core.Migrator.Commands
                     ? (requested, false)
                     : throw new MigratorFailureException(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"Tenant {requested} is already registered as '{existing.Descriptor.Name}' ({existing.Descriptor.Category}, database {existing.Location.Database}), which this command line does not describe; run provision --tenant {requested} alone to resume it, or request another id."));
+                        $"Tenant {requested} is already registered as '{existing.Descriptor.Name1}' ({existing.Descriptor.Category}, database {existing.Location.Database}), which this command line does not describe; run provision --tenant {requested} alone to resume it, or request another id."));
             }
 
             TenantDescriptor registered = await catalog
@@ -168,7 +168,7 @@ namespace Tellma.Core.Migrator.Commands
         /// <returns>True when they match.</returns>
         private static bool Matches(TenantInfo existing, ProvisionCommandLine line, TenantLocation? location)
         {
-            return string.Equals(existing.Descriptor.Name, line.Name, StringComparison.Ordinal)
+            return string.Equals(existing.Descriptor.Name1, line.Name, StringComparison.Ordinal)
                 && existing.Descriptor.Category == line.Category
                 && existing.Descriptor.LiveTenantId == line.LiveTenant
                 && (location is null

@@ -23,6 +23,6 @@ namespace Tellma.Core.Abstractions.Caching
         ///     The format version of the list's client-facing shape, part of every wire tag of a list.
         ///     Raise it whenever the shape changes, so every client refetches.
         /// </summary>
-        public const int FormatVersion = 1;
+        public const int FormatVersion = 2;
     }
 }

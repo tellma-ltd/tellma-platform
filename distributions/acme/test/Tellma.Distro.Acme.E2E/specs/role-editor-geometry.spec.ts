@@ -80,7 +80,7 @@ test.describe('role editor geometry', () => {
       await page.keyboard.press('F2');
       const editor = page.locator('[data-tm-popup] textarea.tm-expression-editor__input');
       await expect(editor).toBeFocused();
-      await page.keyboard.type(' and Name <> null');
+      await page.keyboard.type(' and Name1 <> null');
       expect(await gridBoxes(page), 'with the popup open').toEqual(editing);
       await page.keyboard.press('Escape');
       await expect(page.locator('[data-tm-popup]')).toBeHidden();

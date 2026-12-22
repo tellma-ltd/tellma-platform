@@ -353,7 +353,7 @@ export class TmRoleMembers {
     const opens = this.#permissions.allows('core.User', 'details')();
     return rows.map((row) => {
       const userId = numberOf(row['UserId']);
-      const name = this.#names.of('core.User', { id: userId, name: textOf(row['User.Name']), name2: textOf(row['User.Name2']), name3: textOf(row['User.Name3']) })();
+      const name = this.#names.of('core.User', { id: userId, name1: textOf(row['User.Name1']), name2: textOf(row['User.Name2']), name3: textOf(row['User.Name3']) })();
       const email = textOf(row['User.Email']);
       const imageId = numberOf(row['User.ImageId']);
       return {
@@ -472,12 +472,12 @@ export class TmRoleMembers {
   }
 
   /**
-   * A user property's label signal.
+   * The label signal of a user's property or multilingual group.
    *
-   * @param name - The property, such as `Email`.
+   * @param name - The property, such as `Email`, or the group, `Name`.
    * @returns Its label, the name until the metadata has one.
    */
   #label(name: string): Signal<string> {
-    return computed(() => this.#user()?.property(name)?.label() ?? name);
+    return computed(() => (this.#user() ? this.#entities.resolve('core.User', name)?.label() : undefined) ?? name);
   }
 }

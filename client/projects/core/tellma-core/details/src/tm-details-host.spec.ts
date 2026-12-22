@@ -41,9 +41,9 @@ import { TM_DETAILS_RECORD } from './tm-details-record';
   template: `
     <label>
       Name
-      <input #name class="tm-test-layout__name" [readOnly]="details.mode() === 'view'" [value]="details.model()['name'] ?? ''" (input)="write($event)" />
+      <input #name class="tm-test-layout__name" [readOnly]="details.mode() === 'view'" [value]="details.model()['name1'] ?? ''" (input)="write($event)" />
     </label>
-    <p class="tm-test-layout__value">{{ details.entity()?.['name'] ?? '' }}</p>
+    <p class="tm-test-layout__value">{{ details.entity()?.['name1'] ?? '' }}</p>
   `,
 })
 class TmTestDetailsLayout {
@@ -142,7 +142,7 @@ function customer(id: number): TmJsonObject {
       {
         id,
         code: `C-00${id}`,
-        name: `Customer ${id}`,
+        name1: `Customer ${id}`,
         customerType: 'Retail',
         creditLimit: '0',
         isActive: true,
@@ -306,7 +306,7 @@ describe('the details host', () => {
     }
     await tmSettleUntil(() => document.querySelector('[data-tm-field="Name"] tm-form-field') !== null, 'the controls load');
     const form = TmTestDotsLayout.latest!.details.form as unknown as Readonly<Record<string, FieldTree<unknown>>>;
-    for (const json of ['code', 'name']) {
+    for (const json of ['code', 'name1']) {
       form[json]!().value.set('');
       form[json]!().markAsTouched();
     }
@@ -424,7 +424,7 @@ describe('the details host', () => {
     await confirm.choose('Discard changes');
     await tmSettle();
     expect(await page.getMode()).toBe('view');
-    expect(latest()!.details.model()['name']).toBe('Customer 5');
+    expect(latest()!.details.model()['name1']).toBe('Customer 5');
     expect(customerCalls().map((call) => call.route)).toEqual(['customers/get']);
   });
 
@@ -673,20 +673,20 @@ describe('the details host', () => {
   it('starts a clone from the stripped copy of the record it reads', async () => {
     await start();
     const page = await open('/17/customers/new?clone=5');
-    await tmSettleUntil(() => latest()?.details.model()['name'] !== undefined, 'the copy lands');
+    await tmSettleUntil(() => latest()?.details.model()['name1'] !== undefined, 'the copy lands');
 
     expect(reads().map((call) => call.body)).toEqual([{ id: 5, include: ['permissions'] }]);
     expect(await page.getTitle()).toBe('New customer');
     const details = latest()!.details;
     expect([details.mode(), details.id(), details.dirty()]).toEqual(['create', null, false]);
     // The form tracks each child row by a symbol of its own, which the wire never carries.
-    expect(valued(details.model())).toEqual({ code: 'C-005', name: 'Customer 5', customerType: 'Retail', creditLimit: '0', contacts: [{ id: -1, name: 'Huda' }] });
+    expect(valued(details.model())).toEqual({ code: 'C-005', name1: 'Customer 5', customerType: 'Retail', creditLimit: '0', contacts: [{ id: -1, name: 'Huda' }] });
   });
 
   it("saves a clone's child rows without a key to the parent, exactly as the body is sent", async () => {
     await start();
     const page = await open('/17/customers/new?clone=5');
-    await tmSettleUntil(() => latest()?.details.model()['name'] !== undefined, 'the copy lands');
+    await tmSettleUntil(() => latest()?.details.model()['name1'] !== undefined, 'the copy lands');
     const details = latest()!.details;
     // A change of its own, so the copy is written as edited.
     details.update((model) => ({ ...model, customerType: 'Corporate' }));
@@ -714,7 +714,7 @@ describe('the details host', () => {
     const page = await open('/17/customers/new');
     await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
     const details = latest()!.details;
-    details.update((model) => ({ ...model, code: 'C-009', name: 'Customer 9', customerType: 'Retail', creditLimit: '0' }));
+    details.update((model) => ({ ...model, code: 'C-009', name1: 'Customer 9', customerType: 'Retail', creditLimit: '0' }));
     rig.api.respond('customers/save', () => saved(9, 'Customer 9'));
 
     await page.click('save');
@@ -730,7 +730,7 @@ describe('the details host', () => {
     await start();
     const page = await open('/17/customers/new');
     await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
-    latest()!.details.update((model) => ({ ...model, code: 'C-009', name: 'Customer 9', customerType: 'Retail', creditLimit: '0', rank: 'A' }));
+    latest()!.details.update((model) => ({ ...model, code: 'C-009', name1: 'Customer 9', customerType: 'Retail', creditLimit: '0', rank: 'A' }));
     rig.api.respond('customers/save', () => saved(9, 'Customer 9'));
 
     await page.click('save');
@@ -751,7 +751,7 @@ describe('the details host', () => {
       expect(await page.isEnabled('save')).toBe(false);
 
       pending[0]!.resolve(5);
-      await tmSettleUntil(() => latest()?.details.model()['name'] !== undefined, 'the copy lands');
+      await tmSettleUntil(() => latest()?.details.model()['name1'] !== undefined, 'the copy lands');
       expect(await page.isEnabled('save')).toBe(true);
     });
   });
@@ -810,7 +810,7 @@ describe('the details host', () => {
     await tmSettleUntil(() => notice() !== null, 'the strip shows the failure');
     expect(notice()).toBe("This record couldn't be refreshed. Your changes are kept.");
     expect(await page.getErrorState()).toBeNull();
-    expect([await page.getMode(), latest()!.details.model()['name'], latest()!.details.status()]).toEqual(['edit', 'Renamed', 'ready']);
+    expect([await page.getMode(), latest()!.details.model()['name1'], latest()!.details.status()]).toEqual(['edit', 'Renamed', 'ready']);
 
     rig.api.respond('customers/save', () => saved(5, 'Renamed'));
     await page.click('save');
@@ -1159,7 +1159,7 @@ describe('the details host', () => {
     await open('/17/customers/new');
     await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
     const layout = latest()!;
-    layout.details.update((model) => ({ ...model, code: 'C-006', name: 'New one', customerType: 'Retail', creditLimit: '0' }));
+    layout.details.update((model) => ({ ...model, code: 'C-006', name1: 'New one', customerType: 'Retail', creditLimit: '0' }));
     rig.api.respond('customers/save', () => saved(6, 'New one'));
     let finish!: (blob: TmBlobDescriptor) => void;
     const blob = { id: 88, kind: 'customer-image', fileName: 'logo.png', contentType: 'image/png', size: '512' } as unknown as TmBlobDescriptor;
@@ -1237,7 +1237,7 @@ describe('the details host', () => {
     expect(record.uploads.running().size).toBe(0);
     expect(layout.details.mode()).toBe('view');
     expect(record.model()).toBe(record.entity());
-    expect(layout.details.model()['name']).toBe('Customer 5');
+    expect(layout.details.model()['name1']).toBe('Customer 5');
   });
 
   it('refuses to leave while the write runs, keeping the page, and shows the saved record once it lands', async () => {

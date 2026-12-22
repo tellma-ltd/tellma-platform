@@ -307,7 +307,7 @@ for (const theme of ['light', 'dark'] as const) {
             formatVersion: 1,
             chart: {
               type: 'column',
-              dimensions: [{ expr: 'Center.Name' }],
+              dimensions: [{ expr: 'Center.Name1' }],
               measure: { expr: 'sum(Amount)' },
             },
           },

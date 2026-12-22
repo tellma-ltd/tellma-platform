@@ -174,7 +174,7 @@ test.describe("the home route's transfer", () => {
         formatVersion: 1,
         chart: {
           type: 'column',
-          dimensions: [{ expr: 'Center.Name' }],
+          dimensions: [{ expr: 'Center.Name1' }],
           measure: { expr: 'sum(Amount)' },
         },
       },

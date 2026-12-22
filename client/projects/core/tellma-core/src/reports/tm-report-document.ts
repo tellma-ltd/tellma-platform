@@ -22,7 +22,7 @@ export interface TmReportTerm {
   /** A Queryex expression over the root, such as `sum(Amount)`. */
   readonly expr?: string;
   /** The term's label in the first content language. */
-  readonly label?: string;
+  readonly label1?: string;
   /** The term's label in the second content language. */
   readonly label2?: string;
   /** The term's label in the third content language. */

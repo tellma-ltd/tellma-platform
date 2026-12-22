@@ -428,16 +428,16 @@ describe('the details save flow', () => {
     const pageState = TestBed.inject(TmPageState);
     const list = tmPageStateKey(TestBed.inject(TmUrls).search('acme.Customer'));
     pageState.remember(list, { rows: [] });
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => customer(5, 'Renamed'));
 
     await harness.click('save');
     await tmSettleUntil(() => layout().details.mode() === 'view', 'the save lands');
 
     expect(writes()).toHaveLength(1);
-    expect(sent(writes()[0]!)).toEqual(expect.objectContaining({ id: 5, name: 'Renamed', modifiedAt: STAMP }));
+    expect(sent(writes()[0]!)).toEqual(expect.objectContaining({ id: 5, name1: 'Renamed', modifiedAt: STAMP }));
     expect([concurrency(writes()[0]!), confirmed(writes()[0]!)]).toEqual(['Check', []]);
-    expect(layout().details.entity()?.['name']).toBe('Renamed');
+    expect(layout().details.entity()?.['name1']).toBe('Renamed');
     expect(live()).toBe('Saved');
     expect(await (await harness.getButton('edit'))!.isFocused()).toBe(true);
     expect(pageState.isStale(list)).toBe(true);
@@ -461,7 +461,7 @@ describe('the details save flow', () => {
     await tmSettleUntil(() => document.querySelector('[data-tm-field="Code"] tm-form-field') !== null, 'the controls load');
     const fields = form();
     fields['code']!().value.set('C-009');
-    fields['name']!().value.set('Customer 9');
+    fields['name1']!().value.set('Customer 9');
     fields['customerType']!().value.set('Retail');
     fields['creditLimit']!().value.set('0');
     rig.api.respond('customers/save', () => customer(9));
@@ -475,7 +475,7 @@ describe('the details save flow', () => {
     expect(['id' in record, 'modifiedAt' in record]).toEqual([false, false]);
     expect(navigate).toHaveBeenCalledWith('/17/customers/9', { replaceUrl: true, state: { tmSaved: true, tmPageFocus: false } });
     expect(reads()).toEqual([]);
-    expect(layout().details.entity()?.['name']).toBe('Customer 9');
+    expect(layout().details.entity()?.['name1']).toBe('Customer 9');
     expect(live()).toBe('Saved');
     expect(await (await (await page()).getButton('edit'))!.isFocused()).toBe(true);
     expect(telemetry('tm.details.save')).toEqual([{ mode: 'create', outcome: 'ok', errors: '0' }]);
@@ -489,7 +489,7 @@ describe('the details save flow', () => {
     await tmSettleUntil(() => document.querySelector('[data-tm-field="Code"] tm-form-field') !== null, 'the controls load');
     const fields = form();
     fields['code']!().value.set('C-009');
-    fields['name']!().value.set('Customer 9');
+    fields['name1']!().value.set('Customer 9');
     fields['customerType']!().value.set('Retail');
     fields['creditLimit']!().value.set('0');
     rig.api.respond('customers/save', () => customer(9));
@@ -528,7 +528,7 @@ describe('the details save flow', () => {
     await tmSettleUntil(() => document.querySelector('[data-tm-field="Code"] tm-form-field') !== null, 'the controls load');
     const fields = form();
     fields['code']!().value.set('C-009');
-    fields['name']!().value.set('Customer 9');
+    fields['name1']!().value.set('Customer 9');
     fields['customerType']!().value.set('Retail');
     fields['creditLimit']!().value.set('0');
     rig.api.respond('customers/save', () => customer(9));
@@ -538,7 +538,7 @@ describe('the details save flow', () => {
     await tmSettleUntil(() => TmTestSaveLayout.latest?.details.status() === 'ready', 'the saved copy lands');
 
     expect(reads()).toEqual([]);
-    expect([layout().details.mode(), layout().details.entity()?.['name']]).toEqual(['view', 'Customer 9']);
+    expect([layout().details.mode(), layout().details.entity()?.['name1']]).toEqual(['view', 'Customer 9']);
   });
 
   it("lands a create on another route's page with the saved copy and no read, saying Saved and focusing Edit", async () => {
@@ -550,7 +550,7 @@ describe('the details save flow', () => {
     await tmSettleUntil(() => document.querySelector('[data-tm-field="Code"] tm-form-field') !== null, 'the controls load');
     const fields = form();
     fields['code']!().value.set('C-009');
-    fields['name']!().value.set('Customer 9');
+    fields['name1']!().value.set('Customer 9');
     fields['customerType']!().value.set('Retail');
     fields['creditLimit']!().value.set('0');
     rig.api.respond('customers/save', () => customer(9));
@@ -562,7 +562,7 @@ describe('the details save flow', () => {
 
     // The studio's page finds the copy the save remembered under its own route.
     expect(reads()).toEqual([]);
-    expect([layout().details.mode(), layout().details.entity()?.['name']]).toEqual(['view', 'Customer 9']);
+    expect([layout().details.mode(), layout().details.entity()?.['name1']]).toEqual(['view', 'Customer 9']);
     expect(live()).toBe('Saved');
     expect(await (await (await page()).getButton('edit'))!.isFocused()).toBe(true);
   });
@@ -572,7 +572,7 @@ describe('the details save flow', () => {
   it("lists a 422's field, child-row, unregistered and root errors, rendering the unvisited tab, and marks each Fixed in place", async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => {
       throw invalid(
         { path: 'entities[0].code', code: 'Test_CodeTaken', message: 'This code is taken' },
@@ -619,7 +619,7 @@ describe('the details save flow', () => {
   it("shows a 422's blob-rejected items on the image field, with their summary item", async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => {
       throw new TmApiError({
         kind: 'validation',
@@ -648,7 +648,7 @@ describe('the details save flow', () => {
   it('lists ten problems and counts the rest, caps the list at half the band, and collapses it on Tab past its last item', async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => {
       throw invalid(...Array.from({ length: 12 }, (_, index) => ({ path: 'entities[0].code', code: `Test_Code${index}`, message: `Problem ${index + 1}` })));
     });
@@ -686,7 +686,7 @@ describe('the details save flow', () => {
   it('goes to a field and to a child cell from their items, collapsing the list', async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => {
       throw invalid(
         { path: 'entities[0].code', code: 'Test_CodeTaken', message: 'This code is taken' },
@@ -710,7 +710,7 @@ describe('the details save flow', () => {
   it("lists the client's own errors without a request, rendering the unvisited tab whose row holds one", async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('');
+    form()['name1']!().value.set('');
     const rows = form()['contacts'] as unknown as Readonly<Record<number, Readonly<Record<string, FieldTree<unknown>>>>>;
     rows[0]!['name']!().value.set('');
 
@@ -730,7 +730,7 @@ describe('the details save flow', () => {
 
     // --- Filling the name marks its item Fixed, the contact's staying ---
     const items = await errors.getItems();
-    form()['name']!().value.set('Named');
+    form()['name1']!().value.set('Named');
     await tmSettle();
     expect(await Promise.all(items.map((item) => item.isFixed()))).toEqual([true, false]);
   });
@@ -738,7 +738,7 @@ describe('the details save flow', () => {
   it('sends nothing on a problem the source finds on a field, listing it on the field', async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     checks([{ path: 'entities[0].code', code: 'Test_SourceCode' }]);
 
     await harness.click('save');
@@ -755,7 +755,7 @@ describe('the details save flow', () => {
   it('sends nothing on a problem the source finds on the record itself, which no field shows', async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     checks([{ path: '', code: 'Test_SourceRecord' }]);
 
     await harness.click('save');
@@ -772,24 +772,24 @@ describe('the details save flow', () => {
   it('sends the record beforeSave returns, leaving the edit as it was', async () => {
     await start({ beforeSave: (entity) => ({ ...entity, name: 'Before save' }) });
     await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     const answers: ((value: unknown) => void)[] = [];
     rig.api.respond('customers/save', () => new Promise((resolve) => answers.push(resolve)));
 
     document.querySelector<HTMLButtonElement>('.tm-details__save')!.click();
     await tmSettleUntil(() => answers.length === 1, 'the write is sent');
 
-    expect(sent(writes()[0]!)['name']).toBe('Before save');
-    expect(layout().details.model()['name']).toBe('Renamed');
+    expect(sent(writes()[0]!)['name1']).toBe('Before save');
+    expect(layout().details.model()['name1']).toBe('Renamed');
     answers[0]!(customer(5, 'Before save'));
     await tmSettleUntil(() => layout().details.mode() === 'view', 'the save lands');
-    expect(layout().details.entity()?.['name']).toBe('Before save');
+    expect(layout().details.entity()?.['name1']).toBe('Before save');
   });
 
   it('closes the list on Escape, focusing its toggle', async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('');
+    form()['name1']!().value.set('');
 
     await harness.click('save');
     const errors = await summary();
@@ -801,7 +801,7 @@ describe('the details save flow', () => {
   it('removes the summary and the server errors on Cancel', async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => {
       throw invalid({ path: 'entities[0].code', code: 'Test_CodeTaken', message: 'This code is taken' });
     });
@@ -819,7 +819,7 @@ describe('the details save flow', () => {
   it("refuses the write while a file has not uploaded, keeping the edit, and marks the file's item Fixed once it uploads", async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     const uploads = layout().record.uploads;
     await uploads.start('imageId', () => Promise.reject(new TmApiError({ kind: 'server', status: 500 }))).catch(() => undefined);
 
@@ -828,7 +828,7 @@ describe('the details save flow', () => {
 
     expect(writes()).toEqual([]);
     expect(await harness.getMode()).toBe('edit');
-    expect(layout().details.model()['name']).toBe('Renamed');
+    expect(layout().details.model()['name1']).toBe('Renamed');
     expect(live()).toBe("Nothing was saved: a file didn't upload.");
     const [item] = await errors.getItems();
     expect(await item!.getText()).toMatch(/: The file didn't upload\. Try it again or remove it\.$/);
@@ -859,7 +859,7 @@ describe('the details save flow', () => {
   it("clears a 422's server errors on the next Save, which a failed upload refuses, listing the file alone", async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => {
       throw invalid({ path: 'entities[0].code', code: 'Test_CodeTaken', message: 'This code is taken' });
     });
@@ -884,7 +884,7 @@ describe('the details save flow', () => {
   it("names who saved a newer version, and Overwrite sends the same record again under Override", async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     const at = new Date(Date.now() - 5 * 60_000).toISOString();
     rig.api.respond('customers/save', () => {
       if (writes().length === 1) {
@@ -915,7 +915,7 @@ describe('the details save flow', () => {
     const pageState = TestBed.inject(TmPageState);
     const list = tmPageStateKey(TestBed.inject(TmUrls).search('acme.Customer'));
     pageState.remember(list, { rows: [] });
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     const drafts = TestBed.inject(TmDrafts);
     const key = draftKey();
     drafts.save(key, { name: 'Renamed' });
@@ -931,7 +931,7 @@ describe('the details save flow', () => {
     await tmSettleUntil(() => layout().details.mode() === 'view', 'the reload lands');
 
     expect([writes().length, reads().length]).toEqual([1, 2]);
-    expect(layout().details.entity()?.['name']).toBe('Customer 5');
+    expect(layout().details.entity()?.['name1']).toBe('Customer 5');
     expect(drafts.load(key)).toBeUndefined();
     // The list remembered before the edit no longer shows the saved version: it refetches on return.
     expect(pageState.isStale(list)).toBe(true);
@@ -941,7 +941,7 @@ describe('the details save flow', () => {
   it("says the current user saved it elsewhere, keeps the edit and its draft when the dialog is dismissed, and checks again on the next Save", async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     const drafts = TestBed.inject(TmDrafts);
     const key = draftKey();
     const at = new Date(Date.now() - 5 * 60_000).toISOString();
@@ -955,8 +955,8 @@ describe('the details save flow', () => {
     expect(choices()).toEqual(['Overwrite', 'Reload saved version']);
     await escape();
 
-    expect([writes().length, layout().details.mode(), layout().details.model()['name']]).toEqual([1, 'edit', 'Renamed']);
-    expect(drafts.load(key)).toMatchObject({ mode: 'edit', model: { name: 'Renamed' } });
+    expect([writes().length, layout().details.mode(), layout().details.model()['name1']]).toEqual([1, 'edit', 'Renamed']);
+    expect(drafts.load(key)).toMatchObject({ mode: 'edit', model: { name1: 'Renamed' } });
     expect(telemetry('tm.details.conflict')).toEqual([{ choice: 'dismiss', self: true }]);
 
     // --- The next Save sends the edit under Check again, with no key confirmed ---
@@ -972,7 +972,7 @@ describe('the details save flow', () => {
   it('records a conflict of the current user with no time as the dialog words it, naming no one', async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => {
       throw conflict({ modifiedById: 42, modifiedByName: 'Farah' });
     });
@@ -988,7 +988,7 @@ describe('the details save flow', () => {
   it('records the Save once the page has gone while the concurrency dialog was open', async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => {
       throw conflict();
     });
@@ -1005,7 +1005,7 @@ describe('the details save flow', () => {
   it('keeps the edit and its draft, sending nothing more, when the warning is cancelled, and records the answer', async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => {
       throw warning('Acme.CreditAboveThreshold');
     });
@@ -1016,8 +1016,8 @@ describe('the details save flow', () => {
     await tmSettleUntil(() => modals().length === 0, 'the warning closes');
 
     expect(writes()).toHaveLength(1);
-    expect([await harness.getMode(), layout().details.model()['name']]).toEqual(['edit', 'Renamed']);
-    expect(TestBed.inject(TmDrafts).load(draftKey())).toMatchObject({ mode: 'edit', model: { name: 'Renamed' } });
+    expect([await harness.getMode(), layout().details.model()['name1']]).toEqual(['edit', 'Renamed']);
+    expect(TestBed.inject(TmDrafts).load(draftKey())).toMatchObject({ mode: 'edit', model: { name1: 'Renamed' } });
     expect(telemetry('tm.details.save')).toEqual([{ mode: 'edit', outcome: 'declined', errors: '0' }]);
     expect(telemetry('tm.details.confirm')).toEqual([{ choice: 'cancel', warnings: '1' }]);
   });
@@ -1025,7 +1025,7 @@ describe('the details save flow', () => {
   it('resends Override with the keys confirmed so far once a conflict follows a warning', async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => {
       const count = writes().length;
       if (count === 1) {
@@ -1055,7 +1055,7 @@ describe('the details save flow', () => {
   it('asks again about a warning that follows an Overwrite, resending Override and the key', async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', (call: TmFakeApiCall) => {
       if (concurrency(call) === 'Check') {
         throw conflict();
@@ -1087,7 +1087,7 @@ describe('the details save flow', () => {
     const location = TestBed.inject(Location);
     await router.navigateByUrl('/17');
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     const drafts = TestBed.inject(TmDrafts);
     const key = draftKey();
     drafts.save(key, { name: 'Renamed' });
@@ -1143,7 +1143,7 @@ describe('the details save flow', () => {
       const { TmErrorPresenter } = await import('@tellma/core/errors');
       const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
       const harness = await editCustomer();
-      form()['name']!().value.set('Renamed');
+      form()['name1']!().value.set('Renamed');
       rig.api.respond('customers/save', () => {
         if (writes().length === 1) {
           throw error;
@@ -1170,7 +1170,7 @@ describe('the details save flow', () => {
   it("offers Close alone, never Try again, where the write may have committed but its answer was lost", async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => {
       throw new TmApiError({ kind: 'offline', code: 'outcome-unknown' });
     });
@@ -1184,7 +1184,7 @@ describe('the details save flow', () => {
 
     await choose('Close');
     await tmSettleUntil(() => modals().length === 0, 'the error dialog closes');
-    expect([writes().length, layout().details.mode(), layout().details.model()['name']]).toEqual([1, 'edit', 'Renamed']);
+    expect([writes().length, layout().details.mode(), layout().details.model()['name1']]).toEqual([1, 'edit', 'Renamed']);
   });
 
   // --- Code that cannot load ---
@@ -1194,7 +1194,7 @@ describe('the details save flow', () => {
     const { TmErrorPresenter } = await import('@tellma/core/errors');
     const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     const load = ɵtmDetailsSaveLoader.load;
     ɵtmDetailsSaveLoader.load = () => Promise.reject(new Error('The chunk failed to load.'));
     try {
@@ -1207,7 +1207,7 @@ describe('the details save flow', () => {
     const [shown, context] = present.mock.calls[0]!;
     expect([shown.kind, shown.code]).toEqual(['offline', 'network']);
     expect(context).toEqual(expect.objectContaining({ kind: 'save', entity: 'acme.Customer' }));
-    expect([writes(), layout().details.mode(), layout().details.model()['name']]).toEqual([[], 'edit', 'Renamed']);
+    expect([writes(), layout().details.mode(), layout().details.model()['name1']]).toEqual([[], 'edit', 'Renamed']);
   });
 
   it("says the page is offline when the concurrency dialog's code cannot load, keeping the edit", async () => {
@@ -1215,7 +1215,7 @@ describe('the details save flow', () => {
     const { TmErrorPresenter } = await import('@tellma/core/errors');
     const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     rig.api.respond('customers/save', () => {
       throw conflict();
     });
@@ -1240,7 +1240,7 @@ describe('the details save flow', () => {
     const { TmErrorPresenter } = await import('@tellma/core/errors');
     const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
     await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     const load = ɵtmDetailsDialogsLoader.load;
     ɵtmDetailsDialogsLoader.load = () => Promise.reject(new Error('The chunk failed to load.'));
     let left: boolean | undefined;
@@ -1254,7 +1254,7 @@ describe('the details save flow', () => {
     expect(left).toBe(false);
     const [shown, context] = present.mock.calls[0]!;
     expect([shown.kind, shown.code, context]).toEqual(['offline', 'network', { kind: 'action' }]);
-    expect([TestBed.inject(Location).path(), layout().details.mode(), layout().details.model()['name']]).toEqual(['/17/customers/5', 'edit', 'Renamed']);
+    expect([TestBed.inject(Location).path(), layout().details.mode(), layout().details.model()['name1']]).toEqual(['/17/customers/5', 'edit', 'Renamed']);
   });
 
   // --- The busy overlay ---
@@ -1262,7 +1262,7 @@ describe('the details save flow', () => {
   it("shows Save busy in the click's frame and the scrim after 200 ms, and the scrim at once after the concurrency dialog", async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     const answers: ((value: unknown) => void)[] = [];
     const failures: ((error: unknown) => void)[] = [];
     rig.api.respond('customers/save', () => new Promise((resolve, reject) => (answers.push(resolve), failures.push(reject))));
@@ -1296,7 +1296,7 @@ describe('the details save flow', () => {
   it('keeps one overlay over the upload wait and the write: the page stays inert and the scrim on between them', async () => {
     await start();
     await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     let staged!: (blob: TmBlobDescriptor) => void;
     void layout().record.uploads.start('imageId', () => new Promise<TmBlobDescriptor>((resolve) => (staged = resolve)));
     const answers: ((value: unknown) => void)[] = [];
@@ -1336,7 +1336,7 @@ describe('the details save flow', () => {
   it('asks the browser before unloading only while a request is in flight, never while a warning waits', async () => {
     await start();
     await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     const answers: ((value: unknown) => void)[] = [];
     const failures: ((error: unknown) => void)[] = [];
     rig.api.respond('customers/save', () => new Promise((resolve, reject) => (answers.push(resolve), failures.push(reject))));
@@ -1368,7 +1368,7 @@ describe('the details save flow', () => {
   it('asks before leaving with unsaved changes: Stay keeps the page and the draft, Discard changes leaves and clears it', async () => {
     await start();
     await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     const appRouter = TestBed.inject(Router);
     const location = TestBed.inject(Location);
     const drafts = TestBed.inject(TmDrafts);
@@ -1383,8 +1383,8 @@ describe('the details save flow', () => {
     expect(document.activeElement?.textContent?.trim()).toBe('Stay');
     await choose('Stay');
     expect(await leaving).toBe(false);
-    expect([location.path(), layout().details.mode(), layout().details.model()['name']]).toEqual(['/17/customers/5', 'edit', 'Renamed']);
-    expect(drafts.load(key)).toMatchObject({ mode: 'edit', model: { name: 'Renamed' } });
+    expect([location.path(), layout().details.mode(), layout().details.model()['name1']]).toEqual(['/17/customers/5', 'edit', 'Renamed']);
+    expect(drafts.load(key)).toMatchObject({ mode: 'edit', model: { name1: 'Renamed' } });
 
     // --- Discard changes: the navigation goes on ---
     leaving = appRouter.navigateByUrl('/17');
@@ -1399,7 +1399,7 @@ describe('the details save flow', () => {
   it('registers each question as a dialog context while it is open, and drops it once answered', async () => {
     await start();
     const harness = await editCustomer();
-    form()['name']!().value.set('Renamed');
+    form()['name1']!().value.set('Renamed');
     const contexts = TestBed.inject(TmPageContextHarness);
     const dialogs = (): unknown[] => contexts.overlays().map(({ routeTemplate, title, status, state }) => ({ routeTemplate, title, status, state }));
 

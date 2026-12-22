@@ -77,7 +77,7 @@ const SETTINGS: TmTenantSettingsForClient = {
 /** Tenant 17's envelope for a user with the given preferences. */
 function me(preferences: Partial<TmMeResult['user']> = {}): TmMeResult {
   return {
-    user: { id: 42, kind: 'Individual', state: 'Joined', name: 'Farah', modifiedAt: '2026-11-01T00:00:00.0000000+00:00', ...preferences },
+    user: { id: 42, kind: 'Individual', state: 'Joined', name1: 'Farah', modifiedAt: '2026-11-01T00:00:00.0000000+00:00', ...preferences },
     preferencesTag: 'P1',
     preferences: {},
     access: { tag: 'A1', formatVersion: 1, isSystem: false, securables: [], problems: [] },
@@ -158,6 +158,7 @@ function config(options: ConfigOptions = {}): TmAppConfig {
             Problem_forbidden_Detail: 'You need {permission}.',
             Tree_Cycle: '{property} would make a cycle.',
             Test_Center_Parent: 'Parent',
+            Test_Center_Name: 'Name',
             Due: 'Due {d, date, long}',
             Named: 'Named {name}',
             Name: 'Name',
@@ -168,6 +169,8 @@ function config(options: ConfigOptions = {}): TmAppConfig {
             Distribution_DisplayName: 'أكمي',
             Problem_forbidden: 'ليست لديك صلاحية لذلك',
             Test_Center_Parent: 'الأصل',
+            Test_Center_Name: 'الاسم',
+            Tree_Cycle: '{property}: حلقة.',
           }),
       },
     },
@@ -857,6 +860,18 @@ describe('TmServerText', () => {
 
     expect(text.error(item, 'test.Center')()).toBe('Parent would make a cycle.');
     expect(text.error({ code: 'Nowhere.Code', message: 'The server says so.' } as TmProblemError)()).toBe('The server says so.');
+  });
+
+  it("names a multilingual text by its group's label in either language, whichever slot the item's path is", async () => {
+    const { l10n } = await rig();
+    const text = TestBed.inject(TmServerText);
+    // The server names the group in the argument, and the slot in the path alone.
+    const items = ['entities[0].name1', 'entities[0].name2'].map((path) => text.error({ code: 'Tree.Cycle', path, message: 'server', arguments: { property: 'Name' } } as TmProblemError, 'test.Center'));
+    expect(items.map((item) => item())).toEqual(['Name would make a cycle.', 'Name would make a cycle.']);
+
+    l10n.setLanguage('ar');
+    await tmSettleUntil(() => l10n.language() === 'ar');
+    expect(items.map((item) => item())).toEqual(['الاسم: حلقة.', 'الاسم: حلقة.']);
   });
 
   it("renders a localized text argument in the active content slot, else slot 1, and knows the packs' keys", async () => {

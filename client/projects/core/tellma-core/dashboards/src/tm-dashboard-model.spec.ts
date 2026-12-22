@@ -38,7 +38,7 @@ describe('tmDashboardModel', () => {
 
   it('carries the title and description slots only when one has text', () => {
     const [titled, plain] = tmDashboardModel({
-      widgets: [row({ title: 'Cash', title2: '', title3: 'نقد', description2: 'Bargeld' }), row({ title: '', title2: null })],
+      widgets: [row({ title1: 'Cash', title2: '', title3: 'نقد', description2: 'Bargeld' }), row({ title1: '', title2: null })],
     }).widgets;
     expect(titled!.title).toEqual(['Cash', null, 'نقد']);
     expect(titled!.description).toEqual([null, 'Bargeld', null]);

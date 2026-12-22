@@ -261,7 +261,7 @@ namespace Tellma.Core.Reports
                     // --- Added optional, labelled with its key ---
                     _added.Add(new ReportParameter(
                         use.Name,
-                        Label: use.Name,
+                        Label1: use.Name,
                         Label2: null,
                         Label3: null,
                         LabelKey: null,

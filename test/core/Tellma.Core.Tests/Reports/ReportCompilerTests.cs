@@ -26,9 +26,9 @@ namespace Tellma.Core.Tests.Reports
         // --- Select items by term kind and shape ---
 
         [Theory]
-        [InlineData(MultilingualShape.Primary, "[Id], [Name]", "1")]
-        [InlineData(MultilingualShape.PrimaryAndSecondary, "[Id], [Name], [Name2]", "1,2")]
-        [InlineData(MultilingualShape.All, "[Id], [Name], [Name2], [Name3]", "1,2,3")]
+        [InlineData(MultilingualShape.Primary, "[Id], [Name1]", "1")]
+        [InlineData(MultilingualShape.PrimaryAndSecondary, "[Id], [Name1], [Name2]", "1,2")]
+        [InlineData(MultilingualShape.All, "[Id], [Name1], [Name2], [Name3]", "1,2,3")]
         public void A_text_term_selects_every_twin_the_shape_admits(MultilingualShape shape, string select, string ordinals)
         {
             ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, List(/*lang=json,strict*/ """{ "path": "Name" }"""), shape);
@@ -47,7 +47,7 @@ namespace Tellma.Core.Tests.Reports
                 MultilingualShape.PrimaryAndSecondary);
 
             // The root's key first; then each term's items, the expression as written and every path in the schema's spelling.
-            Assert.Equal("[Id], [Price], [CreatedBy].[Id], [CreatedBy].[Name], [CreatedBy].[Name2], [ImageId], [Image].[Variants], Price * 2, [Kind]", plan.Select);
+            Assert.Equal("[Id], [Price], [CreatedBy].[Id], [CreatedBy].[Name1], [CreatedBy].[Name2], [ImageId], [Image].[Variants], Price * 2, [Kind]", plan.Select);
             Assert.Equal(["1", "2,3,4", "5,6", "7", "8"], plan.ColumnOrdinals.Select(static ordinals => string.Join(',', ordinals)));
             Assert.Equal(
                 [ReportTermKind.Value, ReportTermKind.Navigation, ReportTermKind.Image, ReportTermKind.Expression, ReportTermKind.Value],
@@ -67,7 +67,7 @@ namespace Tellma.Core.Tests.Reports
         {
             ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, Summary("""{ "path": "CreatedBy" }, { "path": "Name" }, { "expr": "count()" }"""), MultilingualShape.PrimaryAndSecondary);
 
-            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name]), max([CreatedBy].[Name2]), [Name], [Name2], count()", plan.Select);
+            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name1]), max([CreatedBy].[Name2]), [Name1], [Name2], count()", plan.Select);
             Assert.Equal(["0,1,2", "3,4", "5"], plan.ColumnOrdinals.Select(static ordinals => string.Join(',', ordinals)));
             Assert.Null(plan.Identity);
             Assert.True(plan.Aggregate);
@@ -106,9 +106,9 @@ namespace Tellma.Core.Tests.Reports
         // --- Ordering per active slot ---
 
         [Theory]
-        [InlineData(1, "[Name], [CreatedBy].[Name] desc")]
-        [InlineData(2, "coalesce([Name2], [Name]), coalesce([CreatedBy].[Name2], [CreatedBy].[Name]) desc")]
-        [InlineData(3, "coalesce([Name3], [Name]), coalesce([CreatedBy].[Name3], [CreatedBy].[Name]) desc")]
+        [InlineData(1, "[Name1], [CreatedBy].[Name1] desc")]
+        [InlineData(2, "coalesce([Name2], [Name1]), coalesce([CreatedBy].[Name2], [CreatedBy].[Name1]) desc")]
+        [InlineData(3, "coalesce([Name3], [Name1]), coalesce([CreatedBy].[Name3], [CreatedBy].[Name1]) desc")]
         public void A_list_orders_a_text_and_a_navigation_by_name_in_the_active_slot(int slot, string orderBy)
         {
             string json = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" }, { "path": "Image" } ], "orderBy": [ { "term": 0 }, { "term": 1, "desc": true }, { "term": 2 } ] } }""";
@@ -122,12 +122,12 @@ namespace Tellma.Core.Tests.Reports
         {
             string json = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ], "orderBy": [ { "term": 0 } ] } }""";
 
-            Assert.Equal("[Name]", fixture.Plan("fixture.Widget", ReportKind.List, json, MultilingualShape.PrimaryAndSecondary, 3).OrderBy);
+            Assert.Equal("[Name1]", fixture.Plan("fixture.Widget", ReportKind.List, json, MultilingualShape.PrimaryAndSecondary, 3).OrderBy);
         }
 
         [Theory]
-        [InlineData(1, "[Name] desc, max([CreatedBy].[Name])")]
-        [InlineData(2, "coalesce(max([Name2]), max([Name])) desc, coalesce(max([CreatedBy].[Name2]), max([CreatedBy].[Name]))")]
+        [InlineData(1, "[Name1] desc, max([CreatedBy].[Name1])")]
+        [InlineData(2, "coalesce(max([Name2]), max([Name1])) desc, coalesce(max([CreatedBy].[Name2]), max([CreatedBy].[Name1]))")]
         public void A_grouping_kind_orders_a_text_by_its_key_in_slot_1_and_else_over_aggregates(int slot, string orderBy)
         {
             string json = /*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" }, { "expr": "count()" } ], "orderBy": [ { "term": 0, "desc": true }, { "term": 1 } ] } }""";
@@ -136,8 +136,8 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Theory]
-        [InlineData(ReportKind.List, "[Account].[Code], coalesce([Account].[Name2], [Account].[Name])")]
-        [InlineData(ReportKind.Summary, "max([Account].[Code]), coalesce(max([Account].[Name2]), max([Account].[Name]))")]
+        [InlineData(ReportKind.List, "[Account].[Code], coalesce([Account].[Name2], [Account].[Name1])")]
+        [InlineData(ReportKind.Summary, "max([Account].[Code]), coalesce(max([Account].[Name2]), max([Account].[Name1]))")]
         public void A_navigation_with_a_prefix_orders_by_its_prefix_then_its_name(ReportKind kind, string orderBy)
         {
             // The query model's account renders its code before its name.
@@ -153,8 +153,8 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Theory]
-        [InlineData(1, "max([CreatedBy].[Name])", "[Name]")]
-        [InlineData(2, "coalesce(max([CreatedBy].[Name2]), max([CreatedBy].[Name]))", "coalesce(max([Name2]), max([Name]))")]
+        [InlineData(1, "max([CreatedBy].[Name1])", "[Name1]")]
+        [InlineData(2, "coalesce(max([CreatedBy].[Name2]), max([CreatedBy].[Name1]))", "coalesce(max([Name2]), max([Name1]))")]
         public void Without_an_ordering_a_list_takes_its_roots_default_and_a_summary_its_first_grouping_key_as_the_term_orders(int slot, string navigation, string text)
         {
             ReportPlan list = fixture.Plan("fixture.Widget", ReportKind.List, List(/*lang=json,strict*/ """{ "path": "Code" }"""), MultilingualShape.All, slot);
@@ -278,8 +278,8 @@ namespace Tellma.Core.Tests.Reports
 
         [Theory]
         [InlineData("\"orderBy\": \"measure\", \"order\": \"desc\"", "sum(Price) desc")]
-        [InlineData("\"orderBy\": \"dimension\", \"order\": \"asc\"", "max([CreatedBy].[Name])")]
-        [InlineData("\"order\": \"desc\"", "max([CreatedBy].[Name]) desc")]
+        [InlineData("\"orderBy\": \"dimension\", \"order\": \"asc\"", "max([CreatedBy].[Name1])")]
+        [InlineData("\"order\": \"desc\"", "max([CreatedBy].[Name1]) desc")]
         public void A_chart_selects_its_keys_labels_and_measure_ordered_by_the_measure_or_its_first_dimension(string order, string orderBy)
         {
             // A navigation dimension orders by its name, as its term does.
@@ -287,7 +287,7 @@ namespace Tellma.Core.Tests.Reports
 
             ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Chart, json, MultilingualShape.Primary);
 
-            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name]), [Kind], sum(Price)", plan.Select);
+            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name1]), [Kind], sum(Price)", plan.Select);
             Assert.Equal(orderBy, plan.OrderBy);
             Assert.Equal(["0,1", "2", "3"], plan.ColumnOrdinals.Select(static ordinals => string.Join(',', ordinals)));
         }
@@ -325,7 +325,7 @@ namespace Tellma.Core.Tests.Reports
             ReportStatement statement = plan.Statement(skip: 5, take: 5)!;
 
             // A flat navigation's labels and its attributes read as aggregates beside its key; the measures are never selected.
-            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name]), max([CreatedBy].[Name2]), [Kind], [Name], [Name2], max([CreatedBy].[Name]), max([CreatedBy].[Name2]), max(CreatedBy.Id * 2)", plan.Select);
+            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name1]), max([CreatedBy].[Name2]), [Kind], [Name1], [Name2], max([CreatedBy].[Name1]), max([CreatedBy].[Name2]), max(CreatedBy.Id * 2)", plan.Select);
             Assert.Equal("sum(Price), count()", statement.Spec.Measures);
             Assert.Equal("[CreatedBy].[Id]", plan.OrderBy);
             Assert.Equal("count() > 1", plan.Having);
@@ -503,7 +503,7 @@ namespace Tellma.Core.Tests.Reports
 
             ReportPlanning planning = fixture.Compiler.Plan(new ReportPlanRequest("fixture.Widget", ReportKind.List, document!, MultilingualShape.Primary, 1, QueryexLanguage.Version));
 
-            Assert.Equal("[Id], [Name]", planning.Plan!.Select);
+            Assert.Equal("[Id], [Name1]", planning.Plan!.Select);
             Assert.False(planning.Plan.Complete);
             Assert.Equal(
                 [("/list/columns/0/expr", ReportCompiler.ListNotPermitted), ("/list/columns/2/expr", "QX2001")],

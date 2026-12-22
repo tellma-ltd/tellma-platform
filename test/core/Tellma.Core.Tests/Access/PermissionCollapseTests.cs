@@ -19,7 +19,7 @@ namespace Tellma.Core.Tests.Access
         {
             Permission read = Row(0, "fx.Widget", "Read", null);
             Permission save = Row(0, "fx.Widget", "Save", "Amount > 5");
-            Role role = new() { Name = "Clerks", Permissions = [read, save, Row(0, "fx.Widget", "Read", null), Row(0, "fx.Widget", "Save", "Amount > 5")] };
+            Role role = new() { Name1 = "Clerks", Permissions = [read, save, Row(0, "fx.Widget", "Read", null), Row(0, "fx.Widget", "Save", "Amount > 5")] };
 
             Assert.True(PermissionCollapse.Collapse(role));
             Assert.Equal([read, save], role.Permissions!);
@@ -30,7 +30,7 @@ namespace Tellma.Core.Tests.Access
         {
             Permission stored = Row(7, "fx.Widget", "Read", "Amount > 5");
             Permission kind = Row(0, "fx.Kind", "Read", null);
-            Role role = new() { Name = "Clerks", Permissions = [Row(0, "fx.Widget", "Read", "Amount > 5"), kind, stored, Row(8, "fx.Widget", "Read", "Amount > 5")] };
+            Role role = new() { Name1 = "Clerks", Permissions = [Row(0, "fx.Widget", "Read", "Amount > 5"), kind, stored, Row(8, "fx.Widget", "Read", "Amount > 5")] };
 
             Assert.True(PermissionCollapse.Collapse(role));
             Assert.Equal([kind, stored], role.Permissions!);
@@ -46,7 +46,7 @@ namespace Tellma.Core.Tests.Access
                 Row(0, "fx.Widget", "Read", "Amount > 5"),
                 Row(0, "fx.Widget", "Read", "amount > 5"),
             ];
-            Role role = new() { Name = "Clerks", Permissions = permissions };
+            Role role = new() { Name1 = "Clerks", Permissions = permissions };
 
             Assert.False(PermissionCollapse.Collapse(role));
             Assert.Same(permissions, role.Permissions);
@@ -55,8 +55,8 @@ namespace Tellma.Core.Tests.Access
         [Fact]
         public void A_role_without_permissions_or_with_one_is_left_as_sent()
         {
-            Role absent = new() { Name = "Absent" };
-            Role single = new() { Name = "Single", Permissions = [Row(0, "fx.Widget", "Read", null)] };
+            Role absent = new() { Name1 = "Absent" };
+            Role single = new() { Name1 = "Single", Permissions = [Row(0, "fx.Widget", "Read", null)] };
 
             Assert.False(PermissionCollapse.Collapse(absent));
             Assert.False(PermissionCollapse.Collapse(single));

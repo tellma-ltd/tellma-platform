@@ -49,7 +49,7 @@ namespace Tellma.Core.Notifications
 
                 // --- The two selects of spec 0021 §4.5 ---
                 string text = new StringBuilder()
-                    .Append("SELECT [u].[Id], [u].[Name], [u].[Email], [u].[ContactEmail], [u].[ContactMobile],\n")
+                    .Append("SELECT [u].[Id], [u].[Name1], [u].[Email], [u].[ContactEmail], [u].[ContactMobile],\n")
                     .Append("       [u].[PreferredLanguage], [u].[PreferredCalendar], [u].[PreferredTimeZone], [u].[PreferredRegion]\n")
                     .Append(CultureInfo.InvariantCulture, $"FROM [core].[Users] AS [u] INNER JOIN {recipients} AS [r] ON [r].[Id] = [u].[Id]\n")
                     .Append("WHERE [u].[IsActive] = 1;\n")
@@ -64,7 +64,7 @@ namespace Tellma.Core.Notifications
                 {
                     DbDataReader users = await cursor.NextAsync(ordinal, cancellationToken).ConfigureAwait(false);
                     int id = users.GetOrdinal("Id");
-                    int name = users.GetOrdinal("Name");
+                    int name = users.GetOrdinal("Name1");
                     int email = users.GetOrdinal("Email");
                     int contactEmail = users.GetOrdinal("ContactEmail");
                     int contactMobile = users.GetOrdinal("ContactMobile");

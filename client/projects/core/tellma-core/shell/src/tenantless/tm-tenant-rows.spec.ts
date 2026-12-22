@@ -17,12 +17,12 @@ describe('tmTenantRows', () => {
   it('lists live tenants by name, each followed by its sandboxes, then the unattached sandboxes, and no retired tenant', () => {
     const rows = tmTenantRows(
       [
-        tmTestMembership(9, { name: 'Alpha Orphan', category: 'Sandbox', liveTenantId: 99 }),
-        tmTestMembership(3, { name: 'Zeta' }),
-        tmTestMembership(4, { name: 'Beta Sandbox', category: 'Sandbox', liveTenantId: 3 }),
-        tmTestMembership(2, { name: 'Acme Sandbox', category: 'Sandbox', liveTenantId: 1 }),
-        tmTestMembership(1, { name: 'Acme' }),
-        tmTestMembership(5, { name: 'Old', state: 'Retired' }),
+        tmTestMembership(9, { name1: 'Alpha Orphan', category: 'Sandbox', liveTenantId: 99 }),
+        tmTestMembership(3, { name1: 'Zeta' }),
+        tmTestMembership(4, { name1: 'Beta Sandbox', category: 'Sandbox', liveTenantId: 3 }),
+        tmTestMembership(2, { name1: 'Acme Sandbox', category: 'Sandbox', liveTenantId: 1 }),
+        tmTestMembership(1, { name1: 'Acme' }),
+        tmTestMembership(5, { name1: 'Old', state: 'Retired' }),
       ],
       'en',
       null,
@@ -34,10 +34,10 @@ describe('tmTenantRows', () => {
   it("sorts by the shown names in the active language's collation, the id breaking a tie", () => {
     const rows = tmTenantRows(
       [
-        tmTestMembership(2, { name: 'b', name2: 'أ', languages: ['en', 'ar'] }),
-        tmTestMembership(1, { name: 'a', name2: 'ب', languages: ['en', 'ar'] }),
-        tmTestMembership(4, { name: 'c', name2: 'ت', languages: ['en', 'ar'] }),
-        tmTestMembership(3, { name: 'd', name2: 'ت', languages: ['en', 'ar'] }),
+        tmTestMembership(2, { name1: 'b', name2: 'أ', languages: ['en', 'ar'] }),
+        tmTestMembership(1, { name1: 'a', name2: 'ب', languages: ['en', 'ar'] }),
+        tmTestMembership(4, { name1: 'c', name2: 'ت', languages: ['en', 'ar'] }),
+        tmTestMembership(3, { name1: 'd', name2: 'ت', languages: ['en', 'ar'] }),
       ],
       'ar',
       null,
@@ -48,12 +48,12 @@ describe('tmTenantRows', () => {
   it('gives each row its badges in order and the reason its Connect is unavailable', () => {
     const rows = tmTenantRows(
       [
-        tmTestMembership(1, { name: 'A', category: 'Sandbox', state: 'ReadOnly' }),
-        tmTestMembership(2, { name: 'B', state: 'Frozen' }),
-        tmTestMembership(3, { name: 'C', state: 'Suspended' }),
-        tmTestMembership(4, { name: 'D', state: 'Provisioning' }),
-        tmTestMembership(5, { name: 'E', state: 'Suspended', isActive: false }),
-        tmTestMembership(6, { name: 'F' }),
+        tmTestMembership(1, { name1: 'A', category: 'Sandbox', state: 'ReadOnly' }),
+        tmTestMembership(2, { name1: 'B', state: 'Frozen' }),
+        tmTestMembership(3, { name1: 'C', state: 'Suspended' }),
+        tmTestMembership(4, { name1: 'D', state: 'Provisioning' }),
+        tmTestMembership(5, { name1: 'E', state: 'Suspended', isActive: false }),
+        tmTestMembership(6, { name1: 'F' }),
       ],
       'en',
       6,
@@ -80,9 +80,9 @@ describe('tmTenantUnavailable', () => {
 describe('tmTenantSearch', () => {
   const rows = tmTenantRows(
     [
-      tmTestMembership(1, { name: 'Acme', name2: 'الأكمي للتجارة', languages: ['en', 'ar'] }),
-      tmTestMembership(2, { name: 'Training copy', category: 'Sandbox', liveTenantId: 1 }),
-      tmTestMembership(17, { name: 'Café Zeta' }),
+      tmTestMembership(1, { name1: 'Acme', name2: 'الأكمي للتجارة', languages: ['en', 'ar'] }),
+      tmTestMembership(2, { name1: 'Training copy', category: 'Sandbox', liveTenantId: 1 }),
+      tmTestMembership(17, { name1: 'Café Zeta' }),
     ],
     'en',
     null,

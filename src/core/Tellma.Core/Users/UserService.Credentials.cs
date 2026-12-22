@@ -56,7 +56,7 @@ namespace Tellma.Core.Users
 
             // --- Phase 2: the remote call, with no batch in flight; a failure raises with nothing written ---
             IdentityServiceAccount client = await _dependencies.Identity
-                .CreateServiceAccountAsync(account.Name, context.CancellationToken).ConfigureAwait(false);
+                .CreateServiceAccountAsync(account.Name1, context.CancellationToken).ConfigureAwait(false);
 
             // --- Phase 3 (round trip 2): the account joins on its first credentials, then takes the new
             // client only while it is still active and still names the client loaded in round trip 1 ---

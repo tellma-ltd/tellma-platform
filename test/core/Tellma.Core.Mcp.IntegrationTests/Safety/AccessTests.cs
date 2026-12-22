@@ -33,7 +33,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
             JsonObject refused = await McpCalls.RefusedAsync(
                 client,
                 McpToolNames.Save,
-                /*lang=json,strict*/ """{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-READONLY","name":"Never saved","centerType":"Sale"}]}""");
+                /*lang=json,strict*/ """{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-READONLY","name1":"Never saved","centerType":"Sale"}]}""");
             Assert.Equal("tenant-read-only", McpCalls.Code(refused));
 
             // --- An action the read-only state admits still runs ---
@@ -48,7 +48,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
 
             string[] calls =
             [
-                $$"""{"entity":"core.User","entities":[{"id":{{user}},"name":"Renamed by an agent"}]}""",
+                $$"""{"entity":"core.User","entities":[{"id":{{user}},"name1":"Renamed by an agent"}]}""",
                 $$"""{"entity":"core.User","action":"invite","ids":[{{user}}]}""",
                 $$"""{"entity":"core.User","action":"issue-credentials","id":{{user}}}""",
                 $$"""{"entity":"core.User","action":"deactivate","ids":[{{user}}]}""",
@@ -77,7 +77,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
             JsonObject refused = await McpCalls.RefusedAsync(
                 restricted,
                 McpToolNames.Save,
-                $$"""{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-RESTRICTED","name":"Never saved","centerType":"Sale","parentId":{{deployment.RootCenter}}}]}""");
+                $$"""{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-RESTRICTED","name1":"Never saved","centerType":"Sale","parentId":{{deployment.RootCenter}}}]}""");
 
             Assert.Equal(403, refused["status"]!.GetValue<int>());
         }

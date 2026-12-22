@@ -106,7 +106,7 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal((1, 1_000), (Bound(chart["top"], "minimum"), Bound(chart["top"], "maximum")));
             Assert.Equal((0, 6), (Bound(format["decimals"], "minimum"), Bound(format["decimals"], "maximum")));
             Assert.Equal(0, Bound(list["orderBy"]!["items"]!["properties"]!["term"], "minimum"));
-            Assert.All(["label", "label2", "label3"], name => Assert.Equal(255, Bound(term[name], "maxLength")));
+            Assert.All(["label1", "label2", "label3"], name => Assert.Equal(255, Bound(term[name], "maxLength")));
             Assert.Equal(255, Bound(Member(schema, "parameters")["items"]!["properties"]!["label3"], "maxLength"));
             Assert.Contains("cannot state", schema["$comment"]!.GetValue<string>(), StringComparison.Ordinal);
         }
