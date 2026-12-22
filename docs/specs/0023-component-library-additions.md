@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -31,7 +29,7 @@ Other specs that carry parts of this design:
   §B.8 the semantic `categorical` token group that avatar tones read.
 - **Spec 0010 Part C:** the grid's activation payload (§C.1), driver interface (§C.2) and tree
   loading (§C.9), all reused by `tm-tiles`; §C.10 menu entries with icon names or data and
-  `TmKeys`; §C.12 the grid's key map matched through `kbd`.
+  `TmKeys`; §C.12 the grid's key map matched through `keys`.
 - **Spec 0010 Part D:** §D.1 `overlay` and its Escape stack; §D.2 `TmModalConfig.role`; §D.4 the
   relative-time and time formats, the zone label and `TM_TIME_ZONE`; §D.9 `placeholderOnError`;
   §D.10 `tmButton` sizing `tm-icon`.
@@ -51,7 +49,7 @@ Other specs that carry parts of this design:
 
 **Goals**
 
-- Thirty new `@tellma/core-ui` entry points (§3–§8), each with its harness, budget, tokens,
+- Thirty-six new `@tellma/core-ui` entry points (§3–§8), each with its harness, budget, tokens,
   strings, docs examples and showcase story, under one set of shared rules (§2).
 - A runtime icon registry that a distribution extends in one line (§3.1).
 - UI rules that hold by construction: motion only where §2.2 lists it, reserved space, live
@@ -87,44 +85,54 @@ comments, decorators and bodies are omitted. A class's trailing comment names it
 - **One third-party dependency: `lucide`** (ISC licence). It is a `dependencies` entry, allowed by
   ng-packagr's `allowedNonPeerDependencies`, and is imported one icon at a time. The registry also
   accepts `@lucide/icons` v1's `{ node }` objects (Review flag 2).
-- **One global stylesheet:** `styles/tm-description-list.css`, listed in
-  `"tellma".docs.globalStyles`. `@tellma/core/styles.css` imports it (spec 0024 §7.6).
+- **Three global stylesheets:** `styles/tm-description-list.css`, `styles/tm-search.css` (for
+  `input[tmSearch]`) and `styles/tm-drop-target.css`, listed in `"tellma".docs.globalStyles`.
+  `@tellma/core/styles.css` imports all three (spec 0024 §7.6).
 
 In the table, `@tmGroup` is the docs group: the library's existing groups plus a new `collection`.
-KB is the gzip budget ceiling.
+KB is the entry point's ceiling, measured as its linked production weight at gzip (spec 0002 §8).
+These figures are baselines, with no percentage allowance on top. A raise needs four things: a
+measured explanation of the added bytes, a review of what could be saved instead, a budget note, and
+the platform owner's explicit decision.
 
 | Entry point | Exports | Depends on (`@tellma/core-ui/…`) | `@tmGroup` | KB | Harnesses |
 |---|---|---|---|---|---|
-| `icon` | `TmIcon` (`tm-icon`), `TmIconRegistry`, `provideTellmaIcons`, `TmIconNode`, `TmIconSource` | — | media | 2 | — |
-| `kbd` | `TmKbd` (`tm-kbd`), `TmKeys`, `tmFormatKeys`, `tmKeysText`, `tmKeysMatch`, `tmAriaKeyShortcuts`, `tmIsApplePlatform` | — | indicator | 1 | — |
-| `copy` | `TmCopyButton` (`tm-copy-button`), `TmReference` (`tm-reference`) | `button`, `icon`, `kbd`, `tooltip` | control | 1 | `TmCopyButtonHarness`, `TmReferenceHarness` |
-| `badge` | `TmBadge` (`tm-badge`), `TmCounter` (`tm-counter`), `TmBadgeTone` | `icon` | indicator | 1 | `TmCounterHarness` |
-| `avatar` | `TmAvatar` (`tm-avatar`), `TmAvatarSize`, `tmInitials`, `tmAvatarTone` | `image`, `icon` | media | 2 | `TmAvatarHarness` |
-| `chip` | `TmChip` (`tm-chip`), `TmChipSet` (`tm-chip-set`) | `icon`, `badge`, `tooltip` | indicator | 2 | `TmChipHarness`, `TmChipSetHarness` |
-| `progress` | `TmProgressBar` (`tm-progress-bar`), `TmProgressRing` (`tm-progress-ring`) | — | indicator | 1 | `TmProgressBarHarness` |
-| `skeleton` | `TmSkeleton` (`tm-skeleton`) | — | indicator | 1 | — |
+| `icon` | `TmIcon` (`tm-icon`), `TmIconRegistry`, `provideTellmaIcons`, `TmIconNode`, `TmIconSource` | — | media | 2.6 | — |
+| `keys` | `TmKeys`, `tmFormatKeys`, `tmKeysText`, `tmKeysMatch`, `tmAriaKeyShortcuts`, `tmIsApplePlatform` | — | — | 2 | — |
+| `kbd` | `TmKbd` (`tm-kbd`); re-exports `keys` | `keys` | indicator | 1 | — |
+| `copy` | `TmCopyButton` (`tm-copy-button`), `TmReference` (`tm-reference`) | `button`, `icon`, `keys`, `overlay`, `tooltip` | control | 2.92 | `TmCopyButtonHarness`, `TmReferenceHarness` |
+| `counter` | `TmCounter` (`tm-counter`), `TmCounterPlacement`, `TmCounterTone` | — | indicator | 1.5 | `TmCounterHarness` |
+| `badge` | `TmBadge` (`tm-badge`), `TmBadgeTone`; re-exports `counter` | `icon`, `counter` | indicator | 1.25 | — |
+| `initials` | `tmInitials`, `tmAvatarTone` | — | — | 0.5 | — |
+| `avatar` | `TmAvatar` (`tm-avatar`), `TmAvatarSize`; re-exports `initials` | `image`, `icon`, `initials` | media | 1.9 | `TmAvatarHarness` |
+| `chip` | `TmChip` (`tm-chip`), `TmChipSet` (`tm-chip-set`) | `icon`, `badge`, `tooltip` | indicator | 5.29 | `TmChipHarness`, `TmChipSetHarness` |
+| `progress-ring` | `TmProgressRing` (`tm-progress-ring`) | — | indicator | 1.5 | — |
+| `progress` | `TmProgressBar` (`tm-progress-bar`); re-exports `progress-ring` | `progress-ring` | indicator | 2 | `TmProgressBarHarness` |
+| `skeleton` | `TmSkeleton` (`tm-skeleton`) | — | indicator | 1.45 | — |
 | `relative-time` | `TmRelativeTime` (`tm-relative-time`) | `l10n`, `tooltip` | indicator | 1 | `TmRelativeTimeHarness` |
-| `toast` | `TmToasts`, `TmToast`, `TmToastRef`, `TmToastTone`, `TmToastsOptions`, `provideTellmaToasts` | `icon`, `button`, `overlay` | overlay | 4 | `TmToastHarness` (root loader) |
-| `banner` | `TmBannerBar` (`tm-banner-bar`) | `icon`, `button` | indicator | 2 | `TmBannerBarHarness` |
-| `empty-state` | `TmEmptyState` (`tm-empty-state`) | `icon` | indicator | 1 | `TmEmptyStateHarness` |
-| `busy-overlay` | `TmBusyOverlay` | `spinner` | overlay | 1 | `TmBusyOverlayHarness` |
-| `confirm` | `TmConfirm`, `TmConfirmOptions`, `TmConfirmChoice` | `modal`, `button`, `icon` | overlay | 2 | `TmConfirmHarness` |
-| `error-dialog` | `TmErrorDialog`, `TmErrorDialogOptions`, `TmErrorDialogAction`, `TmErrorDialogButton` | `modal`, `button`, `copy`, `icon`, `description-list` | overlay | 2 | `TmErrorDialogHarness` |
-| `radio` | `TmRadioGroup` (`tm-radio-group`), `TmRadio` (`tm-radio`) | — | form-control | 2 | `TmRadioGroupHarness`, `TmRadioHarness` |
-| `segmented` | `TmSegmented` (`tm-segmented`), `TmSegment` (`tm-segment`) | `icon`, `tooltip` | form-control | 2 | `TmSegmentedHarness` |
-| `switch` | `TmSwitch` (`tm-switch`) | — | form-control | 1 | `TmSwitchHarness` |
-| `search-field` | `TmSearchField` (`tm-search-field`), `TmSearch` (`input[tmSearch]`) | `form-field`, `input`, `icon` | form-control | 2 | `TmSearchFieldHarness` |
-| `date-range` | `TmDateRange` (`tm-date-range`), `TmDateRangeValue`, `tmDateRangeOrder` | `date-picker`, `form-field` | form-control | 2 | `TmDateRangeHarness` |
-| `date-time` | `TmTimeField` (`tm-time-field`), `TmDateTimeField` (`tm-date-time-field`) | `date-picker`, `form-field`, `l10n` | form-control | 3 | `TmTimeFieldHarness`, `TmDateTimeFieldHarness` |
-| `card` | `TmCard` (`tm-card`) | `badge`, `icon` | layout | 1 | `TmCardHarness` |
-| `page-header` | `TmPageHeader` (`tm-page-header`) | `icon` | layout | 1 | — |
-| `description-list` | `TmDescriptionList` (`dl[tmDescriptionList]`) | — | layout | 1 | — |
-| `splitter` | `TmSplitter` (`tm-splitter`), `TmSplitterPane` (`[tmSplitterPane]`) | — | layout | 2 | `TmSplitterHarness` |
-| `pager` | `TmPager` (`tm-pager`) | `button`, `icon`, `select` | collection | 2 | `TmPagerHarness` |
-| `tree` | `TmTree` (`tm-tree`), `TmTreeNode` (`ng-template[tmTreeNode]`), `TmTreeNodeState` | `icon`, `drag-drop`, `spinner` | collection | 4 | `TmTreeHarness`, `TmTreeNodeHarness` |
+| `toast` | `TmToasts`, `TmToast`, `TmToastRef`, `TmToastTone`, `TmToastsOptions`, `provideTellmaToasts` | `icon`, `button`, `overlay` | overlay | 5.45 | `TmToastHarness` (root loader) |
+| `banner` | `TmBannerBar` (`tm-banner-bar`) | `icon` | indicator | 2.28 | `TmBannerBarHarness` |
+| `empty-state` | `TmEmptyState` (`tm-empty-state`) | `icon` | indicator | 1.23 | `TmEmptyStateHarness` |
+| `busy-overlay` | `TmBusyOverlay` | `spinner` | overlay | 2.53 | `TmBusyOverlayHarness` |
+| `confirm` | `TmConfirm`, `TmConfirmOptions`, `TmConfirmChoice` | `modal`, `button`, `icon` | overlay | 1.99 | `TmConfirmHarness` |
+| `error-dialog` | `TmErrorDialog`, `TmErrorDialogOptions`, `TmErrorDialogAction`, `TmErrorDialogButton` | `modal`, `button`, `copy`, `icon`, `description-list` | overlay | 3.89 | `TmErrorDialogHarness` |
+| `radio` | `TmRadioGroup` (`tm-radio-group`), `TmRadio` (`tm-radio`) | — | form-control | 3.3 | `TmRadioGroupHarness`, `TmRadioHarness` |
+| `segmented` | `TmSegmented` (`tm-segmented`), `TmSegment` (`tm-segment`) | `icon`, `tooltip` | form-control | 3.61 | `TmSegmentedHarness` |
+| `switch` | `TmSwitch` (`tm-switch`) | `tooltip` | form-control | 2.88 | `TmSwitchHarness` |
+| `search-input` | `TmSearch` (`input[tmSearch]`) | — | form-control | 1.2 | — |
+| `search-field` | `TmSearchField` (`tm-search-field`) | `form-field`, `input`, `icon`, `search-input` | form-control | 1.75 | `TmSearchFieldHarness` |
+| `date-range` | `TmDateRange` (`tm-date-range`), `TmDateRangeValue`, `tmDateRangeOrder` | `date-picker`, `form-field` | form-control | 2.3 | `TmDateRangeHarness` |
+| `date-time` | `TmTimeField` (`tm-time-field`), `TmDateTimeField` (`tm-date-time-field`) | `date-picker`, `form-field`, `l10n` | form-control | 5.23 | `TmTimeFieldHarness`, `TmDateTimeFieldHarness` |
+| `card` | `TmCard` (`tm-card`) | `counter`, `icon` | layout | 2.8 | `TmCardHarness` |
+| `page-header` | `TmPageHeader` (`tm-page-header`) | `icon` | layout | 1.39 | — |
+| `description-list` | `TmDescriptionList` (`dl[tmDescriptionList]`) | — | layout | 0.78 | — |
+| `splitter` | `TmSplitter` (`tm-splitter`), `TmSplitterPane` (`[tmSplitterPane]`) | — | layout | 3.03 | `TmSplitterHarness` |
+| `pager` | `TmPager` (`tm-pager`) | `button`, `icon`, `select` | collection | 4.2 | `TmPagerHarness` |
+| `tree` | `TmTree` (`tm-tree`), `TmTreeNode` (`ng-template[tmTreeNode]`), `TmTreeNodeState` | `icon`, `drag-drop`, `spinner` | collection | 5.09 | `TmTreeHarness`, `TmTreeNodeHarness` |
 | `drag-drop` | `TmDragSource` (`[tmDragSource]`), `TmDropTarget` (`[tmDropTarget]`), `TmDragDrop`, `TmDragPayload`, `TmDrop` | — | collection | 2 | — (through tree and reorder list) |
-| `reorder-list` | `TmReorderList` (`tm-reorder-list`), `TmReorderItem`, `TmReorderEmpty`, `TmReorderMove` | `drag-drop`, `icon`, `overlay` | collection | 3 | `TmReorderListHarness` |
-| `tiles` | `TmTiles` (`tm-tiles`), `TmTileLayout`, `TmTileText`, `TmTileImage`, `TmTileContent`, `TmTilesEmpty`, `TmTilesLoading` | `image`, `badge`, `icon`, `spinner`, `grid-engine`, `contracts`; `grid` as types only | collection | 7 | `TmTilesHarness`, `TmTileHarness` |
+| `reorder-list` | `TmReorderList` (`tm-reorder-list`), `TmReorderItem`, `TmReorderEmpty`, `TmReorderMove` | `drag-drop`, `icon`, `menu`, `overlay` | collection | 4.9 | `TmReorderListHarness` |
+| `tiles` | `TmTiles` (`tm-tiles`), `TmTileLayout`, `TmTileText`, `TmTileImage`, `TmTileContent`, `TmTilesEmpty`, `TmTilesLoading` | `image`, `badge`, `icon`, `skeleton`, `keys`, `contracts`; `grid` as types only | collection | 9.3 | `TmTilesHarness`, `TmTileHarness` |
+| `tiles-tree` | `TmTilesTree` (`tm-tiles[parentId]`) | `tiles`, `grid-engine`, `icon`, `spinner`, `contracts`; `grid` as types only | collection | 2.37 | — (through `TmTilesHarness`) |
 
 **Vocabulary**
 
@@ -155,7 +163,7 @@ bullets. In the pattern column, "own" means the library implements the behaviour
 | `tiles`, flat | APG layout grid, `role="grid"` (own) | 1 | below |
 | `tiles`, tree mode | `role="treegrid"`, one cell per row (own) | 1 | below |
 | `radio`, `segmented` | APG radio group (native radios, own arrow handler) | 1 | below |
-| `switch` | APG switch (native checkbox, `role="switch"`) | 1 | Space toggles |
+| `switch` | APG switch (native checkbox, `role="switch"`) | 1, also when disabled with a reason (§6.1) | Space toggles |
 | `chip`, removable or activatable | list with roving chip buttons (own) | 1 | below |
 | `reorder-list` | list with a handle button per row (own, over `drag-drop`) | 1 per handle | below |
 | `splitter` | APG window splitter (own) | 1 | below |
@@ -169,7 +177,7 @@ bullets. In the pattern column, "own" means the library implements the behaviour
 
 - **`tree`.** Up/Down move. Right expands, else moves to the first child; Left collapses, else
   moves to the parent (both mapped). Home/End; typeahead on `label`. Enter emits `activate` and
-  selects in `single`; Space toggles in `multiple`.
+  selects in `single`. In `multiple`, Enter and Space both toggle, and Enter emits no `activate`.
 - **`tiles`, flat.** Arrows move by tile: Left/Right mapped; Up/Down keep the column, clamped on a
   short last line. Home/End go to the line's ends, Ctrl+Home/End to the first and last tile,
   PageUp/Down by visible lines. Enter activates (Mod: new tab). Space toggles selection;
@@ -183,7 +191,7 @@ bullets. In the pattern column, "own" means the library implements the behaviour
   either end emits `exit`.
 - **`reorder-list`.** On a handle, Space or Enter grabs the item. While grabbed, Up/Down move it one
   place and Home/End to the ends; Space, Enter or Tab drops it; Escape cancels and restores it.
-  Alt+Up/Down moves one place without grabbing.
+  Alt+Up/Down moves one place without grabbing. A click on the handle opens its move menu (§8.4).
 - **`splitter`.** Arrows move the bar by `step`; Shift moves it ×4. A horizontal splitter uses
   Left/Right, mapped so the bar moves the way the arrow points; a vertical one uses Up/Down.
   Home/End jump to the ends of the clamp (§7.3).
@@ -194,8 +202,12 @@ The same rules hold for every component:
   pattern's live `Directionality` (spec 0010 §B.3). Switching from English to Arabic needs no reload.
 - **One Escape stack.** Whatever dismisses on Escape (a focused toast, a reorder grab, the chip
   overflow tooltip) pushes onto the shared stack with `tmPushEscapeDismissal` (spec 0010 §D.1).
-- **Focus and targets.** Focus shows `--focus-ring` on `:focus-visible`. Targets are at least 24×24
-  px (spec 0002 §6). An icon-only button always has an accessible name.
+- **Focus.** Focus shows `--focus-ring` on `:focus-visible`: a 2 px teal ring, with a 2 px gap in the
+  surface's colour. An item that fills its container's height, or that its container clips, draws
+  the ring inside its own edge. Every ring keeps a transparent real outline, which forced colours
+  paint. Spec 0027 §7.1 gives the ring's colours on the ink bars.
+- **Targets.** They are at least 24×24 px (spec 0002 §6). An icon-only button always has an
+  accessible name.
 
 ### 2.2 Sizes, direction, stable layout, motion
 
@@ -210,8 +222,10 @@ These rules keep components correctly sized, right in both directions, and still
   status, `tm-kbd` and `tm-reference`. Digits follow the locale through `TmL10n`.
 - **Overlays never displace content:** toasts, the busy overlay, overlay counters, drop indicators.
 - **Reserved space,** so nothing moves when content comes and goes: the search field's clear slot,
-  the tree's spinner slot, the pager status (§8.1), the inline counter's two digits, the copy
-  button's labels (§3.3), and the card's error dot (§7.1).
+  the tree's twisty, whose place its spinner takes (§8.2), the pager status (§8.1), the inline
+  counter's two digits, the copy button's labels (§3.3), and the card's error dot (§7.1).
+- **One exception to stable layout.** A relative time whose text gains or loses a digit ("9m ago" to
+  "10m ago") may shift the end-aligned row it sits in.
 - **Recompute on resize only, never on input:** chip collapse, segmented labels, tiles columns.
 - **Tabular digits.** Every changing number uses `font-variant-numeric: tabular-nums`.
 - **Motion.** The only motion is the switch knob (`--duration-fast`), the progress sweep, the
@@ -220,10 +234,10 @@ These rules keep components correctly sized, right in both directions, and still
 - **Forced colors.** Every state a tint conveys (selected tile, active segment, switch on, counter
   tone, drop target) also has a border or glyph that survives `forced-colors: active`.
 
-## 3. Foundations: `icon`, `kbd`, `copy`
+## 3. Foundations: `icon`, `keys`, `kbd`, `copy`
 
-Other components build on these three: how an icon is named and drawn, how a key combination is
-written and matched, and how a value is copied.
+Other components build on these four: how an icon is named and drawn, how a key combination is
+written, matched and shown, and how a value is copied.
 
 ### 3.1 `icon`
 
@@ -232,11 +246,13 @@ itself registers nothing globally. `@tellma/core` registers the platform's names
 and a distribution adds its own.
 
 ```ts
-type TmIconNode = readonly (readonly [tag: string, attrs: Readonly<Record<string, string | number>>])[]; // Lucide's IconNode: SVG children
+type TmIconNode = readonly (readonly [                 // Lucide's IconNode: SVG children, which may nest
+  tag: string, attrs: Readonly<Record<string, string | number | undefined>>, children?: TmIconNode, // undefined: not set
+])[];
 type TmIconSource = TmIconNode | { readonly node: TmIconNode; readonly mirrorInRtl?: boolean };      // @lucide/icons v1 data fits the object form
 declare function provideTellmaIcons(icons: Readonly<Record<string, TmIconSource>>): EnvironmentProviders; // multi; a later name wins
 declare class TmIconRegistry {                        // root service
-  register(icons: Readonly<Record<string, TmIconSource>>): void;   // throws on a refused attribute
+  register(icons: Readonly<Record<string, TmIconSource>>): void;   // throws on a refused name, element or attribute
   get(name: string): { readonly node: TmIconNode; readonly mirrorInRtl: boolean } | undefined;
 }
 declare class TmIcon {                                // tm-icon
@@ -254,8 +270,9 @@ declare class TmIcon {                                // tm-icon
   pane's check does at 2.25 (spec 0010 §D.11).
 - **First frame.** `tm-icon` draws in the change-detection pass that creates it, so a control
   never paints a frame without its glyph.
-- **Guards.** `register` throws on an attribute name starting with `on`, `href` or `xlink:href`. An
-  unknown name renders an empty box of the same size and logs one dev-mode error.
+- **Guards.** `register` throws on an icon name that is not kebab-case, on an element that is not one
+  of SVG's shape or group elements, and on an attribute name starting with `on`, `href` or
+  `xlink:href`. An unknown name renders an empty box of the same size and logs one dev-mode error.
 - **Mirroring.** `mirrorInRtl` flips the glyph (`scale(-1, 1)`) under an RTL computed direction.
   Directional glyphs carry it: `chevron-left`, `-right`, `-first`, `-last`, `arrow-left`, `-right`,
   `log-in`, `log-out`, `undo`, `redo`, `panel-left-open`, `-close`; never the magnifier, check or x.
@@ -268,16 +285,24 @@ declare class TmIcon {                                // tm-icon
   - the grid's per-cell check and dash masks, which a grid paints thousands of times (spec 0010
     §C.13).
 
-**Example —** Acme's feature (spec 0024 §2.2) adds its icon in one line, `icons: { 'hand-coins':
-HandCoins }`, with `HandCoins` imported from `lucide`. Its entries then write `icon: 'hand-coins'`.
-
-### 3.2 `kbd`
-
-`kbd` owns the grammar for writing a key combination, its matching and its rendering. The shortcut
-registry (spec 0027 §4), the menu's hints, and the grid's key map, find bar and hints (spec 0010
-§C.10, §C.12) use it.
+**Example —** Acme's feature (spec 0024 §2.2) imports its icon by itself and adds it in one line. Its
+entries then write `icon: 'hand-coins'`:
 
 ```ts
+/// <reference types="@tellma/core-tools/lucide-icons" />
+import HandCoins from 'lucide/dist/esm/icons/hand-coins.mjs';
+// in tmFeature({ … }):
+icons: { 'hand-coins': HandCoins },
+```
+
+### 3.2 `keys` and `kbd`
+
+`keys` owns the grammar for writing a key combination, and its matching. `kbd` draws the key caps,
+and re-exports the grammar. The shortcut registry (spec 0027 §4), the menu's hints, and the grid's
+key map, find bar and hints (spec 0010 §C.10, §C.12) use them.
+
+```ts
+// keys
 // Modifiers (Mod | Ctrl | Alt | Shift | Meta), then one KeyboardEvent.key, joined by '+'.
 // 'Plus', 'Minus' and 'Space' stand for '+', '-' and ' '. Examples: 'Mod+K', '?', 'F2', 'Mod+Plus'.
 type TmKeys = string;
@@ -286,12 +311,16 @@ declare function tmFormatKeys(keys: TmKeys, apple?: boolean): readonly string[];
 declare function tmKeysText(keys: TmKeys, apple?: boolean): string;              // 'Ctrl+V' or '⌘V': one string, for sentences
 declare function tmKeysMatch(event: KeyboardEvent, keys: TmKeys): boolean;       // Mod is Meta on Apple, Ctrl elsewhere
 declare function tmAriaKeyShortcuts(keys: TmKeys): string;                       // 'Control+K' or 'Meta+K'
+// kbd
 declare class TmKbd { readonly keys: InputSignal<TmKeys> }                       // tm-kbd
 ```
 
 - **Modifiers match exactly, except Shift beside a symbol.** A printable symbol (`?`, `+`, `/`)
   never compares Shift, because layouts differ on whether it needs one. `'?'` matches Shift+/ on
   a US layout. `'Mod+Alt+Plus'` matches both `+` from the numpad and Shift+= from the main keys.
+- **Shift is never written beside a symbol.** Such a binding is refused when it is parsed or
+  registered, and the error names the shifted symbol to bind instead: `'Mod+?'` for
+  `'Mod+Shift+/'`.
 - **Keys compare `event.key`, case-insensitively,** except in three cases, which match by
   `event.code` instead:
   - a letter or digit binding, when `event.key` is not an ASCII letter or digit: "ي" from D, or
@@ -307,9 +336,10 @@ declare class TmKbd { readonly keys: InputSignal<TmKeys> }                      
   true. Windows reports AltGr as Ctrl+Alt, so on a Polish layout AltGr+A types "ą" and must not
   match `'Mod+Alt+A'`.
 - **One platform check.** `tmIsApplePlatform` is the library's only reader of `navigator.platform`
-  and `userAgentData`. The ESLint rule `tm/no-platform-sniffing` refuses both outside `kbd` (spec
-  0010 §C.12).
-- **Rendering.** One `<kbd>` per key: 18 px caps, `dir="ltr"`, Latin key names in every language.
+  and `userAgentData`. The ESLint rule `tm/no-platform-sniffing` refuses both outside `keys/**`
+  (spec 0010 §C.12).
+- **Rendering.** The `tm-kbd` host is `inline-flex`. It holds one `<kbd>` per key: 18 px caps,
+  `dir="ltr"`, Latin key names in every language.
   Apple uses ⌃ ⌥ ⇧ ⌘, in that order. `tmKeysText` joins the same names with `+`, or with nothing
   on Apple.
 
@@ -358,7 +388,7 @@ declare class TmReference {                           // tm-reference
 These render small facts about a thing: a status, a count, a person, chips, progress, a placeholder
 and an age. Only removable and activatable chips take input.
 
-### 4.1 `badge`: badges and counters
+### 4.1 `badge` and `counter`
 
 `tm-badge` labels a status in a colour tone; `tm-counter` shows a number, inline or on its parent's corner.
 
@@ -368,20 +398,26 @@ declare class TmBadge {                               // tm-badge; content: the 
   readonly tone: InputSignal<TmBadgeTone>;            // default 'neutral'
   readonly icon: InputSignal<string | undefined>; readonly dot: InputSignal<boolean>; // dot: a 6 px leading dot
 }
+type TmCounterTone = 'neutral' | 'subtle' | 'accent' | 'attention'; // neutral: solid; subtle: a quiet fill; attention: the error fill
+type TmCounterPlacement = 'inline' | 'overlay';       // overlay: absolute at the parent's block-start, inline-end corner
 declare class TmCounter {                             // tm-counter: app-bar badges, card and tab counts
   readonly value: InputSignal<number | null>;
   readonly max: InputSignal<number>;                  // default 99: 120 renders "99+"
-  readonly tone: InputSignal<'neutral' | 'accent' | 'attention'>; // attention: the error fill
-  readonly placement: InputSignal<'inline' | 'overlay'>; // overlay: absolute at the parent's block-start, inline-end corner
+  readonly tone: InputSignal<TmCounterTone>;          // default 'neutral'
+  readonly placement: InputSignal<TmCounterPlacement>; // default 'inline'
   readonly showZero: InputSignal<boolean>;            // false (default): 0 and null render nothing
 }
 ```
 
-- **Overlay counters** are a 16 px pill, at least 16 px wide, with a 2 px halo in `--counter-halo`.
-  They are `aria-hidden`: the button's name carries the count, as in "Notifications, 3 new" (spec
-  0028 §5.2).
+- **Overlay counters** are a pill 16 px high and at least 16 px wide, with a 2 px halo in
+  `--counter-halo`. The pill grows sideways for localized digits and "99+". It is positioned from the
+  parent's inline end, out of the layout, so nothing around the parent moves. Overlay counters are
+  `aria-hidden`: the button's name carries the count, as in "Notifications, 3 new" (spec 0028 §5.2).
 - **Inline counters** are read as text and are at least two digits wide, so 9 → 10 moves nothing.
   Digits come from `TmL10n.formatNumber`.
+- **The `subtle` tone** is for a count that calls for no action, such as a tab's (spec 0031 §6.6). It
+  pairs `counter.subtleBg` (`{surface.sunken}`) with `counter.subtleText` (`{text.secondary}`), as the
+  neutral badge does.
 
 ### 4.2 `avatar`
 
@@ -440,7 +476,7 @@ declare class TmChip {                                // tm-chip
   readonly icon: InputSignal<string | undefined>; readonly href: InputSignal<string | null>; // href set: renders <a>
   readonly removable: InputSignal<boolean>;           // adds a remove button named "Remove {label}"
   readonly size: InputSignal<TmControlSize | undefined>;
-  readonly activate: OutputEmitterRef<void>;          // bound without href: the label renders a button that emits it
+  readonly activate: OutputRef<void>;                 // bound without href: the label renders a button that emits it
   readonly remove: OutputEmitterRef<void>;            // the remove button, or Delete or Backspace on the chip
   focus(): void;                                      // focuses the label button, else the remove button, else the link
 }
@@ -485,7 +521,7 @@ declare class TmProgressRing {                        // tm-progress-ring: the j
 declare class TmSkeleton {                            // tm-skeleton: aria-hidden
   readonly shape: InputSignal<'line' | 'block' | 'circle' | 'table'>; // default 'line'
   readonly width: InputSignal<string>; readonly height: InputSignal<string | undefined>; // CSS lengths; width default '100%'
-  readonly lines: InputSignal<number>;                // line: how many 8 px bars, the last at 60 % (default 1); table: body rows (default 8)
+  readonly lines: InputSignal<number | undefined>;    // line: how many 8 px bars, the last at 60 % (default 1); table: body rows (default 8)
   readonly columns: InputSignal<number>;              // table: cells per row; default 4
 }
 ```
@@ -507,13 +543,13 @@ declare class TmSkeleton {                            // tm-skeleton: aria-hidde
 ```ts
 declare class TmRelativeTime {                        // tm-relative-time: <time datetime>, tooltip with the absolute date-time
   readonly value: InputSignal<string>;                // an ISO 8601 instant
-  readonly style: InputSignal<'long' | 'short' | 'narrow'>; // default 'short'
+  readonly textStyle: InputSignal<'long' | 'short' | 'narrow'>; // default 'short'
 }
 ```
 
-- **Text** is `TmL10n.formatRelativeTime(value, { now, style })`, with `now` from `TM_NOW` (spec
-  0010 §D.4), in the display zone `TM_TIME_ZONE` and with that section's thresholds. Two minutes ago
-  reads "2 min ago" (`short`) or "2 minutes ago" (`long`).
+- **Text** is `TmL10n.formatRelativeTime(value, { now, style: textStyle })`, with `now` from `TM_NOW`
+  (spec 0010 §D.4), in the display zone `TM_TIME_ZONE` and with that section's thresholds. Two
+  minutes ago reads "2 min ago" (`short`) or "2 minutes ago" (`long`).
 - **Tooltip:** `TmL10n.formatDateTime(value, { dateStyle: 'medium' })`, "20 Oct 2026, 10:40". Its
   default `'auto'` zone label (spec 0010 §D.4) appends the offset when the display zone's offset
   differs from the device's: "20 Oct 2026, 10:40 GMT+3". The relative text itself is never
@@ -561,8 +597,8 @@ declare class TmToasts {                              // root service; works wit
   `--toast-offset-block-start` (spec 0027 §5.1). It is 360 px wide, or full width minus 8 px
   gutters below `sm`.
 - **Stack.** The host is a `role="region"` named "Recent messages", with the newest toast on top. At
-  most `maxVisible` toasts show; older ones hide and the overflow pill counts them. A pill
-  without `run`, or without `overflow`, is plain text.
+  most `maxVisible` toasts show; older ones hide and the overflow pill counts them. Without
+  `overflow`, the pill reads `toast.more` ("2 more"). A pill without `run` is plain text.
 - **Card.** Each toast is a card (radius md, `--shadow-lg`) holding the tone icon, the title (13 px,
   600), the detail (12 px), the action and a 28 px close button.
 - **Timers.** Only visible toasts run their timers. Every timer pauses while the pointer is over the
@@ -679,7 +715,7 @@ interface TmConfirmOptions<K extends string> {
 declare class TmConfirm {                              // root service
   ask<K extends string>(options: TmConfirmOptions<K>): Promise<K | null>; // null: Escape, the close button or the backdrop
   confirm(options: {                                   // ask() with a confirm and a cancel choice
-    title: string; message: string; confirmLabel: string; cancelLabel?: string;
+    title: string; message: string; confirmLabel?: string; cancelLabel?: string; // defaults: confirm.ok, confirm.cancel
     destructive?: boolean;                             // confirm button 'danger', icon 'warning', focus on Cancel
   }): Promise<boolean>;
 }
@@ -729,7 +765,8 @@ declare class TmErrorDialog { show(options: TmErrorDialogOptions): Promise<'prim
   from it no longer affects the dialog.
 - **Body,** in order: the message, the `items` as a `<ul>`, the reference row, a "Details" disclosure.
 - **Details disclosure.** Closed by default. It holds the `details` as a description list, then the
-  `actions`.
+  `actions`. The dialog carries the description list's stylesheet itself, scoped to its content's
+  view, so an app needs no global stylesheet for it. Its §1 ceiling includes that weight.
 - **Footer.** `primary`, then `secondary`, then Close. Close is the primary button when no
   `primary` is given.
 - **A footer click.** Without `run`, the click closes the dialog and resolves the button's key.
@@ -782,6 +819,7 @@ declare class TmSegment<T> {                          // tm-segment: definition 
 declare class TmSwitch {                              // tm-switch: FormCheckboxControl; content: the label
   readonly checked: ModelSignal<boolean>;
   readonly labelPosition: InputSignal<'end' | 'start'>; // the label's side of the track; default 'end'
+  readonly disabledReason: InputSignal<string | null | undefined>; // set: disabled, with this reason shown
 }
 ```
 
@@ -793,15 +831,19 @@ declare class TmSwitch {                              // tm-switch: FormCheckbox
   shows only the icon, with a tooltip, and keeps its label as its accessible name.
 - **Switch.** A native checkbox with `role="switch"`: a 28×16 px track and a 12 px knob, in
   `--color-primary` when on. The whole label row is the target.
+- **A switch disabled with a reason** the user can act on sets `disabledReason`. It stays a tab stop,
+  with `aria-disabled="true"`, and never toggles. A hidden span with the reason describes it, and a
+  tooltip shows the reason on hover, on keyboard focus and on tap. The entry point's ceiling (§1)
+  pays for this and for the shared control states.
 
 **Example —** the search page's view toggle (spec 0030 §3.4) is `<tm-segmented [(value)]="view"
 labels="xl">`, holding `<tm-segment value="grid" icon="table-2" [label]="t('Grid')" />` and its
 `tiles` twin. Below `xl`, it shows icons only.
 
-### 6.2 `search-field`
+### 6.2 `search-input` and `search-field`
 
-`tm-search-field` is the search box of pages and panels; `input[tmSearch]` is the same behaviour
-for custom chrome, such as the launcher (spec 0027 §9).
+`tm-search-field` is the search box of pages and panels. `input[tmSearch]`, in the `search-input`
+entry point, is the same behaviour for custom chrome, such as the launcher (spec 0027 §9).
 
 ```ts
 declare class TmSearch {                              // input[tmSearch]
@@ -837,7 +879,8 @@ declare class TmSearchField {                         // tm-search-field: tm-for
   clears the text, emits and refocuses the input.
 - **Clearing is undoable.** The clear button and Escape clear through an edit, selecting the text
   and running `document.execCommand('delete')`, so Mod+Z brings the text back as one undo step.
-- **The input** is `type="search"` (native cancel hidden), `dir="auto"`, `enterkeyhint="search"`.
+- **The input** is `type="search"` (native cancel hidden), `enterkeyhint="search"`. It takes the
+  app's direction, like every text input (spec 0002 §7).
 
 **Example —** the customers search box: `<tm-search-field [(value)]="q" (search)="query.set($event)"
 [ariaLabel]="t('Search customers')" />`. Farah types "jed", 30 ms per key:
@@ -894,7 +937,8 @@ declare class TmDateTimeField {                       // tm-date-time-field: For
 
 - **Time text.** The field shows the locale's hour cycle and digits, formatted by `tmFormatTime`
   over a fixed UTC instant (spec 0010 §D.4), so `l10n` gains no time-of-day type: "14:30" in
-  en-GB, "2:30 PM" in en-US, "٢:٣٠ م" in ar-SA. It is `dir="auto"` with tabular digits.
+  en-GB, "2:30 PM" in en-US, "٢:٣٠ م" in ar-SA. Its digits are tabular. Unlike a text
+  input, it is `dir="auto"`, because it holds digits, as the number field does (spec 0005 §5).
 - **Parsing** accepts native and Latin digits, `14`, `1430`, `14:30`, and the locale's day-period
   text ("pm", "م"). The field is `--date-time-time-width` wide (112 px), which holds the widest
   locale's text. The text reformats on blur. Unparseable text is the field's `parse` error, as
@@ -915,11 +959,12 @@ declare class TmDateTimeField {                       // tm-date-time-field: For
 - **Placement.** `tm-date-time-field` is placed directly, never inside a `tm-form-field`, as
   `tm-date-range` is. In a grid it sits in a popup cell editor (spec 0010 §C.15), as the role
   membership window does (spec 0032 §4).
-- **Writes.** The field writes `value` only when the instant its parts read differs from the bound
-  value, compared as instants. A blur, a reformat or a popup commit that re-reads the bound instant
-  writes nothing, so a server value such as `2026-11-20T11:00:00.0000000+00:00` stays as sent and
-  the record stays clean. A write is always `yyyy-MM-ddTHH:mm:ss±HH:mm`: the zone's offset at that
-  instant, no fraction.
+- **Writes.** The field writes `value` only when its parts differ from the wall time the bound value
+  shows in the zone. The comparison is between wall times, not exact instants, so a bound value's
+  seconds or fraction never count as an edit. A blur, a reformat or a popup commit that re-reads the
+  bound value writes nothing, so a server value such as `2026-11-20T11:00:00.0000000+00:00` stays as
+  sent and the record stays clean. A write is always `yyyy-MM-ddTHH:mm:ss±HH:mm`: the zone's offset
+  at that instant, no fraction.
 
 **Example —** `<tm-date-time-field [formField]="window.startsAt" [label]="t('Starts')" />` in
 `Asia/Riyadh`: Farah picks 20 Nov 2026 and types "14", and the value is
@@ -950,8 +995,9 @@ declare class TmDescriptionList {                     // dl[tmDescriptionList]
 }
 ```
 
-- **Card.** Card fill, a hairline, radius md, no shadow. The header has 8×11 px padding, 13 px 600
-  text, a divider, and `[tmCardActions]` at its inline end.
+- **Card.** Card fill, a hairline in `{border.subtle}` (the page header's bottom border too), radius
+  md, no shadow. The header has 8×11 px padding, 13 px 600 text, a divider, and `[tmCardActions]` at
+  its inline end.
 - **Subtitle.** `[tmCardSubtitle]` is a second header line in 12 px secondary text. Its start
   ellipsizes and its end does not, as on a dashboard tile (spec 0035 §8.4).
 - **Collapsible** cards are a disclosure: the heading sits in a `<button aria-expanded
@@ -964,29 +1010,37 @@ declare class TmDescriptionList {                     // dl[tmDescriptionList]
   has errors").
 - **Description list.** A directive on a native `<dl>`, so the list roles survive; each pair sits
   in a `<div>`. The global stylesheet (§1) sets labels at 12 px 500 secondary, values at 13 px
-  strong, gaps 10×18 px. About (spec 0027 §11.1) writes
-  `<dl tmDescriptionList><div><dt>Version</dt><dd>2.14.0</dd></div></dl>`.
+  strong, gaps 10×18 px. The error dialog carries the same rules itself (§5.6). About (spec 0027
+  §11.1) writes `<dl tmDescriptionList><div><dt>Version</dt><dd>2.14.0</dd></div></dl>`.
 
 ### 7.2 `page-header`
 
 `tm-page-header` is a page's two-row header, title row and toolbar row, filled through named slots.
 
 ```ts
-declare class TmPageHeader {}                         // tm-page-header: no inputs; two rows, each at least the field height
+declare class TmPageHeader {}                         // tm-page-header: no inputs; two rows, each at least --tm-page-header-row-size (default: the field height)
 // Row 1 slots: [tmPageBack] (the crumb link), [tmPageTitle] (the h1), [tmPageTitleExtra] (badges),
-//              [tmPageHeaderEnd] (the row's end)
+//              [tmPageHeaderEnd] (the row's end; tmPageHeaderEnd="grow" marks an item meant to grow)
 // Row 2 slots: [tmPageToolbar] (the row's start), [tmPageToolbarEnd] (the row's end)
 // Band slot:   [tmPageHeaderBand] (below the rows, full width)
 ```
 
 - **Row 1,** in order: the crumb link, a mirrored chevron separator (`aria-hidden`), the `h1` (16
   px, 600, ellipsis), the extras, flexible space, and the end slot.
+  - The end slot keeps its content's width, pinned to the row's end. It grows only while it holds an
+    item meant to grow, such as a phone's search field.
+  - The title gives way first, down to 96 px or its own width, whichever is smaller. When the end
+    slot still does not fit beside it, the end slot wraps onto a line of its own, and then the
+    extras do.
 - **Row 2** is absent when both toolbar slots are empty. In order: the start slot, space, the end
   slot. It is `nowrap` with overflow hidden; no `role="toolbar"` is imposed.
 - **The band** is absent when its slot is empty. It spans the header's width below the rows and,
   unlike row 2, wraps its content onto more lines, so a parameter bar never clips (spec 0034
   §10.1).
 - **Padding** is 12×14 px, or 10 px below `sm`.
+- **Row height.** A page sets `--tm-page-header-row-size` for a compact header. The search page (spec
+  0030 §3) and the details page (spec 0031 §5) use `--field-height-sm`, with controls at `--text-xs`,
+  which makes the header 84 px high.
 - **The end slots pack toward the inline end,** so hiding a slot's first item moves nothing after
   it.
 
@@ -1064,13 +1118,14 @@ declare class TmPager {                               // tm-pager
 - **Page size.** A `tm-select` reading "20 per page", or "20" with `sizeLabel="short"`.
 - **Width reservation.** The status's `min-inline-size`, in `ch`, is the length of "{total}–{total}
   / {total}", or "{total} / {total}" in item mode. The select reserves its widest option. So paging
-  never moves the buttons: with 120 items, "1–20 / 120" already holds the room of "120–120 / 120".
+  never moves the buttons: with 120 items, "1–20 / 120" already holds the room of "120–120 / 120". A
+  new total with more or fewer digits resizes the status; the widest width seen is not kept.
 - **Clicks while loading.** A click while a page loads writes `page` again; the consumer's
   `resource()` supersedes the earlier request.
 
 ### 8.2 `tree`
 
-`tm-tree` renders a tree whose children load on first expansion. It can be selectable and
+`tm-tree` renders a tree whose children load as their parent first shows. It can be selectable and
 draggable. The path picker (spec 0029 §11), the column editor (spec 0030 §11) and the studio's
 field list (spec 0034 §12) use it.
 
@@ -1089,7 +1144,7 @@ declare class TmTree<T> {                             // tm-tree
   readonly context: InputSignal<((node: T) => boolean) | undefined>; // true: a context node, rendered muted
   readonly dragData: InputSignal<((node: T) => TmDragPayload | null) | undefined>; // set: rows are drag sources
   readonly ariaLabel: InputSignal<string>; readonly size: InputSignal<TmControlSize | undefined>;
-  readonly activate: OutputEmitterRef<T>;             // Enter, double-click
+  readonly activate: OutputEmitterRef<T>;             // Enter (not in 'multiple', §2.1), double-click
 }
 declare class TmTreeNode {}                           // ng-template[tmTreeNode]: row content after the twisty; let-node, let-state="state"
 ```
@@ -1102,9 +1157,11 @@ declare class TmTreeNode {}                           // ng-template[tmTreeNode]
   row also shows a decorative checkbox glyph.
 - **Selection** uses aria's `selectionMode: 'explicit'`. A click selects in `single` and toggles in
   `multiple`; the keys are in §2.1.
-- **Lazy children.** `children(node)` runs on first expansion. A pending promise shows a spinner in
-  the reserved slot beside the twisty, then the group. Results are cached per key until `nodes`
-  changes identity. A rejection collapses the node and announces "Couldn't load {label}".
+- **Lazy children.** `children(node)` runs when the node first renders, so its children are usually
+  there before it is expanded. Results are cached per key until `nodes` changes identity.
+  - Expanding a node whose promise is pending shows a spinner in the twisty's place, then the group.
+  - A prefetch that fails is silent, and expansion tries again.
+  - A failure after expansion collapses the node and announces "Couldn't load {label}".
 - **Drag sources.** With `dragData`, each row's content element is a `tmDragSource` (§8.3), not the
   `li`, so a nested item never fires twice. A drag never changes selection or focus.
 
@@ -1147,10 +1204,12 @@ declare class TmDragDrop { readonly current: Signal<TmDragPayload | null> } // r
   `text/plain` holds `text`, and `application/x-tellma-drag` holds a drag id.
 - **The payload stays in memory** in `TmDragDrop`: `dataTransfer` cannot be read during `dragover`.
 - **On drop,** `tmDropTarget` ignores a drop whose drag id is not the current drag, such as one from
-  another window or a file. Text fields take the `text/plain` natively, at the drop caret.
-- **The non-drag rule (WCAG 2.5.7).** Each consumer offers and tests a non-drag path: the reorder
-  handle (§8.4), the path picker's activation (spec 0029 §11.3), the column editor's checkbox (spec
-  0030 §11), the studio's "Add to…" (spec 0034 §12.5).
+  another window or a file. WebKit can lose the id on the way, so a drop without one is accepted
+  only when its text is exactly the current drag's. Text fields take the `text/plain` natively, at
+  the drop caret.
+- **The non-drag rule (WCAG 2.5.7).** Each consumer offers and tests a path that needs one pointer
+  and no drag: the reorder handle's move menu (§8.4), the path picker's activation (spec 0029
+  §11.3), the column editor's checkbox (spec 0030 §11), the studio's "Add to…" (spec 0034 §12.5).
 
 ### 8.4 `reorder-list`
 
@@ -1163,6 +1222,7 @@ declare class TmReorderList<T> {                      // tm-reorder-list
   readonly items: ModelSignal<readonly T[]>;          // a move writes a new array
   readonly itemKey: InputSignal<(item: T) => string>;
   readonly itemLabel: InputSignal<(item: T) => string>; // the {label} in the handle's name and announcements
+  readonly itemKind: InputSignal<((item: T) => string) | undefined>; // the payload kind a row drags under; default: a kind of the list's own
   readonly accepts: InputSignal<readonly string[]>;   // external payload kinds; default none
   readonly ariaLabel: InputSignal<string>; readonly size: InputSignal<TmControlSize | undefined>;
   readonly moved: OutputEmitterRef<TmReorderMove<T>>;
@@ -1176,8 +1236,18 @@ declare class TmReorderList<T> {                      // tm-reorder-list
   named "Reorder {label}" and described by the instructions string (§10).
 - **Pointer.** The whole row drags and lifts (`--shadow-sm`). A 2 px accent line marks the
   insertion point, so rows never reflow mid-drag, for own and accepted external drags alike.
+- **The move menu.** A click on the handle opens a menu named "Move {label}", with Move up, Move
+  down, Move to top and Move to bottom. A move that would change nothing is disabled. This is the
+  single-pointer path WCAG 2.5.7 asks for.
+- **Kinds.** Without `itemKind`, rows drag under a kind of the list's own, which no other list
+  accepts. With it, rows drag under the kind it gives, and the list accepts exactly the kinds in
+  `accepts`. A row dropped on another list that accepts its kind raises that list's `received`, and
+  the consumer moves the item.
 - **Keyboard.** The handle uses §2.1's grab model and keeps focus as the item moves. Each step
   announces through `LiveAnnouncer`, with the strings in §10.
+- **Row geometry.** Rows are clipped along the inline axis only, so the handle's focus ring shows
+  whole. `--tm-reorder-handle-offset`, inherited, sets how far the handle sits from the start of a
+  row taller than one line.
 
 **Example —** Farah moves "Code" from second to third place in a five-item list:
 
@@ -1189,9 +1259,9 @@ declare class TmReorderList<T> {                      // tm-reorder-list
 ### 8.5 `tiles`
 
 `tm-tiles` shows rows as a virtualized lattice of fixed-size tiles, each an image and four text
-corners. Below `sm` the lattice becomes a divided list, and in tree mode a single-column tree. Its
-members mirror the data grid's (spec 0010 §C.1–§C.9), so the search page swaps grid and tiles over
-one state (spec 0030 §8).
+corners. Below `sm` the lattice becomes a divided list. `TmTilesTree`, in the `tiles-tree` entry
+point, adds a tree mode: a single-column tree. The members mirror the data grid's (spec 0010
+§C.1–§C.9), so the search page swaps grid and tiles over one state (spec 0030 §8).
 
 ```ts
 type TmTileText = string | { readonly text: string; readonly numeric?: boolean; readonly badge?: TmBadgeTone }; // object form: tabular digits or a badge
@@ -1211,17 +1281,19 @@ declare class TmTiles<T> {                            // tm-tiles: implements Tm
   readonly loading: InputSignal<boolean>; readonly selectable: InputSignal<boolean>;
   readonly selectedIds: ModelSignal<ReadonlySet<TmRowId>>; // a fresh Set on every change; ids not in data are kept
   readonly activeRowId: ModelSignal<TmRowId | null>;  // arrows move it; the page may move it while focus stays in its field
-  readonly controlsId: Signal<string>; readonly activeDescendantId: Signal<string | null>; readonly pageStep: Signal<number>; // TmGridDriverTarget: the host's id, the active tile's id, the visible lattice lines
+  readonly controlsId: Signal<string>; readonly activeDescendantId: Signal<string | null>; readonly pageStep: Signal<number>; // TmGridDriverTarget: the scroll container's id (the role="grid" element), the active tile's id, the visible lattice lines
   readonly rowClass: InputSignal<((row: T) => string | null) | undefined>;
-  readonly parentId: InputSignal<((row: T) => TmRowId | null) | undefined>; // set: tree mode
-  readonly hasChildren: InputSignal<((row: T) => boolean) | undefined>;
-  readonly expandedIds: ModelSignal<ReadonlySet<TmRowId>>; // default empty: the tiles' only expansion state; unknown ids kept, as spec 0010 §C.9's 'model' mode
-  readonly loadChildren: InputSignal<((rows: readonly T[]) => Promise<void>) | undefined>; // batched; the consumer appends rows
   readonly rowActivate: OutputEmitterRef<TmGridRowActivation<T>>; // the grid's payload (import type)
   moveActiveRow(by: number | 'first' | 'last'): void; // by lattice lines, keeping the column; clamped
   activateRow(rowId?: TmRowId, options?: { newTab?: boolean }): boolean; // emits rowActivate { via: 'keyboard' }
   scrollToRow(rowId: TmRowId, options?: { flash?: boolean; activate?: boolean; align?: 'nearest' | 'center' }): boolean;
   scrollOffset(): number; scrollTo(offset: number): void; focus(): void; // offsets: page-state restore
+}
+declare class TmTilesTree<T> {                        // tm-tiles[parentId], in tiles-tree: its presence is tree mode
+  readonly parentId: InputSignal<((row: T) => TmRowId | null) | undefined>;
+  readonly hasChildren: InputSignal<((row: T) => boolean) | undefined>;
+  readonly expandedIds: ModelSignal<ReadonlySet<TmRowId>>; // default empty: the tiles' only expansion state; unknown ids kept, as spec 0010 §C.9's 'model' mode
+  readonly loadChildren: InputSignal<((rows: readonly T[]) => Promise<void>) | undefined>; // batched; the consumer appends rows
 }
 // ng-template[tmTileContent] replaces a tile's body at the same size; [tmTilesEmpty] and [tmTilesLoading] as in the grid
 ```
@@ -1229,13 +1301,18 @@ declare class TmTiles<T> {                            // tm-tiles: implements Tm
 - **Tile.** 60 px tall (a 40 px image, 9 px padding, a hairline), radius 0, card fill.
 - **Columns.** From a container width `W` of 576 px, columns = `max(1, floor((W + 10) / 230))` with
   a 10 px gap: 1,000 px gives 4. Below 576 px, and always in tree mode, tiles form one column with
-  `--divider` lines. The count changes only on resize; `scrollbar-gutter: stable`.
+  `--divider` lines. The count changes only on resize. The scroller is `scrollbar-gutter: stable`,
+  because its width sets the columns; in tree mode it is `auto`, so rows run to the edge.
+- **Ground.** All tiles sit on the page's grey. Flat ones are inset from the scroller's edges by
+  `--tm-tiles-inset`, which the page sets. A tree's run edge to edge, under a `--border-default`
+  line like a grid's top edge.
 - **Corners.** The title is 13 px 500, ellipsized. Top-end is tabular when `numeric` and stays at
   the physical right in RTL, as grid numbers do. Bottom-start is 12 px secondary; bottom-end is a
-  `tm-badge` when `badge` is set. Corners are static DOM; `tmTileContent` costs a view per tile.
-- **Virtualization.** Lattice lines are windowed by `tmComputeAxisWindow` from
-  `@tellma/core-ui/grid-engine`, the grid's own windowing, at a 70 px pitch with three lines of
-  overscan. The active row is always rendered. `@for` tracks tiles by `rowId`.
+  `tm-badge` when `badge` is set. The image and the corners are `@for` views over the layout's
+  parts; `tmTileContent` costs one more view per tile.
+- **Virtualization.** Lattice lines are windowed by the tiles' own span of a fixed line count, with
+  three lines of overscan. The pitch is 70 px in the lattice, and 60 px in the list and in tree mode,
+  which have no gap. The active row is always rendered. `@for` tracks tiles by `rowId`.
 - **Activation.** A click or tap anywhere but the checkbox emits `rowActivate`, with `newTab` for a
   Mod-click or a middle click. A modified click on the title link follows the link. A repeat
   within 400 ms is ignored (spec 0010 §C.1).
@@ -1245,7 +1322,8 @@ declare class TmTiles<T> {                            // tm-tiles: implements Tm
   `role="row"`; tiles are `role="gridcell"` with `aria-colindex`, plus `aria-selected` when
   selectable. One tab stop; the title link is `tabindex="-1"`.
 - **ARIA, tree mode.** `role="treegrid"`, one cell per row with `aria-level`, `aria-expanded`,
-  `aria-posinset` and `aria-setsize`. Each row has a 14 px indent and a twisty.
+  `aria-posinset` and `aria-setsize`. Each row has a 14 px indent and a twisty. A click on the twisty
+  toggles the row and does not activate it.
 - **Tree loading** follows the tree grid (spec 0010 §C.9). Expanded rows without children load in
   one batched `loadChildren` call. Each loading row has a reserved spinner slot, and a rejection
   collapses the row and announces.
@@ -1270,11 +1348,12 @@ const layout: TmTileLayout<AcmeCustomerRow> = {
 ## 9. Tokens
 
 Each entry point with geometry of its own adds a component token group to
-`presets/tellma-default.ts`, the only home of its values: `badge` adds two (`badge`, `counter`),
-and `drag-drop` adds `dropTarget`. Six add none: `relative-time`, which is plain text, and five
-that draw on existing groups: `copy` (`button`), `confirm` and `error-dialog` (`modal`),
-`search-field` and `date-range` (`formField`, through `tm-form-field`). Colours reference semantic
-roles, so dark mode and theme deltas need nothing new.
+`presets/tellma-default.ts`, the only home of its values; `drag-drop` adds `dropTarget`. Eleven add
+none. `keys` and `initials` draw nothing, and `relative-time` and `search-input` are plain text and a
+bare input. The other seven draw on another group: `progress-ring` (`progress`), `tiles-tree`
+(`tiles`), `copy` (`button`), `confirm` and `error-dialog` (`modal`), `search-field` and `date-range`
+(`formField`, through `tm-form-field`). Colours reference semantic roles, so dark mode and theme
+deltas need nothing new.
 
 - **Groups,** each emitting `--<group>-*`: `icon`, `kbd`, `badge`, `counter`, `avatar`, `chip`,
   `progress`, `skeleton`, `toast`, `banner`, `emptyState`, `busyOverlay`, `radio`, `segmented`,
@@ -1288,7 +1367,8 @@ roles, so dark mode and theme deltas need nothing new.
 - **Naming.** Names are written as they emit: `paddingXSm` emits `--…-padding-xsm`.
 - **What a consumer may set:** `--icon-size` (containers), `--icon-stroke-width` (a host that needs
   a heavier glyph, §3.1), `--counter-halo` (the counter's host), `--toast-offset-block-start` (the
-  shell) and `--busy-overlay-delay`.
+  shell), `--busy-overlay-delay`, `--tm-page-header-row-size` (a compact page header, §7.2),
+  `--tm-reorder-handle-offset` (tall rows, §8.4) and `--tm-tiles-inset` (the page, §8.5).
 - **What a consumer may read:** the `--chip-*` group, which the launcher's chip-shaped options use
   (spec 0027 §9). Every other component token is internal.
 - **Checks.** `tokens:check` and the axe contrast battery cover the groups in both schemes.
@@ -1297,29 +1377,31 @@ roles, so dark mode and theme deltas need nothing new.
 
 Every built-in string is a `tmUi` key resolved through `TM_UI_TRANSLATE`: English in
 `TM_UI_STRINGS_EN`, Arabic in `@tellma/locale-ar`. The parity gate fails on a missing twin. Text a
-consumer passes in arrives localized. Messages are ICU (`@jsverse/transloco-messageformat`); Arabic
-is unvocalized.
+consumer passes in arrives localized. Messages are ICU, rendered by the library's own interpreter
+(spec 0002 §5); Arabic is unvocalized. `tiles-tree` ships its one string in a table of its own,
+`TM_TILES_TREE_STRINGS_EN`, so a flat list does not carry it.
 
 | Area | Keys (`tmUi.`) and their English text |
 |---|---|
 | Copy | `copy.copy` "Copy" · `copy.copied` "Copied" · `copy.manual` "Press {keys} to copy" · `reference.label` "Reference" · `reference.copy` "Copy reference" |
-| Counter, chip, card | `counter.overflow` "{max}+" · `chip.remove` "Remove {label}" · `chip.more` "{count} more: {labels}" · `card.hasErrors` "{heading}, has errors" |
-| Toast, busy overlay | `toast.region` "Recent messages" · `toast.close` "Close" · `busyOverlay.label` "Please wait" |
-| Banner | `banner.dismiss` "Dismiss" · `banner.previous` "Previous message" · `banner.next` "Next message" · `banner.position` "{index} of {count}" |
+| Counter, chip, card | `counter.overflow` "{max}+", with `{max}` already formatted · `chip.remove` "Remove {label}" · `chip.more` "{count, number} more: {labels}"; the "+N" chip's own text is "+" and the formatted count · `card.hasErrors` "{heading}, has errors" |
+| Toast, busy overlay | `toast.region` "Recent messages" · `toast.close` "Close" · `toast.more` "{count, number} more" · `busyOverlay.label` "Please wait" |
+| Banner | `banner.dismiss` "Dismiss" · `banner.previous` "Previous message" · `banner.next` "Next message" · `banner.position` "{index, number} of {count, number}" · the tone's spoken prefix is `tm-alert`'s (`alert.*`) |
 | Dialogs, splitter | `confirm.ok` "OK" · `confirm.cancel` "Cancel" · `splitter.label` "Resize panels" |
-| Error dialog | `errorDialog.close` "Close" · `errorDialog.details` "Details" · `errorDialog.more` "and {count} more" |
+| Error dialog | `errorDialog.close` "Close" · `errorDialog.details` "Details" · `errorDialog.more` "and {count, number} more" |
 | Search, date range, date-time | `searchField.placeholder` "Search" · `searchField.clear` "Clear search" · `dateRange.from` "From" · `dateRange.to` "To" · `dateTime.date` "Date" · `dateTime.time` "Time" |
-| Validation | `errors.dateRangeOrder` "The end date must be on or after the start date" · `errors.dateTimeIncomplete` "Enter both a date and a time" |
-| Pager status | `pager.range` "{from}–{to} / {total}" · `pager.rangeAtLeast` "{from}–{to} / {total}+" · `pager.item` "{index} / {total}" · `pager.itemAtLeast` "{index} / {total}+" |
+| Validation | `errors.dateRangeOrder` "The end date must be on or after the start date" · `errors.dateTimeIncomplete` "Enter both a date and a time" · `errors.parseTime` "Enter a time like {example}" |
+| Pager status | `pager.range` "{from}–{to} / {total}" · `pager.rangeAtLeast` "{from}–{to} / {total}+" · `pager.item` "{index} / {total}" · `pager.itemAtLeast` "{index} / {total}+"; here and in the rows below, every count and position is a `{…, number}` argument |
 | Pager sentences | `pager.rangeSentence` "Items {from} to {to} of {total}" · `pager.rangeSentenceAtLeast` "Items {from} to {to} of {total} or more" · `pager.itemSentence` "Item {index} of {total}" · `pager.itemSentenceAtLeast` "Item {index} of {total} or more" |
 | Pager controls | `pager.previousPage` "Previous page" · `pager.nextPage` "Next page" · `pager.previousItem` "Previous item" · `pager.nextItem` "Next item" · `pager.pageSize` "Page size" · `pager.perPage` "{size} per page" |
 | Tree | `tree.loading` "Loading" · `tree.loadFailed` "Couldn't load {label}" |
 | Reorder handle | `reorderList.handle` "Reorder {label}" · `reorderList.instructions` "Press Space to pick up. Use the arrow keys to move, Space to drop, and Escape to cancel." |
+| Reorder move menu | `reorderList.moveMenu` "Move {label}" · `reorderList.moveUp` "Move up" · `reorderList.moveDown` "Move down" · `reorderList.moveToTop` "Move to top" · `reorderList.moveToBottom` "Move to bottom" |
 | Reorder announcements | `reorderList.grabbed` "{label} picked up. Position {index} of {count}." · `reorderList.position` "Position {index} of {count}" · `reorderList.dropped` "{label} dropped at position {index} of {count}." · `reorderList.cancelled` "Move cancelled. {label} is back at position {index}." |
-| Tiles | `tiles.empty` "No items to display" · `tiles.select` "Select {label}" · `tiles.selected` "{count} of {total} selected" · `tiles.loadFailed` "Couldn't load {label}" |
+| Tiles | `tiles.empty` "No items to display" · `tiles.select` "Select {label}" · `tiles.selected` "{count} of {total} selected" · `tilesTree.loadFailed` "Couldn't load {label}" |
 
-- **Digits** in parameters are formatted by the ICU transpiler for the formatting locale (`ar-SA`
-  gives Arabic-Indic, `ar-SA-u-nu-latn` Latin), so no template carries digits of its own.
+- **Digits** in `{…, number}` arguments are formatted by the interpreter for the formatting locale
+  (`ar-SA` gives Arabic-Indic, `ar-SA-u-nu-latn` Latin), so no template carries digits of its own.
 - **No plural forms.** Every count sits in a position or ratio phrase ("{count} of {total}"), which
   reads correctly for every Arabic plural category.
 
@@ -1329,7 +1411,8 @@ Each entry point ships its §1 budget and harnesses, co-located `*.examples.ts`,
 `components.json` entry and a showcase story with the entry point's id.
 
 - **Budgets** are §1's ceilings in `"tellma".budgetsInKb` (spec 0002 §8), measured by `size:check`;
-  a raise needs a `budgetNotes` entry. API goldens cover every new entry point (`api:check`).
+  a raise follows §1's rule, and its note is a `budgetNotes` entry. API goldens cover every new entry
+  point (`api:check`).
 - **Eager entry points** are the ones the `@tellma/core` primary, `/shell` and `/attention` import
   statically. Spec 0024 §12's initial JavaScript budget measures them; the rest load with their
   routes. The icon data `@tellma/core` registers counts in spec 0024's budget.
@@ -1344,8 +1427,8 @@ Seven suites pin this spec, and every one runs on every pull request.
 
 | Suite | Pins |
 |---|---|
-| Unit (vitest, browser mode) | `tmInitials` across scripts; `tmAvatarTone`'s fixed vectors; `tmFormatKeys`, `tmKeysText`, `tmKeysMatch` and `tmAriaKeyShortcuts` on both platforms, with `tmKeysMatch` vectors for an Arabic layout (`Mod+D`, `Mod+Shift+D` with `key` `']'`, `Mod+/`), Option on Apple, Polish AltGr+A not matching `Mod+Alt+A`, and `Mod+Alt+Plus` from the numpad and the main keys; refused icon attributes; `tm-icon` drawn after the first change detection; the splitter clamp; the tiles lattice (columns per width, line windows, moves on a short last line); search timing with fake timers (leading and trailing edges, held key, Enter, IME, equal values); time parsing and formatting in en-GB, en-US, ar-SA and ar-SA-u-nu-latn, Up and Down across midnight; the date-time field's instant across `Asia/Beirut`'s DST gap and overlap; the progress bar's 250 ms hold; the toast queue (max visible, replace by key, pause and resume, sticky error); chip collapse and scroll, the focused chip scrolled into view; pager width reservation |
-| Harness (TestBed) | each §1 harness: Signal Forms binding for radio, segmented, switch, date range (order error, bound coupling), the time field (`parse`) and the date-time field (`dateTimeIncomplete`, the zone label, and no write when a blur or a popup commit re-reads a bound `+00:00` instant with a fraction); tree lazy load, selection modes, `activate`; a card's `invalid` dot and name, collapsed and expanded, and a `preserveContent` body kept hidden and inert while collapsed; reorder grab, move, drop, cancel, `moved`; tiles selection, external `activeRowId` moves, tree-mode batched `loadChildren`; `ask` per dismissal path; the error dialog's item cap and in-place replacement, and a footer `run`: pending in the click's frame under `pendingLabel` at a fixed width, `false` keeping the dialog, `true` closing it, a replaced dialog ignoring a late result; busy-overlay nesting, live label and `immediate` |
+| Unit (vitest, browser mode) | `tmInitials` across scripts; `tmAvatarTone`'s fixed vectors; `tmFormatKeys`, `tmKeysText`, `tmKeysMatch` and `tmAriaKeyShortcuts` on both platforms, with `tmKeysMatch` vectors for an Arabic layout (`Mod+D`, `Mod+Shift+D` with `key` `']'`, `Mod+/`), Option on Apple, Polish AltGr+A not matching `Mod+Alt+A`, and `Mod+Alt+Plus` from the numpad and the main keys; a binding with Shift beside a symbol refused, naming the symbol to bind; refused icon names, elements and attributes; `tm-icon` drawn after the first change detection; the splitter clamp; the tiles lattice (columns per width, line windows, moves on a short last line); search timing with fake timers (leading and trailing edges, held key, Enter, IME, equal values); time parsing and formatting in en-GB, en-US, ar-SA and ar-SA-u-nu-latn, Up and Down across midnight; the date-time field's instant across `Asia/Beirut`'s DST gap and overlap; the progress bar's 250 ms hold; the toast queue (max visible, replace by key, pause and resume, sticky error); chip collapse and scroll, the focused chip scrolled into view; pager width reservation |
+| Harness (TestBed) | each §1 harness: Signal Forms binding for radio, segmented, switch, date range (order error, bound coupling), the time field (`parse`) and the date-time field (`dateTimeIncomplete`, the zone label, and no write when a blur or a popup commit re-reads a bound `+00:00` instant with a fraction); a switch disabled with a reason (focusable, `aria-disabled`, never toggled, described by the reason); tree prefetch on render, a silent failed prefetch retried on expansion, selection modes, `activate`; a card's `invalid` dot and name, collapsed and expanded, and a `preserveContent` body kept hidden and inert while collapsed; reorder grab, move, drop, cancel, `moved`, the handle's move menu, and `itemKind` across two lists; tiles selection, external `activeRowId` moves, tree-mode batched `loadChildren`; `ask` per dismissal path; the error dialog's item cap and in-place replacement, and a footer `run`: pending in the click's frame under `pendingLabel` at a fixed width, `false` keeping the dialog, `true` closing it, a replaced dialog ignoring a late result; busy-overlay nesting, live label and `immediate` |
 | Playwright on the showcase | §2.1's table in LTR and RTL; a live English → Arabic switch; a native drag of a tree node into a textarea (inserted at the drop point) and into a reorder list in Chromium, Firefox and WebKit (`@cross-engine`); reorder announcements; toast timers pausing on hover and focus, `focus()` and Escape; the busy overlay blocking keys and pointer with `cursor: progress` and the trigger busy in the click's frame, the scrim at 200 ms, or at once with `immediate`, then restoring focus; tiles at 10,000 rows with no long task over 50 ms while scrolling; §13's bounding-box specs; the copy fallback with clipboard permission denied; the search field's clear and Escape undone by Mod+Z in Chromium, Firefox and WebKit |
 | axe | every story state in light and dark, LTR and RTL, toasts and dialogs open, trees collapsed and expanded, avatars in every tone |
 | Forced colors, reduced motion | `emulateMedia`: selected tile, active segment, switch on, counter tone, drop target and a tinted avatar's circle visible under `forced-colors: active`; sweep, ring and knob static under `reduce` |
@@ -1354,7 +1437,7 @@ Seven suites pin this spec, and every one runs on every pull request.
 
 ## 13. Definition of done
 
-- **Placement.** Thirty entry points build, lint and fit §1's budgets, with API goldens,
+- **Placement.** Thirty-six entry points build, lint and fit §1's budgets, with API goldens,
   `components.json`, `llms.txt`, MCP entries, stories, and every §10 key in English and Arabic.
 - **Instant warm launch.** Nothing awaits network or storage; the eager entry points fit spec 0024's
   initial budget (§11); skeletons give final geometry. Pinned by `size:check` and spec 0024's
@@ -1363,7 +1446,11 @@ Seven suites pin this spec, and every one runs on every pull request.
   list. The busy overlay blocks in the click's task, with a progress cursor beside the caller's busy
   trigger (§5.4). The search field fires on the first key, so a consumer's progress bar shows in
   that frame (§6.2). Pinned by a keydown-to-paint probe per story, the overlay spec and the
-  search-field timing spec.
+  search-field timing spec. No component is exempt from the probe. For the date-range and date-time
+  fields, Alt+ArrowDown paints the visible popup container in the key's frame. It holds the calendar
+  when its code is ready, and otherwise a light loading state of the calendar's size; a change of
+  `aria-expanded` alone is not feedback. The probe checks the container. A separate test checks that
+  the calendar renders on cold and warm opens, and that the popup can be dismissed while it loads.
 - **Non-blocking.** The search field never awaits; the pager writes `page` mid-load; tree and tiles
   loads never block keys. Pinned by the search-field timing spec and the pager double-click spec.
 - **Stable layout** (§2.2). Pinned by bounding-box specs: counter 9 → 10, pager 1 → 6 of 120, first
@@ -1389,14 +1476,16 @@ Seven suites pin this spec, and every one runs on every pull request.
    ordered scales (§1, §9).
 2. **Lucide data in a runtime registry, drawn with `createElementNS`, sized by `--icon-size`** — no
    Trusted Types policy, no size per call site; a sprite downloads the whole set (§3.1).
-3. **`kbd` owns the grammar and matches letters, digits and US punctuation physically when needed,
+3. **`keys` owns the grammar and matches letters, digits and US punctuation physically when needed,
    never under AltGr** — one grammar and one platform check for registry, menus and grid;
-   `event.key` alone fails on Arabic layouts, and AltGr types characters (§3.2).
+   `event.key` alone fails on Arabic layouts, and AltGr types characters. It is an entry point apart
+   from `kbd`, so code that only matches keys draws no caps (§3.2).
 4. **Chips are `tm-chip` and `tm-chip-set` only** — `tm-multi-select` renders joined text and the
    multi-picker composes `tm-chip-set` in its `scroll` mode (spec 0010 §B.4, §E.2); a free-entry
    chip input has no consumer (§4.3).
-5. **Relative time renders `TmL10n.formatRelativeTime` with a `style` input** — one format owner;
-   "now" is Intl's text; the component owns only the ticker (§4.5).
+5. **Relative time renders `TmL10n.formatRelativeTime` with a `textStyle` input** — one format owner;
+   "now" is Intl's text; the component owns only the ticker. Angular never delivers a value to an
+   input named `style` (§4.5).
 6. **Static skeletons with a `table` shape** — nothing moves while the user waits (§4.4).
 7. **Toasts: a top-layer host, two persistent live regions, no focus, no animation** — above modals
    and reliably announced; a `status` role per toast double-announces (§5.1).
@@ -1418,7 +1507,8 @@ Seven suites pin this spec, and every one runs on every pull request.
     keyboard, typeahead and RTL; consumers show at most hundreds of open nodes (§8.2).
 15. **Native HTML5 drag and drop with a typed payload and a non-drag path for every drag** — a
     native `text/plain` drop inserts at the caret, which CDK drag-drop cannot (§8.3).
-16. **The reorder list grabs, moves and drops on a handle** — the established accessible model;
+16. **The reorder list grabs, moves and drops on a handle, whose click opens a move menu** — the
+    grab is the established keyboard model, and the menu is the path for one pointer without a drag;
     Alt+Arrow alone is undiscoverable, so it stays a shortcut (§8.4).
 17. **Tiles are a virtualized layout grid with the grid's names, payload and driver** — one tab stop
     survives virtualization, and grid and tiles swap behind one handler (§8.5).
@@ -1450,8 +1540,8 @@ Seven suites pin this spec, and every one runs on every pull request.
 
 1. **Native HTML5 drag and drop** (§8.3). Alternative: CDK drag-drop for lists. Flip: a need for
    touch drag on Samsung Internet or Firefox for Android, which lack native drag.
-2. **`lucide`, the v0 vanilla package, as icon data** (§1). Alternative: pin `@lucide/icons` v1.
-   Flip: v1 shipping stable before implementation starts.
+2. **`lucide` 1.x, the vanilla package, as icon data** (§1). It is semver-stable. Alternative:
+   `@lucide/icons` v1, whose data the registry accepts too. No flip condition is open.
 3. **The busy overlay's scrim after 200 ms when the caller shows a busy trigger** (§5.4).
    Alternative: a faint veil with the spinner and label at once, and the full scrim at 200 ms.
    Flip: users missing a button's spinner as the only signal of a short wait.

@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -78,18 +76,24 @@ documentation comments, bodies and cancellation tokens are omitted.
 
 | Part | Exports | Loaded |
 |---|---|---|
-| host | `TmSearchHost` (`tm-search-host`), `injectTmSearch`, `TmSearchContext`, `TmSearchCell` | with the route (spec 0024 §4.4) |
-| picker page | `TmSearchPickerPage` | by the picker binding's `import()` (spec 0029 §14.4) |
-| import result | `TmImportResultView` (§13.3), also used by spec 0032 §11 | with the route |
+| host | `TmSearchHost` (`tm-search-host`), `injectTmSearch`, `TmSearchCell` | with the route (spec 0024 §4.4) |
+| picker page | `TmSearchPickerPage` | by the picker modal's `import()` (spec 0029 §14.4) |
+| import result | `TmImportResultView` (§13.3), also used by spec 0032 §11 | `@tellma/core/import-result`, an entry point of its own, with the import dialog |
 | column editor, filters popup | internal | `@defer (on interaction)` from their buttons |
 | import dialog | internal `TmImportDialog` | `import()` on the Import action |
-| primary, types only | `TmTileDeclaration`, `TmCustomFilterDeclaration`, `TmSearchPageActionDeclaration`, `TmColumnPreference`, `TmSearchSnapshot` | zero bytes |
+| primary, types only | `TmSearchContext`, `TmTileDeclaration`, `TmCustomFilterDeclaration`, `TmSearchPageActionDeclaration`, `TmColumnPreference`, `TmSearchSnapshot` | zero bytes |
 
-- **Folder** `client/projects/core/tellma-core/search/`, importing the primary and `/entity`.
-- **Budget.** The route chunk's own weight is at most 16 KB gzip, and each deferred chunk's at most
-  6 KB; each is its own budget line. The whole route stays inside spec 0024 §12's 110 KB.
-- **Cached chunks.** Every chunk is in the service worker's `shell` group (spec 0024 §5.3), so a
-  chunk deferred "on interaction" loads from the cache.
+- **Folder** `client/projects/core/tellma-core/search/`, importing the primary, `/entity`, and
+  `/errors` for `TmErrorPresenter` and `tm-error-state` (spec 0024 §11). It never imports
+  `/entity-editing` statically (spec 0029 §1).
+- **Global styles.** The view toggle's stand-in, which holds its place until its code loads, is
+  styled in `@tellma/core/styles/tm-search.css`, part of the initial CSS.
+- **Budget.** The route chunk's own weight is at most 32.5 KB gzip, and each deferred chunk's at most
+  6 KB; each is its own budget line. The whole route stays inside spec 0024 §12's search route
+  budget.
+- **Cached chunks.** Every chunk is in the service worker's `shell` group (spec 0024 §5.3), which
+  fetches it in the background once the app has settled; its code runs only when first used. A click
+  before that, or a session without a worker, may still need a network fetch.
 - **Testing exports** (`@tellma/core-testing`): `TmSearchPageHarness`, `TmColumnEditorHarness`,
   `TmImportDialogHarness`.
 - **Strings and telemetry** use the scope and area `tm.search`.
@@ -152,9 +156,15 @@ picks one.
 - **Without `columns`,** the list is the display-name columns (spec 0029 §5.1), the other natural
   keys, then `IsActive`.
 - **An object entry `{ path, … }`** takes these options:
-  - `width` fixes the width in px; without it, `tmGridColumnFor` (spec 0029 §12.1) sizes by type.
+  - `width` is the column's smallest width in px and its share of the row, below.
   - `select` names extra paths that a `display` cell or `rowLink` reads.
   - `filter` concerns editable cells only (spec 0029 §14.5).
+  - `queryable: false` takes sort and filter off the column, for a cell whose text is not its value,
+    such as one rendered from a key. A URL's or a remembered query's order or filter on it is
+    dropped (§4.1). It is presentation only: the server authorizes and validates every query itself.
+- **Proportional widths.** Each column's `minWidth` is its `width`, and its `flex` is its `width`, or
+  160 without one, so the columns share the grid's width in proportion. Dragging a divider fixes the
+  dragged widths until they are reset (§11.4).
 - **`orderBy`** (`'Code'`, `'Name:desc'`) applies while the user has chosen no order. Without it,
   the metadata's `defaultOrderBy` applies. Either default shows no header indicator (§7.3).
 
@@ -207,7 +217,9 @@ type TmTileDeclaration<N extends string> =
 | `badge` | `bottomEnd`, a badge | `IsActive` when activatable | by type, below |
 
 - **The badge** renders `IsActive` as "Active" (success) or "Inactive" (neutral), another bool as
-  its label when true, and an enum as the value's label (neutral).
+  its label when true, and an enum as the value's label, in the tone the declaration's `badges`
+  gives the value (spec 0029 §3), else neutral.
+- **Other corners** whose path `badges` lists show as badges too; every other value is text.
 - **`image`** may name the navigation (`Image`) or its key (`ImageId`).
 - **Tile paths** join the select (§5.1). A bad one is `unknown-path` (spec 0029 §3).
 - **`{ component }`** replaces the tile body at the same size (`tmTileContent`). The component
@@ -227,7 +239,7 @@ type TmCustomFilterDeclaration =
   | ({ readonly key: string; readonly labelKey: string } & TmFilterSource)         // a switch: on → x.{key}=1
   | { readonly key: string; readonly labelKey: string;                             // a radio group: x.{key}={value}
       readonly options: readonly ({ readonly value: string; readonly labelKey: string } & TmFilterSource)[] };
-// tabs (spec 0029 §3): readonly { key: string; labelKey: string; queryex?: string; named?: string }[], at most one of the two
+// tabs (spec 0029 §3): readonly TmTabDeclaration[], { key; labelKey; queryex?; named?; emptyKey? }, at most one of queryex and named
 ```
 
 - **Keys** of filters, options and tabs match `^[a-z][a-z0-9-]*$`.
@@ -269,6 +281,7 @@ replaces the results region (row 3, §3.3) and nothing else.
 ```ts
 // @tellma/core/search
 declare function injectTmSearch(): TmSearchContext;
+// @tellma/core primary (types only)
 interface TmSearchContext {
   readonly mode: 'page' | 'picker' | 'list';                // §17
   readonly descriptor: TmEntityDescriptor;
@@ -317,6 +330,11 @@ the leading group at the start, the trailing group at the end. Columns sits in t
 
 While rows are selected, the selection bar (§12.2) replaces the leading group.
 
+**Below `sm`** row 2 holds less. While no row is selected, Refresh, the view toggle and Tree/List
+fold into the leading group's More menu, and the trailing group is the pager alone. While rows are
+selected, the selection bar takes the whole row. In picker mode the toggles stay in the trailing
+group.
+
 Each `pageActions` entry becomes a page action in the page's scope (spec 0026 §9.4). Where it
 shows depends on its `group` and `selection`:
 
@@ -339,30 +357,43 @@ interface TmSearchPageActionDeclaration {
   // true: an Actions-menu item over the selection (§12.2); group is then ignored
   readonly selection?: boolean;
   // Runs in the host's injection context and refreshes what it changes.
-  // ids: the selection when selection is true, else [].
-  run(search: TmSearchContext, ids: readonly TmId[]): Promise<void>;
+  // ids: the selection, less any rows left out of a warning, when selection is true; else [].
+  // confirmations: the warning keys the user confirmed, which the action's write sends as its own; [] on the first run.
+  run(search: TmSearchContext, ids: readonly TmId[], confirmations: readonly string[]): Promise<void>;
 }
 ```
+
+**Warnings.** Every declared action, over the selection or not, runs through the confirmation loop
+(spec 0031 §9.3). When the server warns, the user confirms and the action runs again with the
+confirmed keys; a decline changes nothing.
 
 **Example —** spec 0028 §10.2's Notifications page opens each row through spec 0028's open route
 and marks the selected rows read:
 
 ```ts
 rowLink: (row) => inject(TmUrls).page(`notifications/${row.id}/open`),
-pageActions: [{ id: 'attention.notifications.read', labelKey: 'tm.attention.markRead', icon: 'check', selection: true,
-  run: async (search, ids) => { await inject(TmApi).write('inbox/read', { ids }); search.refresh(); } }],
+pageActions: [{ id: 'attention.notifications.read', labelKey: 'Core_Notification_MarkRead', icon: 'check', selection: true,
+  run: async (search, ids, confirmations) => {
+    await inject(TmApi).write('inbox/read', { ids }, { confirmations });
+    search.refresh();
+  } }],
 ```
 
 ### 3.2 Responsive behaviour
 
-Breakpoints are spec 0010 §B.1's. Five elements change form with the width; the others keep theirs.
+Breakpoints are spec 0010 §B.1's. The elements below change form with the width; the others keep
+theirs.
 
 | Element | `xs` (< 576) | `sm` | `md`, `lg` | `xl`, `xxl` |
 |---|---|---|---|---|
 | tabs | in the Filters popup (§10.1) | a menu button sized to the widest tab label: the current tab's label and a chevron (`tmMenuTriggerFor`, radio items) | the menu button at `md`; a `tm-segmented` at `lg` | a `tm-segmented` |
 | search field | fills row 1 after the title, at least 160 px | 240 px | 240 px | 240 px; 320 px at `xxl` |
-| Create, Export, Import, page actions | a `+` icon button; the rest in one `…` menu | labelled ("New customer") | labelled | labelled |
-| Filters, page size | an icon; no page size | an icon; no page size | Filters labelled; "50" (`sizeLabel="short"`) | labelled; "50 per page" |
+| Create | a `+` icon button | its icon and label ("New customer") | its icon and label | its icon and label |
+| Export, Import | in the More menu | an icon | an icon | their icons and labels |
+| page actions | in the More menu | labelled | labelled | labelled |
+| Refresh, view toggle, Tree/List | in the More menu; hidden while rows are selected | shown | shown | shown |
+| Filters | a funnel square | a funnel square | a funnel square | a funnel square |
+| pager; page size | the pager, hidden while rows are selected; no page size | the pager; no page size | the pager; "50" (`sizeLabel="short"`) | the pager; "50 per page" |
 | default view | tiles | tiles | grid | grid |
 
 - **Fixed geometry.** Each row has a fixed block size, and row 2 is `nowrap`.
@@ -370,9 +401,11 @@ Breakpoints are spec 0010 §B.1's. Five elements change form with the width; the
   labels="xl"`), never by content. So a selection, a filter or a loading state never changes a width.
 - **Below `sm`,** controls are 46 px (`lg`, spec 0010 §B.6), and every popup is a full-width end
   drawer (`TmModal` `placement: 'end'`, spec 0010 §D.2).
-- **Reserved space.** The selection bar swaps the leading group's content in place, so row 1 and
-  the trailing group never move. The Filters button reserves room for a two-digit `tm-counter`
-  (spec 0023 §4.1).
+- **Reserved space.** From `sm` up the selection bar swaps the leading group's content in place, so
+  row 1 and the trailing group never move. Below `sm` it replaces both groups, and row 1 never
+  moves.
+- **Filters** is the funnel icon alone at every width, named "Filters", which is also its tooltip.
+  Its count is a badge over the button's corner, so it takes no room (§10.2).
 
 ### 3.3 Row 3: the results region
 
@@ -380,10 +413,11 @@ Row 3 shows the rows, as a grid or as tiles, or a state in their place.
 
 - **Grid** (`tm-grid`; `tm-tree-grid` in tree view): full bleed, frozen header, zebra rows,
   `size: 'sm'`, the checkbox column first, no row headers, a sticky row-end column holding Columns
-  (§7.1), widths never data-dependent, a stable scrollbar gutter (spec 0010 §C.7). Its scroller is
-  the page's only scrollbar.
+  (§7.1), widths never data-dependent. Its scroller is the page's only scrollbar, and the grid's end
+  track absorbs a classic scrollbar, so columns hold still as it comes and goes (spec 0010 §C.7).
 - **Tiles** (`tm-tiles`) fill the region and scroll inside (§8). **States** (§5.3) replace the rows
   inside the region; rows 1 and 2 never move.
+- **Ground.** The grid and the tiles lie on the page's grey, a tree's as a list's.
 - **Loading.** An indeterminate `tm-progress-bar` overlays the region's top edge.
   - It turns `active` when a read starts. For text, a read starts when the field fires `search`
     (§6.1).
@@ -401,11 +435,13 @@ preference half per width class: *narrow* below `md`, *wide* from `md` up (§3.2
   `search.<entity>.view`, `{ narrow?, wide?, list? }` (spec 0025 Appendix A). The other half and
   `list` (§16.1) are kept.
 - **Default and preference.** The width picks the view (§3.2) until the URL or the current class's
-  half names one. A half is written only when it differs from its class's default; a toggle back
+  half names one. A `view` equal to the width's default counts as absent from the URL (§4.2). A half
+  is written only when it differs from its class's default; a toggle back
   to the default deletes it. So a desktop peek at tiles never touches the phone's choice, and
   returning to grid leaves the desktop on width defaults.
 - **No request.** The select already holds the tile paths (§5.1). A toggle re-renders the held rows,
-  and the highlight, selection and page carry over.
+  and the highlight, selection and page carry over. The search page's tiles show no checkboxes
+  (§8), and a selection made in the grid survives the switch.
 
 ## 4. Query state: meaning, precedence, URL, history
 
@@ -437,9 +473,10 @@ drives.
   - an unknown tab, custom key or option value;
   - a column key that does not resolve or is unreachable (spec 0029 §6.4), from `cols`, `order`
     and `f.`;
+  - an `order` or `f.` value on a column declared `queryable: false` (§2.1);
   - an `f.` value its control rejects (`tmFilterLeaf` returns null).
 
-  The last two emit `tm.entity.column-dropped { source: 'url' }`, a rejected `f.` value with
+  The last three emit `tm.entity.column-dropped { source: 'url' }`, the last two with
   `reason: 'invalid-value'`.
 
 ### 4.2 Precedence when the page opens
@@ -450,7 +487,9 @@ When the page opens, the host takes the query state from the first of these sour
    query, the snapshot applies whole and the URL is replaced with its canonical form. Spec 0031
    §12.2 writes such snapshots when it pages past an edge.
 2. **The URL.** When the URL carries any query-state parameter or a `#d=` payload, it defines
-   the whole query; its absent fields take steps 4 and 5.
+   the whole query; its absent fields take steps 4 and 5. A value at its code default counts as
+   absent, so the reader's preference applies: `cols` equal to the default columns, `size=50`, or
+   the width class's default `view`.
 3. **Page state.** Otherwise this page's snapshot (§15) applies its query whole.
 4. **Preferences** for `cols`, `size`, `view` and `list` (§11.4, §14, §3.4).
 5. **Code defaults** (§4.1).
@@ -463,7 +502,7 @@ What else the snapshot restores (selection, expansion, rows) is §15.2's.
 |---|---|---|
 | the pinned bar, after searching "jed" earlier in this tab | `/17/centers` | page state: `q=jed`, its rows and scroll; no request |
 | a pin with a filter | `/17/centers?f.CenterType=in:Service` | the URL: that filter, empty `q`, columns from the preference, selection from page state |
-| a colleague's link | `/17/centers?q=jed&cols=Code,Name,Parent&page=2` | exactly that, whatever the reader's preference |
+| a colleague's link | `/17/centers?q=jed&cols=Code,Name,Parent&page=2` | exactly that, whatever the reader's preference; were those the default columns, the reader's own would show |
 
 ### 4.3 The canonical URL
 
@@ -553,10 +592,10 @@ filter `CreditLimit > 100000` in the fragment (spec 0024 §9.5):
 `/17/customers?q=al&f.CustomerType=in:Corporate&x.mine=1&order=Name#d=eyJmaWx0ZXIiOiJDcmVkaXRMaW1pdCA-IDEwMDAwMCJ9`
 
 ```json
-{ "select": "Id,Code,Name,Name2,CustomerType,Currency.Id,Currency.Name,Currency.Name2,CreditLimit,IsActive,ImageId,Image.Variants",
+{ "select": "Id,Code,Name1,Name2,CustomerType,Currency.Id,Currency.Name1,Currency.Name2,CreditLimit,IsActive,ImageId,Image.Variants",
   "search": "al",
   "filters": ["CreditLimit > 100000", "CreatedById = me()", "CustomerType in ('Corporate')"],
-  "orderBy": "coalesce(Name2, Name)", "skip": 0, "take": 50, "includeCount": true }
+  "orderBy": "coalesce(Name2, Name1)", "skip": 0, "take": 50, "includeCount": true }
 ```
 
 `ImageId` and `Image.Variants` come from the tile (§2.3); the order reads slot 2 because the active
@@ -575,9 +614,9 @@ One Angular `resource()` owns the read, from start to abort.
 - **On success** the host builds the rows (`plan.rows(set)`) and seeds the highlight (§6.3). It
   also feeds `TmDisplayNames.remember(entity, set)` (spec 0029 §5.3), so a details title renders
   at once.
-- **Announcements.** One polite live region announces "55 results", "No matches" or the error
-  state's heading. It speaks once a result settles and no key was pressed for 500 ms, never once
-  per keystroke.
+- **Announcements.** The page has one polite live region. It announces each settled result once,
+  after 500 ms with no key pressed: the count, "55 results", or a state's heading and then its
+  detail (§5.3). It never speaks once per keystroke.
 - **The anchor** makes an accidental key free to undo. It is an in-memory snapshot of what showed
   just before the current run of text changes: the query (page included), its canonical query,
   result, highlight and tiles scroll.
@@ -592,9 +631,10 @@ One Angular `resource()` owns the read, from start to abort.
 
 ### 5.3 States of the results region
 
-Each state is a `tm-empty-state` (spec 0023 §5.3) with `live="polite"` inside the region. The table
-holds the page's own states; any other read failure renders spec 0024 §11's error view
-(`tm-error-state`), with that section's copy and actions. In grid view every state, the error view
+Each state is a `tm-empty-state` (spec 0023 §5.3) inside the region. The table holds the page's own
+states; any other read failure renders spec 0024 §11's error view (`tm-error-state`, from
+`@tellma/core/errors`), with that section's copy and actions. Both render silent (`live="off"`),
+since the page's one region (§5.2) speaks each state. In grid view every state, the error view
 included, renders in the grid's loading and empty templates (spec 0004 §5.4), so the header and
 its Columns button stay reachable (spec 0010 §C.14).
 
@@ -602,7 +642,8 @@ its Columns button stay reachable (spec 0010 §C.14).
 |---|---|---|---|
 | first load | no rows held | skeleton rows at row geometry (12 grid rows, or skeleton tiles); headers, checkboxes and filter buttons already drawn | — |
 | reloading | rows held, the result stale (§6.3) | the held rows and the progress bar (§3.3) | all stay live |
-| no data | 0 rows; no text, no column, advanced or custom filter, inactive rows excluded | `inbox`, "Nothing here yet", "Add one to get started." | New, when allowed |
+| no data | 0 rows; no text, no column, advanced or custom filter, inactive rows excluded | `inbox`, "Nothing here yet", then the tab's `emptyKey`, else the entity's (spec 0029 §3), else "Add one to get started." | New, when allowed |
+| no visible roots | a browse tree with 0 rows that nothing narrows, while the user's `Read` on the entity is filtered (`TmPermissions.filtered`, so with no request) | "No items are visible in this tree.", "Try switching to List view to see the records available to you." | Switch to List |
 | no matches | 0 rows otherwise | `search-x`, "No matches", "Clear the filters or widen the search." | Clear filters when any applies, else Clear search |
 | invalid filter | `query-invalid` on the advanced filter | `circle-alert`, "This filter expression is not valid", the first diagnostic's message with its token in a mono `dir="ltr"` chip | Edit filter (§10.2) |
 | calculation error | `422 Query.ArithmeticFailed` (spec 0015 §14.2): a column or filter fails for some rows | `circle-alert`, "A column or filter can't be calculated for some rows", then "It divides by zero." or "A result is too large." by the error's `reason` | Columns (§11), Edit filter (§10.2) |
@@ -627,14 +668,17 @@ Both changes update the open page in place, without a navigation, and re-read on
 request would change.
 
 - **Language switch.** Labels, display names, enum labels and formats re-render from the held rows
-  with no request (spec 0029 §4.2).
+  with no request (spec 0029 §4.2). The exception is a result the server marks as localized: the
+  user's own filter or expression read a group's anchor, such as `Name`, which means the reader's
+  language (spec 0029 §1). The page re-reads that result, since other rows may match.
 - **Permissions or settings tag moved.** Descriptors rebuild (spec 0029 §4.1), and the plan
   re-resolves through `TmPermissions.reachable`. Newly unreachable columns drop (`source:
   'preference'` or `'url'`), and toolbar gates re-render. The tenant's other page-state entries
   follow spec 0025 §10.
 - **The re-read rule.** After either change the host rebuilds the request body (§5.1). It re-reads
   under a new refresh generation only when the order, filters, search or flags differ from the held
-  result's request, or the select gained a term. A text order re-reads only when the active slot
+  result's request, the select gained a term, or the language changed under a result marked
+  localized. A text order re-reads only when the active slot
   moved; a navigation with a scalar display name never does. Otherwise the held rows stay, even
   rows the user can no longer read; the next read applies the new access, and a `forbidden` then
   replaces them (§5.3).
@@ -653,7 +697,8 @@ page lands in the field.
 - **Form field.** The input sits in a `tm-form-field` that draws the magnifier and the reserved clear
   slot as `tm-search-field` does (spec 0023 §6.2's custom-chrome case).
 - **Attributes.** `aria-label` "Search"; `aria-describedby` the title and a hidden hint, "Arrow keys
-  move through the results. Enter opens one."; `maxlength` `limits.maxSearchLength`; `dir="auto"`.
+  move through the results. Enter opens one."; `maxlength` `limits.maxSearchLength`. It takes the
+  page's direction, as every text input does (spec 0029 §12.2).
 - **Clear and Escape.** The clear button clears, emits and keeps focus. Escape clears when the
   field has text, else it propagates. Both clear through an undoable edit, as `tm-search-field`
   does (spec 0023 §6.2).
@@ -672,8 +717,10 @@ captures a key when all of these hold:
    checkboxes and presses buttons).
 3. **No command modifier:** no Ctrl, Meta or Alt. Shift is allowed, and AltGr
    (`getModifierState('AltGraph')`) counts as typing.
-4. **Not editing:** the target is not an `input`, `textarea`, `select` or `[contenteditable]`, and
-   no grid editor is open. A readonly grid, a tile, a button or the body qualifies.
+4. **Not editing:** the target is not an `input` that takes typed text, a `textarea`, a `select` or
+   `[contenteditable]`, and no grid editor is open. An input of type `checkbox`, `radio`, `button`,
+   `submit`, `reset`, `image`, `file`, `range`, `color` or `hidden` takes none. So such an input, a
+   readonly grid, a tile, a button or the body qualifies.
 5. **The page is on top:** in page and list mode, `TmPageContexts.overlays()` is empty and no
    menu, popover or launcher pane is attached; in picker mode, no menu or popover is attached
    inside the picker.
@@ -721,7 +768,9 @@ The page works by keyboard alone. The table lists the keys by where focus is.
 | Focus | Keys | Effect |
 |---|---|---|
 | the page, not editing | a printable character | type-to-search (§6.2) |
+| the page itself (the body, `main` or the title) | the arrows, PageUp, PageDown, Enter | drive the results as from the search field; stand down while a dialog, menu or listbox is open |
 | search field | ArrowDown, ArrowUp, PageDown, PageUp | move the highlight; in tiles, by lattice line; ArrowDown with no highlight: the first row |
+| search field, empty, in tiles | ArrowRight, ArrowLeft | step through the tiles in reading order |
 | search field | Enter, Mod+Enter | open the highlighted row (§6.3) |
 | search field | Escape | clear the text (§6.1) |
 | grid | spec 0004 §8.2's keys | move the active cell |
@@ -754,7 +803,7 @@ The host binds the grid once, for every entity:
          selectable [(selectedIds)]="selection" rowActivation="row" (rowActivate)="open($event)"
          [rowHeaders]="false" [(activeRowId)]="highlight" [(orderBy)]="sort" [extraMenuItems]="rowMenu()">
   @for (col of plan().columns; track col.key) {
-    <tm-grid-column [key]="col.key" [header]="header(col)" [sortable]="col.orderBy('asc') !== null" …>
+    <tm-grid-column [key]="col.key" [header]="header(col)" [sortable]="sortable(col)" [minWidth]="col.width" [flex]="col.width ?? 160" …>
       <!-- filterable columns: spec 0010 §C.4's tmGridHeaderEnd filter button (§9.1) -->
       <ng-template tmGridDisplay let-row="row">…a link (§7.2) or a display hatch (§2.2)…</ng-template>
     </tm-grid-column>
@@ -776,8 +825,8 @@ The host binds the grid once, for every entity:
 - **Columns** is the row-end header's icon-only button, named "Choose columns" and described by
   `tmUi.grid.headerActionHint`; it anchors §11's editor. It stays in view while the grid scrolls
   sideways and through every §5.3 state.
-- **Data columns** take type, alignment, width and format from `tmGridColumnFor(column)` (spec 0029
-  §12.1), except a declared `width` (§2.1).
+- **Data columns** take type, alignment and format from `tmGridColumnFor(column)` (spec 0029 §12.1),
+  and their proportional width from §2.1.
 - **Headers.** `header(col)` is the slash label (spec 0029 §11.4), or a user's expression (§11.3),
   followed by `TmFormats.zoneSuffix(col)` (spec 0029 §12.1). For example, while the display zone's
   offset differs from the device's, an instant column reads "Created at (GMT+3)". Its cells stay
@@ -821,7 +870,9 @@ The rows are ordered by at most one column, chosen from its header.
 
 - **One column** (spec 0010 §C.3). A click on a sortable header cycles ascending, descending, none;
   another header replaces the order. The URL's `order` and the grid's `orderBy` are one value.
-- **Sortable** columns are those the plan can order (`orderBy(direction) !== null`).
+- **Sortable** columns are those the plan can order (`orderBy(direction) !== null`), except a column
+  declared `queryable: false` (§2.1) and an expression column, whose order could not travel in the
+  URL (§4.3).
 - **None** is the default order (§2.1), shown with no indicator, so the third click visibly clears.
 - **A hidden column may order the rows** when the URL says so (`order=CreatedAt:desc`). The Filters
   popup lists that order as a removable chip (§10.1).
@@ -832,14 +883,18 @@ The rows are ordered by at most one column, chosen from its header.
 Tiles are spec 0023 §8.5's `tm-tiles`, fed the same rows, selection and highlight as the grid, with
 a layout mapped from the declaration's `tile` (§2.3).
 
-- **Bindings.** `[data]`, `[rowId]`, `[layout]`, `selectable` with `[(selectedIds)]`,
-  `[(activeRowId)]` as the highlight, and `(rowActivate)` into the grid's handler (one payload
-  type, spec 0010 §C.1). The title's `href` is the row's target.
-- **Geometry** is spec 0023's. `[tmTilesLoading]` and `[tmTilesEmpty]` render §5.3's states.
-- **On return** and on an anchor restore (§5.2), `scrollTo` applies the remembered offset, else the
-  tiles scroll to the highlight.
+- **Bindings.** `[data]`, `[rowId]`, `[layout]`, `[(selectedIds)]`, `[(activeRowId)]` as the
+  highlight, and `(rowActivate)` into the grid's handler (one payload type, spec 0010 §C.1). The
+  title's `href` is the row's target.
+- **Checkboxes** show on a picker's tiles (`selectable`) and never on the search page's. A selection
+  made in the grid stays, with its bar (§12.2), while tiles show.
+- **Geometry** is spec 0023's. `[tmTilesLoading]` and `[tmTilesEmpty]` render §5.3's states. The
+  tiles keep room for a scrollbar, since their width sets how many fit on a line.
+- **On return** and on an anchor restore (§5.2), `scrollTo` applies the remembered offset, then the
+  highlighted tile scrolls into view when it is outside the view.
 - **Tree of tiles:** `parentId`, `hasChildren`, `expandedIds` and the batched `loadChildren`, as
-  the tree grid (§16). Context rows take `tm-tiles__item--context`.
+  the tree grid (§16). Context rows take `tm-tiles__item--context`. A line stands above the tiles, as
+  a grid's top edge does, and they run to the page's end, with no room kept for a scrollbar.
 - **Ordering and column filters** have no headers here. Both are in the Filters popup (§10.1), so a
   phone's default view loses nothing.
 
@@ -851,7 +906,8 @@ for that column. An applied filter is one `f.{key}` URL entry and one leaf.
 ### 9.1 The header affordance
 
 - **Which columns.** Those whose plan has a filter kind (`TmColumnPlan.filter`, spec 0029 §13.2),
-  except `IsActive` on an activatable entity: the Active only switch owns it (§10.1). A URL
+  except a column declared `queryable: false` (§2.1) and `IsActive` on an activatable entity: the
+  Active only switch owns it (§10.1). A URL
   `f.IsActive` there is dropped as a rejected value (§4.1).
 - **The button.** Each such column declares a `button[tmGridHeaderAction]` (`funnel` icon) in
   `tmGridHeaderEnd`, exactly as spec 0010 §C.4's example. The slot is reserved, so applying a
@@ -884,23 +940,26 @@ filters and every applied column filter. Its edits are staged and apply together
   end-aligned, headed "Filters". The button's `aria-expanded` follows it.
 - **Sections, in order:**
   1. **Tabs,** below `sm` only: a `tm-radio-group` of the declared tabs (§3.2).
-  2. **Filter expression.** `<tm-expression-editor clause="filter" [root]="entity" [rows]="3">`
-     (spec 0029 §10), labelled "Filter expression", with no placeholder. Mod+Enter applies,
-     matched through `kbd` (spec 0029 §10.5). Absent in list mode (§17).
+  2. **Custom filters.** A switch or a radio group per declaration (§2.4), in declaration order. A
+     radio group's first option is "Any" (`tm.search.any`), which applies nothing.
   3. **Active only.** A `tm-switch` on activatable entities, on by default; off is `inactive=1`.
-  4. **Custom filters.** A switch or a radio group per declaration (§2.4), in declaration order.
-  5. **Applied.** A `tm-chip-set` with one removable chip per column filter.
+  4. **Applied.** A `tm-chip-set` with one removable chip per column filter.
      - **Chip text** comes from `tmDescribeFilter` (spec 0029 §13.1): "Name contains jed", "Type:
-       Service, Sale". The chip is `<tm-chip [label]="d.text">` with `<tm-filter-description
+       Service or Sale". The chip is `<tm-chip [label]="d.text">` with `<tm-filter-description
        [description]="d" />` projected, so each argument renders in a `<bdi>` (spec 0023 §4.3);
        its names use the plain `text`.
-     - **A hidden order.** An order on a hidden column adds a chip, `tm.search.orderedBy`
+     - **A hidden order.** An order on a hidden column adds a chip, `tm.searchFilters.orderedBy`
        "Ordered by {label}, {direction, select, asc {ascending} other {descending}}". The host
        builds its `TmFilterDescription` as spec 0029 §13.2's describer does, `{label}` its argument.
      - **Editing.** A chip's label (its `activate`, spec 0023 §4.3) opens that column's
        `tm-column-filter` in place, with Back.
      - **Adding.** "Add column filter", a `tm-menu` of the filterable shown columns, does the same
        for a new one. This is how tiles view filters by column.
+  5. **Advanced,** a folded section holding the filter expression: `<tm-expression-editor
+     clause="filter" [root]="entity" [rows]="3">` (spec 0029 §10), labelled "Filter expression",
+     with no placeholder. It opens by itself when the query holds an expression, or when Edit filter
+     asks (§10.2). Mod+Enter applies, matched through `keys` (spec 0029 §10.5). Absent in list mode
+     (§17).
 - **Footer.** "Clear all" (ghost) and "Apply" (primary). Clear all stages an empty filter
   expression, no column or custom filter, Active only on and, below `sm`, the first tab.
 
@@ -914,9 +973,9 @@ filters and every applied column filter. Its edits are staged and apply together
   server decides.
 - **Edit filter** (§5.3) opens the popup with the editor focused, where F8 selects the problem's
   span (spec 0029 §10.5).
-- **The count.** The button's `tm-counter` counts the expression, each column filter, each custom
-  filter, the inclusion of inactive rows and, below `sm`, a tab other than the first. The button's
-  name is "Filters" or "Filters, 3 active".
+- **The count.** A badge over the button's corner counts the expression, each column filter, each
+  custom filter, the inclusion of inactive rows and, below `sm`, a tab other than the first. It is
+  absent at zero. The button's name is "Filters" or "Filters, 3 active".
 - **Invalid expression.** While the expression is invalid, the button takes the error tone, and its
   name adds ", the filter expression is not valid".
 
@@ -985,7 +1044,8 @@ type TmColumnPreference = string | { readonly expression: string };   // a colum
 - **Equal to the default deletes the key.** A shown list equal to the code default deletes the key
   (spec 0025 §9.1), so later code-default changes reach the user.
 - **"Reset to default"** applies the code default, which deletes the key, and removes `cols` from
-  the URL.
+  the URL. It also clears the widths the user dragged, through the grid's `resetColumnWidths()`
+  (spec 0004 §12), as a double-click on any divider does.
 - **Stale keys** in a preference (a changed entity, a revoked permission) are dropped by the plan
   (`source: 'preference'`). The preference is rewritten on the next change only.
 
@@ -1000,7 +1060,7 @@ Checked rows form one selection that survives searching and paging. The selectio
 - **Survives queries.** Text, filter, tab, order, page and view changes never clear it.
 - **Cap.** Beyond `limits.maxIds` the actions disable ("Select at most {max, number} items",
   `max` being `limits.maxIds`).
-- **Lifetime.** Clear selection, a successful write action and a tenant change clear it. Page state
+- **Lifetime.** Cancel, a successful write action and a tenant change clear it. Page state
   keeps it (§15).
 
 ### 12.2 The selection bar
@@ -1009,7 +1069,10 @@ The selection bar takes the leading group's place (§3.1). Its Actions menu list
 that applies to the selected rows.
 
 - **Contents** while the selection is not empty: "{n} items selected" (an ICU plural; "{n}
-  selected" below `sm`), the Actions menu button and Clear selection (an X).
+  selected" below `sm`), the Actions menu button and Cancel, which clears the selection. Cancel has
+  an icon, drops its label below `xl`, and is named "Cancel selection".
+- **Below `sm`** the bar spans row 2 in this full form, in place of both groups. The pager returns
+  when the selection clears, so a selection made there lives on one page.
 - **The Actions menu** (`button[tmMenuTriggerFor]`, spec 0010 §C.10) holds these groups in order.
   An item is present when its operation exists. Without the permission, or on a tenant whose state
   refuses the write, it shows disabled, with `TmPermissions.disabledReason` as its reason (spec
@@ -1070,15 +1133,16 @@ operations; refresh re-reads in place.
 
 ### 13.2 Export
 
-The Export menu offers three files. The grid export writes the columns the user sees, with their
-headers as shown.
+The Export menu offers two files. The grid export writes the columns the user sees, with their
+headers as shown. An entity that takes no import has one file, so it shows a plain "Export" button.
 
 | Item | Route | Enabled while `TmPermissions.allows` grants (else disabled with its reason, §12.2) |
 |---|---|---|
 | Export grid | `export` | `export` |
 | Export for import | `export-for-import` | `import` |
-| Import template | `export-for-import` with `ids: []` (spec 0019 §2.1) | `import` |
 
+- **The import template** is in the import dialog (§13.3): `export-for-import` with `ids: []` (spec
+  0019 §2.1).
 - **Selection.** The Actions menu's two export items (§12.2) send the selection.
 - **Columns.** The grid export sends the displayed column model, never the select: one
   `ExportColumn` per shown column (spec 0019 §2.1).
@@ -1090,7 +1154,7 @@ headers as shown.
 - **Child surfaces.** The drill-through list over a child segment offers Export grid when its owner
   stack exports (spec 0033 §10): the summary lists `export` (spec 0029 §2.2), and the route is the
   child's `export` or `export/start`. Export for import and the template stay off, since a child
-  surface has no `import`. A menu left with one item renders as a plain "Export" button.
+  surface has no `import`.
 
 **Example —** Centers in Arabic, `?q=jed&f.CenterType=in:Service,Sale&cols=Code,Name,Parent,Parent.Code`:
 
@@ -1114,8 +1178,10 @@ The server writes four columns: `Name` in the request language's slot, falling b
 - **Progress and Cancel.** A sticky "Exporting…" toast with progress and Cancel shows meanwhile
   (spec 0028 §8.1). Cancel and leaving the page abort the export.
 - **The 413 fallback.** The count comes from the last read and may be out of date, and a browse
-  tree or a failed read has none. So on `413 Excel.Export.RowLimitExceeded`, the host retries the
-  same body once on the `/start` route.
+  tree or a failed read has none. So a `413 Excel.Export.RowLimitExceeded` whose `arguments.remedy`
+  names this operation's `/start` route makes the host send the same body once to that route. Any
+  other 413, such as a child sheet's, is shown as a failure, since the background run has the same
+  cap.
 - **A background start.** The 202 answer toasts "Started in the background." with Track, which
   opens the job's details page. The file arrives with `core.export.ready` (spec 0019 §12).
 - **Export for import** sends `ExportForImportRequest` with the same source, every editable column
@@ -1136,16 +1202,28 @@ steps over spec 0019 §2.1.
    - each unmapped column with a `tm-select` of its `Suggestions` plus "Ignore"; "Ignore every
      unmapped column" sets `ignoreUnmappedColumns`;
    - the mode, a `tm-radio-group`: Add new rows, Update existing rows, Add and update. The update
-     modes pick the row key from `RowKeyCandidates` (default `DefaultRowKey`);
+     modes pick the row key from `RowKeyCandidates` (default `DefaultRowKey`). The last mode and key
+     used are remembered per entity, as `search.<entity>.import` (spec 0025 Appendix A);
    - the warnings.
 
    A changed mapping re-inspects.
 3. **Import.**
    - **In the foreground** (no `RequiresBackground`): "Import" calls `import`. It is a write, never
      aborted, and the dialog cannot be dismissed while it runs.
-   - **In the background** (`RequiresBackground`): the step says "This file is large, so it imports
-     in the background.", offers "All or nothing" (`atomic`) when `AtomicAllowed`, and calls
-     `import/start`.
+   - **In the background** (`RequiresBackground`, and Save not sensitive): the step says "This file
+     is large, so it imports in the background.", offers "All or nothing" (`atomic`) when
+     `AtomicAllowed`, and calls `import/start`.
+   - **Larger than the check found.** When `import` answers `Excel.Import.TooLargeForSynchronous`
+     and the plan has `AtomicAllowed`, the dialog sends the same mapping, options and confirmations
+     once to `import/start` with `atomic: true`, toasts with Track and closes. Without
+     `AtomicAllowed` it returns to the Check step, which says that a background import of this size
+     is saved in parts.
+   - **A sensitive Save never goes to the background,** since the import needs the user's sign-in.
+     When `TmPermissions.sensitive(entity, 'Save')` holds, the dialog never calls `import/start`. A
+     file above the synchronous limits, whether the check or the import finds it, is refused with the
+     explanation that it must be split and imported here in smaller files.
+
+   No message names a route.
 4. **Result.** An outcome or a 422 (`ImportException`) shows in `tm-import-result-view`.
    - A success marks the page stale and re-reads.
    - A 422 offers "Back" to step 2 and "Choose another file". When its errors are `confirmable`
@@ -1167,7 +1245,7 @@ steps over spec 0019 §2.1.
   whose row may be gone.
 
 ```ts
-// @tellma/core/search
+// @tellma/core/import-result
 declare class TmImportResultView {                    // tm-import-result-view
   readonly result: InputSignal<TmJsonObject | null>;  // an ImportOutcome, or ImportException's 422 body (spec 0016 §7.1)
   readonly running: InputSignal<boolean>;             // an indeterminate bar while the import runs
@@ -1187,6 +1265,10 @@ the one change that pushes history (§4.4); a click while a page loads supersede
 
 - **Control.** A `tm-pager mode="range"` (spec 0023 §8.1) with previous and next. Its status reads
   "1–50 / 55", in a `dir="ltr"` isolate, in the locale's digits (spec 0024 §7.7).
+- **First read.** The trailing group is not drawn until the first read answers, when it arrives as a
+  new box and moves nothing. A failed first read shows it at once, so Refresh is the retry.
+- **Past the end.** A page past the end of the rows loads the last page that has rows and replaces
+  the URL with it.
 - **Page sizes** are 20, 50, 100 and 200, within `limits.maxTake`. The default is 50.
 - **Count.** A capped count shows "1–50 / 10,000+" (`totalIsLowerBound`). Next stays enabled until
   a short page arrives or `page × size` reaches `limits.maxSkipWindow`: the pager's `maxPage` is
@@ -1236,11 +1318,15 @@ interface TmSearchSnapshot {
 The selection and the expansion restore whenever this page has a snapshot, whatever the query's
 source. The rest depends on whether the snapshot answers the resolved query.
 
-1. §4.2 resolves the query. When the snapshot's `canonical` equals it, its rows render at once with
-   no request. The grid restores scroll and the active cell from its store (same `contentKey`), and
-   tiles scroll to `scroll`. With `result: null`, the host reads the restored query as a first load.
+1. §4.2 resolves the query. When the snapshot's `canonical` equals it, and its request's `select` is
+   the one the resolved query would send (an expression column is in the select and not in the URL),
+   its rows render at once with no request. The grid restores scroll and the active cell from its
+   store (same `contentKey`), and tiles take `scroll`. In both, the highlighted row, the one the user
+   opened, then scrolls into view when it is outside the view: seeing that row wins over the exact
+   offset. With `result: null`, the host reads the restored query as a first load.
 2. When `TmPageState.isStale(key)` holds (spec 0025 §10), the held rows still render at once, and a
-   read refreshes them. Scroll and highlight keep their rows.
+   read refreshes them. Scroll and highlight keep their rows. An entity declared `volatile` (spec
+   0029 §3) is held stale from the start, so every return reads it again.
 3. When the canonical query differs, nothing else restores. An evicted entry is a first load.
 
 ### 15.3 What spec 0031 reads
@@ -1260,6 +1346,7 @@ matches inside their ancestors.
 
 - **Toggle.** A `tm-segmented` with Tree (`list-tree`) and List (`list`), on tree entities. List
   writes `list=1` and `list: true` into `search.<entity>.view`, keeping its view halves (§3.4).
+- **Below `sm`** the toggle is two items of the More menu (§3.1).
 - **List** is the flat, paged page of §5–§14.
 - **Grid or tiles** stays independent: a tree grid, or a tree of tiles (the default below `md`).
 
@@ -1273,7 +1360,7 @@ expanded.
 ```json
 POST /17/api/web/centers/get-by-parent-ids
 { "parentIds": [12, 40, 41], "includeRoots": true, "orderBy": "Code", "includeInactive": false,
-  "select": "Id,Code,Name,Name2,ParentId,SubtreeCount,ActiveSubtreeCount,IsActive" }
+  "select": "Id,Code,Name1,Name2,ParentId,SubtreeCount,ActiveSubtreeCount,IsActive" }
 ```
 
 - **`parentIds`** are the remembered expansion: `TmTreeExpansion.expanded(page)()`, read once at
@@ -1281,8 +1368,17 @@ POST /17/api/web/centers/get-by-parent-ids
   only.
 - **Pruning.** The answer holds the roots and the children of every listed parent. The host keeps a
   row only when it is a root or its parent is kept, so the grid never sees an orphan.
+- **Active only.** While inactive rows are excluded, the read also returns the inactive rows that
+  hold an active row in their subtree (`ActiveSubtreeCount > 0`, spec 0015 §12.1), so no active row
+  loses its place. They are context rows (§16.4): muted, their display-name cell adding a hidden
+  "(inactive)", with the legend "Grey rows are inactive, shown for the active rows under them." A
+  browse tree never silently drops an active row.
+- **Filtered readers** see only the roots they may read. An ancestor they may not read is neither
+  fetched nor named. When they may read no root, §5.3's no visible roots state points to List,
+  which shows every record they may read.
 - **`hasChildren`** is `SubtreeCount > 1`; a leaf counts 1 (spec 0015 §12.1). On an activatable
-  tree, while inactive rows are excluded, it is `ActiveSubtreeCount > 1`.
+  tree, while inactive rows are excluded, it is `ActiveSubtreeCount` above the row's own share: 1
+  for an active row, 0 for an inactive one.
 - **Empty parents.** A listed parent that gets no children back counts as loaded.
 - **Unpaged, with a fallback.** A `413 limit-exceeded` (more than `MaxTake` rows, spec 0015 §5.4)
   shows this visit as List. A one-line notice above the region reads "This tree is too large to
@@ -1338,14 +1434,18 @@ drill-through list, `/{t}/list/{segment}` (`list` mode). The table lists what di
 | initial text | `TmEntityPickerPageData.query`, selected in the focused field | `q` |
 | columns | the code default; no column editor (no row-end column) | the payload's `cols`, else the code default; the editor rewrites the payload's path keys, never the preference, and offers no "Add expression" |
 | filters | all, plus fixed leaves: not shown, not removable, not counted | all but the filter expression and Active only; the request always sets `includeInactive: true`, since a report counts inactive rows (spec 0033 §8.3 step 4) |
-| rows 1 and 2 | the title; the pager, page size and view toggle only | the crumb and chips (spec 0034 §8.3, §8.4); no Create or Import; "Open in {plural}" for an entity with a search page |
+| rows 1 and 2 | the title; New while the picker offers Create, the pager, page size and view toggle | the crumb and chips (spec 0034 §8.3, §8.4); no Create, Import, Export for import or import template, in the toolbar and in the selection's Actions menu; Export grid where the user may export; "Open in {plural}" for an entity with a search page, where the bulk editing workflows are |
 | links and activation | no links; activation closes with `{ id, label, item }`, the label being the display name and `item` the row as a wire object (`tmRowsToObjects`, spec 0029 §6.2) | as page mode; a child entity's row opens its owner on that row (spec 0034 §8.3) |
 | multiple choice (`multiple`) | checkboxes over a selection seeded with the field's `ids`, which show checked and enabled; activation toggles a row and the page stays open; "Done ({n})" closes with a `TmEntityMultiPick` `{ ids, picks }` that replaces the field's value (spec 0010 §E.2), and stays disabled above `maxItems` (spec 0010 §E.3) | — |
 | page context | an overlay `search` context (spec 0026 §9.2) | the routed `search` context |
 | type-to-search | on, listening on the modal's pane (§6.2) | on |
 
 - **The picker** is a `TmModal` `lg`, full screen below `sm`. Its entity and filter ride the page's
-  `context` (spec 0010 §E.3).
+  `context` (spec 0010 §E.3). The modal's body has no padding: the page keeps its header's insets,
+  and its grid and tiles run to the modal's edges as on the page.
+- **New in the picker** opens the picker's own Create page over the search page, its record named by
+  the search text (the context's `create`, spec 0029 §14.4). A single picker closes with the saved
+  record. A `multiple` picker adds it to the selection, reads again, and stays open for Done.
 - **The list** is never a recent (spec 0025 §13). A pin keeps its `#d=` payload (spec 0027 §8.2).
 - **An invalid payload.** A `d` that does not decode to `{ filter, cols }`, or a `400
   query-invalid` on its fixed leaf, shows spec 0034 §8.3's state, "This link's filter is not
@@ -1355,16 +1455,18 @@ drill-through list, `/{t}/list/{segment}` (`list` mode). The table lists what di
 
 Six suites pin the design, and all of them run on every PR.
 
-- **Unit** (vitest): §4.2's vectors, `supersedes` and a `#d=`-only URL included; two list-mode URLs
-  differing only by `d` keyed apart; the canonical URL (`cols` with expression columns, `view` by
-  width, drops, an explicit `order` on the default's column kept); history per change (§4.4); leaf
-  order and diagnostic mapping; the type-to-search predicate over key, modifier and target vectors,
-  per mode with a stacked overlay; stale results, the bar's `active` rule and the pending open;
-  §5.4's re-read rule (a scalar-display navigation order sends nothing, a text order on `en` + `ar`
-  one read, a single-language tenant none, a dropped filter or a re-granted column one); the view
-  halves (a toggle to the class default deletes its half, a desktop peek leaves the narrow half);
-  headers with and without the zone suffix, and export headers without it; tree pruning, and
-  collapse through `replace`; page-size arithmetic.
+- **Unit** (vitest): §4.2's vectors, `supersedes`, a `#d=`-only URL and values at their code default
+  included; two list-mode URLs differing only by `d` keyed apart; the canonical URL (`cols` with
+  expression columns, `view` by width, drops, an explicit `order` on the default's column kept);
+  history per change (§4.4); leaf order and diagnostic mapping; the type-to-search predicate over
+  key, modifier and target vectors, per mode with a stacked overlay; stale results, the bar's
+  `active` rule and the pending open; §5.4's re-read rule (a scalar-display navigation order sends
+  nothing, a text order on `en` + `ar` one read, a result marked localized one read, a
+  single-language tenant none, a dropped filter or a re-granted column one); the view halves (a
+  toggle to the class default deletes its half, a desktop peek leaves the narrow half); headers with
+  and without the zone suffix, and export headers without it; tree pruning, inactive context rows
+  with `hasChildren` over them, and collapse through `replace`; page-size arithmetic; a sort or
+  filter dropped on a `queryable: false` column.
 - **Harness** (`TmSearchPageHarness`, a fake `TmApi`, a fake clock):
   - five keys 30 ms apart → two reads: the first key's read starts at once and is aborted, and the
     burst's read settles;
@@ -1375,10 +1477,15 @@ Six suites pin the design, and all of them run on every PR.
   - an accidental key, then undo, sends no request and restores page, scroll and highlight;
   - offline on a changed query empties the region, an offline Refresh keeps the rows, and
     reconnecting re-reads;
-  - selection across pages; bulk success (announced, no toast), 404 and 422;
-  - export bodies (columns, filters, ids); a capped count straight to `/start`, and the 413
-    fallback on a known count; import steps with a plan, a 422, a confirmable 422 sent again with
-    its keys, a 202 and a stopped outcome;
+  - selection across pages; bulk success (announced, no toast), 404 and 422; a declared page action
+    warned and run again with its confirmed keys;
+  - one announcement per settled result, the states themselves silent; the no visible roots state
+    for a filtered reader only;
+  - export bodies (columns, filters, ids); a capped count straight to `/start`, the 413 fallback on
+    a known count, and a 413 without the remedy shown as a failure; import steps with a plan, a 422,
+    a confirmable 422 sent again with its keys, a 202 and a stopped outcome; a too-large import sent
+    once to `import/start` with `atomic: true`, returned to the check when it may not be atomic, and
+    refused when Save is sensitive;
   - the column editor writes the preference and the URL, a removal sends nothing, and its button
     stays over the error and empty states; a declared expression column keeps its label across an
     edit, and a list equal to the default deletes the key;
@@ -1391,7 +1498,7 @@ Six suites pin the design, and all of them run on every PR.
     focus in the grid, and in `multiple` closes with the whole set after a removal and an addition,
     an off-page chosen id kept.
 - **e2e on Acme** (Playwright; Chromium, `@cross-engine` on Firefox and WebKit):
-  - warm launch with requests held; the geometry spec;
+  - warm launch with requests held; the geometry spec; row 2 at 390 with and without a selection;
   - type-to-search and paste from the grid and the body, replacement and undo in three engines;
   - keyboard-only open, its details chrome in Enter's frame, and return with scroll and highlight
     restored; a header filter by Alt+ArrowDown; the native menu on a cell link; tiles at 390 and
@@ -1399,7 +1506,7 @@ Six suites pin the design, and all of them run on every PR.
   - the tabs' three forms at 390, 768, 992 and 1440 with spec 0028's three-tab Assignments in `ar`;
   - the row-end Columns button at the inline end while the grid scrolls sideways, in LTR and RTL;
   - a tree expand, then a second tab opening the same tree in one call; a search tree with muted
-    ancestors;
+    ancestors; an active row under an inactive parent, still in its place;
   - an export download and the background path; a good and a bad import;
   - a restricted role: unreachable columns absent, and a URL naming one loads without `403`;
   - every flow in `ar` at 390, 768, 992 and 1440.
@@ -1426,19 +1533,23 @@ Six suites pin the design, and all of them run on every PR.
     disabled while loading; exports cancellable; writes never aborted. *Tests:* harness
     `typing-aborts.spec`; spec 0024 §12's staging abort smoke.
   - **Stable layout.** Fixed rows 1 and 2; tabs after the title in a form fixed per width; reserved
-    counter, sort and filter slots; the pager's reserved width; the selection bar swaps the leading
-    group only; the progress bar overlays; the scrollbar gutter; states inside the region. *Test:*
-    `search-geometry.spec`: every row-1 and row-2 control keeps its box across typing, loading,
-    selecting, filtering and an empty result, with scrollbars shown.
+    sort and filter slots, and a filter count that takes no room; the selection bar swaps the leading
+    group only, from `sm` up; the progress bar overlays; the grid's end track absorbs the scrollbar;
+    states inside the region. The pager is as wide as the digits of the current total need (spec 0023
+    §8.1), so paging within one total moves nothing. When a query's total has more or fewer digits
+    the pager resizes, and Refresh beside it may shift slightly; that is intended. *Test:*
+    `search-geometry.spec`: every other row-1 and row-2 control keeps its box across typing, loading,
+    selecting, filtering and an empty result, with scrollbars shown. The trailing group's first
+    arrival (§14) is not a shift.
   - **RTL.** Logical properties; mirrored pager chevrons and twisties; unmirrored sort arrows,
     numbers (physically right) and paging status (a `dir="ltr"` isolate); display names in
     `tm-display-name` and chip arguments in `<bdi>`, with no bidi control characters (spec 0024
-    §7.9); the row-end column at the inline end; drawers at the inline end; the field `dir="auto"`;
-    Up and Down never mirror. *Tests:* every e2e in `ar` at four widths; `tree-rtl.spec`;
+    §7.9); the row-end column at the inline end; drawers at the inline end; the field in the page's
+    direction; Up and Down never mirror. *Tests:* every e2e in `ar` at four widths; `tree-rtl.spec`;
     `pager-rtl.spec`.
   - **WCAG AA.** §6.4's keyboard model; the driver's ARIA; labelled filter buttons; 24 px targets,
     46 px below `sm`; §5.2's announcements; popups return focus. Cues go beyond colour: the filter
-    glyph, counter and name; the context-row text and legend; the sort arrow and `aria-sort`.
+    glyph, count and name; the context-row text and legend; the sort arrow and `aria-sort`.
     *Tests:* `keyboard-only.spec` (type, arrows, Enter, Back, a header filter, a keyboard column
     reorder, a bulk deactivate, an import); the axe battery.
 - **Page context** (kind `search`, spec 0026 §9.3):
@@ -1508,9 +1619,9 @@ Six suites pin the design, and all of them run on every PR.
 10. **The browse tree is one unpaged call; an order sorts siblings; a search tree is static** —
     paged roots cost a request per restore, and lazy children would mix filtered rows (§16).
 11. **A capped count exports in the background at once; a known count exports synchronously, with
-    the 413 retry as the fallback** — the client decides from the count it holds, so a large
-    export never waits for a refusal. Exports between the count cap and the server's synchronous
-    limit go to the background, an accepted cost (§13.2).
+    the 413 that names its remedy as the fallback** — the client decides from the count it holds, so
+    a large export never waits for a refusal. Exports between the count cap and the server's
+    synchronous limit go to the background, an accepted cost (§13.2).
 12. **The column editor applies live; expression columns stay out of URLs, and a user's is headed
     by its text** — no lost work, no crafted text in cells, labels stay keys (§4.3, §11).
 13. **Filters apply on Apply; selection survives queries and clears after a write; tree deletes
@@ -1529,8 +1640,10 @@ Six suites pin the design, and all of them run on every PR.
 17. **An anchor, not a result cache, undoes an accidental key** — the page reset is what loses the
     place, so only restoring the whole earlier query, page included, gives the rows, scroll and
     highlight back (§5.2).
-18. **The page re-reads only when its request changes** — a language switch or an access change
-    that leaves the request alone keeps the held rows (§5.4).
+18. **The page re-reads only when its request, or what its request means, changes** — a language
+    switch or an access change that leaves both alone keeps the held rows (§5.4).
+19. **A browse tree shows the inactive ancestors of its active rows** — leaving them out would hide
+    every active row beneath them with no sign that it exists (§16.2).
 
 ## Review flags
 

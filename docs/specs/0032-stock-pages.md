@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -16,8 +14,8 @@ one.
 
 - **Seven entity pages.** Each is a declaration on the search page (spec 0030) and the details
   page (spec 0031), plus a markup-only layout. A few page-specific components fill the gaps: the
-  permissions editor, the membership grid, the user's Sign-in and Access tabs, the invite,
-  credentials and preferences dialogs, and the email body viewer.
+  permissions editor, the membership grid, the user's Signature, Sign-in and Access tabs, the
+  invite, credentials and preferences dialogs, and the email body viewer.
 - **One access page.** `/{t}/access` answers "who holds this permission" and "what can this user
   do" (§4.9).
 - **Two source pages.** Settings and My settings' Profile section are details pages over a source
@@ -40,8 +38,8 @@ Other specs that carry parts of this design:
 - spec 0029 §3, §7, §12.1 — `actions[].visible`, the column `filter`; the tenant's state in
   `TmPermissions`; `TmValueDescriptor`.
 - spec 0030 §13.3 — `TmImportResultView`.
-- spec 0031 §3.1, §4.1, §5.3, §6.1, §6.6, §10.4 — `TmDetailsSource` and `tm-details-page`; the
-  quiet refresh and `refused`; the step-up notice; the card section; the tabs' `selected` model;
+- spec 0031 §3.1, §4.1, §5.3, §6.1, §6.2, §10.4 — `TmDetailsSource` and `tm-details-page`; the
+  quiet refresh and `refused`; the step-up notice; the card section; `imageSize` and `omitValues`;
   action dialogs with `run({ keepOpen, ids, rethrow })`.
 
 ## Goals / Non-goals
@@ -50,7 +48,7 @@ Other specs that carry parts of this design:
 
 - Every stock page works with no distribution code; extending one costs a declaration override and
   a layout that reuses the stock field groups.
-- Settings renders its tabs, labels and controls from the metadata, so a warm launch shows the
+- Settings renders its nav, labels and controls from the metadata, so a warm launch shows the
   page before any request. Two administrators editing different keys never conflict.
 - My settings renders entirely from stored documents. Profile saves through `users/me/save`, and
   each other section saves its own changes.
@@ -73,24 +71,31 @@ Other specs that carry parts of this design:
 
 ## 1. Placement and vocabulary
 
-The declarations are data in the eager primary entry point. Everything they render loads in one
-lazy chunk, `@tellma/core/admin`. The Centers page ships in the GL pack's package.
+The declarations are data in the primary entry point: a small eager part, and a lazy part that loads
+with the entity metadata. Everything they render loads from `@tellma/core/admin`, on use. The
+Centers page ships in the GL pack's package.
 
 Contract blocks are TypeScript and C# sketches: names and shapes are normative; imports,
 documentation comments, bodies and cancellation tokens are omitted.
 
 | Part | Entry point | Folder (`client/projects/`) | Loaded |
 |---|---|---|---|
-| the six declarations, `tmAccessPage`, `TmSettingsTabDeclaration`, the settings metadata types | `@tellma/core` | `core/tellma-core/src/admin/` | eager, ≤ 2 KB gzip |
-| layouts, field groups, the Settings page, the My settings hub, the access page, editors, cells, dialogs | `@tellma/core/admin` | `core/tellma-core/admin/` | lazy, one chunk, 31 KB self-weight |
-| `tmGlFeature()`, the `gl.Center` declaration | `@tellma/module-gl` | `module/tellma-module-gl/src/` | eager, < 1 KB |
+| the six declarations' eager parts, `tmAccessPage`, `TmSettingsTabDeclaration`, the settings metadata types | `@tellma/core` | `core/tellma-core/src/admin/` | eager, 0.40 KB gzip of the primary |
+| the six declarations' lazy parts (§3) | `@tellma/core` | `core/tellma-core/src/admin/` | lazy, with the entity metadata |
+| layouts, field groups, the Settings page, the My settings hub, the access page, editors, cells, dialogs | `@tellma/core/admin` | `core/tellma-core/admin/` | lazy, 32.5 KB gzip self-weight, its heavier parts in chunks of their own, the settings layout's (§7.5) 3.5 KB |
+| `tmGlFeature()`, the `gl.Center` declaration's eager part; its lazy part in a chunk of its own | `@tellma/module-gl` | `module/tellma-module-gl/src/` | eager, < 1 KB |
 | `TmGlCenterDetails`, `TmGlCenterFields` | `@tellma/module-gl/centers` | `module/tellma-module-gl/centers/` | lazy |
 
-- **What `/admin` imports.** The primary, `/entity`, `/search` (for the import result view),
-  `/details` and `/attention` (for job labels). It reaches `/attention-pages` only through
-  `import()`: the hub's Notifications section (spec 0028 §10.3) and a `@defer (on immediate)` block
-  in `TmUserPreferencesDialog` for `tm-notification-settings` (§4.8). That chunk counts toward
-  neither `/admin`'s budget nor the dialog's.
+- **What `/admin` imports.** Statically: the primary, `/entity`, `/import-result` (spec 0030 §13.3),
+  `/details` and `/attention-rows` (for job labels and following an import's job, spec 0028 §1), and
+  `/entity-editing` inside a `@defer` block only. It reaches `/attention-pages` only through
+  `import()`: for the hub's Notifications section (spec 0028 §10.3), and for
+  `tm-notification-settings` in `TmUserPreferencesDialog` (§4.8). That chunk counts toward neither
+  `/admin`'s budget nor the dialog's.
+- **Internal layouts.** The schedule, outgoing email, export and import layouts and the schedules'
+  Job cell are not exported. Each is a chunk of its own, which the declarations reach through
+  `/admin`'s internal `ɵTM_ADMIN_LAYOUTS`, as they reach the three dialogs through
+  `ɵTM_ADMIN_DIALOGS`.
 - **Lazy only.** The declarations reach `/admin` only through `import()` (spec 0024 §1).
 - **Packs split the same way.** A pack's primary holds declarations only. Its layouts ship in a
   secondary entry point, because they import `/details`.
@@ -115,7 +120,8 @@ documentation comments, bodies and cancellation tokens are omitted.
   securable makes the user confirm their identity first; that confirmation is the *step-up* (spec
   0014 §4.3).
 - *Filter root* — the entity a permission's filter is written over (spec 0014 §3.7).
-- *Category* — a settings tab: `general` (the typed row plus `general` keys) or a key category.
+- *Category* — a section of the Settings page: `general` (the typed row plus `general` keys) or a
+  key category.
 - *Group* — a titled card inside a category, declared by a key or derived from its name (§7.3).
 - *Window* — a role membership's `[StartsAt, EndsAt)`, null bounds unbounded; a membership is
   *current* while its window holds the server time (spec 0014 §3.6).
@@ -135,9 +141,9 @@ each costs in lines.
 | Users with extra columns (`MyUser : User`) | an override and a layout reusing `TmUserFields`, `TmUserTabs` | 4 + 6 |
 | Roles with extra columns (`MyRole : Role`, spec 0018 §1.2) | an override and a layout reusing `TmRoleFields`, `TmRoleTabs` | 4 + 6 |
 | Its own settings | `SettingKey<T>` fields in a C# holder (spec 0013 §5.3) and resx labels | 0 client |
-| A settings tab with its own editor | `settingsTabs: [{ category, component }]` and a component (§7.5) | 1 + ~14 |
+| A settings category with its own editor | `settingsTabs: [{ category, component }]` and a component (§7.5) | 1 + ~14 |
 | Hide a stock launcher entry; the page stays reachable (spec 0024 §2.3) | `hide: ['entry:core.Schedule']` | 1 |
-| Drop an earlier feature's settings-tab editor; the category's generic tab returns (spec 0024 §2.3) | `hide: ['settingsTab:invoicing']` | 1 |
+| Drop an earlier feature's settings editor; the category's generic body returns (spec 0024 §2.3) | `hide: ['settingsTab:invoicing']` | 1 |
 
 **Example —** a distribution whose `MyUser` adds `EmployeeNumber` overrides `details` only:
 
@@ -155,74 +161,89 @@ brings the State badge with it (§4.1).
 
 ## 3. The core feature's declarations
 
-The implicit `core` feature (spec 0024 §2.3) declares the six stock entities. Each declaration
-sets its launcher place, its search defaults, its lazy layout and its promoted actions.
+The implicit `core` feature (spec 0024 §2.3) declares the six stock entities. Each declaration is in
+two parts (spec 0029 §3). The eager part sets its launcher place and its lazy layout. The lazy part,
+which loads with the entity metadata, sets its search defaults, badges, filters and promoted
+actions.
 
 ```ts
-// @tellma/core primary — src/admin/admin.entities.ts
+// @tellma/core primary — the eager parts
 const admin = () => import('@tellma/core/admin');
+const parts = () => import('../declarations/tm-core-entity-parts');   // one module of every stock lazy part
 
-export const tmUsers = tmEntity('core.User', {
-  section: 'administration', order: 10, icon: 'users',
-  columns: ['Image', 'Name', 'Email', 'Kind', 'State', 'IsActive'], orderBy: 'Name',
+export const tmUsers = tmEntity('core.User', { section: 'administration', order: 10, icon: 'users',
+  details: () => admin().then(m => m.TmUserDetails), lazy: () => parts().then(p => p.tmUsersPart) });
+export const tmRoles = tmEntity('core.Role', { section: 'administration', order: 20, icon: 'shield',
+  details: () => admin().then(m => m.TmRoleDetails), lazy: () => parts().then(p => p.tmRolesPart) });
+export const tmSchedules = tmEntity('core.Schedule', { section: 'administration', order: 50, icon: 'calendar-clock',
+  details: () => admin().then(m => m.ɵTM_ADMIN_LAYOUTS.schedule()), lazy: () => parts().then(p => p.tmSchedulesPart) });
+export const tmOutgoingEmails = tmEntity('core.OutgoingEmail', { section: 'administration', order: 90, icon: 'mail',
+  details: () => admin().then(m => m.ɵTM_ADMIN_LAYOUTS.outgoingEmail()), lazy: () => parts().then(p => p.tmOutgoingEmailsPart) });
+export const tmExports = tmEntity('core.Export', { section: 'administration', order: 70, icon: 'file-down',
+  details: () => admin().then(m => m.ɵTM_ADMIN_LAYOUTS.export()), lazy: () => parts().then(p => p.tmExportsPart) });
+export const tmImports = tmEntity('core.Import', { section: 'administration', order: 80, icon: 'file-up',
+  details: () => admin().then(m => m.ɵTM_ADMIN_LAYOUTS.import()), lazy: () => parts().then(p => p.tmImportsPart) });
+export const tmAccessPage = tmPage('access', {                  // §4.9
+  component: () => admin().then(m => m.TmAccessPage), titleKey: 'tm.admin.access.title', kind: 'access',
+  section: 'administration', order: 25, icon: 'shield-check', securable: ['core.Role', 'Read'],
+});
+
+// the lazy parts
+export const tmUsersPart = tmEntity('core.User', {
+  columns: ['Name', 'Email', 'Kind', 'State', 'IsActive'], orderBy: 'Name',    // no picture: the tiles show it
   tile: { image: 'Image', title: 'Name', subtitle: 'Email', topEnd: 'Kind', badge: 'State' },   // the tile view (spec 0030 §2.3)
-  details: () => admin().then(m => m.TmUserDetails),
+  badges: { State: { New: 'neutral', Invited: 'info', Joined: 'success' } },
+  picker: { description: ['Email'] },                             // tells people of the same name apart
   actions: [
-    { name: 'invite', icon: 'send', button: true, dialog: () => admin().then(m => m.TmInviteDialog),
+    { name: 'invite', icon: 'send', button: true, dialog: () => admin().then(m => m.ɵTM_ADMIN_DIALOGS.invite()),
       visible: (u) => u.kind === 'Individual' && u.state !== 'Joined' && u.isActive },
-    { name: 'issue-credentials', icon: 'key-round', button: true, dialog: () => admin().then(m => m.TmCredentialsDialog),
+    { name: 'issue-credentials', icon: 'key-round', button: true, dialog: () => admin().then(m => m.ɵTM_ADMIN_DIALOGS.credentials()),
       visible: (u) => u.kind === 'Service' && u.isActive },
     { name: 'notification-preferences/save', icon: 'sliders-horizontal', button: true,            // "Preferences" (§4.8)
-      dialog: () => admin().then(m => m.TmUserPreferencesDialog), visible: (u) => u.kind === 'Individual' },
+      dialog: () => admin().then(m => m.ɵTM_ADMIN_DIALOGS.preferences()), visible: (u) => u.kind === 'Individual' },
     { name: 'preferences/set', visible: () => false }, { name: 'preferences/delete', visible: () => false }, // the dialog's
   ],
 });
-export const tmRoles = tmEntity('core.Role', {
-  section: 'administration', order: 20, icon: 'shield',
+export const tmRolesPart = tmEntity('core.Role', {
   columns: ['Name', 'Code', 'IsPublic', 'IsActive'], orderBy: 'Name',
-  details: () => admin().then(m => m.TmRoleDetails),
+  embeds: ['core.User'],                                          // the members list (§5.4)
 });
-export const tmSchedules = tmEntity('core.Schedule', {
-  section: 'administration', order: 50, icon: 'calendar-clock',
-  columns: ['Name', { path: 'HandlerKey', display: () => admin().then(m => m.TmJobHandlerCell) },
+export const tmSchedulesPart = tmEntity('core.Schedule', {
+  columns: ['Name', { path: 'HandlerKey', display: () => admin().then(m => m.ɵTM_ADMIN_LAYOUTS.jobHandlerCell()) },
             'CronExpression', 'RunAsUser', 'PausedReason', 'IsActive'], orderBy: 'Name',
-  details: () => admin().then(m => m.TmScheduleDetails), validate: tmJsonTextSchema('argumentsJson'),  // §9
+  validate: tmJsonTextSchema('argumentsJson'),                    // §9
   actions: [                                                     // s.id > 999: not a built-in schedule (§9)
     { name: 'run-now', icon: 'play', button: true },
     { name: 'take-over', icon: 'user-check', visible: (s, c) => s.id > 999 && s.runAsUserId !== c.userId },
     { name: 'deactivate', visible: (s) => s.id > 999 },             // the built-in action (spec 0015 §2.2)
   ],
 });
-export const tmOutgoingEmails = tmEntity('core.OutgoingEmail', {
-  section: 'administration', order: 90, icon: 'mail',
-  columns: ['CreatedAt', 'To', 'Subject', 'State', 'DeliveryStatus', 'AttemptCount'], orderBy: 'CreatedAt:desc',
+export const tmOutgoingEmailsPart = tmEntity('core.OutgoingEmail', {
+  columns: ['CreatedAt', 'To', 'Subject', 'State', 'DeliveryStatus', 'AttemptCount'],
   filters: [{ key: 'attention', labelKey: 'tm.admin.emails.attention',            // emails that need attention (§10.1)
     queryex: "State in ('Failed', 'Rejected') or DeliveryStatus in ('Dropped', 'Failed', 'Bounced', 'SpamReported')" }],
-  details: () => admin().then(m => m.TmOutgoingEmailDetails),
   actions: [
     { name: 'retry', icon: 'rotate-cw', button: true,
       visible: (e) => e.state === 'Pending' || e.state === 'Sending' || e.state === 'Failed' }, // a live job: Email.NotRetryable (spec 0022 §7.1)
     { name: 'cancel', visible: (e) => e.state === 'Pending' },
   ],
+  volatile: true,
 });
 const resource = { path: 'Resource', display: () => admin().then(m => m.TmEntityNameCell) };  // shared by Exports and Imports (§11)
-export const tmExports = tmEntity('core.Export', {
-  section: 'administration', order: 70, icon: 'file-down',
-  columns: ['CreatedAt', resource, 'Kind', { path: 'File', display: () => admin().then(m => m.TmDownloadCell) },
-            'RowCount', 'ExpiresAt', 'CreatedBy'], orderBy: 'CreatedAt:desc',
-  details: () => admin().then(m => m.TmExportDetails),
+export const tmExportsPart = tmEntity('core.Export', {
+  columns: ['CreatedAt', resource, 'Kind', 'File', 'RowCount', 'ExpiresAt', 'CreatedBy'],
+  emptyKey: 'Core_Export_Empty', volatile: true,
 });
-export const tmImports = tmEntity('core.Import', {
-  section: 'administration', order: 80, icon: 'file-up',
-  columns: ['CreatedAt', resource, 'Mode', 'Job.Status', 'RowCount', 'ErrorCount', 'CreatedBy'], orderBy: 'CreatedAt:desc',
-  details: () => admin().then(m => m.TmImportDetails),
-});
-export const tmAccessPage = tmPage('access', {                  // §4.9
-  component: () => admin().then(m => m.TmAccessPage), titleKey: 'tm.admin.access.title', kind: 'access',
-  section: 'administration', order: 25, icon: 'shield-check', securable: ['core.Role', 'Read'],
+export const tmImportsPart = tmEntity('core.Import', {
+  columns: ['CreatedAt', resource, 'Mode', 'Job.Status', 'RowCount', 'ErrorCount', 'CreatedBy'],
+  emptyKey: 'Core_Import_Empty', volatile: true,
 });
 ```
 
+- **Order.** Outgoing emails, Exports and Imports declare no `orderBy`: their stacks' own default
+  order is newest first.
+- **`volatile`** (spec 0029 §3) marks the three entities whose rows a job moves on, so a return to a
+  list or a record reads it again.
 - **`visible`** (spec 0029 §3) hides a promoted button or menu item for one record, built-in
   actions included. It never replaces the server's check. Search-page bulk actions ignore it, and
   the server refuses row by row instead (spec 0030 §12.2).
@@ -244,8 +265,8 @@ export const tmAccessPage = tmPage('access', {                  // §4.9
 ## 4. Users
 
 The user page is two cards: one holding the user's fields and, below them, tabs for role
-memberships, sign-in and effective access; then the collapsed audit card. Invite, Issue
-credentials and Preferences are entity actions with their own dialogs.
+memberships, the signature, sign-in and effective access; then the collapsed audit card. Invite,
+Issue credentials and Preferences are entity actions with their own dialogs.
 
 ### 4.1 The layout and field groups
 
@@ -258,10 +279,13 @@ its own. A distribution's own layout reuses them (§2).
   <tm-details-card><tm-user-fields /><tm-user-tabs tmDetailsCardSection /></tm-details-card> <tm-details-audit />` })
 export class TmUserDetails {}
 
-@Component({ selector: 'tm-user-tabs', imports: [TmDetailsKit, TmUserMemberships, TmUserSignIn, TmUserAccess], template: `
+@Component({ selector: 'tm-user-tabs', imports: [TmDetailsKit, TmUserMemberships, TmSignatureField, TmUserSignIn, TmUserAccess], template: `
   <tm-details-tabs>
     <tm-details-tab id="roles" collection="RoleMemberships">
       <ng-template tmDetailsTabContent><tm-user-memberships /></ng-template></tm-details-tab>
+    @if (d.model()?.kind === 'Individual') {
+      <tm-details-tab id="signature" labelKey="tm.admin.users.signature">
+        <ng-template tmDetailsTabContent><tm-signature-field path="Signature" /></ng-template></tm-details-tab> }
     <tm-details-tab id="sign-in" labelKey="tm.admin.users.signIn">
       <ng-template tmDetailsTabContent><tm-user-sign-in /></ng-template></tm-details-tab>
     @if (canSeeAccess()) {
@@ -273,13 +297,13 @@ export class TmUserTabs {
   protected readonly canSeeAccess = inject(TmPermissions).can('core.Role', 'Read');
 }
 
-@Component({ selector: 'tm-user-fields', hostDirectives: [TmFieldGroup], imports: [TmDetailsKit, TmUserLocaleFields, TmSignatureField, TmUserStateBadge], template: `
+@Component({ selector: 'tm-user-fields', hostDirectives: [TmFieldGroup], imports: [TmDetailsKit, TmUserLocaleFields, TmUserStateBadge], template: `
   <ng-template tmDetailsTitleExtra><tm-user-state-badge /></ng-template>
-  <tm-field path="Image" /> <tm-field path="Name" /> <tm-field path="Kind" />
+  <tm-field path="Name" /> <tm-field path="Image" /> <tm-field path="Kind" [omitValues]="['System']" />
   @if (d.model()?.kind === 'Individual') {
     <tm-field path="Email" [readonly]="d.mode() !== 'create' && d.entity()?.state !== 'New'" hintKey="tm.admin.users.emailHint" />
     <tm-field path="ContactEmail" /> <tm-field path="ContactMobile" /> <tm-field path="Gender" />
-    <tm-user-locale-fields /> <tm-signature-field path="Signature" />
+    <tm-user-locale-fields />
   }` })
 export class TmUserFields { protected readonly d = injectTmDetails<TmEntityType<'core.User'>>(); }
 ```
@@ -287,32 +311,38 @@ export class TmUserFields { protected readonly d = injectTmDetails<TmEntityType<
 - **State badge.** An Individual user's title row shows "Not invited", "Invited" or "Joined" (spec
   0031 §5.1), so the invitation state shows without opening a tab; the Sign-in tab holds the
   detail (§4.5). A service account shows none.
-- **Kind** is write-once (spec 0014 §3.1). A service account, like the system user (`Kind =
-  System`), shows Image, Name and Kind only (`Users.EmailNotAllowed`).
+- **Kind** is write-once (spec 0014 §3.1). Its editor does not offer System, the platform's own
+  user, which no one creates. A service account, like the system user (`Kind = System`), shows
+  Name, Image and Kind only (`Users.EmailNotAllowed`).
+- **Tabs with no grid** (Signature, Sign-in and Access) have 24 px block and 32 px inline padding,
+  or the card's own below `sm`. The memberships grid runs to the panel's edges, and the hint under
+  it is padded.
 - **Email** locks once the user leaves `New` (`Users.EmailLockedAfterInvite`). Its hint: "Sign-in
   email. It can't change after the invitation is sent."
 - **Memberships** (`tm-user-memberships`) bind spec 0004's editable grid over
-  `injectTmDetails().form.roleMemberships`, with spec 0031 §6.4's height rule, and register the
-  collection (spec 0031 §4.1), as the permissions editor does (§5.3). New rows take negative ids.
+  `injectTmDetails().form.roleMemberships`, with spec 0031 §6.4's height rule but at least 6 rows,
+  since a user's roles are read together. They register the collection (spec 0031 §4.1), as the
+  permissions editor does (§5.3). New rows take negative ids.
   The columns are Role, Period and Notes:
   - **Role** offers active roles that are not public (`IsPublic = false`): public roles take no
     members (spec 0014 §3.5). A hint under the grid says "Public roles apply to everyone and don't
     need members."
   - **Period** (`tm.admin.memberships.period`) shows the window as read-only text, in the display
-    zone with its offset: "Permanent"; "Scheduled · 20 Nov, 14:00–15:00 (GMT+3)", or "Scheduled
-    from 20 Nov, 14:00 (GMT+3)" with no end; "Active until 15:00", adding the date when it is not
-    today; "Active since 3 Nov, 09:00" with no end; "Expired" in muted text. The text re-renders at
-    the next boundary among the rows.
+    zone with its offset: "Permanent"; "Scheduled · 20 Nov 2026, 14:00–15:00 (GMT+3)", or
+    "Scheduled from 20 Nov 2026, 14:00 (GMT+3)" with no end; "Active until 15:00", adding the date
+    when it is not today; "Active since 3 Nov 2026, 09:00" with no end; "Expired" in muted text.
+    Every date carries its year. The text re-renders at the next boundary among the rows.
   - **Notes:** ≤ 1,024 characters.
-- **The window editor.** Period is a popup column (`[editorPopup]="{ minWidth: 360 }"`, spec 0010
+- **The window editor.** Period is a popup column (`[editorPopup]="{ minWidth: 440 }"`, spec 0010
   §C.15) whose pane is a `role="group"` sub-form:
   - a `tm-segmented` Permanent / Time-limited;
   - Time-limited adds Starts, "Now" or a `tm-date-time-field` (spec 0023 §6.4), and Ends, a
-    duration (1 hour, 4 hours, 8 hours, 1 day, 1 week) or "Custom", which shows a second
+    duration (1 hour, 4 hours, 1 day, 1 week) or "Custom", which shows a second
     `tm-date-time-field`; both fields read the display zone and always show its label;
   - a commit writes `startsAt` and `endsAt` only: Permanent writes both `null`, "Now" the commit
     instant cut to the minute, and a duration the start plus that duration. A stored window
-    reopens as Custom;
+    reopens with its start as a date and time, and its end as the duration that separates the
+    two when the editor offers it, else as Custom; either writes the window back unchanged;
   - the column is keyed `endsAt`. The pane commits both members as one `grid.applyTransaction` of
     two `TmCellEdit`s, one undo step (spec 0004 §11), and cancels its own cell commit. Paste and
     Delete on the cell write `endsAt`, as on any cell.
@@ -364,12 +394,14 @@ Each wraps `tm-field` with a `tmFieldEdit` template, and the digits field also w
 - **Nullable** fields list "Tenant default ({effective value})" first. On the Settings page,
   Region and Digits label that option differently (§7.5). A stored value outside the options stays
   as an option, so it is never lost.
-- **The sample** formats `1234.5` and today's date with the locale the option would give, in the
-  user's language: "١٬٢٣٤٫٥ · ١٩/٠٦/٢٠٢٦" for `SA`. It needs no request.
+- **The sample** formats `1234.5` and a fixed date, 21 August 2025 (noon UTC, formatted in UTC),
+  with the locale the option would give, whose calendar is the region's, in the user's language:
+  "١٬٢٣٤٫٥ · ٢١/٠٨/٢٠٢٥" for `SA`. The day is past 12, so a day-first and a month-first region
+  always read differently. It needs no request.
 - **Standalone.** With no details host above it, a field renders its edit control alone, in a
   `tm-form-field` (spec 0005) bound through `value`. Language & region uses this (§8.3).
 - **Direction.** Codes and zone ids render in `dir="ltr"` isolates inside RTL text (spec 0024
-  §7.9); an option is a plain string with `dir="auto"`.
+  §7.9); an option is a plain string in the page's direction.
 - **Validation** is the server's (`Users.LanguageNotOffered`, `Users.CalendarUnknown`,
   `Users.TimeZoneUnknown`, `Users.RegionNotOffered`, `Settings.*`). A value outside its set comes
   back as the field's error (spec 0013 §7.7). An unknown digits value fails spec 0016's enum
@@ -407,8 +439,10 @@ from the promoted button (one user) or the search page's bulk menu (a selection)
   ids: errorDetails.failed.map(Number) })`, since `failed` carries the ids as strings (spec 0018
   §3.3).
 - **After close** the host re-reads the record and marks the list stale (spec 0031 §10.4). Any
-  other failure lists in the dialog's alert (spec 0031 §10.4), and the dialog stays.
-- **Step-up.** A confirmation redirect returns to the page; the user presses Invite again.
+  other failure lists in the dialog's alert, except a step-up and an ended session, which go to
+  the error presenter (spec 0031 §10.4), and the dialog stays.
+- **Step-up.** The presenter asks before it signs in again. The invitation is never replayed: once
+  back on the page, the user presses Invite again.
 
 **Example —** Farah selects 30 users and presses Invite. The identity server stops responding
 after 12 of them. The dialog lists those 12 results, then "18 weren't attempted because the
@@ -440,7 +474,7 @@ The Sign-in tab says how the user signs in and when they were last active.
 | Individual, `Invited` | "Invited {relative}", the invite status, `LastInviteError` through `TmServerText`, and Check delivery |
 | Individual, `Joined` | "Joined {relative}" |
 | Service | the client id (`Subject`, mono, with Copy) or "No credentials yet.", then the deactivation note |
-| every user | "Last active {relative}" or "Never", from the `activity` extra (spec 0018 §3.1) |
+| every user | "Last active {relative}" or "Never active", from the `activity` extra (spec 0018 §3.1) |
 
 - **Deactivation note.** "Deactivating this account deletes its credentials. Issue new ones after
   activating it." (spec 0018 §3.6)
@@ -450,10 +484,10 @@ The Sign-in tab says how the user signs in and when they were last active.
 | `Delivery.Status` | Line |
 |---|---|
 | `Pending` | "Waiting to send" |
-| `Sent` | "Sent", plus "Delivery isn't tracked" when `ExpectsDeliveryEvents` is false |
+| `Sent`, `Accepted` | "Sent", plus "Delivery isn't tracked" when `ExpectsDeliveryEvents` is false |
 | `Delivered` | "Delivered {relative}" |
 | `Bounced`, `Rejected`, `Complained`, `Abandoned` | "{state}: {reason}" |
-| `NotFound` | "Sent by another application" |
+| `NotFound`, or a state the client does not know | "Sent by another application" |
 
 - **Failure** shows "Couldn't check delivery" with Retry.
 
@@ -486,6 +520,8 @@ The tab answers "what can this user do, and why". It checks every securable thro
 - **Toolbar.** A search, a `tm-segmented` All / Allowed / Not allowed, and Refresh sit above the
   rows. The search matches labels and raw names alike, so either line a user reads out from an
   error finds its row.
+- **Width.** The rows, and the skeleton that stands in for them, are at most 720 px wide, so a
+  permission and its outcome stay close on a wide screen.
 - **Language switch.** The rows re-render with no request.
 
 **Example —** Omar's save fails with "It needs “Sales invoices: Create and edit”." and the raw pair
@@ -500,15 +536,22 @@ actions, bounded by the server's user rules.
 
 - **Image.** `tm-field path="Image"` renders spec 0031 §6.3's image editor with the `user-image`
   avatar policy.
-- **Signature** (policy `user-signature`, PNG ≤ 1 MiB, spec 0014 §3.1). `tm-signature-field`
-  wraps `tm-field`:
-  - **View.** A `tmFieldView` template draws the image on a fixed light "paper" box: `--tm-paper`
-    in both themes, 240 × 80 px, 1 px border. Dark ink stays visible in the dark theme. An empty
-    signature shows "—".
-  - **Edit.** The kit's image editor.
+- **Signature** (policy `user-signature`, PNG ≤ 1 MiB, spec 0014 §3.1) has a tab of its own, after
+  Role memberships, for Individual users only. `tm-signature-field` wraps `tm-field`:
+  - **View.** A `tmFieldView` template draws the image on a fixed light "paper" box:
+    `--surface-paper` in both themes, 480 × 220 px, 1 px border. Dark ink stays visible in the dark
+    theme. With no signature, the box is drawn as an empty `tm-image` is: a subtle fill with the
+    muted image glyph and no border, with `role="img"` and the name "No signature"
+    (`tm.admin.users.noSignature`).
+  - **Edit.** The kit's image editor, at the same size.
 - **Activate and Deactivate** are spec 0031's actions. Deactivating signs the user out of the
   tenant (spec 0018 §3.6).
-- **Delete** succeeds only for `New` users (`Users.OnlyNewUsersDeletable`).
+- **Delete** succeeds only for `New` users. The save refuses any other user with
+  `Users.OnlyNewUsersDeletable`; the action is not disabled up front.
+- **Your own row.** Deactivate and Delete show disabled on the administrator's own user, with "You
+  can't deactivate yourself." and "You can't delete yourself.": the `permissions` extra refuses
+  `activate` on the caller's own active row with `Users.CannotDeactivateSelf`, and `delete` on the
+  caller's own row with `Users.CannotDeleteSelf` (spec 0031 §10.1).
 - **The system user** (id 1, `Kind = System`) lists like any user. The server refuses every write
   to it (`Users.SystemUserImmutable`), and its `permissions` extra refuses every ability by that
   rule (spec 0018 §3.1). Edit, Activate or Deactivate and Delete therefore show disabled with that
@@ -526,9 +569,10 @@ button is the users stack's `notification-preferences/save` entity action (§3),
   with the hint "These apply to {name} on all their devices." It holds:
   - a Display card with "Show the pinned bar" (`nav.pinnedBarVisible`), read through
     `users/preferences/get { userId }` (spec 0018 §3.5);
-  - `<tm-notification-settings [user]="id" />` (spec 0028 §10.3), in a `@defer (on immediate)` block
-    (§1): the pop-up switch and the type × channel grid, read through
-    `users/notification-preferences/get` and `users/preferences/get`, with no test delivery.
+  - `<tm-notification-settings [user]="id" />` (spec 0028 §10.3): the pop-up switch and the type ×
+    channel grid, read through `users/notification-preferences/get` and `users/preferences/get`,
+    with no test delivery. The dialog reaches it by `import()` as it renders and creates it in
+    place (§1); while it loads or fails to load, the hub's section views stand in for it.
 - **Saving.** Every change saves itself, as in the user's own hub (§8.4, spec 0028 §10.3), outside
   the page's Edit and Save. The pinned-bar switch writes `users/preferences/set` at once,
   and `tm-notification-settings` saves its switches as its section does. A failed write shows the
@@ -550,8 +594,9 @@ is an audit page with no record of its own.
   `?resource=acme.JournalEntry&action=Post` on By permission, `?tab=user&user=9` on By user. A tab
   click or a pick replaces the URL.
 - **By permission.**
-  - A searchable `tm-select` over every non-wildcard securable of the metadata (§12.4), each named
-    by `TmPermissions.label` and matching raw names too, as the Access tab's search does (§4.6).
+  - A `tm-entity-picker` over a local search of every non-wildcard securable of the metadata
+    (§12.4), each named by `TmPermissions.label` and matching raw names too, as the Access tab's
+    search does (§4.6).
   - A pick reads `access/holders { resource, action }` (spec 0014 §10) under the page's signal; a
     new pick aborts it.
   - An "Everyone" banner when `everyone` is not `Denied`: the public roles and the bespoke
@@ -614,8 +659,7 @@ therefore render at once, even offline.
 
 - **Resources** are grouped by their securable's `feature` in `tm-select` option groups (spec 0010
   §B.4), each group labelled by §12.4's feature chain. A resource is labelled "Centers", "Settings:
-  General" or "Credit exposure report", with the resource name as the description. "All resources"
-  (`*`) comes first.
+  General" or "Credit exposure report", with no description. "All resources" (`*`) comes first.
 - **Actions** of the row's resource follow registry order ("Read", "Create and edit", "Activate and
   deactivate", "Invite"), plus "All actions" (`*`). Resource `*` offers every action name.
 - **Filter root** is the pair's `filterRoot`. For action `*`, it is the root that the resource's
@@ -645,13 +689,16 @@ spills below it (spec 0010 §C.15), and checks the filter as the user types.
 
 - **Grid.** Spec 0004's editable binding over `injectTmDetails().form.permissions`, with spec 0031
   §6.4's height rule. New rows take negative ids. The columns:
-  - a 28 px status column: the drift or local-error marker, with its reason as text;
+  - a 28 px status column: the drift or local-error marker, with its reason as text. It shows only
+    while some row has one;
   - Resource: a custom editor, §5.2's grouped select;
   - Action: the resource's actions; changing the resource clears an action it lacks;
   - Filter: mono, LTR and ellipsized in the cell, edited in the popup below;
   - Notes: ≤ 1,024 characters;
   - a row-end column (spec 0010 §C.14) with a "Who has this" link to the access page on the row's
     pair (§4.9), for a pair without wildcards.
+- **Narrow screens.** When the columns are wider than the tab, the grid scrolls them inside it, so
+  every column can be reached.
 - **Registration.** The editor registers the `Permissions` collection with
   `registerCollection` (spec 0031 §4.1), so the error summary, the tab's error dot and the page
   context see its rows.
@@ -659,19 +706,28 @@ spills below it (spec 0010 §C.15), and checks the filter as the user types.
   - **Editor.** Its template holds `tm-expression-editor clause="filter" [rows]="4"`, a cell editor
     (spec 0029 §10.1) bound to the row's `filter`, over `injectTmQueryexDraft({ root: filterRoot,
     profile: 'permission' })` (spec 0029 §10). Every diagnostic a role save would return shows
-    250 ms after typing stops. Enter inserts a line, and Mod+Enter commits.
+    250 ms after typing stops. Enter inserts a line, and Mod+Enter commits. A filter reads a
+    multilingual name by its slots; on the localized `Name` the diagnostic names `Name1`, `Name2`
+    and `Name3` as the choices.
   - **Hint,** under the editor: "Records of {root plural} this permission covers. Leave empty for
     all records. me() is the signed-in user, as in CreatedById = me()."
   - **No filter root.** The cell is read-only (spec 0004 §6.1's per-row `readonly`) and shows "All
     records" in muted text, described as "This permission can't be limited to some records."
   - **View mode.** F2 opens the popup read-only, so a long filter reads in full.
 - **Public roles** disable "All resources" (`Permissions.WildcardResourceOnPublicRole`).
+- **Review and confirm.** A row whose filter was written under a language version the server no
+  longer runs (`FilterVersionUnsupported`) offers Review and confirm. It opens the filter with
+  "This filter was written using an older version of the expression language. Review it before
+  confirming that it should use the current version." Confirm validates the filter under the
+  current version on the server. On failure the diagnostics show and nothing changes.
 - **Save errors** at `entities[0].permissions[j]…` (spec 0016 §7.3, codes per spec 0014 §3.7) land
-  on row `j`:
-  - `FilterInvalid` and `FilterVersionUnsupported` land on its Filter cell. Their summary item
-    selects the row and opens the cell's popup. `FilterVersionUnsupported` reads "Re-enter this
-    filter to confirm it under the current rules."
-  - `EscalationBeyondSelf` and `UnknownSecurable` land on the row itself.
+  on row `j`, and each counts in the row's marker:
+  - `FilterInvalid`, `FilterLocalized` and `FilterVersionUnsupported` land on its Filter cell. Their
+    summary item selects the row and opens the cell's popup, `FilterVersionUnsupported`'s with the
+    text above.
+  - `EscalationBeyondSelf` and `UnknownSecurable` land on its Resource or Action cell, whichever the
+    error names.
+  - `AdministratorImmutable` lands on the row itself.
 - **Keyboard.** The grid's model (spec 0004) and spec 0010 §C.15's pane keys; F8 walks the editor's
   problems.
 
@@ -688,13 +744,21 @@ no request of its own.
 - **Limits.** The server sends at most 500 members, ordered by name. A 500-row list adds "Showing
   the first 500 members." Over 20 rows, a search field filters the rows on the client.
 - **Read-only.** "Add a role to a user from the user's page." links to `/{t}/users`.
-- **No access.** Without `core.User × Read` the extra is absent: "You can't see this role's
-  members."
+- **Insets.** The tab's lines and its search take the fields' inline room from the card's edge (32
+  px, or the card's own padding below `sm`), and the grid runs edge to edge. A line that stands in
+  for the grid has 24 px above and below it.
+- **Partial access.** Under a filtered `core.User × Read`, self-only included, the extra holds the
+  members the caller may see, with "You can only see members you have permission to view." With
+  none of them, the tab says "No members are visible to you." Neither text says or implies that
+  other members exist.
+- **No access.** Only when `core.User × Read` is denied is the extra absent: "You can't see this
+  role's members."
 
 ### 5.5 Drift
 
 The eager `problems` extra (spec 0018 §4.3) lists the role's drifted permissions. The server
-computes it in C# from rows the read already loads (a computed extra, spec 0015 §5.3).
+computes it in C# from rows the read already loads (a computed extra, spec 0015 §5.3). The editor
+matches a problem to a row by resource, action and filter together.
 
 - **Banner** at the top of the tab: "{n, plural, one {# permission isn't} other {# permissions
   aren't}} in effect. Fix or remove {n, plural, one {it} other {them}}."
@@ -705,11 +769,12 @@ computes it in C# from rows the read already loads (a computed extra, spec 0015 
 | `UnknownResource` | "This resource no longer exists." |
 | `UnknownAction` | "This action no longer exists for this resource." |
 | `FilterUnsupported` | "This permission can't have a filter." |
-| `VersionUnsupported` | "Re-enter the filter to confirm it." |
+| `VersionUnsupported` | "This filter was written using an older version of the expression language. Review and confirm it." |
 | `FilterInvalid` | "The filter isn't valid: {first diagnostic}" |
+| `WildcardResourceOnPublicRole` | "A public role can't have a permission on everything." |
 
 - **Edit mode** checks edited filters live (§5.3). A row's stored problem leaves the banner once
-  the row's filter text changes.
+  the row's resource, action or filter text changes, or once Review and confirm succeeds.
 - **Save** re-reads the extra with the record.
 
 ## 6. Centers (`@tellma/module-gl`)
@@ -721,8 +786,12 @@ The GL pack declares `gl.Center` in its eager primary. It ships the layout and i
 // @tellma/module-gl (primary, eager)
 export const tmGlCenters = tmEntity('gl.Center', {
   section: 'administration', order: 30, icon: 'network',
-  columns: ['Code', 'Name', 'CenterType', 'IsActive'], orderBy: 'Code',
   details: () => import('@tellma/module-gl/centers').then(m => m.TmGlCenterDetails),
+  lazy: () => import('./tm-gl-center-part'),
+});
+// tm-gl-center-part.ts — the lazy part, in a chunk of its own
+export default tmEntity('gl.Center', {
+  columns: ['Name', 'Code', 'CenterType', 'IsActive'], orderBy: 'Code',     // the tree hangs on the name (spec 0030 §16)
   picker: { description: ['Code', 'CenterType'] },
 });
 export function tmGlFeature(): TmFeature {
@@ -756,7 +825,7 @@ export class TmGlCenterDetails {}
 **Example —** Acme's override from §2's first row, adding `MyCenter.ManagerId` (spec 0018 §1.4):
 
 ```ts
-export const centersOverride = tmEntity('gl.Center', { columns: ['Code', 'Name', 'CenterType', 'Manager', 'IsActive'],
+export const centersOverride = tmEntity('gl.Center', { columns: ['Name', 'Code', 'CenterType', 'Manager', 'IsActive'],
   details: () => import('./my-center-details') });
 
 @Component({ selector: 'acme-my-center-details', imports: [TmDetailsKit, TmGlCenterFields], template: `
@@ -766,52 +835,63 @@ export default class MyCenterDetails {}
 
 ## 7. Settings
 
-One page shows every settings category the user may read, one tab each. It runs on spec 0031's
-host through a settings source. Tabs, labels and controls come from the metadata; only the values
-wait for `settings/details`.
+One page shows every settings category the user may read, laid out as My settings is (§8.1): a nav
+of the categories beside the shown one. It runs on spec 0031's host through a settings source. The
+nav, labels and controls come from the metadata; only the values wait for `settings/details`.
 
-### 7.1 Route, tabs and permissions
+### 7.1 Route, categories and permissions
 
-The page has one tab per category the user may read, and the URL names the selected tab. The
+The nav has one link per category the user may read, and the URL names the shown category. The
 whole page shares one edit mode.
 
 - **Routes.** `/{t}/settings` and `/{t}/settings/{category}` are one route, whose matcher makes
-  `category` optional (spec 0024 §9.2). A tab click therefore keeps the route and Angular reuses the
-  host, in edit mode too. The route data is `{ kind: 'settings', skeleton: 'details', titleKey:
+  `category` optional (spec 0024 §9.2). A link therefore keeps the route and Angular reuses the
+  host, in edit mode too. The route data is `{ kind: 'settings', skeleton: 'me', titleKey:
   'tm.admin.settings.title', load }`, where `load` imports `TmSettingsPage` from `/admin`. Links use
   `TmUrls.page('settings/invoicing')`.
 - **Launcher.** The entry `core.settings` shows while any category is readable (spec 0027 §3.2).
-- **Tabs** are the metadata's categories (§7.3) that pass `TmPermissions.can(category.resource,
-  'Read')`. A `Save` grant satisfies it (spec 0014 §5.2). The check uses the cached access
-  summary, so the tab strip renders before any request.
-- **Selection.** `/{t}/settings` selects the first tab without rewriting the URL. A tab click
-  navigates to `/{t}/settings/{category}` with `replaceUrl`, through `tm-details-tabs`'
-  `selected` model (spec 0031 §6.6).
+- **The nav** is `tm-section-nav`, which My settings shares (§8.1). Its links are the metadata's
+  categories (§7.3) that pass `TmPermissions.can(category.resource, 'Read')`. A `Save` grant
+  satisfies it (spec 0014 §5.2). The check uses the cached access summary, so the nav renders
+  before any request. Its caption is "Settings", and below `md` it is the same menu button.
+- **Selection.** `/{t}/settings` shows the first category without rewriting the URL. A link is a
+  navigation to `/{t}/settings/{category}`: it adds a history entry, so Back returns to the
+  category before, and focus moves to the title. Moving between categories asks no leave question,
+  because the route, the edit and its working copy stay. The error summary may show a category
+  too, to reach a field; that replaces the URL, and focus goes to the field.
+- **Errors.** A category that holds an error (spec 0031 §6.6) has a 6 px dot on its link and ", has
+  errors" in the link's name.
+- **Title.** The header's title is the category's name, and the document title's page part is
+  "{category} · Settings".
+- **Scope line.** `tm-scope-line`, which My settings shares, says "Applies to everyone in {tenant}."
+  above the first card.
 - **Unknown category.** An unknown or unreadable category shows "This settings category doesn't
-  exist or you can't see it." with a link to the first tab. A user who can read no category gets
-  the route's `forbidden` state.
+  exist or you can't see it." with a link to the first one, under the title "Settings". A user who
+  can read no category gets the route's `forbidden` state.
 - **One edit mode for the page.** Edit is enabled when any readable category is savable and the
   tenant is neither `ReadOnly` nor `Frozen` (spec 0031 §3.1). In edit mode, categories without
   `Save` render their fields read-only, with the lock (spec 0031 §6.2).
-- **Overflow.** The tab strip scrolls when it overflows (spec 0005).
+- **Overflow.** The nav's column scrolls on its own when its links overflow it.
 
 ### 7.2 The page and its source
 
-`TmSettingsPage` is spec 0031's `tm-details-page` over a settings source and the settings layout
-(§7.5). The source maps the settings endpoints onto spec 0031 §3.1's source members.
+`TmSettingsPage` is the nav beside spec 0031's `tm-details-page`, over a settings source and the
+settings layout (§7.5). The source maps the settings endpoints onto spec 0031 §3.1's source members.
 
 ```ts
 // @tellma/core/admin — settings/
-@Component({ selector: 'tm-settings-page', imports: [TmDetailsPage],
-  template: `<tm-details-page [source]="source" [layout]="layout" />` })
+@Component({ selector: 'tm-settings-page', imports: [TmSectionNav, TmDetailsPage],
+  template: `<tm-section-nav [caption]="title()" [links]="links()" />
+             <tm-details-page [source]="source" [layout]="layout" />` })
 export class TmSettingsPage {
   readonly category = input<string>();                            // the route parameter
   protected readonly source = tmSettingsSource(this.category);
-  protected readonly layout = TmSettingsLayout;                   // §7.5
+  protected readonly layout = () => import('./tm-settings-layout').then(m => m.TmSettingsLayout); // §7.5, a chunk of its own
 }
-type TmSettingsModel = TmEntityType<'core.Settings'> & {          // the typed row: name, name2, primaryLanguage, …, modifiedAt
+type TmSettingsModel = TmEntityType<'core.Settings'> & {          // the typed row: name1, name2, primaryLanguage, …, modifiedAt
   // key → value. A secret's entry is absent (untouched), a string (replace) or null (clear).
   readonly entries: Readonly<Record<string, TmJson>>;
+  readonly entryStamps: Readonly<Record<string, string>>;         // key → its stamp when the edit read it (§7.6)
 };
 declare function tmSettingsSource(category: Signal<string | undefined>): TmDetailsSource<TmSettingsModel>;
 ```
@@ -823,7 +903,7 @@ The source's members:
 | `kind` | `'settings'` |
 | `entity` | `'core.Settings'`: the read-only root the kit resolves `Name` and the language fields against |
 | `id` | `1` |
-| `titleKey` | `tm.admin.settings.title` ("Settings") |
+| `title`, `pageTitle` | the shown category's label; "{category} · Settings". For an unknown category, "Settings" |
 | `draftKey` | `TmDrafts.key(t, 'core.Settings', 1)` |
 | `read` | `settings/details` (spec 0013 §6.2) → `{ entity: { ...general, entries: values }, related, extras: { setKeys, entryStamps } }` |
 | `write` | §7.6's patch to `settings/save`; the result's `details` maps back the same way, and its `client` is adopted with its `settingsTag` (§7.7) |
@@ -832,9 +912,13 @@ The source's members:
 | `validate` | §7.6 step 2 |
 | `saveSecurable` | `['core.Settings.General', 'Save']` while the working copy has a dirty typed member or a dirty `general` entry, else `null` |
 | `editSecurable` | `['core.Settings.General', 'Save']` |
-| `category` | the selected tab (§7.1) |
+| `category` | the shown category (§7.1) |
 | `errorSegments` | `entries.<key>` → `['entries', key]` (keys contain dots); a typed member `PrimaryLanguage` → `['primaryLanguage']` |
+| `looseMembers` | `entries`, `entryStamps` |
+| `schema` | makes a member read-only when its category has no `Save` grant (§7.1) |
 | `changes` | the stored `settings` document (spec 0025 §3.1), except the copy this page's own save adopted |
+| `draftOf`, `withheld` | the changed typed members and entries alone, with their stamps; a changed secret is left out, and the restored draft says so (spec 0031 §11.2) |
+| `resume` | lays those changes and their stamps over the fresh read, and reports a change only when one of their stamps moved |
 
 ### 7.3 Keys, categories and groups in the metadata
 
@@ -853,7 +937,7 @@ The metadata's Core chunk carries two sections, `settingKeys` and `settingCatego
 { "name": "sales", "resource": "core.Settings.sales", "order": 3, "labelKey": "SettingCategory_sales" }
 ```
 
-- **Order.** The categories array is the tab order (`general` first); keys keep registry order.
+- **Order.** The categories array is the nav's order (`general` first); keys keep registry order.
 - **Groups.** A key's group is the one it declares, else the one its name implies (spec 0013
   §5.3). A category's groups are its keys' distinct `group` values, in first-appearance order.
   Keys with no group fill the category's first, untitled card. A group's title is
@@ -867,7 +951,7 @@ The metadata's Core chunk carries two sections, `settingKeys` and `settingCatego
 ### 7.4 Rendering a key: `tm-setting-field`
 
 Every settings key renders through `tm-setting-field`, which picks its view and editor from the
-key's type. The generic tabs use it, and so can a `settingsTabs` component (§7.5).
+key's type. The generic bodies use it, and so can a `settingsTabs` component (§7.5).
 
 ```ts
 @Component({ selector: 'tm-setting-field' })                     // exported for settingsTabs components
@@ -885,11 +969,11 @@ declare class TmSettingField {
 
 | Key | View | Edit |
 |---|---|---|
-| `Int32`, `Int64`, `Decimal`, `String`, `Date`, `Time`, `Guid`, `Enum` | spec 0029 §12.2's text for `integer`, `decimal`, `string`, `date`, `time`, `guid`, `enum` | spec 0029 §12.2's control |
+| `Int32`, `Int64`, `Decimal`, `String`, `Date`, `Time`, `Guid`, `Enum` | spec 0029 §12.2's text for `integer`, `decimal`, `string`, `date`, `time`, `guid`, `enum` | spec 0029 §12.2's control; a `String` always takes one line |
 | `Boolean` | "Yes" / "No" | `tm-switch` (spec 0023 §6.1) |
 | `references`, as a scalar or an array | the display name from `related`, else `TmDisplayNames`, as a link | `tm-entity-field`; an array: `tm-entity-multi-field` |
 | an `Enum` array | the labels joined by `Intl.ListFormat` | `tm-multi-select` (spec 0010 §B.4) |
-| a `String`, `Int32` or `Int64` array | read-only `tm-chip` items in a `tm-chip-set` | a mono `textarea`, one value per line, parsed per type |
+| an array of any other scalar | read-only `tm-chip` items in a `tm-chip-set` | a mono `textarea`, one value per line, parsed per type |
 | `Json` | formatted JSON, mono, LTR, collapsed beyond 6 lines | a mono `textarea`, 6 rows |
 | visibility `Secret` | "Set" or "Not set" (from `setKeys`) | see **Secrets** below |
 
@@ -899,7 +983,8 @@ declare class TmSettingField {
   - An `Int64` array's lines parse through `TmDecimals.parse`.
 - **Secrets.** When "Not set", the editor is an empty password input. When "Set", it offers
   Replace and Clear. Replace reveals an empty input with `autocomplete="new-password"`; Clear
-  writes `null`.
+  writes `null` and shows "Cleared". Either one then offers Keep current, which leaves the stored
+  secret untouched.
 - **Text editors** (JSON and scalar arrays) write the parsed value while their text parses. Text
   that does not parse writes an invalid marker `{ $invalid: text }`, which §7.6 refuses.
 - **Default chip.** A key with no stored row shows a muted "Default" chip after its label.
@@ -907,24 +992,30 @@ declare class TmSettingField {
   the accessible name "Reset {label} to default". It writes the default.
 - **Stable boxes.** The chip's and the reset button's boxes are always reserved, so nothing shifts.
 
-### 7.5 The layout, the General tab and the `settingsTabs` hatch
+### 7.5 The layout, the General category and the `settingsTabs` hatch
 
-The layout puts each category in a tab. General has its own body, and every other category renders
-generically from its keys. A distribution replaces any tab's body through `settingsTabs`.
+The layout draws the shown category's cards on the band. General has its own body, and every other
+category renders generically from its keys. A distribution replaces any category's body through
+`settingsTabs`.
 
 ```ts
 // @tellma/core/admin — settings/settings-layout.ts
-@Component({ selector: 'tm-settings-layout', imports: [TmDetailsKit, TmSettingsGeneral, TmSettingsCategory, NgComponentOutlet], template: `
-  <tm-details-card flush><tm-details-tabs [(selected)]="s.category">
-    @for (c of s.categories(); track c.name) {
-      <tm-details-tab [id]="c.name" [labelKey]="c.labelKey"><ng-template tmDetailsTabContent>
-        @if (s.tab(c.name)?.(); as custom) { <ng-container *ngComponentOutlet="custom" /> }
-        @else if (c.name === 'general') { <tm-settings-general /> } @else { <tm-settings-category [category]="c.name" /> }
-      </ng-template></tm-details-tab> }
-  </tm-details-tabs></tm-details-card>` })
+@Component({ selector: 'tm-settings-layout', imports: [TmScopeLine, TmSettingsGeneral, TmSettingsCategory, NgComponentOutlet], template: `
+  <tm-scope-line>{{ scope() }}</tm-scope-line>
+  @for (name of visited(); track name) {                          <!-- each category shown so far; all but the shown one hidden -->
+    <div [hidden]="name !== s.category()">
+      @if (s.tab(name)?.(); as custom) { <ng-container *ngComponentOutlet="custom" /> }
+      @else if (name === 'general') { <tm-settings-general /> } @else { <tm-settings-category [category]="name" /> }
+    </div> }` })
 export class TmSettingsLayout { protected readonly s = injectTmSettings(); }
 ```
 
+- **Bodies stay.** A category's body renders on its first visit and then stays, hidden while
+  another is shown, so an edit across categories keeps what each one holds. A failed save renders
+  every body, so an error in a category not visited yet finds its field (spec 0031 §8.4). A
+  category the user turns to starts at its top.
+- **A `settingsTabs` component** loads on first use. If its chunk fails to load, the generic body
+  stands in for it.
 - **`tm-settings-category`** renders one `tm-details-card` per group, the untitled one first, and
   a `tm-setting-field` per key.
 - **`tm-settings-general`** renders five cards, then the `general` keys by group:
@@ -945,7 +1036,7 @@ export class TmSettingsLayout { protected readonly s = injectTmSettings(); }
     danger for a removal.
 - **A new language's name field** appears after the save lands, since descriptors follow the
   tenant's shape (spec 0029 §4.2). The Languages card's hint says "After saving, enter the
-  organization's name in the new language."
+  organization's name in the new language.", within the card's padding.
 - **Step-up notice.** Spec 0031 §5.3's notice, driven by the source's `saveSecurable` (§7.2).
   Only the General category's securable is sensitive (spec 0013 §5.5).
 
@@ -953,23 +1044,23 @@ export class TmSettingsLayout { protected readonly s = injectTmSettings(); }
 // @tellma/core primary
 interface TmSettingsTabDeclaration {
   readonly category: string;                                     // a declared category; else unknown-setting-category (spec 0024 Appendix A)
-  readonly component: TmLazyComponent;                           // replaces the tab's generic body
+  readonly component: TmLazyComponent;                           // replaces the category's generic body
 }
 // @tellma/core/admin
 declare function injectTmSettings(): TmSettingsContext;
 interface TmSettingsContext {
   readonly details: TmDetailsContext<TmSettingsModel>;           // spec 0031 §4.1, over the source
-  readonly categories: Signal<readonly TmSettingCategoryMetadata[]>; // readable, in tab order
-  readonly category: WritableSignal<string>;                     // the selected tab
+  readonly categories: Signal<readonly TmSettingCategoryMetadata[]>; // readable, in the nav's order
+  readonly category: WritableSignal<string>;                     // the shown category
   key(name: string): TmSettingKeyMetadata;                       // the key's metadata (§7.3)
-  entry<T = TmJson>(name: string): FieldTree<T>;                 // one key's form node
+  entry<T = TmJson>(name: string): FieldTree<T> | undefined;     // one key's form node; undefined until the values land
   isSet(name: string): Signal<boolean>;                          // from setKeys (§7.2)
   editable(category: string): Signal<boolean>;                   // edit mode and a Save grant
   tab(category: string): Signal<Type<unknown> | null> | null;    // the loaded settingsTabs component
 }
 ```
 
-**Example —** Acme's invoicing tab, one feature member and a 13-line component:
+**Example —** Acme's invoicing body, one feature member and a 13-line component:
 
 ```ts
 settingsTabs: [{ category: 'invoicing', component: () => import('./settings/invoicing-tab') }],
@@ -981,8 +1072,8 @@ settingsTabs: [{ category: 'invoicing', component: () => import('./settings/invo
   </tm-details-card>` })
 export default class InvoicingTab {
   private readonly s = injectTmSettings();
-  protected readonly preview = computed(() => this.s.entry<string>('acme.invoicing.prefix')().value()
-    + '42'.padStart(this.s.entry<number>('acme.invoicing.padding')().value(), '0'));
+  protected readonly preview = computed(() => (this.s.entry<string>('acme.invoicing.prefix')?.().value() ?? '')
+    + '42'.padStart(this.s.entry<number>('acme.invoicing.padding')?.().value() ?? 0, '0'));
 }
 ```
 
@@ -1046,7 +1137,8 @@ tabs and other browsers catch up.
 6. **The tenant picker** may show the old name until the catalog mirror runs (spec 0013 §6.3,
    step 6).
 7. **Refresh caches** is a menu action, `settings.refresh-caches`, enabled with
-   `can('core.Settings.General', 'Save')` on a tenant that admits writes:
+   `can('core.Settings.General', 'Save')` on a tenant that admits writes, else disabled with its
+  reason:
    - it confirms "Refresh caches?" / "Every user's next request reloads settings, permissions and
      lists. Use this after changing data outside {displayName}.";
    - it calls `settings/refresh-caches`, which is sensitive (spec 0013 §6.4);
@@ -1083,14 +1175,18 @@ declare function tmMeSource(): TmDetailsSource<UserProfileView>; // Profile (§8
   not a tablist, because each section is a page with its own URL. The current link carries
   `aria-current="page"`. Account carries a mirrored `external-link` icon, `target="_blank"`,
   `rel="noopener"` and "(opens in a new tab)" in its accessible name; it shows while the
-  distribution document is cached.
-- **Routes.** `/{t}/me` shows Profile without rewriting the URL, as `/{t}/settings` selects its
-  first tab (§7.1). The sections are child routes of `me` (spec 0024 §9.2), so the nav stays while
+  distribution document is cached. The nav and the scope line are the components Settings shares
+  (§7.1), `tm-section-nav` and `tm-scope-line`.
+- **Text and cards.** The nav's links, the scope line and the notification table read at 13 px, as
+  tabs and field labels do; titles stay at 16 px. Every section's cards have a details card's body
+  padding (spec 0031 §6.1).
+- **Routes.** `/{t}/me` shows Profile without rewriting the URL, as `/{t}/settings` shows its first
+  category (§7.1). The sections are child routes of `me` (spec 0024 §9.2), so the nav stays while
   they change. Moving between sections is a navigation: Profile's leave guard applies (spec 0031
   §11.3), and focus moves to the new section's heading. Links use `TmUrls.page('me/region')`.
 - **Titles.** Each section's heading is its name, and `document.title` is "{section} · My
   settings · {displayName}".
-- **Scope.** A member of more than one tenant sees "Applies in {tenant} only." under the heading
+- **Scope.** A member of more than one tenant sees "Applies in {tenant} only." above the first card
   of Profile, Language & region and Notifications, since each tenant keeps its own user row.
   Device settings say so in their hints.
 - **Tenant state** (spec 0029 §7).
@@ -1143,9 +1239,11 @@ The source's members, as in §7.2:
   `adopt(t, { me })` (spec 0025 §5.3).
 - **Rebase.** Through `rebase` (spec 0031 §3.1), a moved `me` whose eight profile members equal the
   base's becomes the base, stamp included, with no notice. So a locale change (§8.3, the session
-  menu, the time-zone update), in this tab or another, never makes Save conflict. A move that changed a profile member meets spec 0031 §9.1's
-  self-case dialog, and Overwrite resends with `Override`.
-- **Header.** "Profile" with Edit, Save and Cancel; no crumb, pager or Actions menu.
+  menu, the time-zone update), in this tab or another, never makes Save conflict. A move that
+  changed a profile member meets spec 0031 §9.1's self-case dialog, and Overwrite resends with
+  `Override`.
+- **Header.** "Profile" with Edit, Save and Cancel; no crumb, pager, Actions menu or Active badge
+  (spec 0031 §3.1).
 - **No step-up.** `users/me/save` is self-service (spec 0018 §3.5), so the source declares no
   `saveSecurable` and no step-up notice shows.
 - **Email** is read-only, with the hint "Your sign-in email. Change it under Account."
@@ -1188,7 +1286,8 @@ The section is one card of always-editable fields: no Edit, no Save, no draft.
 ### 8.5 Notifications
 
 The section's body is spec 0028 §10.3's: the pop-up switch, the type × channel grid and test
-delivery. The hub supplies its frame, heading and scope line.
+delivery. The hub supplies its frame, heading and scope line. The save status reads at the end of
+the title's row, so no line is reserved above the cards.
 
 ## 9. Schedules
 
@@ -1205,12 +1304,12 @@ hides Deactivate and Take over, and disables Delete.
     <tm-job-handler-field path="HandlerKey" [readonly]="builtIn()" />
     <tm-field path="CronExpression" hintKey="tm.admin.schedules.cronHint" /> <tm-time-zone-field path="TimeZoneId" />
     <tm-field path="MissedPolicy" [readonly]="builtIn()" /> <tm-field path="OverlapPolicy" [readonly]="builtIn()" />
-    <tm-field path="CatchUpWindowMinutes" [readonly]="builtIn()" /> <tm-field path="RunAsUser" />
+    <tm-field path="CatchUpWindowMinutes" [readonly]="builtIn()" /> <tm-field path="RunAsUser" />   <!-- server-owned: locked -->
     <tm-json-field path="ArgumentsJson" [readonly]="builtIn()" [span]="2" />
   </tm-details-card>
   <tm-details-aside titleKey="tm.admin.schedules.status"><tm-schedule-status /></tm-details-aside>
   <tm-details-audit />` })
-export class TmScheduleDetails {
+class TmScheduleDetails {                                         // internal (§1)
   private readonly d = injectTmDetails<TmEntityType<'core.Schedule'>>();
   protected readonly builtIn = computed(() => (this.d.id() ?? 1000) <= 999);   // spec 0020 §7.1's reserved band
 }
@@ -1223,19 +1322,21 @@ export class TmScheduleDetails {
   `Schedules.BuiltInImmutable` (spec 0020 §7.8), and spec 0031 §4.1's `can` reads it.
 - **Job** (`tm-job-handler-field`) is write-once. Create mode offers the metadata's `jobHandlers`
   marked `schedulable` (spec 0020 §3.7), labelled as spec 0028 §11.2 says. View mode shows the
-  label and the key in mono. The search column's `TmJobHandlerCell` renders the same label. When
+  label and the key in mono. The search column's Job cell renders the same label. When
   the metadata lists no `schedulable` handler (no Core handler is, spec 0020 §7.8), the field reads
   "No job can be scheduled yet."
+- **`RunAsUser`** is server-owned, so it shows locked on every schedule. Take over sets it.
 - **`CronExpression`** is mono LTR, with the hint "Five fields: minute, hour, day of month, month,
   day of week. Example: 0 6 * * 1-5 runs at 06:00 on weekdays."
 - **`TimeZoneId`** is nullable ("Tenant default (Asia/Riyadh)"), with §4.2's `core.TimeZone`
   options.
 - **Validation** is the server's (`Schedules.*`, spec 0020 §7.8).
-- **`tm-json-field`** wraps `tm-field` for a JSON text column. View mode shows the JSON formatted,
-  mono, LTR and collapsed beyond 6 lines. Edit mode is a 6-row mono `textarea`.
+- **`tm-json-field`** (`TmJsonField`, an `/admin` export) wraps `tm-field` for a JSON text column.
+  View mode shows the JSON formatted, mono, LTR and collapsed beyond 6 lines. Edit mode is a 6-row
+  mono `textarea`.
 - **JSON check.** The declaration's `validate: tmJsonTextSchema('argumentsJson')` (spec 0031 §7.2)
-  rejects text that `JSON.parse` refuses: "This isn't valid JSON." `tmJsonTextSchema` is a schema
-  helper in the primary, beside the declarations.
+  rejects text that `JSON.parse` refuses: "This isn't valid JSON." `tmJsonTextSchema`, in the
+  primary beside the declarations, returns a loader of that rule, whose check is a lazy chunk.
 - **Paused notice.** A warning alert explains the `PausedReason`:
 
 | `PausedReason` | Notice |
@@ -1255,7 +1356,7 @@ export class TmScheduleDetails {
 The email page shows what was sent, to whom, its delivery and its exact body, read-only. Retry and
 Cancel are the stack's entity actions (spec 0022 §7.1).
 
-### 10.1 The layout (`TmOutgoingEmailDetails`)
+### 10.1 The layout
 
 The page has four cards:
 
@@ -1271,7 +1372,9 @@ The page has four cards:
   neutral for Sandboxed and Cancelled, accent for Pending and Sending, and error for Rejected and
   Failed.
 - **Regarding** reads "{entity label} {display name}", a link to
-  `TmUrls.target(RegardingEntity, RegardingId)` when known and readable, else the raw values.
+  `TmUrls.target(RegardingEntity, RegardingId)` when known and readable. A known entity the user may
+  not read shows "{entity label} {display name or id}" without a link, and an unknown one the raw
+  values.
 - **Bodies** arrive with the details read, which returns every mapped property (spec 0015 §5.3).
 - **Attention.** The search page's `attention` filter (§3) is the target of
   `/{t}/outgoing-emails?x.attention=1`.
@@ -1293,9 +1396,13 @@ declare class TmEmailBody {
 
 1. **Inline images.** The viewer fetches each `cid:<id>` that has a matching attachment through
    `TM_BLOB_FETCHER`, and replaces it with a `data:` URL. The fetch aborts on destroy. An image
-   over 2 MiB stays unresolved.
-2. **Document.** The viewer prefixes the HTML string with two tags. It never parses the string,
-   because `DOMParser` is a Trusted Types sink.
+   over 2 MiB stays unresolved. The view shows busy while the images load, for 5 s at most; then the
+   document is built with what resolved.
+2. **Document.** The viewer puts these tags into the HTML string. They go after a leading doctype,
+   past any byte order mark, white space and comments (bogus ones included) before it, so the email
+   keeps its rendering mode; without a doctype they go first. It never parses the string, because
+   `DOMParser` is a Trusted Types sink. The email's markup is never rewritten, and email is not
+   sanitized when it is sent.
    - `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;
      style-src 'unsafe-inline'; font-src data:">`. The frame loads nothing remote, whatever policy
      a `blob:` document inherits in a given engine.
@@ -1304,6 +1411,9 @@ declare class TmEmailBody {
    `<iframe sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"
    title="Email body">`.
    - The sandbox means no scripts, an opaque origin, and links that open in a new tab.
+   - A link aimed at the frame itself (`target="_self"`) does nothing. The app's
+     Content-Security-Policy refuses the navigation, nothing remote is requested, and the viewer
+     shows the email again in place, so Back still leaves the page.
    - `src` is not a Trusted Types sink; `srcdoc` is.
    - The URL is revoked on destroy.
 4. **Geometry.** The frame and the text view share one fixed height, 480 px (320 px below `sm`),
@@ -1321,22 +1431,25 @@ with view-only details.
 - **`TmEntityNameCell`** renders `Resource` as the entity's plural label, such as "Centers". An
   unknown name shows as is. The column's text filter matches the stored name, so "center" finds
   `gl.Center`.
-- **`TmDownloadCell`** renders the export's file as a download link,
+- **`File`** is a plain column, whose stock file value is the download link,
   `TmUrls.blob('export-file', fileId, { download: true })`.
 - **`Job.Status`** shows beside `ErrorCount` on Imports. It is readable through the job's related
   projection (spec 0020 §2.3).
-- **Empty states:** "Exports you run in the background appear here for 7 days." and "Imports you
-  start from a list appear here."
+- **Empty states** (§3's `emptyKey`): "Exports you run in the background appear here for 7 days."
+  and "Imports you start from a list appear here."
 
 The details pages:
 
-- **`TmExportDetails`** shows a primary Download link button, then `Resource` (the plural label,
-  linking to the entity's search page), `Kind`, `File`, `RowCount`, `ExpiresAt`, `Job` and
-  `CreatedBy`. A collapsed "Request" card holds `tm-json-field path="RequestJson"`.
-- **`TmImportDetails`** shows `Resource`, `Mode`, `File` (the uploaded workbook), `RowCount`,
-  `ErrorCount`, `Job`, `ExpiresAt` and `CreatedBy`. A "Result" card holds
+- **An export** shows a primary Download link button, then `Resource`, `Kind`, `File`, `RowCount`,
+  `ExpiresAt`, `Job` and `CreatedBy`. A collapsed "Request" card holds
+  `tm-json-field path="RequestJson"`.
+- **An import** shows `Resource`, `Mode`, `File` (the uploaded workbook), `RowCount`, `ErrorCount`,
+  `Job`, `ExpiresAt` and `CreatedBy`. A "Result" card holds
   `<tm-import-result-view [result] [running]>` (spec 0030 §13.3) over `ResultJson`. The same
   collapsed "Request" card follows.
+- **`Resource`** shows the entity's plural label. It links to the entity's search page only when the
+  entity has one: a child surface has a segment but no page that opens on its own, so its label
+  shows as plain text. An unknown name shows as stored.
 - **A stopped import** (`ResultJson`'s `stopped` is true, spec 0019 §3, §12.6; its job, while it
   exists, shows "Stopped", spec 0028 §10.5) shows a warning `tm-alert` above the Result card:
   "This import was stopped. The rows listed as saved stay saved, and the rest of the file wasn't
@@ -1457,31 +1570,40 @@ the Access tab (§4.6) and the access page (§4.9).
 Five suites pin this design, and all of them run on PR.
 
 - **Unit (vitest).** The settings diff (typed members, entries, default → `null`, secrets, stamps,
-  client checks); `errorSegments`; groups, declared and derived, and tab order from fixture
-  metadata; filter roots for `*`; every `visible`; the window text for each state and its next
-  boundary; the window editor's writes (Permanent, "Now", each duration, Custom); the access
-  page's URL state; the email document prefix and `cid:` rewriting.
+  client checks); a draft's changes and their resume; `errorSegments`; groups, declared and derived,
+  and the nav's order from fixture metadata; filter roots for `*`; every `visible`; the window text
+  for each state and its next boundary; the window editor's writes (Permanent, "Now", each
+  duration, Custom) and its reopening; the access page's URL state; the email document's prefix,
+  with and without a doctype, and `cid:` rewriting.
 - **Harness (fake `TmApi`).**
-  - Settings: tabs from access; read-only categories; a first tab click from `/{t}/settings` in edit
-    mode keeping the host and the working copy; §7.6's body; 409 → Overwrite → `Override`; language
-    confirmation; the Formats card's defaults; adoption under the result's `settingsTag`, with no
-    sync from the header; a view-mode re-read on a moved document.
+  - Settings (`getSections`, `getCurrentSection`, `openSection` and `getFirstSectionLink` on its
+    harness): the nav from access; read-only categories; a link followed in edit mode keeping the
+    host and the working copy, adding a history entry and moving focus to the title; an error's
+    dot on its category's link; the scope line; §7.6's body; 409 → Overwrite → `Override`;
+    language confirmation; the Formats card's defaults; a secret's Replace, Clear and Keep
+    current; adoption under the result's `settingsTag`, with no sync from the header; a view-mode
+    re-read on a moved document.
   - Roles: cell ↔ popup, including F2 read-only in view mode and the summary opening a cell's
-    popup; live diagnostics; drift markers; members states, windows and the cap line.
-  - Users: the tabs inside the card; the State badge; memberships with a Period popup, its commit
-    undone in one step restoring both bounds, and its three errors landing; invite outcomes (all
-    sent, mixed, 422, a 502 read through `rethrow` with retry, a 500 in the alert); credentials
-    shown once and the close guard; access chunks of 200; access labels equal to
-    `TmPermissions.label`, and a search by label or raw pair; the preferences dialog saving each
-    change with the target id (two grid changes within 600 ms sending one write), a failed write's
-    status and Try again, Close only, hidden for a service account and without the grant, with no
-    test delivery, and disabled on a `Frozen` tenant.
+    popup; live diagnostics; drift markers, and a status column only while a row has a reason;
+    Review and confirm, confirmed and refused; members states, windows and the cap line, and the
+    texts for a filtered, an empty and a denied Read.
+  - Users: the tabs inside the card, Signature for a person only; System not offered as a Kind;
+    Deactivate and Delete disabled on the caller's own row; the State badge; memberships with a
+    Period popup, its commit undone in one step restoring both bounds, and its three errors
+    landing; invite outcomes (all sent, mixed, 422, a 502 read through `rethrow` with retry, a 500
+    in the alert); credentials shown once and the close guard; access chunks of 200; access labels
+    equal to `TmPermissions.label`, and a search by label or raw pair; the preferences dialog saving
+    each change with the target id (two grid changes within 600 ms sending one write), a failed write's
+    status and Try again, Close only, with no test delivery; its button hidden for a service
+    account, and disabled with its reason without the grant and on a `Frozen` tenant.
   - Access page: holders for a pair, the Everyone banner, the capped and hidden counts, problems;
     By user over `tm-user-access`; the cross-links from the Access tab and the permissions grid.
   - Locale fields: views equal to the value sets' labels; zone options from `core.TimeZone`,
     grouped, an id without an ICU offset; `tm-region-field` options per scope, with samples;
     `tm-digits-field` hidden without native digits, and its native option's system under each
     scope; each field standalone.
+  - Emails: a `target="_self"` link requesting nothing remote and showing the email again; an inline
+    image that never answers, given up after 5 s; Regarding with and without the grant.
   - Imports: quiet re-reads on `job.changed`, the 5 s poll for a non-requester and with the hub
     down, coalescing, the stop at a terminal status, the announcements; a job cancelled before its
     claim and one failed with `Jobs.AttemptsExhausted`, both with a null `ResultJson`, showing their
@@ -1497,7 +1619,7 @@ Five suites pin this design, and all of them run on PR.
 - **e2e on Acme** (Playwright; Chromium; Firefox and WebKit `@cross-engine`).
   - Settings: two administrators edit different `invoicing` keys (both save) and the same key
     (conflict, Overwrite); add a language, then its name field appears; replace and clear the
-    secret; the invoicing tab's preview.
+    secret; the invoicing category's preview; Back returning to the category before.
   - Users: create, invite, Check delivery; credentials and Copy; a restricted role (no Access tab);
     a one-hour Auditor membership saved, then its buttons disabling for that user at its end;
     another user's notification settings changed through Preferences.
@@ -1523,27 +1645,31 @@ Five suites pin this design, and all of them run on PR.
 - **Behaviour.** §3–§11 behave as stated and every §13 suite is green. The server members of §12
   exist in their owner specs.
 - **UI rules.** Each rule says how the design meets it, then which test pins it.
-  - **Instant warm launch.** Stock chrome is spec 0030's and 0031's. Settings' tabs, labels and
+  - **Instant warm launch.** Stock chrome is spec 0030's and 0031's. Settings' nav, labels and
     controls come from the metadata and cached access (§7.1, §7.3). My settings renders entirely
     from stored documents (§8). *Test:* spec 0024's `warm-launch.spec` on `/17/settings/invoicing`,
     `/17/me`, `/17/me/region` (values too) and `/17/roles/4`, with every request held: chrome
     within 1 s.
-  - **Instant feedback.** Edit, tab switches and the popup editors open in the click's frame.
-    Securables, zones, regions and their samples are local (§5.2, §4.2). *Test:*
-    `admin-feedback.spec`, a rAF probe after Edit, a tab click and F2 on a Filter cell.
+  - **Instant feedback.** Edit, tab and category switches and the popup editors open in the click's
+    frame. Securables, zones, regions and their samples are local (§5.2, §4.2). *Test:*
+    `admin-feedback.spec`, a rAF probe after Edit, a tab click, a category link and F2 on a Filter
+    cell.
   - **Non-blocking.** `settings/details`, `invitation-status`, `access/check`, `access/holders`,
     `queryex/discover` and `cid:` fetches abort on leave or supersession; writes never abort.
     *Test:* a harness case where leaving the Access tab aborts its chunks.
   - **Stable layout.** Popup editors take no layout space, so rows keep their height (§4.1, §5.3).
     Fixed heights for the frame, the status aside and the delivery line (§10.2, §9, §4.5). Reserved
-    "Default" and reset boxes (§7.4). The step-up notice sits in spec 0031's overlaying strip
-    (§7.5). *Test:* `settings-geometry.spec` and `role-editor-geometry.spec`, boxes identical
-    across load, Edit, typing in a popup, a 422 and a reset.
+    "Default" and reset boxes (§7.4). A message in spec 0031's status strip moves the band by the
+    strip's height alone (§7.5). *Test:* `settings-geometry.spec` and `role-editor-geometry.spec`:
+    within the band, boxes identical across load, Edit, typing in a popup, a 422 and a reset. After
+    a 422, a permission row keeps its height and its vertical place in the grid's content, not its
+    width, since the status column then shows (§5.3).
   - **RTL.** Logical properties. Filters, cron, JSON, zone ids, client ids and secrets sit in
     `dir="ltr"` isolates, with no bidi control character in the text (spec 0024 §7.9). The email
     frame keeps the email's direction. The My settings nav sits at the inline start. *Test:* every
     §13 e2e in `ar` at 390, 768, 992 and 1440 px, and `email-body-rtl.spec`.
-  - **WCAG AA.** Settings tabs are spec 0005's `tablist`. The permissions and membership grids and
+  - **WCAG AA.** The Settings nav is a labelled `<nav>` whose current link has `aria-current`, and a
+    link moves focus to the title (§7.1). The permissions and membership grids and
     their popups work from the keyboard (F2 opens a popup, Tab moves inside it, Mod+Enter commits,
     Escape cancels; F8 walks a filter's problems), and Access rows expand with Enter. Dialogs trap
     and return focus, and Copy announces "Copied". Outcome, state and drift markers pair an icon
@@ -1571,13 +1697,13 @@ Five suites pin this design, and all of them run on PR.
   - Timings: `tm.admin.users.delivery { outcome }`, `tm.admin.users.access { chunks }` and
     `tm.admin.access.holders { outcome, capped }`.
 - **What Acme adds.**
-  - The centers override and `my-center-details` (§6), and the `invoicing` tab (§7.5).
+  - The centers override and `my-center-details` (§6), and the `invoicing` body (§7.5).
   - Spec 0018 §1.4's keys: a string, an int, a nullable reference, an enum array and a secret,
     across three categories.
   - E2e fixtures that create the users (New, Invited, Joined, a service account), the roles they
     exercise, and a scheduled and an expired membership.
-  - Drift: a role whose `Name3` filter was saved while the tenant had three languages, before the
-    tertiary language is removed.
+  - Drift: a role whose `Name2` filter was saved while the tenant had two languages, before the
+    secondary language is removed.
 
 ## Decisions record
 
@@ -1588,12 +1714,14 @@ Five suites pin this design, and all of them run on PR.
 3. **Settings and My settings' Profile are source pages on spec 0031's host** — edit mode, save,
    drafts, conflicts and the error summary come free; bespoke pages would duplicate them (§7.2,
    §8.2).
-4. **One Settings page with one edit mode and a tab per readable category, selected by the URL** —
-   one Save sends every dirty field; per-tab edit modes would multiply drafts and guards (§7.1).
-5. **Setting-key descriptors ship in the client metadata** — tabs, labels and controls render with
-   no request; `details` carries values and stamps only (§7.3).
-6. **Groups are declared or derived; tab order is registry order** — a pack declares a group only
-   when its key names cannot express it, since renaming a stored key orphans its rows (§7.3).
+4. **One Settings page with one edit mode and a link per readable category, named by the URL** — one
+   Save sends every dirty field; per-category edit modes would multiply drafts and guards. The nav
+   is My settings' own, so the two pages read alike, and Back returns to the category before.
+   Rejected: tabs in one card, which nest the categories' cards in another (§7.1, §7.5).
+5. **Setting-key descriptors ship in the client metadata** — the nav, labels and controls render
+   with no request; `details` carries values and stamps only (§7.3).
+6. **Groups are declared or derived; the nav's order is registry order** — a pack declares a group
+   only when its key names cannot express it, since renaming a stored key orphans its rows (§7.3).
 7. **One stamp per stored entry; the typed row's stamp only with a typed member** — different keys
    never conflict, and an entries-only save needs no General grant. Rejected: a stamp per category,
    in a new table or as a digest (a reset deletes its row; keys in one category conflict falsely);
@@ -1643,8 +1771,8 @@ Five suites pin this design, and all of them run on PR.
 
 1. **Per-entry stamps, not per category** (§7.6). Flips if a category's keys must save as one
    consistent set.
-2. **One edit mode for the whole Settings page** (§7.1). Alternative: edit and save per tab. Flips
-   if administrators want separate saves per category.
+2. **One edit mode for the whole Settings page** (§7.1). Alternative: edit and save per category.
+   Flips if administrators want separate saves per category.
 3. **A value equal to its default resets** (§7.6). Flips if tenants must pin today's default.
 4. **JSON and scalar-array keys edit as text** (§7.4). Alternatives: hide JSON keys that have no
    `settingsTabs` component; a free-entry chip input. Flips on misuse or a second consumer of
@@ -1666,5 +1794,5 @@ Five suites pin this design, and all of them run on PR.
     language the user reads; the user page and the Formats card list every offered region.
     Alternative: one list everywhere. Flips if users miss a region they need, or administrators pick
     one that no language of the tenant uses.
-12. **My settings' nav is a list of links that becomes a menu below `md`** (§8.1). Alternative: a
-    tablist, as on Settings. Flips if users expect the sections to share one Save.
+12. **Settings and My settings have a nav of links that becomes a menu below `md`** (§7.1, §8.1).
+    Alternative: a tablist. Flips if users expect My settings' sections to share one Save.

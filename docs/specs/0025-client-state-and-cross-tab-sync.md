@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 October 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -49,7 +47,8 @@ Other specs that carry parts of this design:
 
 **Goals**
 
-- A warm launch renders the shell and page chrome from one IndexedDB transaction, with no network.
+- A warm launch renders the shell and page chrome from one IndexedDB transaction, with no network,
+  within spec 0024 §12's warm-launch budget.
 - One refresh path: headers, hub events and cold entry feed one refresher. It runs at most one
   `client/sync` per tenant per browser at a time and receives only what changed. A change made
   anywhere reaches every open tab for at most one `client/sync` per browser per tenant.
@@ -74,19 +73,28 @@ Other specs that carry parts of this design:
 
 ## 1. Placement and vocabulary
 
-Everything ships in the `@tellma/core` primary entry point, except the SignalR wrapper that only
-the leader tab loads. The server adds one service, `ClientSyncService`.
+The store, the launch documents, the sync, the bus and preferences ship in the `@tellma/core`
+primary entry point. What the first frame does not need ships in lazy entry points. The server adds
+one service, `ClientSyncService`.
 
 Contract blocks are TypeScript and C# sketches: names and shapes are normative; imports,
 documentation comments, bodies and cancellation tokens are omitted.
 
 - **Primary entry point (eager).** `@tellma/core`, folder
-  `client/projects/core/tellma-core/src/state/`, at most 9 KB gzip, its share of the primary
-  (spec 0024 §12). Its subfolders `store/`, `launch/`, `sync/`, `bus/`, `leader/`, `prefs/` and
-  `memory/` hold `TmClientStore`, `TmLaunchCache`, `TmCacheRefresher`, `TmTabBus`, `TmLeader`,
-  `TM_LEADER_DOCUMENTS`, `TmPreferences`, `tmPreferenceKey`, `TmPageState`, `tmPageStateKey`,
-  `TmDrafts`, `TmTreeExpansion` and `TmRecents`.
-- **`@tellma/core/realtime` (lazy, leader tab only).** Same package, 18 KB gzip with the library.
+  `client/projects/core/tellma-core/src/state/`, 11.90 KB gzip, its share of the primary
+  (spec 0024 §12). Its subfolders `store/`, `launch/`, `sync/`, `bus/`, `leader/` and `prefs/` hold
+  `TmClientStore`, `TmLaunchCache`, `TmCacheRefresher`, `TmTabBus`, `TmLeader`,
+  `TM_LEADER_DOCUMENTS`, `TmPreferences` and `tmPreferenceKey`.
+- **`@tellma/core/leader` (lazy, after first render).** The election, the leader's work and its
+  polling (§7, §8). The primary keeps `TmLeader`, which mirrors what they decide. Platform-internal.
+- **`@tellma/core/memory` (lazy).** `TmPageState`, `tmPageStateKey` and `TmTreeExpansion`, which the
+  page hosts load with them.
+- **`@tellma/core/drafts` (lazy).** `TmDrafts`, which the pages that edit records load with them.
+- **`@tellma/core/recents` (lazy, after first render).** `TmRecents`, since visits count only from
+  then.
+- **`@tellma/core/page-names` (lazy, platform-internal).** `ɵtmPageNames`, the names recents and
+  pins show in the active language (§13).
+- **`@tellma/core/realtime` (lazy, leader tab only).** Same package, 16 KB gzip with the library.
   It holds `tmCreateHub` over `@microsoft/signalr`, which is pinned to the server's ASP.NET Core
   major and imported nowhere else. It is platform-internal, and its API golden says so.
 - **Server.** `ClientSyncService` in `Tellma.Core`, namespace `Tellma.Core.Client`, with its records
@@ -96,8 +104,9 @@ documentation comments, bodies and cancellation tokens are omitted.
   fake bus, fake locks and `TmFakeHub`. Its `/e2e` entry adds `hubEvents(page)`, `freezeTab(page)`
   and `countRequests(route)`.
 
-Browser storage has four writers: `TmClientStore` (IndexedDB, `tm.boot`), `TmDrafts`
-(`tm.draft:*`), `TmSession` (`tm.login`, spec 0024 §8.3) and `tm-boot.js` (spec 0024 §4.2).
+Browser storage has five writers: `TmClientStore` (IndexedDB, `tm.boot`), `TmDrafts`
+(`tm.draft:*`), `TmSession` (`tm.login` and the unreported session end, spec 0024 §8.3, §8.4), the
+recovery reload's guard (spec 0024 §4.4) and `tm-boot.js` (spec 0024 §4.2).
 
 **Vocabulary**
 
@@ -153,8 +162,8 @@ declare class TmClientStore {
   doc<T>(partition: TmPartition, name: string): Signal<TmStoredDoc<T> | undefined>;   // the mirror; follows other tabs
   put<T>(partition: TmPartition, name: string, doc: TmStoredDoc<T>): Promise<void>;    // guarded (§2.5); keeps a stored copy with a later savedAt; posts store.changed
   patch<T>(partition: TmPartition, name: string, update: (current: T | undefined) => T | undefined): Promise<void>; // undefined deletes
-  sweep(rule: TmSweepRule): Promise<void>;                    // a key-range delete (§2.6)
-  readonly mode: 'indexeddb' | 'memory';                      // memory: IndexedDB failed to open (§2.7)
+  sweep(rule: TmSweepRule): Promise<boolean>;                 // a key-range delete (§2.6); false: it could not delete on disk
+  readonly mode: 'indexeddb' | 'memory';                      // memory: IndexedDB failed (§2.7)
   readonly boot: {
     read(): TmBootRecord;                                     // synchronous; defaults when absent or invalid
     patch(delta: Partial<Omit<TmBootRecord, 'v'>>): void;     // the app's only writer of tm.boot
@@ -176,8 +185,8 @@ interface TmBootRecord {                                      // localStorage 't
   and its write. Adoptions use it (§5.3).
 - **Boot-record writers.** Through `boot.patch`: `TmLocalization` writes `lang` and `dir` (spec 0024
   §7.2), the theme glue writes `theme` (spec 0024 §7.6), the tenant route writes `lastTenantId`
-  (spec 0024 §9.2), and `TmSession` writes `sub` (spec 0024 §8.1). Sign-out's clean-up nulls both
-  user fields (§2.6). `tm-boot.js` is the only other reader and writer.
+  (spec 0024 §9.2), and the store's own boot step writes `sub` (§2.6). Sign-out's clean-up nulls
+  both user fields (§2.6). `tm-boot.js` is the only other reader and writer.
 - **`changes`** lets a theme chosen in one tab follow in the other tabs.
 
 ### 2.2 Layout (frozen: `tm-boot.js` deletes by it)
@@ -238,12 +247,13 @@ A document can be on disk and still count as absent. An absent document reads as
 cold path runs for it.
 
 - **Format.** `TM_DOC_FORMATS` gives each fixed document name and each name prefix (`entity:`,
-  `tree:`) a client format, all `1` today. A leader document's format comes only from its
-  `TM_LEADER_DOCUMENTS` entry's `formatVersion` (§8.6). A format is bumped whenever the stored
-  shape changes, a server `FormatVersion` bump included. The store keeps the document under the
-  stored name `<name>@<format>` (§2.2), so each build reads and writes only its own copies. A new
-  bundle therefore finds its documents absent on its first launch, and another build's copies are
-  never read; the partition's next sweep deletes them (§2.6).
+  `tree:`) a client format. `me`'s is `2`, since its server `FormatVersion` is (spec 0016 §3.4). A
+  leader document's format comes only from its `TM_LEADER_DOCUMENTS` entry's `formatVersion`
+  (§8.6). A format is bumped whenever the stored shape changes, a server `FormatVersion` bump
+  included. The store keeps the document under the stored name `<name>@<format>` (§2.2), so each
+  build reads and writes only its own copies. A new bundle therefore finds its documents absent on
+  its first launch, and another build's copies are never read; the partition's next sweep deletes
+  them (§2.6).
 - **Example —** after a deployment bumps `settings` to format 2, Farah's old tab keeps reading and
   writing `settings@1` while a new tab cold-syncs and writes `settings@2`. Neither write blanks the
   other tab's chrome, and both copies go at her next sign-out.
@@ -272,8 +282,8 @@ leader document it read itself (spec 0028 §5.3).
 ### 2.6 Sweeps
 
 A sweep is a key-range delete inside `tm-app`. It posts `store.changed` with the deleted key prefix
-and no names, so every tab empties those mirror entries. Every rule deletes user partitions only,
-so the device partition survives every sweep.
+and no names, so every tab re-reads its mirrored entries under that prefix, and finds them gone.
+Every rule deletes user partitions only, so the device partition survives every sweep.
 
 | Rule | Deletes | Run by |
 |---|---|---|
@@ -298,9 +308,12 @@ so the device partition survives every sweep.
    (spec 0024 §4.2), so B is null or P. A null B is a cold path: `sweep('session-ended')`. It backs
    up `tm-boot.js`'s time-boxed delete, which removed only the expired user's range, and
    deliberately sweeps every user partition, other users' leftovers included.
-2. **One `readAll`** of the device partition, P's user partition and, on a tenant path, P's
-   tenant partition. This one transaction is the warm path's only store access. `TmSession` then
-   patches `sub` (spec 0024 §8.1).
+2. **One `readAll`** of the device partition, P's user partition, P's session partition and, on a
+   tenant path, P's tenant partition. This one transaction is the warm path's only store access.
+   The session partition is among them so that the first tree page after a reload restores in one
+   call (§12).
+3. **The record's `sub`.** `boot.patch({ sub: P })`, only when the store opened on disk. In memory
+   mode the record keeps its null, so the next launch is cold too.
 
 ### 2.7 Persistence, quota and fallback
 
@@ -309,8 +322,9 @@ so the device partition survives every sweep.
   it on Gecko, which prompts.
 - **Quota.** A `QuotaExceededError` drops the write and emits `tm.store.quota`. The value stays in
   this tab's mirror.
-- **Memory mode.** When `indexedDB.open` fails, `mode` is `memory`. The mirror then serves this tab
-  only, and every launch is cold. When `localStorage` throws, the boot record lives in memory too.
+- **Memory mode.** When `indexedDB.open` fails or takes over 3 s, or when a storage fault follows
+  a successful open, `mode` is `memory`. The mirror then serves this tab only, and every launch is
+  cold. When `localStorage` throws, the boot record lives in memory too.
 
 ## 3. Launch documents and `TmLaunchCache`
 
@@ -343,7 +357,7 @@ declare class TmLaunchCache {
   entitySet<T = TmJson>(name: string): Signal<TmCachedEntitySet<T> | undefined>; // starts the lazy load on first read
   readonly tenants: Signal<readonly TmMembership[] | undefined>;  // /bff/user's tenants: spec 0011 §5.5's entry shape, camelCase
   readonly distribution: Signal<TmDistributionInfo | undefined>;  // /api/distribution-info: spec 0011 §5.9's DistributionInfo, camelCase
-  revalidateUser(): Promise<void>;                            // refetches tenants and distribution
+  revalidateUser(): Promise<TmApiError | null>;               // refetches tenants and distribution; the error that kept tenants old, or null
 }
 ```
 
@@ -397,7 +411,8 @@ Entering tenant `t` takes one of five paths:
 `entitySet(name)` returns the list's signal. When the stored list is absent or stale, the first
 read starts a load; a tab runs at most one load per name at a time:
 
-1. Read `sync.entityTags[name]`; when it is missing, sync first, which reports every list's tag.
+1. Read `sync.entityTags[name]`; when it is missing, sync first with the trigger `list`, which
+   reports every list's tag.
 2. `TmApi.read('{segment}/all', {}, { signal, background: true })` (spec 0016 §2.3), which returns
    every scalar of the cached probe (spec 0013 §4.4).
 3. `put` `entity:<Name>` with step 1's tag. A list that changed between steps 1 and 2 is stored
@@ -423,8 +438,8 @@ reports, in response headers and hub events. A mismatch is the only trigger of a
 | `entities` | `{CachedEntitySet.FormatVersion}.{entities:N}` | `sync.entityTags`: some cacheable list changed |
 | `entity:<Name>` | `{CachedEntitySet.FormatVersion}.{entity:<Name>:N}` | one cacheable list |
 
-**Example —** `permissions=1.3f2a9c1d0e7b4a5f8c6d2e1f0a9b8c7dd41e7a0b3c9f4e2d8a6b5c1f0e3d7a92` is
-the format version `1.`, then the tenant tag `3f2a…8c7d`, then Farah's user tag `d41e…7a92`. A role
+**Example —** `permissions=2.3f2a9c1d0e7b4a5f8c6d2e1f0a9b8c7dd41e7a0b3c9f4e2d8a6b5c1f0e3d7a92` is
+the format version `2.`, then the tenant tag `3f2a…8c7d`, then Farah's user tag `d41e…7a92`. A role
 edit changes the first half for everyone. A change to Farah's memberships changes the second half,
 for Farah only.
 
@@ -531,14 +546,14 @@ public sealed record TenantFacts(
 
 ```json
 // POST /17/api/web/client/sync — a warm tab after a header showed a new preferences tag
-{ "held": { "settings": "1.9f04c2…", "preferences": "1.a1b7e3…", "permissions": "1.3f2a…d41e…",
+{ "held": { "settings": "1.9f04c2…", "preferences": "2.a1b7e3…", "permissions": "2.3f2a…d41e…",
             "entities": "1.77c0d9…", "entity:acme.Currency": "1.5e12aa…" } }
 
 // 200 — only Me changed (nulls omitted, spec 0016 §3.1)
 { "tenant": { "id": 17, "category": "Live", "state": "Active", "realtime": true },
-  "tags": { "settings": "1.9f04c2…", "permissions": "1.3f2a…d41e…", "preferences": "1.c9d0f1…", "entities": "1.77c0d9…" },
-  "me": { "user": { "id": 42, "name": "Farah Nasser", … }, "preferencesTag": "1.c9d0f1…",
-          "preferences": { "nav.pinned": "{\"v\":1,\"items\":[…]}" }, "access": { "tag": "1.3f2a…d41e…", … }, "tags": { … } },
+  "tags": { "settings": "1.9f04c2…", "permissions": "2.3f2a…d41e…", "preferences": "2.c9d0f1…", "entities": "1.77c0d9…" },
+  "me": { "user": { "id": 42, "name1": "Farah Nasser", … }, "preferencesTag": "2.c9d0f1…",
+          "preferences": { "nav.pinned": "{\"v\":1,\"items\":[…]}" }, "access": { "tag": "2.3f2a…d41e…", … }, "tags": { … } },
   "staleEntities": [] }
 ```
 
@@ -551,7 +566,7 @@ interface TmAdoptedDocs {
   readonly preferences?: PreferencesResult;                   // users/me/preferences/set or delete (§9.5)
   readonly locale?: MeLocaleResult;                           // users/me/locale (spec 0024 §7.2, §7.8)
 }
-type TmSyncTrigger = 'cold' | 'header' | 'event' | 'leader' | 'poll' | 'boundary' | 'terminal'; // labels tm.sync.completed (§15)
+type TmSyncTrigger = 'cold' | 'header' | 'event' | 'leader' | 'poll' | 'boundary' | 'terminal' | 'list'; // labels tm.sync.completed (§15)
 declare class TmCacheRefresher {
   observe(tenantId: number, tags: Readonly<Record<string, string>>, trigger: 'header' | 'event'): void; // response headers; valued events
   refresh(tenantId: number, docs: readonly string[], trigger: TmSyncTrigger): Promise<void>; // forced: cold entry, events, the leader, polls, a boundary, a terminal hub signal, a read-only refusal
@@ -593,16 +608,24 @@ the caller's grants, or null.
 1. **Coalesce.** A pending refresh of `t` in this tab absorbs this one: the run covers both calls'
    `docs`, is `cold` when either call is, and otherwise keeps the pending call's trigger.
 2. **Queue on the lock** `tm:<slug>:<sub>:<t>:sync`: exclusive and queued, never `ifAvailable`.
-3. **Re-check inside the lock.** Re-read `settings`, `me` and `sync`. The run ends here when an
-   observed trigger's wanted tags are all held now, when a forced trigger is older than
-   `sync.at`, or when an `access` refresh finds the held `me.access.validUntil` null or later than
-   now.
-4. **Throttle.** When `now − sync.at < 2 s`, wait the remainder inside the lock. Triggers arriving
-   meanwhile join this run.
+3. **Re-check inside the lock.** Re-read `settings`, `me`, `tenant` and `sync`. The run ends here
+   when it is needless:
+   - an observed trigger's wanted tags are all held now;
+   - a forced trigger was requested before the last sync: `requested < sync.at ≤ now`. A `sync.at`
+     in the future says nothing, since a device clock moved back. A leader's election dates its
+     request by the page, not by the call (§7.2);
+   - a `cold` call finds `settings`, `me` and `tenant` all present;
+   - a `list` call finds the list's tag known;
+   - an `access` refresh finds the held `me.access.validUntil` null or later than now.
+4. **Throttle.** When `now − sync.at < 2 s`, wait the remainder inside the lock, never more than
+   2 s. Triggers arriving meanwhile join this run. After the wait, step 3's check runs again, so a
+   call that a write's own response made needless is not sent.
 5. **Call** `TmApi.read('client/sync', { held }, { signal, background })` with every held tag, less
-   `permissions` for an `access` refresh. `background` is `trigger !== 'cold'`, so only a cold
-   entry stamps activity and renews the session (Review flag 5). The signal aborts on leaving the
-   tenant and on `pagehide`.
+   `permissions` for an `access` refresh. `background` is `trigger !== 'cold'`, so only a cold entry
+   may renew the session. No `client/sync` stamps activity, a cold one included: the route carries
+   `NoActivityStampMetadata` (spec 0016 §4.3). The user's next foreground business request stamps
+   it. A background sync never extends an idle session. The signal aborts on leaving the tenant and
+   on `pagehide`.
 6. **Apply** the result in one `readwrite` transaction (`settings`, `me`, `tenant`, `sync`, the
    held lists' stale flags), and post one `store.changed`.
 7. **Errors.** `tenant-not-found` and `tenant-unavailable` go to `TmErrorPresenter.present`, even
@@ -627,10 +650,10 @@ under the sync lock, one `patch` transaction writes the result and posts `store.
 
 **Example —** Farah has three tabs on tenant 17. An administrator changes her pins:
 
-1. The leader receives `cache.changed { tag: 'preferences', value: '1.c9d0…' }` and calls
+1. The leader receives `cache.changed { tag: 'preferences', value: '2.c9d0…' }` and calls
    `observe`. Tab B's `centers/query` header carries the same value 400 ms later.
 2. The leader takes the lock and syncs. The result carries only `Me`, and the store writes `me`.
-3. Tab B's refresh queued behind the lock. Inside it, B finds `1.c9d0…` held and returns.
+3. Tab B's refresh queued behind the lock. Inside it, B finds `2.c9d0…` held and returns.
 4. All three pinned bars re-render from `store.changed`. Total: one `client/sync`.
 
 ## 6. The tab bus
@@ -666,9 +689,10 @@ interface TmBusEnvelope { readonly v: 1; readonly from: string; readonly message
 type TmBusMessage =
   | { type: 'store.changed'; partition: string; names: readonly string[] | null } // after a commit (§2.1); stored names (§2.2); null: a sweep's key prefix (§2.6)
   | { type: 'hub.event'; tenantId: number; event: TmClientEvent }                 // the leader relays every event (§8.4); at most 4 KB
-  | { type: 'hub.status'; tenantId: number; status: TmHubState; since: number; leaderVisible: boolean } // on a change, a visibility change, a probe (§7)
-  | { type: 'leader.probe'; tenantId: number }                                    // from a follower (§7.4); the leader answers, and polls when degraded (§8.7)
-  | { type: 'prefs.changed'; tenantId: number; values: Readonly<Record<string, string | null>> } // TmPreferences.set (§9.3); null = reset
+  | { type: 'hub.status'; tenantId: number; status: TmHubState; since: number; leaderVisible: boolean; answers?: string | null } // on a change, a visibility change, a probe (§7); answers: the id of the probe it answers, or null
+  | { type: 'leader.probe'; tenantId: number; id?: string }                       // from a follower (§7.4); the leader answers, and polls when degraded (§8.7)
+  | { type: 'prefs.changed'; tenantId: number; values: Readonly<Record<string, string | null>>; revert?: true } // TmPreferences.set (§9.3); null = reset; revert: a refused value taken back
+  | { type: 'l10n.switched'; lang: string }                                       // TmLanguageSwitchedMessage: this tab switched the language (spec 0024 §7.2)
   | { type: 'drafts.query'; replyTo: string }                                     // sign-out's wait and confirmation (spec 0024 §8.4)
   | { type: 'drafts.reply'; replyTo: string; dirty: number; busy: boolean }      // dirty = TmDrafts.dirtyCount; busy = TmApi.writesInFlight > 0
   | { type: 'session.signing-out' | 'session.signed-out' | 'session.expired' | 'session.started' | 'session.changed'; sub: string }; // device channel (spec 0024 §8)
@@ -706,6 +730,10 @@ declare class TmLeader {
    `refresh(t, ['tenant'], 'leader')` (the warm launch's revalidation) and refreshes the leader
    documents (§8.6). When `tenant.realtime` is true, it loads `/realtime` (§8.1) and connects.
    Otherwise its state is `disabled`, and it polls (§8.7).
+
+   The election's refresh counts as requested when the page last loaded or returned, not when the
+   lock was granted. So it sends nothing when a sync sent since then, and stamped no later than
+   now, is already stored. When one is in flight, it waits for that one and forces no second sync.
 3. **Release.** The leader releases the lock on leaving the tenant, `pagehide`, `freeze`, a session
    state other than `active`, or a steal. A steal rejects the lock's promise with `AbortError` and
    stops the connection at once. The tab awaits `connection.stop()`, then queues again as a
@@ -713,6 +741,11 @@ declare class TmLeader {
 4. **Return.** `pageshow` with `persisted`, and `resume`, rerun step 1. Queued requests abort on
    `pagehide` and `freeze`: a pending request never keeps a page out of the back-forward cache,
    and a frozen tab is never granted a lock it cannot use.
+
+**Loading the lazy parts.** The leader, `/updates` (spec 0024 §5.5) and `/recents` load after the
+first render. A load that fails is tried again with capped exponential backoff and jitter, when
+connectivity returns, and at the end of the next navigation, never two attempts at once. Until the
+leader's code loads, the tab reports a hub that is down, holds no lock and does not poll.
 
 **Failover is free.** The browser releases a closed, crashed or discarded leader's lock and grants
 it to the next queued tab. WebKit fires no `freeze`, so a suspended hidden leader can keep the
@@ -723,9 +756,13 @@ lock. The hung-leader rule (§7.3) recovers it when a follower becomes visible.
 A follower never times the leader in the background. It steals only while visible, and only from a
 leader that is hung, or hidden and disconnected.
 
-1. **Probe.** Post `leader.probe { t }`, and note the hub lock holder's `clientId` from
-   `navigator.locks.query()`.
-2. **Hung leader:** no `hub.status` within 5 s while the lock is still held → candidate.
+1. **Probe.** Post `leader.probe { t, id }` with a fresh `id`, and note the hub lock holder's
+   `clientId` from `navigator.locks.query()`.
+2. **Hung leader:** no `hub.status` that answers the probe within 5 s, while the lock is still held
+   → candidate. A report answers when its `answers` holds the probe's `id`; one with no `answers`
+   field, from an older build, counts as an answer. A follower whose probe drew only reports that
+   did not answer it probes once more before it steals, so a hung leader is replaced after about
+   10 s.
 3. **Hidden, disconnected leader:** the last `hub.status` has `leaderVisible: false` and has shown
    `connecting`, `reconnecting` or `offline` for over 30 s → candidate. This rule never applies to
    a visible leader, whose backoff runs unthrottled, or to a `disabled` one, which has nothing to
@@ -783,8 +820,11 @@ interface TmHubConnection { start(): void; stop(): Promise<void>; nudge(): void 
 declare function tmCreateHub(tenantId: number, sink: TmHubSink, injector: Injector): TmHubConnection;
 ```
 
-After election and first render, `TmLeader` calls `import('@tellma/core/realtime')`, which spec
-0024 §1 admits from the primary. `@microsoft/signalr` therefore loads only in the leader tab.
+After election, the leader's code calls `import('@tellma/core/realtime')`. `@microsoft/signalr`
+therefore loads only in the leader tab. A load that fails is tried again with capped exponential
+backoff and jitter, one attempt at a time, cut short when `TmApi.online` turns true or a probe
+arrives. While it recovers the hub counts as down, so polling (§8.7) starts after 60 s, as for a hub
+that does not connect.
 
 ### 8.2 The connection
 
@@ -802,9 +842,12 @@ After election and first render, `TmLeader` calls `import('@tellma/core/realtime
   - transports in the library's order, following Azure SignalR's negotiate redirect (the CSP lists
     its origins, spec 0024 §6);
   - warnings and errors logged to `TmTelemetry`, never content.
-- **Background by route.** A WebSocket handshake carries no custom header, so the server treats
-  every `Hub`-group request as background (spec 0011 §5.5, spec 0021 §6.1). No reconnect stamps
-  activity or renews the session.
+- **Background by route.** A WebSocket handshake carries no custom header, so the route decides both
+  questions apart. No reconnect stamps activity, since the hub's routes carry
+  `NoActivityStampMetadata` (spec 0021 §6.1); a background marker would do the same elsewhere. No
+  reconnect renews the session cookie, since a `Hub`-group route never does (spec 0011 §5.5).
+- **Bounded attempts.** One attempt to connect fails after 100 s. `stop()` waits at most 5 s for the
+  library, then counts as stopped.
 - **No stateful reconnect.** Events are thin and every reconnect syncs (§8.4), so a missed event
   costs nothing.
 
@@ -870,7 +913,10 @@ signal never renews the session.
 - **A sync that fails** with `404 tenant-not-found` or `403 tenant-suspended` takes spec 0024 §11's
   path.
 - **A sync that succeeds** restarts the loop, or enters `disabled` when the sync reports
-  `realtime: false`; an unmapped hub answers `404`. The restart keeps the attempt counter (§8.3).
+  `realtime: false`; an unmapped hub answers `404`. The first successful sync after the signal does
+  it, whatever triggered that sync. The restart keeps the attempt counter (§8.3).
+- **While signing out.** A leader whose session is `signing-out` ignores `session.ended`, the echo
+  of its own sign-out (spec 0024 §8.4).
 
 ### 8.6 Leader documents
 
@@ -907,6 +953,10 @@ declare const TM_LEADER_DOCUMENTS: InjectionToken<readonly TmLeaderDocument[]>; 
   realtime on takes effect within one poll.
 - **Cost bound:** one sync and one call per leader document, per minute, per browser and tenant,
   while someone looks. Nothing while every tab is hidden.
+- **Delay bound.** With realtime disabled or the hub not connected, a tenant's state change reaches
+  the tabs at the leader's next poll. While a tab is visible, that is the server registry's refresh
+  (up to 15 s), one poll interval (60 s) and the sync. While every tab is hidden nothing polls, and
+  the state is read when a tab is next shown. §14's 30 s holds only for a connected client.
 
 ## 9. Preferences
 
@@ -976,8 +1026,10 @@ What `get` returns, highest first:
   unsent dirty value for that key. The later choice wins, and only its tab flushes it.
 - **An overlay entry ends** when the stored bag holds the same string, which means its writer's
   flush landed.
-- **A dropped write** (§9.4) ends its keys' overlay entries and posts `prefs.changed` with their
-  stored strings, so every tab returns to server truth.
+- **A dropped write** (§9.4) ends its keys' overlay entries and posts `prefs.changed` with the
+  refused strings and `revert: true`. Each tab whose overlay still shows a refused string drops that
+  entry and returns to server truth. A tab whose own write of the key is unsent or in flight keeps
+  its value, since that choice is the later one.
 
 **Example —** Farah hides the pinned bar in tab A while tab B is open:
 
@@ -1002,9 +1054,12 @@ The two kinds differ only in when they flush:
 - **Only this tab's dirty keys.** Tabs never coordinate: the server sets keys one by one, and the
   last writer wins.
 - **On `pagehide`.** Every dirty and in-flight key goes through `TmApi.send` to the same routes,
-  newest first, and the response is never read. Both bodies together carry at most 16 KB; the rest
-  is dropped with `reason: 'pagehide-cap'`. An in-flight key is resent because the unload aborts
-  its write.
+  newest first, and the response is never read. Each tenant with pending keys gets its own calls,
+  with its `tenantId` (spec 0024 §10.1). All the bodies of all tenants together carry at most
+  16 KB; the rest is dropped with `reason: 'pagehide-cap'`. An in-flight key is resent because the
+  unload aborts its write.
+- **At sign-out.** Every tab sends its dirty keys at once when it answers sign-out's question, and
+  sign-out waits for them as for a running save (spec 0024 §8.4).
 - **Transient failures.** `offline`, `unavailable` and `server` keep the keys dirty for the next
   schedule, and for `TmApi.online` turning true.
 - **Read-only tenants.** `read-only` (`tenant-read-only` or `tenant-frozen`) drops the write with
@@ -1046,8 +1101,13 @@ returns within the app. It is a bounded container; each host decides what to rem
 ```ts
 type TmPageStateKey = string & { readonly __tmPageStateKey: true };
 declare function tmPageStateKey(path: string): TmPageStateKey;  // the canonical path, no query or fragment: '/17/centers'
+interface TmRememberOptions {
+  readonly shows?: readonly string[];                         // the other entities whose rows the state embeds: a write to one marks the entry stale
+  readonly volatile?: boolean;                                // the rows move with no write from this tab (jobs, the inbox): every return refetches
+  readonly keepStale?: boolean;                               // keep a stale mark that a write set meanwhile
+}
 declare class TmPageState {
-  remember<T>(key: TmPageStateKey, state: T): void;           // replaces; most recently used; clears isStale
+  remember<T>(key: TmPageStateKey, state: T, options?: TmRememberOptions): void; // replaces; most recently used; clears isStale
   recall<T>(key: TmPageStateKey): T | undefined;
   isStale(key: TmPageStateKey): boolean;                      // the rows must be refetched; the rest restores
   markStale(scope: { tenantId: number; entity?: string }): void; // after a write or a permissions move
@@ -1066,7 +1126,11 @@ wrote them.
   host remembers at most its rendered window, never a whole table.
 - **Writes mark entries stale.** A host that saves, deletes, imports or runs an action calls
   `markStale` (specs 0030, 0031). With `entity`, it marks the entries that `TmUrls.describe` maps to
-  that entity: its search and details pages. Without `entity`, it marks every entry of the tenant.
+  that entity, its search and details pages, and every entry whose `shows` lists it. Without
+  `entity`, it marks every entry of the tenant.
+- **What an entry shows.** A host passes in `shows` the entities of its related rows and those its
+  declaration's `embeds` member names (spec 0029 §3). The role page embeds `core.User`, so a saved
+  user marks a remembered role stale.
 - **A permissions move marks entries stale.** When tenant `t`'s held `permissions` tag changes,
   `TmPageState` calls `markStale({ tenantId: t })`, so every entry of `t` refetches on return.
 - **A language change forgets entries.** When `t`'s held `settings` document moves and its
@@ -1121,7 +1185,9 @@ declare class TmDrafts {
   new tab does not. "Duplicate tab" copies it, and spec 0031's concurrency check covers both saves.
 - **Quota.** A `QuotaExceededError` (about 5 MB per tab) deletes this tab's oldest other drafts and
   retries once. If that fails, the draft lives in memory only, with `tm.drafts.quota-exceeded`.
-- **Session storage holds only drafts and `tm.login`,** the sign-in mark (spec 0024 §4.2).
+- **Session storage holds** drafts, the sign-in mark `tm.login` (spec 0024 §4.2), the recovery
+  reload's guard (spec 0024 §4.4) and a session end not yet reported (spec 0024 §8.4), and nothing
+  else.
 
 ## 12. Tree expansion memory
 
@@ -1164,7 +1230,8 @@ declare class TmRecents { readonly pages: Signal<readonly TmRecentPage[]> } // t
     `report`, `dashboard`, `settings`, `access` or `custom`;
   - its route is not the drill-through list (`/:t/list/:segment`);
   - it stays current for 2 s while the document is visible.
-- **Never counted:** home, details and studio pages.
+- **Never counted:** home, details, create (`/:t/:segment/new`) and studio pages. A stored entry for
+  a create page is dropped when the list is read.
 - **Order.** A revisit of the same tenant-relative path (`centers`, `reports/42`) moves the entry to
   the front, and the eleventh entry falls off.
 - **Stored value**, with `t` in epoch seconds and `n` the title as displayed at the visit:
@@ -1174,13 +1241,16 @@ declare class TmRecents { readonly pages: Signal<readonly TmRecentPage[]> } // t
    { "p": "centers", "k": "search", "t": 1792399000, "n": "Centers" }]
   ```
 
-- **Title and icon** come from the launcher entry that `TmNavigation.byHref(url)` finds (spec 0027
-  §3.1), following the active language. Without an entry, the title is `n` and the icon is null.
+- **Title and icon** follow the active language. `ɵtmPageNames` names a page by the launcher entry
+  that `TmNavigation.byHref(url)` finds (spec 0027 §3.1), else by the home page's title, else by a
+  settings category's label. Any other page, such as one a feature declares without an entry, keeps
+  the stored `n`. The icon is the launcher entry's, else null.
 - **Access.** `pages` skips an entry whose URL `TmNavigation.resolve` (spec 0027 §8.3) finds
   `no-access` or `unavailable`, and recomputes when access changes. The filter runs on read, so
   `nav.recent` keeps the entry for when access comes back.
 - **Across tabs.** A visit's `set` reaches every tab through `prefs.changed` (§9.3), and the next
-  visit in any tab builds on that list.
+  visit in any tab builds on that list. A new tab merges the stored list with its own visits, so it
+  never erases a visit another tab has not flushed yet.
 
 ## 14. Testing
 
@@ -1190,14 +1260,14 @@ deployment.
 | Suite | Tier | Pins |
 |---|---|---|
 | Store layout golden | unit, PR | §2.2's database, store, key paths and ranges, and the stored name `<name>@<format>`, as vectors shared with `tm-boot.js` (spec 0024 §4.2) |
-| Store | unit in browser mode, real IndexedDB, PR | each guard row; each sweep leaves exactly the right keys; the expiry path's clean-up keeps the boot record's `sub` and `lastTenantId`, and sign-out's clears them; the device partition's `zone` survives every sweep and the boot script's expiry delete, holds at most 20 users, and is in the mirror after the boot step's `readAll`; the format and idle rules; two builds' `settings` formats side by side, each build reading only its own copy and the other's `store.changed` re-reading nothing; the quota drop; memory mode; the `versionchange` close |
-| Refresher | unit, fake clock and API, PR | an own write's header never syncs; lock serialization across two instances; the re-check skips; the 2 s throttle; foreground errors presented; each adoption member's patch; the `validUntil` timer and its jitter, a hidden tab refreshing on becoming visible, two tabs' timers giving one sync, an `access` refresh's `held`, and, with the device clock an hour ahead, an unchanged `validUntil` re-arming at 30 s, 60 s and on to 10 min |
+| Store | unit in browser mode, real IndexedDB, PR | each guard row; each sweep leaves exactly the right keys; the expiry path's clean-up keeps the boot record's `sub` and `lastTenantId`, and sign-out's clears them; the device partition's `zone` survives every sweep and the boot script's expiry delete, holds at most 20 users, and is in the mirror after the boot step's `readAll`; the format and idle rules; two builds' `settings` formats side by side, each build reading only its own copy and the other's `store.changed` re-reading nothing; the quota drop; memory mode, from a failed open, one that takes over 3 s and a later storage fault; a sweep in one tab re-read by the others; the `versionchange` close |
+| Refresher | unit, fake clock and API, PR | an own write's header never syncs; lock serialization across two instances; the re-check skips, before and after the 2 s throttle; a `sync.at` in the future; a cold call with one document missing; an election with a sync already stored or in flight; foreground errors presented; each adoption member's patch; the `validUntil` timer and its jitter, a hidden tab refreshing on becoming visible, two tabs' timers giving one sync, an `access` refresh's `held`, and, with the device clock an hour ahead, an unchanged `validUntil` re-arming at 30 s, 60 s and on to 10 min |
 | `client/sync` (C#) | integration, real SQL, PR | each `Held` combination and the members it returns; one round trip warm; the composite tag; a cold call; unknown names ignored; `Realtime` from `IRealtimeStatus` |
 | Bus | unit, PR | the channel per type; unknown `v` and `type` ignored; close and reopen around the back-forward cache |
-| Leader | unit, two instances, real Web Locks, PR | grant and every release reason; the steal rules (hung, hidden and disconnected, never a visible leader, never `disabled`); the holder re-check; the degraded follower's 60 s probe; a queued request aborted on `freeze` and re-requested on `resume` |
-| `TmHub` | unit, fake connection, PR | §8.3's schedule and jitter bounds; nudges; terminal verdicts stop the loop; a refusal followed by a successful sync keeps the attempt counter; relay and drop rules; the `TmHubHttpClient` check |
-| Preferences | unit, PR | the read order; a same-frame `set`; flush timings; the `pagehide` bodies and cap; adoption; a received value drops the dirty one; the overlay's end; the key-cap drop and restore; a `tenant-frozen` answer dropped silently with `read-only`; no flush while `Frozen`, then the dirty keys flushed when a sync reports `Active`; `nav.recent`'s 5 min spacing |
-| Page state, drafts, tree, recents | unit, PR | page state: LRU of 20, `markStale` on search and details entries, a permissions move marking every entry of the tenant stale, a languages change forgetting them and any other settings move keeping them; drafts: debounce, `pagehide` flush, quota, `sub` refusal; tree: the cap and `replace`; recents: kinds, dwell, de-duplication, cap, title source, and a `no-access` or `unavailable` page skipped, back when access returns, with `nav.recent` unchanged |
+| Leader | unit, two instances, real Web Locks, PR | grant and every release reason; the steal rules (hung, hidden and disconnected, never a visible leader, never `disabled`); a probe drawing only reports that do not answer it, then the second probe; a report without `answers`; a failed load of `/leader` and of `/realtime`, retried one attempt at a time; the holder re-check; the degraded follower's 60 s probe; a queued request aborted on `freeze` and re-requested on `resume` |
+| `TmHub` | unit, fake connection, PR | §8.3's schedule and jitter bounds; nudges; the 100 s attempt deadline and the 5 s stop; terminal verdicts stop the loop; a refusal followed by a successful sync keeps the attempt counter; relay and drop rules; the `TmHubHttpClient` check |
+| Preferences | unit, PR | the read order; a same-frame `set`; flush timings; the `pagehide` bodies per tenant and their shared cap; a dropped write's `revert`; adoption; a received value drops the dirty one; the overlay's end; the key-cap drop and restore; a `tenant-frozen` answer dropped silently with `read-only`; no flush while `Frozen`, then the dirty keys flushed when a sync reports `Active`; `nav.recent`'s 5 min spacing |
+| Page state, drafts, tree, recents | unit, PR | page state: LRU of 20, `markStale` on search and details entries and on entries whose `shows` lists the entity, a permissions move marking every entry of the tenant stale, a languages change forgetting them and any other settings move keeping them; drafts: debounce, `pagehide` flush, quota, `sub` refusal; tree: the cap and `replace`; recents: kinds, dwell, de-duplication, cap, title source and its language, a create page never counted, a new tab's merge with the stored list, and a `no-access` or `unavailable` page skipped, back when access returns, with `nav.recent` unchanged |
 | Multi-tab (Playwright, Acme host) | e2e, PR | the scenarios below |
 | Multi-tab on WebKit (`@cross-engine`) | e2e, PR | a hidden leader that stops answering is replaced through the hung-leader rule when a follower becomes visible |
 | Hidden-leader soak | nightly | a hidden leader keeps one connection for 15 min under Chromium's intensive throttling, with no leadership change |
@@ -1215,12 +1285,19 @@ deployment.
 - A draft survives a reload, not a new tab.
 - Realtime disabled → the leader polls every 60 s, only while a tab is visible.
 - A role change reaches an idle tab.
-- An administrator sets the tenant `ReadOnly` → every tab shows the marker and disables writes
-  within 15 s, with one `client/sync` per browser.
+- An administrator sets the tenant `ReadOnly` → every tab of a healthy, connected client shows the
+  marker and disables writes within 30 s, with one `client/sync` per browser: up to 15 s for the
+  server registry's refresh, up to 10 s of the leader's jitter, and 5 s for the network and the
+  rendering. The server refuses writes as soon as its own registry sees the state, whatever the
+  tabs show.
 - A job runs while the hub is connected and its `job.changed` events are dropped → the bell's ring
   and progress still move within 75 s.
 - A membership that ends while two tabs are open disables its actions in both within 3 s, with one
   `client/sync`.
+
+**Timing budgets** each run twice: a functional check on every PR, and a timing twin tagged `@perf`
+in the nightly. They are the 100 ms across tabs, `set` in the same frame, page state in the first
+frame, the 2 s failover, and a hung hub never delaying navigation.
 
 ## 15. Definition of done
 
@@ -1238,7 +1315,8 @@ deployment.
   trees restore in one call. Pinned by spec 0024's `layout-shift.spec` on a warm tree page.
 - **RTL, WCAG AA.** No UI of its own; specs 0027 and 0035 render and test recents.
 - **Page context and dump.** No page context. The dump section `state` (spec 0026 §10.1) holds
-  names and tags, never values. `preferences.dirty`, `drafts` and `pageState` list key names only,
+  names and tags, never values. On a tenant route, `drafts` and `pageState` list that tenant's keys
+  and those that name no tenant. `preferences.dirty`, `drafts` and `pageState` list key names only,
   `partition` is the partition's kind, and `name` is the stored name, such as `settings@1`:
 
   ```ts
@@ -1254,7 +1332,7 @@ deployment.
 | `tm.store.unavailable`, `tm.store.quota`, `tm.store.refused` | event | `reason` |
 | `tm.drafts.quota-exceeded` | event | none |
 | `tm.store.sweep` | timing | `rule` |
-| `tm.sync.completed` | timing | `trigger`: `cold`, `header`, `event`, `leader`, `poll`, `boundary`, `terminal` (§5.3's `TmSyncTrigger`); `changed`: `none`, `settings`, `me`, `entities`, `several` |
+| `tm.sync.completed` | timing | `trigger`: `cold`, `header`, `event`, `leader`, `poll`, `boundary`, `terminal`, `list` (§5.3's `TmSyncTrigger`); `changed`: `none`, `settings`, `me`, `entities`, `several` |
 | `tm.sync.failed` | event | `kind` |
 | `tm.realtime.leader-acquired` | event | `how`: `granted`, `stolen-hung`, `stolen-disconnected` |
 | `tm.realtime.leader-released` | event | `why`: `tenant`, `pagehide`, `freeze`, `session`, `stolen` |
@@ -1340,8 +1418,10 @@ deployment.
 4. **Unflushed preferences live in memory** (§9.3). A crashed tab loses up to 10 s of write-behind
    changes, and its peers show the lost value until they reload. Alternative: a persisted pending
    overlay. Flips if users report lost column choices.
-5. **Hub traffic never keeps a session alive** (§8.2). A user who only watches a tab for the whole
-   idle window is signed out; only a presenting dashboard's runs keep it alive (spec 0035 §11.2).
+5. **Hub traffic never keeps a session alive** (§8.2). Two separate rules hold: the activity stamp
+   is decided by `NoActivityStampMetadata` or the background marker, and the cookie's renewal by the
+   background marker or the `Hub` route alone. So a user who only watches a tab for the whole idle
+   window is signed out; only a presenting dashboard's runs keep it alive (spec 0035 §11.2).
    Alternative: reconnects renew the session. Flips if other watched pages matter.
 6. **The warm window is the session's idle lifetime** (§2.4). A shared computer left without
    signing out keeps `me`, badges and reference lists on disk for up to 7 days by default.
@@ -1376,6 +1456,7 @@ deployment.
 | `search.<entity>.columns` | write-behind | `TmColumnPreference[]` (spec 0030 §11.4) | the declaration's `columns` | spec 0030 | one per entity customized |
 | `search.<entity>.view` | write-behind | `{ narrow?: 'grid' \| 'tiles'; wide?: 'grid' \| 'tiles'; list?: boolean }`: a half only when it differs from its width class's default | `{}` | spec 0030 §3.4 | one per entity |
 | `search.<entity>.pageSize` | write-behind | 20, 50, 100 or 200 | spec 0030's default | spec 0030 §14 | one per entity |
+| `search.<entity>.import` | write-behind | the import dialog's update mode and its key | the dialog's defaults | spec 0030 §13.3 | one per entity imported |
 | `report.<id\|key>.params` | write-behind | `{ v: 1, args }`: supplied, non-defaulted values | `{ v: 1, args: {} }` | spec 0034 §4.5 | one per report run |
 | `dashboard.<id>.params` | write-behind | `{ v: 1, args }`: supplied, non-null values | `{ v: 1, args: {} }` | spec 0035 §10.3 | one per dashboard used |
 | `announcements.dismissed` | reserved | — | — | a later spec | — |

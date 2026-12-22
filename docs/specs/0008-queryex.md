@@ -3,9 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 20 August 2026
 
-**Status:** Ready for implementation. Frozen once merged: revised only if implementation forces a
-design change, then kept as the historical record of what shipped — never updated thereafter as the
-code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -71,9 +69,8 @@ one implementation behind it.
   integration** — each arrives with its own spec, consuming this engine's public API.
 - **A client-side evaluator** — the monolith evaluated some expressions in TypeScript on the
   client; whether and how the platform does is a client-spec question.
-- **Non-Gregorian calendar codes** — the calendar-argument surface ships now, with `'gc'` alone
-  implemented; `'uq'` and `'et'` are reserved and their emission strategies recorded (§10.4), to
-  land with the Locale packs as additive registry changes.
+- **Non-Gregorian calendar codes** — this spec defines the calendar argument and `'gc'`; spec 0010
+  §F.11 and §F.19 define `'uq'` and `'et'`, as additive registry changes (§10.4).
 - **Multi-valued parameters** (`x in (@Centres)`) — deferred. Adding them later is additive:
   parameter types come from caller declarations, so stored expressions cannot change meaning when
   list declarations become possible.
@@ -848,7 +845,9 @@ appear in it — the binder resolves a path to descriptors, and the emitter read
   tree cannot fan out and aggregates over the root grain never double-count.
 - **Computed properties.** Every property maps to exactly one physical column. A property whose
   value is an expression over other columns is out of scope; a host that needs one exposes it as a
-  column of a view named by `Source`.
+  column of a view named by `Source`. The one exception is a **localized field**, the unnumbered name of
+  a group of numbered language slots (`Name` over `Name1`, `Name2`, `Name3`): it has no column of its
+  own and reads the slot the compilation is asked for, falling back to the first (spec 0010 §F.24).
 - **Unmappable columns.** A column whose store type has no Queryex type (`time`, `varbinary`,
   `json`, `xml`, …) is simply not declared; the property does not exist to the language, and the
   approximate families (`float`, `real`) are excluded the same way (§7.1). Enum properties are
@@ -1400,7 +1399,11 @@ comparison follows the column's backend collation — case and accent sensitivit
 the backend's padding rule: trailing spaces are insignificant to `=` and the ordering comparisons,
 so `'a'` equals `'a '`. The functions of §10.9 do not pad: `contains`, `startsWith`, and
 `endsWith` treat a trailing space as an ordinary character to be matched, and `length` reports the
-backend's own count, which excludes trailing spaces. The engine neither normalises nor overrides;
+backend's own count, which excludes trailing spaces. A column that declares its own collation carries it
+into every expression built from it, and one that declares none carries the database's; comparing or
+combining text of two different collations is refused as QX3203, at that operation, rather than left to
+fail when the statement runs. Literals, parameters and computed text carry no collation. The engine
+neither normalises nor overrides;
 the reference interpreter implements exactly these rules under the fixture's declared collation
 (§18.3).
 
@@ -1601,15 +1604,15 @@ backend's own default and is the other defensible reading, which is why the choi
 and by a corpus row rather than left to the emit template.
 
 `cal` is `String`, `LiteralOnly`, `MemberOf(CalendarCodes)` — a compile-time selector that chooses
-an emit template. **This version implements `'gc'` (Gregorian, the default) only**; `'uq'`
-(Umm al-Qura) and `'et'` (Ethiopian) are reserved codes that today produce QX3101.
+an emit template. **This spec defines `'gc'` (Gregorian, the default).** Spec 0010 defines the other
+two, and the language surface does not change with them:
 
-The reserved codes land with the Locale packs as additive registry changes, and their emission
-strategies are recorded here so the language surface is known not to change: `'et'` is
-algorithmic and emits as inline date arithmetic; `'uq'` is table-based (no closed formula exists)
-and emits lookups against a host-provided Hijri month-map table named through the schema contract,
-seeded from .NET's Umm al-Qura data — with `Nullable` results, since dates outside the mapped
-range have no answer.
+- `'et'` (Ethiopian, spec 0010 §F.19) is accepted under every schema. It is algorithmic and emits as
+  inline date arithmetic.
+- `'uq'` (Umm al-Qura, spec 0010 §F.11) is accepted when the schema maps its months; on a schema
+  without the map it is QX3101. It is table-based (no closed formula exists) and emits lookups
+  against a host-provided Hijri month-map table named through the schema contract, seeded from .NET's
+  Umm al-Qura data — with `Nullable` results, since dates outside the mapped range have no answer.
 
 `startOfWeek`, like `weekday`, takes no calendar — the seven-day cycle is universal — while
 `week` takes one because week *numbering* restarts with the calendar's year. An ISO week belongs
@@ -2271,7 +2274,8 @@ would silently change an answer.
   code, its span, and the arguments its message needs. A code alone says something is wrong
   somewhere; the span and the arguments are what a host builds a usable report from.
 - The code catalogue is internal to the engine, so Appendix A is the contract a host's message
-  catalogue is written against: hosts key on the literal codes.
+  catalogue is written against: hosts key on the literal codes, and compose with the argument names
+  Appendix A lists for each.
 
 ## 15. Limits and safety
 
@@ -2353,7 +2357,7 @@ Three layers inside the engine instance, each keyed on exactly the inputs its st
 |---|---|---|
 | L1 | expression text, limits | `SyntaxTree` |
 | L2 | expression text, schema, root entity, mode, directions, `HasUser`, `HasGroupingKeys` (Group axis), the declarations the text refers to, limits, language version | bound tree + nullity |
-| L3 | schema, every clause's text with the shape of the filter tree it came from, language version, options, declarations | SQL template + slot map |
+| L3 | schema, every clause's text with the shape of the filter tree it came from, language version, options, declarations, the content slot (spec 0010 §F.24) | SQL template + slot map |
 
 With L3 warm, per-request work is reduced to binding parameter values into a cached template.
 Rules:
@@ -2630,6 +2634,7 @@ implementer's, with a README at the folder root and everything working on Window
 | QX3200 | Incompatible operand types |
 | QX3201 | Operand type not valid for this operator or position |
 | QX3202 | Expression has no determinable type; cast the null |
+| QX3203 | Comparing or combining text of different collations (§9.2) |
 | QX3300 | `descendantOf`/`ancestorOf`: first argument must be a path |
 | QX3301 | `descendantOf`/`ancestorOf`: entity is not hierarchical |
 | QX3302 | `descendantOf`/`ancestorOf`: property is not unique |
@@ -2650,6 +2655,26 @@ implementer's, with a README at the folder root and everything working on Window
 | QX4008 | Duplicate ordering term |
 
 **Limits** — QX5001–QX5007 per §15.
+
+**Message arguments.** The named values each code carries. A code not listed carries none.
+
+| Codes | Arguments |
+|---|---|
+| QX2001 | `expected` (the acceptable tokens), `actual` |
+| QX3001, QX3002 | `name`, `entity` |
+| QX3003, QX3006, QX3100, QX3103, QX3300–QX3303 | `function` |
+| QX3004 | `function`, `actual` (the argument count), `expected` (the parameter lists it takes) |
+| QX3005 | `function`, `signatures`: the candidates, separated by `; `, each followed by `@` and the zero-based index of the first argument it refused, as in `addHours(d, n)@0` |
+| QX3007 | `name` |
+| QX3101 | Two shapes: `function`, `name` (the value) and `accepted` (the values allowed) for a literal from a closed set; `name` and `function` alone for a zone id, whose list is too long to carry |
+| QX3102 | `type`, `otherType` |
+| QX3200, QX3201, QX4001 | `type` |
+| QX3400 | `name`, `type` |
+| QX5001–QX5007 | `limit` (the ceiling) |
+
+A `type` or `otherType` value is the engine's own type name, for the host to label. A host's own problem
+details about a count follow the same rule and carry the numbers: `expected` with `actual` for a count
+that does not match, `actual` with `maximum` for a ceiling.
 
 ## Appendix B — Conformance vectors (extract)
 
@@ -2784,9 +2809,9 @@ The load-bearing decisions, where not already evident above:
 13. **String predicates match literally via metacharacter-free emission** — `CHARINDEX`-style
     templates rather than `LIKE` with escaping, so computed patterns need no in-SQL rewriting —
     a deliberate trade of `startsWith` prefix seeks for immunity to escaping defects (§10.9).
-14. **Calendar codes are compile-time selectors; v1 implements `'gc'`** — `'uq'` and `'et'` are
-    reserved with their emission strategies recorded (inline arithmetic; host-provided month
-    map), landing with the Locale packs as additive registry changes (§10.4).
+14. **Calendar codes are compile-time selectors** — `'gc'` here, and `'uq'` (a host-provided month
+    map) and `'et'` (inline arithmetic) in spec 0010 §F.11 and §F.19, as additive registry changes
+    that leave the language surface as it is (§10.4).
 15. **`local` gates calendar operations on `DateTimeOffset`** — the zone question becomes a
     compile error with a named fix instead of a row-by-row wrong answer; IANA ids in the
     language, resolved to backend zone names at compile time (§10.3).
