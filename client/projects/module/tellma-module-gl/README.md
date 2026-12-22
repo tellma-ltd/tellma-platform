@@ -14,6 +14,7 @@ provideTellma({ metadata: tellmaMetadata, languages: [tmEnglish(), tmArabic()], 
 |---|---|---|
 | `@tellma/module-gl` | `tmGlFeature()`, the feature: the launcher's Financials section (`Gl_Nav_Financials`, ordered first), which stays empty, and is dropped, until a distribution's pages and reports fill it; the centers; and the `network` and `scale` icons they draw. `tmGlCenters`, the centers' declaration: the entry under Administration at order 30 and the details layout; its lazy part, the search page's columns (Code, Name, Center type, Active) ordered by code and the picker's description (code and type), loads with the entity metadata in a chunk of its own | with the app's first frame |
 | `@tellma/module-gl/centers` | `TmGlCenterDetails`, the Centers page's layout (a card of the stock fields, then the audit card), and `TmGlCenterFields`, the stock fields as a field group: the name, the code with its hint (`Gl_Center_CodeHint`), the type and the parent, whose picker offers grouping centers (`Abstract` or `BusinessUnit`) only | with the first center's page |
+| `@tellma/module-gl/testing` | `tmGlRecording()`, the module's entities and enums as the server writes them, for `tmTestEntities()` of `@tellma/core-testing` | in tests only |
 
 The centers' search page opens as a tree, since the metadata gives the entity a parent, and
 offers Delete with descendants beside Delete. The server's cycle and grouping rules land on the
@@ -41,6 +42,23 @@ export const centersOverride = tmEntity('gl.Center', {
 export default class MyCenterDetails {}
 ```
 
+## Testing over the centers
+
+A spec whose app composes the GL feature puts the module's recorded entities in the test model, in
+the place of the model's own tree of centers:
+
+```ts
+import { tmTestEntities } from '@tellma/core-testing';
+import { tmGlRecording } from '@tellma/module-gl/testing';
+
+const { summaries, chunk } = tmTestEntities({ recordings: [tmGlRecording()] });
+```
+
+`testing/fixtures/gl-entities.json` is what the server writes for the module, recorded by
+`test/core/Tellma.Core.Tests` (rerun it with `TELLMA_UPDATE_GOLDENS=1` after a change to the module's
+entities). The entry point is for tests: `@tellma/core-testing` is an optional peer dependency, and
+the size check fails when a runtime entry point reaches it.
+
 ## Budgets
 
 `package.json`'s `tellma.budgetsInKb` holds each entry point's gzip ceiling, which the size check
@@ -54,5 +72,6 @@ pnpm exec ng test module-gl
 ```
 
 The build compiles against the built `@tellma/core` and `@tellma/core-ui` in `dist/`, as a
-consumer would, so they build first (`pnpm run build` orders the workspace's packages by their
-dependencies). The tests compile everything from its sources.
+consumer would, and the testing entry point against the built `@tellma/core-testing`, so they build
+first (`pnpm run build` orders the workspace's packages by their dependencies). The tests compile
+everything from its sources.

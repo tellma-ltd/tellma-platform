@@ -81,14 +81,38 @@ const metadata = tmTestMetadata({ entities: summaries });
 
 The test model's tree of centers is its own, `test.Center`, under a test-only key: it has a
 `Manager` that the general ledger module's `gl.Center` lacks, so no spec over it stands in for the
-module's. The suite also records what the platform writes for the real module beside it,
-`gl-entities.json`; `tmTestEntities({ gl: true })` puts the module's entities and enums in the test
-tree's place, whose `centers` segment they share, for the specs of the module's centers and of a
-distribution that patches them:
+module's.
+
+A pack's own entities join the model from the pack's recording, which the pack exports from its
+testing entry point. A recording holds the entities' summaries, their metadata and the named enums,
+as the server writes them:
 
 ```ts
-const { summaries, chunk } = tmTestEntities({ gl: true });
+import { tmGlRecording } from '@tellma/module-gl/testing';
+
+const { summaries, chunk } = tmTestEntities({ recordings: [tmGlRecording()] });
 ```
+
+A recording that needs the place of a test entity names it in `replaces`: the general ledger's
+replaces `test.Center`, whose `centers` segment its own center has, and `test.CenterType`. Any other
+name or route segment the model already has is an error that says which, and so is a replaced name
+the model lacks.
+
+### A pack's reusable fixtures
+
+A pack whose fixtures other packages' tests need ships them in an optional `testing` secondary entry
+point of its own package (`@tellma/module-gl/testing`), so the kit names no pack and each pack
+versions its recording with its client code. A pack with nothing to share has no such entry point.
+The steps:
+
+- **The recording** is JSON the server's suite writes from the pack's real feature beside the
+  platform, under the pack's `testing/fixtures/`
+  (`ClientEntityFixturesTests.The_gl_fixture_is_what_the_platform_and_the_gl_module_write`).
+- **A function** (`tmGlRecording()`) returns it as a `TmTestEntityRecording`, a fresh copy per call,
+  with the names it replaces.
+- **The package** lists `@tellma/core-testing` as an optional peer dependency and keeps the entry
+  point out of its runtime ones: `tellma.staticGraphExcludes` in `package.json` fails the size check
+  when a runtime entry point reaches it, and a lint rule refuses the import outside tests.
 
 `tmTestMetadata()` and `tmTestEntitiesChunk()` take their `core.*` entities and enums from the same
 recording, so the platform's entities are never hand-written. A test that needs a shape the

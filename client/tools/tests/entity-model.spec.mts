@@ -15,7 +15,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 // chunk and the Core chunk's summaries (in @tellma/core-testing) and the
 // emitted declarations (beside this spec), and a fourth from the platform and
 // the general ledger module alone: the module's summaries, entities and enums
-// (in @tellma/core-testing). Each is compiled here, through the
+// (in @tellma/module-gl/testing). Each is compiled here, through the
 // workspace's own TypeScript options and @tellma path mappings, so a member
 // the server writes and the client does not type, or a declaration the
 // compiler refuses, fails this suite.
@@ -30,10 +30,10 @@ const clientRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
  */
 const fixturesDir = join(clientRoot, 'tools', 'tests', 'fixtures', 'entity-model');
 
-/** A fixture of @tellma/core-testing, as text. */
-function testingFixture(name: string): string {
+/** A package's recorded fixture, by its path under `projects/`, as text. */
+function recorded(path: string): string {
   // Trimmed: a line break before `as const` would end the statement.
-  return readFileSync(join(clientRoot, 'projects', 'core', 'tellma-core-testing', 'fixtures', 'entity-model', name), 'utf8').trimEnd();
+  return readFileSync(join(clientRoot, 'projects', path), 'utf8').trimEnd();
 }
 
 /** A file the program holds in memory, in the fixture's folder. */
@@ -108,9 +108,9 @@ const sources = new Map<string, string>([
     chunks,
     [
       "import type { TmEntitiesChunk, TmEntityMetadata, TmEntitySummary, TmEnumMetadata } from '@tellma/core';",
-      `export const chunk = ${testingFixture('entities-chunk.json')} as const satisfies TmEntitiesChunk;`,
-      `export const summaries = ${testingFixture('core-entities.json')} as const satisfies readonly TmEntitySummary[];`,
-      `export const gl = ${testingFixture('gl-entities.json')} as const satisfies { readonly summaries: readonly TmEntitySummary[]; readonly entities: readonly TmEntityMetadata[]; readonly enums: readonly TmEnumMetadata[] };`,
+      `export const chunk = ${recorded('core/tellma-core-testing/fixtures/entity-model/entities-chunk.json')} as const satisfies TmEntitiesChunk;`,
+      `export const summaries = ${recorded('core/tellma-core-testing/fixtures/entity-model/core-entities.json')} as const satisfies readonly TmEntitySummary[];`,
+      `export const gl = ${recorded('module/tellma-module-gl/testing/fixtures/gl-entities.json')} as const satisfies { readonly summaries: readonly TmEntitySummary[]; readonly entities: readonly TmEntityMetadata[]; readonly enums: readonly TmEnumMetadata[] };`,
     ].join('\n'),
   ],
   [

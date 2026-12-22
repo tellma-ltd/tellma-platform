@@ -89,6 +89,16 @@ const LUCIDE_INDEX_RESTRICTION = {
   message: TM_LUCIDE_INDEX_MESSAGE,
 };
 
+/**
+ * The test-code restriction for the feature packs: a pack's testing entry
+ * point and the platform's test kits are for specs, so no code an app loads
+ * imports them.
+ */
+const TESTING_RESTRICTION = {
+  regex: '^@tellma/(?:[^/]+/testing|core-testing|core-ui-testing)(?:/|$)',
+  message: 'Test kits, recordings and fixtures are for specs, test utilities and testing entry points; code an app loads must not import them.',
+};
+
 // The foundation entry points' posture (icon, keys and kbd): no icon data,
 // no dependency beyond @angular/core, and no reach into a sibling's files.
 const FOUNDATION_PATTERNS = [
@@ -329,6 +339,13 @@ export default defineConfig(
     files: ['projects/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', { paths: [SIGNALR_RESTRICTION, LUCIDE_INDEX_RESTRICTION] }],
+    },
+  },
+  {
+    files: ['projects/module/**/*.ts'],
+    ignores: ['**/*.spec.ts', '**/*.testing.util.ts', 'projects/module/*/testing/**'],
+    rules: {
+      'no-restricted-imports': ['error', { paths: [SIGNALR_RESTRICTION, LUCIDE_INDEX_RESTRICTION], patterns: [TESTING_RESTRICTION] }],
     },
   },
   {

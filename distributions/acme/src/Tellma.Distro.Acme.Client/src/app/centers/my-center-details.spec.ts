@@ -31,6 +31,7 @@ import {
 } from '@tellma/core-testing';
 import { TmCardHarness } from '@tellma/core-ui-testing';
 import { tmGlFeature } from '@tellma/module-gl';
+import { tmGlRecording } from '@tellma/module-gl/testing';
 
 import { acmeFeature } from '../acme.feature';
 import MyCenterDetails from './my-center-details';
@@ -118,7 +119,7 @@ describe("Acme's centers override", () => {
     vi.spyOn(TmPermissions.prototype, 'filtered').mockReturnValue(signal(false));
 
     // --- The recorded model with the GL module's center and Acme's manager, the GL feature before Acme's, as the app composes them ---
-    const { summaries, chunk: recorded } = tmTestEntities({ gl: true });
+    const { summaries, chunk: recorded } = tmTestEntities({ recordings: [tmGlRecording()] });
     const chunk = withAcmeManager(recorded);
     TestBed.configureTestingModule({
       providers: [
