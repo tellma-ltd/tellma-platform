@@ -456,14 +456,8 @@ namespace Tellma.Core.Excel
             ImportPathResolution resolution = default;
             ImportManifestColumn? manifestColumn = recorded.GetValueOrDefault(header);
 
-            // Spec 0019 §5.3: a display export writes a group by its name as the text its reader saw,
-            // the first slot's where the reader's was empty, so the cells belong to no slot. Any other
-            // file's bare name is slot 1 (§8.2). The plan's own path sent back as an override changes
-            // nothing; an override that names a slot is the user's choice of one.
-            bool readersText = display
-                && manifestColumn is { Language: null }
-                && ImportPaths.NamesGroup(sheetEntity, manifestColumn.Path)
-                && (mapping is null || mapping.Path == manifestColumn.Path);
+            // The path the column resolved by, when no language came with it, whatever gave it.
+            string? bare = null;
 
             // --- The override: ignored, or a path the entity carries ---
             if (mapping is not null)
@@ -473,6 +467,7 @@ namespace Tellma.Core.Excel
                     return new ImportMappedColumn(column, header, Path: null, ImportColumnStatus.Ignored, Language: null, []);
                 }
 
+                bare = path;
                 resolution = ImportPaths.Resolve(sheetEntity, collection, path, language: null, languages);
                 if (resolution.IsUnknown)
                 {
@@ -490,11 +485,13 @@ namespace Tellma.Core.Excel
             // --- The manifest's column table by exact header, then the header index; a path the entity lacks falls through ---
             if (resolution.IsUnknown && manifestColumn is not null)
             {
+                bare = manifestColumn.Language is null ? manifestColumn.Path : null;
                 resolution = ImportPaths.Resolve(sheetEntity, collection, manifestColumn.Path, manifestColumn.Language, languages);
             }
 
             if (resolution.IsUnknown && index.TryMatch(header, out HeaderTarget target))
             {
+                bare = target.Language is null ? target.Path : null;
                 resolution = ImportPaths.Resolve(sheetEntity, collection, target.Path, target.Language, languages);
             }
 
@@ -505,10 +502,15 @@ namespace Tellma.Core.Excel
                 return new ImportMappedColumn(column, header, Path: null, ImportColumnStatus.Ignored, language, []);
             }
 
-            // --- The reader's text of a display export: server-owned, by the path the file gives it ---
-            if (readersText && resolution.Path is ImportPath read)
+            // --- The reader's text of a display export: server-owned, by the group's own name ---
+            // Spec 0019 §5.3: a display export writes a group by its name as the text its reader saw,
+            // the first slot's where the reader's was empty, so the cells belong to no slot. That holds
+            // whether the manifest, the header or the plan sent back named the group, so a retyped header
+            // or a renamed sheet changes nothing. An override that names a slot is the user's choice of
+            // one, and any other file's bare name is slot 1 (§8.2).
+            if (display && bare is not null && resolution.Path is ImportPath read && ImportPaths.NamesGroup(sheetEntity, bare))
             {
-                return new ImportMappedColumn(column, header, read with { Text = manifestColumn!.Path, Language = null }, ImportColumnStatus.ServerOwned, Language: null, []);
+                return new ImportMappedColumn(column, header, read with { Text = bare, Language = null }, ImportColumnStatus.ServerOwned, Language: null, []);
             }
 
             // --- A resolved path: mapped when the import writes it, else server-owned ---

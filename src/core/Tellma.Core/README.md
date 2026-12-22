@@ -2185,9 +2185,12 @@ shape, content slot, Queryex version).
   alone groups); an image its key and `Variants`; a file its key and `FileName`; an expression as
   written. An expression that names a multilingual group (`Name`) reads the text the reader sees, so
   a grouping by it groups by that text, and the result is marked `Localized`. A path marks it only
-  as the order of a list or a summary, the default one included, when its text or its navigation's
-  name has several languages: a text term holds every language, but a page has one order. A list opens with the root's key, then a child's top-level owner's key, and for a
-  grandchild its parent's key too, so each row can link to the record that owns it. A pivot's flat
+  as the order of a list, a summary or a chart, the default one included, when its text or its
+  navigation's name has several languages: a text term holds every language, but the rows have one
+  order, which a page or a top cuts by. A pivot's reader sorts its members, and ties break by the
+  numbered columns, the same for every reader. A list opens with the root's key, then a child's
+  top-level owner's key, and for a grandchild its parent's key too, so each row can link to the
+  record that owns it. A pivot's flat
   row reads each attribute as `max()` beside its key, so an attribute whose values have no order (an
   identifier) is refused there as `Report.AttributeNotOrderable`; a tree row's members carry its
   attributes, which the statement never selects but discovery still reads.

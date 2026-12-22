@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using System.Diagnostics.Metrics;
 using System.Globalization;
+using System.IO.Compression;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Excel;
@@ -131,6 +132,43 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal(sheet.Columns.Select(static column => (column.Path, column.Status)), again.Sheets[0].Columns.Select(static column => (column.Path, column.Status)));
             ImportPlan chosen = await _kit.InspectAsync<Widget>(workbook, scope.Context, new InspectImportRequest { FileId = 1, ColumnMappings = [new(sheet.Sheet, sheet.Columns[1].Column, "Name1")] });
             Assert.Equal(("Name1", ImportColumnStatus.Mapped), (chosen.Sheets[0].Columns[1].Path, chosen.Sheets[0].Columns[1].Status));
+        }
+
+        [Theory]
+        [InlineData("header")]
+        [InlineData("sheet")]
+        [InlineData("expression")]
+        public async Task A_display_exports_column_that_only_its_header_names_the_group_still_writes_no_slot(string edited)
+        {
+            // An Arabic reader's file whose column the manifest no longer finds, or records with no path:
+            // the header alone gives the group's own name.
+            using ExportScope scope = new(composition.Services, "ar", "en", "ar");
+            ExcelColumnSpec name = edited switch
+            {
+                "header" => new ExcelColumnSpec("النص", QueryexType.QxString, Scale: null, ["Name"]),
+                "expression" => new ExcelColumnSpec("Name", QueryexType.QxString, Scale: null, Path: null),
+                _ => Text("Name"),
+            };
+            byte[] workbook = await _kit.DisplayAsync(scope, Text("Code"), name);
+            ImportPlan untouched = await _kit.InspectAsync<Widget>(workbook, scope.Context);
+            workbook = edited switch
+            {
+                "header" => Edited(workbook, "xl/worksheets/", ">النص<", ">Name<"),
+                "sheet" => Edited(workbook, "xl/workbook.xml", $"\"{untouched.Sheets[0].Sheet}\"", "\"Contraptions\""),
+                _ => workbook,
+            };
+
+            ImportPlan plan = await _kit.InspectAsync<Widget>(workbook, scope.Context);
+            ImportPlanSheet sheet = plan.Sheets[0];
+            Assert.Equal(edited == "sheet", sheet.Sheet != untouched.Sheets[0].Sheet);
+            Assert.Equal("Name", sheet.Columns[1].Header);
+            Assert.Equal(("Name", ImportColumnStatus.ServerOwned, null), (sheet.Columns[1].Path, sheet.Columns[1].Status, sheet.Columns[1].Language));
+
+            // --- The plan sent back changes nothing, and an override that names a slot still maps it ---
+            ImportPlan again = await _kit.InspectAsync<Widget>(workbook, scope.Context, new InspectImportRequest { FileId = 1, ColumnMappings = [new(sheet.Sheet, sheet.Columns[1].Column, "Name")] });
+            Assert.Equal(("Name", ImportColumnStatus.ServerOwned), (again.Sheets[0].Columns[1].Path, again.Sheets[0].Columns[1].Status));
+            ImportPlan chosen = await _kit.InspectAsync<Widget>(workbook, scope.Context, new InspectImportRequest { FileId = 1, ColumnMappings = [new(sheet.Sheet, sheet.Columns[1].Column, "Name2")] });
+            Assert.Equal(("Name2", ImportColumnStatus.Mapped), (chosen.Sheets[0].Columns[1].Path, chosen.Sheets[0].Columns[1].Status));
         }
 
         [Fact]
@@ -506,6 +544,39 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal(LogLevel.Information, record.Level);
             string? bytes = Assert.Single(record.StructuredState!, static pair => pair.Key == "Bytes").Value;
             Assert.True(long.Parse(bytes!, CultureInfo.InvariantCulture) > lowered.MaxInMemorySharedStringBytes);
+        }
+
+        /// <summary>A workbook with a text of its one part that holds it replaced, as a user's edit in a spreadsheet program leaves it.</summary>
+        /// <param name="workbook">The workbook's bytes.</param>
+        /// <param name="part">What the part's name starts with.</param>
+        /// <param name="from">The text.</param>
+        /// <param name="to">Its replacement.</param>
+        /// <returns>The new workbook's bytes.</returns>
+        private static byte[] Edited(byte[] workbook, string part, string from, string to)
+        {
+            using MemoryStream stream = new();
+            stream.Write(workbook);
+            using (ZipArchive zip = new(stream, ZipArchiveMode.Update, leaveOpen: true))
+            {
+                List<(string Name, string Text)> holding = [];
+                foreach (ZipArchiveEntry entry in zip.Entries.Where(entry => entry.FullName.StartsWith(part, StringComparison.Ordinal)))
+                {
+                    using StreamReader reader = new(entry.Open());
+                    string text = reader.ReadToEnd();
+                    if (text.Contains(from, StringComparison.Ordinal))
+                    {
+                        holding.Add((entry.FullName, text));
+                    }
+                }
+
+                // The data sheet comes first; the manifest, a later sheet, keeps the header it recorded.
+                (string name, string held) = holding[0];
+                zip.GetEntry(name)!.Delete();
+                using StreamWriter writer = new(zip.CreateEntry(name, CompressionLevel.Fastest).Open());
+                writer.Write(held.Replace(from, to, StringComparison.Ordinal));
+            }
+
+            return stream.ToArray();
         }
 
         /// <summary>A display export's text column of a path, headed by its path.</summary>

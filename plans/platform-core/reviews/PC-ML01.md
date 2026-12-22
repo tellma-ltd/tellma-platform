@@ -1191,3 +1191,49 @@ Commits: `edb69097b` (review 1 of stages 3 to 5), `5e5fd3936`, `a59b744a1` (merg
 | Browser, run 2: centers and the language switch, three times each | language switch 36 of 36; centers 16 of 18, before its wait was changed |
 | Browser, run 3, after the merge: centers, type to search, tenant languages, dashboard journeys, entity access and picker, home transfer, report keyboard, cold deep link, role editor and roles, path picker, chart and pivot | 88 passed |
 | Not run here: the accessibility flows and the rest of the browser suite | left to CI |
+
+## Stages 3 to 5, check of the fixes
+
+Reviewed from git at `99fdd1f42`; nothing was built or run by the reviewer. **0 blocking, 1 major, 2 minor.** The other fixes held, S3-6's answer included.
+
+- **S4-1 (major): the rule of S3-1 is lost when a display export's header or sheet name is changed.** The rule needed a manifest column, found by the sheet's
+  name and the exact header. A header retyped as `Name`, a renamed sheet, or an expression column headed `Name` went through the header index to slot 1.
+- **S4-2 (minor): a role page restored from the tab's memory keeps the old language's member order** after a switch made on another page.
+- **S4-3 (minor): `SPEC-AMENDMENTS.md` has no row** for S3-3 and for S3-5.
+
+### Responses
+
+- **S4-1.** Fixed. In a display export, a column that resolves with no language to a group's own name is server-owned, whether the manifest, the header or the
+  plan sent back gave the path. An override that names a slot still maps, and a hand-made file's `Name` is still slot 1. One theory of three cases in
+  `ImportMappingTests`: the header retyped, the sheet renamed to the entity's Arabic name for it, and the expression. Each failed before the fix, with `Name1`, mapped, `en`.
+- **S4-2.** Fixed. `TmRoleTabs` keeps the slot each `members` extra was read in, by the extra itself, which the tab's memory hands back. A page that comes back
+  with members of another slot reads them again, quietly. The spec leaves, returns, switches and returns; it failed before the fix. It costs the admin entry 0.05 KB.
+- **S4-3.** The coordinator writes the rows.
+
+## Integration of stages 2 to 6
+
+platform-core was still at 08a0158be, merged in `a59b744a1`.
+
+**A chart the server orders by a name is `localized`,** as ruled: whatever the server orders, or cuts by that order, by a text of several languages. The plan's flag
+is now the one the ordering sets, with no condition on the kind of report. A pivot orders by its key columns alone, since its reader sorts the members, so it never sets it.
+A chart ordered by its measure alone is not marked: its ties break by the numbered columns in a fixed order, the same for every reader.
+
+- *The report page and the dashboard widget* read a chart again after a switch by the same code: the widget renders the same report host, and the tab's memory
+  hands back the same result object, so the host still knows the language it was read in. The chart draws its points in the answer's order. Nothing else is relied on.
+- *Tests.* The planner's theory has the chart cases, in two languages and in one. A test on a real database reads a chart cut to its first points in both
+  languages: other points and the flag by the name, the same points and no flag by the measure. The host's spec reads a chart again on a page and in a widget.
+
+### Local checks, on the integrated tree
+
+| Check | Result |
+|---|---|
+| Solution build | 0 errors |
+| Core.Tests: Excel and Reports | 1,339, 0 failed, 1 skipped |
+| Core.IntegrationTests (container): Excel; Reports without the nightly budgets; `LocalizedNameTests` | 77, 123 and 12, 0 failed |
+| Client specs: role page; report host, chart and dashboard page | 32 and 102 passed |
+| ESLint on the touched files | pass |
+| Client build, sizes, public API | pass; admin 32.10 of 32.5, reports 20.45 of 20.5 |
+| Acme production build | 0 errors, 0 warnings; initialJs 243.71 (warns at 244), searchRoute 121.77 of 122, detailsRoute 93.97 of 94.5 |
+| Format, on the changed C# files | 0 of 4,115 files |
+| Sweep | 0 unreviewed, 0 to change |
+| Not run here: the browser suite after these last changes | left to CI |

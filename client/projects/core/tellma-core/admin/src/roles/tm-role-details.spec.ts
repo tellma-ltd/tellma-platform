@@ -795,6 +795,22 @@ describe('the role page', () => {
       expect(rendered.details.refreshes()).toEqual([{ quiet: true }, { quiet: true }]);
     });
 
+    it('reads the members again when the page comes back from memory after a switch made elsewhere, and not after none', async () => {
+      await start({ languages: 2 });
+      const held = extras();
+      (await render(role(), held)).fixture.destroy();
+
+      // Back in the same language: the members held are in its order.
+      const same = await render(role(), held);
+      expect(same.details.refreshes()).toEqual([]);
+      same.fixture.destroy();
+
+      // Back after a switch on another page: they are in the other language's.
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect((await render(role(), held)).details.refreshes()).toEqual([{ quiet: true }]);
+    });
+
     it('reads nothing again for a role of one member, whose list has one order', async () => {
       await start({ languages: 2 });
       const rendered = await render(role(), { problems: [], members: members([{ id: 81, userId: 7, name: 'Huda' }]) });

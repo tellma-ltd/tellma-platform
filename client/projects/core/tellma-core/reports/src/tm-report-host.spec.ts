@@ -992,6 +992,38 @@ describe('TmReportHost', () => {
       expect(bodyOf(calls()[4])).toEqual(asked);
     });
 
+    it.each(['page', 'widget'] as const)('runs a chart again in a %s, and shows its points in the new order', async (mode) => {
+      const chart = (names: readonly string[]): TmReportResult => ({
+        ...tmReportResultFixture('Chart', {
+          columns: [
+            { path: 'Name', label1: 'Name' },
+            { role: 'Measure', type: 'Numeric', label1: 'Count', scale: 0 },
+          ],
+          rows: names.map((name): TmJson[] => [name, '1']),
+          chart: { type: 'column' },
+        }),
+        localized: true,
+      });
+      const { calls, page } = await mount(
+        (page, rig) => {
+          page.mode.set(mode);
+          rig.api.respond('reports/run', () =>
+            Promise.resolve(chart(TestBed.inject(TmLocalization).contentSlot() === 2 ? ['Beta', 'Alpha'] : ['Alpha', 'Beta'])),
+          );
+        },
+        [],
+        languages,
+      );
+      const names = (): unknown => page.host().result()?.table?.rows.rows.map((row) => row[0]);
+      expect(names()).toEqual(['Alpha', 'Beta']);
+
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(calls()).toHaveLength(2);
+      expect(bodyOf(calls()[1])).toEqual(bodyOf(calls()[0]));
+      expect(names()).toEqual(['Beta', 'Alpha']);
+    });
+
     it('takes a result handed to it as one of the language it arrives in', async () => {
       const { calls } = await mount(
         (page, rig) => {

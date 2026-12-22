@@ -287,6 +287,36 @@ namespace Tellma.Core.IntegrationTests.Crud
             Assert.NotEqual(orders["en"], orders["ar"]);
         }
 
+        [Fact]
+        public async Task A_chart_by_the_names_field_is_cut_in_each_readers_order_and_says_so_and_one_by_its_measure_is_the_same_for_all()
+        {
+            string subject = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null));
+            const string ByName = /*lang=json,strict*/ """{ "formatVersion": 2, "chart": { "type": "bar", "dimensions": [ { "path": "Name" } ], "measure": { "expr": "count()" }, "order": "desc", "top": 1 } }""";
+
+            // Several names hold as many widgets, so the ties, which the cut falls among, are broken by the names' columns.
+            const string ByMeasure = /*lang=json,strict*/ """{ "formatVersion": 2, "chart": { "type": "bar", "dimensions": [ { "path": "Name" } ], "measure": { "expr": "count()" }, "orderBy": "measure", "top": 2 } }""";
+
+            ReportResult english = await ReportAsync(subject, "en", ReportKind.Chart, ByName);
+            ReportResult arabic = await ReportAsync(subject, "ar", ReportKind.Chart, ByName);
+            Assert.True(english.Localized && arabic.Localized);
+            Assert.Equal(All.Max(BilingualDatabase.English), Assert.Single(Points(english)).English);
+            Assert.Equal(All.Max(BilingualDatabase.Arabic), Assert.Single(Points(arabic)).Arabic);
+            Assert.NotEqual(Points(english), Points(arabic));
+
+            ReportResult first = await ReportAsync(subject, "en", ReportKind.Chart, ByMeasure);
+            ReportResult second = await ReportAsync(subject, "ar", ReportKind.Chart, ByMeasure);
+            Assert.False(first.Localized || second.Localized);
+            Assert.Equal(2, Points(first).Length);
+            Assert.Equal(Points(first), Points(second));
+
+            // The names of each point, in the order of the rows.
+            static (string? English, string? Arabic)[] Points(ReportResult chart)
+            {
+                QueryRowSet rows = chart.Table!.Rows;
+                return [.. ((string?[])rows.GetBuffer(0)).Zip((string?[])rows.GetBuffer(1))];
+            }
+        }
+
         // --- Helpers ---
 
         /// <summary>The widgets' names as a reader reads them, in id order.</summary>

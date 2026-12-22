@@ -129,6 +129,12 @@ export class ɵTmRolePermissionsSlot {
 export class ɵTmRoleMembersSlot {}
 
 /**
+ * The content slot each `members` extra was read in. Keyed by the extra
+ * itself, which a page the tab remembers holds too.
+ */
+const MEMBERS_READ_IN = new WeakMap<object, number>();
+
+/**
  * A role's tabs, for a details card's section: Permissions, the grid of
  * what the role grants, and Members, who holds it now or will.
  *
@@ -162,15 +168,22 @@ export class TmRoleTabs {
 
     // The server orders the members by their names in the reader's language and cuts a long list by that
     // order, so another language reads them again, whichever tab shows; in edit mode, the extras alone.
+    // A page restored from the tab's memory may hold members of the language before a switch made
+    // elsewhere, and a switch back may come while the read of the one before is on its way.
     const details = injectTmDetails<TmEntityType<'core.Role'>>();
     let readIn: number | undefined;
     effect(() => {
       const slot = l10n.contentSlot();
-      const members = untracked(details.extras)['members'] as
+      const members = details.extras()['members'] as
         | { readonly rows?: readonly unknown[] }
         | undefined;
-      if (readIn !== undefined && readIn !== slot && (members?.rows?.length ?? 0) > 1) {
-        details.refresh({ quiet: true });
+      const held = members && MEMBERS_READ_IN.get(members);
+      const moved = (from: number | undefined): boolean => from !== undefined && from !== slot;
+      if ((moved(readIn) || moved(held)) && (members?.rows?.length ?? 0) > 1) {
+        untracked(() => details.refresh({ quiet: true }));
+      }
+      if (members !== undefined && held === undefined) {
+        MEMBERS_READ_IN.set(members, slot);
       }
       readIn = slot;
     });

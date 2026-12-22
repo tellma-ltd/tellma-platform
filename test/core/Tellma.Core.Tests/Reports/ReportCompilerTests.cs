@@ -143,7 +143,12 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "expr": "Name" }, { "expr": "count()" } ] } """, true)]
         [InlineData(ReportKind.Pivot, """ "pivot": { "rows": [ { "path": "Kind" } ], "columns": [ { "expr": "Name" } ], "measures": [ { "expr": "count()" } ] } """, true)]
         [InlineData(ReportKind.Pivot, """ "pivot": { "rows": [ { "path": "Name" } ], "columns": [ { "path": "CreatedBy" } ], "measures": [ { "expr": "count()" } ] } """, false)]
-        public void A_plan_says_whether_an_expression_or_the_order_of_a_list_or_a_summary_reads_the_readers_language(ReportKind kind, string members, bool localized)
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "bar", "dimensions": [ { "path": "Name" } ], "measure": { "expr": "count()" } } """, true)]
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "bar", "dimensions": [ { "path": "CreatedBy" } ], "measure": { "expr": "count()" }, "top": 5 } """, true)]
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "bar", "dimensions": [ { "path": "Kind" }, { "path": "Name" } ], "measure": { "expr": "count()" } } """, false)]
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "bar", "dimensions": [ { "path": "Name" } ], "measure": { "expr": "count()" }, "orderBy": "measure" } """, false)]
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "card", "dimensions": [], "measure": { "expr": "count()" } } """, false)]
+        public void A_plan_says_whether_an_expression_or_the_order_of_its_rows_reads_the_readers_language(ReportKind kind, string members, bool localized)
         {
             string json = $$"""{ "formatVersion": 2, {{members}} }""";
 
@@ -153,6 +158,8 @@ namespace Tellma.Core.Tests.Reports
         [Theory]
         [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" } ], "orderBy": [ { "term": 0 }, { "term": 1 } ] } """)]
         [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "path": "Name" }, { "expr": "count()" } ] } """)]
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "bar", "dimensions": [ { "path": "Name" } ], "measure": { "expr": "count()" } } """)]
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "bar", "dimensions": [ { "path": "CreatedBy" } ], "measure": { "expr": "count()" } } """)]
         public void The_order_of_a_tenant_of_one_language_is_every_readers(ReportKind kind, string members)
         {
             string json = $$"""{ "formatVersion": 2, {{members}} }""";

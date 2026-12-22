@@ -58,11 +58,11 @@ namespace Tellma.Core.Tests.Excel
 
         /// <summary>Writes a display export of generated rows of the widgets, as the export operation would.</summary>
         /// <param name="scope">The exporting reader's scope.</param>
-        /// <param name="columns">The columns, each of a path.</param>
+        /// <param name="columns">The columns, each of a path, or of an expression, which its header stands for.</param>
         /// <returns>The workbook's bytes.</returns>
         public async Task<byte[]> DisplayAsync(ExportScope scope, params ExcelColumnSpec[] columns)
         {
-            ExcelQuery query = new("fixture.Widget", [.. columns.Select(static column => string.Join('.', column.Path!))], OrderBy: null, Restriction: null, RestrictionValues: null, Take: 11, CountCap: 10, Dependents: null);
+            ExcelQuery query = new("fixture.Widget", [.. columns.Select(static column => column.Path is null ? column.Header : string.Join('.', column.Path))], OrderBy: null, Restriction: null, RestrictionValues: null, Take: 11, CountCap: 10, Dependents: null);
             ExcelWorkbookPlan plan = new ExportPlanner(services.GetRequiredService<IValueSetRegistry>(), "1.2.3").PlanDisplay(Entity<Widget>(), columns, query, scope.Context);
             using MemoryStream destination = new();
             _ = await new WorkbookWriter(new ExcelOptions(), Scratch).WriteAsync(plan, new GeneratedRows(query, 2), scope.Context, () => destination, TestContext.Current.CancellationToken);

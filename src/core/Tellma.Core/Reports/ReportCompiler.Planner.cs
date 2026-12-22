@@ -157,7 +157,7 @@ namespace Tellma.Core.Reports
                     _terms,
                     _identity,
                     discovery,
-                    ReadersOrder: _readersOrder && request.Kind is ReportKind.List or ReportKind.Summary,
+                    ReadersOrder: _readersOrder,
                     options.DefaultTake,
                     options.MaxChartPoints + 1,
                     options.MaxPivotRows + 1,
@@ -719,8 +719,9 @@ namespace Tellma.Core.Reports
                     return [(term.Text, ReportSegmentSource.Written)];
                 }
 
-                // Spec 0033 §9.1: the order of a page is the server's, so one by a text of several
-                // languages is one reader's.
+                // Spec 0033 §9.1: the rows' order and what a page or a top cuts by it are the server's,
+                // so one by a text of several languages is one reader's. A pivot orders by its first
+                // key instead (OrderByKey), the same column for every reader.
                 _readersOrder |= path.Kind == ReportTermKind.Text && path.Twins.Count > 1;
 
                 // A grouping kind orders by its keys as they are, and by anything else through an aggregate (QX4005).
