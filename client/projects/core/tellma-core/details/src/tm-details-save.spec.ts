@@ -121,7 +121,7 @@ function customer(id: number, name = `Customer ${id}`): TmJsonObject {
       {
         id,
         code: `C-00${id}`,
-        name,
+        name1: name,
         customerType: 'Retail',
         creditLimit: '0',
         isActive: true,
@@ -722,7 +722,7 @@ describe('the details save flow', () => {
     const name = await TestbedHarnessEnvironment.loader(router.fixture).getHarness(TmFieldHarness.with({ path: 'Name' }));
     const [message] = await name.getErrors();
     expect(await errors.getItemTexts()).toEqual([
-      `${label('acme.Customer', 'Name')}: ${message}`,
+      `${label('acme.Customer', 'Name1')}: ${message}`,
       `${label('acme.Customer', 'Contacts')} · row 1 · ${label('acme.CustomerContact', 'Name')}: ${message}`,
     ]);
     expect(document.querySelectorAll('.tm-details-tabs__dot--on')).toHaveLength(1);
@@ -770,7 +770,7 @@ describe('the details save flow', () => {
   });
 
   it('sends the record beforeSave returns, leaving the edit as it was', async () => {
-    await start({ beforeSave: (entity) => ({ ...entity, name: 'Before save' }) });
+    await start({ beforeSave: (entity) => ({ ...entity, name1: 'Before save' }) });
     await editCustomer();
     form()['name1']!().value.set('Renamed');
     const answers: ((value: unknown) => void)[] = [];
@@ -918,7 +918,7 @@ describe('the details save flow', () => {
     form()['name1']!().value.set('Renamed');
     const drafts = TestBed.inject(TmDrafts);
     const key = draftKey();
-    drafts.save(key, { name: 'Renamed' });
+    drafts.save(key, { name1: 'Renamed' });
     rig.api.respond('customers/save', () => {
       throw conflict();
     });
@@ -1090,7 +1090,7 @@ describe('the details save flow', () => {
     form()['name1']!().value.set('Renamed');
     const drafts = TestBed.inject(TmDrafts);
     const key = draftKey();
-    drafts.save(key, { name: 'Renamed' });
+    drafts.save(key, { name1: 'Renamed' });
     const pageState = TestBed.inject(TmPageState);
     const snapshot = tmPageStateKey('/17/customers/5');
     pageState.remember(snapshot, { entity: { id: 5 }, related: {}, extras: {} });

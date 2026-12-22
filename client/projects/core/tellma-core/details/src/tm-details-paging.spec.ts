@@ -42,7 +42,7 @@ import {
 const FROM = '/17/customers';
 
 /** The customers the search answers: 293 of them, ordered by code. */
-const ALL = Array.from({ length: 293 }, (_, index) => ({ Id: index + 1, Code: `C-${String(index + 1).padStart(3, '0')}`, Name: `Customer ${index + 1}` }));
+const ALL = Array.from({ length: 293 }, (_, index) => ({ Id: index + 1, Code: `C-${String(index + 1).padStart(3, '0')}`, Name1: `Customer ${index + 1}` }));
 
 /** A layout that shows the record's name, and keeps its latest instance for the test. */
 @Component({

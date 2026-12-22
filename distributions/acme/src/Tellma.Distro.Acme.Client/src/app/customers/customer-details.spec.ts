@@ -45,7 +45,7 @@ import customerRules from './customer-rules';
 const CUSTOMER: TmJsonObject = {
   id: 5,
   code: 'C-005',
-  name: 'Al Noor Trading',
+  name1: 'Al Noor Trading',
   customerType: 'Corporate',
   creditLimit: '1500.0000',
   currencyId: 3,

@@ -519,7 +519,7 @@ describe('the share dialog', () => {
         tile(5, { reportId: 9 }),
       ],
     };
-    const summary = (id: number, title: string): TmJsonObject => ({ id, title, kind: 'Summary', root: 'acme.Customer', parameters: [], isActive: true, readable: true });
+    const summary = (id: number, title: string): TmJsonObject => ({ id, title1: title, kind: 'Summary', root: 'acme.Customer', parameters: [], isActive: true, readable: true });
     const view = {
       widgets: [
         { widgetId: 1, missingAccess: null, report: summary(5, 'Sales by region') },

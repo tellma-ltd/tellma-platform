@@ -15,7 +15,7 @@ import { Subject, type Observable } from 'rxjs';
  * ```ts
  * TestBed.configureTestingModule({ providers: [provideTellmaTesting(), provideTellmaStateTesting()] });
  * const bus = TestBed.inject(TmFakeTabBus);
- * bus.receive({ type: 'store.changed', partition: 'u:test-user/', names: ['tenants@1'] });
+ * bus.receive({ type: 'store.changed', partition: 'u:test-user/', names: ['tenants@2'] });
  * expect(bus.posted()).toEqual([]);
  * ```
  */

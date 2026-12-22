@@ -59,7 +59,7 @@ function goldenDescriptor(rule: GoldenRule): TmEntityDescriptor {
   });
   const properties = [
     property(rule.key, 'integer'),
-    ...(rule.twins ?? []).flatMap((twin, index) => (twin === null ? [] : [property(twin, 'string', { group: rule.twins![0]!, slot: index + 1 })])),
+    ...(rule.twins ?? []).flatMap((twin, index) => (twin === null ? [] : [property(twin, 'string', { group: goldenGroup(rule), slot: index + 1 })])),
     ...(rule.source !== undefined && rule.source !== rule.key ? [property(rule.source, rule.sourceType!)] : []),
     ...(rule.prefix !== undefined ? [property(rule.prefix, 'string')] : []),
   ];
@@ -70,9 +70,14 @@ function goldenDescriptor(rule: GoldenRule): TmEntityDescriptor {
   } as unknown as TmEntityDescriptor;
 }
 
+/** The name of a golden rule's multilingual group: its first twin's, without the slot's number. */
+function goldenGroup(rule: GoldenRule): string {
+  return rule.twins![0]!.replace(/1$/, '');
+}
+
 /** A golden rule as the Core chunk's summary carries it. */
 function summaryRule(rule: GoldenRule): TmDisplayNameRule {
-  return { source: rule.twins?.[0] ?? rule.source!, multilingual: rule.twins !== undefined, ...(rule.prefix !== undefined && { prefix: rule.prefix }) };
+  return { source: rule.twins ? goldenGroup(rule) : rule.source!, multilingual: rule.twins !== undefined, ...(rule.prefix !== undefined && { prefix: rule.prefix }) };
 }
 
 /**

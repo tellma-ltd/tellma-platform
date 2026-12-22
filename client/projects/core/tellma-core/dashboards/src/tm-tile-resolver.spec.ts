@@ -52,7 +52,7 @@ class TmResolverHost {
  * @returns The row.
  */
 function row(id: number, patch: TmJsonObject): TmJsonObject {
-  return { id, type: 'core.report', reportId: null, reportKey: null, title: null, description: null, x: 0, y: id, w: 6, h: 4, refreshMinutes: null, settingsJson: null, ...patch };
+  return { id, type: 'core.report', reportId: null, reportKey: null, title1: null, description1: null, x: 0, y: id, w: 6, h: 4, refreshMinutes: null, settingsJson: null, ...patch };
 }
 
 /**
@@ -67,8 +67,8 @@ function quiet(): Promise<Type<unknown>> {
 /** The `view` extra: a readable stored report, and one whose data the user may not read. */
 const VIEW: TmDashboardView = {
   widgets: [
-    { widgetId: 1, missingAccess: null, report: { id: 9, title: 'Sales by center', kind: 'Summary', root: 'acme.Customer', parameters: [], isActive: true, readable: true } as never },
-    { widgetId: 2, missingAccess: { resource: 'acme.Customer', action: 'Update' }, report: { id: 10, title: 'Margins', kind: 'Summary', root: 'acme.Customer', parameters: [], isActive: true, readable: false } as never },
+    { widgetId: 1, missingAccess: null, report: { id: 9, title1: 'Sales by center', kind: 'Summary', root: 'acme.Customer', parameters: [], isActive: true, readable: true } as never },
+    { widgetId: 2, missingAccess: { resource: 'acme.Customer', action: 'Update' }, report: { id: 10, title1: 'Margins', kind: 'Summary', root: 'acme.Customer', parameters: [], isActive: true, readable: false } as never },
   ],
 };
 
@@ -88,8 +88,8 @@ const ROWS: readonly TmJsonObject[] = [
   // A type whose settings do not parse.
   row(8, { type: 'acme.cash', settingsJson: '{not json' }),
   // A list type with a description, and a titled type with its own interval.
-  row(9, { type: 'core.recents', description: 'What I opened' }),
-  row(10, { type: 'acme.cash', title: 'Cash', refreshMinutes: 5 }),
+  row(9, { type: 'core.recents', description1: 'What I opened' }),
+  row(10, { type: 'acme.cash', title1: 'Cash', refreshMinutes: 5 }),
 ];
 
 /** What a case's tile shows, as the spec compares it. */

@@ -119,8 +119,8 @@ describe("a details record's state", () => {
     const record = TestBed.runInInjectionContext(() => tmFakeDetails<TmTestCustomer>({ entity: 'acme.Customer', mode: 'create' }));
 
     expect([record.mode(), record.id(), record.status(), record.dirty()]).toEqual(['create', null, 'ready', false]);
-    expect(record.model()).toEqual(expect.objectContaining({ contacts: [], code: null, name: null }));
-    record.update((model) => ({ ...model, name: 'New' }));
+    expect(record.model()).toEqual(expect.objectContaining({ contacts: [], code: null, name1: null }));
+    record.update((model) => ({ ...model, name1: 'New' }));
     expect(record.dirty()).toBe(true);
   });
 });

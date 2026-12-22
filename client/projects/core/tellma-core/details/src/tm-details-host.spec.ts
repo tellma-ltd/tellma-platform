@@ -62,7 +62,7 @@ class TmTestDetailsLayout {
   /** Registers the name field. */
   constructor() {
     TmTestDetailsLayout.instances.push(this);
-    this.details.registerField('Name', {
+    this.details.registerField('Name1', {
       labelKey: 'Name',
       label: signal('Name'),
       editable: computed(() => this.details.mode() !== 'view'),
@@ -77,7 +77,7 @@ class TmTestDetailsLayout {
    */
   protected write(event: Event): void {
     const name = (event.target as HTMLInputElement).value;
-    this.details.update((model) => ({ ...model, name }));
+    this.details.update((model) => ({ ...model, name1: name }));
   }
 }
 
@@ -165,7 +165,7 @@ function customer(id: number): TmJsonObject {
 function saved(id: number, name: string): TmJsonObject {
   const result = customer(id);
   const [entity] = result['entities'] as TmJsonObject[];
-  return { ...result, entities: [{ ...entity, name }] };
+  return { ...result, entities: [{ ...entity, name1: name }] };
 }
 
 /**
@@ -406,7 +406,7 @@ describe('the details host', () => {
     const page = await openCustomer(5);
     const root = TestbedHarnessEnvironment.documentRootLoader(router.fixture);
     await page.click('edit');
-    latest()!.details.update((model) => ({ ...model, name: 'Renamed' }));
+    latest()!.details.update((model) => ({ ...model, name1: 'Renamed' }));
     await tmSettle();
     expect(await page.getBadges()).toEqual(['Active', 'Unsaved changes']);
 
@@ -803,7 +803,7 @@ describe('the details host', () => {
     await start();
     const page = await openCustomer(5);
     await page.click('edit');
-    latest()!.details.update((model) => ({ ...model, name: 'Renamed' }));
+    latest()!.details.update((model) => ({ ...model, name1: 'Renamed' }));
     rig.api.respond('customers/get', offline);
 
     latest()!.details.refresh();
@@ -947,7 +947,7 @@ describe('the details host', () => {
     await start();
     const page = await openCustomer(5);
     await page.click('edit');
-    latest()!.details.update((model) => ({ ...model, name: 'Renamed' }));
+    latest()!.details.update((model) => ({ ...model, name1: 'Renamed' }));
     rig.api.respond('customers/save', () => saved(5, 'Renamed'));
     let finish!: (blob: TmBlobDescriptor) => void;
     const blob = { id: 88, kind: 'customer-image', fileName: 'logo.png', contentType: 'image/png', size: '512' } as unknown as TmBlobDescriptor;
@@ -1032,7 +1032,7 @@ describe('the details host', () => {
 
     // --- The next edit's Save writes at once: nothing the cancelled edit started holds it ---
     await page.click('edit');
-    layout.details.update((model) => ({ ...model, name: 'Renamed' }));
+    layout.details.update((model) => ({ ...model, name1: 'Renamed' }));
     rig.api.respond('customers/save', () => saved(5, 'Renamed'));
     expect(await TestBed.inject(TmPageActions).invoke('details.save', {}, 'user')).toEqual({ outcome: 'done' });
     expect(rig.api.calls().filter((call) => call.route === 'customers/save')).toHaveLength(1);
@@ -1044,7 +1044,7 @@ describe('the details host', () => {
     const page = await openCustomer(5);
     await page.click('edit');
     const layout = latest()!;
-    layout.details.update((model) => ({ ...model, name: 'Renamed' }));
+    layout.details.update((model) => ({ ...model, name1: 'Renamed' }));
     rig.api.respond('customers/save', () => saved(5, 'Renamed'));
     let fail!: (error: unknown) => void;
 
@@ -1106,7 +1106,7 @@ describe('the details host', () => {
     await open('/17/customers/new');
     await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
     const layout = latest()!;
-    layout.details.update((model) => ({ ...model, name: 'New one' }));
+    layout.details.update((model) => ({ ...model, name1: 'New one' }));
     let fail!: (error: unknown) => void;
 
     await manualChangeDetection(async () => {
@@ -1127,7 +1127,7 @@ describe('the details host', () => {
     await page.click('edit');
     const layout = latest()!;
     const record = layout.record;
-    layout.details.update((model) => ({ ...model, name: 'Renamed' }));
+    layout.details.update((model) => ({ ...model, name1: 'Renamed' }));
     let answer!: (result: TmJsonObject) => void;
     rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
     let finish!: (blob: TmBlobDescriptor) => void;
@@ -1215,7 +1215,7 @@ describe('the details host', () => {
     await page.click('edit');
     const layout = latest()!;
     const record = layout.record;
-    layout.details.update((model) => ({ ...model, name: 'Renamed' }));
+    layout.details.update((model) => ({ ...model, name1: 'Renamed' }));
     let aborted = false;
 
     await manualChangeDetection(async () => {
@@ -1244,7 +1244,7 @@ describe('the details host', () => {
     await start();
     const page = await openCustomer(5);
     await page.click('edit');
-    latest()!.details.update((model) => ({ ...model, name: 'Renamed' }));
+    latest()!.details.update((model) => ({ ...model, name1: 'Renamed' }));
     let answer!: (result: TmJsonObject) => void;
     rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
 
@@ -1265,7 +1265,7 @@ describe('the details host', () => {
     await TestBed.inject(Router).navigateByUrl('/17');
     const page = await openCustomer(5);
     await page.click('edit');
-    latest()!.details.update((model) => ({ ...model, name: 'Renamed' }));
+    latest()!.details.update((model) => ({ ...model, name1: 'Renamed' }));
     let answer!: (result: TmJsonObject) => void;
     rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
     // The test's location keeps its entries and its position in them.

@@ -579,7 +579,7 @@ describe("the details page's layout kit", () => {
       const rendered = await render(TmTestKindsLayout);
       const fields = rendered.record.fields();
 
-      expect([...fields.keys()]).toEqual(expect.arrayContaining(['Code', 'Name', 'Name2', 'CurrencyId', 'CreditLimit']));
+      expect([...fields.keys()]).toEqual(expect.arrayContaining(['Code', 'Name1', 'Name2', 'CurrencyId', 'CreditLimit']));
       expect(fields.get('Code')!.editable()).toBe(false);
 
       await edit(rendered);

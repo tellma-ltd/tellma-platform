@@ -46,7 +46,7 @@ import { TmDashboardPage } from './tm-dashboard-page';
 
 /** A stored report's summary, as the `view` extra carries it. */
 function summary(id: number, title: string, parameters: readonly TmJsonObject[] = []): TmJsonObject {
-  return { id, title, kind: 'Summary', root: 'acme.Customer', parameters, isActive: true, readable: true } as unknown as TmJsonObject;
+  return { id, title1: title, kind: 'Summary', root: 'acme.Customer', parameters, isActive: true, readable: true } as unknown as TmJsonObject;
 }
 
 /**
@@ -256,7 +256,7 @@ describe('the dashboard editor', () => {
       const titles: Readonly<Record<number, string>> = { 9: 'Sales by center', 10: 'Credit exposure', 12: 'Open orders' };
       return {
         entities: [
-          { id, title: titles[id], kind: 'Summary', root: 'acme.Customer', isActive: true, definitionJson: JSON.stringify({ parameters: id === 9 ? [CUSTOMER] : id === 12 ? parameters : [] }) },
+          { id, title1: titles[id], kind: 'Summary', root: 'acme.Customer', isActive: true, definitionJson: JSON.stringify({ parameters: id === 9 ? [CUSTOMER] : id === 12 ? parameters : [] }) },
         ],
       };
     });
@@ -566,7 +566,7 @@ describe('the dashboard editor', () => {
       rows: {
         columns: [
           { name: 'Id', type: 'Numeric', nullable: false, path: ['Id'], groupingKey: false },
-          { name: 'Title', type: 'String', nullable: false, path: ['Title'], groupingKey: false },
+          { name: 'Title1', type: 'String', nullable: false, path: ['Title1'], groupingKey: false },
         ],
         rows: [[12, 'Open orders']],
       },

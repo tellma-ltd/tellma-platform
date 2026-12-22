@@ -348,15 +348,15 @@ export class ɵTmPathTree {
   }
 
   /**
-   * A group's twins, as column keys, in slot order.
+   * A group's admitted slots, as column keys, in slot order.
    *
    * @param branch - The group.
-   * @returns The twins.
+   * @returns The slots.
    */
   #twins(branch: Extract<TmBranch, { kind: 'twins' }>): readonly TmPathNode[] {
     const descriptor = this.#options.entities.get(branch.entity);
     return descriptor.properties
-      .filter((property) => property.multilingual?.group === branch.group && property.multilingual.slot > 1)
+      .filter((property) => property.multilingual?.group === branch.group)
       .filter((property) => this.#reachable(branch.prefix + property.name))
       .map((property) => this.#node({ key: branch.prefix + property.name, kind: 'value', type: property.type, label: property.label }, branch.parentPath))
       .filter((node) => this.accepts(node));

@@ -247,7 +247,7 @@ describe('TmEntityField', () => {
     const { loader, host, rig, fixture } = await startHost();
     rig.api.respond('customers/query', {
       rows: {
-        columns: ['Id', 'Name', 'Code'].map((name) => ({ name, type: name === 'Id' ? 'Numeric' : 'String', nullable: false, path: [name], groupingKey: false })),
+        columns: ['Id', 'Name1', 'Code'].map((name) => ({ name, type: name === 'Id' ? 'Numeric' : 'String', nullable: false, path: [name], groupingKey: false })),
         rows: [[7, 'النقد', '1101']],
       },
     });

@@ -682,7 +682,7 @@ describe('the settings page', () => {
   async function resumeOverRename(granted: ReturnType<typeof grants>, stored: { readonly draft: TmJsonObject; readonly draftKey: string }): Promise<TmSettingsPageHarness> {
     TestBed.resetTestingModule();
     await start(granted);
-    rig.api.respond('settings/details', () => ({ ...details(), general: { ...GENERAL, name: 'Acme Holdings', modifiedAt: LATER_STAMP } }));
+    rig.api.respond('settings/details', () => ({ ...details(), general: { ...GENERAL, name1: 'Acme Holdings', modifiedAt: LATER_STAMP } }));
     TestBed.inject(TmDrafts).save(stored.draftKey, stored.draft);
     await rig.router.navigateByUrl('/17/settings/invoicing');
     await tmSettleUntil(() => context()?.details.mode() === 'edit' && context()?.details.model().entries['acme.invoicing.prefix'] === 'SI-', 'the draft resumes');
@@ -732,7 +732,7 @@ describe('the settings page', () => {
     await tmSettleUntil(() => ((drafts.load(draftKey) as TmJsonObject | null)?.['model'] as TmJsonObject | undefined)?.['name1'] !== undefined, 'the draft is written');
     await tmSettle();
     const draft = drafts.load(draftKey) as TmJsonObject;
-    expect(draft['model']).toEqual({ name: 'Acme Trading Co', modifiedAt: STAMP, entries: {}, entryStamps: {} });
+    expect(draft['model']).toEqual({ name1: 'Acme Trading Co', modifiedAt: STAMP, entries: {}, entryStamps: {} });
 
     // A colleague changed the region since: the typed row's stamp moved.
     TestBed.resetTestingModule();

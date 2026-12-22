@@ -282,7 +282,7 @@ describe('the access page', () => {
     );
     rig.api.respond('users/query', {
       rows: {
-        columns: ['Id', 'Name'].map((name) => ({ name, type: name === 'Id' ? 'Numeric' : 'String', nullable: false, path: [name], groupingKey: false })),
+        columns: ['Id', 'Name1'].map((name) => ({ name, type: name === 'Id' ? 'Numeric' : 'String', nullable: false, path: [name], groupingKey: false })),
         rows: [[9, 'Billing clerk']],
       },
     });

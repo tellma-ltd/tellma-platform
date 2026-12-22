@@ -49,7 +49,7 @@ type TmRow = Readonly<Record<string, TmJson>>;
 function customers(count: number): readonly TmRow[] {
   return Array.from({ length: count }, (_, index) => {
     const id = index + 1;
-    return { Id: id, Code: `C-${String(id).padStart(3, '0')}`, Name: `Customer ${id}`, 'Currency.Id': 'SAR', 'Currency.Code': 'SAR', IsActive: true };
+    return { Id: id, Code: `C-${String(id).padStart(3, '0')}`, Name1: `Customer ${id}`, 'Currency.Id': 'SAR', 'Currency.Code': 'SAR', IsActive: true };
   });
 }
 

@@ -68,7 +68,7 @@ import { TmDashboardPage } from './tm-dashboard-page';
 
 /** A stored report's summary, as the `view` extra carries it. */
 function summary(id: number, title: string, parameters: readonly TmJsonObject[] = []): TmJsonObject {
-  return { id, title, kind: 'Summary', root: 'acme.Customer', parameters, isActive: true, readable: true } as unknown as TmJsonObject;
+  return { id, title1: title, kind: 'Summary', root: 'acme.Customer', parameters, isActive: true, readable: true } as unknown as TmJsonObject;
 }
 
 /** A widget row, as `dashboards/get` returns it. */

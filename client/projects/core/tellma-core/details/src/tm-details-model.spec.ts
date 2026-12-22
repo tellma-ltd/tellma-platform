@@ -59,7 +59,7 @@ function customer(): TmJsonObject {
   return {
     id: 5,
     code: 'C-005',
-    name: 'Al Noor Trading',
+    name1: 'Al Noor Trading',
     customerType: 'Retail',
     creditLimit: '1500.00',
     imageId: 71,
@@ -199,7 +199,7 @@ describe('the details model rules', () => {
 
       expect(copy).toEqual({
         code: 'C-005',
-        name: 'Al Noor Trading',
+        name1: 'Al Noor Trading',
         customerType: 'Retail',
         creditLimit: '1500.00',
         imageId: null,
@@ -233,7 +233,7 @@ describe('the details model rules', () => {
       const user: TmJsonObject = {
         id: 9,
         kind: 'Individual',
-        name: 'Farah',
+        name1: 'Farah',
         imageId: 4,
         signatureId: 5,
         state: 'Joined',
@@ -248,7 +248,7 @@ describe('the details model rules', () => {
       // Kind is write-once and stays; State is the database's and goes.
       expect(copy).toEqual({
         kind: 'Individual',
-        name: 'Farah',
+        name1: 'Farah',
         imageId: null,
         signatureId: null,
         roleMemberships: [
@@ -307,7 +307,7 @@ describe('the details model rules', () => {
       v: 1,
       mode,
       contract: 'c1',
-      model: { name: 'Draft' },
+      model: { name1: 'Draft' },
       baseModifiedAt: null,
       ...(clonedFrom !== undefined && { clonedFrom }),
     });

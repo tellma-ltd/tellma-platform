@@ -172,7 +172,7 @@ function customer(id: number, name = `Customer ${id}`): TmJsonObject {
       {
         id,
         code: `C-00${id}`,
-        name,
+        name1: name,
         customerType: 'Retail',
         creditLimit: '0',
         isActive: true,

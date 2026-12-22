@@ -380,6 +380,7 @@ describe("the details page's child grid", () => {
       ),
     };
 
+    TestBed.resetTestingModule();
     await tmEntityRig({ access: { isSystem: true }, languages: 2, chunk, summaries: tmSalesInvoiceSummaries(), labels: { en: TM_SALES_INVOICE_LABELS } });
     const rendered = await render(TmTestLinesLayout);
     const grid = await (await rendered.loader.getHarness(TmChildGridHarness)).getGrid();

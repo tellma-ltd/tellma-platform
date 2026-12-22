@@ -46,7 +46,7 @@ import MyCenterDetails from './my-center-details';
 const CENTER: TmJsonObject = {
   id: 10,
   code: 'CC-10',
-  name: 'Jeddah',
+  name1: 'Jeddah',
   centerType: 'Sale',
   parentId: 1,
   managerId: 42,
@@ -149,7 +149,7 @@ describe("Acme's centers override", () => {
         entity: 'gl.Center',
         record: {
           entity: CENTER,
-          related: { 'gl.Center': [{ id: 1, code: 'CC-1', name: 'West' }], 'core.User': [{ id: 42, name: 'Farah Haddad' }] },
+          related: { 'gl.Center': [{ id: 1, code: 'CC-1', name1: 'West' }], 'core.User': [{ id: 42, name1: 'Farah Haddad' }] },
           extras: { permissions: [] },
         },
       }),

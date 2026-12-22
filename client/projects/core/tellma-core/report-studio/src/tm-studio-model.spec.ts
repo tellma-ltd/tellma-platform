@@ -245,7 +245,7 @@ describe("the studio's rules", () => {
 
     it('fills a row per new value, up to the 100 a report keeps', () => {
       const filled = ɵtmStudioFill([{ value: 'retail', label1: 'R' }], ['Retail', 'Wholesale']);
-      expect(filled).toEqual({ choices: [{ value: 'retail', label: 'R' }, { value: 'Wholesale' }], capped: false, added: 1 });
+      expect(filled).toEqual({ choices: [{ value: 'retail', label1: 'R' }, { value: 'Wholesale' }], capped: false, added: 1 });
       const many = Array.from({ length: 120 }, (_, index) => index);
       const capped = ɵtmStudioFill([{ value: 1000 }], many);
       expect(capped.choices.length).toBe(100);

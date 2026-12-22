@@ -30,7 +30,7 @@ function fresh(): TmJsonObject {
   return {
     id: 5,
     code: 'C-005',
-    name: 'Al Noor Trading',
+    name1: 'Al Noor Trading',
     customerType: 'Retail',
     creditLimit: '1500.00',
     imageId: null,
@@ -47,7 +47,7 @@ function fresh(): TmJsonObject {
 function draft(): TmJsonObject {
   return {
     ...fresh(),
-    name: 'Al Noor Trading LLC',
+    name1: 'Al Noor Trading LLC',
     isActive: false,
     modifiedAt: '2026-11-02T08:00:00.0000000+00:00',
     contacts: [
@@ -185,22 +185,22 @@ describe('the draft rules', () => {
 
   describe('the values a draft leaves out', () => {
     it('drops a member by its dotted path, a member whose name holds dots whole, and leaves the rest as it was', () => {
-      const model = { name: 'Acme', entries: { 'acme.integration.marminApiKey': 'sk-new', 'acme.invoicing.prefix': 'SI-' }, contact: { token: 't' } };
+      const model = { name1: 'Acme', entries: { 'acme.integration.marminApiKey': 'sk-new', 'acme.invoicing.prefix': 'SI-' }, contact: { token: 't' } };
       expect(tmDetailsWithout(model, ['entries.acme.integration.marminApiKey', 'contact.token'])).toEqual({
-        name: 'Acme',
+        name1: 'Acme',
         entries: { 'acme.invoicing.prefix': 'SI-' },
         contact: {},
       });
-      expect(tmDetailsWithout(model, ['entries.acme.sales.missing', 'name.first', 'absent'])).toBe(model);
+      expect(tmDetailsWithout(model, ['entries.acme.sales.missing', 'name1.first', 'absent'])).toBe(model);
       expect(model.entries['acme.integration.marminApiKey']).toBe('sk-new');
     });
 
     it('reads a member by the same paths', () => {
-      const model = { name: 'Acme', entries: { 'acme.integration.marminApiKey': 'sk-new' }, contact: { token: 't' } };
+      const model = { name1: 'Acme', entries: { 'acme.integration.marminApiKey': 'sk-new' }, contact: { token: 't' } };
       expect(tmDetailsAt(model, 'entries.acme.integration.marminApiKey')).toBe('sk-new');
       expect(tmDetailsAt(model, 'contact.token')).toBe('t');
       expect(tmDetailsAt(model, 'entries.acme.sales.missing')).toBeUndefined();
-      expect(tmDetailsAt(model, 'name.first')).toBeUndefined();
+      expect(tmDetailsAt(model, 'name1.first')).toBeUndefined();
     });
   });
 });

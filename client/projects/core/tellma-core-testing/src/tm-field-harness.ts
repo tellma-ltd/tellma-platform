@@ -18,7 +18,7 @@ export type TmFieldMode = 'loading' | 'view' | 'edit';
 
 /** The filters of a `tm-field` cell. */
 export interface TmFieldHarnessFilters extends BaseHarnessFilters {
-  /** The member the cell shows, PascalCase, such as `Name2` or `Currency`. */
+  /** The member the cell shows, PascalCase, such as `Name2` or `CurrencyId`; a multilingual group's first slot goes by the group's name, `Name`. */
   readonly path?: string;
   /** The cell's label. */
   readonly label?: string | RegExp;
@@ -58,7 +58,7 @@ export class TmFieldHarness extends ComponentHarness {
       .addOption('label', options.label, (harness, label) => HarnessPredicate.stringMatches(harness.getLabel(), label));
   }
 
-  /** The member the cell shows, PascalCase. */
+  /** The member the cell shows, PascalCase; the group's name for a multilingual group's first slot. */
   async getPath(): Promise<string> {
     return (await (await this.host()).getAttribute('data-tm-field')) ?? '';
   }

@@ -24,7 +24,7 @@ import { TmGlCenterDetails } from './tm-gl-center-details';
 const CENTER: TmJsonObject = {
   id: 10,
   code: 'CC-10',
-  name: 'Jeddah',
+  name1: 'Jeddah',
   centerType: 'Service',
   parentId: 1,
   isActive: true,
@@ -60,7 +60,7 @@ describe('TmGlCenterDetails', () => {
     details = TestBed.runInInjectionContext(() =>
       tmFakeDetails<TmJsonObject>({
         entity: 'gl.Center',
-        record: { entity: CENTER, related: { 'gl.Center': [{ id: 1, code: 'CC-1', name: 'West' }] }, extras: { permissions: [] } },
+        record: { entity: CENTER, related: { 'gl.Center': [{ id: 1, code: 'CC-1', name1: 'West' }] }, extras: { permissions: [] } },
       }),
     );
     const fixture = TestBed.createComponent(TmGlTestLayoutHost);

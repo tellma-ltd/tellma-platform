@@ -22,7 +22,7 @@ import type { TmId, TmJson, TmJsonObject } from '../json/tm-json';
  *
  * @example
  * ```ts
- * const draft: TmDetailsDraft = { v: 1, mode: 'edit', contract: 'f1', model: { id: 77, name: 'Acme' }, baseModifiedAt: '2026-11-01T10:00:00.0000000+00:00' };
+ * const draft: TmDetailsDraft = { v: 1, mode: 'edit', contract: 'f1', model: { id: 77, name1: 'Acme' }, baseModifiedAt: '2026-11-01T10:00:00.0000000+00:00' };
  * ```
  */
 export interface TmDetailsDraft {

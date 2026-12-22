@@ -182,7 +182,7 @@ describe("the settings save's telemetry facts", () => {
     expect(facts(edit({}, { 'acme.invoicing.prefix': 'X-', 'acme.invoicing.padding': 6 }))).toEqual({ categories: '1', typed: false, languages: false });
     expect(facts(edit({}, { 'acme.invoicing.prefix': 'X-', 'acme.sales.defaultCurrencyId': 3 }))).toEqual({ categories: '2-3', typed: false, languages: false });
     expect(
-      facts(edit({ name: 'Acme' }, { 'acme.invoicing.prefix': 'X-', 'acme.sales.defaultCurrencyId': 3, 'acme.integration.marminApiKey': 'k' })),
+      facts(edit({ name1: 'Acme' }, { 'acme.invoicing.prefix': 'X-', 'acme.sales.defaultCurrencyId': 3, 'acme.integration.marminApiKey': 'k' })),
     ).toEqual({ categories: '4+', typed: true, languages: false });
   });
 });

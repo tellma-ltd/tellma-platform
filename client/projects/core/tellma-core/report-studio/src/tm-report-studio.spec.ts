@@ -243,7 +243,7 @@ describe('the report studio', () => {
   function savesAs9(): void {
     rig.api.respond('reports/save', (call: TmFakeApiCall) => {
       const entity = (call.body as { readonly entities: readonly TmJsonObject[] }).entities[0]!;
-      return read({ ...entity, id: 9, title: 'Credit' });
+      return read({ ...entity, id: 9, title1: 'Credit' });
     });
   }
 
@@ -1463,9 +1463,9 @@ describe('the report studio', () => {
       await tmSettleUntil(() => calls('reports/save').length === 1, 'the save goes');
       const call = calls('reports/save')[0]!;
       expect((call.body as { readonly entities: readonly TmJsonObject[] }).entities[0]).toMatchObject({
-        title1: 'The title',
+        title1: 'The title1',
         title2: 'The title2',
-        description1: 'The description',
+        description1: 'The description1',
         description2: 'The description2',
       });
       const document_ = written(call);

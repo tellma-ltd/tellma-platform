@@ -58,7 +58,7 @@ type TmRow = Readonly<Record<string, TmJson>>;
 function customers(count: number): readonly TmRow[] {
   return Array.from({ length: count }, (_, index) => {
     const id = index + 1;
-    return { Id: id, Code: `C-${String(id).padStart(3, '0')}`, Name: `Customer ${id}`, 'Currency.Id': 'SAR', 'Currency.Code': 'SAR', IsActive: true };
+    return { Id: id, Code: `C-${String(id).padStart(3, '0')}`, Name1: `Customer ${id}`, 'Currency.Id': 'SAR', 'Currency.Code': 'SAR', IsActive: true };
   });
 }
 
@@ -75,7 +75,7 @@ function answer(all: readonly TmRow[]): (call: TmFakeApiCall) => TmJsonObject {
     const body = call.body as TmJsonObject;
     const terms = String(body['select']).split(',');
     const search = typeof body['search'] === 'string' ? body['search'] : '';
-    const found = all.filter((row) => String(row['Name']).includes(search));
+    const found = all.filter((row) => String(row['Name1']).includes(search));
     const skip = Number(body['skip'] ?? 0);
     const take = Number(body['take'] ?? found.length);
     const rows: TmQueryRowSet = {
