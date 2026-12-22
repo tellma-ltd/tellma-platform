@@ -92,6 +92,31 @@ describe('TmAttentionText', () => {
       // A handler the metadata does not list, with no string: its key.
       expect(text.job({ handlerKey: 'acme.reconcile' })()).toBe('acme.reconcile');
     });
+
+    it('formats every other argument plainly, beside the entity, in English and Arabic', async () => {
+      const { text, l10n } = await setUp();
+      const job = { handlerKey: 'core.job-retention', labelKey: 'Acme.Job.Exporting' };
+      const known = text.job({ ...job, labelArgumentsJson: '{"entity":"test.Center","customer":"Contoso"}' });
+      const unknown = text.job({ ...job, labelArgumentsJson: '{"entity":"Leads","customer":"Contoso"}' });
+      expect([known(), unknown()]).toEqual(['Exporting Centers for Contoso', 'Exporting Leads for Contoso']);
+      await switchTo(l10n, 'ar');
+      expect([known(), unknown()]).toEqual(['جارٍ تصدير المراكز للعميل Contoso', 'جارٍ تصدير Leads للعميل Contoso']);
+    });
+
+    it("renders an undeclared label as the handler's, whose key may hold a hyphen, and keeps the last steps, in English and Arabic", async () => {
+      const { text, l10n } = await setUp();
+      const labels = [
+        // The job's own label has no string; a job with no label of its own.
+        text.job({ handlerKey: 'core.job-retention', labelKey: 'Acme.Job.Forgotten', labelArgumentsJson: '{"entity":"test.Center"}' }),
+        text.job({ handlerKey: 'core.job-retention', labelKey: null, labelArgumentsJson: null }),
+        // The handler's fallback, then the key of a handler nothing names.
+        text.job({ handlerKey: 'core.export' }),
+        text.job({ handlerKey: 'acme.reconcile' }),
+      ];
+      expect(labels.map((label) => label())).toEqual(['Clean up old jobs', 'Clean up old jobs', 'core.export', 'acme.reconcile']);
+      await switchTo(l10n, 'ar');
+      expect(labels.map((label) => label())).toEqual(['تنظيف المهام القديمة', 'تنظيف المهام القديمة', 'core.export', 'acme.reconcile']);
+    });
   });
 
   describe('jobMessage', () => {

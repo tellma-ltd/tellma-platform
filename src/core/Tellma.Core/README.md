@@ -3287,10 +3287,9 @@ self-scope `RequestedById = me()` on `Read`, `Cancel` and `Confirm`, so a member
 confirms the jobs they requested without a role; a row that owns a job reads the job's related
 projection (`Job.Status`) for any reader of that row.
 
-`JobLabels` renders a job's display text in the reader's language: the job's own label with its
-arguments (an `entity` argument that names an entity renders as its plural label), else the
-handler's `JobHandler_<key>` resource when a shared resource declares it, else the handler key. The
-`jobHandlers` section of the client metadata lists every registered handler, by key, with whether a user
+The server stores and sends a job's label key and its arguments and renders neither: the client does,
+in the reader's language, from the job's own label, else the handler's `JobHandler_<key>` resource,
+else the handler key. For it, the `jobHandlers` section of the client metadata lists every registered handler, by key, with whether a user
 schedule may name it, whether it commits in steps, its label key, the key itself as the fallback
 only when no resource declares the label, and the row a succeeded job leaves.
 
