@@ -4,9 +4,9 @@
 // LICENSE file in the root directory of this source tree.
 
 import { Location } from '@angular/common';
-import { Injectable, type Provider } from '@angular/core';
+import { inject, Injectable, type Provider } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { TmClientCache, type TmClientCacheArea } from '@tellma/core-ui';
+import { TmClientCache, type TmClientCacheArea, type TmClientCacheClearOptions } from '@tellma/core-ui';
 import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
 import { TmConfirm, type TmConfirmYesNoOptions } from '@tellma/core-ui/confirm';
 import { TmToasts } from '@tellma/core-ui/toast';
@@ -34,7 +34,9 @@ import { TmFakeSessionHost } from './tm-session.testing.util';
 // user's other tabs are scripted on the tab bus: each answers a drafts query
 // with what the spec sets, and the spec plays their session messages. The
 // clean-up sweeps the testing providers' client cache, whose stores are kept
-// in memory; one spec at the end runs it over the browser's own stores.
+// in memory, except that its session storage is the one the tab itself reads
+// and writes, as in a browser: a sweep that takes too much there shows. One
+// spec at the end runs it over the browser's own stores.
 
 /** The test user's other tabs: what each answers a drafts query with. */
 interface TmOtherTab {
@@ -84,6 +86,29 @@ class TmRecordingConfirm {
   }
 }
 
+/**
+ * The client cache in memory, whose session storage is the tab's own: the
+ * one that holds the drafts, the sign-in's mark and the kept session end.
+ */
+@Injectable()
+class TmTabClientCache extends TmFakeClientCache {
+  /** The tab's session storage. */
+  readonly #storage = inject(TM_SESSION_HOST).sessionStorage;
+
+  /** The names an area holds: for session storage, the tab's own keys. */
+  override names(area: TmClientCacheArea): readonly string[] {
+    return area === 'session-storage' ? tmStorageKeys(this.#storage, '') : super.names(area);
+  }
+
+  /** Sweeps the areas, and deletes from the tab's session storage what the sweep deleted, before the call returns. */
+  override clearAll(options?: TmClientCacheClearOptions): Promise<void> {
+    this.add('session-storage', ...tmStorageKeys(this.#storage, ''));
+    const cleared = super.clearAll(options);
+    this.sweeps().at(-1)?.deleted['session-storage'].forEach((key) => this.#storage?.removeItem(key));
+    return cleared;
+  }
+}
+
 /** The pieces a spec drives. */
 interface TmFlowsRig extends TmAppRig {
   readonly host: TmFakeSessionHost;
@@ -111,6 +136,9 @@ async function setUp(options: TmFlowsOptions = {}): Promise<TmFlowsRig> {
   const rig = await tmAppRig({
     providers: [
       { provide: TM_SESSION_HOST, useValue: host },
+      // One session storage for the drafts, the session and the clean-up, as a tab has.
+      { provide: TM_DRAFTS_STORAGE, useValue: host.sessionStorage },
+      { provide: TmFakeClientCache, useClass: TmTabClientCache },
       TmScriptedTabBus,
       { provide: TmTabBus, useExisting: TmScriptedTabBus },
       { provide: TmConfirm, useValue: confirm },
@@ -179,13 +207,13 @@ const DRAFT_KEY = `${tmDraftPrefix(TM_TEST_SUB)}17:test.Center:5`;
  * Gives the client cache a store of each kind the clean-up meets: the
  * images cache and the service worker's, the store's database and a
  * feature's, the boot record and a feature's key, and in session storage
- * the sign-in's key and a draft.
+ * the sign-in's key. A spec adds the drafts, which a sign-out asks about.
  */
 function seedStores(rig: TmFlowsRig): void {
   rig.cache.add('cache-storage', 'tm-images-v1', 'ngsw:/:db:control');
   rig.cache.add('indexeddb', 'tm-app', 'tm-feature');
   rig.cache.add('local-storage', 'tm.boot', 'tm.feature');
-  rig.cache.add('session-storage', 'tm.login', DRAFT_KEY);
+  rig.host.sessionStorage.setItem('tm.login', '{}');
 }
 
 /** What the client cache's stores hold now, by area. */
@@ -234,9 +262,9 @@ describe('TmSessionFlows', () => {
       expect(rig.host.cookieWrites).toEqual([TM_PROFILE_COOKIE_DELETE]);
       expect(rig.bus.session().at(-1)).toEqual({ type: 'session.expired', sub: TM_TEST_SUB });
       expect(drafts(rig)).toBe(1);
-      // The browser's stores lose all but the store's database, the boot record and the drafts.
+      // The browser's stores lose all but the store's database, the boot record, the drafts and the kept end.
       expect(rig.cache.sweeps()).toHaveLength(1);
-      expect(stores(rig)).toEqual({ ...SIGNED_OUT_STORES, 'session-storage': [DRAFT_KEY] });
+      expect(stores(rig)).toEqual({ ...SIGNED_OUT_STORES, 'session-storage': [DRAFT_KEY, TM_SESSION_END_KEY] });
       expect(rig.store.boot.read()).toMatchObject({ sub: TM_TEST_SUB, lastTenantId: 17 });
       expect(sessionEvents(rig)).toEqual([{ name: 'tm.session.expired', props: { source: '401' } }]);
       expect(ended(rig)).toEqual({ event: 'expired', source: '401' });
@@ -323,15 +351,32 @@ describe('TmSessionFlows', () => {
 
     /**
      * Expires the session and holds the expiry's clean-up at the browser's
-     * stores: its sweep has a time box, which a slow machine could outlast.
+     * stores, just before it erases the tab's session storage or just after,
+     * while the slower stores are still being swept. The store's own sweep
+     * is no place to hold it: it has a time box, which a slow machine could
+     * outlast.
      *
      * @param rig - The test app.
+     * @param held - Whether to hold it before or after it erases the session storage.
+     * @param source - What found the expiry.
      * @returns Lets the clean-up go on, and waits for the rest of the expiry path.
      */
-    async function heldExpiry(rig: TmFlowsRig): Promise<() => Promise<void>> {
+    async function heldExpiry(
+      rig: TmFlowsRig,
+      held: 'before' | 'after',
+      source: 'cookie' | '401' = '401',
+    ): Promise<() => Promise<void>> {
       let release!: () => void;
-      const clear = vi.spyOn(rig.cache, 'clearAll').mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)));
-      rig.paths.expired('401');
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const clearAll = rig.cache.clearAll.bind(rig.cache);
+      const clear = vi.spyOn(rig.cache, 'clearAll').mockImplementationOnce(async (options) => {
+        if (held === 'before') {
+          await gate;
+        }
+        await clearAll(options);
+        await gate;
+      });
+      rig.paths.expired(source);
       await tmSettleUntil(() => clear.mock.calls.length > 0, "the expiry's clean-up reached the browser's stores");
       return async () => {
         release();
@@ -340,29 +385,85 @@ describe('TmSessionFlows', () => {
       };
     }
 
-    it('leaves the end of a sign-out another tab announced while the clean-up ran', async () => {
+    it.each(['before', 'after'] as const)(
+      'leaves the end of a sign-out another tab announced while the clean-up ran, %s it erased the session storage',
+      async (held) => {
+        const rig = await setUp();
+        const finish = await heldExpiry(rig, held);
+        rig.bus.receive({ type: 'session.signed-out', sub: TM_TEST_SUB, sh: SH });
+        await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
+        await finish();
+        expect(ended(rig)).toEqual({ event: 'signed-out', origin: 'other-tab' });
+        expect(rig.host.replaced).toEqual(['/signed-out']);
+        expect(rig.host.cookieWrites).toEqual([TM_PROFILE_COOKIE_DELETE]);
+        expect(rig.bus.types()).toEqual([]);
+      },
+    );
+
+    it.each(['before', 'after'] as const)(
+      'leaves the end of a sign-out the server announced while the clean-up ran, %s it erased the session storage',
+      async (held) => {
+        const rig = await setUp();
+        rig.store.boot.patch({ sub: TM_TEST_SUB, lastTenantId: 17 });
+        draft(rig, '17:test.Center:5');
+        const finish = await heldExpiry(rig, held);
+        rig.paths.ɵsignedOutElsewhere();
+        await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
+        await finish();
+        expect(ended(rig)).toEqual({ event: 'signed-out', origin: 'elsewhere' });
+        expect(rig.host.replaced).toEqual(['/signed-out']);
+        expect(rig.bus.session()).toEqual([{ type: 'session.signed-out', sub: TM_TEST_SUB, sh: SH }]);
+        // What the sign-out took stays gone: the expiry only keeps, it brings nothing back.
+        expect(drafts(rig)).toBe(0);
+        expect(rig.store.boot.read()).toMatchObject({ sub: null, lastTenantId: null });
+      },
+    );
+
+    it.each(['before', 'after'] as const)(
+      "leaves the cookie and the end of another user's sign-in announced while the clean-up ran, %s it erased the session storage",
+      async (held) => {
+        const rig = await setUp();
+        const finish = await heldExpiry(rig, held);
+        rig.host.cookieJar = tmProfileCookies('new-user', 'en');
+        rig.bus.receive({ type: 'session.started', sub: 'new-user' });
+        await tmSettleUntil(() => rig.host.replaced.length > 0, 'the app restarted');
+        await finish();
+        expect(rig.host.cookieWrites).toEqual([]);
+        expect(ended(rig)).toEqual({ event: 'changed-user' });
+        expect(rig.host.replaced).toEqual(['/']);
+        expect(rig.bus.types()).toEqual(['session.changed']);
+      },
+    );
+
+    it.each([
+      ['the same user', TM_TEST_SUB],
+      ['another user', 'new-user'],
+    ])('leaves the cookie of a new session of %s that no tab has announced yet, and tells no tab of the expiry', async (_who, sub) => {
       const rig = await setUp();
-      const finish = await heldExpiry(rig);
-      rig.bus.receive({ type: 'session.signed-out', sub: TM_TEST_SUB, sh: SH });
-      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
+      const finish = await heldExpiry(rig, 'after');
+      rig.host.cookieJar = tmProfileCookies(sub, 'en', 'sh-of-the-new-session');
       await finish();
-      expect(ended(rig)).toEqual({ event: 'signed-out', origin: 'other-tab' });
-      expect(rig.host.replaced).toEqual(['/signed-out']);
-      expect(rig.host.cookieWrites).toEqual([TM_PROFILE_COOKIE_DELETE]);
-      expect(rig.bus.types()).toEqual([]);
+      expect([rig.host.cookieWrites, rig.bus.types()]).toEqual([[], []]);
+      expect(ended(rig)).toEqual({ event: 'expired', source: '401' });
     });
 
-    it('leaves the cookie of another user who signed in while the clean-up ran', async () => {
+    it('leaves the cookie of a new session that arrived where the expiry found none', async () => {
       const rig = await setUp();
-      const finish = await heldExpiry(rig);
-      rig.host.cookieJar = tmProfileCookies('new-user', 'en');
-      rig.bus.receive({ type: 'session.started', sub: 'new-user' });
-      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the app restarted');
+      rig.host.cookieJar = 'theme=dark';
+      const finish = await heldExpiry(rig, 'after', 'cookie');
+      rig.host.cookieJar = tmProfileCookies(TM_TEST_SUB, 'en');
       await finish();
-      expect(rig.host.cookieWrites).toEqual([]);
-      expect(ended(rig)).toEqual({ event: 'changed-user' });
-      expect(rig.host.replaced).toEqual(['/']);
-      expect(rig.bus.types()).toEqual(['session.changed']);
+      expect([rig.host.cookieWrites, rig.bus.types()]).toEqual([[], []]);
+      expect(ended(rig)).toEqual({ event: 'expired', source: 'cookie' });
+    });
+
+    it('tells the other tabs of an expiry that found no cookie, when none arrived since', async () => {
+      const rig = await setUp();
+      rig.host.cookieJar = 'theme=dark';
+      const finish = await heldExpiry(rig, 'after', 'cookie');
+      await finish();
+      expect(rig.bus.session()).toEqual([{ type: 'session.expired', sub: TM_TEST_SUB }]);
+      expect(ended(rig)).toEqual({ event: 'expired', source: 'cookie' });
     });
 
     it('reloads a tab that saw the session end once the user signs in again elsewhere', async () => {
@@ -655,7 +756,7 @@ describe('TmSessionFlows', () => {
         'cache-storage': ['tm-images-v1', 'ngsw:/:db:control'],
         indexeddb: ['tm-app', 'tm-feature'],
         'local-storage': ['tm.boot', 'tm.feature'],
-        'session-storage': [],
+        'session-storage': [TM_SESSION_END_KEY],
       });
       expect(rig.host.cookieWrites).toEqual([TM_PROFILE_COOKIE_DELETE]);
       expect(sessionEvents(rig)).toEqual([{ name: 'tm.session.signed-out', props: { origin: 'other-tab' } }]);
@@ -665,13 +766,14 @@ describe('TmSessionFlows', () => {
     it('signs every tab out when the session ended elsewhere: this tab cleans up for all and tells them', async () => {
       const rig = await setUp();
       rig.store.boot.patch({ sub: TM_TEST_SUB, lastTenantId: 17 });
+      draft(rig, '17:test.Center:5');
       seedStores(rig);
       const sweep = vi.spyOn(rig.store, 'sweep');
       rig.paths.ɵsignedOutElsewhere();
       await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
       expect(rig.host.replaced).toEqual(['/signed-out']);
       expect(sessionSweeps(sweep)).toEqual([['session-ended']]);
-      expect(stores(rig)).toEqual(SIGNED_OUT_STORES);
+      expect(stores(rig)).toEqual({ ...SIGNED_OUT_STORES, 'session-storage': [TM_SESSION_END_KEY] });
       expect(rig.store.boot.read()).toMatchObject({ sub: null, lastTenantId: null });
       expect(rig.bus.session()).toEqual([{ type: 'session.signed-out', sub: TM_TEST_SUB, sh: SH }]);
       expect(sessionEvents(rig)).toEqual([{ name: 'tm.session.signed-out', props: { origin: 'elsewhere' } }]);
@@ -775,7 +877,7 @@ describe('TmSessionFlows', () => {
       ]);
     });
 
-    it("sweeps the store, then the browser's stores, then clears the boot record and the drafts, and only then leaves", async () => {
+    it("sweeps the store, then the browser's stores with the drafts, then clears the boot record, and only then leaves", async () => {
       const rig = await setUp();
       rig.store.boot.patch({ sub: TM_TEST_SUB, lastTenantId: 17 });
       draft(rig, '17:test.Center:5');
@@ -786,15 +888,15 @@ describe('TmSessionFlows', () => {
       void rig.paths.ɵsignOut();
       await tmSettleUntil(() => rig.cache.sweeps().length > 0, 'the clean-up swept the stores');
       // Held at the browser's stores: the store's own sweep ran first; the
-      // tab stays, the other tabs are not told yet, and the boot record and
-      // the draft are still there.
+      // draft is gone with the session storage, while the tab stays, the
+      // other tabs are not told yet, and the boot record is still there.
       await tmSettle();
       expect(sessionSweeps(sweep)).toEqual([['session-ended']]);
       expect([rig.host.replaced, rig.bus.types().includes('session.signed-out'), rig.store.boot.read().sub, drafts(rig)]).toEqual([
         [],
         false,
         TM_TEST_SUB,
-        1,
+        0,
       ]);
       release();
       await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
