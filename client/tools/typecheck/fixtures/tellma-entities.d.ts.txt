@@ -276,6 +276,8 @@ export interface CoreJob {
   dueAt: string;
   /** The property `Attempts`. */
   attempts: number;
+  /** The property `Interruptions`. */
+  interruptions: number;
   /** The property `LeaseExpiresAt`. */
   leaseExpiresAt?: string | null;
   /** The property `LeaseOwner`. */
@@ -827,7 +829,7 @@ declare module '@tellma/core' {
     };
     /** The path shape of the entity `core.Job`. */
     'core.Job': {
-      scalars: 'Id' | 'HandlerKey' | 'LabelKey' | 'LabelArgumentsJson' | 'Status' | 'DueAt' | 'Attempts' | 'LeaseExpiresAt' | 'LeaseOwner' | 'StartedAt' | 'CompletedAt' | 'CancelRequestedAt' | 'ArgumentsJson' | 'ProgressPercent' | 'ProgressKey' | 'ProgressArgumentsJson' | 'ErrorCode' | 'ErrorArgumentsJson' | 'ErrorTraceId' | 'PendingConfirmationsJson' | 'TraceParent' | 'RunAsUserId' | 'RequestedById' | 'ScheduleId' | 'ScheduledFor' | 'CreatedAt';
+      scalars: 'Id' | 'HandlerKey' | 'LabelKey' | 'LabelArgumentsJson' | 'Status' | 'DueAt' | 'Attempts' | 'Interruptions' | 'LeaseExpiresAt' | 'LeaseOwner' | 'StartedAt' | 'CompletedAt' | 'CancelRequestedAt' | 'ArgumentsJson' | 'ProgressPercent' | 'ProgressKey' | 'ProgressArgumentsJson' | 'ErrorCode' | 'ErrorArgumentsJson' | 'ErrorTraceId' | 'PendingConfirmationsJson' | 'TraceParent' | 'RunAsUserId' | 'RequestedById' | 'ScheduleId' | 'ScheduledFor' | 'CreatedAt';
       groups: never;
       navigations: { RunAsUser: 'core.User'; RequestedBy: 'core.User'; Schedule: 'core.Schedule' };
       children: {};

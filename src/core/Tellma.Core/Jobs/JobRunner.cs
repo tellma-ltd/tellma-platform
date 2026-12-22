@@ -546,7 +546,7 @@ namespace Tellma.Core.Jobs
             }
 
             List<JobItemFacts> facts = [.. items.Select((item, index) => new JobItemFacts(
-                item.Job.Attempts, partition.Rows[index].ConfirmedKeys, item.CancellationReason, item.Mark, slots[index].Observed, item.StateJson))];
+                item.Job.Attempts, item.Job.Interruptions, partition.Rows[index].ConfirmedKeys, item.CancellationReason, item.Mark, slots[index].Observed, item.StateJson))];
             IReadOnlyList<JobOutcome>? outcomes = JobOutcomeRules.Decide(facts, ending, partition.Policy, partition.TraceId, Random.Shared);
             if (outcomes is null)
             {
@@ -709,9 +709,9 @@ namespace Tellma.Core.Jobs
         /// <returns>How each job ended.</returns>
         private Task<IReadOnlyList<JobSettled>> GuardFailedAsync(JobPartition partition, IServiceProvider services, JobMainCompletion main)
         {
-            List<JobCompletion> retries = [.. partition.Jobs.Select((job, index) => new JobCompletion(
-                job, JobOutcomeRules.AfterGuardFailure(main.Facts[index], main.Ending, partition.Policy, partition.TraceId)))];
-            return FreshAsync(partition, services, retries);
+            List<JobCompletion> interrupted = [.. partition.Jobs.Select((job, index) => new JobCompletion(
+                job, JobOutcomeRules.AfterGuardFailure(main.Facts[index], main.Ending, partition.TraceId)))];
+            return FreshAsync(partition, services, interrupted);
         }
 
         /// <summary>

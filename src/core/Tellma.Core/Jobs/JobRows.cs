@@ -67,6 +67,7 @@ namespace Tellma.Core.Jobs
                 Status = Enum.Parse<JobStatus>(reader.GetString(Ordinal(nameof(Job.Status))), ignoreCase: false),
                 DueAt = reader.GetFieldValue<DateTimeOffset>(Ordinal(nameof(Job.DueAt))),
                 Attempts = reader.GetInt32(Ordinal(nameof(Job.Attempts))),
+                Interruptions = reader.GetInt32(Ordinal(nameof(Job.Interruptions))),
                 LeaseExpiresAt = Instant(reader, nameof(Job.LeaseExpiresAt)),
                 LeaseOwner = Text(reader, nameof(Job.LeaseOwner)),
                 StartedAt = Instant(reader, nameof(Job.StartedAt)),

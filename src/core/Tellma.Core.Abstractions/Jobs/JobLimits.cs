@@ -44,6 +44,15 @@ namespace Tellma.Core.Abstractions.Jobs
         /// </summary>
         public const int MinLeaseSeconds = 15;
 
+        // Far above the handlers' attempts, which an interruption never spends, and still finite: a job
+        // interrupted this often is one whose runs outlast the hosts it runs on.
+        /// <summary>
+        ///     The interruptions after which a job fails with <see cref="JobErrorCodes.InterruptionsExhausted" />
+        ///     instead of running again, whatever its handler: each a run ended by the host's stop, or by a
+        ///     change to what the job ran under, rather than by its handler.
+        /// </summary>
+        public const int MaxInterruptions = 20;
+
         /// <summary>The highest progress a job reports, in percent.</summary>
         public const byte MaxProgressPercent = 100;
 

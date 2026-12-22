@@ -17,6 +17,12 @@ namespace Tellma.Core.Jobs
         /// <summary>The job is queued again after a delay, its attempt counted.</summary>
         Retry,
 
+        /// <summary>
+        ///     The job is queued again at once, its attempt uncounted and an interruption counted: something
+        ///     other than the handler ended a run that had touched it.
+        /// </summary>
+        Interrupted,
+
         /// <summary>The job is queued again at once, its attempt uncounted: the handler never touched it.</summary>
         Released,
 
@@ -50,19 +56,25 @@ namespace Tellma.Core.Jobs
         string? StateJson,
         string? PendingConfirmationsJson)
     {
+        /// <summary>
+        ///     Whether the outcome counts an interruption in place of an attempt: every interruption does,
+        ///     the one that fails the job by reaching the limit included.
+        /// </summary>
+        public bool CountsInterruption { get; private init; }
+
         /// <summary>The job's status once the completion recorded the outcome.</summary>
         public JobStatus Status => Kind switch
         {
             JobOutcomeKind.Succeeded => JobStatus.Succeeded,
-            JobOutcomeKind.Retry or JobOutcomeKind.Released => JobStatus.Pending,
+            JobOutcomeKind.Retry or JobOutcomeKind.Interrupted or JobOutcomeKind.Released => JobStatus.Pending,
             JobOutcomeKind.Failed => JobStatus.Failed,
             JobOutcomeKind.Cancelled => JobStatus.Cancelled,
             JobOutcomeKind.PendingConfirmation => JobStatus.PendingConfirmation,
             _ => throw new InvalidOperationException($"The outcome kind {Kind} is not defined."),
         };
 
-        /// <summary>Whether the outcome queues the job again at once: a retry with no delay.</summary>
-        public bool RunsAgainNow => Kind == JobOutcomeKind.Retry && RetryAfterSeconds == 0;
+        /// <summary>Whether the outcome queues the job again at once: an interruption, or a retry with no delay.</summary>
+        public bool RunsAgainNow => Kind == JobOutcomeKind.Interrupted || (Kind == JobOutcomeKind.Retry && RetryAfterSeconds == 0);
 
         /// <summary>A success, keeping a checkpoint.</summary>
         /// <param name="stateJson">The last checkpoint.</param>
@@ -81,6 +93,25 @@ namespace Tellma.Core.Jobs
         {
             ArgumentOutOfRangeException.ThrowIfNegative(afterSeconds);
             return new(JobOutcomeKind.Retry, afterSeconds, error?.Code, error?.ArgumentsJson, error?.TraceId, stateJson, null);
+        }
+
+        // Spec 0020 §3.4: the interruption that reaches the limit fails the job, and is still counted
+        // as one, so the row shows the limit reached and no attempt spent.
+        /// <summary>
+        ///     An interruption: the job is queued again at once with its attempt uncounted, keeping a
+        ///     checkpoint, or fails when this interruption reaches <see cref="JobLimits.MaxInterruptions" />.
+        /// </summary>
+        /// <param name="interruptions">The interruptions counted before this one.</param>
+        /// <param name="stateJson">The last checkpoint.</param>
+        /// <param name="traceId">The trace id a failure records.</param>
+        /// <returns>The outcome.</returns>
+        public static JobOutcome Interrupted(int interruptions, string? stateJson, string? traceId)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(interruptions);
+            JobOutcome outcome = interruptions + 1 < JobLimits.MaxInterruptions
+                ? new(JobOutcomeKind.Interrupted, 0, null, null, null, stateJson, null)
+                : Failed(new JobOutcomeError(JobErrorCodes.InterruptionsExhausted, null, traceId), stateJson);
+            return outcome with { CountsInterruption = true };
         }
 
         /// <summary>A release: the job is queued again with its attempt uncounted and its checkpoint as stored.</summary>
@@ -130,6 +161,7 @@ namespace Tellma.Core.Jobs
                 Id = jobId,
                 Status = Status,
                 Released = Kind == JobOutcomeKind.Released,
+                Interrupted = CountsInterruption,
                 RetryAfterSeconds = RetryAfterSeconds,
                 ErrorCode = ErrorCode,
                 ErrorArgumentsJson = ErrorArgumentsJson,

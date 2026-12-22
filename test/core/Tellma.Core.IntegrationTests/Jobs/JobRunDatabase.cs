@@ -758,6 +758,9 @@ namespace Tellma.Core.IntegrationTests.Jobs
         /// <summary>The attempts made.</summary>
         public int Attempts => (int)Columns["Attempts"]!;
 
+        /// <summary>The interruptions counted.</summary>
+        public int Interruptions => (int)Columns["Interruptions"]!;
+
         /// <summary>The error code; null for none.</summary>
         public string? ErrorCode => (string?)Columns["ErrorCode"];
 

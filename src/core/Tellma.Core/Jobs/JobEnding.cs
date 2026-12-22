@@ -24,7 +24,10 @@ namespace Tellma.Core.Jobs
         /// <summary>The work raised warnings the job carries no consent for.</summary>
         ConfirmationRequired,
 
-        /// <summary>The handler stopped because the worker cancelled it.</summary>
+        /// <summary>The host was stopping when the handler stopped: the run was interrupted.</summary>
+        HostStopped,
+
+        /// <summary>The handler stopped because the worker cancelled it for a cancel requested of one of its items.</summary>
         Cancelled,
 
         /// <summary>The handler threw anything else.</summary>
@@ -81,8 +84,8 @@ namespace Tellma.Core.Jobs
                 PartialFailureException partial => InPart(partial),
                 ValidationException invalid => Invalid(invalid),
                 ConfirmationRequiredException required => new(JobEndingKind.ConfirmationRequired, null, required.Requests, required),
-                OperationCanceledException when cancelled || hostStopping => new(JobEndingKind.Cancelled, null, null, exception),
-                _ when hostStopping => new(JobEndingKind.Cancelled, null, null, exception),
+                _ when hostStopping => new(JobEndingKind.HostStopped, null, null, exception),
+                OperationCanceledException when cancelled => new(JobEndingKind.Cancelled, null, null, exception),
                 _ => new(JobEndingKind.Threw, null, null, exception),
             };
         }

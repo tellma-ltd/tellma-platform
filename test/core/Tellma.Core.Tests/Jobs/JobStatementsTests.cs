@@ -174,7 +174,8 @@ namespace Tellma.Core.Tests.Jobs
                 UPDATE [j]
                 SET [Status] = [o].[Status],
                     [DueAt] = CASE WHEN [o].[RetryAfterSeconds] IS NULL THEN [j].[DueAt] ELSE DATEADD(second, [o].[RetryAfterSeconds], @tb0_now) END,
-                    [Attempts] = CASE WHEN [o].[Released] = 1 THEN [j].[Attempts] - 1 ELSE [j].[Attempts] END,
+                    [Attempts] = CASE WHEN [o].[Released] = 1 OR [o].[Interrupted] = 1 THEN [j].[Attempts] - 1 ELSE [j].[Attempts] END,
+                    [Interruptions] = CASE WHEN [o].[Interrupted] = 1 THEN [j].[Interruptions] + 1 ELSE [j].[Interruptions] END,
                     [LeaseToken] = NULL, [LeaseExpiresAt] = NULL, [LeaseOwner] = NULL,
                     [CompletedAt] = CASE WHEN [o].[Status] IN ('Succeeded', 'Failed', 'Cancelled') THEN @tb0_now ELSE NULL END,
                     [ErrorCode] = [o].[ErrorCode], [ErrorArgumentsJson] = [o].[ErrorArgumentsJson], [ErrorTraceId] = [o].[ErrorTraceId],
@@ -239,6 +240,12 @@ namespace Tellma.Core.Tests.Jobs
             Assert.Equivalent(
                 new JobOutcomeList { Id = 6, Status = JobStatus.PendingConfirmation, RetryAfterSeconds = 0, StateJson = "{}", PendingConfirmationsJson = /*lang=json,strict*/ """{"count":1,"items":[]}""" },
                 JobOutcome.PendingConfirmation(/*lang=json,strict*/ """{"count":1,"items":[]}""", "{}").ToRow(6));
+            Assert.Equivalent(
+                new JobOutcomeList { Id = 7, Status = JobStatus.Pending, Interrupted = true, RetryAfterSeconds = 0, StateJson = "{}" },
+                JobOutcome.Interrupted(JobLimits.MaxInterruptions - 2, "{}", error.TraceId).ToRow(7));
+            Assert.Equivalent(
+                new JobOutcomeList { Id = 8, Status = JobStatus.Failed, Interrupted = true, ErrorCode = JobErrorCodes.InterruptionsExhausted, ErrorTraceId = error.TraceId, StateJson = "{}" },
+                JobOutcome.Interrupted(JobLimits.MaxInterruptions - 1, "{}", error.TraceId).ToRow(8));
         }
 
         /// <inheritdoc />

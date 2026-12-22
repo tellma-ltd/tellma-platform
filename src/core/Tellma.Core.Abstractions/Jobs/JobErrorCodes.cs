@@ -58,6 +58,12 @@ namespace Tellma.Core.Abstractions.Jobs
         /// <summary>The job used up its attempts without succeeding.</summary>
         public const string AttemptsExhausted = "Jobs.AttemptsExhausted";
 
+        /// <summary>
+        ///     The job was interrupted <see cref="JobLimits.MaxInterruptions" /> times, by the host's stop or
+        ///     by a change to what it ran under, without finishing. The error carries no arguments.
+        /// </summary>
+        public const string InterruptionsExhausted = "Jobs.InterruptionsExhausted";
+
         /// <summary>The user the job runs as is no longer an active member of the tenant, so its handler was not run.</summary>
         public const string UserInactive = "Jobs.UserInactive";
 

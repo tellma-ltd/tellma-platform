@@ -3160,6 +3160,13 @@ under the token, rolling back whatever their transaction carries.
   sends it: until then, executing `JobBatch.Batch` throws `InvalidOperationException`.
 - **Outcomes.** They follow the handler's marks, a requested cancel, then how the invocation
   ended; a retry at the last allowed attempt fails instead. A lost lease records nothing.
+- **Interruptions.** A run that something other than its handler ended is an interruption: the host
+  stopped after the handler had touched the item, or the completion's guard failed. The job keeps its
+  checkpoint and runs again at once, and the claim's attempt is given back, so deploys and permission
+  changes never use up a job's attempts. `Job.Interruptions` counts them, and the interruption that
+  reaches `JobLimits.MaxInterruptions` (20, one limit for every handler) fails the job with
+  `Jobs.InterruptionsExhausted`. A claim the handler never touched is released instead and counts as
+  neither. A crash still spends the attempt it left `Running`.
 - **An action that committed and lost its result.** A `CommittedResultLostException` that escapes the
   handler fails every item it left unmarked with `Jobs.CommittedResultLost`, the items it never started
   included, whatever cancelled the run: the worker cannot tell whose action committed, and a retry
@@ -3173,7 +3180,7 @@ under the token, rolling back whatever their transaction carries.
   the results of the others; the ids, then the results, are left out when they do not fit the column. A
   batch handler catches it around each item's action and calls `JobItem.FailPartially`. One that escapes
   is logged as `JobActionPartiallyFailed`.
-- **Failures.** A failed guard retries every other item at once in a completion of the outcomes alone.
+- **Failures.** A failed guard interrupts every other item, in a completion of the outcomes alone.
   Any other failure discards the handler's work and records the outcomes the failure maps to, a
   constraint an enlisted group breaks failing every item with its translated error. A batch that
   could not be sent after the handler threw maps the items by what it threw (a stop, its own error,
@@ -3256,9 +3263,9 @@ refused target fails the whole call at its position):
 
 | Action | Securable | Precondition | Effect |
 |---|---|---|---|
-| `retry` | `Retry` | `Failed` (`Jobs.NotRetryable`) | Pending, due now, attempts and error cleared. |
+| `retry` | `Retry` | `Failed` (`Jobs.NotRetryable`) | Pending, due now, attempts, interruptions and error cleared. |
 | `cancel` | `Cancel` | not ended (`Jobs.NotCancellable`) | A running job, or a pending one already flagged, is flagged and stops at its next renewal; a job waiting for confirmation, or one with a checkpoint, is queued flagged so its next claim records the stop; any other is cancelled at once. Destructive, and served on a read-only tenant. |
-| `resume` | `Resume` | `Held` (`Jobs.NotHeld`) | Pending, due now, cancel flag and error cleared. |
+| `resume` | `Resume` | `Held` (`Jobs.NotHeld`) | Pending, due now, attempts, interruptions, cancel flag and error cleared. |
 | `confirm` | `Confirm` | `PendingConfirmation` (`Jobs.NotPendingConfirmation`), requested by the caller (`Jobs.NotInitiator`), every recorded key among the one to sixteen keys sent | The recorded keys join the job's confirmed keys; pending, due now, from its first attempt. Hidden from MCP. |
 
 Each action's statement is fixed text that repeats its precondition, so a repeat after a commit

@@ -21,11 +21,12 @@ namespace Tellma.Core.Abstractions.Jobs
     ///         work or lost its result fails it, a validation failure fails it with its first error, an
     ///         unconfirmed warning leaves it waiting for confirmation,
     ///         <see cref="OperationCanceledException" /> releases it (when the handler never touched it)
-    ///         or retries it at once, and any other exception retries it with an internal error. An
-    ///         unmarked item whose <see cref="CancellationReason" /> is
-    ///         <see cref="JobCancellationReason.CancelRequested" /> ends cancelled however the handler
-    ///         ended, unless an action is known to have committed, and when any item of the batch lost
-    ///         its lease, no outcome is kept at all. A handler never marks an item cancelled itself.
+    ///         or runs it again at once, with no attempt spent when the host was stopping, and any other
+    ///         exception retries it with an internal error. An unmarked item whose
+    ///         <see cref="CancellationReason" /> is <see cref="JobCancellationReason.CancelRequested" />
+    ///         ends cancelled however the handler ended, unless an action is known to have committed, and
+    ///         when any item of the batch lost its lease, no outcome is kept at all. A handler never marks
+    ///         an item cancelled itself.
     ///     </para>
     ///     <para>
     ///         Items are safe to mark from the handler's own concurrent work, one item per flow; the

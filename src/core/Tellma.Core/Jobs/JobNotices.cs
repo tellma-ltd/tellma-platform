@@ -193,7 +193,7 @@ namespace Tellma.Core.Jobs
                     job.Id,
                     ActorUserId: WellKnownIds.SystemUserId,
                     DedupKey: PendingConfirmationKey(job.Id)),
-                JobOutcomeKind.Succeeded or JobOutcomeKind.Retry or JobOutcomeKind.Released or JobOutcomeKind.Cancelled => null,
+                JobOutcomeKind.Succeeded or JobOutcomeKind.Retry or JobOutcomeKind.Interrupted or JobOutcomeKind.Released or JobOutcomeKind.Cancelled => null,
                 _ => throw new InvalidOperationException($"The outcome kind {outcome.Kind} is not defined."),
             };
         }

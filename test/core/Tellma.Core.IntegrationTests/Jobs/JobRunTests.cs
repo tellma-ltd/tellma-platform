@@ -511,10 +511,11 @@ namespace Tellma.Core.IntegrationTests.Jobs
         }
 
         [Fact]
-        public async Task A_guard_that_fails_at_the_completion_retries_every_item_at_once_without_the_handlers_statements()
+        public async Task A_guard_that_fails_at_the_completion_interrupts_every_item_without_the_handlers_statements_or_an_attempt_spent()
         {
+            // The second job is on the last of its three attempts, which the interruption gives back.
             int first = await fixture.InsertJobAsync(JobRunKeys.Probe);
-            int second = await fixture.InsertJobAsync(JobRunKeys.Probe);
+            int second = await fixture.InsertJobAsync(JobRunKeys.Probe, attempts: 2, stateJson: /*lang=json,strict*/ """{"page":7}""");
             fixture.Script.Probe = async (batch, _) =>
             {
                 foreach (JobItem<Job> item in batch.Items)
@@ -530,9 +531,73 @@ namespace Tellma.Core.IntegrationTests.Jobs
 
             Assert.Equal([(first, JobStatus.Pending, null), (second, JobStatus.Pending, null)], polled.Select(static job => (job.JobId, job.Status, job.ErrorCode)));
             JobRow row = await fixture.JobAsync(first);
-            Assert.Equal((1, null, null), (row.Attempts, row.ErrorCode, row.LeaseToken));
+            Assert.Equal((0, 1, null, null), (row.Attempts, row.Interruptions, row.ErrorCode, row.LeaseToken));
             Assert.InRange(row.DueAt, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
+            JobRow last = await fixture.JobAsync(second);
+            Assert.Equal((2, 1, /*lang=json,strict*/ """{"page":7}"""), (last.Attempts, last.Interruptions, last.StateJson));
             Assert.Empty(await fixture.RunLogAsync());
+            Assert.Empty(fixture.Notices.Raised);
+
+            // --- The same work completes once the permissions rest: the last attempt was not spent ---
+            fixture.Script.Probe = null;
+            Assert.All(await PollAsync(JobRunKeys.Probe), static job => Assert.Equal(JobStatus.Succeeded, job.Status));
+            Assert.Equal((nameof(JobStatus.Succeeded), 3, 1), ((await fixture.JobAsync(second)).Status, (await fixture.JobAsync(second)).Attempts, (await fixture.JobAsync(second)).Interruptions));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task The_twentieth_interruption_fails_the_job_with_attempts_left_and_the_nineteenth_does_not(bool hostStops)
+        {
+            int limit = await fixture.InsertJobAsync(JobRunKeys.Probe, attempts: 1);
+            int below = await fixture.InsertJobAsync(JobRunKeys.Probe, attempts: 1);
+            await fixture.SetJobAsync(limit, "[Interruptions] = 19");
+            await fixture.SetJobAsync(below, "[Interruptions] = 18");
+            using CancellationTokenSource host = new();
+            fixture.Script.Probe = async (batch, _) =>
+            {
+                foreach (JobItem<Job> item in batch.Items)
+                {
+                    item.Progress.Report(10, null, new Checkpoint(1));
+                }
+
+                if (hostStops)
+                {
+                    await host.CancelAsync();
+                    batch.Items[0].CancellationToken.ThrowIfCancellationRequested();
+                }
+
+                // The tenant's permissions move while the handler runs.
+                await SqlServerFixture.ExecuteAsync(fixture.ConnectionString, "UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'permissions';");
+            };
+
+            IReadOnlyList<PolledJob> polled = await JobPollDriver.PollOnceAsync(fixture.Tenant, [JobRunKeys.Probe], host.Token, Token);
+
+            Assert.Equal(
+                [(limit, JobStatus.Failed, JobErrorCodes.InterruptionsExhausted), (below, JobStatus.Pending, null)],
+                polled.Select(static job => (job.JobId, job.Status, job.ErrorCode)));
+
+            // --- The interruption is counted and spends no attempt, the last one included; the failure tells the requester ---
+            JobRow failed = await fixture.JobAsync(limit);
+            Assert.Equal((1, 20, /*lang=json,strict*/ """{"page":1}"""), (failed.Attempts, failed.Interruptions, failed.StateJson));
+            Assert.NotNull(failed.CompletedAt);
+            JobRow again = await fixture.JobAsync(below);
+            Assert.Equal((1, 19), (again.Attempts, again.Interruptions));
+            Assert.Equal((JobNotices.FailedType, limit), (Assert.Single(fixture.Notices.Raised).Type, (int)fixture.Notices.Raised.Single().TargetId!.Value));
+        }
+
+        [Fact]
+        public async Task A_run_that_a_crash_ended_spends_its_attempt_and_counts_no_interruption()
+        {
+            // The row a dead instance left: running, its first attempt counted, its lease lapsed.
+            int id = await fixture.InsertJobAsync(JobRunKeys.Probe, attempts: 1);
+            await fixture.SetJobAsync(id, "[Status] = 'Running', [LeaseToken] = NEWID(), [LeaseExpiresAt] = DATEADD(second, -5, SYSUTCDATETIME()), [LeaseOwner] = 'dead'");
+
+            PolledJob polled = Assert.Single(await PollAsync(JobRunKeys.Probe));
+
+            Assert.Equal(JobStatus.Succeeded, polled.Status);
+            JobRow row = await fixture.JobAsync(id);
+            Assert.Equal((2, 0), (row.Attempts, row.Interruptions));
         }
 
         [Theory]
@@ -602,7 +667,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
         }
 
         [Fact]
-        public async Task A_tag_the_transactions_recheck_finds_moved_retries_every_item_at_once_without_the_handlers_statements()
+        public async Task A_tag_the_transactions_recheck_finds_moved_interrupts_every_item_without_the_handlers_statements_or_an_attempt_spent()
         {
             int first = await fixture.InsertJobAsync(JobRunKeys.Probe);
             int second = await fixture.InsertJobAsync(JobRunKeys.Probe);
@@ -624,7 +689,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
 
             Assert.Equal([(first, JobStatus.Pending, null), (second, JobStatus.Pending, null)], polled.Select(static job => (job.JobId, job.Status, job.ErrorCode)));
             JobRow row = await fixture.JobAsync(first);
-            Assert.Equal((1, null, null), (row.Attempts, row.ErrorCode, row.LeaseToken));
+            Assert.Equal((0, 1, null, null), (row.Attempts, row.Interruptions, row.ErrorCode, row.LeaseToken));
             Assert.InRange(row.DueAt, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
             Assert.Empty(await fixture.RunLogAsync());
 
@@ -761,14 +826,14 @@ namespace Tellma.Core.IntegrationTests.Jobs
             Assert.Equal([(first, JobStatus.Pending), (second, JobStatus.Pending)], polled.Select(static job => (job.JobId, job.Status)));
             Assert.Empty(fixture.Script.Invocations);
             JobRow row = await fixture.JobAsync(first);
-            Assert.Equal((0, null, null, null), (row.Attempts, row.LeaseToken, row.ErrorCode, row.StateJson));
+            Assert.Equal((0, 0, null, null, null), (row.Attempts, row.Interruptions, row.LeaseToken, row.ErrorCode, row.StateJson));
             Assert.Empty(fixture.Notices.Raised);
         }
 
         [Fact]
-        public async Task A_stop_while_the_handler_runs_releases_an_untouched_item_and_queues_an_observed_one_again_at_once()
+        public async Task A_stop_while_the_handler_runs_releases_an_untouched_item_and_interrupts_an_observed_one_on_its_last_attempt()
         {
-            int observed = await fixture.InsertJobAsync(JobRunKeys.Probe);
+            int observed = await fixture.InsertJobAsync(JobRunKeys.Probe, attempts: 2);
             int untouched = await fixture.InsertJobAsync(JobRunKeys.Probe);
             using CancellationTokenSource host = new();
             fixture.Script.Probe = async (batch, _) =>
@@ -782,8 +847,9 @@ namespace Tellma.Core.IntegrationTests.Jobs
 
             Assert.Equal([(observed, JobStatus.Pending), (untouched, JobStatus.Pending)], polled.Select(static job => (job.JobId, job.Status)));
             JobRow retried = await fixture.JobAsync(observed);
-            Assert.Equal((1, /*lang=json,strict*/ """{"page":1}""", null), (retried.Attempts, retried.StateJson, retried.ErrorCode));
-            Assert.Equal(0, (await fixture.JobAsync(untouched)).Attempts);
+            Assert.Equal((2, 1, /*lang=json,strict*/ """{"page":1}""", null), (retried.Attempts, retried.Interruptions, retried.StateJson, retried.ErrorCode));
+            JobRow released = await fixture.JobAsync(untouched);
+            Assert.Equal((0, 0), (released.Attempts, released.Interruptions));
         }
 
         // --- Renewals ---

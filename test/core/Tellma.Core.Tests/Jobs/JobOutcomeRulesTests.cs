@@ -13,8 +13,8 @@ namespace Tellma.Core.Tests.Jobs
     /// <summary>
     ///     The outcome engine: how an invocation's end classifies, then each item's outcome in the
     ///     rules' order (a lost lease, a mark, a requested cancel, the end), a retry at the last
-    ///     allowed attempt, the outcomes after a failed completion and after a failed guard, and the
-    ///     trace id every recorded error carries.
+    ///     allowed attempt, the interruptions and their limit, the outcomes after a failed completion
+    ///     and after a failed guard, and the trace id every recorded error carries.
     /// </summary>
     public sealed class JobOutcomeRulesTests
     {
@@ -60,7 +60,8 @@ namespace Tellma.Core.Tests.Jobs
         [Fact]
         public void Once_the_host_is_stopping_any_exception_ends_the_invocation_as_its_stop()
         {
-            Assert.Equal(JobEndingKind.Cancelled, JobEnding.Of(new InvalidOperationException("The connection broke."), cancelled: false, hostStopping: true).Kind);
+            Assert.Equal(JobEndingKind.HostStopped, JobEnding.Of(new InvalidOperationException("The connection broke."), cancelled: false, hostStopping: true).Kind);
+            Assert.Equal(JobEndingKind.HostStopped, JobEnding.Of(new OperationCanceledException(), cancelled: true, hostStopping: true).Kind);
             Assert.Equal(JobEndingKind.Threw, JobEnding.Of(new InvalidOperationException("The connection broke."), cancelled: false, hostStopping: false).Kind);
 
             // A handler's own verdict is still its verdict.
@@ -108,9 +109,9 @@ namespace Tellma.Core.Tests.Jobs
             JobItemMark marked = new(JobItemMarkKind.Failed, null, new JobError(JobErrorCodes.CommittedResultLost), null);
 
             // --- The guard failed: neither runs again, and an item beside the marked one does ---
-            Assert.Equal(Lost, JobOutcomeRules.AfterGuardFailure(Item(), escaped, Policy, TraceId));
-            Assert.Equal(Lost, JobOutcomeRules.AfterGuardFailure(Item(mark: marked), JobEnding.Returned, Policy, TraceId));
-            Assert.Equal(JobOutcomeKind.Retry, JobOutcomeRules.AfterGuardFailure(Item(), JobEnding.Returned, Policy, TraceId).Kind);
+            Assert.Equal(Lost, JobOutcomeRules.AfterGuardFailure(Item(), escaped, TraceId));
+            Assert.Equal(Lost, JobOutcomeRules.AfterGuardFailure(Item(mark: marked), JobEnding.Returned, TraceId));
+            Assert.Equal(JobOutcomeKind.Interrupted, JobOutcomeRules.AfterGuardFailure(Item(), JobEnding.Returned, TraceId).Kind);
 
             // --- The database refused the batch: the same, whatever it was refused with ---
             var refused = JobEnding.OfRefused(escaped, new TimeoutException());
@@ -152,8 +153,8 @@ namespace Tellma.Core.Tests.Jobs
             var refused = JobEnding.OfRefused(JobEnding.Returned, new TimeoutException());
 
             // --- The guard failed ---
-            Assert.Equal(InPart, JobOutcomeRules.AfterGuardFailure(Item(), escaped, Policy, TraceId));
-            Assert.Equal(InPart, JobOutcomeRules.AfterGuardFailure(Item(mark: marked), JobEnding.Returned, Policy, TraceId));
+            Assert.Equal(InPart, JobOutcomeRules.AfterGuardFailure(Item(), escaped, TraceId));
+            Assert.Equal(InPart, JobOutcomeRules.AfterGuardFailure(Item(mark: marked), JobEnding.Returned, TraceId));
 
             // --- The database refused the batch, or it could not be sent ---
             Assert.Same(escaped, JobEnding.OfRefused(escaped, new TimeoutException()));
@@ -161,7 +162,7 @@ namespace Tellma.Core.Tests.Jobs
             Assert.Equal(InPart, JobOutcomeRules.AfterFailedCompletion(Item(mark: marked), refused, Policy, TraceId, new Random(1)));
 
             // --- An item keeps its own action's failure when another's ends the invocation ---
-            Assert.Equal(InPart, JobOutcomeRules.AfterGuardFailure(Item(mark: marked), JobEnding.Of(new CommittedResultLostException(null), false, false), Policy, TraceId));
+            Assert.Equal(InPart, JobOutcomeRules.AfterGuardFailure(Item(mark: marked), JobEnding.Of(new CommittedResultLostException(null), false, false), TraceId));
         }
 
         [Fact]
@@ -290,7 +291,7 @@ namespace Tellma.Core.Tests.Jobs
         }
 
         [Fact]
-        public void A_stopped_invocation_releases_an_item_the_handler_never_touched_and_retries_one_it_did_at_once()
+        public void Another_items_cancel_releases_an_item_the_handler_never_touched_and_retries_one_it_did_at_once()
         {
             var stopped = JobEnding.Of(new OperationCanceledException(), cancelled: true, hostStopping: false);
 
@@ -389,10 +390,10 @@ namespace Tellma.Core.Tests.Jobs
         {
             InvalidOperationException unfit = new("The batch could not be composed.");
 
-            // --- The stop: an untouched item is released and an observed one runs again at once ---
+            // --- The stop: an untouched item is released and an observed one is interrupted ---
             var stop = JobEnding.OfUnsent(JobEnding.Of(new OperationCanceledException(), cancelled: false, hostStopping: true), unfit);
             Assert.Equal(JobOutcome.Released(), JobOutcomeRules.AfterFailedCompletion(Item(), stop, Policy, TraceId, new Random(1)));
-            Assert.Equal(JobOutcome.Retry(0, null, State), JobOutcomeRules.AfterFailedCompletion(Item(observed: true), stop, Policy, TraceId, new Random(1)));
+            Assert.Equal(JobOutcome.Interrupted(0, State, TraceId), JobOutcomeRules.AfterFailedCompletion(Item(observed: true), stop, Policy, TraceId, new Random(1)));
 
             // --- The handler's own error fails the item with it, its mark discarded with the work ---
             var failed = JobEnding.OfUnsent(JobEnding.Of(new JobFailedException(new JobError("Acme.Closed")), cancelled: false, hostStopping: false), unfit);
@@ -419,13 +420,72 @@ namespace Tellma.Core.Tests.Jobs
             Assert.Equal(JobOutcome.Failed(new JobOutcomeError("Fk.NotFound", null, TraceId), State), JobOutcomeRules.AfterFailedCompletion(Item(), refused, Policy, TraceId, new Random(1)));
         }
 
-        [Fact]
-        public void After_a_failed_guard_every_item_runs_again_at_once_unless_it_used_its_last_attempt()
+        // --- Interruptions ---
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(5)]
+        [InlineData(6)]
+        public void A_failed_guard_and_a_host_stop_interrupt_the_job_whatever_attempt_it_is_on(int attempts)
         {
-            Assert.Equal(JobOutcome.Retry(0, null, State), JobOutcomeRules.AfterGuardFailure(Item(mark: JobItemMark.Succeeded), JobEnding.Returned, Policy, TraceId));
+            var stopped = JobEnding.Of(new OperationCanceledException(), cancelled: true, hostStopping: true);
+            var interrupted = JobOutcome.Interrupted(0, State, TraceId);
+
+            // --- Back at once with its checkpoint and no error, the attempt given back ---
+            Assert.Equal((JobOutcomeKind.Interrupted, JobStatus.Pending, 0, null, State), (interrupted.Kind, interrupted.Status, interrupted.RetryAfterSeconds, interrupted.ErrorCode, interrupted.StateJson));
+            Assert.True(interrupted.RunsAgainNow);
+            Assert.True(interrupted.CountsInterruption);
+
+            Assert.Equal(interrupted, JobOutcomeRules.AfterGuardFailure(Item(attempts, mark: JobItemMark.Succeeded), JobEnding.Returned, TraceId));
+            Assert.Equal(interrupted, JobOutcomeRules.AfterGuardFailure(Item(attempts), JobEnding.Returned, TraceId));
+            Assert.Equal(interrupted, Decide(Item(attempts, observed: true), stopped));
+        }
+
+        [Fact]
+        public void An_item_the_handler_never_touched_is_released_by_a_host_stop_and_counts_no_interruption()
+        {
+            var stopped = JobEnding.Of(new OperationCanceledException(), cancelled: true, hostStopping: true);
+
+            JobOutcome released = Decide(Item(interruptions: JobLimits.MaxInterruptions - 1), stopped);
+
+            Assert.Equal(JobOutcome.Released(), released);
+            Assert.False(released.CountsInterruption);
+        }
+
+        [Fact]
+        public void The_interruption_that_reaches_the_platforms_limit_fails_the_job_and_the_one_before_it_does_not()
+        {
+            var stopped = JobEnding.Of(new OperationCanceledException(), cancelled: true, hostStopping: true);
+            JobOutcomeError error = new(JobErrorCodes.InterruptionsExhausted, null, TraceId);
+
+            Assert.Equal(20, JobLimits.MaxInterruptions);
+            JobOutcome[] outcomes =
+            [
+                Decide(Item(interruptions: 19, observed: true), stopped),
+                JobOutcomeRules.AfterGuardFailure(Item(interruptions: 19), JobEnding.Returned, TraceId),
+            ];
+            Assert.All(outcomes, outcome =>
+            {
+                Assert.Equal((JobOutcomeKind.Failed, error.Code, TraceId, State), (outcome.Kind, outcome.ErrorCode, outcome.ErrorTraceId, outcome.StateJson));
+                Assert.True(outcome.CountsInterruption);
+            });
+            Assert.Equal(JobOutcomeKind.Interrupted, Decide(Item(interruptions: 18, observed: true), stopped).Kind);
+            Assert.Equal(JobOutcomeKind.Interrupted, JobOutcomeRules.AfterGuardFailure(Item(interruptions: 18), JobEnding.Returned, TraceId).Kind);
+
+            // --- The two limits are apart: interruptions never exhaust the attempts, nor a failure the interruptions ---
+            JobOutcome threw = Decide(Item(attempts: 1, interruptions: 19), JobEnding.Unexpected(new InvalidOperationException()));
+            Assert.Equal((JobOutcomeKind.Retry, false), (threw.Kind, threw.CountsInterruption));
+        }
+
+        [Fact]
+        public void An_item_stopped_by_another_items_cancel_still_spends_its_attempt()
+        {
+            var cancelled = JobEnding.Of(new OperationCanceledException(), cancelled: true, hostStopping: false);
+
+            Assert.Equal(JobOutcome.Retry(0, null, State), Decide(Item(attempts: 4, observed: true), cancelled));
             Assert.Equal(
                 JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.AttemptsExhausted, null, TraceId), State),
-                JobOutcomeRules.AfterGuardFailure(Item(attempts: 5), JobEnding.Returned, Policy, TraceId));
+                Decide(Item(attempts: 5, observed: true), cancelled));
         }
 
         [Fact]
@@ -466,11 +526,12 @@ namespace Tellma.Core.Tests.Jobs
         /// <param name="reason">Why its token was cancelled.</param>
         /// <param name="observed">Whether the handler reported on it.</param>
         /// <param name="confirmedKeys">The keys the job carries as confirmed.</param>
+        /// <param name="interruptions">The interruptions the job counted before.</param>
         /// <returns>The facts.</returns>
         private static JobItemFacts Item(
-            int attempts = 1, JobItemMark? mark = null, JobCancellationReason reason = JobCancellationReason.None, bool observed = false, string? confirmedKeys = null)
+            int attempts = 1, JobItemMark? mark = null, JobCancellationReason reason = JobCancellationReason.None, bool observed = false, string? confirmedKeys = null, int interruptions = 0)
         {
-            return new JobItemFacts(attempts, confirmedKeys, reason, mark, observed, State);
+            return new JobItemFacts(attempts, interruptions, confirmedKeys, reason, mark, observed, State);
         }
 
         /// <summary>A validation failure of root errors with the codes given and no arguments.</summary>

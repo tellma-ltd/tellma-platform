@@ -692,6 +692,9 @@
   <data name="Core_Job_Attempts" xml:space="preserve">
     <value>المحاولات</value>
   </data>
+  <data name="Core_Job_Interruptions" xml:space="preserve">
+    <value>الانقطاعات</value>
+  </data>
   <data name="Core_Job_LeaseExpiresAt" xml:space="preserve">
     <value>تاريخ انتهاء الحجز</value>
   </data>
@@ -1953,6 +1956,9 @@
   </data>
   <data name="Jobs_AttemptsExhausted" xml:space="preserve">
     <value>فشلت المهمة بعد استنفاد كل محاولاتها.</value>
+  </data>
+  <data name="Jobs_InterruptionsExhausted" xml:space="preserve">
+    <value>فشلت المهمة لأنها انقطعت مرات كثيرة قبل أن تكتمل.</value>
   </data>
   <data name="Jobs_UserInactive" xml:space="preserve">
     <value>لم يعد المستخدم الذي تعمل المهمة باسمه عضوًا نشطًا.</value>

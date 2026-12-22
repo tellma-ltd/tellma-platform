@@ -67,6 +67,7 @@ namespace Tellma.Core.Jobs
             _ = builder.Property(static job => job.TraceParent).HasMaxLength(TraceParentLength);
             _ = builder.Property(static job => job.LeaseOwner).HasMaxLength(LeaseOwnerLength);
             _ = builder.Property(static job => job.Attempts).HasDefaultValue(0);
+            _ = builder.Property(static job => job.Interruptions).HasDefaultValue(0);
 
             // --- The machinery's columns: shadow properties, absent from the class, the queries and the table type ---
             // spec 0020 §2.3: the worker reads them from the claim's result set.

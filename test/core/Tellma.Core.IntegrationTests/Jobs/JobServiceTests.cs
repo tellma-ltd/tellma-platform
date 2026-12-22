@@ -59,13 +59,13 @@ namespace Tellma.Core.IntegrationTests.Jobs
         public async Task A_retry_runs_a_failed_job_again_from_its_first_attempt_tells_its_requester_and_refuses_its_repeat()
         {
             int failed = await InsertJobAsync(JobRunKeys.Probe, attempts: 3);
-            await fixture.SetJobAsync(failed, "[Status] = 'Failed', [CompletedAt] = SYSUTCDATETIME(), [ErrorCode] = N'Jobs.Internal', [ErrorTraceId] = 'trace', [DueAt] = DATEADD(day, -1, SYSUTCDATETIME())");
+            await fixture.SetJobAsync(failed, "[Status] = 'Failed', [CompletedAt] = SYSUTCDATETIME(), [ErrorCode] = N'Jobs.Internal', [ErrorTraceId] = 'trace', [Interruptions] = 20, [DueAt] = DATEADD(day, -1, SYSUTCDATETIME())");
 
             await ActAsync(AdministratorId, JobService.RetryAction, [failed]);
 
-            // --- Pending, due now, its attempts and error gone; its requester told ---
+            // --- Pending, due now, its attempts, interruptions and error gone; its requester told ---
             JobRow row = await fixture.JobAsync(failed);
-            Assert.Equal((nameof(JobStatus.Pending), 0, null, null, null), (row.Status, row.Attempts, row.ErrorCode, row.ErrorTraceId, row.CompletedAt));
+            Assert.Equal((nameof(JobStatus.Pending), 0, 0, null, null, null), (row.Status, row.Attempts, row.Interruptions, row.ErrorCode, row.ErrorTraceId, row.CompletedAt));
             Assert.InRange(row.DueAt, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
             Assert.Equal([Changed(failed, ActiveUserId)], Events());
             Assert.Equal(1, fixture.Wakes);
@@ -169,13 +169,13 @@ namespace Tellma.Core.IntegrationTests.Jobs
             int unrequested = await InsertJobAsync(JobRunKeys.Probe, requestedBy: null);
             foreach (int id in new[] { first, second, viewers, unrequested })
             {
-                await fixture.SetJobAsync(id, "[Status] = 'Held', [ErrorCode] = N'Jobs.HeldAfterGap'");
+                await fixture.SetJobAsync(id, "[Status] = 'Held', [ErrorCode] = N'Jobs.HeldAfterGap', [Attempts] = 2, [Interruptions] = 3");
             }
 
             // --- One of the requester's two held jobs: nothing is withdrawn ---
             await ActAsync(AdministratorId, JobService.ResumeAction, [first]);
             JobRow resumed = await fixture.JobAsync(first);
-            Assert.Equal((nameof(JobStatus.Pending), null), (resumed.Status, resumed.ErrorCode));
+            Assert.Equal((nameof(JobStatus.Pending), 0, 0, null), (resumed.Status, resumed.Attempts, resumed.Interruptions, resumed.ErrorCode));
             Assert.Empty(fixture.Notices.Withdrawn);
             Assert.Equal([Changed(first, ActiveUserId)], Events());
             Assert.Equal(1, fixture.Wakes);

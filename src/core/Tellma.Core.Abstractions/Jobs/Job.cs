@@ -32,7 +32,7 @@ namespace Tellma.Core.Abstractions.Jobs
     [Table("Jobs", Schema = "core")]
     [TableType]
     [Stack(Operations = StackOperations.Query | StackOperations.Details)]
-    [DefaultSelect("Id,HandlerKey,LabelKey,LabelArgumentsJson,Status,DueAt,Attempts,LeaseExpiresAt,StartedAt,CompletedAt,CancelRequestedAt,ProgressPercent,ProgressKey,ProgressArgumentsJson,ErrorCode,ErrorArgumentsJson,ErrorTraceId,RunAsUserId,RequestedById,ScheduleId,ScheduledFor,CreatedAt")]
+    [DefaultSelect("Id,HandlerKey,LabelKey,LabelArgumentsJson,Status,DueAt,Attempts,Interruptions,LeaseExpiresAt,StartedAt,CompletedAt,CancelRequestedAt,ProgressPercent,ProgressKey,ProgressArgumentsJson,ErrorCode,ErrorArgumentsJson,ErrorTraceId,RunAsUserId,RequestedById,ScheduleId,ScheduledFor,CreatedAt")]
     [RelatedSelect("Id,HandlerKey,Status,ProgressPercent,LabelKey,LabelArgumentsJson,CompletedAt")]
     public sealed class Job : Entity<int>
     {
@@ -64,11 +64,21 @@ namespace Tellma.Core.Abstractions.Jobs
         public DateTimeOffset DueAt { get; set; }
 
         /// <summary>
-        ///     How many times the job has been claimed: the claim adds one, a graceful release takes it
-        ///     back, and an administrator's retry or a confirmation resets it to zero.
+        ///     How many times the job has been claimed: the claim adds one, a graceful release or an
+        ///     interruption takes it back, and an administrator's retry or resume, or a confirmation,
+        ///     resets it to zero.
         /// </summary>
         [ServerOwned]
         public int Attempts { get; set; }
+
+        /// <summary>
+        ///     How many times a run of the job was interrupted by something other than its handler: the
+        ///     host stopped, or what the job was running under changed before its work could be recorded.
+        ///     An administrator's retry or resume resets it to zero, and the job fails once it reaches
+        ///     <see cref="JobLimits.MaxInterruptions" />.
+        /// </summary>
+        [ServerOwned]
+        public int Interruptions { get; set; }
 
         /// <summary>When the running job's lease lapses, <c>datetimeoffset(3)</c>; null unless <see cref="JobStatus.Running" />.</summary>
         [ServerOwned]
