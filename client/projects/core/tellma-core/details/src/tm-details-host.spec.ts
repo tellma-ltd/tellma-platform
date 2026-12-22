@@ -124,8 +124,8 @@ class TmTestDotsLayout {
 interface TmPendingRead {
   /** The read's call. */
   readonly call: TmFakeApiCall;
-  /** Answers it with a customer. */
-  resolve(id: number): void;
+  /** Answers it with a customer, or with the result given. */
+  resolve(id: number, result?: TmJsonObject): void;
   /** Fails it. */
   reject(error: unknown): void;
 }
@@ -225,7 +225,7 @@ describe('the details host', () => {
         return customer(id);
       }
       return new Promise((resolve, reject) =>
-        pending.push({ call, resolve: (answer) => resolve(customer(answer)), reject }),
+        pending.push({ call, resolve: (answer, result) => resolve(result ?? customer(answer)), reject }),
       );
     });
     router = rig.router;
@@ -547,6 +547,62 @@ describe('the details host', () => {
       await tmSettleUntil(() => latest()?.details.status() === 'ready', 'the quiet refresh lands');
     });
     expect(reads()).toHaveLength(2);
+  });
+
+  describe('Edit during a quiet read', () => {
+    /**
+     * Opens customer 5, starts a quiet read of it that waits for the test,
+     * and presses Edit meanwhile.
+     *
+     * @returns The page's harness.
+     */
+    async function pressDuringQuietRead(): Promise<TmDetailsPageHarness> {
+      await start();
+      const page = await openCustomer(5);
+      hold = true;
+      latest()!.details.refresh({ quiet: true });
+      // One turn of the page at a time: a harness waits for the page to settle, which the held read keeps from it.
+      await manualChangeDetection(async () => {
+        await tmSettleUntil(() => pending.length === 1, 'the quiet refresh reads');
+        expect(await page.isEnabled('edit')).toBe(true);
+        await page.click('edit');
+        await tmSettle();
+        // The press is taken, and shows as running until the read lands.
+        expect(await (await page.getButton('edit'))!.isPending()).toBe(true);
+        expect(latest()!.details.mode()).toBe('view');
+      });
+      return page;
+    }
+
+    it('stays enabled, and a press edits the record the read brings', async () => {
+      const page = await pressDuringQuietRead();
+      const fresh = customer(5);
+      pending[0]!.resolve(5, { ...fresh, entities: [{ ...(fresh['entities'] as TmJsonObject[])[0], name1: 'Renamed elsewhere' }] });
+      await tmSettleUntil(() => latest()!.details.mode() === 'edit', 'the edit starts');
+      expect(latest()!.details.model()['name1']).toBe('Renamed elsewhere');
+      expect(latest()!.details.dirty()).toBe(false);
+      expect(await page.getMode()).toBe('edit');
+      expect(reads()).toHaveLength(2);
+    });
+
+    it('drops a press whose read fails, showing the failure', async () => {
+      await pressDuringQuietRead();
+      pending[0]!.reject(new TmApiError({ kind: 'server', status: 500, code: 'internal' }));
+      await errorState('the failure shows');
+      expect(latest()!.details.mode()).toBe('view');
+    });
+
+    it('drops a press the user leaves behind, and the next page takes its own', async () => {
+      await pressDuringQuietRead();
+      hold = false;
+      await router.navigateByUrl('/17');
+      await tmSettle();
+      const page = await openCustomer(6);
+      expect(await page.getMode()).toBe('view');
+      await page.click('edit');
+      expect(await page.getMode()).toBe('edit');
+      expect(latest()!.details.entity()?.['id']).toBe(6);
+    });
   });
 
   it('reads as background work only when the refresh asks, and the next read is the user’s again', async () => {

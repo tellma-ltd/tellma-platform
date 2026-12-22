@@ -485,6 +485,26 @@ describe('the My settings hub', () => {
       expect(rig.telemetry.recent().filter((item) => item.name === 'tm.admin.profile.saved').map((item) => item.props)).toEqual([{ outcome: 'ok' }]);
     });
 
+    it('never disables Edit while the stored profile moves under it, and a press at that moment edits the moved row', async () => {
+      await start();
+      await open('/17/me/profile', 'Profile');
+      await landed();
+      const edit = document.querySelector<HTMLButtonElement>('.tm-details__edit')!;
+      const flips: boolean[] = [];
+      // The press comes the moment the profile's new copy is being taken, as when the launch's own refresh of it lands.
+      const watch = new MutationObserver(() => flips.push(edit.disabled));
+      watch.observe(edit, { attributes: true, attributeFilter: ['disabled'] });
+      onTestFinished(() => watch.disconnect());
+      const docs = rig.docs;
+      await rig.move({ ...docs, me: { ...docs.me!, user: { ...docs.me!.user, modifiedAt: LATER } } } satisfies TmLaunchDocs);
+      await tmSettleUntil(() => record().entity()?.modifiedAt === LATER, 'the page takes the moved row');
+      expect(flips).toEqual([]);
+
+      edit.click();
+      await tmSettleUntil(() => record().mode() === 'edit', 'edit mode');
+      expect(record().base()?.modifiedAt).toBe(LATER);
+    });
+
     it('rebases an edit over a locale change, so Save sends the new stamp and meets no conflict', async () => {
       await start();
       await open('/17/me/profile', 'Profile');

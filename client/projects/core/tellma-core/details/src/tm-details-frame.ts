@@ -843,9 +843,16 @@ export class TmDetailsFrame implements OnInit {
   /** Whether the record is in view mode. */
   readonly #viewing = computed(() => this.controller.mode() === 'view');
 
-  /** Whether Edit may run now: in view mode, over a record that has landed and may be edited, with no write in flight. */
+  /**
+   * Whether Edit may run now: in view mode, over a record that has landed and may be edited, with no write in flight.
+   * A quiet read keeps it enabled: disabled even for a frame, the button would swallow a press that came just then.
+   */
   protected readonly editEnabled = computed(
-    () => this.#viewing() && !this.controller.busy() && this.controller.status() === 'ready' && (this.controller.record()?.can.edit() ?? false),
+    () =>
+      this.#viewing() &&
+      !this.controller.busy() &&
+      (this.controller.status() === 'ready' || this.controller.ɵrereading()) &&
+      (this.controller.record()?.can.edit() ?? false),
   );
 
   /** Why the Actions trigger is disabled when the record's actions could not load. */
@@ -995,7 +1002,7 @@ export class TmDetailsFrame implements OnInit {
           enabled: this.editEnabled,
           disabledReason: computed(() => (viewing() ? controller.editReason() : null)),
           invoke: async (_args, origin) => {
-            controller.edit();
+            await controller.ɵpressEdit();
             // Spec 0031 §18: how users enter edit mode, sampled.
             this.#injector.get(TmTelemetry).event('tm.details.edit', { via: origin }, { sampled: true });
             return { outcome: 'done' };
