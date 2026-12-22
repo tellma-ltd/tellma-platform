@@ -412,6 +412,19 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
 - **PC-F326's review** says land as is. Its one major finding is older than the diff: a step-up or second sign-in tells the other tabs that the
   replaced session ended before the new cookie arrives, so they can sign the new session out. Read in the code, not yet seen in a browser. It is
   PC-F327, first in PC-FB54 after the usage reset, and starts with a two-tab browser test. It does not hold PC-F326, which makes no order worse.
+- **PC-FB49, four points.** (1) A write over MCP whose commit is unknown is answered 503 `dependency-unavailable`; the code `commit-unknown` comes
+  with #132, through the shared mapper. (2) D-163 (9) was wrong: a warm request does stamp the caller's activity, as a SQL test now shows. (3) #143
+  covers the modifier's name in a conflict only; a details page still shows it to a caller who may not read users. To Ahmad. (4) #118 stays open
+  for its client part.
+- **PC-ML01, charts.** A chart the server orders by a text of several languages is `Localized` too: its point limit cuts by that order. Only a pivot
+  stays out, since its reader sorts it. `CompiledQuery.ContainsLocalized` is accepted. PC-ML01 integrates before PC-FB49; a fresh reader checks
+  the fixes of stages 3 to 5 while the CI runs.
+- **PC-FB49, review 1 (0/1/4), rulings.** A `Visible` load is open only when it names the referring property that declares `[OpenLookup]`; the
+  implementer's wider cover (any open reference of the operation) is refused, against 0015 §7.4. A conflict names the modifier only to a
+  caller whose read of users is unrestricted, or who is the modifier: a filtered reader sees the id, and no query is spent. An import follows
+  the sensitive rule of the save over MCP. `OnUncommitted` is silent when the outcome is unknown. An unguarded `Visible` load warns once.
+- **D-444 broken once, without effect:** the PC-FB49 agent ran a read-only `git stash list` inside a longer command and reported it itself. Nothing
+  was created, changed or dropped.
 - **Usage** is at 94% at 01:21 and resets at 12:00 local. At about 1.15 points an hour the plan could run out before the reset, so
   no new batch starts until then unless the rate falls. Order: PC-HT03, then PC-ML01, then finishing PC-FB47 and PC-FB48.
 

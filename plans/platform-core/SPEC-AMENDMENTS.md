@@ -391,6 +391,11 @@ From PC-ML01 (stages 2 and 3):
 - [ ] 0033 §3.1: the example shows `formatVersion: 1` beside `label1`; the document is version 2 (S2-2).
 - [ ] 0033 (every other example) and 0034: the same `formatVersion: 2`.
 - [ ] 0033 §9.1 and 0034: `Localized` is also true when a list or a summary is ordered on the server by a text or navigation term with more than one admitted slot, the default order included; the client then reads again from the first page. A pivot sorts itself (S3-2).
+- [ ] 0018 §4.3: a role's members, listed by name, are read again after a language switch (S3-3, S4-2).
+- [ ] 0014 §5.2: a page's `localized` counts every clause of the query, the default order, a named filter and a service's search included; an access filter can't set it (S3-5).
+- [ ] 0019 §8.2: in a display export any column that resolves to a multilingual field's own name is server-owned, whatever its header or sheet is called now; an override that names a slot still maps it (S3-1, S4-1).
+- [ ] 0010 F.24: `CompiledQuery.ContainsLocalized`, beside `ValidatedExpression.ContainsLocalized`: whether any clause of the query reads a localized field.
+- [ ] 0033 §9.1 and 0034: the rule above holds for a chart too.
 - [ ] 0033 or 0034: a coded report whose own component fetches its data reads it again on a language switch by itself; the host does not do it.
 
 From PC-FB47 (#69, #122):
