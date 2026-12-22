@@ -2566,8 +2566,8 @@ counted (`tellma.access.connect.results`, `result` = `guard_thrash`), metered as
 (`GuardThrash`, 3102). A persist whose re-check finds the caller deactivated (`50401`) drops the
 caller's entries and answers `tenant-not-found`. Each prologue round trip records
 `tellma.access.connect.prologue.duration` by `variant`; each connect counts one result (`warm`,
-`cold`, `stale_permissions`, `stale_settings`, `stale_profile`, `unknown_subject`, `deactivated`),
-and a refusal logs `ConnectRejected` (3105) without the subject.
+`cold`, `stale_permissions`, `stale_settings`, `stale_profile`, `unknown_subject`, `deactivated`)
+by the same `variant`, and a refusal logs `ConnectRejected` (3105) without the subject.
 
 A scope's decisions come from `IAccessEvaluator` (`AccessEvaluator`, one per scope), at the host's
 clock. `EvaluateAsync` decides one pair or a list from the caller's one set (the system set for the

@@ -89,6 +89,7 @@ namespace Tellma.Core.IntegrationTests.Access
             _ = await Assert.ThrowsAsync<StaleContextException>(() => PersistAsync(scope, userId, static _ => MovePermissions));
 
             Assert.Equal(AccessTelemetryNames.ResultGuardThrash, Results()[^1]);
+            Assert.Equal(AccessTelemetryNames.VariantSubject, ResultVariants()[^1]);
             Assert.Equal(0, await JobsAsync(userId));
         }
 
@@ -104,6 +105,7 @@ namespace Tellma.Core.IntegrationTests.Access
 
             // --- Counted as every refusal of a deactivated user is, and nothing of the caller is kept ---
             Assert.Equal(AccessTelemetryNames.ResultDeactivated, Results()[^1]);
+            Assert.Equal(background ? AccessTelemetryNames.VariantUser : AccessTelemetryNames.VariantSubject, ResultVariants()[^1]);
             TenantUserCacheKey key = new(ConnectDatabase.TenantA, userId);
             Assert.Null(fixture.Services.GetRequiredService<ConnectCache>().Find(ConnectDatabase.TenantA, subject));
             Assert.Null(fixture.Services.GetRequiredService<PermissionsCache>().Peek(key, static _ => true));
@@ -416,6 +418,13 @@ namespace Tellma.Core.IntegrationTests.Access
         private List<string> Results()
         {
             return [.. _results.GetMeasurementSnapshot().Select(static measurement => (string)measurement.Tags[AccessTelemetryNames.ResultTag]!)];
+        }
+
+        /// <summary>The variant of every connect result counted so far, in order.</summary>
+        /// <returns>The variants.</returns>
+        private List<string> ResultVariants()
+        {
+            return [.. _results.GetMeasurementSnapshot().Select(static measurement => (string)measurement.Tags[AccessTelemetryNames.VariantTag]!)];
         }
     }
 }

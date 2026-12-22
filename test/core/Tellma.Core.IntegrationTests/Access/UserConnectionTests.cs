@@ -4,8 +4,10 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using System.Diagnostics.Metrics;
 using System.Globalization;
 using Tellma.Core.Abstractions.Access;
@@ -68,6 +70,7 @@ namespace Tellma.Core.IntegrationTests.Access
 
             Assert.Equal([AccessTelemetryNames.VariantSubject], Variants());
             Assert.Equal([AccessTelemetryNames.ResultCold], Results());
+            Assert.Equal([AccessTelemetryNames.VariantSubject], ResultVariants());
 
             // --- Warm: the next request connects from the cache, and its batch carries the prologue ---
             await using AsyncServiceScope warm = await ScopeAsync(subject);
@@ -197,7 +200,12 @@ namespace Tellma.Core.IntegrationTests.Access
         {
             _ = await Assert.ThrowsAsync<TenantNotFoundException>(() => ScopeAsync("nobody-" + Guid.NewGuid().ToString("N")));
 
-            Assert.Equal([AccessTelemetryNames.ResultUnknownSubject], Results());
+            // --- A subject the column could never hold is refused, and counted, without a round trip ---
+            _ = await Assert.ThrowsAsync<TenantNotFoundException>(() => ScopeAsync("nobody-é"));
+
+            Assert.Equal([AccessTelemetryNames.ResultUnknownSubject, AccessTelemetryNames.ResultUnknownSubject], Results());
+            Assert.Equal([AccessTelemetryNames.VariantSubject, AccessTelemetryNames.VariantSubject], ResultVariants());
+            _ = Assert.Single(Variants());
         }
 
         [Fact]
@@ -211,6 +219,7 @@ namespace Tellma.Core.IntegrationTests.Access
             _ = await Assert.ThrowsAsync<TenantNotFoundException>(() => ScopeAsync(subject));
 
             Assert.Equal([AccessTelemetryNames.ResultCold, AccessTelemetryNames.ResultDeactivated, AccessTelemetryNames.ResultDeactivated], Results());
+            Assert.All(ResultVariants(), static variant => Assert.Equal(AccessTelemetryNames.VariantSubject, variant));
         }
 
         [Fact]
@@ -219,6 +228,7 @@ namespace Tellma.Core.IntegrationTests.Access
             _ = await Assert.ThrowsAsync<TenantNotFoundException>(() => ScopeAsync(subject: null, userId: WellKnownIds.SystemUserId));
 
             Assert.Equal([AccessTelemetryNames.ResultUnknownSubject], Results());
+            Assert.Equal([AccessTelemetryNames.VariantUser], ResultVariants());
         }
 
         // --- The scope's own user ---
@@ -345,6 +355,7 @@ namespace Tellma.Core.IntegrationTests.Access
             Assert.Equal(userId, user.UserId);
             Assert.Equal("Gil", user.Profile.Name);
             Assert.Equal([AccessTelemetryNames.VariantUser, AccessTelemetryNames.VariantUser], Variants());
+            Assert.Equal(Variants(), ResultVariants());
             Assert.Null(await StampAsync(userId));
         }
 
@@ -358,6 +369,8 @@ namespace Tellma.Core.IntegrationTests.Access
             Assert.True(user.Access.IsSystem);
             Assert.Equal(1, roundTrips);
             Assert.All(Variants(), static variant => Assert.Equal(AccessTelemetryNames.VariantSystem, variant));
+            Assert.Equal(Variants(), ResultVariants());
+            Assert.NotEmpty(ResultVariants());
         }
 
         [Fact]
@@ -473,6 +486,48 @@ namespace Tellma.Core.IntegrationTests.Access
             }
 
             Assert.Null(await StampAsync(userId));
+        }
+
+        [Theory]
+        [InlineData(false, TenantState.Active, true)]
+        [InlineData(false, TenantState.ReadOnly, true)]
+        [InlineData(true, TenantState.Active, false)]
+        [InlineData(false, TenantState.Frozen, false)]
+        public async Task A_warm_request_past_the_interval_stamps_the_activity_in_its_own_batch_unless_it_is_background_or_its_tenant_is_frozen(
+            bool background, TenantState state, bool stamps)
+        {
+            (int userId, string subject) = await SeedAsync("Ira");
+            FakeTimeProvider time = new(DateTimeOffset.UtcNow);
+            await using ServiceProvider instance = fixture.CreateInstance(services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(time)));
+            IMeterFactory meters = instance.GetRequiredService<IMeterFactory>();
+            using MetricCollector<double> prologues = new(meters, AccessTelemetryNames.MeterName, AccessTelemetryNames.ConnectPrologueDuration);
+            using MetricCollector<long> results = new(meters, AccessTelemetryNames.MeterName, AccessTelemetryNames.ConnectResults);
+
+            // --- Cold: the instance caches the caller, and its first batch stamps them ---
+            await using (AsyncServiceScope cold = await ScopeAsync(subject, services: instance))
+            {
+                _ = await ReadAsync(cold, static (_, outcome) => outcome.RoundTrips);
+                Assert.NotNull(await StampAsync(userId));
+            }
+
+            // --- The interval passes: on the instance's clock, which asks for the stamp, and in the
+            // column, which the server compares with a clock of its own ---
+            time.Advance(instance.GetRequiredService<IOptions<AccessOptions>>().Value.ActivityStampInterval);
+            await fixture.ExecuteAsync(
+                ConnectDatabase.TenantA,
+                Sql($"UPDATE [core].[UserStamps] SET [LastActiveAt] = DATEADD(second, -120, SYSDATETIMEOFFSET()) WHERE [UserId] = {userId};"));
+            DateTimeOffset? before = await StampAsync(userId);
+            int connected = prologues.GetMeasurementSnapshot().Count;
+
+            // --- Warm: the next request takes its connection from the cache, so its one batch is its one round trip ---
+            await using AsyncServiceScope warm = await ScopeAsync(subject, state: state, background: background, services: instance);
+            Assert.Equal(1, await ReadAsync(warm, static (_, outcome) => outcome.RoundTrips));
+            Assert.Equal(connected + 1, prologues.GetMeasurementSnapshot().Count);
+            Assert.Equal(AccessTelemetryNames.ResultWarm, results.LastMeasurement!.Tags[AccessTelemetryNames.ResultTag]);
+
+            DateTimeOffset? after = await StampAsync(userId);
+            Assert.Equal(stamps, after > before);
+            Assert.Equal(!stamps, after == before);
         }
 
         [Fact]
@@ -692,6 +747,13 @@ namespace Tellma.Core.IntegrationTests.Access
         private List<string> Results()
         {
             return [.. _results.GetMeasurementSnapshot().Select(static measurement => (string)measurement.Tags[AccessTelemetryNames.ResultTag]!)];
+        }
+
+        /// <summary>The variant of every connect result counted so far, in order.</summary>
+        /// <returns>The variants.</returns>
+        private List<string> ResultVariants()
+        {
+            return [.. _results.GetMeasurementSnapshot().Select(static measurement => (string)measurement.Tags[AccessTelemetryNames.VariantTag]!)];
         }
     }
 }

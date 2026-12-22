@@ -37,7 +37,7 @@ namespace Tellma.Core.Abstractions.Access
         /// <summary>Counter (<c>{response}</c>): successful responses that carried no access witness. Untagged.</summary>
         public const string WitnessMissing = "tellma.access.witness.missing";
 
-        /// <summary>Counter (<c>{connect}</c>): connect prologue results. Tagged <see cref="ResultTag" />.</summary>
+        /// <summary>Counter (<c>{connect}</c>): connect prologue results. Tagged <see cref="ResultTag" /> and <see cref="VariantTag" />.</summary>
         public const string ConnectResults = "tellma.access.connect.results";
 
         /// <summary>Histogram (<c>s</c>): how long a connect prologue took. Tagged <see cref="VariantTag" />.</summary>

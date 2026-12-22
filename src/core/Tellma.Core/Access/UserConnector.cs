@@ -109,7 +109,7 @@ namespace Tellma.Core.Access
             // --- A subject the column could never hold matches no user; it is refused without a round trip ---
             if (!IsBindable(subject))
             {
-                services.Metrics.CountConnect(AccessTelemetryNames.ResultUnknownSubject);
+                services.Metrics.CountConnect(AccessTelemetryNames.ResultUnknownSubject, AccessTelemetryNames.VariantSubject);
                 AccessLog.ConnectRejected(_logger, tenant.Id, null, AccessTelemetryNames.ResultUnknownSubject);
                 throw new TenantNotFoundException(tenant.Id);
             }
@@ -138,7 +138,7 @@ namespace Tellma.Core.Access
             // A flight another scope started may resolve the subject to another user than this scope's.
             if (context.UserId is int boundUser && boundUser != user.UserId)
             {
-                throw Refused(tenant.Id, boundUser, AccessTelemetryNames.ResultUnknownSubject);
+                throw Refused(tenant.Id, boundUser, AccessTelemetryNames.ResultUnknownSubject, AccessTelemetryNames.VariantSubject);
             }
 
             // A flight joined midway is as good as this scope's own: it read the user during this request.
@@ -435,9 +435,11 @@ namespace Tellma.Core.Access
             // --- No such user, an inactive one or the system user: no set; nothing cached is touched ---
             if (result.UserId is not int found || result.Kind is not UserKind kind || kind == UserKind.System || !result.IsActive)
             {
-                services.Metrics.CountConnect(result.UserId is null || result.Kind is null or UserKind.System
-                    ? AccessTelemetryNames.ResultUnknownSubject
-                    : AccessTelemetryNames.ResultDeactivated);
+                services.Metrics.CountConnect(
+                    result.UserId is null || result.Kind is null or UserKind.System
+                        ? AccessTelemetryNames.ResultUnknownSubject
+                        : AccessTelemetryNames.ResultDeactivated,
+                    premises.Variant);
                 return null;
             }
 
@@ -467,8 +469,15 @@ namespace Tellma.Core.Access
             services.Permissions.Remove(key);
             services.Profiles.Remove(key);
 
-            // Counted and logged as every other refusal of a deactivated user is.
-            _ = Refused(tenantId, user.UserId, AccessTelemetryNames.ResultDeactivated);
+            // Counted and logged as every other refusal of a deactivated user is, under the variant of
+            // the prologue the scope's batches carry.
+            string variant = _mode switch
+            {
+                ConnectionMode.User => AccessTelemetryNames.VariantUser,
+                ConnectionMode.System => AccessTelemetryNames.VariantSystem,
+                ConnectionMode.None or ConnectionMode.Subject or _ => AccessTelemetryNames.VariantSubject,
+            };
+            _ = Refused(tenantId, user.UserId, AccessTelemetryNames.ResultDeactivated, variant);
         }
 
         /// <summary>Whether a subject can be bound as the column's type: 1 to 255 printable ASCII characters.</summary>
@@ -614,7 +623,7 @@ namespace Tellma.Core.Access
             // --- The platform's own: the system set, never loaded ---
             if (origin.Premises is ConnectPremises.ForSystem)
             {
-                services.Metrics.CountConnect(result.SettingsStale ? AccessTelemetryNames.ResultStaleSettings : AccessTelemetryNames.ResultWarm);
+                services.Metrics.CountConnect(result.SettingsStale ? AccessTelemetryNames.ResultStaleSettings : AccessTelemetryNames.ResultWarm, origin.Premises.Variant);
                 ConnectedUser system = SystemUser(result.TenantTags);
                 if (context.IsSystem)
                 {
@@ -633,7 +642,7 @@ namespace Tellma.Core.Access
                     services.Connections.Remove(tenantId, subject);
                 }
 
-                throw Refused(tenantId, null, AccessTelemetryNames.ResultUnknownSubject);
+                throw Refused(tenantId, null, AccessTelemetryNames.ResultUnknownSubject, origin.Premises.Variant);
             }
 
             TenantUserCacheKey key = new(tenantId, userId);
@@ -646,14 +655,14 @@ namespace Tellma.Core.Access
 
                 services.Permissions.Remove(key);
                 services.Profiles.Remove(key);
-                throw Refused(tenantId, userId, AccessTelemetryNames.ResultDeactivated);
+                throw Refused(tenantId, userId, AccessTelemetryNames.ResultDeactivated, origin.Premises.Variant);
             }
 
             // The system user's set is the platform's own: a row of the system kind read for any other
             // scope (an id lookup of row 1) is refused as no user.
             if (kind == UserKind.System && !context.IsSystem)
             {
-                throw Refused(tenantId, userId, AccessTelemetryNames.ResultUnknownSubject);
+                throw Refused(tenantId, userId, AccessTelemetryNames.ResultUnknownSubject, origin.Premises.Variant);
             }
 
             // The tags the premises expected: what a part the prologue found current is named by.
@@ -748,7 +757,7 @@ namespace Tellma.Core.Access
                 if (context.UserId is int bound && bound != userId)
                 {
                     // The subject now names another user than the one the scope is connected as.
-                    throw Refused(tenantId, bound, AccessTelemetryNames.ResultUnknownSubject);
+                    throw Refused(tenantId, bound, AccessTelemetryNames.ResultUnknownSubject, origin.Premises.Variant);
                 }
 
                 if (_mode is ConnectionMode.None or ConnectionMode.Subject)
@@ -821,17 +830,19 @@ namespace Tellma.Core.Access
                 : result.PermissionsStale ? AccessTelemetryNames.ResultStalePermissions
                 : result.SettingsStale ? AccessTelemetryNames.ResultStaleSettings
                 : result.ProfileStale ? AccessTelemetryNames.ResultStaleProfile
-                : AccessTelemetryNames.ResultWarm);
+                : AccessTelemetryNames.ResultWarm,
+                premises.Variant);
         }
 
         /// <summary>Counts and logs a refused connection, and returns its exception.</summary>
         /// <param name="tenantId">The tenant.</param>
         /// <param name="userId">The user the prologue matched, if any.</param>
         /// <param name="reason">The result's tag value.</param>
+        /// <param name="variant">The variant's tag value: how the refused prologue resolved the caller.</param>
         /// <returns>The exception.</returns>
-        private TenantNotFoundException Refused(int tenantId, int? userId, string reason)
+        private TenantNotFoundException Refused(int tenantId, int? userId, string reason, string variant)
         {
-            services.Metrics.CountConnect(reason);
+            services.Metrics.CountConnect(reason, variant);
             AccessLog.ConnectRejected(_logger, tenantId, userId, reason);
             return new TenantNotFoundException(tenantId);
         }

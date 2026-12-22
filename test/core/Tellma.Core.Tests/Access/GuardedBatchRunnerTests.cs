@@ -182,6 +182,7 @@ namespace Tellma.Core.Tests.Access
             Assert.Equal(2, _script.RoundTrips);
             CollectedMeasurement<long> thrash = Assert.Single(results.GetMeasurementSnapshot());
             Assert.Equal(AccessTelemetryNames.ResultGuardThrash, thrash.Tags[AccessTelemetryNames.ResultTag]);
+            Assert.Equal(AccessTelemetryNames.VariantUser, thrash.Tags[AccessTelemetryNames.VariantTag]);
             CollectedMeasurement<long> exhausted = Assert.Single(stale.GetMeasurementSnapshot());
             Assert.Equal(VersionTagMetrics.ExhaustedPhase, exhausted.Tags[CacheTelemetryNames.StalePhaseTag]);
             FakeLogRecord logged = Assert.Single(_logs.Collector.GetSnapshot());

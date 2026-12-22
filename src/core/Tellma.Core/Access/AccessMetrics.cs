@@ -86,7 +86,7 @@ namespace Tellma.Core.Access
             _connectResults = meter.CreateCounter<long>(
                 AccessTelemetryNames.ConnectResults,
                 "{connect}",
-                "Connect prologue results: warm, cold, stale by part, refused, or a guard that failed twice in one call.");
+                "Connect prologue results: warm, cold, stale by part, refused, or a guard that failed twice in one call; by result and prologue variant.");
 
             _prologueDuration = meter.CreateHistogram<double>(
                 AccessTelemetryNames.ConnectPrologueDuration,
@@ -165,9 +165,13 @@ namespace Tellma.Core.Access
 
         /// <summary>Counts one connect result.</summary>
         /// <param name="result">The result's tag value, one of the <c>Result…</c> values of <see cref="AccessTelemetryNames" />.</param>
-        public void CountConnect(string result)
+        /// <param name="variant">The prologue's variant tag value, one of the <c>Variant…</c> values of <see cref="AccessTelemetryNames" />.</param>
+        public void CountConnect(string result, string variant)
         {
-            _connectResults.Add(1, new KeyValuePair<string, object?>(AccessTelemetryNames.ResultTag, result));
+            _connectResults.Add(
+                1,
+                new KeyValuePair<string, object?>(AccessTelemetryNames.ResultTag, result),
+                new KeyValuePair<string, object?>(AccessTelemetryNames.VariantTag, variant));
         }
 
         /// <summary>Records how long a round trip that carried a connect prologue took.</summary>

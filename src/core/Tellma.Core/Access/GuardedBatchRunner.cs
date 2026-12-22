@@ -114,7 +114,7 @@ namespace Tellma.Core.Access
 
                     if (recomposed)
                     {
-                        throw Thrash(user, purpose, new StaleContextException([]));
+                        throw Thrash(user, purpose, premises.Variant, new StaleContextException([]));
                     }
 
                     // The guard names no tag: a cold re-connect returns every fresh part.
@@ -137,7 +137,7 @@ namespace Tellma.Core.Access
 
                     if (recomposed)
                     {
-                        throw Thrash(user, purpose, stale);
+                        throw Thrash(user, purpose, premises.Variant, stale);
                     }
 
                     recomposed = true;
@@ -156,7 +156,7 @@ namespace Tellma.Core.Access
                 // --- A failed guard: the fresh state rode the failed round trip, so recompose once ---
                 if (recomposed)
                 {
-                    throw Thrash(user, purpose, new StaleContextException(Stale(premises, result)));
+                    throw Thrash(user, purpose, premises.Variant, new StaleContextException(Stale(premises, result)));
                 }
 
                 recomposed = true;
@@ -276,11 +276,12 @@ namespace Tellma.Core.Access
         /// <summary>Counts, meters and logs a second failure in one call, and returns its refusal.</summary>
         /// <param name="user">The connected user.</param>
         /// <param name="purpose">The batch's purpose.</param>
+        /// <param name="variant">The variant's tag value of the prologue whose guard failed.</param>
         /// <param name="refusal">The refusal.</param>
         /// <returns>The refusal.</returns>
-        private StaleContextException Thrash(ConnectedUser user, BatchPurpose purpose, StaleContextException refusal)
+        private StaleContextException Thrash(ConnectedUser user, BatchPurpose purpose, string variant, StaleContextException refusal)
         {
-            metrics.CountConnect(AccessTelemetryNames.ResultGuardThrash);
+            metrics.CountConnect(AccessTelemetryNames.ResultGuardThrash, variant);
             tagMetrics?.RecordStale(VersionTagMetrics.ExhaustedPhase);
             AccessLog.GuardThrash(_logger, holder.Current.Tenant?.Id ?? 0, user.UserId, purpose.ToString());
             return refusal;
